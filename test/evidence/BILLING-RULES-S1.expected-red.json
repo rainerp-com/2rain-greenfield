@@ -6,8 +6,8 @@
       "name": "billing-rules-round-once",
       "claim": "C1 (wrong amount): several percents compound on the exact gross and the line is rounded once, half up; rounding per step drifts a cent (10.00 at 15% three times bills 6.15, not 6.14).",
       "file": "packages/canonical-model/src/billing-rule-stage.ts",
-      "original": "      netCents: roundHalfUp(numerator, denominator),\n",
-      "replacement": "      netCents: previous,\n",
+      "original": "      const running = roundHalfUp(numerator, denominator);\n",
+      "replacement": "      const running = roundHalfUp(previous * (SCALE - units), SCALE);\n      numerator = running;\n      denominator = 1n;\n",
       "test": {
         "files": ["test/unit/billing-rules.test.ts"]
       },
