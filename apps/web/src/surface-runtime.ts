@@ -60,6 +60,7 @@ import {
   DECIMAL_KINDS,
   canonicalDecimal,
   compositionValueResolver,
+  recordDisplayName,
   type CompositionData,
 } from './surface-composition.js';
 import {
@@ -193,7 +194,6 @@ import {
   type SurfaceOperationIntent,
 } from './surface-contract.js';
 import { NAVIGATION_ICONS, declaredIcon, svgIcon } from './navigation-icons.js';
-import { recordDisplayName } from './record-display-name.js';
 import {
   WORKFLOW_APPROVALS_HREF,
   type ApprovalPlan,
@@ -6157,7 +6157,7 @@ export function linkedMoveArguments(
   return Object.keys(picked).length ? Object.freeze(picked) : undefined;
 }
 
-export { recordDisplayName } from './record-display-name.js';
+export { recordDisplayName } from './surface-composition.js';
 
 /** B's block: a titled list, or nothing when no run names this record. */
 export function renderLinkedStepRuns(lines: readonly string[]): string {
