@@ -1,7 +1,7 @@
 # SIGN-SLOT-CUSTOMIZE-S2 — Stored consent revisions and honest record lines: no form can propose a used revision, a stored collision is named, a retired slot takes no request
 
-Status: IN PROGRESS
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48463876538
+Status: BUILT
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48476830858
 
 Tier Critical (`db/migrations/**` plus GRANTs; e-signing integrity). Branch `packet/SIGN-SLOT-CUSTOMIZE-S2` from `origin/main` `506750fd`. Design: `docs/design-notes/SIGN-SLOT-CUSTOMIZE.md` §4.3, §4.4 (C12, C13, C13g), §6 (record-line columns), §8, §11 slice 2. Migration **0138** (next free on `origin/main` at build time; the orchestrator renumbers at integration). PostgreSQL shard **79** (76-78 reserved for parallel lanes). No reader rung, no table, no stop.
 
@@ -26,13 +26,17 @@ Tier Critical (`db/migrations/**` plus GRANTs; e-signing integrity). Branch `pac
 - `sign-slot-floor-grant` is a GRANT control: pinned by hand in `expected-red-live-target.test.ts` (nothing later supersedes 0138); CLASSIFIED 680 → 686.
 
 ## Controls (test/evidence/SIGN-SLOT-CUSTOMIZE-S2.expected-red.json, 8) — `test/postgres/signature-slot-consent-floor.test.ts`
-sign-slot-floor-grant · sign-slot-floor-tenant · sign-slot-floor (server half) · sign-slot-retired-no-link (SQL half) · sign-slot-c12 · sign-slot-rerequest-new-consent · sign-slot-count-open · sign-slot-issuer-authority. Each kills one named subtest; each subtest's state steps run even when its assertion fails, so a mutation kills only its own subtest.
+sign-slot-floor-grant · sign-slot-floor-tenant · sign-slot-floor (server half) · sign-slot-retired-no-link-sql (SQL half; S1 holds `sign-slot-retired-no-link`) · sign-slot-c12 · sign-slot-rerequest-new-consent · sign-slot-count-open · sign-slot-issuer-authority. Each kills one named subtest; each subtest's state steps run even when its assertion fails, so a mutation kills only its own subtest.
+- CI (evidence.yml): floor-grant, floor-tenant, retired-no-link-sql, c12, count-open, issuer-authority killed and restored, run https://github.com/rainerp-com/2rain-greenfield/actions/runs/48464742388; floor (after the K6-row fix) run https://github.com/rainerp-com/2rain-greenfield/actions/runs/48476834779.
+- rerequest-new-consent timed out on CI twice (40-minute step; one file run is about 15 min locally, the control needs two), as S1's PG control did. Local: with the mutation applied by hand the file fails only that subtest with "a new request carried the old consent digest" (the other nine pass); restored, the file is 9/9 locally and green in shard 79. The local harness run stalled before starting PostgreSQL (environment), so the harness itself has not certified it.
+- Local harness: issuer-authority and floor reproduced and restored.
 
 ## Gates
-- Local (Node 22.22.2, PostgreSQL 16): tsc (both configs), eslint, prettier clean; architecture tests green except three lease tests that fail the same without this change (root user); `test:unit`: pending.
+- Local (Node 22.22.2, PostgreSQL 16): tsc (both configs), eslint, prettier clean; `check:expected-red`, `-controls`, `check:demo-release`, `check:app-release` OK; architecture tests green except the lease tests that fail as root without this change; `test:unit` 1389/1390 (the one failure: an expected-red self-check run while the tree was being committed); `signature-slot-consent-floor.test.ts` 9/9.
+- Full CI green at `b7e22a8a4`: line 4.
 
 ## Test it yourself (about ten minutes)
-1. `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/signature-slot-consent-floor.test.ts` (shard 79): nine subtests.
+1. `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/signature-slot-consent-floor.test.ts` (shard 79): nine subtests. (`/tmp/fakebin/docker` must be a local stand-in; `scripts/dev/fake-docker.sh` named in the brief is not in the repository.)
 2. `node --import tsx --test test/unit/signature-slot-consent-plan.test.ts`: 1 → 2400 steps up as 1001, 2001, 2401.
 3. On a dev database that already stored consent rows (a re-baseline without wiping it), in a `north_star_runtime` session with the tenant set, `SELECT platform.consent_revision_floor('<consentId>')` shows the stored maximum, and `nextConsentRevision` proposes one more; the S3 form shows it.
 
