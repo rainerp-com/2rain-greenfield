@@ -345,13 +345,14 @@ async function requireAlignment(page: Page, screen: Screen): Promise<void> {
         getComputedStyle(el('[data-declared-list] thead')).position ===
         'absolute';
       // UI-POLISH-1: on a phone the controls fold behind the Filter
-      // summary, which then starts the row the search box would.
+      // summary; the count beside it then starts the row the search box
+      // would.
       const search = el('.list-controls input[type=search]');
       near(
         'search and first column',
         (search.getClientRects().length
           ? search
-          : el('details[data-list-filter] > summary')
+          : el('[data-declared-list] > .panel__heading')
         ).getBoundingClientRect().left,
         // A card's own edge lines up with the search box (UX-LIST-CARDS):
         // its content sits inside the card's padding.

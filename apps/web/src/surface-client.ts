@@ -29,6 +29,13 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
   };
   apply();
   document.documentElement.setAttribute('data-nav-memory-ready', '');
+  // On a wide screen a group's name is its heading: a pointer on the name
+  // does not fold it (the chevron, the row's edge and the keyboard do), so
+  // reaching for a destination never hides it.
+  for (const group of groups)
+    group.querySelector(':scope > summary')?.addEventListener('click', (event) => {
+      if (wide.matches && event.detail > 0 && event.target.closest('.nav-text')) event.preventDefault();
+    });
   for (const group of groups)
     group.addEventListener('toggle', () => {
       if (!wide.matches) return;

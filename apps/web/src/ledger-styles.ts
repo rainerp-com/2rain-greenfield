@@ -1191,13 +1191,15 @@ html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) 
 .data-table-wrap td[data-cell-role=actions]:empty{padding:0}
 .data-table-wrap{background:linear-gradient(to right,var(--sheet) 30%,transparent) left/24px 100% no-repeat local,linear-gradient(to left,var(--sheet) 30%,transparent) right/24px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,color-mix(in srgb,var(--ink) 16%,transparent),transparent) left/10px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,color-mix(in srgb,var(--ink) 16%,transparent),transparent) right/10px 100% no-repeat scroll}
 .data-table-wrap[data-density=comfortable],.data-table-wrap:not([data-density]){--row-y:8px}
+@container ledger (min-width:801px){
 .data-table-wrap :is(th,td){padding-inline:8px}
 .data-panel>.data-table-wrap :is(th,td):first-child{padding-inline-start:var(--pad-x)}
 .data-panel>.data-table-wrap :is(th,td):last-child{padding-inline-end:var(--pad-x)}
+}
 .data-table-wrap .record-selector{min-width:24px;min-height:24px}
 .data-panel>.list-filter+.data-table-wrap,.data-panel>.list-filter+.data-empty+.data-table-wrap{margin-top:0}
-.surface-grid[data-surface-archetype=list]{row-gap:14px}
-.surface-grid[data-surface-archetype=list]>.data-grid-slot>.data-panel{padding-top:12px}
+.surface-grid[data-surface-archetype~=list]{row-gap:14px}
+.surface-grid[data-surface-archetype~=list]>.data-grid-slot>.data-panel{padding-top:12px}
 /* Today's digest: two short panels side by side under the queues. */
 .launcher-digests{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap)}
 .launcher-digests>.panel{grid-column:auto}
@@ -1248,7 +1250,8 @@ html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) 
 @container ledger (min-width:901px){
 :root[data-nav-memory-ready] .navigation-tree>li>.navigation-group>summary{cursor:pointer}
 :root[data-nav-memory-ready] .navigation-tree>li>.navigation-group>summary:hover{color:var(--ink-2)}
-:root[data-nav-memory-ready] .navigation-tree>li>.navigation-group>summary .nav-arrow{display:block;margin-left:auto;transition:transform var(--motion-duration) var(--motion-easing)}
+:root[data-nav-memory-ready] .navigation-tree>li>.navigation-group>summary .nav-arrow{display:grid;place-items:center;width:24px;height:24px;margin-left:auto;border-radius:4px;transition:transform var(--motion-duration) var(--motion-easing)}
+:root[data-nav-memory-ready] .navigation-tree>li>.navigation-group>summary .nav-arrow:hover{background:var(--hover)}
 :root[data-nav-memory-ready] .navigation-group[open]>summary .nav-arrow{transform:rotate(90deg)}
 :root[data-nav-memory-ready] .navigation-group:not([open])::details-content{content-visibility:hidden}
 }
@@ -1256,9 +1259,8 @@ html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) 
    "Filter" disclosure that counts what narrows the List. */
 @container ledger (max-width:800px){
 .list-filter{margin:0 0 8px}
-.surface-grid[data-surface-archetype=list]>.surface-title-slot>.surface-heading--slot:not(:has(.eyebrow)){flex-direction:row;flex-wrap:nowrap;align-items:center;margin-bottom:0}
-.surface-grid[data-surface-archetype=list]>.surface-title-slot>.surface-heading--slot:not(:has(.eyebrow)) h1{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.surface-grid[data-surface-archetype=list]>.surface-title-slot .surface-heading__actions{flex-wrap:nowrap}
+.surface-grid[data-surface-archetype~=list]>.surface-title-slot>.surface-heading--slot:not(:has(.eyebrow)){flex-direction:row;flex-wrap:wrap;align-items:center;margin-bottom:0}
+.surface-grid[data-surface-archetype~=list]>.surface-title-slot>.surface-heading--slot:not(:has(.eyebrow))>div:first-child{flex:1 1 auto;min-width:0}
 [data-declared-list]{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px}
 [data-declared-list]>*{flex:1 0 100%;min-width:0}
 [data-declared-list]>.panel__heading{flex:1 1 auto;order:-2;margin:0}

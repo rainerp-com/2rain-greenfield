@@ -809,25 +809,29 @@ async function renderSurfaceRuntimeWithDataInContext(
         selection.selected.surfaceId,
       true,
     );
-    // UI-POLISH-1: Today is never blank -- under its queues, the newest
-    // documents and the work due this week, from its tiles' own Lists.
+    // UI-POLISH-1: Today is never blank -- when no queue has work waiting,
+    // the newest documents and the work due this week, from its tiles' own
+    // Lists. A Today with work waiting reads nothing more.
     const landing =
       landingSurface(selection.navigation, selection.surfaces)?.surfaceId ===
       selection.selected.surfaceId;
-    const digest = landing
-      ? await launcherDigest(
-          view,
-          launcher,
-          selection.surfaces,
-          company,
-          gateways.queryGateway,
-          now,
-          (list) =>
-            findRelatedSurface(view, list, selection.surfaces, 'record'),
-          (record, fieldId, value) =>
-            displayFieldValue(view, record, fieldId, value),
-        )
-      : undefined;
+    const nothingWaits =
+      tiles.length > 0 && tiles.every((tile) => tile.count === 0);
+    const digest =
+      landing && nothingWaits
+        ? await launcherDigest(
+            view,
+            launcher,
+            selection.surfaces,
+            company,
+            gateways.queryGateway,
+            now,
+            (list) =>
+              findRelatedSurface(view, list, selection.surfaces, 'record'),
+            (record, fieldId, value) =>
+              displayFieldValue(view, record, fieldId, value),
+          )
+        : undefined;
     const metrics = launcher.metrics
       ? await launcherMetrics(
           view,
