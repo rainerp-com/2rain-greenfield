@@ -31,6 +31,7 @@ import {
   listParty,
   partyFieldColumn,
   partyRowSnapshot,
+  partySearchKeyColumns,
   rollbackFieldId,
   setLatestForwardTransitionRecoveryMode,
   syntheticSourceChangingLineage,
@@ -158,10 +159,23 @@ test(
             candidate,
             recordId,
           );
-          assert.deepEqual(
-            { ctid: after.ctid, xmin: after.xmin },
-            { ctid: before.ctid, xmin: before.xmin },
-            'the storage-changing forward transition does not rewrite the existing tuple',
+          // The added text field grows the party's stored search key
+          // (compiler profile v4, LIST-SEARCH-1), whose rebuild rewrites the
+          // table under its row ceiling; a transition that leaves the key
+          // alone still does not rewrite the existing tuple.
+          const keyGrew =
+            JSON.stringify(partySearchKeyColumns(candidate)) !==
+            JSON.stringify(partySearchKeyColumns(compiledApplication));
+          assert.ok(
+            partySearchKeyColumns(candidate).includes(
+              partyFieldColumn(candidate, rollbackFieldId),
+            ),
+            'the key reads the added field',
+          );
+          assert.equal(
+            after.ctid !== before.ctid || after.xmin !== before.xmin,
+            keyGrew,
+            'the storage-changing forward transition rewrites the existing tuple exactly when the key grows',
           );
           assertRowRetainsPriorValues(before.row, after.row);
           const rollbackColumn = partyFieldColumn(candidate, rollbackFieldId);

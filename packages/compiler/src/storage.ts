@@ -7,6 +7,12 @@ import {
 import { documentStockDependencies } from './document-stock-dependencies.js';
 import type { ReportRevision } from '../../canonical-model/src/schemas.js';
 import { createHash } from 'node:crypto';
+import {
+  deriveSearchSegments,
+  growSearchSegments,
+  type StorageSearchKeyTarget,
+} from './search-profile.js';
+import { POSTING_KERNEL_WRITTEN_FAMILIES } from '../../canonical-model/src/inventory-document-posting.js';
 
 import {
   CanonicalIdSchema,
@@ -32,6 +38,7 @@ import {
   resolvePinnedInventoryFactStorage,
   resolvePinnedInventoryMovementFieldRole,
   resolvePinnedInventoryPeriodLockStorage,
+  resolvePinnedInventoryProviderWrittenReadModel,
   resolvePinnedInventoryStorageReference,
   resolveLegalEntityFamily,
   resolveLegalEntityRelationSemantics,
@@ -432,6 +439,8 @@ export interface StorageEntityTarget {
   }>;
   entityId: string;
   foldedColumns: StorageFoldedColumnTarget[];
+  /** LIST-SEARCH slice 1: one stored, segmented search key per record type. */
+  searchKey?: StorageSearchKeyTarget;
   confirmedFact?: true;
   factStorage?: StorageFactTarget;
   indexes: StorageIndexTarget[];
@@ -670,8 +679,17 @@ export function lowerStorageTargetV1(
     packageRevision.languageVersion,
   ),
   declaredRevision: VersionedNormalizedApplicationPackage = packageRevision,
+  /**
+   * LIST-SEARCH: compiler-semantic profile v4 and later lower the stored search
+   * key. Off by default, so every root compiled under an earlier profile (and
+   * every direct caller) reproduces byte-identically (ADR-0047 §4).
+   */
+  searchKeys = false,
 ): StorageTargetPayloadV1 {
   const mappings: PhysicalMappingRecord[] = [];
+  const recordReferenceFieldIds = searchKeys
+    ? searchRecordReferenceFieldIds(declaredRevision)
+    : new Set<string>();
   const previousEntities = new Map(
     (previousStorageTarget?.entities ?? []).map((entity) => [
       entity.entityId,
@@ -877,6 +895,108 @@ export function lowerStorageTargetV1(
           return [folded];
         },
       );
+      // LIST-SEARCH slice 1: the stored search key. Not on the posting kernel's
+      // fact tables or confirmed facts, which are never searched as records.
+      const searchSegments =
+        !searchKeys ||
+        factRule ||
+        confirmed.has(entity.entityId) ||
+        // The posting kernel's own declarations: the families it writes and
+        // reads back column for column, its provider-written read models and
+        // the period lock carry no derived column.
+        POSTING_KERNEL_WRITTEN_FAMILIES.includes(
+          resolvePinnedLegalEntityFamily(
+            packageRevision.package.packageId,
+            entity.entityId,
+          ).familyId ?? '',
+        ) ||
+        resolvePinnedInventoryProviderWrittenReadModel(
+          packageRevision.package.packageId,
+          entity.entityId,
+        ) !== null ||
+        resolvePinnedInventoryPeriodLockStorage(entity.entityId) !== null
+          ? []
+          : growSearchSegments(
+              previousEntity?.searchKey?.segments ?? [],
+              deriveSearchSegments(
+                (fieldsByEntity.get(entity.entityId) ?? []).flatMap((field) =>
+                  // A date-and-time field is a search gap (ADR-0087): neither
+                  // it nor its zone and offset components enter the key.
+                  (dateTimeDeclarations.has(field.fieldId)
+                    ? []
+                    : storageFieldsWith(field, dateTimeDeclarations)
+                  ).flatMap((expanded) => {
+                    const column = columns.find(
+                      (candidate) =>
+                        candidate.canonicalFieldId === expanded.fieldId,
+                    );
+                    return column
+                      ? [
+                          {
+                            canonicalFieldId: column.canonicalFieldId,
+                            classification: field.classification,
+                            groupId: field.fieldId,
+                            identifier:
+                              foldsUniqueText(field) ||
+                              resolveMatchFieldIds.has(field.fieldId),
+                            kind: column.fieldContract.fieldKind,
+                            lifecycle: field.lifecycle,
+                            orderKey: field.orderKey,
+                            physicalName: column.physicalName,
+                            recordReference:
+                              recordReferenceFieldIds.has(field.fieldId) ||
+                              recordReferenceFieldIds.has(expanded.fieldId) ||
+                              resolvePinnedInventoryStorageReference(
+                                entity.entityId,
+                                field.fieldId,
+                              ) !== null,
+                          },
+                        ]
+                      : [];
+                  }),
+                ),
+              ),
+              new Set(
+                (fieldsByEntity.get(entity.entityId) ?? [])
+                  .filter(
+                    (field) =>
+                      field.classification === 'confidential' ||
+                      field.classification === 'restricted',
+                  )
+                  .flatMap((field) =>
+                    storageFieldsWith(field, dateTimeDeclarations).flatMap(
+                      (expanded) =>
+                        columns
+                          .filter(
+                            (column) =>
+                              column.canonicalFieldId === expanded.fieldId,
+                          )
+                          .map((column) => column.physicalName),
+                    ),
+                  ),
+              ),
+            );
+      const searchKey: StorageSearchKeyTarget | undefined =
+        searchSegments.length === 0
+          ? undefined
+          : {
+              collation: 'C',
+              normalizer: 'north_star_module.nsm_search_key_v1',
+              physicalName: physicalNameFor(
+                'column',
+                `${entity.entityId}/search-key-v1`,
+              ),
+              postgresqlType: 'text',
+              segments: searchSegments,
+            };
+      if (searchKey)
+        addMapping(
+          mappings,
+          'column',
+          `${entity.entityId}#search-key-v1`,
+          searchKey.physicalName,
+          searchKey,
+        );
       const checkConstraints = (
         fieldsByEntity.get(entity.entityId) ?? []
       ).flatMap((field): StorageCheckConstraintTarget[] => {
@@ -1243,6 +1363,7 @@ export function lowerStorageTargetV1(
         foldedColumns: foldedColumns.sort((left, right) =>
           compare(left.physicalName, right.physicalName),
         ),
+        ...(searchKey ? { searchKey } : {}),
         ...(confirmed.has(entity.entityId)
           ? { confirmedFact: true as const }
           : {}),
@@ -2680,6 +2801,46 @@ export function buildStorageTransitionEnvelope(
         ),
       );
     }
+    // LIST-SEARCH slice 1: a first search key or a grown layout is one deferred
+    // generated-column element, identified by the layout it builds. The
+    // materializer rebuilds the single key column (DROP + ADD in one statement).
+    // Grow-only (LIST-SEARCH fix round 1): a segment never leaves the key.
+    // Lowering keeps every previous segment, so a key missing one came from a
+    // target lowered without its predecessor; refuse it rather than rebuild a
+    // narrower key under another tenant's live root. A candidate with no key
+    // at all was compiled under a profile before v4 (a recorded step replayed
+    // at its own profile): it plans nothing for the key, as that profile did.
+    if (
+      oldEntity.searchKey &&
+      entity.searchKey &&
+      oldEntity.searchKey.segments.some(
+        (segment) =>
+          !entity.searchKey?.segments.some(
+            (candidate) => candidate.sourceColumn === segment.sourceColumn,
+          ),
+      )
+    ) {
+      return failureDiagnostic(
+        'COMPILER_STORAGE_TRANSITION_UNSUPPORTED',
+        '$.storage.searchKey.segments',
+        entity.entityId,
+      );
+    }
+    if (
+      entity.searchKey &&
+      searchKeyLayoutDigest(entity.searchKey) !==
+        (oldEntity.searchKey
+          ? searchKeyLayoutDigest(oldEntity.searchKey)
+          : null)
+    ) {
+      elements.push(
+        deferredGeneratedColumnElement(
+          entity.entityId,
+          searchKeyLayoutDigest(entity.searchKey),
+          entity.searchKey.physicalName,
+        ),
+      );
+    }
     const oldFoldedColumnNames = new Set(
       (oldEntity.foldedColumns ?? []).map((column) => column.physicalName),
     );
@@ -3356,9 +3517,12 @@ export function validatePhysicalMappingRecords(
 export function validateStorageRendererStatements(
   statements: readonly StorageRendererStatement[],
 ): CompilerDiagnostic[] {
-  const admitted: ReadonlySet<string> = new Set(
-    Object.keys(STORAGE_COMPATIBILITY_MATRIX),
-  );
+  // The one drop admitted by name: a search-key rebuild drops and re-adds the
+  // derived, generated key column in one statement (no business data).
+  const admitted: ReadonlySet<string> = new Set([
+    ...Object.keys(STORAGE_COMPATIBILITY_MATRIX),
+    'dropDerivedSearchKeyColumn',
+  ]);
   return statements.flatMap((statement, index) =>
     admitted.has(statement.kind)
       ? []
@@ -3759,6 +3923,17 @@ function element(
   };
 }
 
+export function searchKeyLayoutDigest(key: StorageSearchKeyTarget): string {
+  return createHash('sha256')
+    .update(
+      JSON.stringify(
+        key.segments.map((segment) => [segment.sourceColumn, segment.tag]),
+      ),
+      'utf8',
+    )
+    .digest('hex');
+}
+
 function deferredGeneratedColumnElement(
   subjectId: string,
   fieldId: string,
@@ -4056,4 +4231,49 @@ function compareMappings(
 
 function compare(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
+}
+
+/**
+ * LIST-SEARCH: the fields that store another record's id, read from relation
+ * metadata rather than from the field's name. A field is a reference when a
+ * declaration pairs it with a `reference` (a List column, an editor field, a
+ * composition column) or names it in a Record form's `references`. Pinned
+ * inventory references are added by the caller.
+ */
+function searchRecordReferenceFieldIds(
+  revision: VersionedNormalizedApplicationPackage,
+): Set<string> {
+  const ids = new Set<string>();
+  const idOf = (value: unknown): string | null =>
+    typeof value === 'string'
+      ? value
+      : value !== null &&
+          typeof value === 'object' &&
+          typeof (value as { targetId?: unknown }).targetId === 'string'
+        ? (value as { targetId: string }).targetId
+        : null;
+  const add = (value: unknown): void => {
+    const id = idOf(value);
+    if (id) ids.add(id);
+  };
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item);
+      return;
+    }
+    if (node === null || typeof node !== 'object') return;
+    const record = node as Record<string, unknown>;
+    if (record.reference !== null && typeof record.reference === 'object') {
+      add(record.field);
+      add(record.fieldId);
+    }
+    if (Array.isArray(record.references))
+      for (const reference of record.references)
+        if (reference !== null && typeof reference === 'object')
+          add((reference as { field?: unknown }).field);
+    for (const value of Object.values(record)) visit(value);
+  };
+  visit(revision.surfaces);
+  visit(revision.operations);
+  return ids;
 }

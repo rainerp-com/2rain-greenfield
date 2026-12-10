@@ -66,6 +66,9 @@ test('workflow-free canonical bytes, release closure and verification evidence m
       }),
   );
   // Captured on the pre-workflow trunk at 840c1b48 with these fixture identities.
+  // Re-derived by LIST-SEARCH-1: adopting compiler profile v4 moved the root,
+  // the closure and the evidence (was 83599963..., 0c911a5c..., e91baf95...);
+  // the definition bytes did not move.
   assert.deepEqual(
     {
       definition: hash(partyDefinitionBytes(fixture.definition)),
@@ -77,11 +80,11 @@ test('workflow-free canonical bytes, release closure and verification evidence m
       definition:
         '210383a2569e8e1b4493194f6cae60c12da52bc4da587871cb532289d721710b',
       releaseRoot:
-        '83599963b0ae19973cb2124a48df2a96a65b30112aa55a70bf1ec9cfcb80c9df',
+        '306b08c862274e66b078f6e833851daff88ac5cde3238f43da3d5bb82926e7b9',
       artifactClosureDigest:
-        '0c911a5c3fa5997712083d1bd81bb5773e33982892c57f62216b5fad497c48a6',
+        'cbae8264a067a20d0e1e693f49edf8b33beda2027e9c53e531d5ec83d4b3638b',
       evidence:
-        'e91baf95197908f66351e8336a021f8da9082cc1565d9463cd9624823d3b0fda',
+        'b81afbe441d375ae891901bfcbe7f58eca0dd8a7cbb5dcc780534528bc4b6bc5',
     },
   );
 });

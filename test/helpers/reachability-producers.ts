@@ -146,6 +146,7 @@ export const reachabilityProducers = [
     'test/unit/signature-slot-consent-plan.test.ts',
     'test/unit/signature-slot-form.test.ts',
     'test/unit/contract-signing-http.test.ts',
+    'test/unit/search-key.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
@@ -227,6 +228,8 @@ export const reachabilityProducers = [
   // LINKED-STEP-S1: shard 68 (65-67 are held by parallel lanes).
   postgresSuiteProducer('postgres-68', 'postgres', 'test:postgres:68'),
   postgresSuiteProducer('postgres-69', 'postgres', 'test:postgres:69'),
+  // LIST-SEARCH-1: shard 70.
+  postgresSuiteProducer('postgres-70', 'postgres', 'test:postgres:70'),
   // WORK-LOG-1: shard 71 (70 is allocated to a parallel lane).
   postgresSuiteProducer('postgres-71', 'postgres', 'test:postgres:71'),
   postgresSuiteProducer('postgres-72', 'postgres', 'test:postgres:72'),

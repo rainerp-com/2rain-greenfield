@@ -25,6 +25,10 @@ import {
   physicalNameFor,
   type StorageTransitionEnvelope,
 } from '../../packages/compiler/src/index.js';
+import {
+  searchKeyLayoutDigest,
+  type StorageTargetPayloadV1,
+} from '../../packages/compiler/src/storage.js';
 import { hashBytes } from '../../packages/compiler/src/hash.js';
 import { HASH_DOMAINS } from '../../packages/compiler/src/protocol.js';
 import {
@@ -185,7 +189,15 @@ test('revision two adds one optional field to storage and the existing form', ()
   assert.equal(transition.fromReleaseRoot, first.releaseRoot);
   assert.equal(transition.kind, 'storageTransitionEnvelope');
   assert.equal(transition.schemaVersion, STORAGE_TRANSITION_ENVELOPE_VERSION);
-  assert.equal(transition.elements.length, 1);
+  // The new optional field, plus (compiler profile v4, LIST-SEARCH-1) the
+  // deferred rebuild of the item's grown search key, identified by its layout.
+  assert.equal(transition.elements.length, 2);
+  const itemKey = projectionPayload<StorageTargetPayloadV1>(
+    second,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  ).entities.find(
+    (entity) => entity.entityId === 'northstar.bootstrap:entity.item',
+  )!.searchKey!;
   assert.match(transition.elements[0]?.elementId ?? '', /^[0-9a-f]{64}$/);
   assert.deepEqual(
     transition.elements.map(({ elementId, ...element }) => {
@@ -214,6 +226,37 @@ test('revision two adds one optional field to storage and the existing form', ()
         physicalObjectName: physicalNameFor(
           'column',
           'northstar.bootstrap:field.item_description',
+        ),
+        schemaVersion: STORAGE_ELEMENT_CONTRACT_VERSION,
+        scope: {
+          keyColumns: ['tenant_id', 'environment_id'],
+          kind: 'tenantEnvironment',
+        },
+        storageDomain: 'managedModule',
+        storageGeneration: 'dedicatedTyped/v1',
+        subjectId: 'northstar.bootstrap:entity.item',
+      },
+      {
+        classification: {
+          dataEffect: 'rowMutation',
+          operationalRisk: 'onlineStrategyRequired',
+          preparationValidity: 'deferredOnlineFamily',
+          semanticEffect: 'additive',
+        },
+        coexistence: {
+          admission: 'deferred',
+          newRead: 'requiresReadFallback',
+          newWrite: 'compatible',
+          oldRead: 'compatible',
+          oldWrite: 'compatible',
+        },
+        coexistenceImpact: 'requiresReadFallback',
+        declaredDependencyIds: [],
+        fieldId: searchKeyLayoutDigest(itemKey),
+        kind: 'addColumn',
+        physicalObjectName: physicalNameFor(
+          'column',
+          'northstar.bootstrap:entity.item/search-key-v1',
         ),
         schemaVersion: STORAGE_ELEMENT_CONTRACT_VERSION,
         scope: {
