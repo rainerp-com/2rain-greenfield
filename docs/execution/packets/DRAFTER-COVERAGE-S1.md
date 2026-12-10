@@ -1,6 +1,6 @@
 # DRAFTER-COVERAGE-S1 — the AI drafter creates, edits and retires document templates through the screen form's own builder
 
-Status: BUILT
+Status: AMENDED (integrates on TRAIN-2; full CI rides TRAIN-3)
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48557366506 (green on e94c9b481, the merge of origin/main)
 LIGHT mode (owner 2026-12-10): one code review after. Not Critical by pathspec: no migration, no grant SQL, no rung, no
 runtime change. Slice 1 of `docs/design-notes/DRAFTER-COVERAGE.md` (design: `DRAFTER-COVERAGE-DESIGN.md`). Stops: none.
@@ -67,3 +67,11 @@ CI: full tier green on `6b054ffbb` (URL above). The new test is registered in th
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"DRAFTER-COVERAGE-S1","base":"506750fd6cedcc70ecb109ed580564d5a7d63ce3","head":"6b054ffbb1c854cc81da368d4e9d005fbe8e419d","changedPaths":["apps/web/src/document-template-form.ts","package.json","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/ai-draft.ts","packages/customization/src/document-template-draft.ts","packages/customization/src/index.ts","test/agent/build-eval-cases.ts","test/architecture/repository-hygiene.test.ts","test/evidence/DOCS-1.expected-red.json","test/evidence/DRAFTER-COVERAGE-S1.expected-red.json","test/helpers/reachability-producers.ts","test/unit/document-template-draft.test.ts","test/unit/rental-customize-discovery.test.ts"],"symbols":[{"path":"packages/customization/src/document-template-draft.ts","name":"draftDocumentTemplate"},{"path":"packages/customization/src/document-template-draft.ts","name":"draftDocumentTemplateRetirement"},{"path":"packages/customization/src/ai-draft.ts","name":"documentTemplatePromptLines"}]}
 ```
+
+## Integration update (2026-12-10)
+Merged `origin/packet/TRAIN-2` (two-parent; shared registration files by union, `node scripts/regen-shared.mjs`).
+- `test/unit/fab-project-discovery.test.ts` B30 `drafter: false` -> `true`: this packet makes the drafter cover
+  `addDocumentTemplateRevision`, so the fab audit's drafter column says yes. B31 and the final compile failures were
+  knock-ons (B30's assertion aborted before its template joined the chain); no pin of theirs changed.
+- `FAB-PROJECT-GAPS.md` B30-B34 row and `RENTAL-CUSTOMIZE-GAPS.md` S23 row and drafter summary: templates now yes.
+- `rental-customize-discovery.test.ts` S23 already pinned `drafter: true`; unchanged.
