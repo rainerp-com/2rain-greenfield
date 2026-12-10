@@ -31,6 +31,7 @@ const suiteDefinitions = [
     discoveryPattern: 'test/unit/**/*.test.ts',
     expectedFiles: [
       'test/unit/address-connector.test.ts',
+      'test/unit/ai-coverage-reachability.test.ts',
       'test/unit/apply-split-digests.test.ts',
       'test/unit/billing-binding-customize.test.ts',
       'test/unit/booking-slot-tracked.test.ts',
