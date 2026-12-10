@@ -1,7 +1,7 @@
 # LINK-SET-LATER-S2 — the system knows what depends on a link, and counts the customer links a change would stop
 
 Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48482242938
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48546469815
 
 Full mode, tier Critical (migration 0138). Base: #230 (S1) unmerged, so S1's tip with `origin/main` (#228) merged in
 (`1f06352b`): S1's suite moved 75 -> 76 (75 is BOOKING-START-GUARD-1); S1's unit file restored to the reachability list.
@@ -59,7 +59,7 @@ S1 gaps still owed before S3: G1-G4, G5-required, G6, G7 single-company actor, G
 - Local (Node 22.22.2): typecheck, build typecheck, eslint, prettier; `test:unit` 1402/1402 (round 0); unit
   `link-set-dependents` 8/8; PostgreSQL `link-set-open-links` 5/5, `link-set-later` 17/17.
 - Schema snapshot regenerated locally on a C-collation cluster (the CI artifact host is not reachable from this lane).
-- Full CI: line 4, at `f116a37eb` (round 0 green at `7069fb0eb`, run 48452061918). PR run 48463895669 was red once on
+- Full CI: line 4, at `314ce22d8` (main merged after #225, #232; `f116a37eb` green in run 48482242938) (round 0 green at `7069fb0eb`, run 48452061918). PR run 48463895669 was red once on
   shard 75 (booking-start-guard, a pooled connection killed by the world's DROP DATABASE WITH (FORCE)); it passed on re-run.
 
 ## Test it yourself
