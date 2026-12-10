@@ -83,10 +83,10 @@ interface StateWriter {
 export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
   Object.freeze({
     'packages/postgres-provider/src/module-runtime-interpreter.ts': {
-      updates: 4,
+      updates: 5,
       names: true,
       reason:
-        'transitionRecordState names each move (recordTransitions). The updateRecord input contract excludes state fields. Archive and restore write the archive column. After rechecking the preview and live claims, executeLineFill increments only the locked header revision for the trusted tenant, environment and authorized company.',
+        'transitionRecordState names each move (recordTransitions). The updateRecord input contract excludes state fields. Archive and restore write the archive column. After rechecking the preview and live claims, executeLineFill increments only the locked header revision for the trusted tenant, environment and authorized company. LINK-SET-LATER-S1: setRecordLink writes one optional link column and the revision (never a state field).',
     },
     'packages/postgres-provider/src/purchasing-order-lifecycle.ts': {
       updates: 2,

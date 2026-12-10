@@ -1,4 +1,4 @@
-// postgres-suite: postgres-80 (estimate 300 s)
+// postgres-suite: postgres-77 (estimate 300 s)
 /**
  * LINKED-STEP S2 (docs/design-notes/LINKED-STEP.md §11 S2, §12 T19, rulings
  * Q8, R1-R4): completing a Pickup, confirmed by a person, also does Return on

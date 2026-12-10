@@ -2088,6 +2088,17 @@ export function partyFieldColumn(
   return column.physicalName;
 }
 
+/** The columns the party's stored search key reads (compiler profile v4), in order. */
+export function partySearchKeyColumns(compiledApplication: unknown): string[] {
+  const party = storageTarget(
+    parseCompiledApplication(compiledApplication).application.compiled,
+  ).entities.find((entity) => entity.entityId === 'northstar.app:entity.party');
+  assert.ok(party);
+  return (party.searchKey?.segments ?? []).map(
+    (segment) => segment.sourceColumn,
+  );
+}
+
 export function storageTarget(
   compiled: CompileSuccess,
 ): StorageTargetPayloadV1 {
@@ -3095,6 +3106,29 @@ async function assertSyntheticReplayConvergesOnRecordedHeadSchema(
   }
   const namesAddedColumn = (row: unknown) =>
     JSON.stringify(row).includes(addedColumn);
+  // The added column's table carries a stored search key (compiler profile
+  // v4): the edge grows it to read the new column, so its key row is compared
+  // by what it reads rather than byte for byte with the recorded head's.
+  const addedRelation = actual.columns.find(
+    (row) => row.column_name === addedColumn,
+  )?.relation;
+  const isAddedTableKey = (row: unknown) => {
+    const value = row as {
+      column_default?: unknown;
+      generated_kind?: unknown;
+      relation?: unknown;
+    };
+    return (
+      value.relation === addedRelation &&
+      value.generated_kind === 's' &&
+      String(value.column_default).includes('nsm_search_key_v1')
+    );
+  };
+  const grownKeys = actual.columns.filter(isAddedTableKey);
+  assert.ok(
+    grownKeys.length <= 1 && grownKeys.every((row) => namesAddedColumn(row)),
+    'the grown search key reads the added column',
+  );
   assert.deepEqual(
     Object.fromEntries(
       Object.entries(actual).map(([key, value]) => [
@@ -3104,12 +3138,21 @@ async function assertSyntheticReplayConvergesOnRecordedHeadSchema(
           : value,
       ]),
     ),
-    expected,
+    Object.fromEntries(
+      Object.entries(expected as Record<string, unknown>).map(
+        ([key, value]) => [
+          key,
+          Array.isArray(value)
+            ? value.filter((row) => !isAddedTableKey(row))
+            : value,
+        ],
+      ),
+    ),
     'a replay across the added-column edge converges on the recorded head catalog',
   );
   assert.deepEqual(
     actual.columns
-      .filter(namesAddedColumn)
+      .filter((row) => namesAddedColumn(row) && !isAddedTableKey(row))
       .map((row) => row.column_name as string),
     [addedColumn],
   );
