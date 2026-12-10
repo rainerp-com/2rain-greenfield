@@ -89,12 +89,11 @@ export const DocumentGenerationDraft = z.strictObject({
   label: z.string().trim().min(1).max(60),
   raiseFrom: id,
   creates: id,
-  backLink: id,
+  // Empty reaches the draft's own sentence (Choose the link ...).
+  backLink: z.string().max(200),
   whenStates: z.array(id).min(1).max(12).optional(),
   copy: pairs,
-  copyLines: z
-    .strictObject({ from: id, to: id, copy: pairs.min(1) })
-    .optional(),
+  copyLines: z.strictObject({ from: id, to: id, copy: pairs }).optional(),
   repeat: z.enum(['once', 'eachPress']).optional(),
 });
 export type DocumentGenerationChoice = z.infer<typeof DocumentGenerationDraft>;
@@ -403,6 +402,10 @@ export function draftDocumentGeneration(
           ? `Choose listed line tables to copy: ${target.lineTables.map((l) => `${l.fromLabel} into ${l.toLabel}`).join(', ')}.`
           : `${target.sourceLabel} has no lines that can be copied into ${target.entityLabel}.`,
       );
+    if (!choice.copyLines.copy.length)
+      throw new Error(
+        `Choose at least one value to copy into the ${lines.toLabel} lines, or choose No lines.`,
+      );
     const problem = copiesProblem(
       lines.copies,
       choice.copyLines.copy,
@@ -443,5 +446,5 @@ export function documentGenerationSentence(
   const states = member.gate?.states.map(
     (s) => target.states.find((x) => x.id === s)?.label ?? s,
   );
-  return `“${member.label}” on a ${target.sourceLabel} creates a ${target.entityLabel} that links back${parts.length ? `, copying ${parts.join(', ')}` : ''}${t.repeat === 'eachPress' ? '; every press creates another' : '; once per record'}${states ? `; only while ${states.join(' or ')}` : ''}.`;
+  return `“${member.label}” on a ${target.sourceLabel} creates a ${target.entityLabel} that links back${target.backLinks.length > 1 ? ` through ${target.backLinks.find((b) => b.id === t.backLink)?.label ?? 'its link'}` : ''}${parts.length ? `, copying ${parts.join(', ')}` : ''}${t.repeat === 'eachPress' ? '; every press creates another' : '; once per record'}${states ? `; only while ${states.join(' or ')}` : ''}.`;
 }

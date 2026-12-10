@@ -896,7 +896,11 @@ export async function renderCustomizeScreen(
         : null;
     // CUSTOMIZE-FORMS-2: a submission a schema refuses (a missing or
     // tampered choice) reaches the owner as a sentence, never raw JSON.
-    if (error instanceof Error && error.name === 'ZodError')
+    if (
+      submission?.action === 'draft' &&
+      error instanceof Error &&
+      error.name === 'ZodError'
+    )
       return failure(
         'Some choices on that form are missing or were not offered. Open Customize again and choose from the lists.',
         code,
@@ -3334,20 +3338,46 @@ function ratePlanSubmission(
 function documentGenerationForms(
   targets: readonly DocumentGenerationTarget[],
 ): string {
+  // Never pre-select the first by field order: a choice is preselected only
+  // when it is the one choice or the one whose label matches; otherwise the
+  // owner is asked ("Choose...").
+  const choose = (
+    choices: readonly (readonly [string, string])[],
+    match: string,
+    matchOf: (id: string) => string,
+  ) => {
+    if (choices.length === 1) return options(choices);
+    const same = choices.filter(
+      ([id]) => matchOf(id).toLowerCase() === match.toLowerCase(),
+    );
+    return `<option value="">Choose...</option>${options(choices, same.length === 1 ? same[0]![0] : undefined)}`;
+  };
   const copySelect = (
     name: string,
     copy: DocumentGenerationTarget['header'][number],
   ) =>
-    `<label>${escapeHtml(copy.toLabel)}${copy.required ? ' (required)' : ''} <select name="${escapeHtml(name)}">${copy.required ? '' : '<option value="">Not copied</option>'}${options(copy.from.map((f) => [f.id, `from ${f.label}`]))}</select></label>`;
+    `<label>${escapeHtml(copy.toLabel)}${copy.required ? ' (required)' : ''} <select name="${escapeHtml(name)}">${
+      copy.required
+        ? choose(
+            copy.from.map((f) => [f.id, `from ${f.label}`] as const),
+            copy.toLabel,
+            (id) => copy.from.find((f) => f.id === id)?.label ?? '',
+          )
+        : `<option value="">Not copied</option>${options(copy.from.map((f) => [f.id, `from ${f.label}`]))}`
+    }</select></label>`;
   return targets
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>A button on ${escapeHtml(t.sourceLabel)} creates a ${escapeHtml(t.entityLabel)}</legend><p>A person presses it on a ${escapeHtml(t.sourceLabel)} to create a ${escapeHtml(t.entityLabel)} that links back, with the values below copied. It never sets an amount you did not copy.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="raiseFrom" value="${escapeHtml(t.source)}"><input type="hidden" name="creates" value="${escapeHtml(t.entity)}"><label>Button name <input name="label" maxlength="60" required value="${escapeHtml(`Create ${t.entityLabel.toLowerCase()}`)}"></label><label>Link back <select name="backLink">${options(t.backLinks.map((b) => [b.id, b.label]))}</select></label><fieldset><legend>Copy into the ${escapeHtml(t.entityLabel)}</legend>${t.header.map((c) => copySelect(`copy ${c.to}`, c)).join('')}</fieldset>${
+        `<form method="post"><fieldset class="panel"><legend>A button on ${escapeHtml(t.sourceLabel)} creates a ${escapeHtml(t.entityLabel)}</legend><p>A person presses it on a ${escapeHtml(t.sourceLabel)} to create a ${escapeHtml(t.entityLabel)} that links back, with the values below copied. It never sets an amount you did not copy.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="raiseFrom" value="${escapeHtml(t.source)}"><input type="hidden" name="creates" value="${escapeHtml(t.entity)}"><label>Button name <input name="label" maxlength="60" required value="${escapeHtml(`Create ${t.entityLabel.toLowerCase()}`)}"></label><label>Link back <select name="backLink">${choose(
+          t.backLinks.map((b) => [b.id, b.label] as const),
+          t.sourceLabel,
+          (id) => t.backLinks.find((b) => b.id === id)?.label ?? '',
+        )}</select></label><fieldset><legend>Copy into the ${escapeHtml(t.entityLabel)}</legend>${t.header.map((c) => copySelect(`copy ${c.to}`, c)).join('')}</fieldset>${
           t.lineTables.length
             ? `<label>Copy lines <select name="lines"><option value="">No lines</option>${options(t.lineTables.map((l) => [pair(l.from, l.to), `each ${l.fromLabel} line as a ${l.toLabel} line`]))}</select></label>${t.lineTables
                 .map(
                   (l) =>
-                    `<fieldset><legend>${escapeHtml(l.fromLabel)} into ${escapeHtml(l.toLabel)} (when chosen above)</legend>${l.copies.map((c) => copySelect(`line ${l.to} ${c.to}`, c)).join('')}</fieldset>`,
+                    `<fieldset><legend>${escapeHtml(l.fromLabel)} into ${escapeHtml(l.toLabel)} (when chosen above)</legend>${l.copies.map((c) => copySelect(`line ${l.from} ${l.to} ${c.to}`, c)).join('')}</fieldset>`,
                 )
                 .join('')}`
             : ''
@@ -3394,7 +3424,9 @@ function documentGenerationSubmission(
       copyLines: {
         from: fromLines,
         to: toLines,
-        copy: lines ? chosen(lines.copies, `line ${lines.to} `) : [],
+        copy: lines
+          ? chosen(lines.copies, `line ${lines.from} ${lines.to} `)
+          : [],
       },
     }),
     ...(repeat && { repeat }),

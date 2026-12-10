@@ -211,7 +211,7 @@ export const DRAFTER_KINDS = {
   addBookingSlotTasks: {
     input: BookingSlotTasksDraft,
     guidance:
-      "Give a listed booking role (slotId) the Hold, Confirm and Cancel Tasks its owner's record page lacks, so a person books from the record. Only listed roles; action is always add.",
+      "Give a listed booking role (slotId) the Hold, Confirm and Cancel Tasks its owner's record page lacks, so a person books from the record (Hold takes effect when pressed; Confirm and Cancel are each confirmed by a person; the page also gets the 'See <Owner> bookings' read). The Tasks are offered in every state of the record until a state limit is set; limitBookingStates (BOOKING-SLOT-UI-3) is being built to limit them. Only listed roles; action is always add.",
   },
   bindRatePlan: {
     input: BindRatePlanDraft,

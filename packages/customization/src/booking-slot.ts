@@ -187,7 +187,11 @@ export const BookableResourceDraft = z.strictObject({
 });
 export const BookingSlotTasksDraft = z.strictObject({
   kind: z.literal('addBookingSlotTasks'),
-  bookingSlotTasks: z.strictObject({ action: z.literal('add'), slotId: id }),
+  // An empty slot reaches the draft's own sentence (Choose a listed role).
+  bookingSlotTasks: z.strictObject({
+    action: z.literal('add'),
+    slotId: z.string().max(200),
+  }),
 });
 export const BookingSlotDraft = z.strictObject({
   kind: z.literal('declareBookingSlot'),

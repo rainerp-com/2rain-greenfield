@@ -152,5 +152,5 @@ export function draftBookingSlotTasksChoice(
 
 /** The sentence the form shows for a role. */
 export function bookingSlotTasksSentence(target: BookingSlotTasksTarget) {
-  return `Adds ${target.missing.join(', ')} for ${target.roleLabel} to the ${target.ownerLabel} page, so a person books it from the record. A person confirms each.`;
+  return `Adds ${target.missing.join(', ')} for ${target.roleLabel} to the ${target.ownerLabel} page, so a person books it from the record. Hold takes effect when pressed; a person confirms each Confirm and Cancel. The page also gets “See ${target.ownerLabel} bookings”, a read of its bookings. The Tasks are offered in every state of the ${target.ownerLabel} until a state limit is set (limitBookingStates, built in BOOKING-SLOT-UI-3).`;
 }

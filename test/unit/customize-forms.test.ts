@@ -958,7 +958,9 @@ test('docgen: the screen form drafts the fixture bytes, and they apply (inspecti
       assert.ok(optionValue(html, String(pair.from)));
     }
     for (const pair of lines.map as Row[])
-      form[`line ${String(lines.to)} ${String(pair.to)}`] = String(pair.from);
+      form[
+        `line ${String(lines.from)} ${String(lines.to)} ${String(pair.to)}`
+      ] = String(pair.from);
     const response = await page.submit(form);
     assert.equal(response.statusCode, 200, response.html);
     assert.match(response.html, /that links back, copying/u);
@@ -1067,26 +1069,47 @@ test('docgen: every listed choice applies; an unlisted one is refused before app
         applies({ ...base, whenStates: [state.id] });
       applies({ ...base, repeat: 'eachPress' });
       const required = t.header.find((c) => c.required);
-      const wrong: Row[] = [
-        { ...base, creates: t.source },
-        { ...base, backLink: `${t.backLinks[0]!.id}_x` },
-        { ...base, whenStates: ['northstar.app:state.x'] },
-        { ...base, copy: [...(base.copy as Row[]), { from: 'x', to: 'y' }] },
-        { ...base, copyLines: { from: 'x', to: 'y', copy: [] } },
-        { ...base, ids: {} },
-        { ...base, amount: 1 },
+      const wrong: [Row, RegExp][] = [
+        [
+          { ...base, creates: t.source },
+          /Choose a listed pair of company-owned/u,
+        ],
+        [
+          { ...base, backLink: `${t.backLinks[0]!.id}_x` },
+          /Choose the link on .* that points back/u,
+        ],
+        [
+          { ...base, whenStates: ['northstar.app:state.x'] },
+          /Choose states of .*|has no lifecycle/u,
+        ],
+        [
+          { ...base, copy: [...(base.copy as Row[]), { from: 'x', to: 'y' }] },
+          /Choose a listed field or link of .* to copy into/u,
+        ],
+        [
+          { ...base, copyLines: { from: 'x', to: 'y', copy: [] } },
+          /Choose listed line tables to copy|has no lines that can be copied/u,
+        ],
+        [{ ...base, ids: {} }, /unrecognized|Unrecognized/u],
+        [{ ...base, amount: 1 }, /unrecognized|Unrecognized/u],
         ...(required
           ? [
-              {
-                ...base,
-                copy: (base.copy as Row[]).filter((p) => p.to !== required.to),
-              },
+              [
+                {
+                  ...base,
+                  copy: (base.copy as Row[]).filter(
+                    (p) => p.to !== required.to,
+                  ),
+                },
+                /Copy a value into .*: required on /u,
+              ] as [Row, RegExp],
             ]
           : []),
       ];
-      for (const input of wrong)
+      for (const [input, message] of wrong)
         assert.throws(
           () => draftDocumentGeneration(offered, input),
+          message,
           JSON.stringify(input),
         );
     }
@@ -1262,4 +1285,423 @@ test('booking Tasks: a role declared with its Tasks is not offered', () => {
   const types = appliedOver(appBase, docgenTypes());
   assert.equal(bookingSlotTasksTargets(types).length, 0);
   assert.ok(documentGenerationTargets(types).length > 0);
+});
+
+// ---------------------------------------- fix round 1 (CUSTOMIZE-FORMS-2)
+
+/**
+ * Plan -> Order: two line tables (Tasks, Materials) copy into one (Lines);
+ * the Order has two links back to the Plan (Origin plan, Parent plan) and a
+ * required Customer link the Plan fills from two links (Billing customer,
+ * Site customer). The Plan has a lifecycle for a state gate.
+ */
+function fixRoundCase(backLinkLabels = ['Origin plan', 'Parent plan']) {
+  const text = (label: string, required = false) => ({
+    label,
+    type: 'text',
+    required,
+  });
+  const patches = [
+    {
+      kind: 'addRecordType',
+      label: 'Customer',
+      companyOwnership: 'entityOwned',
+      fields: [text('Name', true)],
+    },
+    {
+      kind: 'addRecordType',
+      label: 'Plan',
+      companyOwnership: 'entityOwned',
+      fields: [text('Name', true)],
+    },
+    {
+      kind: 'addRecordType',
+      label: 'Order',
+      companyOwnership: 'entityOwned',
+      fields: [text('Name', true)],
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: ent('plan'),
+      initial: 'Draft',
+      states: [
+        { label: 'Draft', role: 'inProgress' },
+        { label: 'Agreed', role: 'success' },
+      ],
+      transitions: [{ from: 'Draft', to: 'Agreed', label: 'Agree' }],
+    },
+    ...backLinkLabels.map((label) => ({
+      kind: 'addLink',
+      entity: ent('order'),
+      label,
+      target: ent('plan'),
+      required: false,
+    })),
+    ...['Billing customer', 'Site customer'].map((label) => ({
+      kind: 'addLink',
+      entity: ent('plan'),
+      label,
+      target: ent('customer'),
+      required: false,
+    })),
+    {
+      kind: 'addLink',
+      entity: ent('order'),
+      label: 'Customer',
+      target: ent('customer'),
+      required: true,
+    },
+    ...[
+      [ent('plan'), 'Tasks'],
+      [ent('plan'), 'Materials'],
+      [ent('order'), 'Lines'],
+    ].map(([entity, label]) => ({
+      kind: 'addLineTable',
+      entity,
+      label,
+      fields: [{ label: 'Part', type: 'text' }],
+    })),
+  ];
+  const on = appliedOver(appBase, ...patches);
+  const targets = customizationTargets(on as never);
+  const offered = (targets.documentGenerations ?? []).find(
+    (t) => t.source === ent('plan') && t.entity === ent('order'),
+  )!;
+  assert.ok(offered, JSON.stringify(targets.documentGenerations));
+  return { on, targets, offered };
+}
+/** The form for one pair, so another pair's selects are not read. */
+const formOf = (html: string, t: DocumentGenerationTarget) =>
+  html
+    .split('<form ')
+    .find((f) =>
+      f.includes(
+        `name="raiseFrom" value="${t.source}"><input type="hidden" name="creates" value="${t.entity}"`,
+      ),
+    ) ?? '';
+/** The required Name copy every form of the pair must also carry. */
+const nameCopy = (t: DocumentGenerationTarget) => {
+  const name = t.header.find((h) => h.toLabel === 'Name')!;
+  return { from: name.from[0]!.id, to: name.to };
+};
+const selectOf = (form: string, name: string) =>
+  new RegExp(`<select name="${name}">.*?</select>`, 'u').exec(form)?.[0] ?? '';
+
+test('docgen: two source line tables into one target keep their own copies, by name and through the screen', async () => {
+  const { targets, offered } = fixRoundCase();
+  assert.equal(offered.lineTables.length, 2);
+  const html = (await screen(targets, []).overview()).html;
+  for (const l of offered.lineTables)
+    assert.ok(
+      html.includes(`name="line ${l.from} ${l.to} ${l.copies[0]!.to}"`),
+      `${l.fromLabel} has its own select`,
+    );
+  for (const chosen of offered.lineTables) {
+    const drafted: unknown[] = [];
+    const form: Record<string, string> = {
+      kind: 'declareDocumentGeneration',
+      raiseFrom: offered.source,
+      creates: offered.entity,
+      label: 'Create order',
+      backLink: offered.backLinks[0]!.id,
+      repeat: 'once',
+      lines: `${chosen.from} ${chosen.to}`,
+    };
+    for (const c of offered.header.filter((h) => h.required))
+      form[`copy ${c.to}`] = c.from[0]!.id;
+    // Every source table's select is submitted, as a browser would.
+    for (const l of offered.lineTables)
+      for (const c of l.copies)
+        form[`line ${l.from} ${l.to} ${c.to}`] = c.from[0]!.id;
+    const response = await screen(targets, drafted).submit(form);
+    assert.equal(response.statusCode, 200, response.html);
+    const lines = ((drafted[0] as Row).target as Row).lines as Row;
+    assert.equal(lines.from, chosen.from);
+    assert.deepEqual(
+      (lines.map as Row[]).map((m) => m.from),
+      chosen.copies.map((c) => c.from[0]!.id),
+    );
+    // The two tables' fields are different: the copy is the chosen table's.
+    for (const other of offered.lineTables.filter((l) => l !== chosen))
+      assert.notDeepEqual(
+        (lines.map as Row[]).map((m) => m.from),
+        other.copies.map((c) => c.from[0]!.id),
+      );
+  }
+});
+
+test('docgen: no link or required copy is pre-selected by field order; the draft refuses the empty choice with a sentence', async () => {
+  const { targets, offered } = fixRoundCase();
+  const html = (await screen(targets, []).overview()).html;
+  const back = selectOf(formOf(html, offered), 'backLink');
+  assert.match(back, /<option value="">Choose\.\.\.<\/option>/u);
+  assert.ok(!back.includes('selected'), back);
+  const customer = offered.header.find((h) => h.toLabel === 'Customer')!;
+  assert.ok(customer.required);
+  assert.equal(customer.from.length, 2);
+  const copy = selectOf(formOf(html, offered), `copy ${customer.to}`);
+  assert.match(copy, /<option value="">Choose\.\.\.<\/option>/u);
+  assert.ok(!copy.includes('selected'), copy);
+  const form: Record<string, string> = {
+    kind: 'declareDocumentGeneration',
+    raiseFrom: offered.source,
+    creates: offered.entity,
+    label: 'Create order',
+    backLink: offered.backLinks[0]!.id,
+    repeat: 'once',
+    lines: '',
+    [`copy ${nameCopy(offered).to}`]: nameCopy(offered).from,
+    [`copy ${customer.to}`]: customer.from[0]!.id,
+  };
+  for (const [submitted, message] of [
+    [{ ...form, backLink: '' }, /Choose the link on Order that points back/u],
+    [
+      { ...form, [`copy ${customer.to}`]: '' },
+      /Copy a value into Customer: required on Order\./u,
+    ],
+  ] as const) {
+    const drafted: unknown[] = [];
+    const response = await screen(targets, drafted).submit(submitted);
+    assert.notEqual(response.statusCode, 200);
+    assert.match(response.html, message);
+    assert.doesNotMatch(response.html, /ZodError|"code":|missing or were not/u);
+    assert.equal(drafted.length, 0);
+  }
+});
+
+test('docgen: a link is pre-selected only when one choice or its label matches', async () => {
+  // The one link labelled like the source record type is chosen for the owner.
+  const same = fixRoundCase(['Plan', 'Parent plan']);
+  const back = selectOf(
+    formOf((await screen(same.targets, []).overview()).html, same.offered),
+    'backLink',
+  );
+  assert.match(back, /<option value="[^"]*" selected>Plan<\/option>/u);
+  // One back link: nothing to choose, nothing to skip.
+  const one = fixRoundCase(['Origin plan']);
+  const only = selectOf(
+    formOf((await screen(one.targets, []).overview()).html, one.offered),
+    'backLink',
+  );
+  assert.doesNotMatch(only, /Choose\.\.\./u);
+  assert.equal(one.offered.backLinks.length, 1);
+});
+
+test('docgen: the form preview names the back link and the state and press rules, through the screen', async () => {
+  const { targets, offered } = fixRoundCase();
+  const customer = offered.header.find((h) => h.toLabel === 'Customer')!;
+  const agreed = offered.states.find((s) => s.label === 'Agreed')!;
+  const drafted: unknown[] = [];
+  const response = await screen(targets, drafted).submit({
+    kind: 'declareDocumentGeneration',
+    raiseFrom: offered.source,
+    creates: offered.entity,
+    label: 'Create order',
+    backLink: offered.backLinks.find((b) => b.label === 'Parent plan')!.id,
+    [`copy ${nameCopy(offered).to}`]: nameCopy(offered).from,
+    [`copy ${customer.to}`]: customer.from[0]!.id,
+    'state 0': agreed.id,
+    lines: '',
+    repeat: 'eachPress',
+  });
+  assert.equal(response.statusCode, 200, response.html);
+  assert.match(response.html, /that links back through Parent plan/u);
+  assert.match(response.html, /every press creates another/u);
+  assert.match(response.html, /only while Agreed/u);
+  assert.doesNotMatch(response.html, /each .* line as a/u);
+  const member = drafted[0] as Row;
+  assert.deepEqual((member.gate as Row).states, [agreed.id]);
+  assert.equal((member.target as Row).repeat, 'eachPress');
+  assert.equal((member.target as Row).lines, undefined);
+  // The preview lists exactly the fields copied.
+  assert.deepEqual(
+    ((member.target as Row).header as Row[]).map((p) => p.to),
+    offered.header.filter((h) => h.required).map((h) => h.to),
+  );
+});
+
+test('docgen: Approve names the back link when two point back, and copied links by their own label', () => {
+  const { on } = fixRoundCase();
+  const targets = customizationTargets(on as never);
+  const offered = targets.documentGenerations!.find(
+    (t) => t.source === ent('plan') && t.entity === ent('order'),
+  )!;
+  const customer = offered.header.find((h) => h.toLabel === 'Customer')!;
+  const site = customer.from.find((f) => f.label === 'Site customer')!;
+  const parent = offered.backLinks.find((b) => b.label === 'Parent plan')!;
+  const member = draftDocumentGeneration(targets.documentGenerations!, {
+    kind: 'declareDocumentGeneration',
+    label: 'Create order',
+    raiseFrom: offered.source,
+    creates: offered.entity,
+    backLink: parent.id,
+    copy: [nameCopy(offered), { from: site.id, to: customer.to }],
+  });
+  const applied = appliedOver(on, member);
+  const text = renderReleaseDiff({
+    diff: { changes: [] } as never,
+    from: normalizeApplicationPackage(on) as never,
+    to: normalizeApplicationPackage(applied) as never,
+    storage: [],
+  }).text;
+  assert.match(
+    text,
+    /creates one “Order” linked back to it through “Parent plan”/u,
+  );
+  assert.match(text, /“Name” and “Site customer”/u);
+  assert.doesNotMatch(text, /copying “Customer”/u);
+  // The same pair with one back link says nothing extra.
+  const single = fixRoundCase(['Origin plan']);
+  const one = single.targets.documentGenerations!.find(
+    (t) => t.source === ent('plan') && t.entity === ent('order'),
+  )!;
+  const c1 = one.header.find((h) => h.toLabel === 'Customer')!;
+  const plain = renderReleaseDiff({
+    diff: { changes: [] } as never,
+    from: normalizeApplicationPackage(single.on) as never,
+    to: normalizeApplicationPackage(
+      appliedOver(
+        single.on,
+        draftDocumentGeneration(single.targets.documentGenerations!, {
+          kind: 'declareDocumentGeneration',
+          label: 'Create order',
+          raiseFrom: one.source,
+          creates: one.entity,
+          backLink: one.backLinks[0]!.id,
+          copy: [nameCopy(one), { from: c1.from[0]!.id, to: c1.to }],
+        }),
+      ),
+    ) as never,
+    storage: [],
+  }).text;
+  assert.doesNotMatch(plain, /linked back to it through/u);
+});
+
+test('docgen: an amount-less pair offers "No lines" and refuses a tampered line table with a sentence', async () => {
+  const { targets, offered } = fixRoundCase();
+  const html = (await screen(targets, []).overview()).html;
+  assert.match(html, /<option value="">No lines<\/option>/u);
+  assert.match(html, /Every press creates another/u);
+  const customer = offered.header.find((h) => h.toLabel === 'Customer')!;
+  const response = await screen(targets, []).submit({
+    kind: 'declareDocumentGeneration',
+    raiseFrom: offered.source,
+    creates: offered.entity,
+    label: 'Create order',
+    backLink: offered.backLinks[0]!.id,
+    [`copy ${nameCopy(offered).to}`]: nameCopy(offered).from,
+    [`copy ${customer.to}`]: customer.from[0]!.id,
+    lines: 'x y',
+  });
+  assert.notEqual(response.statusCode, 200);
+  assert.match(response.html, /Choose listed line tables to copy: /u);
+  assert.doesNotMatch(response.html, /missing or were not offered/u);
+});
+
+test('booking Tasks: the sentence says what each Task does, the read, and the state rule', async () => {
+  const { v1, targets } = v1RoleCase();
+  const html = (await screen(targets, []).overview()).html;
+  assert.match(html, /Hold takes effect when pressed/u);
+  assert.match(html, /a person confirms each Confirm and Cancel/u);
+  assert.doesNotMatch(html, /A person confirms each\./u);
+  assert.match(html, /See Rental order bookings/u);
+  assert.match(html, /every state of the Rental order/u);
+  assert.match(html, /limitBookingStates, built in BOOKING-SLOT-UI-3/u);
+  assert.match(
+    DRAFTER_KINDS.addBookingSlotTasks.guidance,
+    /every state of the record until a state limit is set; limitBookingStates \(BOOKING-SLOT-UI-3\)/u,
+  );
+  assert.match(
+    DRAFTER_KINDS.addBookingSlotTasks.guidance,
+    /'See <Owner> bookings'/u,
+  );
+  assert.ok(v1.slotId);
+});
+
+test('booking Tasks: a role missing one Task is offered for that one only', async () => {
+  const { chain, v1, authored } = v1RoleCase();
+  // Give the role all three Tasks, then take one off the page.
+  const applied = applyCustomizationPatches(appBase as never, [
+    ...chain,
+    draftBookingSlotTasksChoice(bookingSlotTasksTargets(authored), {
+      kind: 'addBookingSlotTasks',
+      bookingSlotTasks: { action: 'add', slotId: v1.slotId },
+    }),
+  ]);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  const whole = JSON.parse(JSON.stringify(applied.authored)) as Row;
+  const page = (whole.surfaces as Row[]).find(
+    (s) =>
+      s.surfaceId === 'northstar.app:surface.custom_rental_order_detail' &&
+      s.surfaceRole === 'record',
+  )!;
+  const composition = page.composition as Row;
+  const before = (composition.actions as Row[]).length;
+  composition.actions = (composition.actions as Row[]).filter(
+    (a) => !/cancel/u.test(String(a.actionId)),
+  );
+  assert.equal((composition.actions as Row[]).length, before - 1);
+  const one = bookingSlotTasksTargets(whole);
+  assert.deepEqual(
+    one.map((t) => t.missing),
+    [['Cancel']],
+  );
+  const html = (
+    await screen(customizationTargets(whole as never), []).overview()
+  ).html;
+  assert.match(html, /Adds Cancel for Equipment to the Rental order page/u);
+});
+
+test('booking Tasks: an empty slot is refused with its sentence', async () => {
+  const { targets } = v1RoleCase();
+  const refused = await screen(targets, []).submit({
+    kind: 'addBookingSlotTasks',
+    slotId: '',
+  });
+  assert.notEqual(refused.statusCode, 200);
+  assert.match(
+    refused.html,
+    /Choose a listed booking role whose Tasks are missing: Equipment on Rental order/u,
+  );
+  assert.doesNotMatch(refused.html, /missing or were not offered/u);
+});
+
+test('rate plan: two ambiguous "end" labels are not pre-selected', async () => {
+  const { targets } = billingCase({});
+  const offered = targets.ratePlanBindings!;
+  const renamed: CustomizationTargets = {
+    ...targets,
+    ratePlanBindings: {
+      ...offered,
+      billedTypes: offered.billedTypes.map((t) => ({
+        ...t,
+        dateTimes: t.dateTimes.map((d, i) => ({
+          ...d,
+          label:
+            i === 0 ? 'Start' : i === 1 ? 'End date' : `Ends at ${String(i)}`,
+        })),
+      })),
+    },
+  };
+  const html = (await screen(renamed, []).overview()).html;
+  assert.ok(
+    offered.billedTypes.every((t) => t.dateTimes.length >= 3) ||
+      /name="end" required><option value="">Choose…/u.test(html),
+  );
+  assert.match(html, /<select name="end" required><option value="">Choose…/u);
+});
+
+test('a ZodError sentence is only for form actions', async () => {
+  const { targets } = v1RoleCase();
+  const service = {
+    status: () =>
+      Promise.reject(Object.assign(new Error('x'), { name: 'ZodError' })),
+    targets: () => Promise.resolve(targets),
+  } as unknown as CustomizeScreenService;
+  const response = await renderCustomizeScreen(
+    service,
+    'http://local/?customize',
+    { action: 'approve', patchId: 'p' } as never,
+  );
+  assert.doesNotMatch(response.html, /missing or were not offered/u);
 });
