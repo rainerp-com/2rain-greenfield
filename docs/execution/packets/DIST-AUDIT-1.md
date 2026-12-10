@@ -1,6 +1,6 @@
 # DIST-AUDIT-1 — what a distributor can and cannot build through Customize
 
-Status: BUILT
+Status: AMENDED (integrates on TRAIN-2; full CI rides TRAIN-3)
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48603537325 (green on a9db6f5; main merged after at 0e84a611, package.json list conflict only)
 Packet: test and audit doc only. No product code, no migration. Base `origin/main` `1875077fb`; branch `packet/DIST-AUDIT-1`.
 
@@ -20,3 +20,11 @@ Packet: test and audit doc only. No product code, no migration. Base `origin/mai
 
 ## Test it yourself
 `node --import tsx --test test/unit/dist-discovery.test.ts` (about 25 s), then read the first section of `docs/execution/audits/DIST-CUSTOMIZE-GAPS.md`.
+
+## Integration update (2026-12-10)
+Merged `origin/packet/TRAIN-2` (two-parent; shared registration files by union, `node scripts/regen-shared.mjs`).
+- `test/unit/dist-discovery.test.ts` C05, P04, K04: the link-later refusal text is now `A link can be added when a
+  record type is first created, or later to a record type or line table you built (optional only); links on built-in
+  record types are not supported yet` (FAB-GAPS-2 extended link-later to line tables). Outcome and drafter pins unchanged.
+- `DIST-CUSTOMIZE-GAPS.md` blocker 1 refusal quote updated to the same text; the C05/P04/K04 rows (unsupported) stay true.
+- K01 and every other pin still match; no other change.
