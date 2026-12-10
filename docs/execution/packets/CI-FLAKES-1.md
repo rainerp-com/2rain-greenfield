@@ -1,6 +1,6 @@
 # CI-FLAKES-1 — root causes of the three intermittent CI failures that eject PRs from the merge queue
 
-Status: CI RUNNING (fix round 1 + origin/main merge after #230)
+Status: BUILT (fix round 1 + origin/main merge after #230; class B open: narrowed and instrumented)
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48636076707
 Behavioral; test infrastructure plus ONE product change: the price-row ambiguity check (`PRICE_ROW_AMBIGUOUS`) in `packages/postgres-provider/src/module-runtime-interpreter.ts`, equivalent SQL, speed only · no Critical path · no migration, no rung · no gate weakened (no timeout, budget, retry, skip or assertion changed).
 
