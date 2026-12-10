@@ -86,8 +86,17 @@ const record = (label: string, fields: readonly unknown[]) => ({
   companyOwnership: 'entityOwned',
   fields: [textName, ...fields],
 });
-const dec = (label: string, scale = 2) => ({ label, type: 'decimal', scale, required: true });
-const decOpt = (label: string, scale = 2) => ({ label, type: 'decimal', scale });
+const dec = (label: string, scale = 2) => ({
+  label,
+  type: 'decimal',
+  scale,
+  required: true,
+});
+const decOpt = (label: string, scale = 2) => ({
+  label,
+  type: 'decimal',
+  scale,
+});
 const total = (entity: string, value: Record<string, unknown>) => ({
   kind: 'addDerivedValue',
   schemaVersion: 'v6',
@@ -136,7 +145,11 @@ const stateFieldOf = (a: Authored, entity: string) => {
   )!;
   return `${NS}:derived_state_field.${String(machine.machineId).split(':')[1]}`;
 };
-const text = (value: string) => ({ schemaVersion: 'v6', kind: 'literal', scalar: { kind: 'text', value } });
+const text = (value: string) => ({
+  schemaVersion: 'v6',
+  kind: 'literal',
+  scalar: { kind: 'text', value },
+});
 
 // prettier-ignore
 const STEPS: readonly Step[] = [
@@ -351,7 +364,10 @@ test('a fabrication project, built step by step through Customize', async (t) =>
     await t.test(step.id, async () => {
       const result = run(step, authored, chain);
       if (process.env.FAB_DUMP)
-        appendFileSync(process.env.FAB_DUMP, `#### ${step.id}\n   ${result.outcome} | ${result.text}\n`);
+        appendFileSync(
+          process.env.FAB_DUMP,
+          `#### ${step.id}\n   ${result.outcome} | ${result.text}\n`,
+        );
       assert.equal(
         result.outcome,
         step.expect,
@@ -367,7 +383,12 @@ test('a fabrication project, built step by step through Customize', async (t) =>
         `${step.id}: drafter coverage of ${kind || 'a missing kind'} changed`,
       );
       let compileFailed = false;
-      if (result.outcome === 'accepted' && step.compile && (!process.env.FAB_ONLY || process.env.FAB_ONLY.split(',').includes(idKey))) {
+      if (
+        result.outcome === 'accepted' &&
+        step.compile &&
+        (!process.env.FAB_ONLY ||
+          process.env.FAB_ONLY.split(',').includes(idKey))
+      ) {
         const compiled = await compileInSandbox({
           acknowledgement,
           base,
@@ -375,14 +396,27 @@ test('a fabrication project, built step by step through Customize', async (t) =>
           tip: serializeRelease(tip),
         });
         const got =
-          compiled.status === 'compiled' ? 'compiled' : JSON.stringify(compiled);
+          compiled.status === 'compiled'
+            ? 'compiled'
+            : JSON.stringify(compiled);
         if (process.env.FAB_DUMP)
-          appendFileSync(process.env.FAB_DUMP, `   compile: ${got.slice(0, 700)}\n`);
+          appendFileSync(
+            process.env.FAB_DUMP,
+            `   compile: ${got.slice(0, 700)}\n`,
+          );
         compileFailed = got !== 'compiled';
         if (step.compile === 'compiled') assert.equal(got, 'compiled', step.id);
-        else assert.ok(got.includes(step.compile), `${step.id}: ${got.slice(0, 600)}`);
+        else
+          assert.ok(
+            got.includes(step.compile),
+            `${step.id}: ${got.slice(0, 600)}`,
+          );
       }
-      if (result.outcome === 'accepted' && step.keep !== false && !compileFailed) {
+      if (
+        result.outcome === 'accepted' &&
+        step.keep !== false &&
+        !compileFailed
+      ) {
         authored = result.next!;
         chain.push(result.patch!);
       } else if (result.outcome === 'accepted')
@@ -411,7 +445,10 @@ test('a fabrication project, built step by step through Customize', async (t) =>
       assert.equal(
         result.status,
         'compiled',
-        JSON.stringify(result.status === 'compiled' ? '' : result).slice(0, 2000),
+        JSON.stringify(result.status === 'compiled' ? '' : result).slice(
+          0,
+          2000,
+        ),
       );
     },
   );
