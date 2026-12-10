@@ -3611,6 +3611,12 @@ const noCase = (reason: string): EvalCaseException => ({
 export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
   Object.freeze({
     addChoice: noCase('No request adds an option to an existing choice field.'),
+    addTimelineViewRevision: {
+      since: '2026-12-10',
+      owner: 'TIMELINE-VIEW slice 2',
+      reason:
+        'No request asks for a timeline yet; a scored case with a timeline outcome lands with the % done slice.',
+    },
     arrangeLayout: noCase('No request orders, hides or relabels list columns.'),
     saveListView: noCase('No request saves a filtered or sorted list view.'),
     addMetricCard: noCase('No request adds a metric card to Today.'),
