@@ -389,6 +389,17 @@ interface MutationInput {
     contract: RegisteredOperationSystemInput;
     value: string;
   }> | null;
+  /**
+   * LINK-SET-LATER S1: the one link a set operation changes, its new target
+   * (null clears it), and whether the actor may read that target in the
+   * record's stored company (decided at the locked policy epoch, never
+   * caller supplied).
+   */
+  linkSet?: Readonly<{
+    relationId: string;
+    target: string | null;
+    targetReadable?: boolean;
+  }>;
 }
 
 interface MutationPreparation {
@@ -2578,7 +2589,8 @@ export class PostgresModuleRuntimeInterpreter
           }
           const staged = stagedChangeApplication.getStore();
           const update =
-            request.definition.effect.kind === 'updateRecordEffect';
+            request.definition.effect.kind === 'updateRecordEffect' ||
+            request.definition.effect.kind === 'setRelationEffect';
           recordCompany = entity.legalEntity
             ? await withModuleRuntimeRole(client, () =>
                 readRecordCompany(client, entity, parsedInput.recordId, {
@@ -2599,6 +2611,32 @@ export class PostgresModuleRuntimeInterpreter
             request.context,
             () => authorize(recordCompany),
           );
+          // LINK-SET-LATER S1 (P3): the actor must be able to read the new
+          // target's type in the record's stored company, decided at this
+          // write's policy epoch, before any target row is looked up.
+          const linkSet = parsedInput.linkSet;
+          if (linkSet && linkSet.target !== null)
+            parsedInput = {
+              ...parsedInput,
+              linkSet: Object.freeze({
+                ...linkSet,
+                targetReadable: await withRecordCompanyPolicyClient(
+                  this.pool,
+                  client,
+                  request.context,
+                  () =>
+                    this.#authorizeLinkTargetRead(
+                      request,
+                      recordCompany,
+                      storage.relations.find(
+                        (relation) =>
+                          relation.relationId === linkSet.relationId &&
+                          relation.sourceEntityId === entity.entityId,
+                      )?.targetEntityId ?? null,
+                    ),
+                ),
+              }),
+            };
           // G16 N2: decided on this write's locked client, so an update
           // never holds one connection while waiting for a second.
           if (deferValidationReads)
@@ -2684,6 +2722,95 @@ export class PostgresModuleRuntimeInterpreter
       }),
       unsupportedReason: null,
     });
+  }
+
+  /**
+   * LINK-SET-LATER S1 (P3): may the actor read the set target's record type,
+   * in the record's stored company? Decided exactly as a direct get of the
+   * target would be: the query boundary, the target get's own permission and,
+   * for a company-owned target, the company read scope -- at this write's
+   * policy epoch. Anything undecidable is "no" (fail closed).
+   */
+  async #authorizeLinkTargetRead(
+    request: SemanticOperationExecutionRequest,
+    company: string | null,
+    targetEntityId: string | null,
+  ): Promise<boolean> {
+    const { view } = request;
+    if (this.#documentNumbers === 'verificationSentinel') return true;
+    if (!this.#validationReadPolicy || !targetEntityId) return false;
+    const queries = (
+      view.projections.query.payload as {
+        readonly queries?: readonly {
+          readonly queryId?: unknown;
+          readonly queryType?: unknown;
+          readonly lifecycle?: unknown;
+          readonly sourceEntityId?: unknown;
+        }[];
+      }
+    ).queries;
+    const get = (Array.isArray(queries) ? queries : []).find(
+      (query) =>
+        query.queryType === 'get' &&
+        query.lifecycle === 'active' &&
+        query.sourceEntityId === targetEntityId,
+    );
+    const definition =
+      typeof get?.queryId === 'string'
+        ? registeredSemanticQueryFromPinnedView(view, get.queryId)
+        : undefined;
+    if (!definition) return false;
+    try {
+      const policy = await this.#validationReadPolicy(view.release.releaseId);
+      const current = (decision: { decision: string; policyVersion: string }) =>
+        decision.decision === 'ALLOW' &&
+        decision.policyVersion === request.policyVersion;
+      const scope = definition.legalEntityScope?.operand.parameterId;
+      if (scope) {
+        if (company === null) return false;
+        if (
+          !current(
+            await authorizeCurrentPolicy(
+              policy,
+              view,
+              LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID,
+              legalEntityReadScopePolicyInput(view, company),
+            ),
+          )
+        )
+          return false;
+      }
+      const args: Record<string, string> =
+        scope && company !== null ? { [scope]: company } : {};
+      for (const [permissionId, kind] of [
+        [QUERY_BOUNDARY_PERMISSION_ID, 'semanticQueryPolicyInput'],
+        [definition.permissionId, 'registeredSemanticQueryPolicyInput'],
+      ] as const) {
+        const decision = await authorizeCurrentPolicy(
+          policy,
+          view,
+          permissionId,
+          {
+            kind,
+            queryId: definition.queryId,
+            schemaVersion: QUERY_POLICY_INPUT_VERSION,
+            requestId: view.requestId,
+            arguments: args,
+          },
+        );
+        if (!current(decision)) return false;
+      }
+      return true;
+    } catch (error) {
+      // Review N2: a policy-store fault refuses the write under its own name
+      // (fail closed), never as "that record isn't available".
+      throw failure(
+        'MODULE_LINK_SET_POLICY_UNAVAILABLE',
+        'The permission check could not be completed. Try again.',
+        targetEntityId,
+        { cause: String(error) },
+      );
+    }
   }
 
   async #authorizeValidationReads(
@@ -4192,6 +4319,17 @@ async function prepareMutationOnClient(
   authorizeAggregate?: AggregateReadAuthorizer,
 ): Promise<MutationPreparation> {
   const kind = request.definition.effect.kind;
+  if (kind === 'setRelationEffect')
+    return prepareLinkSet(
+      client,
+      request,
+      storage,
+      entity,
+      input,
+      verifying,
+      authorizedValidationReads,
+      authorizeAggregate,
+    );
   const entries = request.definition.inputContract?.quantityEntries;
   let quantityOverflow: string | null = null;
   let quantityZoneMismatch: string | null = null;
@@ -4545,6 +4683,8 @@ function validationBindingsFor(
   const projection = request.view.projections.formulaRule;
   if (!projection) return [];
   const { effect, operationId } = request.definition;
+  if (effect.kind === 'setRelationEffect')
+    return linkSetBindings(request, effect.relationId ?? '');
   // Declared move arguments write the same fields as a header update. Include
   // the target's update rules when authorizing related reads and evaluating the candidate.
   const updateIds = new Set<string>();
@@ -4942,7 +5082,7 @@ async function loadFormulaPaths(
   for (const relation of relations) {
     const relationId = relation.relationId;
     const sourceValues: unknown[] = [prior?.recordId];
-    const recordId = prior
+    const stored = prior
       ? (
           await client.query<{ target: string | null }>(
             `SELECT ${quoted(relation.relationColumn.physicalName)} AS target
@@ -4952,8 +5092,14 @@ async function loadFormulaPaths(
           )
         ).rows[0]?.target
       : (input.relations[relationId] ?? null);
-    if (recordId === undefined) continue;
-    if (prior) previousRelationKeys[relationId] = recordId;
+    if (stored === undefined) continue;
+    if (prior) previousRelationKeys[relationId] = stored;
+    // LINK-SET-LATER S1 (P4): a set is checked against its NEW target, read
+    // in the record's own company exactly as the stored one would be.
+    const recordId =
+      prior && input.linkSet?.relationId === relationId
+        ? input.linkSet.target
+        : stored;
     relationKeys[relationId] = recordId;
     const target = requiredEntity(storage, relation.targetEntityId);
     // G16: RLS fences only the tenant and environment, so a company-owned
@@ -5484,6 +5630,17 @@ async function executeMutationOnClient(
         input.editCompany,
       );
       await setArchiveState(client, storage, entity, input, true);
+      break;
+    case 'setRelationEffect':
+      await requireExistingParentGuards(
+        client,
+        storage,
+        entity,
+        input.recordId,
+        request.parentGuards,
+        input.editCompany,
+      );
+      await setRecordLink(client, storage, entity, input);
       break;
     case 'restoreRecordEffect':
       await requireExistingParentGuards(
@@ -6079,7 +6236,7 @@ async function requireRelationTarget(
   parentGuards: readonly SemanticOperationParentGuard[],
   sourceCompany: string | null = null,
   scopedParentOrProgress = false,
-): Promise<void> {
+): Promise<RawRecord> {
   const target = requiredEntity(storage, relation.targetEntityId);
   const values: unknown[] = [];
   const predicates = [
@@ -6133,6 +6290,7 @@ async function requireRelationTarget(
       requirePrecondition(guard.precondition, parent.values, 'parent');
     }
   }
+  return parent;
 }
 
 /** One implementation of the stored-owner predicate (X30 merge ruling 1.2(c)). */
@@ -6191,6 +6349,295 @@ async function updateRecord(
         AND ${quoted(entity.optimisticRevision.column)} = ${revisionParameter}
         AND ${quoted(entity.archive.archivedAtColumn)} IS NULL
         ${editCompanyClause(entity, values, input.editCompany)}`,
+    values,
+  );
+  requireMutation(result.rowCount);
+}
+
+/**
+ * LINK-SET-LATER S1 refusals (`docs/design-notes/LINK-SET-LATER.md` §3.5).
+ * Plain sentences without type names: the record page (S4) names the type.
+ */
+export const LINK_SET_REFUSALS = Object.freeze({
+  unavailable: {
+    code: 'MODULE_LINK_SET_TARGET_UNAVAILABLE',
+    message: "That record isn't available for this link.",
+  },
+  required: {
+    code: 'MODULE_LINK_SET_REQUIRED',
+    message: "This link is required, so it can't be cleared or changed here.",
+  },
+  archived: {
+    code: 'MODULE_LINK_SET_RECORD_ARCHIVED',
+    message:
+      'This record is archived. Restore it before changing its links, or ask someone who can restore it.',
+  },
+  state: {
+    code: 'MODULE_LINK_SET_STATE',
+    message: "This record can't be changed in its current state.",
+  },
+  self: {
+    code: 'MODULE_LINK_SET_SELF',
+    message: "A record can't be linked to itself.",
+  },
+  approval: {
+    code: 'MODULE_LINK_SET_APPROVAL',
+    message:
+      "Changes to this record need approval right now, and links can't be sent for approval yet.",
+  },
+  noEdit: {
+    code: 'MODULE_LINK_SET_NO_EDIT',
+    message:
+      "This record can't be edited, so its links can't be changed either.",
+  },
+} as const);
+
+/**
+ * LINK-SET-LATER S1 (P4, A6): the validation rules a set is checked by --
+ * those of the record type's ACTIVE update operations in the pinned release
+ * (and any bound to the set operation itself) that read through its link.
+ * One list for the read authorization and for the evaluation.
+ */
+function linkSetBindings(
+  request: SemanticOperationExecutionRequest,
+  relationId: string,
+): readonly BoundFormulaValidation[] {
+  const projection = request.view.projections.formulaRule;
+  if (!projection) return [];
+  const { definition } = request;
+  const entityId =
+    'entity' in definition.effect ? definition.effect.entity.targetId : null;
+  const ids = new Set([definition.operationId]);
+  for (const op of parsePinnedOperationCatalog(
+    request.view.projections.operation.payload,
+  ))
+    if (
+      op.lifecycle === 'active' &&
+      op.effect.kind === 'updateRecordEffect' &&
+      op.effect.entity.targetId === entityId
+    )
+      ids.add(op.operationId);
+  return parseFormulaValidationBindings(projection.payload).filter(
+    (binding) =>
+      binding.rule.boundOperationIds.some((id) => ids.has(id)) &&
+      ((binding.watchedRelationIds ?? []).includes(relationId) ||
+        (binding.paths ?? []).some((path) => path.relationId === relationId)),
+  );
+}
+
+function linkSetRefusal(
+  reason: keyof typeof LINK_SET_REFUSALS,
+  subject: string,
+): Error {
+  const refusal = LINK_SET_REFUSALS[reason];
+  return failure(refusal.code, refusal.message, subject);
+}
+
+/**
+ * LINK-SET-LATER S1, writer steps 1-4 and 6 (note §2; ADR-0052 §4 amended):
+ * everything a set must check, in this write's transaction, under the
+ * record's row lock, before the one UPDATE (`setRecordLink`, step 5).
+ */
+async function prepareLinkSet(
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+  verifying: boolean,
+  authorizedValidationReads: ReadonlySet<string>,
+  authorizeAggregate?: AggregateReadAuthorizer,
+): Promise<MutationPreparation> {
+  const { definition } = request;
+  const linkSet = input.linkSet;
+  const relation = storage.relations.find(
+    (candidate) =>
+      candidate.relationId === linkSet?.relationId &&
+      candidate.sourceEntityId === entity.entityId,
+  );
+  if (!linkSet || !relation)
+    throw failure(
+      'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
+      'a link change names a link of its own record type',
+      definition.operationId,
+    );
+  // Step 1: the record, locked, in the company the write was authorized for
+  // (pinned; `editCompany` comes from the locked owner read, never the body).
+  const prior = await loadRawRecord(
+    client,
+    entity,
+    input.recordId,
+    true,
+    [],
+    true,
+    input.editCompany,
+  );
+  if (!prior)
+    throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
+  if (prior.archivedAt !== null)
+    throw linkSetRefusal('archived', relation.relationId);
+  if (prior.revision !== input.expectedRevision)
+    throw failure(
+      'MODULE_REVISION_CONFLICT',
+      'module record revision does not match expectedRevision',
+    );
+  // A required link is create-only (note §3.4): never cleared, never moved.
+  if (!relation.relationColumn.nullable)
+    throw linkSetRefusal('required', relation.relationId);
+  // Step 2 (P1, A6) and step 4 (A4, B1): the record type's ACTIVE update
+  // operations in the pinned release, read now, not a copy made when the set
+  // operation was emitted. None means no edit, so no link change either.
+  const catalog = parsePinnedOperationCatalog(
+    request.view.projections.operation.payload,
+  );
+  const updates = catalog.filter(
+    (op): op is RegisteredRecordOperationDefinition =>
+      op.lifecycle === 'active' &&
+      op.effect.kind === 'updateRecordEffect' &&
+      op.effect.entity.targetId === entity.entityId,
+  );
+  if (!updates.length) throw linkSetRefusal('noEdit', relation.relationId);
+  for (const update of updates) {
+    if (!update.changeApproval) continue;
+    const gate = await gateChangeApproval(
+      client,
+      storage,
+      entity,
+      { view: request.view, definition: update, input: request.input },
+      input.recordId,
+      input.editCompany ?? null,
+    );
+    if (gate.outcome !== 'direct')
+      throw linkSetRefusal('approval', relation.relationId);
+  }
+  try {
+    for (const update of updates)
+      requirePrecondition(update.precondition, prior.values, 'prior');
+    requirePrecondition(definition.precondition, prior.values, 'prior');
+  } catch {
+    throw linkSetRefusal('state', relation.relationId);
+  }
+  // The prior link value, for the audit row. A set to the same target still
+  // writes (review N1, owed to S2: decide refuse or no-op before S3 emits).
+  const priorValues: unknown[] = [input.recordId];
+  const priorLink = (
+    await client.query<{ target: string | null }>(
+      `SELECT ${quoted(relation.relationColumn.physicalName)}::text AS target
+         FROM north_star_module.${quoted(entity.physicalTableName)}
+        WHERE ${quoted(entity.recordIdentity.column)} = $1${editCompanyClause(entity, priorValues, input.editCompany)}`,
+      priorValues,
+    )
+  ).rows[0]?.target;
+  if (priorLink === undefined)
+    throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
+  // Step 3 (P3, A5, B4, P7): one failure, one code, subject and message, for
+  // an unknown, another company's, an archived or an unreadable target.
+  const target = linkSet.target;
+  if (target !== null) {
+    if (
+      target === input.recordId &&
+      relation.targetEntityId === entity.entityId
+    )
+      throw linkSetRefusal('self', relation.relationId);
+    if (linkSet.targetReadable !== true)
+      throw linkSetRefusal('unavailable', relation.relationId);
+    const sourceCompany =
+      input.editCompany ??
+      (entity.legalEntity
+        ? await readRecordCompany(client, entity, input.recordId, {
+            pinnedCompany: input.editCompany,
+          })
+        : null);
+    let found: RawRecord;
+    try {
+      found = await requireRelationTarget(
+        client,
+        storage,
+        relation,
+        target,
+        [],
+        sourceCompany,
+      );
+    } catch (error) {
+      // Review N2: only "not found" and "archived" become the one plain
+      // refusal; a deadlock or a lost connection keeps its own name.
+      const code = (error as { code?: unknown }).code;
+      if (
+        code !== 'MODULE_RELATION_TARGET_NOT_FOUND' &&
+        code !== 'MODULE_RELATION_VIOLATION'
+      )
+        throw error;
+      throw linkSetRefusal('unavailable', relation.relationId);
+    }
+    // B4 (i): an archived target is refused for EVERY link, stricter than
+    // create (which refuses it only for a restrict link).
+    if (found.archivedAt !== null)
+      throw linkSetRefusal('unavailable', relation.relationId);
+  }
+  // Step 4 (P4, A6): every validation rule of the type's active update
+  // operations that reads through this link, against the NEW target.
+  const projection = request.view.projections.formulaRule;
+  const bindings = linkSetBindings(request, relation.relationId);
+  if (bindings.length)
+    await requireFormulaValidation(
+      client,
+      request,
+      storage,
+      entity,
+      input,
+      bindings,
+      verifying && projection
+        ? formulaVerificationBusinessDate(projection.payload)
+        : null,
+      authorizedValidationReads,
+      prior,
+      authorizeAggregate,
+    );
+  // Step 6: one audit row, as a created link is recorded (INTERNAL).
+  return {
+    changes: [
+      Object.freeze({
+        classification: 'INTERNAL' as const,
+        fieldId: auditFieldId(relation.relationId),
+        newState: valueState(target),
+        oldState: valueState(priorLink),
+      }),
+    ],
+    expectedRevision: input.expectedRevision,
+    input,
+    projectedRevision: prior.revision + 1,
+    recordId: input.recordId,
+  };
+}
+
+/**
+ * LINK-SET-LATER S1, writer step 5: one UPDATE of the link column, pinned to
+ * the expected revision, the live row and the stored owner's company.
+ */
+async function setRecordLink(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+): Promise<void> {
+  const relation = storage.relations.find(
+    (candidate) =>
+      candidate.relationId === input.linkSet?.relationId &&
+      candidate.sourceEntityId === entity.entityId,
+  );
+  if (!input.linkSet || !relation)
+    throw failure(
+      'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
+      'a link change names a link of its own record type',
+    );
+  const values: unknown[] = [];
+  const result = await client.query(
+    `UPDATE north_star_module.${quoted(entity.physicalTableName)}
+        SET ${quoted(relation.relationColumn.physicalName)} = ${parameter(values, input.linkSet.target)}::uuid,
+            ${quoted(entity.optimisticRevision.column)} = ${quoted(entity.optimisticRevision.column)} + 1
+      WHERE ${quoted(entity.recordIdentity.column)} = ${parameter(values, input.recordId)}
+        AND ${quoted(entity.optimisticRevision.column)} = ${parameter(values, input.expectedRevision)}
+        AND ${quoted(entity.archive.archivedAtColumn)} IS NULL ${editCompanyClause(entity, values, input.editCompany)}`,
     values,
   );
   requireMutation(result.rowCount);
@@ -12633,6 +13080,36 @@ export function parseMutationInput(
         },
         surface,
       );
+    }
+    case 'setRelationEffect': {
+      // LINK-SET-LATER S1 (confirm2 B3): all three keys are required; only
+      // an explicit null clears. The gateway refuses the same call first.
+      assertAllowedKeys(input, contract.closedArgumentKeys);
+      if (!Object.hasOwn(input, 'target'))
+        throw failure(
+          'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
+          'a link change names its target, or null to clear it',
+          definition.operationId,
+        );
+      const relationId = definition.effect.relationId;
+      if (!relationId)
+        throw failure(
+          'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
+          'a link change names its link',
+          definition.operationId,
+        );
+      return Object.freeze({
+        expectedRevision: requiredRevision(input.expectedRevision),
+        linkSet: Object.freeze({
+          relationId,
+          target:
+            input.target === null ? null : requiredUuid(input.target, 'target'),
+        }),
+        patch: Object.freeze({}),
+        recordId,
+        relations: Object.freeze({}),
+        systemInput: null,
+      });
     }
     case 'archiveRecordEffect':
     case 'restoreRecordEffect':
