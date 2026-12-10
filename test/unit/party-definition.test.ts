@@ -368,52 +368,33 @@ test('X6 W2: the worker option is appended behind the sales gate, the older choi
   const release = JSON.parse(
     readFileSync('apps/web/release/app.compiled.json', 'utf8'),
   ) as {
-    applications: {
-      normalizedDefinitionBytesBase64: string;
-      artifacts: { canonicalBytesBase64: string }[];
-    }[];
+    application?: LineageEntry;
+    applications?: LineageEntry[];
   };
-  const decoded = (entry: (typeof release.applications)[number]) =>
+  type LineageEntry = {
+    normalizedDefinitionBytesBase64: string;
+    artifacts: { canonicalBytesBase64: string }[];
+  };
+  const decoded = (entry: LineageEntry) =>
     JSON.parse(
       Buffer.from(entry.normalizedDefinitionBytesBase64, 'base64').toString(),
     ) as Record<string, unknown>;
   const app = `northstar.app:option.`;
-  const appKinds = (entry: (typeof release.applications)[number]) =>
+  const appKinds = (entry: LineageEntry) =>
     (
       (decoded(entry).fields as { fieldId: string; fieldType: unknown }[]).find(
         (field) => field.fieldId === 'northstar.app:field.party_role_kind',
       )!.fieldType as { options: { optionId: string; orderKey: number }[] }
     ).options;
-  const first = release.applications.findIndex((entry) =>
-    appKinds(entry).some((o) => o.optionId === app + 'worker'),
-  );
-  assert.ok(first > 0, 'the lineage must hold both sides of the worker option');
-  const last = release.applications[first]!;
-  const before = release.applications[first - 1]!;
-  const olderOptions = appKinds(before);
+  // LIST-SEARCH-1 re-baselined the lineage to one entry (ADR-0066), so the
+  // entry before W2 no longer exists to compare: the head must carry every
+  // released choice in order, with the worker option appended last.
+  const last = (release.applications ?? [release.application!]).at(-1)!;
   const newerOptions = appKinds(last);
   assert.deepEqual(
-    newerOptions.slice(0, olderOptions.length),
-    olderOptions,
-    'a released option was renamed, reordered or removed',
-  );
-  assert.deepEqual(
-    newerOptions.slice(olderOptions.length).map((o) => o.optionId),
-    [app + 'worker'],
-  );
-  const widenings = last.artifacts.flatMap((artifact) => {
-    const text = Buffer.from(
-      artifact.canonicalBytesBase64,
-      'base64',
-    ).toString();
-    return text.includes('"kind":"widenEnumDomain"')
-      ? [text.split('"kind":"widenEnumDomain"').length - 1]
-      : [];
-  });
-  assert.deepEqual(
-    widenings,
-    [1],
-    'the release must plan exactly one enum widening',
+    newerOptions.map((o) => o.optionId),
+    ['supplier', 'customer', 'salesperson', 'worker'].map((name) => app + name),
+    'the head release holds the released choices, then the worker option',
   );
   const target = JSON.stringify(
     last.artifacts.map((artifact) =>

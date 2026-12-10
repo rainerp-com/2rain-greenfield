@@ -26,6 +26,7 @@ import {
   ADOPTED_COMPILER_SEMANTIC_PROFILE_VERSION,
   COMPILER_SEMANTIC_PROFILE_V1_VERSION,
   COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+  compilerSemanticProfileAtLeast,
   DEFAULT_COMPILER_LIMITS,
   MODULE_COMPILER_PROFILE,
   compileApplication,
@@ -527,9 +528,12 @@ test('an absent field list stays absent through the reader at a pre-v2 profile',
   // Which of the two profiles this file exercises is the one a real request
   // actually serves. Without this the file proves the reader handles presence
   // and absence correctly while saying nothing about which it will meet.
-  assert.equal(
-    ADOPTED_COMPILER_SEMANTIC_PROFILE_VERSION,
-    COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+  // LIST-SEARCH-1 adopted v4, which keeps everything v2 emits (append-only).
+  assert.ok(
+    compilerSemanticProfileAtLeast(
+      ADOPTED_COMPILER_SEMANTIC_PROFILE_VERSION,
+      COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+    ),
     'the presence half is the shipped half; absence below is the historical one',
   );
   const manifest = readCompiledSurfaceManifest(
