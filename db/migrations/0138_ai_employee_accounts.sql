@@ -413,6 +413,9 @@ DECLARE a platform.ai_employee_accounts; i platform.ai_employee_issuances; writt
     RETURN NEW; END IF;
   SELECT * INTO a FROM platform.ai_employee_accounts x
    WHERE (x.tenant_id, x.environment_id, x.principal_id) = (NEW.tenant_id, NEW.environment_id, NEW.execution_principal_id);
+  -- An AGENT that is not an AI employee keeps the trust substrate's own rules. An AI
+  -- employee's write always names it (RLS binds the execution principal to the trusted one).
+  IF a.principal_id IS NULL THEN RETURN NEW; END IF;
   SELECT * INTO i FROM platform.ai_employee_issuances x
    WHERE (x.tenant_id, x.environment_id, x.issuance_id, x.principal_id) =
      (NEW.tenant_id, NEW.environment_id, NEW.delegation_id, NEW.execution_principal_id);
