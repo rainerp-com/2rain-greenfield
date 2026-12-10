@@ -21,6 +21,12 @@
  *   or fenced header field holds it until the next press re-drafts;
  *   Cancelled (outside the hold states) holds it and the next press withdraws.
  * - N6: a zero line is skipped and named.
+ * - Fix round 1: the tax code is read from the work order's header, so it is
+ *   fenced (a changed code holds the invoice; a code outside the catalog is a
+ *   named refusal that still withdraws); concurrent presses bill once; a void
+ *   frees the lines; a negative amount refuses; the customer link and the
+ *   company are fenced; a service call's `notOnInvoice` lock lifts when a
+ *   person archives the invoice line.
  *
  * Work orders and invoices are a test case only (rule 17).
  */
@@ -39,9 +45,11 @@ import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { previewPosting } from '../helpers/billing-drafts-world.js';
 import {
   DOCGEN_BILL,
+  billServiceCall,
   billWorkOrder,
   docgenBillPosting,
   docgenBillTypes,
+  docgenServiceCallType,
 } from '../helpers/docgen-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -99,7 +107,21 @@ test(
             patches: [...docgenBillTypes().patches, tax],
           });
           await ship(posting);
-          await ship(billWorkOrder());
+          // Fix round 1: the tax code comes from the work order's header.
+          const declared = billWorkOrder();
+          const target = declared.target as Record<string, unknown>;
+          await ship({
+            ...declared,
+            target: {
+              ...target,
+              lines: {
+                ...(target.lines as Record<string, unknown>),
+                taxCode: { fieldId: f('work_order_tax_code') },
+              },
+            },
+          });
+          await ship(docgenServiceCallType());
+          await ship(billServiceCall());
 
           const world = worldOver(app.runtime, String(connection.database));
           const { tenant, environment } = (
@@ -272,6 +294,7 @@ test(
                   [f('work_order_name')]: name,
                   [f('work_order_currency')]: 'CAD',
                   [f('work_order_po_number')]: 'PO-1',
+                  [f('work_order_tax_code')]: 'TEST-GST',
                 },
                 relations: { [b.orderClient]: acme },
               }),
@@ -329,14 +352,15 @@ test(
                 patch,
               }),
             );
-          const press = async (id: string) => {
-            const result = await world.invoke(
-              'custom_work_order_invoice_generate',
-              {
-                recordId: id,
-                expectedRevision: await revision(b.order, id),
-              },
-            );
+          const press = async (
+            id: string,
+            operation = 'custom_work_order_invoice_generate',
+            entityId: string = b.order,
+          ) => {
+            const result = await world.invoke(operation, {
+              recordId: id,
+              expectedRevision: await revision(entityId, id),
+            });
             assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
             return result.capabilityResult as {
               documentId: string | null;
@@ -465,17 +489,17 @@ test(
                 'a second press drafts nothing (D4, review)',
               );
               assert.equal(await issue(invoice, '231.00'), 'succeeded');
-              const posted = await journal(invoice);
-              for (const leg of [
-                [role('other_income'), 'C', '13500'],
-                [role('revenue'), 'C', '8500'],
-                [role('receivable'), 'D', '23100'],
-                [role('tax_payable'), 'C', '1100'],
-              ])
-                assert.ok(
-                  posted.some((p) => JSON.stringify(p) === JSON.stringify(leg)),
-                  `the issue posts ${JSON.stringify(leg)}: ${JSON.stringify(posted)}`,
-                );
+              // Exactly these four legs (fix round 1: the whole set).
+              assert.deepEqual(
+                await journal(invoice),
+                [
+                  [role('other_income'), 'C', '13500'],
+                  [role('receivable'), 'D', '23100'],
+                  [role('revenue'), 'C', '8500'],
+                  [role('tax_payable'), 'C', '1100'],
+                ],
+                'the issue posts exactly Cr other income, Dr receivable, Cr revenue and Cr GST (D6)',
+              );
               assert.match(
                 await refusal(rp.id),
                 /Nothing new to bill/u,
@@ -551,6 +575,14 @@ test(
                   [f('work_order_lines_amount')]: '200',
                 }),
                 /This line is on an issued invoice; void that invoice before changing it\./u,
+              );
+              await assert.rejects(
+                world.invoke('custom_work_order_lines_archive', {
+                  recordId: rp.lines[1]!,
+                  expectedRevision: await revision(b.orderLines, rp.lines[1]!),
+                }),
+                /This line is on an issued invoice; void that invoice before changing it\./u,
+                'an issued line cannot be archived either (A7)',
               );
             },
           );
@@ -722,7 +754,243 @@ test(
               await move(rp.id, 'cancel');
               assert.match(
                 await refusal(rp.id),
-                /RP-13: Bill work order is not available in this record's current state\./u,
+                /RP-13 is Cancelled; bill it once it is Open or Done\./u,
+              );
+            },
+          );
+
+          await t.test(
+            'fix round 1 (MONEY tax): a header tax code changed after billing holds the invoice; the next press re-drafts under the new code; a code outside the catalog is named and the withdrawal commits',
+            async () => {
+              const rp = await workOrder(
+                'RP-15',
+                [['Hose', 'parts', '85.00', yesterday]],
+                true,
+              );
+              const invoice = (await press(rp.id)).documentId!;
+              await updateOrder(rp.id, {
+                [f('work_order_tax_code')]: 'TEST-EXEMPT',
+              });
+              assert.match(
+                await issue(invoice, '89.25'),
+                /lineSourceChanged/u,
+                'a header tax code changed after billing must not issue under the old code',
+              );
+              const again = await press(rp.id);
+              assert.deepEqual([again.withdrawn, again.drafted], [1, 1]);
+              assert.deepEqual(
+                (await invoiceLines(invoice)).map((l) => l.tax),
+                ['TEST-EXEMPT'],
+              );
+              // N2: a stored code outside the catalog grammar.
+              await updateOrder(rp.id, {
+                [f('work_order_tax_code')]: 'gst 5%',
+              });
+              const named = await press(rp.id);
+              assert.deepEqual([named.withdrawn, named.drafted], [1, 0]);
+              assert.match(
+                named.notes.join(' '),
+                /Hose on RP-15 has tax code “gst 5%”, which is not a code in the tax catalog\./u,
+              );
+              assert.deepEqual(await invoiceLines(invoice), []);
+            },
+          );
+
+          await t.test(
+            'fix round 1 (D4): two concurrent presses bill each line once',
+            async () => {
+              const rp = await workOrder('RP-16', [
+                ['Hose', 'parts', '85.00', yesterday],
+                ['Labour', 'labour', '135.00', yesterday],
+              ]);
+              const both = await Promise.allSettled([
+                press(rp.id),
+                press(rp.id),
+              ]);
+              const drafted = both.flatMap((r) =>
+                r.status === 'fulfilled' ? [r.value.drafted] : [],
+              );
+              assert.deepEqual(
+                drafted.filter((n) => n > 0),
+                [2],
+                `one press drafts both lines: ${JSON.stringify(both)}`,
+              );
+              for (const r of both)
+                if (r.status === 'rejected')
+                  assert.match(
+                    String((r.reason as Error).message),
+                    /Nothing new to bill on RP-16\.|Something changed while you were billing/u,
+                  );
+              const live = await pool.query<{ n: string }>(
+                `SELECT count(*)::text AS n FROM platform.open_item_supplied_lines
+                  WHERE tenant_id=$1 AND consume_once AND released_at IS NULL
+                    AND supply_key LIKE '%' || $2 || '%'`,
+                [tenant, rp.id],
+              );
+              assert.equal(live.rows[0]!.n, '2', 'each line is supplied once');
+            },
+          );
+
+          await t.test(
+            'fix round 1 (D4): a void frees the lines; the next press bills them onto a new draft',
+            async () => {
+              const rp = await workOrder('RP-17', [
+                ['Hose', 'parts', '85.00', yesterday],
+              ]);
+              const invoice = (await press(rp.id)).documentId!;
+              assert.equal(await issue(invoice, '89.25'), 'succeeded');
+              assert.match(await refusal(rp.id), /Nothing new to bill/u);
+              succeeded(
+                await world.invoke('custom_invoice_action_void', {
+                  recordId: invoice,
+                  expectedRevision: await revision(b.invoice, invoice),
+                  arguments: {},
+                }),
+              );
+              const again = await press(rp.id);
+              assert.equal(again.drafted, 1);
+              assert.notEqual(again.documentId, invoice);
+            },
+          );
+
+          await t.test(
+            'fix round 1 (N6): a negative amount refuses the press and drafts nothing',
+            async () => {
+              const rp = await workOrder('RP-18', [
+                ['Hose', 'parts', '85.00', yesterday],
+                ['Credit', 'parts', '-10.00', yesterday],
+              ]);
+              assert.match(
+                await refusal(rp.id),
+                /Credit on RP-18 has a negative amount; a credit is not billed here\./u,
+              );
+              const live = await pool.query<{ n: string }>(
+                `SELECT count(*)::text AS n FROM platform.open_item_supplied_lines
+                  WHERE tenant_id=$1 AND supply_key LIKE '%' || $2 || '%'`,
+                [tenant, rp.id],
+              );
+              assert.equal(live.rows[0]!.n, '0');
+            },
+          );
+
+          await t.test(
+            'D18: customer changed after billing: issue refuses',
+            async () => {
+              const rp = await workOrder(
+                'RP-19',
+                [['Hose', 'parts', '85.00', yesterday]],
+                true,
+              );
+              const invoice = (await press(rp.id)).documentId!;
+              const other = await client('Beta');
+              await pool.query(
+                `UPDATE ${tableOf(b.order)} SET ${rel(b.orderClient)}=$3, revision=revision+1
+                  WHERE tenant_id=$1 AND record_id=$2`,
+                [tenant, rp.id, other],
+              );
+              assert.match(
+                await issue(invoice, '89.25'),
+                /lineSourceChanged/u,
+                'an invoice must not issue to the old customer',
+              );
+            },
+          );
+
+          await t.test(
+            'A3 ($company): the stored company moved under a billed line: issue refuses',
+            async () => {
+              const rp = await workOrder(
+                'RP-20',
+                [['Hose', 'parts', '85.00', yesterday]],
+                true,
+              );
+              const invoice = (await press(rp.id)).documentId!;
+              // No write path moves a record's company (ruling iii); the
+              // test owner moves it to prove the cell is fenced.
+              const owner = await pool.connect();
+              try {
+                await owner.query('BEGIN');
+                await owner.query(
+                  'SET LOCAL session_replication_role = replica',
+                );
+                await owner.query(
+                  `UPDATE ${tableOf(b.order)} SET ${escapeIdentifier(entity(b.order).legalEntity!.column)}=$3
+                    WHERE tenant_id=$1 AND record_id=$2`,
+                  [tenant, rp.id, randomUUID()],
+                );
+                await owner.query('COMMIT');
+              } finally {
+                owner.release();
+              }
+              assert.match(
+                await issue(invoice, '89.25'),
+                /lineSourceChanged/u,
+                'an invoice must not issue for a record of another company',
+              );
+            },
+          );
+
+          await t.test(
+            'A7 (notOnInvoice): a service call line on a draft invoice cannot be changed or archived; once a person archives the invoice line, it can, and the next press drafts the new amount',
+            async () => {
+              const call = succeeded(
+                await world.invoke('custom_service_call_create', {
+                  recordId: randomUUID(),
+                  legalEntityId: COMPANY,
+                  values: {
+                    [f('service_call_name')]: 'SC-1',
+                    [f('service_call_currency')]: 'CAD',
+                  },
+                  relations: { [b.callClient]: acme },
+                }),
+              ).recordId;
+              const line = succeeded(
+                await world.invoke('custom_service_call_lines_create', {
+                  recordId: randomUUID(),
+                  legalEntityId: COMPANY,
+                  values: {
+                    [f('service_call_lines_line_number')]: '1',
+                    [f('service_call_lines_part')]: 'Filter',
+                    [f('service_call_lines_amount')]: '40',
+                  },
+                  relations: { [b.callLinesParent]: call },
+                }),
+              ).recordId;
+              const billCall = () =>
+                press(call, 'custom_service_call_invoice_generate', b.call);
+              const invoice = (await billCall()).documentId!;
+              const edit = async () =>
+                world.invoke('custom_service_call_lines_update', {
+                  recordId: line,
+                  expectedRevision: await revision(b.callLines, line),
+                  patch: { [f('service_call_lines_amount')]: '55' },
+                });
+              await assert.rejects(
+                edit(),
+                /This line is on an open invoice; remove it from that invoice before changing it\./u,
+                'a notOnInvoice line on a draft invoice must not change',
+              );
+              await assert.rejects(
+                world.invoke('custom_service_call_lines_archive', {
+                  recordId: line,
+                  expectedRevision: await revision(b.callLines, line),
+                }),
+                /This line is on an open invoice; remove it from that invoice before changing it\./u,
+              );
+              // Ruling (i): the person archives the invoice line by hand.
+              const [drafted] = await invoiceLines(invoice);
+              succeeded(
+                await world.invoke('custom_invoice_lines_archive', {
+                  recordId: drafted!.id,
+                  expectedRevision: await revision(b.invoiceLines, drafted!.id),
+                }),
+              );
+              succeeded(await edit());
+              const again = await billCall();
+              assert.deepEqual([again.withdrawn, again.drafted], [1, 1]);
+              assert.deepEqual(
+                (await invoiceLines(again.documentId!)).map((l) => l.amount),
+                ['55.00'],
               );
             },
           );

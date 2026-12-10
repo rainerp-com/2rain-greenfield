@@ -145,10 +145,10 @@
     },
     {
       "name": "docgen2-invoiced-unbound",
-      "claim": "A7, N7 (billed twice): the invoiced operand refuses an edit of a line on an issued invoice; without it the line can be restated after it was billed.",
+      "claim": "A7 (changed billed line): a billed line with a lock cannot be updated or archived while on an issued invoice (notIssued) or on any live invoice line (notOnInvoice); a guard that never refuses lets either kind of line change under its invoice.",
       "file": "packages/postgres-provider/src/docgen-invoiced-guard.ts",
-      "original": "  if (issued)\n",
-      "replacement": "  if (issued && false)\n",
+      "original": "  if (refusal) throw refuse('DOCGEN_LINE_INVOICED', refusal);\n",
+      "replacement": "  if (refusal && false) throw refuse('DOCGEN_LINE_INVOICED', refusal);\n",
       "test": {
         "files": ["test/postgres/docgen-bill.test.ts"]
       },
@@ -157,6 +157,11 @@
           "file": "test/postgres/docgen-bill.test.ts",
           "name": "D5, A7: an amount changed after billing holds the invoice; the next press re-drafts it at the new amount; once issued the line cannot be changed",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/docgen-bill.test.ts",
+          "name": "A7 (notOnInvoice): a service call line on a draft invoice cannot be changed or archived; once a person archives the invoice line, it can, and the next press drafts the new amount",
+          "expected": "a notOnInvoice line on a draft invoice must not change"
         }
       ]
     },
@@ -193,6 +198,74 @@
           "file": "test/unit/docgen-bill-customize.test.ts",
           "name": "D11: each bill refusal in its plain sentence",
           "expected": "an amount that is not a stored amount"
+        }
+      ]
+    },
+    {
+      "name": "docgen2-header-tax-unfenced",
+      "claim": "Fix round 1 (MONEY tax): a tax code read from the source header is fenced, so a header code changed after billing holds the invoice; without the cell the invoice issues under the old code.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "    ...(tax && 'fieldId' in tax && taxOnHeader ? [tax.fieldId] : []),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/docgen-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-bill.test.ts",
+          "name": "fix round 1 (MONEY tax): a header tax code changed after billing holds the invoice; the next press re-drafts under the new code; a code outside the catalog is named and the withdrawal commits",
+          "expected": "a header tax code changed after billing must not issue under the old code"
+        }
+      ]
+    },
+    {
+      "name": "docgen2-not-on-invoice-unchecked",
+      "claim": "A7 (notOnInvoice): a line billed under notOnInvoice cannot change while its invoice line is live on a draft; checking only issued rows lets the draft carry a stale amount silently.",
+      "file": "packages/postgres-provider/src/docgen-invoiced-guard.ts",
+      "original": "    locked.lock === 'notOnInvoice' &&\n",
+      "replacement": "    false &&\n",
+      "test": {
+        "files": ["test/postgres/docgen-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-bill.test.ts",
+          "name": "A7 (notOnInvoice): a service call line on a draft invoice cannot be changed or archived; once a person archives the invoice line, it can, and the next press drafts the new amount",
+          "expected": "a notOnInvoice line on a draft invoice must not change"
+        }
+      ]
+    },
+    {
+      "name": "docgen2-fixed-currency-relabelled",
+      "claim": "Fix round 1 (MONEY currency): a fixed-currency amount bills only in its own code; letting a stored currency field stand in relabels every cent in another currency.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "    (!('code' in bill.currency) ||\n",
+      "replacement": "    ('code' in bill.currency &&\n",
+      "test": {
+        "files": ["test/unit/docgen-bill-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-bill-customize.test.ts",
+          "name": "fix round 1 (MONEY currency): a fixed-currency amount bills only in its own code",
+          "expected": "a stored currency field cannot relabel a fixed CAD amount"
+        }
+      ]
+    },
+    {
+      "name": "docgen2-binder-confirmation-none",
+      "claim": "D7 (unconfirmed money): the shared binder refuses a compiled bill whose operation is not humanRequired; without the clause a package bills with no person confirming.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "  if (decl.target.kind === 'bill' && op.confirmation !== 'humanRequired')\n",
+      "replacement": "  if (decl.target.kind === 'bill' && op.confirmation === 'never-a-confirmation')\n",
+      "test": {
+        "files": ["test/unit/docgen-bill-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-bill-customize.test.ts",
+          "name": "fix round 1 (D7): a compiled package cannot declare a bill a person does not confirm",
+          "expected": "the shared binder refuses a bill with confirmation none \\(D7\\)"
         }
       ]
     }

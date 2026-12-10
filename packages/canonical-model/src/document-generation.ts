@@ -430,6 +430,10 @@ function operationProblem(
     read?.sourceEntity.targetId !== source.entityId
   )
     return `${decl.label} has no button operation reading ${source.label}.`;
+  // D7, fix round 1: a bill press drafts money onto an invoice, so a person
+  // confirms it; a compiled package cannot declare it with confirmation none.
+  if (decl.target.kind === 'bill' && op.confirmation !== 'humanRequired')
+    return `${decl.label} bills money; a person must confirm each press.`;
   const twin = documentGenerationsOf(def).filter(
     (g) => g.operationId === decl.operationId,
   );
@@ -539,12 +543,14 @@ function billProblem(
     return `Choose an amount of ${lines.label} to bill: a stored amount in a currency.`;
   if ('scale' in amountType && amountType.scale > 2)
     return `${amount.label} keeps more than 2 decimals; invoices hold cents.`;
+  // Fix round 1: a fixed-currency amount bills only in that fixed code; a
+  // stored currency field could name another and mislabel every cent.
   if (
-    'code' in bill.currency &&
     amountCurrencyOf.kind === 'fixed' &&
-    amountCurrencyOf.currencyCode !== bill.currency.code
+    (!('code' in bill.currency) ||
+      amountCurrencyOf.currencyCode !== bill.currency.code)
   )
-    return `${amount.label} is in ${amountCurrencyOf.currencyCode}; bill it in that currency.`;
+    return `${amount.label} is in ${amountCurrencyOf.currencyCode}; bill it in ${amountCurrencyOf.currencyCode}.`;
   if (
     amountCurrencyOf.kind === 'stored' &&
     (!('fieldId' in bill.currency) ||
@@ -728,12 +734,16 @@ export function billDeclarationDigest(
 /**
  * A3, N4: the source header cells every drafted line is fenced on, in a fixed
  * order: the customer link, the currency field (when stored), the company,
- * the earned day when it is a header date, then the declared extras.
+ * the earned day when it is a header date, the tax code when it is a header
+ * field (fix round 1: a header tax code changed after billing must hold the
+ * invoice), then the declared extras.
  */
 export function billFenceKeys(
   bill: DocumentGenerationBillTarget,
   earnedOnHeader: boolean,
+  taxOnHeader: boolean,
 ): readonly string[] {
+  const tax = bill.lines.taxCode;
   const keys = [
     bill.counterpartyRelationId,
     ...('fieldId' in bill.currency ? [bill.currency.fieldId] : []),
@@ -741,6 +751,7 @@ export function billFenceKeys(
     ...(bill.earned.kind === 'field' && earnedOnHeader
       ? [bill.earned.fieldId]
       : []),
+    ...(tax && 'fieldId' in tax && taxOnHeader ? [tax.fieldId] : []),
   ];
   for (const key of bill.fenceFieldIds ?? [])
     if (!keys.includes(key)) keys.push(key);

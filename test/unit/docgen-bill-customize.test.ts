@@ -267,8 +267,41 @@ test('§7: the preview names the roles, the tax, the earned day, the fence and t
     'or it leaves “Open”, “Done” and “Closed”',
     'A person confirms each press',
     'A “Lines” line on an issued invoice cannot be changed or archived.',
+    'becomes a line on an “Invoice”',
+    '“Client”, “Currency”, company and “PO number”',
   ])
     assert.ok(preview.includes(words), `${words} in: ${preview}`);
+  // A header earned day and a header tax code are named among the fence.
+  const dated = apply(
+    {
+      kind: 'addField',
+      entity: b.order,
+      field: { label: 'Finished on', type: 'date' },
+    },
+    types,
+  );
+  assert.ok(dated.status === 'applied', JSON.stringify(dated));
+  const taxed = apply(
+    bill({
+      earned: { kind: 'field', fieldId: f('work_order_finished_on') },
+      lines: {
+        ...((billWorkOrder().target as Json).lines as Json),
+        taxCode: { fieldId: f('work_order_tax_code') },
+      },
+    }),
+    dated.authored as Json,
+  );
+  assert.ok(taxed.status === 'applied', JSON.stringify(taxed));
+  const taxedPreview = customization.renderReleaseDiff({
+    diff: { changes: [] } as never,
+    from: normalizeApplicationPackage(dated.authored as Json) as never,
+    to: normalizeApplicationPackage(taxed.authored as Json) as never,
+    storage: [],
+  }).text;
+  assert.ok(
+    taxedPreview.includes('company, “Finished on”, “Tax code” and “PO number”'),
+    taxedPreview,
+  );
 });
 
 test('A13, N3, N4: the key names no button; the digest moves with tax or roles; a header earned day is fenced', () => {
@@ -305,13 +338,89 @@ test('A13, N3, N4: the key names no button; the digest moves with tax or roles; 
     earned: { kind: 'field' as const, fieldId: f('work_order_done_on') },
   };
   assert.ok(
-    billFenceKeys(headerDay, true).includes(f('work_order_done_on')),
+    billFenceKeys(headerDay, true, false).includes(f('work_order_done_on')),
     'a header earned day is always fenced (N4)',
   );
   assert.ok(
-    !billFenceKeys(generation.target, false).includes(
+    !billFenceKeys(generation.target, false, false).includes(
       f('work_order_lines_done_on'),
     ),
   );
-  assert.ok(billFenceKeys(generation.target, false).length <= 12);
+  assert.ok(billFenceKeys(generation.target, false, false).length <= 12);
+  // Fix round 1 (MONEY tax): a header tax code is fenced; a line one is not
+  // (the line revision holds it).
+  const headerTax = {
+    ...generation.target,
+    lines: {
+      ...generation.target.lines,
+      taxCode: { fieldId: f('work_order_tax_code') },
+    },
+  };
+  assert.ok(
+    billFenceKeys(headerTax, false, true).includes(f('work_order_tax_code')),
+    'a header tax code is fenced',
+  );
+  assert.ok(
+    !billFenceKeys(headerTax, false, false).includes(f('work_order_tax_code')),
+  );
+  assert.ok(billFenceKeys(headerTax, true, true).length <= 12);
+});
+
+test('fix round 1 (MONEY currency): a fixed-currency amount bills only in its own code', () => {
+  const withFee = apply(
+    {
+      kind: 'addField',
+      entity: b.orderLines,
+      field: {
+        label: 'Fee',
+        type: 'money',
+        currency: { kind: 'fixed', code: 'CAD' },
+      },
+    },
+    types,
+  );
+  assert.ok(withFee.status === 'applied', JSON.stringify(withFee));
+  const on = withFee.authored as Json;
+  const fee = (currency: Json) =>
+    bill({
+      currency,
+      lines: {
+        ...((billWorkOrder().target as Json).lines as Json),
+        amount: f('work_order_lines_fee'),
+      },
+    });
+  assert.equal(
+    refusal(fee({ fieldId: f('work_order_currency') }), on),
+    `${code}: Fee is in CAD; bill it in CAD.`,
+    'a stored currency field cannot relabel a fixed CAD amount',
+  );
+  assert.equal(
+    refusal(fee({ code: 'USD' }), on),
+    `${code}: Fee is in CAD; bill it in CAD.`,
+  );
+  assert.equal(refusal(fee({ code: 'CAD' }), on), 'applied');
+});
+
+test('fix round 1 (D7): a compiled package cannot declare a bill a person does not confirm', () => {
+  const outcome = apply(billWorkOrder(), types);
+  assert.ok(outcome.status === 'applied');
+  const authored = structuredClone(outcome.authored as Json);
+  const action = rows(authored, 'operations').find(
+    (o) => o.operationId === b.operation,
+  )!;
+  action.confirmation = 'none';
+  const compiled = compileOpenItems(
+    authored as never,
+    outcome.permissionBindings,
+  );
+  assert.notEqual(
+    compiled.status,
+    'compiled',
+    'the shared binder refuses a bill with confirmation none (D7)',
+  );
+  assert.match(
+    JSON.stringify(compiled),
+    /Bill work order bills money; a person must confirm each press\./u,
+    'the shared binder refuses a bill with confirmation none (D7)',
+  );
 });
