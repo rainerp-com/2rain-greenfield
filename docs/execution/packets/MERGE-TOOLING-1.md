@@ -1,6 +1,6 @@
 # MERGE-TOOLING-1 — a shared-file merge conflict becomes one command
 
-Status: BUILT
+Status: FIX ROUND 1 (local green; CI not yet run)
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48485037428
 
 Branch `packet/MERGE-TOOLING-1` from origin/main 506750fd6. Tooling only: no product code, no migration, no rung. Owner request 2026-12-10 (~15 parallel lanes collide on the same derived files).
@@ -23,6 +23,17 @@ Branch `packet/MERGE-TOOLING-1` from origin/main 506750fd6. Tooling only: no pro
 - Registries whose rows are content (the tenant manifest's `tables`, a producer's file order) keep both sides by hand; only counts and lists derivable from the tree are regenerated.
 - A tree without the rung ladder (a fixture) skips `renumber-rungs`.
 - The other counters `remerge-counters.mjs` merges (module-press-law, surface grammar, activation classifications) are left to it: deriving them needs the compiler, not a file read.
+
+## Fix round 1
+Review verdict FIX 1 (gate weakening) and nine gaps, merged origin/main (931bf915) first.
+- FIX 1: regenerate computes every value in memory first and lists each path it would drop (hygiene `expectedFiles`, producer argv, `package.json` test files) and each count it would lower (`CLASSIFIED`, `expectedTableCount`: old -> new). Plain regen and `--after-merge` REFUSE (exit 3, nothing written; `--after-merge` checks before it renumbers) unless `--accept-removals`. Additions and increases stay automatic; `--check` only reports.
+- Gap 2: the `--check` stale-tree test snapshots all five files and asserts byte identity.
+- Gap 3: `expected-red-live-target.test.ts` exports `repositoryClassified()`; `computeClassified` calls it instead of re-implementing the loader.
+- Gaps 4-6: tests for strict-mode `--after-merge` (exit 3, no rename, no regeneration), `--check` with `--after-merge` (exit 3), `--after-merge` mid-merge (MERGE_HEAD) through the entry point, and `regenPackage`'s "not one contiguous run" throw.
+- Gap 7: the hygiene "CI runs every scaffold gate" list now requires `node scripts/regen-shared.mjs --check`.
+- Gap 8: AGENTS.md §8 keeps the WSL clock clause; §5 names `renumber-migrations` and `renumber-rungs` and the `--accept-removals` flag.
+- Gap 9: `rewriteExact` rewrites the `original` of a control on a rewritten non-migration file, or emits a `check by hand` line (both renumber scripts print it).
+- Local: typecheck, build typecheck, eslint, prettier, regen-shared unit 18/18, `--check`.
 
 ## Test it yourself
 1. `node scripts/regen-shared.mjs --check` -> "every derived shared value is current".

@@ -3,6 +3,7 @@
 //
 //   node scripts/regen-shared.mjs                         # rewrite every derived value
 //   node scripts/regen-shared.mjs --check                 # exit 1 if any is stale
+//   node scripts/regen-shared.mjs --accept-removals       # also allow drops/decreases
 //   node scripts/regen-shared.mjs --after-merge origin/main
 //       # after `git merge origin/main`: renumber this branch's new migrations
 //       # and rungs after main's (renumber-migrations / renumber-rungs), then
@@ -15,6 +16,9 @@
 //   package-scripts     package.json test:* file lists = producer argv, in order
 //   classified          expected-red-live-target.test.ts `const CLASSIFIED`
 //   table-count         tenant-completeness.manifest.json `expectedTableCount`
+// A regenerate that would DROP a listed path or LOWER a count (a deleted test
+// file, a lowered CLASSIFIED) names each one and refuses, writing nothing,
+// unless --accept-removals is given. Additions and increases stay automatic.
 // Schema snapshots need PostgreSQL; --after-merge prints how to regenerate them.
 import { spawnSync } from 'node:child_process';
 import console from 'node:console';
@@ -237,22 +241,14 @@ export function regenPackage(
 
 const CLASSIFIED_LINE = /^(const CLASSIFIED = )([0-9]+)(;)$/mu;
 
-/** Runs the gate's own analyser (tests filtered out) over this tree. */
+/** Runs the gate's own loader (`repositoryClassified`, tests filtered out) over this tree. */
 export function computeClassified(root) {
   const code = `
-    import { globSync, readdirSync, readFileSync } from 'node:fs';
     import { pathToFileURL } from 'node:url';
     const gate = await import(pathToFileURL(${JSON.stringify(join(root, LIVE_TARGET))}).href);
     // tsx may hand the TypeScript module back as CommonJS under \`default\`.
-    const analyse = gate.analyse ?? gate.default?.analyse;
-    const migrations = readdirSync('db/migrations')
-      .filter((name) => /^\\d{4}_.+\\.sql$/u.test(name))
-      .map((name) => ({ path: 'db/migrations/' + name, sql: readFileSync('db/migrations/' + name, 'utf8') }));
-    const entries = [];
-    for (const path of globSync('test/evidence/*.expected-red.json').sort())
-      for (const entry of JSON.parse(readFileSync(path, 'utf8')).entries)
-        if (entry.file.startsWith('db/migrations/')) entries.push(entry);
-    process.stdout.write('\\nREGEN-CLASSIFIED ' + analyse(migrations, entries).classified + '\\n');
+    const load = gate.repositoryClassified ?? gate.default?.repositoryClassified;
+    process.stdout.write('\\nREGEN-CLASSIFIED ' + load() + '\\n');
   `;
   const result = spawnSync(
     process.execPath,
@@ -297,33 +293,149 @@ export function regenTableCount(root, text = read(root, TENANT_MANIFEST)) {
   );
 }
 
+const listed = (label, before, after) =>
+  before
+    .filter((item) => !after.includes(item))
+    .map((item) => `${label}: drops ${item}`);
+
+const countOf = (text, line) => Number(line.exec(text)?.[2] ?? 0);
+const lowered = (label, before, after) =>
+  after < before ? [`${label}: ${String(before)} -> ${String(after)}`] : [];
+
+const testFiles = (command) =>
+  command.split(' ').filter((token) => token.endsWith('.test.ts'));
+
+/** What each generator removes or lowers: [{ path, line }] from old and new text. */
+const LOSSES = {
+  'hygiene-inventory': (before, after) => {
+    const next = readSuites(after);
+    return readSuites(before).flatMap((suite, index) =>
+      listed(
+        `${HYGIENE} ${suite.script} expectedFiles`,
+        strings(suite.expectedFiles),
+        next[index] ? strings(next[index].expectedFiles) : [],
+      ),
+    );
+  },
+  'reachability-order': (before, after) => {
+    const next = readProducers(after);
+    return readProducers(before).flatMap((producer) =>
+      listed(
+        `${PRODUCERS} ${producer.id}`,
+        producer.files,
+        next.find((entry) => entry.id === producer.id)?.files ?? [],
+      ),
+    );
+  },
+  'package-scripts': (before, after) => {
+    const next = JSON.parse(after).scripts;
+    return Object.entries(JSON.parse(before).scripts).flatMap(
+      ([script, command]) =>
+        listed(
+          `${PACKAGE} ${script}`,
+          testFiles(command),
+          testFiles(next[script] ?? ''),
+        ),
+    );
+  },
+  classified: (before, after) =>
+    lowered(
+      `${LIVE_TARGET} CLASSIFIED`,
+      countOf(before, CLASSIFIED_LINE),
+      countOf(after, CLASSIFIED_LINE),
+    ),
+  'table-count': (before, after) =>
+    lowered(
+      `${TENANT_MANIFEST} expectedTableCount`,
+      countOf(before, TABLE_COUNT_LINE),
+      countOf(after, TABLE_COUNT_LINE),
+    ),
+};
+
 /** Order matters: producers feed package.json. */
 export const GENERATORS = Object.freeze([
-  { name: 'hygiene-inventory', path: HYGIENE, run: regenHygiene },
-  { name: 'reachability-order', path: PRODUCERS, run: regenProducers },
-  { name: 'package-scripts', path: PACKAGE, run: regenPackage },
-  { name: 'classified', path: LIVE_TARGET, run: regenClassified },
-  { name: 'table-count', path: TENANT_MANIFEST, run: regenTableCount },
+  {
+    name: 'hygiene-inventory',
+    path: HYGIENE,
+    run: (root) => regenHygiene(root),
+  },
+  {
+    name: 'reachability-order',
+    path: PRODUCERS,
+    run: (root) => regenProducers(root),
+  },
+  {
+    name: 'package-scripts',
+    path: PACKAGE,
+    run: (root, computed) =>
+      regenPackage(root, undefined, computed.get(PRODUCERS)),
+  },
+  {
+    name: 'classified',
+    path: LIVE_TARGET,
+    run: (root) => regenClassified(root),
+  },
+  {
+    name: 'table-count',
+    path: TENANT_MANIFEST,
+    run: (root) => regenTableCount(root),
+  },
 ]);
 
-/** Returns the stale paths; writes them unless `check`. */
-export function regenerate(root, { check = false } = {}) {
+/** A regenerate that drops a path or lowers a count, without --accept-removals. */
+export class RemovalRefusal extends Error {
+  constructor(removals) {
+    super(
+      `would drop or lower ${String(removals.length)} value(s):\n  ${removals.join('\n  ')}\nre-run with --accept-removals if each is intended`,
+    );
+    this.removals = removals;
+  }
+}
+
+/** The stale generators and every drop/decrease they imply; writes nothing. */
+export function plan(root) {
+  const computed = new Map();
   const stale = [];
+  const removals = [];
   for (const generator of GENERATORS) {
     const current = read(root, generator.path);
-    const next = generator.run(root);
+    const next = generator.run(root, computed);
+    computed.set(generator.path, next);
     if (next === current) continue;
-    stale.push(generator);
-    if (!check) writeFileSync(join(root, generator.path), next);
+    stale.push({ ...generator, next });
+    removals.push(...LOSSES[generator.name](current, next));
   }
+  return { removals, stale };
+}
+
+/**
+ * Returns the stale generators. Unless `check`, writes them — but refuses
+ * (RemovalRefusal, nothing written) a drop or decrease without `acceptRemovals`.
+ */
+export function regenerate(
+  root,
+  { acceptRemovals = false, check = false } = {},
+) {
+  const { removals, stale } = plan(root);
+  if (check) return stale;
+  if (removals.length > 0 && !acceptRemovals)
+    throw new RemovalRefusal(removals);
+  for (const generator of stale)
+    writeFileSync(join(root, generator.path), generator.next);
   return stale;
 }
 
 export function parseArguments(argv) {
-  const options = { afterMerge: undefined, check: false, root: process.cwd() };
+  const options = {
+    acceptRemovals: false,
+    afterMerge: undefined,
+    check: false,
+    root: process.cwd(),
+  };
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === '--check') options.check = true;
+    else if (argument === '--accept-removals') options.acceptRemovals = true;
     else if (argument === '--after-merge') {
       options.afterMerge = argv[++index];
       if (!options.afterMerge || options.afterMerge.startsWith('-'))
@@ -345,6 +457,11 @@ export function main(argv = process.argv.slice(2)) {
         throw new RenumberRefusal(
           'strict mode (build-mode switch mergeTimeRenumbering is off); renumber migrations by hand',
         );
+      // Refuse a drop or decrease before the renumber writes anything.
+      if (!options.acceptRemovals) {
+        const { removals } = plan(options.root);
+        if (removals.length > 0) throw new RemovalRefusal(removals);
+      }
       const base = options.afterMerge;
       const reports = [renumberMigrations({ root: options.root, base })];
       // A tree without the rung ladder (a fixture) has no rungs to move.
@@ -354,11 +471,22 @@ export function main(argv = process.argv.slice(2)) {
         for (const line of report.lines) console.log(line);
     }
   } catch (error) {
-    if (!(error instanceof RenumberRefusal)) throw error;
+    if (!(error instanceof RenumberRefusal || error instanceof RemovalRefusal))
+      throw error;
     console.error(`regen-shared: REFUSED — ${error.message}`);
     return 3;
   }
-  const stale = regenerate(options.root, { check: options.check });
+  let stale;
+  try {
+    stale = regenerate(options.root, {
+      acceptRemovals: options.acceptRemovals,
+      check: options.check,
+    });
+  } catch (error) {
+    if (!(error instanceof RemovalRefusal)) throw error;
+    console.error(`regen-shared: REFUSED — ${error.message}`);
+    return 3;
+  }
   if (options.check) {
     if (stale.length === 0) {
       console.log('regen-shared: every derived shared value is current');

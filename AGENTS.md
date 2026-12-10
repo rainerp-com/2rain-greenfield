@@ -111,7 +111,10 @@ continues. Mechanics: `mission-cadence`.
   side of each conflicted derived file (`package.json` test lists, hygiene
   inventory, `reachability-producers.ts`, `CLASSIFIED`, `expectedTableCount`;
   keep both sides of the manifest's `tables`), run
-  `node scripts/regen-shared.mjs --after-merge origin/main`, commit. CI runs `--check`.
+  `node scripts/regen-shared.mjs --after-merge origin/main` (it runs
+  `scripts/renumber-migrations.mjs` and `scripts/renumber-rungs.mjs`, then
+  regenerates), commit. It names and refuses a dropped path or lowered count
+  unless `--accept-removals`. CI runs `--check`.
 - Docs-only commits re-run `scripts/check-records.sh` only; CI covers the rest
   on push.
 - Standing rules that do not relax: no hard-delete paths for business data;
@@ -144,6 +147,7 @@ edit of a few lines.
 ## 8. Conduct and environment
 
 - No secrets in source, fixtures, package revisions or prompts.
+- WSL2 steps its wall clock backward ~2s under load (§5): tests inject a clock.
 - A lane works in its own `git worktree`; never `git add -A`; never bare
   `git stash`/`pop` (`git-workflow`).
 - Adjudicated lessons go to `learnings.md` via `capture-learnings`.

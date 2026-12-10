@@ -403,13 +403,16 @@ export function renumberRungs({ root, base, branch, check = false }) {
       declaration(move.name, move.to),
     ]),
   );
+  const notes = [];
   const written = rewriteExact(
     root,
     textFiles(root),
     replacements,
     undefined,
     plan.moves,
+    notes,
   );
+  lines.push(...notes);
   if (surface && literal !== undefined) {
     const target = surface.has(claimed) ? surface.get(claimed) : undefined;
     if (target !== undefined && target > literal) {

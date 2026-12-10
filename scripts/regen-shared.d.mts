@@ -6,7 +6,7 @@ export declare const TENANT_MANIFEST: string;
 export interface SharedGenerator {
   readonly name: string;
   readonly path: string;
-  readonly run: (root: string) => string;
+  readonly run: (root: string, computed: Map<string, string>) => string;
 }
 export declare const GENERATORS: readonly SharedGenerator[];
 export declare function regenHygiene(root: string, text?: string): string;
@@ -27,8 +27,15 @@ export declare function regenClassified(
   value?: number,
 ): string;
 export declare function regenTableCount(root: string, text?: string): string;
+export declare class RemovalRefusal extends Error {
+  readonly removals: string[];
+}
+export declare function plan(root: string): {
+  removals: string[];
+  stale: (SharedGenerator & { next: string })[];
+};
 export declare function regenerate(
   root: string,
-  options?: { check?: boolean },
+  options?: { acceptRemovals?: boolean; check?: boolean },
 ): SharedGenerator[];
 export declare function main(argv?: readonly string[]): number;

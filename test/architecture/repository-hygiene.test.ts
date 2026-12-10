@@ -826,6 +826,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
   const requiredCommands = [
     'bash scripts/ci-install.sh',
     'corepack pnpm format',
+    'node scripts/regen-shared.mjs --check',
     'corepack pnpm lint',
     'corepack pnpm typecheck',
     'corepack pnpm build',
