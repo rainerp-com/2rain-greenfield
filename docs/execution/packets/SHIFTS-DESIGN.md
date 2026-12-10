@@ -1,10 +1,11 @@
 # SHIFTS-DESIGN — work shifts, breaks and time off designed as generic Customize building blocks
 
-Status: DESIGNED
+Status: AMENDED
 
 CI tier: quick https://github.com/rainerp-com/2rain-greenfield/actions/runs/48460665621
 
 - Design: [`docs/design-notes/SHIFTS.md`](../../design-notes/SHIFTS.md). Docs only; no product code, no migration written. Base `origin/main` `506750fd`.
+- Amended: design read [`SHIFTS-design-read.md`](../reviews/SHIFTS-design-read.md) BUILD WITH AMENDMENTS; A1-A15, F1-F9, C13-C22 and doors D1-D8 folded (note §17).
 - Narrative-only packet: declares no executable paths, so it owes no `record-claim` block.
 
 ## Claims (on paper)
@@ -12,18 +13,18 @@ CI tier: quick https://github.com/rainerp-com/2rain-greenfield/actions/runs/4846
 - **Shift patterns** are a release member `declareShiftPattern` (cycle of 1-56 days, wall-time shifts, planned unpaid break), with form and drafter (SH01-SH03).
 - **Schedules** are a member `addWorkSchedule` on any worker-like record type (X6 worker target or a bookable resource type). Assignments and exceptions are runtime, append-only rows written by `schedule_apply` (M1). Each assignment freezes its pattern and allows one live schedule per worker per date.
 - **Breaks** are a tenant-wide `setBreakRules` (`none | clockOut | autoDeduct`). Each deduction is a derived, labelled day line: paid = union worked − max(0, required − taken). The rules never write a time-entry revision. The deduction is frozen at TIME-CLOCK slice-5 approval.
-- **Time off** is an ordinary Customize record type plus lifecycle. It reuses `declareBookingSlot` (role "Time off" on the worker's diary) and `requireApproval`. It adds `addBookingOnMove`: Approve books and Cancel cancels the record's own role in the move's transaction.
-- **Dispatch** refuses approved time off through the existing diary exclusion (`0050:71`) on every channel. It warns for pending time off and for off-shift time.
+- **Time off** is an ordinary Customize record type plus lifecycle. It reuses `declareBookingSlot` (role "Time off" on the worker's diary) and `requireApproval`. It adds `addBookingOnMove`: Approve books and Cancel cancels the record's own role in the move's transaction, through move-only `book` / `moveCancel` writer commands on a move-only slot (A1, A4).
+- **Dispatch** refuses approved time off through the existing diary exclusion (`0088:80-82`) on every channel. It warns for pending time off and for off-shift time, on every channel (A12).
 - **`declareResourceBlock` was rejected for time off**, with citations: it is an undated predicate on the resource's own enum (`0090:1-42`). It stays the tool for undated statuses.
 - **Overtime classification, accrual balances, and holiday calendars are out of scope.**
 
 ## Storage
 
 - **M1** work schedules: tables, heads exclusion, writer, and windows read.
-- **M2** booking on move: possibly empty if it can be done in TypeScript only.
+- **M2** booking on move: a Critical `booking_apply` change (`moveOnly`, `book`, `moveCancel`).
 - **M3** day-summary read.
 - All three are Critical (`db/migrations/**`).
-- No change to `booking_commitments` or `time_entry_revisions`.
+- No change to the `booking_commitments` table or `time_entry_revisions`.
 
 ## Controls (silent-harm only; design §12)
 
@@ -39,6 +40,7 @@ CI tier: quick https://github.com/rainerp-com/2rain-greenfield/actions/runs/4846
 - C10 DST from instants
 - C11 frozen pattern
 - C12 the requester never approves
+- C13-C22 from the design read (move-only, atomic book, whole days, midnight offsets, decision runs move, merged windows, warnings everywhere, every way out cancels, started time off, billed slot)
 
 ## Test it yourself (per slice, each under 10 minutes; design §13)
 
@@ -57,6 +59,7 @@ CI tier: quick https://github.com/rainerp-com/2rain-greenfield/actions/runs/4846
 4. Patterns are frozen per schedule.
 5. Deduction allocation to a job entry.
 6. Time-off hours = scheduled hours.
+7. D1-D8 from the design read (whole day, past time off, move-only slots, one schedule tenant-wide, hours freeze, ended time off, threshold cliff, permanent ids).
 
 A recommendation is given for each.
 
@@ -65,10 +68,9 @@ A recommendation is given for each.
 - Off-shift time and pending time off warn; only approved time off refuses (Q1, Q2).
 - Breaks are tenant-wide because the person is tenant-wide (TIME-CLOCK §5.2 precedent).
 - Payroll worked time is the union of intervals; per-entry `seconds` stays the job-cost basis.
-- Time-off backdating is up to 31 days, only for slots booked by `addBookingOnMove` (Q9).
+- Started time off books the diary from the approval instant on; the 31-day backdate is withdrawn (A2, Q9).
 - Approval (slice 4) follows a permission-guarded Approve (slice 3), so the diary block ships before the X30 path work.
 - Not verified, left to the slices (design §16):
-  - hold+confirm in one transaction without a `book` verb
   - a field-lock declaration
   - a background band in resource rows
   - the Party worker page as a Customize page
