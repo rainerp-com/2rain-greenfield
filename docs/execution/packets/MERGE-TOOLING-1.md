@@ -1,7 +1,7 @@
 # MERGE-TOOLING-1 — a shared-file merge conflict becomes one command
 
 Status: BUILT
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48485037428
 
 Branch `packet/MERGE-TOOLING-1` from origin/main 506750fd6. Tooling only: no product code, no migration, no rung. Owner request 2026-12-10 (~15 parallel lanes collide on the same derived files).
 
@@ -16,7 +16,8 @@ Branch `packet/MERGE-TOOLING-1` from origin/main 506750fd6. Tooling only: no pro
 
 ## Gates
 - Unit (`test/unit/regen-shared.test.ts`, 9): each generator on a fixture tree; `--check` green on a current tree; the misordered-list red; a branch with two new migrations (0002, 0003) behind a main that gained 0002 renumbered to 0003/0004 with its expected-red reference and CLASSIFIED following; the committed tree is current.
-- Local: typecheck, `tsc -p tsconfig.build.json --noEmit`, eslint, prettier, test:unit, test:architecture.
+- Local: typecheck, `tsc -p tsconfig.build.json --noEmit`, eslint, prettier; the control reproduced and restored (`check-expected-red.sh --run`); regen-shared unit 9/9 and `--check` on Node 22.22.2; hygiene, reachability, ci-tiers, renumber and live-target architecture files green. The full architecture suite's ephemeral-PostgreSQL tests need Docker, which this sandbox lacks; the matrix-lock timing test failed on untouched main too, because of lock contention.
+- Full CI on 6b9135fd2 (line 4) succeeded. The first run caught a Node 22.22.2 tsx import shape (fixed in 6b9135fd2). An earlier run on 6b9135fd2 (48465154176) failed one composed browser journey on a 600 s timeout. A re-run of the failed jobs passed it, but reachability then rejected the evidence the partial re-run left stale, so a fresh full dispatch was run.
 
 ## Decisions
 - Registries whose rows are content (the tenant manifest's `tables`, a producer's file order) keep both sides by hand; only counts and lists derivable from the tree are regenerated.
