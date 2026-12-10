@@ -869,7 +869,7 @@ test(
           );
 
           await t.test(
-            '0140: supplied-line evidence must be an object with grossCents, netCents and steps; anything else is refused, never stored as NULL',
+            '0139: supplied-line evidence must be an object with grossCents, netCents and steps; anything else is refused, never stored as NULL',
             async () => {
               const columns = (
                 await pool.query<{ name: string }>(

@@ -216,8 +216,8 @@
     },
     {
       "name": "billing-rules-prebooks-void",
-      "claim": "A1 (lost billing, fix round 1): a 0.00 item with nothing applied posts nothing on void whatever its issue disposition; without the 0140 widening a warranty invoice issued before books start can never be voided and its lines are consumed for good.",
-      "file": "db/migrations/0140_open_item_supplied_adjustments.sql",
+      "claim": "A1 (lost billing, fix round 1): a 0.00 item with nothing applied posts nothing on void whatever its issue disposition; without the 0139 widening a warranty invoice issued before books start can never be voided and its lines are consumed for good.",
+      "file": "db/migrations/0139_open_item_supplied_adjustments.sql",
       "original": "      IF prior.not_posted IS DISTINCT FROM 'zeroTotal' AND NOT (doc.total = 0 AND\n",
       "replacement": "      IF prior.not_posted IS DISTINCT FROM 'zeroTotal' AND NOT (false AND\n",
       "test": {
@@ -233,8 +233,8 @@
     },
     {
       "name": "billing-rules-adjustments-keys",
-      "claim": "Evidence (fix round 1): the 0140 CHECK requires grossCents, netCents and steps; without ?& a missing key makes every test NULL and {} is stored as evidence.",
-      "file": "db/migrations/0140_open_item_supplied_adjustments.sql",
+      "claim": "Evidence (fix round 1): the 0139 CHECK requires grossCents, netCents and steps; without ?& a missing key makes every test NULL and {} is stored as evidence.",
+      "file": "db/migrations/0139_open_item_supplied_adjustments.sql",
       "original": "    AND adjustments ?& array['grossCents','netCents','steps']\n",
       "replacement": "    AND true\n",
       "test": {
@@ -243,7 +243,7 @@
       "kills": [
         {
           "file": "test/postgres/billing-rules-bill.test.ts",
-          "name": "0140: supplied-line evidence must be an object with grossCents, netCents and steps; anything else is refused, never stored as NULL",
+          "name": "0139: supplied-line evidence must be an object with grossCents, netCents and steps; anything else is refused, never stored as NULL",
           "expected": "an empty object is refused"
         }
       ]
@@ -251,7 +251,7 @@
     {
       "name": "billing-rules-adjustments-not-coerced",
       "claim": "Evidence (fix round 1): a present non-object adjustments is refused by the supplier function, never coerced to NULL (a line drafted with lost evidence).",
-      "file": "db/migrations/0140_open_item_supplied_adjustments.sql",
+      "file": "db/migrations/0139_open_item_supplied_adjustments.sql",
       "original": "        CASE WHEN r ? 'adjustments' THEN r->'adjustments' END\n",
       "replacement": "        CASE WHEN jsonb_typeof(r->'adjustments') = 'object' THEN r->'adjustments' END\n",
       "test": {
@@ -260,7 +260,7 @@
       "kills": [
         {
           "file": "test/postgres/billing-rules-bill.test.ts",
-          "name": "0140: supplied-line evidence must be an object with grossCents, netCents and steps; anything else is refused, never stored as NULL",
+          "name": "0139: supplied-line evidence must be an object with grossCents, netCents and steps; anything else is refused, never stored as NULL",
           "expected": "null through the supplier function is refused"
         }
       ]

@@ -198,7 +198,7 @@ DECLARE
     IF period.books_start IS NULL THEN disposition := 'booksNotStarted';
     ELSIF reason = 'openItem.issue' AND doc.total = 0 THEN disposition := 'zeroTotal';
     ELSIF reason = 'openItem.void' AND original.entry_id IS NULL THEN
-      -- BILLING-RULES A1 (0140): an item whose total is 0 with nothing applied
+      -- BILLING-RULES A1 (0139): an item whose total is 0 with nothing applied
       -- posts nothing on void, whatever its issue disposition (an issue before
       -- books start records booksNotStarted). The only widening of 0102.
       IF prior.not_posted IS DISTINCT FROM 'zeroTotal' AND NOT (doc.total = 0 AND
