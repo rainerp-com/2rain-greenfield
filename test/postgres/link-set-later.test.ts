@@ -338,7 +338,8 @@ test('a stale revision is refused and writes nothing (C4)', async () => {
   const w = await world();
   const account = await w.account(100);
   const site = await w.site(10);
-  assert.equal((await w.set(setParent, site, null)).outcome, 'succeeded');
+  const parent = await w.site(5);
+  assert.equal((await w.set(setParent, site, parent)).outcome, 'succeeded');
   const stale = await w.refuses(
     w.set(setBilling, site, account, { expectedRevision: 1 }),
     'C4: a set on a stale revision was written',
