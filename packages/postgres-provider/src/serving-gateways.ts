@@ -778,6 +778,13 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     return (await this.#gateway(args[0])).previewEligibility(...args);
   }
 
+  // RUNNING-CHARGE: the page's quote reads run on the view's own release.
+  override async readRunningCharges(
+    ...args: Parameters<SemanticQueryGateway['readRunningCharges']>
+  ): ReturnType<SemanticQueryGateway['readRunningCharges']> {
+    return (await this.#gateway(args[0])).readRunningCharges(...args);
+  }
+
   async #gateway(view: unknown): Promise<SemanticQueryGateway> {
     const releaseId = viewReleaseId(view);
     // A malformed view is refused by the gateway's own view assertion.
