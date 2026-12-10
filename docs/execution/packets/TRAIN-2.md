@@ -1,7 +1,7 @@
 # TRAIN-2 - integration train: 6 packets, stacked on TRAIN-1 (#268)
 
-Status: BUILDING
-CI tier: full (pending dispatch)
+Status: CI RUNNING
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48664905724
 
 Branch `packet/TRAIN-2` cut from `origin/packet/TRAIN-1` `706d5d5d9` (= main
 `aae9fe1a0` + SIGN-SLOT-CUSTOMIZE-S2 + FAB-GAPS-2); main had not moved. Each
@@ -73,7 +73,7 @@ mechanically (AGENTS.md §5). No packet semantics changed. No stops.
   evidence-on-demand green. repository-hygiene "matrix lock ... deadline" and
   test-lock-observability lease tests (2) fail as on TRAIN-1 in this root
   container (MERGE-TOOLING-1 and TRAIN-1 records note the same).
-- Full CI: pending.
+- Full CI: [48664905724](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48664905724) at `d7aebaf57`: running. Later commits are records only.
 
 ## Decisions
 - Dropped packets were removed by rebuilding the unpushed train without them.
