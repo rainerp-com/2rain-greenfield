@@ -128,6 +128,21 @@
           "file": "test/postgres/docgen-bill.test.ts",
           "name": "D18: a fenced header field (PO number) corrected after billing: issue refuses; the next press re-drafts and it issues",
           "expected": "The input did not match the regular expression \\/lineSourceChanged\\/u"
+        },
+        {
+          "file": "test/postgres/docgen-bill.test.ts",
+          "name": "fix round 1 (MONEY tax): a header tax code changed after billing holds the invoice; the next press re-drafts under the new code; a code outside the catalog is named and the withdrawal commits",
+          "expected": "a header tax code changed after billing must not issue under the old code"
+        },
+        {
+          "file": "test/postgres/docgen-bill.test.ts",
+          "name": "D18: customer changed after billing: issue refuses",
+          "expected": "an invoice must not issue to the old customer"
+        },
+        {
+          "file": "test/postgres/docgen-bill.test.ts",
+          "name": "A3 ($company): the stored company moved under a billed line: issue refuses",
+          "expected": "an invoice must not issue for a record of another company"
         }
       ]
     },
