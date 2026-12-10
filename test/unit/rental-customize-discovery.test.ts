@@ -21,6 +21,8 @@ import test from 'node:test';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { applyOne } from '../../packages/customization/src/apply.js';
+import { draftTimeEntries } from '../../packages/customization/src/time-clock.js';
+import { draftWorkLog } from '../../packages/customization/src/work-log.js';
 import {
   applyCustomizationPatches,
   calendarTargets,
@@ -327,12 +329,21 @@ const STEPS: readonly Step[] = [
     build: () => ({ ...linkBase, definitionId: `${NS}:customer_link.custom_pod_upload`, purpose: { kind: 'submitFiles', fieldId: fld('rental_order_pod'), categoryIds: [`${NS}:category.custom_pod_customer`] } }) },
   // X14-SIGN-4A1 admits the sign purpose; a sign link still names its signature
   // slot and signer position (the slot itself is declared by SIGN-SLOT-CUSTOMIZE).
-  { id: 'S28 contract signature slot - X14 slice 4 (sign link needs its slot, X14-SIGN-4A1)', kind: 'declareCustomerLink (sign)', drafter: false, registered: true, expect: 'invalid',
+  { id: 'S28 sign link with no slot named (a sign link must name its signature slot and signer position)', kind: 'declareCustomerLink (sign)', drafter: false, registered: true, expect: 'invalid',
     text: 'purpose.fieldId: Invalid input: expected string, received undefined | purpose.position: Invalid input: expected number, received undefined',
     build: () => ({ ...linkBase, definitionId: `${NS}:customer_link.custom_contract_sign`, purpose: { kind: 'sign', ...linkPurpose } }) },
-  { id: 'S29 consent text for the signature', kind: 'none exists (declareConsentText is designed)', drafter: false, expect: 'unsupported',
-    text: 'This version does not support patch kind "declareConsentText".',
-    build: () => ({ kind: 'declareConsentText', schemaVersion: 'northstar.consent-text/v1' }) },
+  // X14-SIGN-4A1: the slot carries its own consent words (no separate consent member).
+  // The slot patch is accepted, but NO Customize screen form and NO drafter entry builds it
+  // (the screen's files-field form and the drafter's addDocumentField are files only).
+  { id: 'S29 contract signature slot with its consent words (addDocumentField type signature)', kind: 'addDocumentField (signature)', drafter: false, registered: true, expect: 'accepted', text: '',
+    build: () => ({ kind: 'addDocumentField', schemaVersion: 'northstar.document-field/v1', type: 'signature', entityId: ent('rental_order'), fieldId: fld('rental_order_contract_signature'), label: 'Customer signature',
+      source: { kind: 'template', templateId: linkPurpose.templateId },
+      consent: { consentId: `${NS}:consent.custom_rental_order`, revision: 1, locale: 'en-CA', title: 'Rental contract consent', text: 'By typing my name and pressing Sign I agree to the attached rental contract.' },
+      order: 'sequential',
+      signers: [{ position: 1, roleId: `${NS}:signer.custom_rental_order`, label: 'Customer', party: { kind: 'contact', relationId: rel('rental_order_customer') }, capacityLabel: 'Authorized representative' }],
+      completion: { kind: 'none' } }) },
+  { id: 'S29b customer e-signs the contract through a link (declareCustomerLink sign, the screen form offers it once a slot exists)', kind: 'declareCustomerLink (sign)', drafter: false, registered: true, expect: 'accepted', text: '',
+    build: () => ({ ...linkBase, definitionId: `${NS}:customer_link.custom_contract_sign`, purpose: { kind: 'sign', ...linkPurpose, fieldId: fld('rental_order_contract_signature'), position: 1 } }) },
   // ---- 7. Views ------------------------------------------------------------
   { id: 'S30 dispatch calendar, one dated point per job', kind: 'addCalendarViewRevision', drafter: true, expect: 'accepted', text: '',
     build: (a) => {
@@ -367,7 +378,10 @@ const STEPS: readonly Step[] = [
       { kind: 'addLink', entity: ent('repair_order'), label: 'Rental order', target: ent('rental_order'), required: false },
       // X5-DOCGEN slice 1: the repair order links back to the inspection that raised it.
       { kind: 'addLink', entity: ent('repair_order'), label: 'Return inspection', target: ent('return_inspection'), required: false },
-      { kind: 'addLineTable', entity: ent('repair_order'), label: 'Lines', fields: [{ label: 'Part', type: 'text' }, { label: 'Hours', type: 'decimal', scale: 2 }] },
+      // PARTS-FROM-STOCK: lines carry a stock Item and a quantity, and the order says where parts come from.
+      { kind: 'addLink', entity: ent('repair_order'), label: 'Take from', target: `${NS}:entity.location`, required: false },
+      { kind: 'addLineTable', entity: ent('repair_order'), label: 'Lines', fields: [{ label: 'Part', type: 'text' }, { label: 'Qty', type: 'decimal', scale: 2 }, { label: 'Hours', type: 'decimal', scale: 2 }] },
+      { kind: 'addLink', entity: ent('repair_order_lines'), label: 'Item', target: `${NS}:entity.item`, required: false },
     ] }) },
   // X5-DOCGEN slice 1 flips S36 for create (the drafter entry is X5 slice 4).
   { id: 'S36 inspection raises a repair order (create-from / document generation, X5)', kind: 'declareDocumentGeneration', drafter: false, expect: 'accepted', text: '',
@@ -379,6 +393,18 @@ const STEPS: readonly Step[] = [
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Bill repair lines', source: ent('repair_order'),
       target: { kind: 'bill', document: ent('rental_invoice'), counterparty: rel('rental_order_customer'), currency: { code: 'CAD' },
         lines: { kind: 'relation', relation: rel('repair_order_lines_parent'), amount: fld('repair_order_lines_hours') }, earned: { kind: 'pressDay' } } }) },
+  // ---- 9. Repair shop floor (WALKTHROUGH-REAUDIT-1) -----------------------
+  // Parts off stock: PARTS-FROM-STOCK-1 (by hand-typed member; the drafter entry is its slice 5).
+  { id: 'S37 repair parts taken off stock on a person-confirmed slip (declareLineStock)', kind: 'declareLineStock', drafter: false, expect: 'accepted', text: '',
+    build: () => ({ kind: 'declareLineStock', schemaVersion: 'v6', recordType: ent('repair_order'), lines: rel('repair_order_lines_parent'), noun: 'parts',
+      item: rel('repair_order_lines_item'), quantity: fld('repair_order_lines_qty'), location: { on: 'header', link: rel('repair_order_take_from') },
+      take: { when: 'button' }, costing: 'quantityOnly' }) },
+  // Technicians clock in/out: TIME-CLOCK-1, drafted exactly as the Customize screen drafts it.
+  { id: 'S38 technicians clock in and out on a repair order (addTimeEntries + setTimeClockRules)', kind: 'addTimeEntries', drafter: false, expect: 'accepted', text: '',
+    build: (a, chain) => ({ kind: 'changeSet', patches: [...draftTimeEntries(a as never, { entityId: ent('repair_order') }, chain)] }) },
+  // A work log / tech story per job: WORK-LOG-1, drafted as the Customize screen drafts it.
+  { id: 'S39 a work log (tech story) on each repair order (addWorkLog)', kind: 'addWorkLog', drafter: false, expect: 'accepted', text: '',
+    build: (a, chain) => draftWorkLog(a as never, { entityId: ent('repair_order'), categories: { required: true, labels: ['Found', 'Did', 'Next'] }, writers: 'permitted' } as never, chain) },
   // A delivery work order: its own record, linked to the rental order that books the unit (S12b).
   { id: 'S40 delivery work order record type, linked to the rental order, Open -> Completed', kind: 'addRecordType + addLink + declareLifecycle', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'changeSet', patches: [
@@ -548,6 +574,23 @@ test('the rental + repair walkthrough, built step by step through Customize', as
           0,
           2000,
         ),
+      );
+    },
+  );
+
+  await t.test(
+    'LINKED-STEP: a Return linked step (unit check-in) is refused at compile',
+    async () => {
+      const result = await compileInSandbox({
+        acknowledgement,
+        base,
+        chain: [...chain, probes.get('S42')!],
+        tip: serializeRelease(tip),
+      });
+      assert.equal(result.status, 'rejected');
+      assert.match(
+        JSON.stringify(result),
+        /A linked step does Hand over on a unit or pool booking of the linked record type\./u,
       );
     },
   );
