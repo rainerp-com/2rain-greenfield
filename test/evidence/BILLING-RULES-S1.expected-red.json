@@ -60,6 +60,11 @@
           "file": "test/postgres/billing-rules-bill.test.ts",
           "name": "C2, C15 (A1): a warranty job drafts 0.00 lines and issues Settled with no entry; when warranty is denied, void posts nothing and the next press bills the lines",
           "expected": "A1: a settled 0\\.00 invoice with nothing applied is voided"
+        },
+        {
+          "file": "test/postgres/billing-rules-bill.test.ts",
+          "name": "A1 pre-books: a 0.00 warranty invoice issued before books start is voided after they start, posts nothing, and the next press drafts 220.00; a non-zero one still refuses voidBeforeBooks",
+          "expected": "openItem\\.notOpen"
         }
       ]
     },
