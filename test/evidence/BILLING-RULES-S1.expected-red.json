@@ -103,7 +103,7 @@
         {
           "file": "test/postgres/billing-rules-bill.test.ts",
           "name": "rules through the press: omit drafts nothing, 100% from a header field zeroes one line beside a charged line on one invoice, and a percent literal edited by a shipped change re-drafts",
-          "expected": "the digest moved"
+          "expected": "Nothing new to bill on RP-11"
         }
       ]
     },
