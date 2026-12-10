@@ -1,7 +1,7 @@
 # LIST-SEARCH-TYPO-DESIGN — typo search by correcting the query: meets the 150 ms budget
 
 Status: DESIGNED
-CI tier: pending quick
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48464794382
 
 Design + measure only: no product code, no migration · LIGHT mode · Critical paths touched: none · base `origin/main` `506750fd` · stops: none.
 
