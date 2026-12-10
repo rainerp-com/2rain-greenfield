@@ -168,7 +168,7 @@ const STEPS: readonly Step[] = [
   { id: 'B01 Project record type: customer, currency, contract price, dates', kind: 'addRecordType + addLink', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'changeSet', patches: [
       record('Project', [{ label: 'Currency', type: 'currency', required: true }, { label: 'Contract price', ...money }, { label: 'Start date', type: 'date' }, { label: 'Due date', type: 'date' }, dec('Percent complete')]),
-      { kind: 'addLink', entity: ent('project'), label: 'Customer', target: PARTY, required: true },
+      { kind: 'addLink', entity: ent('project'), label: 'Customer', target: PARTY, required: true, recipientScope: 'tenantShared' },
     ] }) },
   { id: 'B02 Project lifecycle: Quote -> Sent -> Accepted / Declined -> Active -> Complete -> Invoiced', kind: 'declareLifecycle', drafter: true, expect: 'accepted', text: '',
     build: () => lifecycle(ent('project'), ['Quote', 'Sent', 'Accepted', 'Declined', 'Active', 'Complete', 'Invoiced'], [['Approve', 'Quote', 'Sent'], ['Accept', 'Sent', 'Accepted'], ['Decline', 'Sent', 'Declined'], ['Start', 'Accepted', 'Active'], ['Finish', 'Active', 'Complete'], ['Invoice', 'Complete', 'Invoiced']]) },
@@ -270,7 +270,7 @@ const STEPS: readonly Step[] = [
   { id: 'B25 progress billing: a project raises a draft invoice record (create, no posting)', kind: 'declareDocumentGeneration', drafter: false, expect: 'accepted', text: '', compile: 'compiled',
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise progress invoice', source: ent('project'),
       target: { kind: 'create', entity: ent('invoice'), backLink: rel('invoice_project'), header: [{ from: fld('project_name'), to: fld('invoice_name') }, { from: rel('project_customer'), to: rel('invoice_customer') }, { from: fld('project_currency'), to: fld('invoice_currency') }], repeat: 'eachPress' } }) },
-  { id: 'B26 time and materials: bill the clocked hours at a rate (bindRatePlan from time entries)', kind: 'bindRatePlan', drafter: false, registered: true, expect: 'invalid', text: "roles.start: Invalid input: expected string, received undefined | roles.end: Invalid input: expected string, received undefined | source.kind: Invalid discriminator value. Expected 'agreedInterval' | 'bookingPossession'",
+  { id: 'B26 time and materials: bill the clocked hours at a rate (bindRatePlan from time entries)', kind: 'bindRatePlan', drafter: false, expect: 'invalid', text: "roles.start: Invalid input: expected string, received undefined | roles.end: Invalid input: expected string, received undefined | source.kind: Invalid discriminator value. Expected 'agreedInterval' | 'bookingPossession'",
     build: () => ({ kind: 'bindRatePlan', schemaVersion: 'v6', plan: { id: 'shop-rate', version: '1' }, billedType: ent('project'), roles: { customer: rel('project_customer'), currency: fld('project_currency'), zone: 'America/Edmonton' }, source: { kind: 'timeEntries' } }) },
   // ---- change orders ----
   { id: 'B27 Change order record type linked to the project, with a price change, Requested -> Approved / Rejected, staff approval', kind: 'addRecordType + addLink + declareLifecycle + requireApproval', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
@@ -280,7 +280,7 @@ const STEPS: readonly Step[] = [
       lifecycle(ent('change_order'), ['Requested', 'Approved', 'Rejected'], [['Approve', 'Requested', 'Approved'], ['Reject', 'Requested', 'Rejected']]),
       { kind: 'requireApproval', entity: ent('change_order'), action: 'Approve' },
     ] }) },
-  { id: 'B28 Project total of ALL its change orders price change (total over linked records)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
+  { id: 'B28 Project total of ALL its change orders price change (total over linked records)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'A total cannot count records the server writes itself',
     build: () => total(ent('project'), { kind: 'total', label: 'All changes', relationId: rel('change_order_project'), operator: 'sum', aggregandFieldId: fld('change_order_price_change') }) },
   { id: 'B29 Project total of only the APPROVED change orders (where the lifecycle state is Approved)', kind: 'addDerivedValue (total with where)', drafter: true, expect: 'refused', text: 'CUSTOMIZE_TARGET_NOT_FOUND: No field northstar.app:derived_state_field.machine.custom_change_order to filter on.',
     build: (a) => total(ent('project'), { kind: 'total', label: 'Approved changes', relationId: rel('change_order_project'), operator: 'sum', aggregandFieldId: fld('change_order_price_change'), where: [{ fieldId: stateFieldOf(a, 'change_order'), operator: 'equal', value: 'Approved' }] }) },
