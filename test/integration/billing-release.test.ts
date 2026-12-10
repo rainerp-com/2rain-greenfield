@@ -3,7 +3,10 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { canonicalize } from '../../packages/canonical-model/src/canonicalize.js';
 import { BILLING_READER } from '../../packages/canonical-model/src/billing.js';
-import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import {
+  COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+  PROJECTION_FAMILY_IDS,
+} from '../../packages/compiler/src/index.js';
 import { unsupportedRuntimeCapability } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   compilerInput,
@@ -79,7 +82,17 @@ test('a declaring release carries its plan and preserves pre-billing release byt
    `,
         authored,
       )) as string;
-      assert.equal(previous, absent.releaseRoot);
+      // The archived server compiles at its own adopted profile (v2); the
+      // byte claim is about the billing member, so compare at that profile
+      // (compiler profile v4 was adopted later, by LIST-SEARCH-1).
+      const absentAtV2 = mustCompile({
+        ...compilerInput(normalizedBytes(authored)),
+        profile: {
+          ...compilerInput(normalizedBytes(authored)).profile,
+          compilerSemanticProfileVersion: COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+        },
+      });
+      assert.equal(previous, absentAtV2.releaseRoot);
       await assertArchivedTenantEnvelope(run);
     },
   );

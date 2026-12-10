@@ -32,6 +32,34 @@
     },
     {
       "classification": {
+        "dataEffect": "rowMutation",
+        "operationalRisk": "onlineStrategyRequired",
+        "preparationValidity": "deferredOnlineFamily",
+        "semanticEffect": "additive"
+      },
+      "coexistence": {
+        "admission": "deferred",
+        "newRead": "requiresReadFallback",
+        "newWrite": "compatible",
+        "oldRead": "compatible",
+        "oldWrite": "compatible"
+      },
+      "coexistenceImpact": "requiresReadFallback",
+      "declaredDependencyIds": [],
+      "fieldId": "c208defa92c09cefa1a78b82d171d461dbf368ccd26431d2c6c9bb4375d96f4d",
+      "kind": "addColumn",
+      "physicalObjectName": "nsm_c_bbddrq556cu5rthkt2hrbljc6zgzagikyyprtdbrxsinwovj2dfa",
+      "schemaVersion": "northstar.storage-transition-element/v1",
+      "scope": {
+        "keyColumns": ["tenant_id", "environment_id"],
+        "kind": "tenantEnvironment"
+      },
+      "storageDomain": "managedModule",
+      "storageGeneration": "dedicatedTyped/v1",
+      "subjectId": "northstar.modulefixture:entity.master"
+    },
+    {
+      "classification": {
         "dataEffect": "catalogOnly",
         "operationalRisk": "boundedCatalogLock",
         "preparationValidity": "preApprovalInert",
