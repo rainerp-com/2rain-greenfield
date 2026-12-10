@@ -1,7 +1,7 @@
 # SIGN-SLOT-CUSTOMIZE-S3 — The owner adds a customer signature from the Customize screen, and the assistant drafts the same; nobody types an ID or a revision
 
 Status: CI RUNNING
-CI tier: full (dispatching)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48573424773 (fix round 1 at 0aee4bf0a; evidence controls https://github.com/rainerp-com/2rain-greenfield/actions/runs/48573446704)
 
 Tier: FULL review later (owner brief). Branch `packet/SIGN-SLOT-CUSTOMIZE-S3`, **stacked on `packet/SIGN-SLOT-CUSTOMIZE-S2` (#252)** (merged in, not rebased); PR base `main`. No migration, no reader rung, no table, no new PostgreSQL shard (one subtest added to S2's shard-79 file). Design: `docs/design-notes/SIGN-SLOT-CUSTOMIZE.md` §3.1, §5.1, §5.4, §5.5. Closes walkthrough re-audit item 1 (`addDocumentField` signature was hand-typed JSON only).
 
