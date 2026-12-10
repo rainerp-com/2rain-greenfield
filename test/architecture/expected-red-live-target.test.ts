@@ -802,8 +802,8 @@ function repositoryEntries(): ManifestEntry[] {
   return entries;
 }
 
-/** Classified migration-targeted entries on this tip. */
-const CLASSIFIED = 681;
+/** Classified migration-targeted entries on this tip (BILLING-RULES-S1: +1, the 0139 void). */
+const CLASSIFIED = 682;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -812,6 +812,9 @@ const CLASSIFIED = 681;
  * EXCLUDE, an unnamed UNIQUE).
  */
 const PINNED_UNCLASSIFIED = [
+  // Reviewed by hand (BILLING-RULES-S1 fix round 1): no later migration
+  // alters open_item_supplied_lines.adjustments or its CHECK.
+  'billing-rules-adjustments-keys', // unnamed CHECK (0139 ADD COLUMN adjustments)
   'booking-class-outage-overlap', // unnamed ADD EXCLUDE (0088 booking_commitments)
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
   'g12-company', // unnamed FOREIGN KEY (0083 open_item_post_dispositions)
