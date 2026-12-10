@@ -394,36 +394,49 @@ DECLARE
   RETURN NULL; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.schedule_person_other(uuid,uuid,uuid,text,uuid,uuid,text,date,date) FROM PUBLIC;
 
--- Ruling 6b on the worker record's own write (restore, or any write that names
--- a Person link): the record's schedules may not overlap another schedule of
--- the person it names. Called from the record write's transaction, as
--- `require_record_archivable` is. The record row and the person are locked
--- first (the person lock is Set's), so a Set on another record of the person
--- and this write serialize: whichever commits second sees the first. Returns
--- NULL, or the refusal's detail (the person's name and the overlapping dates).
+-- Ruling 6b on the worker record's own write (restore, create, or any write
+-- that names a Person link): the record's schedules may not overlap another
+-- schedule of the person it names. Called from the record write's
+-- transaction, as `require_record_archivable` is. The record row and the
+-- person are locked first (the person lock is Set's), so a Set on another
+-- record of the person and this write serialize: whichever commits second
+-- sees the first. Returns NULL, or the refusal's detail (the overlapping
+-- dates; the person's name only when the actor may read the person record).
 -- `candidate` carries the relations the write names (a Person link being
 -- changed or filled); a link the write does not name keeps its stored value.
-CREATE FUNCTION north_star_internal.require_schedule_person_free(r uuid,entity text,record uuid,candidate jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
+-- Schedules are keyed by record id without a company, and a company-owned
+-- type stores one row per company and id: a create (`creating`) of an id
+-- already stored, or any write on an id stored twice, is refused
+-- (`schedule.recordIdShared`), so one schedule never answers for two rows.
+CREATE FUNCTION north_star_internal.require_schedule_person_free(r uuid,entity text,record uuid,candidate jsonb DEFAULT '{}'::jsonb,creating boolean DEFAULT false) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   t uuid := north_star_internal.trusted_tenant_id();
   e uuid := north_star_internal.trusted_environment_id();
+  principal uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid;
   b jsonb; storage jsonb; spec jsonb; rel jsonb; target jsonb; person uuid; person_name text; name_column text;
-  h record; other jsonb; BEGIN
-  IF current_setting('transaction_isolation') <> 'read committed' THEN RAISE EXCEPTION 'schedule.requiresReadCommitted'; END IF;
+  person_company uuid; person_rows bigint; stored record; stored_rows integer := 0; h record; other jsonb; BEGIN
+  -- A type without Shifts is not looked at (checked before anything else).
   SELECT DISTINCT value->'workSchedule' INTO b FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations')
     WHERE value->>'lifecycle'='active' AND value->'workSchedule'->>'bindingVersion'='schedule.work/v1'
       AND value->'workSchedule'->>'operation'='setSchedule' AND value->'workSchedule'->>'entityId'=entity LIMIT 1;
   IF b IS NULL THEN RETURN NULL; END IF;
+  IF current_setting('transaction_isolation') <> 'read committed' THEN RAISE EXCEPTION 'schedule.requiresReadCommitted'; END IF;
   storage := north_star_internal.booking_projection(t,e,r,'storageTargetPayload');
   SELECT value INTO spec FROM jsonb_array_elements(storage->'entities') WHERE value->>'entityId'=entity AND value->>'lifecycle'='active';
   SELECT value INTO rel FROM jsonb_array_elements(storage->'relations')
     WHERE value->>'relationId'=b->>'workerRelationId' AND value->>'sourceEntityId'=entity;
   IF spec IS NULL OR rel IS NULL OR spec->>'physicalTableName' !~ '^[a-z_][a-z0-9_]{0,62}$'
     OR rel->'relationColumn'->>'physicalName' !~ '^[a-z_][a-z0-9_]{0,62}$' THEN RETURN NULL; END IF;
-  -- The record row first (the writer holds it already), then the person.
-  EXECUTE format('SELECT %I FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR UPDATE',
-    rel->'relationColumn'->>'physicalName',spec->>'physicalTableName') INTO person USING t,e,record;
+  -- Every stored row with this id first (the writer holds its own already),
+  -- then the person. Counted, never one picked silently. Two creates of one
+  -- id in two companies serialize on the id: the second counts the first.
+  PERFORM pg_advisory_xact_lock(hashtextextended('schedule-record:'||t::text||e::text||entity||':'||record::text,0));
+  FOR stored IN EXECUTE format('SELECT %I AS person FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR UPDATE',
+      rel->'relationColumn'->>'physicalName',spec->>'physicalTableName') USING t,e,record LOOP
+    stored_rows := stored_rows + 1; person := stored.person; END LOOP;
+  IF stored_rows > (CASE WHEN creating THEN 0 ELSE 1 END) THEN
+    RETURN jsonb_build_object('refused','schedule.recordIdShared'); END IF;
   IF candidate ? (b->>'workerRelationId') THEN person := nullif(candidate->>(b->>'workerRelationId'),'')::uuid; END IF;
   IF person IS NULL THEN RETURN NULL; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('schedule-person:'||t::text||e::text||person::text,0));
@@ -432,17 +445,26 @@ DECLARE
       ORDER BY effective_from LOOP
     other := north_star_internal.schedule_person_other(t,e,r,entity,record,person,rel->>'targetEntityId',h.effective_from,h.effective_to);
     IF other IS NOT NULL THEN
-      -- The person's name, from the first text field the target record has called a name.
+      -- The person's name, from the first text field the target record has
+      -- called a name, only when the actor holds a read of the person record
+      -- (an active plain get query's permission) in that record's company.
       SELECT value INTO target FROM jsonb_array_elements(storage->'entities') WHERE value->>'entityId'=rel->>'targetEntityId';
       SELECT c->>'physicalName' INTO name_column FROM jsonb_array_elements(coalesce(target->'columns','[]')) c
         WHERE c->>'canonicalFieldId' ~ '_name$' AND c->>'physicalName' ~ '^[a-z_][a-z0-9_]{0,62}$' LIMIT 1;
       IF name_column IS NOT NULL AND target->>'physicalTableName' ~ '^[a-z_][a-z0-9_]{0,62}$' THEN
-        EXECUTE format('SELECT %I::text FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 LIMIT 1',
-          name_column,target->>'physicalTableName') INTO person_name USING t,e,person; END IF;
+        EXECUTE format('SELECT (array_agg(%I::text))[1],(array_agg(%s))[1],count(*) FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3',
+          name_column,CASE WHEN target ? 'legalEntity' THEN 'legal_entity_id' ELSE 'NULL::uuid' END,target->>'physicalTableName')
+          INTO person_name,person_company,person_rows USING t,e,person;
+        IF person_rows IS DISTINCT FROM 1 OR principal IS NULL OR NOT EXISTS (
+            SELECT FROM jsonb_array_elements(coalesce(north_star_internal.booking_projection(t,e,r,'queryCatalogPayload')->'queries','[]')) q
+             WHERE q.value->>'lifecycle'='active' AND q.value->>'queryType'='get' AND NOT (q.value ? 'readModel')
+               AND q.value->>'sourceEntityId'=rel->>'targetEntityId'
+               AND north_star_internal.time_holds(t,e,principal,person_company,q.value->>'permissionId',rel->>'targetEntityId'))
+          THEN person_name := NULL; END IF; END IF;
       RETURN other || jsonb_build_object('personId',person,'personName',person_name); END IF; END LOOP;
   RETURN NULL; END $$;
-REVOKE ALL ON FUNCTION north_star_internal.require_schedule_person_free(uuid,text,uuid,jsonb) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION north_star_internal.require_schedule_person_free(uuid,text,uuid,jsonb) TO north_star_module_runtime;
+REVOKE ALL ON FUNCTION north_star_internal.require_schedule_person_free(uuid,text,uuid,jsonb,boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.require_schedule_person_free(uuid,text,uuid,jsonb,boolean) TO north_star_module_runtime;
 
 -- THE writer. Order follows worklog_apply / time_apply / booking_apply:
 -- principal and request, humanOnly, the release pointer at the fence, the
@@ -504,9 +526,12 @@ DECLARE
     SELECT value INTO rel FROM jsonb_array_elements(storage->'relations')
       WHERE value->>'relationId'=binding->>'workerRelationId' AND value->>'sourceEntityId'=binding->>'entityId';
     IF rel IS NULL OR rel->'relationColumn'->>'physicalName' !~ '^[a-z_][a-z0-9_]{0,62}$' THEN RAISE EXCEPTION 'schedule.endpointUnavailable'; END IF;
+    -- STRICT: a record id stored in two companies (the primary key allows it)
+    -- raises too_many_rows, which ends as endpointUnavailable below; no row
+    -- is ever picked silently.
     EXECUTE format('SELECT %s,archived_at,%I,true FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR SHARE',
       CASE WHEN spec ? 'legalEntity' THEN 'legal_entity_id' ELSE 'NULL::uuid' END,rel->'relationColumn'->>'physicalName',spec->>'physicalTableName')
-      INTO company,archived,person,present USING t,e,record_key;
+      INTO STRICT company,archived,person,present USING t,e,record_key;
     IF present IS DISTINCT FROM true THEN RAISE EXCEPTION 'schedule.endpointUnavailable'; END IF;
     -- The policy epoch, then manage and the record's read permission in the
     -- worker's company; a shared worker needs them tenant-wide (A10).
@@ -711,16 +736,17 @@ CREATE FUNCTION platform.schedule_for_record(r uuid,permission text,entity text,
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   p uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid; b jsonb; spec jsonb;
-  company uuid; present boolean; zone text; today date; BEGIN
+  company uuid; present boolean; zone text; today date; n bigint; BEGIN
   b := north_star_internal.schedule_binding(t,e,r,entity);
   IF p IS NULL OR b IS NULL OR b->>'shiftsReadPermission' IS DISTINCT FROM permission THEN RAISE EXCEPTION 'schedule.readRefused'; END IF;
   SELECT value INTO spec FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'storageTargetPayload')->'entities')
     WHERE value->>'entityId'=entity AND value->>'lifecycle'='active';
   IF spec IS NULL OR spec->>'physicalTableName' !~ '^[a-z_][a-z0-9_]{0,62}$' THEN RAISE EXCEPTION 'schedule.readRefused'; END IF;
-  EXECUTE format('SELECT %s,true FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3',
+  -- Exactly one row with this id: an id stored in two companies is refused.
+  EXECUTE format('SELECT (array_agg(%s))[1],count(*)=1,count(*) FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3',
     CASE WHEN spec ? 'legalEntity' THEN 'legal_entity_id' ELSE 'NULL::uuid' END,spec->>'physicalTableName')
-    INTO company,present USING t,e,record;
-  IF present IS DISTINCT FROM true OR NOT north_star_internal.time_holds(t,e,p,company,permission,entity)
+    INTO company,present,n USING t,e,record;
+  IF present IS DISTINCT FROM true OR n <> 1 OR NOT north_star_internal.time_holds(t,e,p,company,permission,entity)
     OR NOT north_star_internal.time_holds(t,e,p,company,b->>'recordReadPermission',entity)
     THEN RAISE EXCEPTION 'schedule.readRefused'; END IF;
   zone := north_star_internal.schedule_zone(t,e,company,(north_star_internal.schedule_now() AT TIME ZONE 'UTC')::date);
@@ -751,8 +777,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       WHERE value->>'relationId'=b->>'workerRelationId' AND value->>'sourceEntityId'=b->>'entityId' AND value->>'targetEntityId'=me.entity_id;
     CONTINUE WHEN spec IS NULL OR rel IS NULL OR spec->>'physicalTableName' !~ '^[a-z_][a-z0-9_]{0,62}$'
       OR rel->'relationColumn'->>'physicalName' !~ '^[a-z_][a-z0-9_]{0,62}$';
-    FOR rec IN EXECUTE format('SELECT record_id,%s AS company FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND %I=$3 AND archived_at IS NULL ORDER BY record_id',
-        CASE WHEN spec ? 'legalEntity' THEN 'legal_entity_id' ELSE 'NULL::uuid' END,spec->>'physicalTableName',rel->'relationColumn'->>'physicalName')
+    -- A record whose id is stored in more than one company is left out: its
+    -- schedules cannot be told apart from the other row's.
+    FOR rec IN EXECUTE format('SELECT m.record_id,%s AS company FROM north_star_module.%I m WHERE m.tenant_id=$1 AND m.environment_id=$2 AND m.%I=$3 AND m.archived_at IS NULL
+          AND (SELECT count(*) FROM north_star_module.%I o WHERE o.tenant_id=$1 AND o.environment_id=$2 AND o.record_id=m.record_id)=1 ORDER BY m.record_id',
+        CASE WHEN spec ? 'legalEntity' THEN 'm.legal_entity_id' ELSE 'NULL::uuid' END,spec->>'physicalTableName',rel->'relationColumn'->>'physicalName',spec->>'physicalTableName')
       USING t,e,me.record_id LOOP
       zone := north_star_internal.schedule_zone(t,e,rec.company,(north_star_internal.schedule_now() AT TIME ZONE 'UTC')::date);
       today := (north_star_internal.schedule_now() AT TIME ZONE coalesce(zone,'UTC'))::date;
@@ -774,7 +803,7 @@ CREATE FUNCTION platform.schedule_windows(r uuid,workers jsonb,from_date date,da
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   p uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid; w jsonb; b jsonb; spec jsonb;
-  storage jsonb; company uuid; present boolean; record uuid; reader boolean; out jsonb := '[]'::jsonb; BEGIN
+  storage jsonb; company uuid; present boolean; n bigint; record uuid; reader boolean; out jsonb := '[]'::jsonb; BEGIN
   IF p IS NULL OR jsonb_typeof(workers) IS DISTINCT FROM 'array' OR jsonb_array_length(workers) > 20
     OR days IS NULL OR days NOT BETWEEN 1 AND 31 OR from_date IS NULL OR NOT isfinite(from_date)
     OR from_date NOT BETWEEN date '1900-01-01' AND date '9999-11-30'
@@ -791,9 +820,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       WHERE value->>'entityId'=w->>'entityId' AND value->>'lifecycle'='active';
     IF spec IS NULL OR spec->>'physicalTableName' !~ '^[a-z_][a-z0-9_]{0,62}$' THEN RAISE EXCEPTION 'schedule.readRefused'; END IF;
     company := NULL; present := NULL;
-    EXECUTE format('SELECT %s,true FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3',
+    -- An id stored in two companies is refused, never answered from one row.
+    EXECUTE format('SELECT (array_agg(%s))[1],count(*)=1,count(*) FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3',
       CASE WHEN spec ? 'legalEntity' THEN 'legal_entity_id' ELSE 'NULL::uuid' END,spec->>'physicalTableName')
-      INTO company,present USING t,e,record;
+      INTO company,present,n USING t,e,record;
+    IF n > 1 THEN RAISE EXCEPTION 'schedule.readRefused'; END IF;
     reader := present IS NOT DISTINCT FROM true
       AND north_star_internal.time_holds(t,e,p,company,b->>'shiftsReadPermission',w->>'entityId')
       AND north_star_internal.time_holds(t,e,p,company,b->>'recordReadPermission',w->>'entityId');

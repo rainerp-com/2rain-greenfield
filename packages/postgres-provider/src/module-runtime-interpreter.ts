@@ -4215,12 +4215,15 @@ async function prepareMutationOnClient(
     },
     (code, message) => failure(code, message, request.definition.operationId),
   );
-  // SHIFTS ruling 6b: one schedule per person on every path. A restore (and
-  // any write naming a relation) is refused here, in this transaction and
-  // under the record and person locks, when it would leave the person with
-  // two schedules over the same dates.
+  // SHIFTS ruling 6b: one schedule per person on every path. A restore, a
+  // create, and any write naming a relation are refused here, in this
+  // transaction and under the record and person locks, when they would leave
+  // the person with two schedules over the same dates, or a record id of a
+  // type with Shifts stored in two companies (SQL returns at once for a type
+  // without Shifts).
   if (
     kind === 'restoreRecordEffect' ||
+    kind === 'createRecordEffect' ||
     (kind === 'updateRecordEffect' && Object.keys(input.relations).length > 0)
   )
     await requireSchedulePersonFree(
@@ -4229,6 +4232,7 @@ async function prepareMutationOnClient(
       entity.entityId,
       input.recordId,
       input.relations,
+      kind === 'createRecordEffect',
       (code, message) => failure(code, message, request.definition.operationId),
     );
   let lockedPrior: RawRecord | null = null;
