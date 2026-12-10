@@ -82,3 +82,28 @@ https://github.com/rainerp-com/2rain-greenfield/actions/runs/48482935752
 Resolved note (2026-12-10): the earlier STOP ("full CI cannot go green on this base: X5-DOCGEN-2's 0139 needs 0138 (LINK-SET-LATER-S2, #233, draft) on main") is resolved. X5-DOCGEN-2 renumbered 0139 -> 0138 (contiguous on main 0137); this packet merged the new `origin/packet/X5-DOCGEN-2` and renumbered 0140 -> 0139. Rungs follow main. Local: typecheck, build typecheck, eslint, prettier clean; billing-rules, customization-upgrade, ai-draft-gates and rental-discovery unit files 169/169; the shard 89 PostgreSQL file timed out locally on the fake-docker shim and is left to CI.
 
 CI round 1 (run 48500325266, cancelled) ran before the schema snapshot was regenerated; snapshot regenerated for 0138+0139 and CI re-dispatched.
+
+## Fix round 1 (review FIX, orchestrator rulings; no wrong-cents defect found)
+
+1. A6: `ruleSetFieldWriters` also counts capability buttons that copy into a rule field (X5 Raise header and line
+   mappings) and names each with its holders; the preview never prints "every role that can edit it" and says
+   "No role can write this field today." when nothing writes. Test: a Technician holding only Raise is listed via it.
+2. 0139 (was 0140, edited in place): CHECK requires `?& grossCents, netCents, steps` and an object; the supplier
+   function stores a present `adjustments` as sent, so a non-object or JSON null is refused (23514), never NULL.
+3. A1 pre-books: 0139 replaces 0102's `north_star_internal.open_item_post` with one widening: a void of an item whose
+   total is 0 with nothing applied (`open_item_nothing_applied`) is not refused `voidBeforeBooks`, whatever the issue
+   disposition. PostgreSQL: warranty Hose 85.00 + Labour 135.00 billed 0.00 before books start, books start, void
+   posts nothing (`zeroTotal`), Bill drafts 220.00; a non-zero pre-books item still raises `voidBeforeBooks`.
+4. Item 13: every Customize change re-checks the live rule sets at apply (`billingRuleSetsAfterChange`), not only the
+   compiler; test: an unrelated change over a broken rule set is refused in the rule set's own sentence.
+5. Test gaps: half up pinned at exactly .5 cent and just above (floor and half-even controls); claim 6 negative
+   (a settled 94.50 item refuses `notOpen`); the customer FOR SHARE recheck raced through a held row lock; C17 asserts
+   exact roles; `fenceOverflow` exercised through `executeBill` itself; omit, a 100%-from-field zero beside a charged
+   line on one issued invoice, and a percent literal edited by a shipped change; reserved shards one per line;
+   `db/schema.snapshot.json` regenerated (adjustments, header_fence, the new functions; the fresh-tenant snapshot
+   reads only `north_star_module` and is unchanged).
+6. Controls: 9 new (half-up ×2, writers-buttons, press-fence-overflow, prebooks-void, adjustments-keys,
+   adjustments-not-coerced, settled-not-open, customer-lock-recheck); kills added to writers, zero-consumed,
+   zero-void and digest. All 16 entries reproduced locally with exactly their declared kills, before the renumber
+   (`expected-red.mjs run`, PostgreSQL 16 through the docker shim); `validate` OK after it.
+7. Local: tsc both configs, eslint and prettier on changed files, unit 1408/1408, PostgreSQL `billing-rules-bill` 10/10.
