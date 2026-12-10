@@ -9,9 +9,7 @@
       "original": "  IF p IS NULL OR platform.is_ai_employee(t, e, p)\n",
       "replacement": "  IF p IS NULL\n",
       "test": {
-        "files": [
-          "test/postgres/ai-employee.test.ts"
-        ]
+        "files": ["test/postgres/ai-employee.test.ts"]
       },
       "kills": [
         {
@@ -28,9 +26,7 @@
       "original": "  IF platform.is_ai_employee(north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(),\n",
       "replacement": "  IF false AND platform.is_ai_employee(north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(),\n",
       "test": {
-        "files": [
-          "test/postgres/ai-employee.test.ts"
-        ]
+        "files": ["test/postgres/ai-employee.test.ts"]
       },
       "kills": [
         {
@@ -47,9 +43,7 @@
       "original": "    IF platform.is_ai_employee(NEW.tenant_id, NEW.environment_id, NEW.execution_principal_id)\n      OR ",
       "replacement": "    IF ",
       "test": {
-        "files": [
-          "test/postgres/ai-employee.test.ts"
-        ]
+        "files": ["test/postgres/ai-employee.test.ts"]
       },
       "kills": [
         {
@@ -66,9 +60,7 @@
       "original": "    OR NEW.initiating_human_id IS DISTINCT FROM i.human_id\n",
       "replacement": "",
       "test": {
-        "files": [
-          "test/postgres/ai-employee.test.ts"
-        ]
+        "files": ["test/postgres/ai-employee.test.ts"]
       },
       "kills": [
         {
@@ -85,9 +77,7 @@
       "original": "    AND a.status = 'active' AND NOT a.stopped FOR SHARE;",
       "replacement": "    AND a.status = 'active' FOR SHARE;",
       "test": {
-        "files": [
-          "test/postgres/ai-employee.test.ts"
-        ]
+        "files": ["test/postgres/ai-employee.test.ts"]
       },
       "kills": [
         {
@@ -104,9 +94,7 @@
       "original": "OR a.stopped OR i.ended_at IS NOT NULL)",
       "replacement": "OR i.ended_at IS NOT NULL)",
       "test": {
-        "files": [
-          "test/postgres/ai-employee.test.ts"
-        ]
+        "files": ["test/postgres/ai-employee.test.ts"]
       },
       "kills": [
         {
@@ -123,9 +111,7 @@
       "original": "    WHERE (i.tenant_id, i.environment_id, i.issuance_id) =\n        (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), issuance)\n      AND i.principal_id",
       "replacement": "    WHERE i.issuance_id = issuance\n      AND i.principal_id",
       "test": {
-        "files": [
-          "test/postgres/ai-employee.test.ts"
-        ]
+        "files": ["test/postgres/ai-employee.test.ts"]
       },
       "kills": [
         {
@@ -142,9 +128,7 @@
       "original": "live.rows[0]?.live === true && covers(memberships) && covers(person);",
       "replacement": "live.rows[0]?.live === true && covers(memberships);",
       "test": {
-        "files": [
-          "test/postgres/ai-employee.test.ts"
-        ]
+        "files": ["test/postgres/ai-employee.test.ts"]
       },
       "kills": [
         {
@@ -161,9 +145,7 @@
       "original": "(await ai.confirmation())[confirmationClass!] !== 'ask'",
       "replacement": "(await ai.confirmation())[confirmationClass!] !== 'never'",
       "test": {
-        "files": [
-          "test/postgres/ai-employee.test.ts"
-        ]
+        "files": ["test/postgres/ai-employee.test.ts"]
       },
       "kills": [
         {
