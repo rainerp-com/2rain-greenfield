@@ -28,6 +28,7 @@ import {
   customizationTargets,
   draftBookableResource,
   draftBookingClass,
+  draftRatePlanBinding,
   draftBookingSet,
   draftBookingSlot,
   draftCalendarRevision,
@@ -128,6 +129,17 @@ const bindOrder = (extra: Record<string, unknown> = {}) => ({
   source: { kind: 'agreedInterval' },
   ...extra,
 });
+/** CUSTOMIZE-FORMS-1: the binding drafted from the listed catalog, byte-equal to the typed one. */
+const listedBinding = (a: Authored, typed: Record<string, unknown>) => {
+  const choice: Record<string, unknown> = { ...typed };
+  delete choice.schemaVersion;
+  const drafted = draftRatePlanBinding(
+    customizationTargets(a as never).ratePlanBindings!,
+    choice,
+  );
+  assert.equal(JSON.stringify(drafted), JSON.stringify(typed));
+  return drafted;
+};
 const invoiceState = (s: string) => `${NS}:state.custom_invoice_${s}`;
 const orderList = `${NS}:surface.custom_rental_order_list`;
 const orderColumn = (s: string) =>
@@ -283,13 +295,15 @@ const STEPS: readonly Step[] = [
   // BILLING-BINDINGS 1b: the plan bills the tracked Unit role S12b declared,
   // from the hand-over to its return (one booking per order). Not
   // kept: S18 and S22 bind the interval plan on the same record type (R3).
-  { id: 'S17 rate plan billed from booking possession (bindRatePlan bookingPossession on the tracked Unit role) - BILLING-BINDINGS 1b', kind: 'bindRatePlan (bookingPossession, with addRatePlanVersion)', drafter: false, expect: 'accepted', text: '', keep: false,
+  { id: 'S17 rate plan billed from booking possession (bindRatePlan bookingPossession on the tracked Unit role) - BILLING-BINDINGS 1b', kind: 'bindRatePlan (bookingPossession, with addRatePlanVersion)', drafter: true, expect: 'accepted', text: '', keep: false,
     build: () => ({ kind: 'changeSet', patches: [
       { kind: 'addRatePlanVersion', schemaVersion: 'v6', ratePlan: { ...ratePlan, id: 'unit-possession', serviceUnit: 'each' } },
       bindOrder({ plan: { id: 'unit-possession', version: '1' }, source: { kind: 'bookingPossession', slotId: `${NS}:slot.custom_rental_order_unit` } }),
     ] }) },
-  { id: 'S18 quote of the rate plan over the agreed start and end (bindRatePlan, quote only)', kind: 'bindRatePlan', drafter: false, expect: 'accepted', text: '', keep: false,
-    build: () => bindOrder() },
+  // CUSTOMIZE-FORMS-1: S18 and S22 are drafted from the shared catalog (the
+  // screen form and the AI drafter), not typed: the same bytes as bindOrder.
+  { id: 'S18 quote of the rate plan over the agreed start and end (bindRatePlan, quote only)', kind: 'bindRatePlan', drafter: true, expect: 'accepted', text: '', keep: false,
+    build: (a) => listedBinding(a, bindOrder()) },
   { id: 'S19 invoice record type, lines, customer link, lifecycle', kind: 'addRecordType + addLineTable + addLink + declareLifecycle', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'changeSet', patches: [
       record('Invoice', [
@@ -304,8 +318,8 @@ const STEPS: readonly Step[] = [
     build: () => ({ kind: 'declareOpenItem', entity: ent('invoice'), direction: 'receivable', side: 'debit', counterparty: rel('invoice_customer'), currencyField: fld('invoice_currency'), numberField: fld('invoice_number'), documentDateField: fld('invoice_document_date'), subtotalField: fld('invoice_subtotal'), totalField: fld('invoice_total'), appliedField: fld('invoice_applied'), balanceField: fld('invoice_balance'), lines: { relation: rel('invoice_lines_parent'), amountField: fld('invoice_lines_amount') }, states: { draft: invoiceState('draft'), open: invoiceState('open'), partiallySettled: invoiceState('partially_settled'), settled: invoiceState('settled'), void: invoiceState('void') }, issue: `${NS}:transition.custom_invoice_issue`, void: `${NS}:transition.custom_invoice_void`, numbering: { prefix: 'INV' } }) },
   { id: 'S21 open item posts to the ledger', kind: 'declareOpenItemPosting', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'declareOpenItemPosting', entity: ent('invoice'), defaultRoleId: 'northstar.ledger:role.revenue', allowedRoleIds: ['northstar.ledger:role.revenue'], lineChoosesAccount: false }) },
-  { id: 'S22 "Generate charges" drafting invoice lines from the rate plan (bindRatePlan with drafts)', kind: 'bindRatePlan', drafter: false, expect: 'accepted', text: '', keep: false,
-    build: () => bindOrder({ drafts: { documentType: ent('invoice') } }) },
+  { id: 'S22 "Generate charges" drafting invoice lines from the rate plan (bindRatePlan with drafts)', kind: 'bindRatePlan', drafter: true, expect: 'accepted', text: '', keep: false,
+    build: (a) => listedBinding(a, bindOrder({ drafts: { documentType: ent('invoice') } })) },
   // ---- 6. Customer links, documents, signature ----------------------------
   { id: 'S23 quote document template', kind: 'addDocumentTemplateRevision', drafter: false, expect: 'accepted', text: '',
     build: () => ({ kind: 'addDocumentTemplateRevision', schemaVersion: 'northstar.document-template-revision/v1', templateId: linkPurpose.templateId, revisionId: linkPurpose.revisionId, previousRevisionId: null, entityId: ent('rental_order'), label: 'Rental quote', documentKind: 'quote', headerQueryId: `${NS}:query.custom_rental_order_get`, identityFieldId: fld('rental_order_name'), currencyFieldId: null, format: { locale: 'en-CA', timeZone: 'America/Edmonton', currency: 'CAD', dateStyle: 'medium', numberGrouping: true, pageSize: 'LETTER' }, layout: [{ kind: 'heading', text: 'Quote' }, { kind: 'field', label: 'Name', fieldId: fld('rental_order_name') }], pageNumbers: true }) },
