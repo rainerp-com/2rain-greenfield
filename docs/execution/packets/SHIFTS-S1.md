@@ -1,7 +1,7 @@
 # SHIFTS-S1 — Shift patterns and work schedules on a worker record type you built, with a Shifts list and My shifts
 
-Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48506028738
+Status: CI RUNNING
+CI tier: full PENDING
 
 Tier Critical (migration `0138`, a writer, definer reads, minted permissions). Design `docs/design-notes/SHIFTS.md` (AMENDED) slice 1 with the design read's A9-A11. Base `origin/main` `506750fd6`. **Migration: took `0138`, the next contiguous number on origin/main (orchestrator renumbers at integration).** Rung 106 (operation). Shard postgres-88. MERGE-TOOLING-1 is not on main (no `scripts/regen-shared.mjs`); shared files edited by hand. Stops taken: none.
 
@@ -49,7 +49,15 @@ Commits `ade97ed40` (SQL, 0138 edited in place) and `97ef9151c` (page, Customize
 - RULING 6b one schedule per person — Set refuses an overlap on another non-archived record naming the person (any type, any company), person advisory lock; the page names the other record only if the viewer can read it; PG "Ruling 6b…", U sentence; control one-per-person.
 - LOW 7 End/Remove evidence: `schedule_change` before/after (revision, state, effectiveTo); Remove names voided change ids (`entity.shiftChanges`); PG shift-changes and Ruling 6. LOW 8 every whole-week cycle anchors day 1 on Monday; PG set-schedule. LOW 9 pattern namespace from targets (`shiftPatternNamespace`), apply refuses another; U customize.
 - Fix round 1 gates: local tsc (both), eslint, prettier, unit 1404/1404, PG work-schedule 13/13, 7 controls reproduced locally; schema snapshot regenerated (additions/changed 0138 bodies only), fresh-tenant replay unchanged. Full CI on `4fe2c5a4c`: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48506028738; controls: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48505929977 (round-1 controls also green on `64addc9be`: run 48482881125).
-- Decision: End on a not-started schedule withdraws it whatever last day is given; withdrawing a later schedule does not extend an earlier one it bounded.
+- Decision: End on a not-started schedule withdraws it only when the last day is before its start (superseded in fix round 2); withdrawing a later schedule does not extend an earlier one it bounded.
+
+## Fix round 2 (orchestrator rulings; `0138` edited in place, renumbered at integration)
+
+- FIX 1 the state CHECK on `work_schedule_revisions` and `work_schedule_heads` now reads `effective_to IS NOT NULL AND ...` in the withdrawn and ended arms (a CHECK passes on NULL). PG "Fix 1…" inserts (withdrawn, NULL) and (ended, NULL) directly into both tables and requires `check_violation`; controls schedule-revisions-last-day, schedule-heads-last-day.
+- FIX 2 (ruling 6b on every path) the Set check moved into `schedule_person_other` (shared); `north_star_internal.require_schedule_person_free(release, entity, record, relations)` is called from `prepareMutationOnClient` (`work-schedule-guard.ts`) for a restore and for any update naming a relation. It locks the record row, then the person (Set's own advisory lock), and refuses with a plain sentence naming the person and the overlapping dates ("Kim worker… already has a schedule on another worker record from 2031-06-16 to 2031-06-29."). PG "Fix 2…": (a) Person changed to someone planned, (b) empty Person filled, (c) archived record restored over the person's other schedule (refused, then allowed once the other ends), and the race (a restore and a Set on the person's other record at once: exactly one succeeds). Control schedule-person-guard removes the guard; schedule-one-per-person's claim now says it is Set's check. **Noted:** the gateway admits relations on create only (ADR-0052 s4), so (a) and (b) cannot be reached through a gateway write today; the guard takes the relations a write names, so a future relink path is covered, and (a)/(b) are tested by calling the guard as the module runtime role with the candidate link. The refusal's code is `WORK_SCHEDULE_PERSON_HAS_SCHEDULE` (no message-catalog entry yet; the page shows the generic refusal for a restore).
+- FIX 3 End on a not-started schedule withdraws it only when `last_day < head.effective_from`; a last day on or after the start ends it normally ("set from 1 Apr, End with last day 30 Apr on 3 Mar" gives 1 Apr–30 Apr; PG "Fix 3…"). Control schedule-end-not-started. Decision fixed above.
+- Controls 16 → 20; CLASSIFIED 696 → 700. Schema snapshot regenerated: the two CHECK bodies, `schedule_apply`, and the two new functions with their grants only.
+- Gates: local tsc (both), eslint, prettier, PG work-schedule file, controls, unit: see the lines below.
 
 ## Test it yourself
 
