@@ -22,7 +22,8 @@ CREATE FUNCTION north_star_internal.booking_owner_state_allowed(t uuid,e uuid,st
   command text,pre jsonb,owner_id uuid)
 RETURNS boolean LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE field text; spec jsonb; col text; current_state text; BEGIN
-  IF pre IS NULL OR pre->>'kind'='booleanPredicate' AND pre->'value'='true'::jsonb THEN RETURN true; END IF;
+  -- No precondition (absent, or JSON null once carried in a kit plan) is `true`.
+  IF pre IS NULL OR pre='null'::jsonb OR pre->>'kind'='booleanPredicate' AND pre->'value'='true'::jsonb THEN RETURN true; END IF;
   -- The one admitted shape: any of state equalities over one field of the owner.
   IF command NOT IN ('hold','confirm','changeInterval') OR pre->>'kind' IS DISTINCT FROM 'anyPredicate'
     OR jsonb_typeof(pre->'terms') IS DISTINCT FROM 'array' OR jsonb_array_length(pre->'terms')=0
