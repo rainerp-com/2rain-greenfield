@@ -26,39 +26,21 @@ import {
   taskDriver,
   verb,
   visitWorld,
-  type World,
 } from '../helpers/booking-slot-ui-world.js';
 import {
-  MOVE,
   STATE,
   bookingStatesRelease,
 } from '../helpers/booking-states-fixture.js';
+import {
+  liveCount,
+  move,
+  rowOf,
+  stateOf,
+} from '../helpers/booking-states-world.js';
 import { NS } from '../agent/agent-world.js';
 
 const HOLD = `${NS}:operation.custom_visit_equipment_hold`;
-const STATE_FIELD = `${NS}:derived_state_field.machine.custom_visit`;
 const world = (name: string) => visitWorld(name, bookingStatesRelease());
-const move = async (
-  w: World,
-  recordId: string,
-  verb: 'accept' | 'sign' | 'reopen',
-) =>
-  w.invoke(MOVE(verb), {
-    recordId,
-    expectedRevision: (await w.read('custom_visit', recordId)).revision,
-  });
-const stateOf = async (w: World, recordId: string) =>
-  (await w.read('custom_visit', recordId)).values[STATE_FIELD];
-const liveCount = (admin: pg.Pool, recordId: string) =>
-  admin
-    .query<{ n: number }>(
-      `SELECT count(*)::int AS n FROM platform.booking_commitments c
-         JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
-        WHERE o.record_id=$1 AND c.state IN ('hold','confirmed','inUse')`,
-      [recordId],
-    )
-    .then((r) => r.rows[0]!.n);
-
 test('API hold of a Quote visit is booking.ownerStateNotAllowed; at Contract it holds', async () => {
   const { world: w, unit } = await world('booking-states-api');
   const admin = new pg.Pool({ connectionString: w.databaseUrl });
@@ -201,25 +183,7 @@ test('transition between check and write answers staleOwnerRevision or waits', a
     const signed = await w.read('custom_visit', v.recordId);
     // A transition holds the visit row while the hold is in flight: the
     // visit's own table and state column, found by the row's own values.
-    let table = '';
-    let column = '';
-    for (const { t } of (
-      await admin.query<{ t: string }>(
-        `SELECT table_name AS t FROM information_schema.columns
-          WHERE table_schema='north_star_module' AND column_name='record_id'`,
-      )
-    ).rows) {
-      const row = (
-        await admin.query<{ r: Record<string, unknown> }>(
-          `SELECT to_jsonb(x) AS r FROM north_star_module."${t}" x WHERE record_id=$1`,
-          [v.recordId],
-        )
-      ).rows[0]?.r;
-      const key =
-        row && Object.keys(row).find((k) => row[k] === STATE('contract'));
-      if (key) [table, column] = [t, key];
-    }
-    assert.ok(table && column, 'the visit row and its state column');
+    const { table, column } = await rowOf(admin, v.recordId, STATE('contract'));
     await blocker.query('BEGIN');
     await blocker.query(
       `UPDATE north_star_module."${table}" SET "${column}"=$2, revision=revision+1 WHERE record_id=$1`,

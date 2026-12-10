@@ -153,7 +153,9 @@ function resourceGet(view: RequestRuntimeView, binding: SlotBinding) {
 /**
  * BOOKING-SLOT-UI §3.5 `booking.ownerStateNotAllowed`: the states the refused
  * operation's limit allows, in the record's own state words ("Quote or
- * Contract"); null when the operation carries no limit.
+ * Contract"); null when the operation carries no limit, or when a state's
+ * label is not in the page image (the sentence then names no state: a state
+ * is never spelled from its ID).
  */
 export function allowedStatesWords(
   view: RequestRuntimeView,
@@ -162,18 +164,29 @@ export function allowedStatesWords(
   const operation = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   ).find((candidate) => candidate.operationId === operationId);
-  const limit = operation ? bookingStateLimit(operation.precondition) : null;
+  return operation ? limitWords(view, operation.precondition) : null;
+}
+
+/** The words of one precondition's state limit (see allowedStatesWords). */
+export function limitWords(
+  view: RequestRuntimeView,
+  precondition: unknown,
+): string | null {
+  const limit = bookingStateLimit(precondition);
   if (!limit) return null;
   const field = presentedField(view, limit.fieldId);
-  const words = limit.states.map(
-    (state) =>
-      (field?.kind === 'enumFieldType'
-        ? field.options.find((option) => option.optionId === state)?.label
-        : undefined) ?? state.slice(state.lastIndexOf('_') + 1),
-  );
+  if (field?.kind !== 'enumFieldType') return null;
+  const words: string[] = [];
+  for (const state of limit.states) {
+    const label = field.options.find(
+      (option) => option.optionId === state,
+    )?.label;
+    if (!label) return null;
+    words.push(label);
+  }
   return words.length > 1
     ? words.slice(0, -1).join(', ') + ' or ' + words.at(-1)!
-    : words[0]!;
+    : (words[0] ?? null);
 }
 
 export function bookingCode(error: unknown): string | null {

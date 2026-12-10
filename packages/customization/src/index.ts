@@ -54,6 +54,8 @@ export {
   BookingStatesDraft,
   BookingStatesPatch,
   bookingStatesChangeSentences,
+  bookingStatesMessage,
+  bookingStatesRetiredProblem,
   bookingStatesPrecondition,
   bookingStatesRevision,
   bookingStatesSentence,

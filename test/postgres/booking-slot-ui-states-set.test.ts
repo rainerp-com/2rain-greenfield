@@ -81,6 +81,14 @@ test('set hold of a Quote work order is refused; at Contract the set holds', asy
         'a set held a Quote work order',
       );
       assert.doesNotMatch(refused.html, /Hold Delivery crew: done/u);
+      // The writer's refusal is booking.ownerStateNotAllowed, said in plain
+      // words naming the limited member and the states its own precondition
+      // allows (the set root's precondition is true).
+      assert.match(
+        refused.html,
+        /<p role="alert" data-booking-refusal="booking\.ownerStateNotAllowed">Truck can be booked only while this Delivery work order is Contract\.<\/p>/u,
+        refused.html.slice(-1600),
+      );
       for (const verb of ['accept', 'sign'])
         await d.world.invoke(`custom_delivery_work_order_action_${verb}`, {
           recordId: owner,

@@ -20,7 +20,11 @@ import type {
 import { addCalendarViewRevision } from './apply/calendar.js';
 import { addCalendarResourceRowsRevision } from './apply/resource-rows.js';
 import { declareBookingSet } from './apply/booking-set.js';
-import { applyBookingStates, bookingStatesMessage } from './booking-states.js';
+import {
+  applyBookingStates,
+  bookingStatesMessage,
+  bookingStatesRetiredProblem,
+} from './booking-states.js';
 import { addBoardViewRevision } from './apply/board.js';
 import { declareBookingClass } from './apply/booking-class.js';
 import {
@@ -236,6 +240,19 @@ export function applyCustomizationPatches(
       previous.push(effectivePatch);
     }
   }
+  // BOOKING-SLOT-UI-3 C3: a booking rule listing a state its owner's
+  // lifecycle no longer has is refused in plain words, naming the rule.
+  const retiredState = patches.length
+    ? bookingStatesRetiredProblem(authored)
+    : null;
+  if (retiredState)
+    return Object.freeze({
+      ...refusal(
+        'CUSTOMIZE_BOOKING_STATES_CONFLICT',
+        bookingStatesMessage(retiredState),
+      ),
+      patchIndex: patches.length - 1,
+    });
   // A revision carrying a tenant patch is tenant-authored; the repository
   // checks the revision row against this value.
   if (patches.length > 0) {

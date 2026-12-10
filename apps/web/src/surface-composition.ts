@@ -482,6 +482,8 @@ export function firstStepGuardHolds(
   surface: CompiledSurfaceDefinition,
   record: SemanticRecordDto,
   action: SurfaceComposition['actions'][number],
+  /** The page's record type; the surface's data binding unless given. */
+  entityId: string | null = surfaceSourceEntityId(view, surface),
 ): boolean {
   const step = action.steps[0];
   if (
@@ -497,7 +499,6 @@ export function firstStepGuardHolds(
   const operation = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   ).find((candidate) => candidate.operationId === step.operation.targetId);
-  const entityId = surfaceSourceEntityId(view, surface);
   if (
     !operation ||
     entityId === null ||
@@ -507,12 +508,45 @@ export function firstStepGuardHolds(
     )?.sourceEntityId !== entityId
   )
     return true;
+  // Fail open: a field the precondition compares that the page image does not
+  // carry (or carries empty) is unevaluable here, never a refusal; the
+  // executor decides.
+  if (
+    comparedFields(operation.precondition).some(
+      (fieldId) =>
+        !Object.hasOwn(record.values, fieldId) ||
+        record.values[fieldId] === null ||
+        record.values[fieldId] === undefined,
+    )
+  )
+    return true;
   return (
     evaluateRegisteredOperationPrecondition(
       operation.precondition,
       record.values,
     ).outcome !== 'refused'
   );
+}
+
+/** Every field a precondition compares, at any depth. */
+function comparedFields(predicate: unknown): string[] {
+  if (!predicate || typeof predicate !== 'object') return [];
+  const p = predicate as {
+    kind?: unknown;
+    field?: { targetId?: unknown };
+    terms?: unknown;
+    term?: unknown;
+  };
+  const own =
+    p.kind === 'fieldComparisonPredicate' &&
+    typeof p.field?.targetId === 'string'
+      ? [p.field.targetId]
+      : [];
+  return [
+    ...own,
+    ...(Array.isArray(p.terms) ? p.terms.flatMap(comparedFields) : []),
+    ...comparedFields(p.term),
+  ];
 }
 
 export async function loadSurfaceComposition(

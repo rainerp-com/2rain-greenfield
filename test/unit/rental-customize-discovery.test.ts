@@ -260,13 +260,14 @@ const STEPS: readonly Step[] = [
     } },
   // BOOKING-SLOT-UI-3 (owner rule 2026-12-06): the business decides when booking
   // happens; a rental books only at contract (the signed order is Reserved),
-  // never at quote. Hold, Confirm and Change hours of the Unit and the Truck
-  // are limited to Reserved; Cancel is always allowed.
-  { id: 'S13b rental books only at contract: Unit and Truck limited to Reserved (limitBookingStates) - BOOKING-SLOT-UI-3', kind: 'limitBookingStates', drafter: true, expect: 'accepted', text: '',
+  // never at quote. Hold, Confirm and Change hours of every role on the order
+  // are limited to Reserved: the Unit and the Truck, and (fix round 1) the
+  // Equipment type and Crew class reservations. Cancel is always allowed.
+  { id: 'S13b rental books only at contract: Unit, Truck and the class reservations limited to Reserved (limitBookingStates) - BOOKING-SLOT-UI-3', kind: 'limitBookingStates', drafter: true, expect: 'accepted', text: '',
     build: (a) => {
-      const offers = customizationTargets(a as never).bookingStates!;
-      const limit = (role: string) => draftBookingStates(offers, { kind: 'limitBookingStates', bookingStates: { action: 'limit', slotId: `${NS}:slot.custom_rental_order_${role}`, states: ['Reserved'] } })[0]!;
-      return { kind: 'changeSet', patches: [limit('unit'), limit('truck')] };
+      const offers = customizationTargets(a as never).bookingStates!.filter((t) => t.ownerEntity === ent('rental_order'));
+      assert.deepEqual(offers.map((t) => t.roleLabel).sort(), ['Crew', 'Equipment type', 'Truck', 'Unit']);
+      return { kind: 'changeSet', patches: offers.flatMap((t) => draftBookingStates(offers, { kind: 'limitBookingStates', bookingStates: { action: 'limit', slotId: t.slotId, states: ['Reserved'] } })) };
     } },
   // X17-S4b1: a set of scheduled roles is accepted (the order's truck and a
   // second, escort truck, with the calendar that shows them); the tracked

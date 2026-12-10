@@ -75,14 +75,17 @@ const active = (row: Row) => row.lifecycle !== 'retired';
 const target = (value: unknown) =>
   String((value as Row | undefined)?.targetId ?? '');
 
-/** The role's operations by command: plain unit roles only. */
+/**
+ * The role's operations by command: every `booking.commitment/v1` role, unit,
+ * class or pool (fix round 1: a class reservation on a Quote order is a
+ * booking at quote too). The writer checks each (0138 `booking_apply`).
+ */
 function roleOperations(source: unknown, slotId: string) {
   return rows(source, 'operations').filter((op) => {
     const b = op.booking as Row | undefined;
     return (
       active(op) &&
       b?.bindingVersion === 'booking.commitment/v1' &&
-      b.kind === 'unit' &&
       b.slotId === slotId
     );
   });
@@ -117,12 +120,28 @@ const labelOf = (source: unknown, entityId: string) =>
     rows(source, 'entities').find((e) => e.entityId === entityId)?.label ??
       entityId,
   );
+/** The role's name: its Hold's label less "Hold "; a class reservation's Hold
+ * carries no label, so it is the class's record type ("Equipment type"). */
+const roleLabelOf = (source: unknown, hold: Row) =>
+  typeof hold.label === 'string'
+    ? hold.label.replace(/^Hold /u, '')
+    : labelOf(source, String((hold.booking as Row).resourceEntity));
+/** Whether the role has Change hours (the sentences then say "moved"). */
+const movable = (source: unknown, slotId: string) =>
+  roleOperations(source, slotId).some((o) => commandOf(o) === 'changeInterval');
+/** "Quote", "Order or Contract": state labels, never IDs. */
+const orList = (names: readonly string[]) =>
+  names.length > 1
+    ? names.slice(0, -1).join(', ') + ' or ' + names.at(-1)!
+    : (names[0] ?? '');
 
 export interface BookingStatesTarget {
   readonly slotId: string;
   readonly ownerEntity: string;
   readonly ownerLabel: string;
   readonly roleLabel: string;
+  /** The role has Change hours: the limit covers moving it too. */
+  readonly moved: boolean;
   readonly stateField: string;
   /** The owner's states, in machine order. */
   readonly states: readonly {
@@ -133,7 +152,7 @@ export interface BookingStatesTarget {
   readonly current: readonly string[] | null;
 }
 
-/** Each declared unit role whose owner has one active lifecycle. */
+/** Each declared role (unit, class or pool) whose owner has one active lifecycle. */
 export function bookingStatesTargets(source: unknown): BookingStatesTarget[] {
   const slots = new Map<string, Row>();
   for (const op of rows(source, 'operations')) {
@@ -141,8 +160,8 @@ export function bookingStatesTargets(source: unknown): BookingStatesTarget[] {
     if (
       active(op) &&
       b?.bindingVersion === 'booking.commitment/v1' &&
-      b.kind === 'unit' &&
-      b.operation === 'hold'
+      b.operation === 'hold' &&
+      !slots.has(String(b.slotId))
     )
       slots.set(String(b.slotId), op);
   }
@@ -156,7 +175,8 @@ export function bookingStatesTargets(source: unknown): BookingStatesTarget[] {
       slotId,
       ownerEntity: owner,
       ownerLabel: labelOf(source, owner),
-      roleLabel: String(hold.label ?? slotId).replace(/^Hold /u, ''),
+      roleLabel: roleLabelOf(source, hold),
+      moved: movable(source, slotId),
       stateField: lifecycle.stateField,
       states: lifecycle.states,
       current: limit ? [...limit.states] : null,
@@ -259,7 +279,9 @@ export const BOOKING_STATES_REFUSALS = {
   stateField:
     'The booking rule must use the states of {Owner}; draft it again.',
   unknownState:
-    'The {role} booking rule lists a state {Owner} does not have; choose from its states.',
+    'The {role} booking rule lists a state the {Owner} lifecycle does not have. Choose from its states.',
+  retiredState:
+    'The {role} booking rule lists a state the {Owner} lifecycle no longer has. Change the rule first.',
   preconditionTaken:
     "{role}'s booking commands already carry a condition this change did not write.",
   placedButton:
@@ -270,12 +292,61 @@ export interface BookingStatesProblem {
   readonly subject: string;
   readonly words?: Readonly<Record<string, string>>;
 }
-/** The plain sentence with the blocking ID appended (BOOKING-SLOT §4). */
+/**
+ * The plain sentence with the blocking ID appended (BOOKING-SLOT §4), except
+ * a state the lifecycle lacks (C3): that sentence names the rule and the state
+ * in the owner's words and carries no ID.
+ */
 export function bookingStatesMessage(problem: BookingStatesProblem): string {
   let text: string = BOOKING_STATES_REFUSALS[problem.cause];
   for (const [key, value] of Object.entries(problem.words ?? {}))
     text = text.replaceAll('{' + key + '}', value);
-  return text + ' (' + problem.subject + ')';
+  return problem.cause === 'unknownState' || problem.cause === 'retiredState'
+    ? text
+    : text + ' (' + problem.subject + ')';
+}
+
+/**
+ * C3: a limit that lists a state its owner's lifecycle no longer has (a
+ * release edited by hand, or a base whose lifecycle changed under a replayed
+ * rule). No member retires a state, so this is checked once after a chain is
+ * applied, before normalization would refuse the comparison by bare ID. The
+ * retired state has no label left to name it by, so the sentence says "a state".
+ */
+export function bookingStatesRetiredProblem(
+  authored: unknown,
+): BookingStatesProblem | null {
+  for (const op of rows(authored, 'operations')) {
+    const b = op.booking as Row | undefined;
+    if (!active(op) || b?.bindingVersion !== 'booking.commitment/v1') continue;
+    const limit = bookingStateLimit(op.precondition ?? TRUE_PRECONDITION);
+    if (!limit) continue;
+    const owner = String(b.ownerEntity);
+    const machine = rows(authored, 'stateMachines').find(
+      (m) =>
+        active(m) &&
+        target(m.entity) === owner &&
+        ((m.stateField as Row | undefined)?.fieldId ??
+          `${String(m.machineId).split(':')[0]}:derived_state_field.${String(m.machineId).split(':')[1]}`) ===
+          limit.fieldId,
+    );
+    const known = new Set(rows(machine, 'states').map((s) => s.stateId));
+    const missing = limit.states.find((s) => !known.has(s));
+    if (missing === undefined) continue;
+    const hold =
+      roleOperations(authored, String(b.slotId)).find(
+        (o) => commandOf(o) === 'hold',
+      ) ?? op;
+    return {
+      cause: 'retiredState',
+      subject: missing,
+      words: {
+        Owner: labelOf(authored, owner),
+        role: roleLabelOf(authored, hold),
+      },
+    };
+  }
+  return null;
 }
 
 const TRUE_PRECONDITION = {
@@ -306,7 +377,7 @@ export function applyBookingStates(
   const owner = String((hold.booking as Row).ownerEntity);
   const words = {
     Owner: labelOf(authored, owner),
-    role: String(hold.label ?? patch.slotId).replace(/^Hold /u, ''),
+    role: roleLabelOf(authored, hold),
   };
   const was = activeLimit(previous, patch.slotId);
   const targets = limited(ops);
@@ -390,10 +461,8 @@ export function bookingStatesChangeSentences(from: unknown, to: unknown) {
     const was = before.get(slotId)?.states ?? null;
     if (canonicalize(was) === canonicalize(states)) continue;
     const owner = labelOf(to, String((op.booking as Row).ownerEntity));
-    const role = String(op.label ?? slotId).replace(/^Hold /u, '');
-    const moved = roleOperations(to, slotId).some(
-      (o) => commandOf(o) === 'changeInterval',
-    );
+    const role = roleLabelOf(to, op);
+    const moved = movable(to, slotId);
     const verbs = moved ? 'held, confirmed and moved' : 'held and confirmed';
     if (!states) {
       lines.push(`${role} can be ${verbs} in every state of a ${owner} again.`);
@@ -403,13 +472,11 @@ export function bookingStatesChangeSentences(from: unknown, to: unknown) {
       to,
       String((op.booking as Row).ownerEntity),
     );
-    const names = states.map(
-      (s) => lifecycle?.states.find((x) => x.stateId === s)?.label ?? s,
+    const listed = orList(
+      states.map(
+        (s) => lifecycle?.states.find((x) => x.stateId === s)?.label ?? s,
+      ),
     );
-    const listed =
-      names.length > 1
-        ? names.slice(0, -1).join(', ') + ' or ' + names.at(-1)!
-        : names[0]!;
     lines.push(
       `${role} can be ${verbs} only while a ${owner} is ${listed}. Cancel is always allowed.`,
       `${role} already booked stays booked if the ${owner} moves to another state: it can still be cancelled, and it can be confirmed or moved only while the ${owner} is ${listed}.`,
@@ -418,12 +485,14 @@ export function bookingStatesChangeSentences(from: unknown, to: unknown) {
   return lines;
 }
 
-/** The form's and the drafter's sentence for a listed role. */
+/** The form's and the drafter's sentence for a listed role, in the preview's
+ * words: "held, confirmed and moved" when the role has Change hours. */
 export function bookingStatesSentence(t: BookingStatesTarget): string {
+  const verbs = t.moved ? 'held, confirmed and moved' : 'held and confirmed';
   if (!t.current)
-    return `${t.roleLabel} can be booked in every state of a ${t.ownerLabel}. Choose the states in which it may be held and confirmed; Cancel is always allowed.`;
+    return `${t.roleLabel} can be booked in every state of a ${t.ownerLabel}. Choose the states in which it may be ${verbs}; Cancel is always allowed.`;
   const names = t.current.map(
     (s) => t.states.find((x) => x.stateId === s)?.label ?? s,
   );
-  return `${t.roleLabel} can be held and confirmed only while a ${t.ownerLabel} is ${names.join(' or ')}. Cancel is always allowed.`;
+  return `${t.roleLabel} can be ${verbs} only while a ${t.ownerLabel} is ${orList(names)}. Cancel is always allowed.`;
 }

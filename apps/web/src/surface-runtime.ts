@@ -99,7 +99,11 @@ import type {
   RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
 import { LineFillRefusal } from '../../../packages/canonical-model/src/line-fill.js';
+import { bookingRefusal } from '../../../packages/runtime/src/refusal-sentences.js';
+import { bookingStateLimit } from '../../../packages/canonical-model/src/booking.js';
+import { bookingCode, limitWords } from './booking-task.js';
 import {
+  evaluateRegisteredOperationPrecondition,
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
   requiresIssueReview,
@@ -6056,6 +6060,59 @@ function bookingSetDeclarations(
   );
 }
 type BookingSetDeclaration = ReturnType<typeof bookingSetDeclarations>[number];
+/**
+ * BOOKING-SLOT-UI-3: `booking.ownerStateNotAllowed` on an exact set, in plain
+ * words. The member whose own limit fails on the owner record is named, with
+ * the states that member's precondition allows; a member whose limit cannot be
+ * evaluated on the page image is named without states.
+ */
+function setStateRefusal(
+  view: RuntimeViewContract.RequestRuntimeView,
+  d: BookingSetDeclaration,
+  sources: readonly { readonly slotId: string; readonly roleLabel: string }[],
+  owner: { readonly values: Readonly<Record<string, unknown>> },
+  ownerWords: string,
+): string {
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const members = d.b.memberOperations.flatMap((id, i) => {
+    const op = catalog.find((candidate) => candidate.operationId === id);
+    return op && bookingStateLimit(op.precondition)
+      ? [{ op, slotId: d.b.slots[i]! }]
+      : [];
+  });
+  const refused =
+    members.find(
+      ({ op }) =>
+        evaluateRegisteredOperationPrecondition(
+          op.precondition,
+          owner.values as never,
+        ).outcome === 'refused',
+    ) ?? members[0];
+  const role =
+    sources.find((source) => source.slotId === refused?.slotId)?.roleLabel ??
+    'This booking';
+  const sentence = bookingRefusal(
+    'booking.ownerStateNotAllowed',
+    d.b.operation,
+    {
+      unit: role,
+      owner: ownerWords,
+      role,
+      zone: null,
+      pinnedDeadline: null,
+      verb: d.b.operation,
+      states: refused ? limitWords(view, refused.op.precondition) : null,
+    },
+    Date.now(),
+  )!.sentence;
+  return (
+    '<p role="alert" data-booking-refusal="booking.ownerStateNotAllowed">' +
+    escapeHtml(sentence) +
+    '</p>'
+  );
+}
 const setHidden = (name: string, value: string) =>
   `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`;
 const setButton = (name: string, value: string, label: string) =>
@@ -6447,21 +6504,33 @@ async function bookingSetTask(
     const args = (
       d.b.operation === 'hold' ? ExactSetHoldInput : ExactSetChangeInput
     ).parse(JSON.parse(s.prepared));
-    const answer = await gateways.operationGateway.invoke(
-      view,
-      {
-        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-        operationId: d.op.operationId,
-        input: {
-          recordId,
-          expectedRevision: Number(s.expectedRevision),
-          arguments: args,
+    let answer: Awaited<ReturnType<typeof gateways.operationGateway.invoke>>;
+    try {
+      answer = await gateways.operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId: d.op.operationId,
+          input: {
+            recordId,
+            expectedRevision: Number(s.expectedRevision),
+            arguments: args,
+          },
+          idempotencyKey: s.idempotencyKey,
+          confirmationGrant: s.confirmationGrant,
         },
-        idempotencyKey: s.idempotencyKey,
-        confirmationGrant: s.confirmationGrant,
-      },
-      gateways.operationMediation.issueInvocation(view, 'UI', company),
-    );
+        gateways.operationMediation.issueInvocation(view, 'UI', company),
+      );
+    } catch (error) {
+      // BOOKING-SLOT-UI-3: a member role's state limit refused the set; the
+      // sentence names that member and the states its own precondition allows
+      // (the root's precondition is true).
+      if (bookingCode(error) !== 'booking.ownerStateNotAllowed') throw error;
+      return {
+        title,
+        html: setStateRefusal(view, d, sources, owner, label),
+      };
+    }
     if (answer.outcome === 'succeeded') {
       const receipt = answer.capabilityResult;
       const groupId =
