@@ -622,6 +622,34 @@ test(
         );
 
         await t.test(
+          'sign-slot-floor-form: the New signature slot form drafts the stored maximum + 1 (S3)',
+          async () => {
+            // A re-baseline kept revisions 1-4 of the consent a new "Owner
+            // signature" slot on this record type would mint.
+            const owner = id('consent.custom_' + local + '_owner_signature');
+            for (const revision of [1, 2, 3, 4])
+              await store(tenantId, environmentId, {
+                ...consentOf(revision, words(revision)),
+                consentId: owner,
+              });
+            const drafted = await f.customize.service.draftSignatureSlot({
+              kind: 'addSignatureSlot',
+              entityId: entity,
+              label: 'Owner signature',
+              consentText: words(9),
+            });
+            assert.equal(drafted.status, 'drafted', JSON.stringify(drafted));
+            const diff = (drafted as { renderedDiff: string }).renderedDiff;
+            assert.match(
+              diff,
+              /revision 5\b/u,
+              'the form proposed a stored revision',
+            );
+            assert.match(diff, /Adds the signature slot “Owner signature”/u);
+          },
+        );
+
+        await t.test(
           'sign-slot-retired-no-link: SQL refuses a request on a retired slot whatever the release says',
           async () => {
             const version = await publish(a);

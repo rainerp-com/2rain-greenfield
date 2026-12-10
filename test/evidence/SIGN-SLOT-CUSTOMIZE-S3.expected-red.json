@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "packet": "SIGN-SLOT-CUSTOMIZE-S3",
+  "entries": [
+    {
+      "name": "sign-slot-floor-form",
+      "claim": "The New signature slot form drafts the consent at the stored maximum + 1, never a stored revision (form half of sign-slot-floor; the server half is S2's).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "        value,\n        plan.next,\n      ),\n",
+      "replacement": "        value,\n        1,\n      ),\n",
+      "test": {
+        "files": ["test/postgres/signature-slot-consent-floor.test.ts"],
+        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\\\ stored\\\\ consent\\\\ revisions,\\\\ named\\\\ refusals\\\\ and\\\\ live\\\\ invitations$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/signature-slot-consent-floor.test.ts",
+          "name": "sign-slot-floor-form: the New signature slot form drafts the stored maximum + 1 (S3)",
+          "expected": "the form proposed a stored revision"
+        }
+      ]
+    },
+    {
+      "name": "sign-slot-floor-drafter",
+      "claim": "The assistant's signature slot takes the server's next consent revision (stored maximum + 1), never one the model or the package chose.",
+      "file": "packages/customization/src/ai-draft.ts",
+      "original": "    context.consentFloors?.get(ids.consentId) ?? null,\n",
+      "replacement": "    0,\n",
+      "test": {
+        "files": ["test/unit/signature-slot-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/signature-slot-form.test.ts",
+          "name": "sign-slot-drafter: the assistant drafts the slot and its link; the revision is the server’s",
+          "expected": "the drafter proposed a stored revision"
+        }
+      ]
+    }
+  ]
+}
