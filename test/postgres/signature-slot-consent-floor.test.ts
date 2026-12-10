@@ -596,23 +596,28 @@ test(
                 ...consentOf(revision, words(revision)),
                 consentId: probe,
               });
-            assert.equal(await floor(probe, f.principalId), 4);
-            assert.deepEqual(
-              await f.customize.service.nextConsentRevision(probe, 1),
-              { next: 5, steps: [5] },
-              'the form proposed a stored revision',
-            );
-            assert.deepEqual(
-              await f.customize.service.nextConsentRevision(consentId, 1),
-              { next: 2, steps: [2] },
-            );
-            // The same consent with revision 2 stored in another locale (a
-            // revert after a failed activation, then a re-amend): 3 (K6).
-            await store(
-              tenantId,
-              environmentId,
-              consentOf(2, words(2) + ' Earlier.', 'en-US'),
-            );
+            try {
+              assert.equal(await floor(probe, f.principalId), 4);
+              assert.deepEqual(
+                await f.customize.service.nextConsentRevision(probe, 1),
+                { next: 5, steps: [5] },
+                'the form proposed a stored revision',
+              );
+              assert.deepEqual(
+                await f.customize.service.nextConsentRevision(consentId, 1),
+                { next: 2, steps: [2] },
+              );
+            } finally {
+              // The same consent with revision 2 stored in another locale (a
+              // revert after a failed activation, then a re-amend): 3 (K6).
+              // Stored whatever the assertions above say: sign-slot-c12
+              // depends on it.
+              await store(
+                tenantId,
+                environmentId,
+                consentOf(2, words(2) + ' Earlier.', 'en-US'),
+              );
+            }
             assert.deepEqual(
               await f.customize.service.nextConsentRevision(consentId, 1),
               { next: 3, steps: [3] },
