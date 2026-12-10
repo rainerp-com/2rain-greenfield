@@ -34,7 +34,7 @@ CREATE TABLE platform.work_schedule_revisions (
   -- Active: open, or ending the day before the worker's next schedule starts
   -- (derived by Set). Ended: End gave it a last day. Withdrawn: End before it
   -- started; its range is empty, so it leaves the exclusion and has no shifts.
-  CHECK (CASE state WHEN 'withdrawn' THEN effective_to IS NOT NULL AND effective_to = effective_from
+  CONSTRAINT work_schedule_revisions_last_day CHECK (CASE state WHEN 'withdrawn' THEN effective_to IS NOT NULL AND effective_to = effective_from
     WHEN 'ended' THEN effective_to IS NOT NULL AND effective_to > effective_from
     ELSE effective_to IS NULL OR effective_to > effective_from END),
   CHECK (jsonb_typeof(pattern) = 'object'),
@@ -61,7 +61,7 @@ CREATE TABLE platform.work_schedule_heads (
   pattern_id text NOT NULL, pattern jsonb NOT NULL, cycle_start date NOT NULL,
   state text NOT NULL CHECK (state IN ('active','ended','withdrawn')),
   PRIMARY KEY (tenant_id,environment_id,schedule_id),
-  CHECK (CASE state WHEN 'withdrawn' THEN effective_to IS NOT NULL AND effective_to = effective_from
+  CONSTRAINT work_schedule_heads_last_day CHECK (CASE state WHEN 'withdrawn' THEN effective_to IS NOT NULL AND effective_to = effective_from
     WHEN 'ended' THEN effective_to IS NOT NULL AND effective_to > effective_from
     ELSE effective_to IS NULL OR effective_to > effective_from END),
   FOREIGN KEY (tenant_id,environment_id,schedule_id,revision)

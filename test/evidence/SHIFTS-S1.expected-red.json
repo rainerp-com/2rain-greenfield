@@ -312,8 +312,8 @@
       "name": "schedule-revisions-last-day",
       "claim": "A withdrawn or ended revision must carry its last day: the CHECK cannot pass on NULL.",
       "file": "db/migrations/0138_work_schedules.sql",
-      "original": "  CHECK (CASE state WHEN 'withdrawn' THEN effective_to IS NOT NULL AND effective_to = effective_from\n    WHEN 'ended' THEN effective_to IS NOT NULL AND effective_to > effective_from\n    ELSE effective_to IS NULL OR effective_to > effective_from END),\n  CHECK (jsonb_typeof(pattern)",
-      "replacement": "  CHECK (CASE state WHEN 'withdrawn' THEN effective_to = effective_from\n    WHEN 'ended' THEN effective_to > effective_from\n    ELSE effective_to IS NULL OR effective_to > effective_from END),\n  CHECK (jsonb_typeof(pattern)",
+      "original": "  CONSTRAINT work_schedule_revisions_last_day CHECK (CASE state WHEN 'withdrawn' THEN effective_to IS NOT NULL AND effective_to = effective_from\n    WHEN 'ended' THEN effective_to IS NOT NULL AND effective_to > effective_from\n    ELSE effective_to IS NULL OR effective_to > effective_from END),\n  CHECK (jsonb_typeof(pattern)",
+      "replacement": "  CONSTRAINT work_schedule_revisions_last_day CHECK (CASE state WHEN 'withdrawn' THEN effective_to = effective_from\n    WHEN 'ended' THEN effective_to > effective_from\n    ELSE effective_to IS NULL OR effective_to > effective_from END),\n  CHECK (jsonb_typeof(pattern)",
       "test": {
         "files": ["test/postgres/work-schedule.test.ts"],
         "namePattern": "^Fix\\ 1\\:\\ a\\ withdrawn\\ or\\ ended\\ schedule\\ must\\ have\\ its\\ last\\ day\\,\\ in\\ the\\ revisions\\ and\\ in\\ the\\ heads$"
@@ -330,8 +330,8 @@
       "name": "schedule-heads-last-day",
       "claim": "A withdrawn or ended head must carry its last day: the CHECK cannot pass on NULL.",
       "file": "db/migrations/0138_work_schedules.sql",
-      "original": "  CHECK (CASE state WHEN 'withdrawn' THEN effective_to IS NOT NULL AND effective_to = effective_from\n    WHEN 'ended' THEN effective_to IS NOT NULL AND effective_to > effective_from\n    ELSE effective_to IS NULL OR effective_to > effective_from END),\n  FOREIGN KEY (tenant_id,environment_id,schedule_id,revision)",
-      "replacement": "  CHECK (CASE state WHEN 'withdrawn' THEN effective_to = effective_from\n    WHEN 'ended' THEN effective_to > effective_from\n    ELSE effective_to IS NULL OR effective_to > effective_from END),\n  FOREIGN KEY (tenant_id,environment_id,schedule_id,revision)",
+      "original": "  CONSTRAINT work_schedule_heads_last_day CHECK (CASE state WHEN 'withdrawn' THEN effective_to IS NOT NULL AND effective_to = effective_from\n    WHEN 'ended' THEN effective_to IS NOT NULL AND effective_to > effective_from\n    ELSE effective_to IS NULL OR effective_to > effective_from END),\n  FOREIGN KEY (tenant_id,environment_id,schedule_id,revision)",
+      "replacement": "  CONSTRAINT work_schedule_heads_last_day CHECK (CASE state WHEN 'withdrawn' THEN effective_to = effective_from\n    WHEN 'ended' THEN effective_to > effective_from\n    ELSE effective_to IS NULL OR effective_to > effective_from END),\n  FOREIGN KEY (tenant_id,environment_id,schedule_id,revision)",
       "test": {
         "files": ["test/postgres/work-schedule.test.ts"],
         "namePattern": "^Fix\\ 1\\:\\ a\\ withdrawn\\ or\\ ended\\ schedule\\ must\\ have\\ its\\ last\\ day\\,\\ in\\ the\\ revisions\\ and\\ in\\ the\\ heads$"

@@ -1129,7 +1129,7 @@ test('Fix 1: a withdrawn or ended schedule must have its last day, in the revisi
       const failed = error as { code?: string; constraint?: string };
       // The state CHECK itself, not another constraint of the table.
       return failed.code === '23514' &&
-        /^work_schedule_(revisions|heads)_check\d*$/u.test(
+        /^work_schedule_(revisions|heads)_last_day$/u.test(
           failed.constraint ?? '',
         )
         ? 'check_violation'
