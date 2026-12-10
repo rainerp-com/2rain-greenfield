@@ -1,0 +1,283 @@
+import { z } from 'zod';
+
+import { slug } from './apply/shared.js';
+import {
+  draftCustomerLink,
+  type CustomerLinkTarget,
+} from './customer-link.js';
+import type { CustomizationPatch } from './patch.js';
+
+/**
+ * SIGN-SLOT-CUSTOMIZE S3 (design note sections 3.1, 5.1 and 5.5): a
+ * signature slot and its sign link, drafted together in one change set from
+ * choices over listed targets, so the owner (or the assistant) never names an
+ * ID and never a revision number. A person publishes it.
+ */
+
+type Json = Record<string, unknown>;
+
+/** The template locales a consent may be written in (format.locale). */
+export const CONSENT_LOCALES = ['en-CA', 'en-US', 'fr-CA'] as const;
+
+/**
+ * A record type a published slot can be signed on: every template here
+ * passes the customer-link conditions (company-scoped header query, active
+ * revision, a stored contact link), so Request signature can reach it.
+ */
+export interface SignatureTarget {
+  readonly entityId: string;
+  readonly label: string;
+  readonly templates: readonly {
+    readonly templateId: string;
+    readonly revisionId: string;
+    readonly label: string;
+    readonly locale: string;
+  }[];
+  readonly signers: readonly { relationId: string; label: string }[];
+}
+
+export function signatureTargets(
+  definition: {
+    readonly documentTemplateRevisions?: readonly Json[] | undefined;
+  },
+  linkTargets: readonly CustomerLinkTarget[],
+): SignatureTarget[] {
+  const byEntity = new Map<string, SignatureTarget>();
+  for (const t of linkTargets) {
+    const revision = (definition.documentTemplateRevisions ?? []).find(
+      (r) => r.revisionId === t.revisionId,
+    );
+    const locale = String(
+      (revision?.format as Json | undefined)?.locale ?? 'en-CA',
+    );
+    const template = {
+      templateId: t.templateId,
+      revisionId: t.revisionId,
+      label: t.publication,
+      locale,
+    };
+    const seen = byEntity.get(t.entityId);
+    byEntity.set(t.entityId, {
+      entityId: t.entityId,
+      label: t.label,
+      templates: [...(seen?.templates ?? []), template],
+      signers: seen?.signers ?? t.recipients,
+    });
+  }
+  return [...byEntity.values()].sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** An active signature slot with its current consent (§5.2). */
+export interface ActiveSignatureSlot {
+  readonly entityId: string;
+  readonly fieldId: string;
+  readonly label: string;
+  readonly consentId: string;
+  readonly consentTitle: string;
+  readonly revision: number;
+  readonly locale: string;
+}
+
+export function activeSignatureSlots(definition: {
+  readonly documentFields?: readonly Json[] | undefined;
+}): { signatureSlots?: ActiveSignatureSlot[] } {
+  const slots = (definition.documentFields ?? []).flatMap((f) => {
+    if (f.type !== 'signature' || f.lifecycle === 'retired') return [];
+    const consent = (f.consent ?? {}) as Json;
+    return [
+      {
+        entityId: String(f.entityId),
+        fieldId: String(f.fieldId),
+        label: String(f.label),
+        consentId: String(consent.consentId),
+        consentTitle: String(consent.title),
+        revision: Number(consent.revision),
+        locale: String(consent.locale),
+      },
+    ];
+  });
+  return slots.length ? { signatureSlots: slots } : {};
+}
+
+const text = (max: number) => z.string().trim().min(1).max(max);
+
+/** The New signature slot choices (§5.1); omitted ones take the defaults. */
+export const SignatureSlotChoice = z.strictObject({
+  kind: z.literal('addSignatureSlot'),
+  entityId: z.string().min(1).max(180),
+  /** A listed template revision of that record type; the only one if omitted. */
+  revisionId: z.string().min(1).max(180).optional(),
+  /** A listed contact link of that record type; the only one if omitted. */
+  contactRelationId: z.string().min(1).max(180).optional(),
+  label: text(80).optional(),
+  signerLabel: text(80).optional(),
+  capacityLabel: text(80).optional(),
+  consentTitle: z.string().max(120).optional(),
+  consentText: z.string(),
+  locale: z.enum(CONSENT_LOCALES).optional(),
+  linkLabel: text(80).optional(),
+  maximumLifetimeHours: z.number().int().min(1).max(24).optional(),
+});
+export type SignatureSlotChoice = z.infer<typeof SignatureSlotChoice>;
+
+/**
+ * The slot's IDs, in the record type's own namespace. A retired slot keeps
+ * its stem forever, so a new slot of the same name gets `_2`, `_3`, … on
+ * every ID (A10); an active slot of the same name is C11 at apply.
+ */
+export function signatureSlotIds(
+  definition: { readonly documentFields?: readonly Json[] | undefined },
+  entityId: string,
+  slotName: string,
+  signerLabel: string,
+) {
+  const [namespace, local] = entityId.split(':entity.');
+  if (!namespace || !local) throw new Error('Choose a record type.');
+  const stem = `custom_${local}_${slug(slotName)}`;
+  const taken = new Set(
+    (definition.documentFields ?? [])
+      .filter((f) => f.type === 'signature' && f.lifecycle === 'retired')
+      .map((f) => String(f.fieldId)),
+  );
+  let suffix = '';
+  for (let n = 2; taken.has(`${namespace}:field.${stem}${suffix}`); n += 1)
+    suffix = `_${String(n)}`;
+  return {
+    fieldId: `${namespace}:field.${stem}${suffix}`,
+    consentId: `${namespace}:consent.${stem}${suffix}`,
+    roleId: `${namespace}:signer.custom_${local}_${slug(signerLabel)}${suffix}`,
+  };
+}
+
+/** The choices resolved against the targets, with every default filled. */
+export function resolveSignatureSlot(
+  definition: { readonly documentFields?: readonly Json[] | undefined },
+  targets: readonly SignatureTarget[],
+  value: unknown,
+) {
+  const choice = SignatureSlotChoice.parse(value);
+  const target = targets.find((t) => t.entityId === choice.entityId);
+  if (!target)
+    throw new Error(
+      'Signing needs a record type with a document template and a link to a contact. Add a document template first.',
+    );
+  const pick = <T>(
+    list: readonly T[],
+    wanted: string | undefined,
+    key: (item: T) => string,
+    what: string,
+  ): T => {
+    const found = wanted
+      ? list.find((item) => key(item) === wanted)
+      : list.length === 1
+        ? list[0]
+        : undefined;
+    if (!found)
+      throw new Error(
+        wanted
+          ? `Choose a listed ${what} of ${target.label}.`
+          : `${target.label} has more than one ${what}; choose one.`,
+      );
+    return found;
+  };
+  const template = pick(
+    target.templates,
+    choice.revisionId,
+    (t) => t.revisionId,
+    'document',
+  );
+  const signer = pick(
+    target.signers,
+    choice.contactRelationId,
+    (s) => s.relationId,
+    'contact link',
+  );
+  const label = choice.label ?? 'Signature';
+  const signerLabel = choice.signerLabel ?? signer.label;
+  // The server stores the NFC form of what the owner typed (one-way door 5).
+  const consentText = choice.consentText.normalize('NFC');
+  const consentTitle = (
+    choice.consentTitle?.trim() || `${template.label} consent`
+  ).normalize('NFC');
+  return {
+    target,
+    template,
+    signer,
+    label,
+    signerLabel,
+    capacityLabel: choice.capacityLabel ?? 'Authorized representative',
+    consentTitle,
+    consentText,
+    locale: choice.locale ?? template.locale,
+    linkLabel: choice.linkLabel ?? 'Send for signature',
+    maximumLifetimeHours: choice.maximumLifetimeHours ?? 8,
+    ids: signatureSlotIds(definition, target.entityId, label, signerLabel),
+  };
+}
+
+/**
+ * The slot and its sign link on the template's active revision, one change
+ * set (A3): the link names the minted fieldId, so the owner can request a
+ * signature as soon as it is live. `revision` is the server's next consent
+ * revision (§4.3), never chosen here.
+ */
+export function draftSignatureSlot(
+  definition: { readonly documentFields?: readonly Json[] | undefined },
+  targets: readonly SignatureTarget[],
+  linkTargets: readonly CustomerLinkTarget[],
+  value: unknown,
+  revision: number,
+): CustomizationPatch {
+  const r = resolveSignatureSlot(definition, targets, value);
+  const slot = {
+    kind: 'addDocumentField',
+    schemaVersion: 'northstar.document-field/v1',
+    type: 'signature',
+    entityId: r.target.entityId,
+    fieldId: r.ids.fieldId,
+    label: r.label,
+    source: { kind: 'template', templateId: r.template.templateId },
+    consent: {
+      consentId: r.ids.consentId,
+      revision,
+      locale: r.locale,
+      title: r.consentTitle,
+      text: r.consentText,
+    },
+    order: 'sequential',
+    signers: [
+      {
+        position: 1,
+        roleId: r.ids.roleId,
+        label: r.signerLabel,
+        party: { kind: 'contact', relationId: r.signer.relationId },
+        capacityLabel: r.capacityLabel,
+      },
+    ],
+    completion: { kind: 'none' },
+  };
+  const linkTarget = linkTargets.find(
+    (t) => t.revisionId === r.template.revisionId,
+  );
+  if (!linkTarget) throw new Error('Choose a current document to sign.');
+  const link = draftCustomerLink(
+    [
+      {
+        ...linkTarget,
+        signatureSlots: [{ fieldId: r.ids.fieldId, label: r.label }],
+      },
+    ],
+    {
+      kind: 'declareCustomerLink',
+      revisionId: r.template.revisionId,
+      label: r.linkLabel,
+      contactRelationId: r.signer.relationId,
+      maximumLifetimeHours: r.maximumLifetimeHours,
+      signatureFieldId: r.ids.fieldId,
+    },
+  );
+  return {
+    kind: 'changeSet',
+    patches: [slot, link],
+  } as unknown as CustomizationPatch;
+}

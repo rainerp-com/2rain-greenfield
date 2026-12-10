@@ -56,6 +56,7 @@ import {
   arrangeableLayoutFields,
   type LayoutTarget,
   recordTypeEntityId,
+  CONSENT_LOCALES,
 } from '@north-star/customization';
 import {
   canReviseTemplateInForm,
@@ -136,6 +137,7 @@ interface CustomizationTargets {
   readonly reports?: readonly ReportTarget[];
   readonly popupActions?: readonly PopupOption[];
   readonly customerLinkTargets?: readonly CustomerLinkTarget[];
+  readonly signatureTargets?: ServiceTargets['signatureTargets'];
   readonly customerUploadTargets?: readonly CustomerUploadTarget[];
   readonly documentTemplateTargets?: readonly DocumentTemplateTarget[];
   readonly templateBindings?: readonly RecordTemplateOffer[];
@@ -294,6 +296,12 @@ export interface CustomizeScreenService {
   draft(
     input: unknown,
     channel: 'visualBuilder' | 'conversationalAi',
+    signal?: AbortSignal,
+    actor?: TrustedRequestContext,
+  ): Promise<DraftOutcome>;
+  /** SIGN-SLOT-CUSTOMIZE S3: a signature slot and its sign link, one change. */
+  draftSignatureSlot?(
+    value: unknown,
     signal?: AbortSignal,
     actor?: TrustedRequestContext,
   ): Promise<DraftOutcome>;
@@ -601,6 +609,19 @@ export async function renderCustomizeScreen(
           );
         }
 
+        // SIGN-SLOT-CUSTOMIZE S3 (§5.1): the slot and its sign link, one
+        // change; the server picks the consent revision.
+        if (submission.kind === 'addSignatureSlot') {
+          if (!service.draftSignatureSlot)
+            return failure('Signature slots are unavailable here.');
+          return drafted(
+            await service.draftSignatureSlot(
+              signatureSlotSubmission(submission),
+              undefined,
+              actor,
+            ),
+          );
+        }
         if (submission.kind === 'declareCustomerLink' && submission.fieldId)
           return drafted(
             await service.draft(
@@ -933,6 +954,7 @@ function overviewGroups(
       title: 'Documents and reports',
       content: [
         documentFieldForm(targets),
+        signatureSlotForms(targets),
         ...(targets.customerUploadTargets ?? []).map(customerUploadForm),
         documentTemplateSelector(targets.documentTemplateTargets ?? []),
         ...(targets.customerLinkTargets ?? []).map(
@@ -1181,6 +1203,66 @@ function addressFieldForms(targets: CustomizationTargets) {
     dateTimeForm +
     `<form method="post"><fieldset class="panel"><legend>New address field</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addAddressField"><label>Record type<select required name="entity">${entities}</select></label><label>Field name<input name="label" required maxlength="80"></label><label><input type="checkbox" name="required"> Required</label><button class="primary-action">Draft address field</button></fieldset></form>`
   );
+}
+
+/**
+ * SIGN-SLOT-CUSTOMIZE S3 (§5.1): Ask a contact to sign. One form per record
+ * type a published slot can be signed on; it drafts the slot and its sign
+ * link together. The consent revision is the server's, never typed here.
+ */
+export function signatureSlotForms(targets: CustomizationTargets): string {
+  const list = targets.signatureTargets ?? [];
+  if (!list.length)
+    return targets.documentTargets?.length
+      ? '<section class="panel"><h2>Ask a contact to sign</h2><p>Signing needs a record type with a document template and a link to a contact. Add a document template first.</p></section>'
+      : '';
+  const option = (value: string, label: string, chosen = false) =>
+    `<option value="${escapeHtml(value)}"${chosen ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+  return list
+    .map((t) => {
+      const first = t.templates[0]!;
+      const locales = CONSENT_LOCALES.map((l) =>
+        option(l, l, l === first.locale),
+      ).join('');
+      return `<form method="post" data-customize-form="addSignatureSlot"><fieldset class="panel"><legend>Ask a contact to sign · ${escapeHtml(t.label)}</legend>
+<input type="hidden" name="kind" value="addSignatureSlot"><input type="hidden" name="action" value="draft"><input type="hidden" name="entityId" value="${escapeHtml(t.entityId)}">
+<label>Document to sign <select name="revisionId">${t.templates.map((d) => option(d.revisionId, d.label)).join('')}</select></label>
+<label>Who signs <select name="contactRelationId">${t.signers.map((r) => option(r.relationId, r.label)).join('')}</select></label>
+<label>Slot name <input name="label" maxlength="80" value="Signature" required></label>
+<label>Signer is shown as <input name="signerLabel" maxlength="80" placeholder="${escapeHtml(t.signers[0]?.label ?? '')}"></label>
+<label>Signs as <input name="capacityLabel" maxlength="80" value="Authorized representative" required></label>
+<label>Consent title <input name="consentTitle" maxlength="120" placeholder="${escapeHtml(first.label + ' consent')}"></label>
+<label>Consent text <textarea name="consentText" rows="5" minlength="20" maxlength="4000" required aria-describedby="consent-count-${escapeHtml(t.entityId)}"></textarea></label>
+<p id="consent-count-${escapeHtml(t.entityId)}">At least 20 and at most 4000 characters. The contact accepts these exact words.</p>
+<label>Language <select name="locale">${locales}</select></label>
+<label>Link name <input name="linkLabel" maxlength="80" value="Send for signature" required></label>
+<p>Words saved under a consent revision never change; to change them later, use Change consent wording. The next free revision is chosen for you.</p>
+<p><button class="primary-action">Draft signature slot</button></p></fieldset></form>`;
+    })
+    .join('');
+}
+
+/** The New signature slot form's fields as the service's choices. */
+export function signatureSlotSubmission(
+  form: Readonly<Record<string, string>>,
+) {
+  const optional = (name: string) => {
+    const value = (form[name] ?? '').trim();
+    return value ? { [name]: value } : {};
+  };
+  return {
+    kind: 'addSignatureSlot',
+    entityId: form.entityId ?? '',
+    ...optional('revisionId'),
+    ...optional('contactRelationId'),
+    ...optional('label'),
+    ...optional('signerLabel'),
+    ...optional('capacityLabel'),
+    ...optional('consentTitle'),
+    consentText: (form.consentText ?? '').replace(/\r\n/gu, '\n').trim(),
+    ...optional('locale'),
+    ...optional('linkLabel'),
+  };
 }
 
 function documentFieldForm(targets: CustomizationTargets): string {

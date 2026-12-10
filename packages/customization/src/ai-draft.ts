@@ -1,6 +1,15 @@
 import { draftCustomerLink } from './customer-link.js';
 import { draftTemplateBinding } from './record-template-binding.js';
 import {
+  CONSENT_REVISION_UNREAD,
+  consentAmendMembers,
+  consentRevisionPlan,
+} from './signature-consent.js';
+import {
+  draftSignatureSlot,
+  resolveSignatureSlot,
+} from './signature-slot-draft.js';
+import {
   draftResourceBlock,
   draftResourceEligibility,
 } from './booking-rules.js';
@@ -605,6 +614,24 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ),
         ]
       : []),
+    ...(targets.signatureTargets?.length
+      ? [
+          'Signature targets (record types a signature slot can be signed on):',
+          ...targets.signatureTargets.map(
+            (t) =>
+              `- ${t.entityId} — ${t.label}; templates ${t.templates.map((d) => `${d.revisionId} "${d.label}" (${d.locale})`).join(', ')}; signers ${t.signers.map((r) => `${r.relationId} "${r.label}"`).join(', ')}`,
+          ),
+        ]
+      : []),
+    ...(targets.signatureSlots?.length
+      ? [
+          'Signature slots (their consent wording can change):',
+          ...targets.signatureSlots.map(
+            (slot) =>
+              `- ${slot.fieldId} — ${slot.label} on ${slot.entityId}; consent "${slot.consentTitle}" revision ${String(slot.revision)} (${slot.locale})`,
+          ),
+        ]
+      : []),
   ].join('\n');
 }
 
@@ -645,6 +672,12 @@ export interface DraftingOptions<T> {
   readonly definition?: Readonly<Record<string, unknown>>;
   /** Rules generated from the workflow compiler, stated with the SDK. */
   readonly workflowRules?: readonly string[];
+  /**
+   * SIGN-SLOT-CUSTOMIZE S3: the highest stored revision of a consent in the
+   * session's tenant (platform.consent_revision_floor); null when unreadable.
+   * Without it no signature slot or consent change is drafted (C10).
+   */
+  readonly consentRevisionFloor?: (consentId: string) => Promise<number | null>;
   readonly signal?: AbortSignal;
 }
 
@@ -980,6 +1013,8 @@ async function draftWithKinds<T>(
     definitionAfter: options.definition
       ? definitionAfter(options.definition)
       : undefined,
+    definition: options.definition,
+    consentFloors: new Map(),
   };
   const calls = 1 + (options.maximumRepairs ?? MAXIMUM_DRAFT_REPAIRS);
   const conversation: DraftingConversationEntry[] = [{ role: 'user', text }];
@@ -1042,7 +1077,8 @@ async function draftWithKinds<T>(
                 `${notOffered.map((kind) => JSON.stringify(kind)).join(', ')} ${notOffered.length === 1 ? 'is' : 'are'} not offered for this request; use only ${offered.join(', ')}${askable.length ? `, or ask for another kind with kind "${NEED_KINDS}"` : ''}.`,
               ],
             }
-          : readToolInput(call.input, targets, context);
+          : (await readConsentFloors(call.input, targets, context, options),
+            readToolInput(call.input, targets, context));
     // A refusal is the model's (or the platform's) judgement: never repaired.
     if (outcome.status === 'unsupported') return outcome;
     let diagnostics: readonly string[];
@@ -1095,6 +1131,10 @@ interface DraftContext {
   readonly definitionAfter?:
     | ((prior: readonly unknown[]) => Readonly<Record<string, unknown>> | null)
     | undefined;
+  /** S3: the live definition, for a signature slot's minted IDs. */
+  readonly definition?: Readonly<Record<string, unknown>> | undefined;
+  /** S3: stored consent maxima read before this turn's selections expand. */
+  readonly consentFloors?: Map<string, number | null>;
 }
 
 function definitionAfter(definition: Readonly<Record<string, unknown>>) {
@@ -1305,7 +1345,11 @@ function convertMember(
       return [mapViewMember(req, base)];
     case 'declareCustomerLink':
       return [draftCustomerLink(local().customerLinkTargets ?? [], input)];
+    case 'amendSignatureConsent':
+      return consentChangeMembers(req, base, context);
     case 'addDocumentField': {
+      if (req.type === 'signature')
+        return signatureSlotMembers(req, base, context);
       if (typeof req.entity !== 'string' || typeof req.label !== 'string')
         throw new Error('A files field names a record type and a label.');
       return documentFieldMembers(req.entity, req.label, {
@@ -1500,6 +1544,138 @@ function calculatedDisplayMember(
     leftFieldId: String(choice.leftFieldId ?? ''),
     rightFieldId: String(choice.rightFieldId ?? ''),
     listSurfaceId: String(choice.listSurfaceId ?? ''),
+  });
+}
+
+// ------------------------------------------------- SIGN-SLOT-CUSTOMIZE S3
+
+/** The selection as the New signature slot choices (§5.5). */
+function signatureChoice(req: Record<string, unknown>) {
+  const pick = (from: string, to: string) =>
+    typeof req[from] === 'string' ? { [to]: req[from] } : {};
+  return {
+    kind: 'addSignatureSlot',
+    entityId: String(req.entity ?? ''),
+    ...pick('template', 'revisionId'),
+    ...pick('signer', 'contactRelationId'),
+    ...pick('label', 'label'),
+    ...pick('signerLabel', 'signerLabel'),
+    ...pick('capacityLabel', 'capacityLabel'),
+    ...pick('consentTitle', 'consentTitle'),
+    consentText: String(req.consentText ?? ''),
+    ...pick('locale', 'locale'),
+    ...pick('linkLabel', 'linkLabel'),
+  };
+}
+
+/** The consent IDs this turn's selections need a stored maximum for. */
+function wantedConsentIds(
+  input: unknown,
+  targets: CustomizationTargets,
+  definition: Readonly<Record<string, unknown>> | undefined,
+): string[] {
+  const patches = (input as { patches?: unknown } | null)?.patches;
+  const members: unknown[] =
+    kindOf(input) === 'changeSet' && Array.isArray(patches) ? patches : [input];
+  const ids: string[] = [];
+  for (const member of members) {
+    const req = (member ?? {}) as Record<string, unknown>;
+    try {
+      if (kindOf(member) === 'addDocumentField' && req.type === 'signature')
+        ids.push(
+          resolveSignatureSlot(
+            (definition ?? {}) as never,
+            targets.signatureTargets ?? [],
+            signatureChoice(req),
+          ).ids.consentId,
+        );
+      else if (kindOf(member) === 'amendSignatureConsent') {
+        const slot = (targets.signatureSlots ?? []).find(
+          (s) => s.fieldId === req.slot || sameLabel(s.label, req.slot),
+        );
+        if (slot) ids.push(slot.consentId);
+      }
+    } catch {
+      // The expansion refuses it with its own sentence.
+    }
+  }
+  return ids;
+}
+
+async function readConsentFloors<T>(
+  input: unknown,
+  targets: CustomizationTargets,
+  context: DraftContext,
+  options: DraftingOptions<T>,
+): Promise<void> {
+  for (const consentId of wantedConsentIds(
+    input,
+    targets,
+    context.definition,
+  )) {
+    if (context.consentFloors?.has(consentId)) continue;
+    context.consentFloors?.set(
+      consentId,
+      options.consentRevisionFloor
+        ? await options.consentRevisionFloor(consentId)
+        : null,
+    );
+  }
+}
+
+function signatureSlotMembers(
+  req: Record<string, unknown>,
+  base: CustomizationTargets,
+  context: DraftContext,
+): unknown[] {
+  const definition = (context.definition ?? {}) as Parameters<
+    typeof resolveSignatureSlot
+  >[0];
+  const choice = signatureChoice(req);
+  const { ids } = resolveSignatureSlot(
+    definition,
+    base.signatureTargets ?? [],
+    choice,
+  );
+  const plan = consentRevisionPlan(
+    0,
+    context.consentFloors?.get(ids.consentId) ?? null,
+  );
+  if (!plan) throw new Error(CONSENT_REVISION_UNREAD);
+  const change = draftSignatureSlot(
+    definition,
+    base.signatureTargets ?? [],
+    base.customerLinkTargets ?? [],
+    choice,
+    plan.next,
+  ) as { patches: unknown[] };
+  return change.patches;
+}
+
+function consentChangeMembers(
+  req: Record<string, unknown>,
+  base: CustomizationTargets,
+  context: DraftContext,
+): unknown[] {
+  const slot = (base.signatureSlots ?? []).find(
+    (s) => s.fieldId === req.slot || sameLabel(s.label, req.slot),
+  );
+  if (!slot || typeof req.consentText !== 'string')
+    throw new Error(
+      'Choose a listed signature slot and write the new consent text.',
+    );
+  const plan = consentRevisionPlan(
+    slot.revision,
+    context.consentFloors?.get(slot.consentId) ?? null,
+  );
+  if (!plan) throw new Error(CONSENT_REVISION_UNREAD);
+  return consentAmendMembers(slot.fieldId, slot.revision, plan, {
+    locale: typeof req.locale === 'string' ? req.locale : slot.locale,
+    title: (typeof req.consentTitle === 'string'
+      ? req.consentTitle
+      : slot.consentTitle
+    ).normalize('NFC'),
+    text: req.consentText.normalize('NFC'),
   });
 }
 

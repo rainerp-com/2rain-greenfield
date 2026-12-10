@@ -151,14 +151,38 @@ export const DRAFTER_SELECTION_SCHEMAS = {
     sectionId: z.string().min(1).max(512).optional(),
   }),
   addMapViewRevision: MapDraftSchema,
-  addDocumentField: z.strictObject({
-    kind: z.literal('addDocumentField'),
-    entity: id,
-    label: name,
-    required: z.boolean().optional(),
-    maxCount: z.number().int().min(1).max(20).optional(),
-    categories: z.array(name).max(20).optional(),
-    accepted: z.enum(['files', 'images']).optional(),
+  addDocumentField: z.union([
+    z.strictObject({
+      kind: z.literal('addDocumentField'),
+      entity: id,
+      label: name,
+      required: z.boolean().optional(),
+      maxCount: z.number().int().min(1).max(20).optional(),
+      categories: z.array(name).max(20).optional(),
+      accepted: z.enum(['files', 'images']).optional(),
+    }),
+    // SIGN-SLOT-CUSTOMIZE S3 (§5.5): a signature slot and its sign link.
+    z.strictObject({
+      kind: z.literal('addDocumentField'),
+      type: z.literal('signature'),
+      entity: id,
+      template: id.optional(),
+      signer: id.optional(),
+      label: name.optional(),
+      signerLabel: name.optional(),
+      capacityLabel: name.optional(),
+      consentTitle: z.string().trim().min(1).max(120).optional(),
+      consentText: z.string().min(20).max(4000),
+      locale: z.enum(['en-CA', 'en-US', 'fr-CA']).optional(),
+      linkLabel: name.optional(),
+    }),
+  ]),
+  amendSignatureConsent: z.strictObject({
+    kind: z.literal('amendSignatureConsent'),
+    slot: id,
+    consentTitle: z.string().trim().min(1).max(120).optional(),
+    consentText: z.string().min(20).max(4000),
+    locale: z.enum(['en-CA', 'en-US', 'fr-CA']).optional(),
   }),
   addUploadCategory: z.strictObject({
     kind: z.literal('addUploadCategory'),
@@ -367,7 +391,12 @@ export const DRAFTER_KINDS = {
   addDocumentField: {
     input: DRAFTER_SELECTION_SCHEMAS.addDocumentField,
     guidance:
-      'A files field (attachments: PDF, JPEG or PNG) on a record type listed under files targets, or on one created earlier in the change set. maxCount defaults to 1; categories name internal upload categories. accepted is "images" for pictures only (JPEG, PNG; shown as a photo square), default "files" (PDF, JPEG, PNG).',
+      'A files field (attachments: PDF, JPEG or PNG) on a record type listed under files targets, or on one created earlier in the change set. maxCount defaults to 1; categories name internal upload categories. accepted is "images" for pictures only (JPEG, PNG; shown as a photo square), default "files" (PDF, JPEG, PNG). With type "signature": a signature slot on a record type listed under signature targets: the contact named on the record signs one generated document by typing their name and confirming with a passkey. template is a listed revision ID and signer a listed contact link ID of that record type (each may be left out when only one is listed); consentText is the plain-text agreement the signer accepts; write it for the business, at least 20 characters. It drafts the slot and its sign link together; the platform picks the consent revision.',
+  },
+  amendSignatureConsent: {
+    input: DRAFTER_SELECTION_SCHEMAS.amendSignatureConsent,
+    guidance:
+      'Change the consent wording of a listed signature slot (slot: its field ID or label); the platform picks the next revision. consentTitle and locale default to the current ones; signatures already given keep their revision.',
   },
   addUploadCategory: {
     input: DRAFTER_SELECTION_SCHEMAS.addUploadCategory,
@@ -476,12 +505,6 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     owner: 'AI-BUILD-1 slice 3',
     reason:
       'Ships with the template builder above: retiring needs the listed live template and its current revision ID.',
-  },
-  amendSignatureConsent: {
-    since: '2026-12-06',
-    owner: 'SIGN-SLOT-CUSTOMIZE slice 4',
-    reason:
-      'The drafter takes fromRevision from the base and the next revision from the targets catalogue (design note 5.5), which needs the S2 stored floor and the S3 catalogue; S4 drafts it and deletes this entry.',
   },
   retireSignatureSlot: {
     since: '2026-12-06',

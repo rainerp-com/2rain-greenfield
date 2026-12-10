@@ -67,6 +67,9 @@ import {
   type SandboxStep,
   signatureLineageRefusal,
   consentRevisionPlan,
+  CONSENT_REVISION_UNREAD,
+  draftSignatureSlot,
+  resolveSignatureSlot,
   type ConsentRevisionPlan,
 } from '@north-star/customization';
 import {
@@ -186,7 +189,9 @@ export type CustomizationRefusalCode =
   // OPEN-ITEM-1 s3 fix F1: a release that drops or changes a declared role.
   | 'CUSTOMIZE_OPEN_ITEM_ROLE_KEPT'
   // SIGN-SLOT-CUSTOMIZE S1: an edge that would break a signature lineage rule.
-  | 'CUSTOMIZE_SIGNATURE_SLOT_KEPT';
+  | 'CUSTOMIZE_SIGNATURE_SLOT_KEPT'
+  // S3 (C10): the stored consent maximum could not be read; nothing drafted.
+  | 'CUSTOMIZE_CONSENT_REVISION_UNREAD';
 
 /**
  * OPEN-ITEM-1 s3 fix F1: a declared open-item role is one-way. Its issued
@@ -1178,6 +1183,40 @@ export class PostgresCustomizationService {
   }
 
   /**
+   * SIGN-SLOT-CUSTOMIZE S3 (note section 5.1): New signature slot. The slot
+   * and its sign link are drafted as one change set from choices over the
+   * listed signature targets; the consent revision is the server's (stored
+   * maximum + 1, never the form's). C10 when the stored maximum cannot be read.
+   */
+  async draftSignatureSlot(
+    value: unknown,
+    signal?: AbortSignal,
+    actor?: TrustedRequestContext,
+  ): Promise<DraftOutcome> {
+    const { targets, definition } = await this.#targetsAndDefinition(actor);
+    const signatureTargets = targets.signatureTargets ?? [];
+    const { ids } = resolveSignatureSlot(definition, signatureTargets, value);
+    const plan = await this.nextConsentRevision(ids.consentId, 0, actor);
+    if (!plan)
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_CONSENT_REVISION_UNREAD',
+        CONSENT_REVISION_UNREAD,
+      );
+    return this.draft(
+      draftSignatureSlot(
+        definition,
+        signatureTargets,
+        targets.customerLinkTargets ?? [],
+        value,
+        plan.next,
+      ),
+      'visualBuilder',
+      signal,
+      actor,
+    );
+  }
+
+  /**
    * S2 (note section 5.4, A5): sign invitations still waiting for a contact in
    * this tenant and environment. Every publish and Roll back ends them. Null
    * when it cannot be read; the page then warns without a number.
@@ -1576,6 +1615,11 @@ export class PostgresCustomizationService {
         check,
         definition,
         workflowRules: workflowAuthoringRules(),
+        // SIGN-SLOT-CUSTOMIZE S3: the next consent revision is the server's.
+        consentRevisionFloor: async (consentId: string) => {
+          const plan = await this.nextConsentRevision(consentId, 0, actor);
+          return plan ? plan.next - 1 : null;
+        },
         ...(signal ? { signal } : {}),
       },
     );

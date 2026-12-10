@@ -10,6 +10,12 @@ import {
   type TimeClockRulesChoices,
 } from './time-clock.js';
 import { workLogTargets, type WorkLogTarget } from './work-log.js';
+import {
+  activeSignatureSlots,
+  signatureTargets,
+  type ActiveSignatureSlot,
+  type SignatureTarget,
+} from './signature-slot-draft.js';
 import type { CustomizationPatch } from './patch.js';
 import {
   customerUploadTargets,
@@ -130,6 +136,10 @@ export interface CustomizationTargets {
   readonly timeEntries?: readonly TimeEntriesOffer[];
   readonly timeClockRules?: TimeClockRulesChoices | null;
   readonly customerLinkTargets?: readonly CustomerLinkTarget[];
+  /** SIGN-SLOT-CUSTOMIZE S3 (§5.1): record types a new signature slot can be signed on. */
+  readonly signatureTargets?: readonly SignatureTarget[];
+  /** S3 (§5.2, §5.5): active signature slots, for Change consent wording. */
+  readonly signatureSlots?: readonly ActiveSignatureSlot[];
   readonly customerUploadTargets?: readonly CustomerUploadTarget[];
   readonly bookingRules?: BookingRuleTargets;
   readonly bookingClasses?: readonly BookingClassTarget[];
@@ -1168,6 +1178,12 @@ export function customizationTargets(definition: {
     ...(documentTargets.length > 0 ? { documentTargets } : {}),
     ...(documentFields.length > 0 ? { documentFields } : {}),
     ...(customerLinkTargets.length ? { customerLinkTargets } : {}),
+    ...(customerLinkTargets.length
+      ? {
+          signatureTargets: signatureTargets(definition, customerLinkTargets),
+        }
+      : {}),
+    ...activeSignatureSlots(definition),
     ...timeClockOffers(definition),
     ...workLogOffers(definition),
     ...uploadTargets(definition),
