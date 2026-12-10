@@ -1,6 +1,6 @@
 # SIGN-SLOT-CUSTOMIZE-S3 — The owner adds a customer signature from the Customize screen, and the assistant drafts the same; nobody types an ID or a revision
 
-Status: IN PROGRESS
+Status: BUILT
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48476854435
 
 Tier: FULL review later (owner brief). Branch `packet/SIGN-SLOT-CUSTOMIZE-S3`, **stacked on `packet/SIGN-SLOT-CUSTOMIZE-S2` (#252)** (merged in, not rebased); PR base `main`. No migration, no reader rung, no table, no new PostgreSQL shard (one subtest added to S2's shard-79 file). Design: `docs/design-notes/SIGN-SLOT-CUSTOMIZE.md` §3.1, §5.1, §5.4, §5.5. Closes walkthrough re-audit item 1 (`addDocumentField` signature was hand-typed JSON only).
@@ -25,10 +25,12 @@ Tier: FULL review later (owner brief). Branch `packet/SIGN-SLOT-CUSTOMIZE-S3`, *
 - The form does not show "This will be consent revision N" before drafting (N depends on the slot name); the review page's sentence shows N with the full words (S1's add summary).
 
 ## Controls (test/evidence/SIGN-SLOT-CUSTOMIZE-S3.expected-red.json, 3)
-sign-slot-floor-form (PG, `test/postgres/signature-slot-consent-floor.test.ts`: revisions 1-4 stored ⇒ the form drafts 5) · sign-slot-floor-drafter (unit, `test/unit/signature-slot-form.test.ts`: floor 4 ⇒ the assistant's slot is revision 5) · sign-slot-invitation-ended (unit, record half: a dead invitation never reads Awaiting signature). Local: the two unit controls killed with the declared reason and restored (`expected-red.mjs run`).
+sign-slot-floor-form (PG, `test/postgres/signature-slot-consent-floor.test.ts`: revisions 1-4 stored ⇒ the form drafts 5) · sign-slot-floor-drafter (unit, `test/unit/signature-slot-form.test.ts`: floor 4 ⇒ the assistant's slot is revision 5) · sign-slot-invitation-ended (unit, record half: a dead invitation never reads Awaiting signature). Local: the two unit controls killed with the declared reason and restored (`expected-red.mjs run`). CI evidence (all three) dispatched: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48495564943 (the PG control may hit the 40-minute step, as S2's rerequest did).
 
 ## Gates
 - Local (Node 22.22.2, PostgreSQL 16): tsc, eslint, prettier clean; `signature-slot-form.test.ts` 12/12; `test:unit` 1402/1402; `signature-slot-consent-floor.test.ts` 10/10 (shard 79); the two unit controls reproduced and restored; `rental-customize-discovery.test.ts` 43/43; `contract-signing-http.test.ts` green.
+
+- Full CI green at `36c500275`: line 4 (later commits merge S2's record and edit this record only).
 
 ## Test it yourself (about ten minutes, `pnpm dev`)
 1. Build the rental order with a Customer link and a document template (the walkthrough steps up to S23), or use a record type that has both.
