@@ -229,6 +229,7 @@ const suiteDefinitions = [
       'test/architecture/evidence-on-demand.test.ts',
       'test/architecture/expected-red-live-target.test.ts',
       'test/architecture/ledger-journal-core.test.ts',
+      'test/architecture/link-set-dependents.test.ts',
       'test/architecture/main-push.test.ts',
       'test/architecture/module-conformance-runtime.test.ts',
       'test/architecture/module-press-law.test.ts',
