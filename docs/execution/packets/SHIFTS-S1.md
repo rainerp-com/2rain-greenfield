@@ -1,7 +1,7 @@
 # SHIFTS-S1 — Shift patterns and work schedules on a worker record type you built, with a Shifts list and My shifts
 
 Status: CI RUNNING
-CI tier: full (dispatching)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48482878033
 
 Tier Critical (migration `0138`, a writer, definer reads, minted permissions). Design `docs/design-notes/SHIFTS.md` (AMENDED) slice 1 with the design read's A9-A11. Base `origin/main` `506750fd6`. **Migration: took `0138`, the next contiguous number on origin/main (orchestrator renumbers at integration).** Rung 106 (operation). Shard postgres-88. MERGE-TOOLING-1 is not on main (no `scripts/regen-shared.mjs`); shared files edited by hand. Stops taken: none.
 
@@ -48,6 +48,7 @@ Commits `ade97ed40` (SQL, 0138 edited in place) and `97ef9151c` (page, Customize
 - RULING 6a Set derives its end (next later schedule's start; no end input); 6(b) End on a not-started schedule withdraws it (state `withdrawn`, empty range, CHECK adjusted, revision kept); sentences updated; PG "Ruling 6…" scenarios A and B.
 - RULING 6b one schedule per person — Set refuses an overlap on another non-archived record naming the person (any type, any company), person advisory lock; the page names the other record only if the viewer can read it; PG "Ruling 6b…", U sentence; control one-per-person.
 - LOW 7 End/Remove evidence: `schedule_change` before/after (revision, state, effectiveTo); Remove names voided change ids (`entity.shiftChanges`); PG shift-changes and Ruling 6. LOW 8 every whole-week cycle anchors day 1 on Monday; PG set-schedule. LOW 9 pattern namespace from targets (`shiftPatternNamespace`), apply refuses another; U customize.
+- Fix round 1 gates: local tsc (both), eslint, prettier, unit 1404/1404, PG work-schedule 13/13, 7 controls reproduced locally; schema snapshot regenerated (additions/changed 0138 bodies only), fresh-tenant replay unchanged. Full CI on `64addc9be`: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48482878033; controls: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48482881125.
 - Decision: End on a not-started schedule withdraws it whatever last day is given; withdrawing a later schedule does not extend an earlier one it bounded.
 
 ## Test it yourself
