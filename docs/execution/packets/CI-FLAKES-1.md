@@ -1,6 +1,6 @@
 # CI-FLAKES-1 — root causes of the three intermittent CI failures that eject PRs from the merge queue
 
-Status: CI RUNNING
+Status: BUILT (class B open: narrowed and instrumented, cause not found)
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48590302726
 Behavioral, test infrastructure only · no Critical path · no migration, no rung · no gate weakened (no timeout, budget, retry, skip or assertion changed).
 
@@ -27,7 +27,7 @@ Behavioral, test infrastructure only · no Critical path · no migration, no run
 
 ## Gates
 - Local (PostgreSQL 16, Node 22): typecheck, eslint, prettier on the changed files; `booking-slot-tracked` 2/2; `price-lists` 6/6; verification test 7 and advancement test 1 green (timings above); customization-fields journey 6/6 under load plus party 1/1.
-- Full CI: line 4.
+- Full CI at fbdddbbe: success (105 jobs, gh run view conclusion = success), line 4.
 
 ## Decisions (one line each)
 - Class B is left open: its remaining suspects are unbounded waits in product code, and bounding them is a product decision.
