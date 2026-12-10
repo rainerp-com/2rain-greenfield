@@ -1,7 +1,7 @@
 # X5-DOCGEN-2 — Bill: a record's lines billed once onto a taxed invoice, fenced, posted by issue
 
 Status: CI RUNNING
-CI tier: full PENDING
+CI tier: pending full
 
 Cloud lane, 2026-12-10, `packet/X5-DOCGEN-2`, `origin/main` merged at `931bf915`. Design `docs/design-notes/X5-DOCGEN.md`
 §8 row 2. Tier Critical: migration `0138_open_item_consumed_once.sql`, the core reader, the issue fence,
@@ -43,8 +43,8 @@ lines (D15), withdraw committed (D15b), earned day (D17), header fence and hold 
 
 ## Gates
 
-- Local (Node 22.23.5, PostgreSQL 16 via the docker shim): tsc (both), eslint, prettier, unit UNIT; `docgen-bill` 18/18;
-  `check-schema` PASS (138); controls CONTROLS.
+- Local (Node 22.23.5, PostgreSQL 16, docker shim): tsc (both), eslint, prettier, unit 1403/1403; `docgen-bill` 18/18;
+  `check-schema` PASS (138); all 15 controls red for their declared kills and restored, after the renumber to 0138.
 - Full CI: PENDING.
 
 ## Test it yourself
@@ -62,7 +62,7 @@ lines (D15), withdraw committed (D15b), earned day (D17), header fence and hold 
 
 - MONEY tax: a header tax code is a fence cell (`billFenceKeys`); RP-15 re-drafts under the new code. MONEY currency: a
   fixed-currency amount bills only in its code. N2: a code outside the catalog grammar is a named per-line refusal.
-- Merge gate: `db/schema.snapshot.json` regenerated for 0138 (the red shards 1, 3, 40 of run 48497109631); the replay
+- Merge gate: `db/schema.snapshot.json` for 0138 (CI catalog order, `fb7016d7`) plus this round's reader; the replay
   snapshot regenerated unchanged (it captures `north_star_module` only).
 - PostgreSQL: concurrent presses, press after void, negative amount, customer link, `$company`, header tax, archive of an
   issued line, `notOnInvoice` with ruling i (archive the invoice line → edit → press drafts the new amount); exactly four
@@ -76,5 +76,5 @@ lines (D15), withdraw committed (D15b), earned day (D17), header fence and hold 
   company-less source line reads (the header read is company-scoped). State words derive from Customize state IDs.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"X5-DOCGEN-2","base":"506750fd6cedcc70ecb109ed580564d5a7d63ce3","head":"5a07d2385be530354669aa71df2c41298934ae0b","changedPaths":[".github/workflows/ci.yml","db/migrations/0139_open_item_consumed_once.sql","docs/execution/packets/X5-DOCGEN-2.md","package.json","packages/canonical-model/src/document-generation-schema.ts","packages/canonical-model/src/document-generation.ts","packages/canonical-model/src/reader-rungs.ts","packages/compiler/src/projections.ts","packages/customization/src/apply/billing-binding.ts","packages/customization/src/apply/document-generation.ts","packages/customization/src/document-generation.ts","packages/customization/src/render.ts","packages/postgres-provider/src/docgen-bill.ts","packages/postgres-provider/src/docgen-capability-executor.ts","packages/postgres-provider/src/docgen-invoiced-guard.ts","packages/postgres-provider/src/module-runtime-interpreter.ts","packages/postgres-provider/src/open-item-capability-executor.ts","scripts/run-matrix.sh","test/architecture/engines.manifest.json","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/X5-DOCGEN-1.expected-red.json","test/evidence/X5-DOCGEN-2.expected-red.json","test/fixtures/g2/language-conformance/decisions/X5-DOCGEN-2.json","test/helpers/docgen-fixture.ts","test/helpers/reachability-producers.ts","test/postgres/docgen-bill.test.ts","test/unit/docgen-bill-customize.test.ts","test/unit/docgen-customize.test.ts","test/unit/rental-customize-discovery.test.ts"],"symbols":[{"path":"packages/postgres-provider/src/docgen-bill.ts","name":"executeBill"},{"path":"packages/postgres-provider/src/docgen-invoiced-guard.ts","name":"requireNotInvoiced"},{"path":"packages/canonical-model/src/document-generation.ts","name":"billDeclarationDigest"},{"path":"packages/canonical-model/src/document-generation.ts","name":"DOCGEN_BILL_SURFACE_READER"},{"path":"packages/customization/src/apply/billing-binding.ts","name":"relaxDraftedDocumentFields"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"X5-DOCGEN-2","base":"931bf915821b857dbbb973df0be6e1b4deb64cfd","head":"53bf038938e27ca4b6621715df3586d548d24cf5","changedPaths":[".github/workflows/ci.yml","db/migrations/0138_open_item_consumed_once.sql","db/schema.snapshot.json","docs/execution/packets/X5-DOCGEN-2.md","package.json","packages/canonical-model/src/document-generation-schema.ts","packages/canonical-model/src/document-generation.ts","packages/canonical-model/src/reader-rungs.ts","packages/compiler/src/projections.ts","packages/customization/src/apply/billing-binding.ts","packages/customization/src/apply/document-generation.ts","packages/customization/src/document-generation.ts","packages/customization/src/render.ts","packages/postgres-provider/src/docgen-bill.ts","packages/postgres-provider/src/docgen-capability-executor.ts","packages/postgres-provider/src/docgen-invoiced-guard.ts","packages/postgres-provider/src/module-runtime-interpreter.ts","packages/postgres-provider/src/open-item-capability-executor.ts","scripts/run-matrix.sh","test/architecture/engines.manifest.json","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/X5-DOCGEN-1.expected-red.json","test/evidence/X5-DOCGEN-2.expected-red.json","test/fixtures/g2/language-conformance/decisions/X5-DOCGEN-2.json","test/helpers/docgen-fixture.ts","test/helpers/reachability-producers.ts","test/postgres/docgen-bill.test.ts","test/unit/docgen-bill-customize.test.ts","test/unit/docgen-customize.test.ts","test/unit/rental-customize-discovery.test.ts"],"symbols":[{"path":"packages/postgres-provider/src/docgen-bill.ts","name":"executeBill"},{"path":"packages/postgres-provider/src/docgen-invoiced-guard.ts","name":"requireNotInvoiced"},{"path":"packages/canonical-model/src/document-generation.ts","name":"billDeclarationDigest"},{"path":"packages/canonical-model/src/document-generation.ts","name":"DOCGEN_BILL_SURFACE_READER"},{"path":"packages/customization/src/apply/billing-binding.ts","name":"relaxDraftedDocumentFields"},{"path":"packages/postgres-provider/src/docgen-invoiced-guard.ts","name":"liveOnInvoice"}]}
 ```
