@@ -817,6 +817,14 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return withoutReadSnapshot(() => gateway.prepareMoveReview(...args));
   }
 
+  // LINKED-STEP-MOVE: the linked record's move runs, routed the same way.
+  override async readLinkedMoveRuns(
+    ...args: Parameters<SemanticOperationGateway['readLinkedMoveRuns']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.readLinkedMoveRuns(...args));
+  }
+
   // LINKED-STEP S1: the linked record's runs, routed the same way.
   override async readLinkedStepRuns(
     ...args: Parameters<SemanticOperationGateway['readLinkedStepRuns']>

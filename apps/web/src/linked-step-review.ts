@@ -1,4 +1,6 @@
 import type {
+  LinkedMoveReviewLine,
+  LinkedMoveRunLine,
   LinkedStepPreview,
   LinkedStepReviewLine,
   LinkedStepRunLine,
@@ -77,19 +79,97 @@ export function linkedStepLine(
     case 'unavailable':
       return `The linked ${names.target.toLowerCase()} can't be found.`;
     case 'refused':
+    case 'wrongState':
+    case 'rule':
       return `${cap(targetRef(names))} could not be handed over.`;
   }
+}
+
+/** LINKED-STEP-MOVE: the names a move step's line needs. */
+export interface LinkedMoveNames {
+  /** B's move label ("Send out"). */
+  readonly step: string;
+  /** B's record type label ("Rental order"). */
+  readonly target: string;
+  /** B's display name, or null when the viewer cannot read it. */
+  readonly targetName: string | null;
+  /** A state's label by id (falls back to a readable form of the id). */
+  readonly state: (stateId: string | null | undefined) => string;
+}
+
+/** A state id's readable fallback: `rental.state:reserved` -> "Reserved". */
+export function stateLabelFromId(stateId: string | null | undefined): string {
+  if (!stateId) return 'unknown';
+  const tail = stateId.slice(stateId.lastIndexOf(':') + 1);
+  return cap(tail.replace(/[._-]+/gu, ' '));
+}
+
+/**
+ * LINKED-STEP-MOVE (note §2 preview, §4 refusals): the plain line a person
+ * reads above the button for a move step, or instead of it.
+ */
+export function linkedMoveLine(
+  line: LinkedMoveReviewLine,
+  names: LinkedMoveNames,
+): string {
+  const b = names.targetName
+    ? `${names.target} ${names.targetName}`
+    : `a ${names.target.toLowerCase()} you cannot see`;
+  const from = names.state(line.fromStateId);
+  const to = names.state(line.toStateId);
+  const step = names.step;
+  switch (line.outcome) {
+    case 'move':
+      return `This will also move ${b} from ${from} to ${to} (${step}), with the same checks as pressing ${step}. ${step}'s own checks run when you confirm.`;
+    case 'alreadyMoved':
+      return `${cap(b)} was already ${to}. Confirming records that; it is not moved again.`;
+    case 'wrongState':
+      return `${cap(b)} is ${names.state(line.currentStateId)}, so it can't be moved to ${to} (${step}). Move it back to ${from} first, or ask whoever manages Customize to change this step.`;
+    case 'linkEmpty':
+      return `This record isn't linked to a ${names.target.toLowerCase()}.`;
+    case 'permission':
+      return `You can't ${step.toLowerCase()} ${names.target.toLowerCase()}s.`;
+    case 'tryAgain':
+      return 'Something changed while you confirmed; try again.';
+    case 'stale':
+      return `${cap(b)} changed; check and confirm again.`;
+    case 'unavailable':
+      return `The linked ${names.target.toLowerCase()} can't be found.`;
+    case 'rule':
+      return `${cap(b)} can't be moved to ${to} (${step}).`;
+    default:
+      return `${cap(b)} can't be moved to ${to} right now; ${step.toLowerCase()} it on the ${names.target.toLowerCase()} to see why.`;
+  }
+}
+
+/** LINKED-STEP-MOVE: B's line for one move run (note §7). */
+export function linkedMoveRunLine(
+  run: LinkedMoveRunLine,
+  source: string,
+  move: string,
+  step: string,
+): string {
+  const by = run.humanName ?? 'someone';
+  return run.outcome === 'moved'
+    ? `${step} by ${by} at ${minute(run.createdAt)}, from ${source} (${move}).`
+    : `${source} (${move}) on ${minute(run.createdAt)} by ${by}; it was already moved.`;
 }
 
 /** The review's summary: one line per step, and whether it can be confirmed. */
 export function linkedStepSummary(
   review: LinkedStepPreview,
   label: (line: LinkedStepReviewLine) => LinkedStepNames,
+  moveLabel?: (line: LinkedMoveReviewLine) => LinkedMoveNames,
 ): { readonly text: string; readonly confirmable: boolean } {
   return {
-    text: review.lines
-      .map((line) => linkedStepLine(line, label(line)))
-      .join(' '),
+    text: [
+      ...review.lines.map((line) => linkedStepLine(line, label(line))),
+      ...(moveLabel
+        ? (review.moveLines ?? []).map((line) =>
+            linkedMoveLine(line, moveLabel(line)),
+          )
+        : []),
+    ].join(' '),
     confirmable: review.linkedSteps !== undefined,
   };
 }
@@ -108,6 +188,17 @@ export function linkedStepRunLine(
   return run.outcome === 'handedOver'
     ? `Handed over${by} at ${minute(run.handedOverAt)}, from ${source}.`
     : `${source} (${move}) on ${minute(run.createdAt)}; already handed over${by} at ${minute(run.handedOverAt)}.`;
+}
+
+/**
+ * LINKED-STEP-MOVE (amendment 11): a rule's own sentence raised at confirm,
+ * when B's move was refused by a rule bound to it.
+ */
+export function linkedStepRefusalMessage(error: unknown): string | null {
+  if (linkedStepRefusalReason(error) !== 'rule') return null;
+  const message = (error as { details?: { message?: unknown } }).details
+    ?.message;
+  return typeof message === 'string' ? message : null;
 }
 
 /** A refusal raised at confirm, by its reason (the transaction rolled back). */

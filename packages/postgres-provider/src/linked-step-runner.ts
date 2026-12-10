@@ -3,12 +3,17 @@ import type { Pool, PoolClient } from 'pg';
 
 import {
   ReviewedLinkedSteps,
+  isReviewedLinkedMove,
   type CompiledLinkedStep,
   type LinkedStepRefusal,
+  type ReviewedLinkedMove,
   type ReviewedLinkedStep,
 } from '../../canonical-model/src/linked-step.js';
+import type { AcceptedMutationCommand } from '../../platform-runtime/src/trust/contracts.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import type {
+  LinkedMoveReviewLine,
+  LinkedMoveTarget,
   LinkedStepPreview,
   LinkedStepPreviewRequest,
   LinkedStepReviewLine,
@@ -48,12 +53,16 @@ export class LinkedStepRefusalError extends Error {
     readonly reason: LinkedStepRefusal,
     readonly stepId: string,
     engineCode: string | null = null,
+    /** LINKED-STEP-MOVE (amendments 11, 14): a rule's own sentence; B's move. */
+    extra: { readonly message?: string; readonly operationId?: string } = {},
   ) {
     super(`linkedStep.${reason}`);
     this.details = Object.freeze({
       reason,
       stepId,
       ...(engineCode ? { engineCode } : {}),
+      ...(extra.message ? { message: extra.message } : {}),
+      ...(extra.operationId ? { operationId: extra.operationId } : {}),
     });
   }
 }
@@ -137,6 +146,10 @@ type StorageLike = {
   readonly entities: readonly {
     readonly entityId: string;
     readonly physicalTableName: string;
+    readonly columns?: readonly {
+      readonly canonicalFieldId?: string | null;
+      readonly physicalName: string;
+    }[];
     readonly legalEntity?: { readonly column: string } | undefined;
     readonly recordIdentity: { readonly column: string };
     readonly optimisticRevision: { readonly column: string };
@@ -247,6 +260,90 @@ export function refusalForEngineCode(code: string): LinkedStepRefusal {
 }
 
 /**
+ * LINKED-STEP-MOVE (note §3.1): B's state names the outcome -- `move` in the
+ * move's from-state, `alreadyMoved` in its to-state, else `wrongState`.
+ */
+export function linkedMoveOutcome(
+  target: Pick<LinkedMoveTarget, 'definition'>,
+  state: string | null,
+): 'move' | 'alreadyMoved' | 'wrongState' {
+  const effect = target.definition.effect;
+  return state === effect.fromStateId
+    ? 'move'
+    : state === effect.toStateId
+      ? 'alreadyMoved'
+      : 'wrongState';
+}
+
+/**
+ * LINKED-STEP-MOVE: B's state, revision and company, read under the module
+ * role (the caller opens it). `share` takes B's row FOR SHARE (amendment 7:
+ * an already-moved B is held until A commits; lock order A then B).
+ */
+export async function readMoveTarget(
+  client: PoolClient,
+  storage: StorageLike,
+  target: Pick<LinkedMoveTarget, 'definition' | 'stepId'>,
+  recordId: string,
+  share: boolean,
+): Promise<{
+  readonly revision: number;
+  readonly company: string | null;
+  readonly state: string | null;
+} | null> {
+  const effect = target.definition.effect;
+  const entity = storage.entities.find(
+    (e) => e.entityId === effect.entity.targetId,
+  );
+  const column = entity?.columns?.find(
+    (c) => c.canonicalFieldId === effect.stateFieldId,
+  );
+  if (!entity || !column)
+    throw new LinkedStepRefusalError('unavailable', target.stepId);
+  const row = await client.query<{
+    revision: string;
+    company: string | null;
+    state: string | null;
+  }>(
+    `SELECT ${q(entity.optimisticRevision.column)}::text AS revision,
+            ${entity.legalEntity ? q(entity.legalEntity.column) : 'NULL::uuid'} AS company,
+            ${q(column.physicalName)}::text AS state
+       FROM north_star_module.${q(entity.physicalTableName)}
+      WHERE tenant_id = north_star_internal.trusted_tenant_id()
+        AND environment_id = north_star_internal.trusted_environment_id()
+        AND ${q(entity.recordIdentity.column)} = $1
+        AND ${q(entity.archive.archivedAtColumn)} IS NULL${share ? '\n      FOR SHARE' : ''}`,
+    [recordId],
+  );
+  const found = row.rows[0];
+  return found
+    ? {
+        revision: Number(found.revision),
+        company: found.company,
+        state: found.state,
+      }
+    : null;
+}
+
+/**
+ * LINKED-STEP-MOVE (note §4, amendments 11-12): B's by-hand refusal, by its
+ * code, to the step's reason. Anything unmapped is `refused` with the code
+ * kept; the step never returns on a refusal.
+ */
+export function refusalForMoveCode(code: string | null): LinkedStepRefusal {
+  switch (code) {
+    case 'MODULE_REVISION_CONFLICT':
+    case 'MODULE_MUTATION_PRECONDITION_FAILED':
+    case 'MODULE_OPERATION_PRECONDITION_REFUSED':
+      return 'stale';
+    case 'MODULE_TRANSITION_GUARD_REFUSED':
+      return 'rule';
+    default:
+      return code !== null && /^LINE_STOCK_/u.test(code) ? 'rule' : 'refused';
+  }
+}
+
+/**
  * Review (note §3.1): read-only. Reads A, its stored link and the live
  * booking in the step's role on B, and returns the display lines; the
  * reviewed steps only when every step can run.
@@ -261,7 +358,8 @@ export async function previewLinkedSteps(
   const steps = definition.effect.linkedSteps ?? [];
   const entityId = definition.effect.entity.targetId;
   const lines: LinkedStepReviewLine[] = [];
-  const reviewed: ReviewedLinkedStep[] = [];
+  const moveLines: LinkedMoveReviewLine[] = [];
+  const reviewed: (ReviewedLinkedStep | ReviewedLinkedMove)[] = [];
   let revision = 0;
   for (const step of steps) {
     const a = await withModuleRole(() =>
@@ -277,7 +375,52 @@ export async function previewLinkedSteps(
       targetRecordId: a.target,
     };
     if (!a.target) {
-      lines.push({ ...base, outcome: 'linkEmpty' });
+      if (step.operationKind === 'move')
+        moveLines.push({ kind: 'move', ...base, outcome: 'linkEmpty' });
+      else lines.push({ ...base, outcome: 'linkEmpty' });
+      continue;
+    }
+    if (step.operationKind === 'move') {
+      // LINKED-STEP-MOVE (note §3.1): B's state, revision and company through
+      // A's stored link; permission and read of B are the gateway's.
+      const target = request.linkedMoveTargets?.find(
+        (t) => t.stepId === step.stepId,
+      );
+      const moveLine = (
+        outcome: LinkedMoveReviewLine['outcome'],
+        currentStateId: string | null = null,
+      ): LinkedMoveReviewLine => ({
+        kind: 'move',
+        ...base,
+        outcome,
+        ...(target
+          ? {
+              fromStateId: target.definition.effect.fromStateId,
+              toStateId: target.definition.effect.toStateId,
+            }
+          : {}),
+        currentStateId,
+      });
+      if (!target) {
+        moveLines.push(moveLine('refused'));
+        continue;
+      }
+      const b = await withModuleRole(() =>
+        readMoveTarget(client, storage, target, a.target!, false),
+      );
+      if (!b || b.company !== a.company) {
+        moveLines.push(moveLine('unavailable'));
+        continue;
+      }
+      const outcome = linkedMoveOutcome(target, b.state);
+      moveLines.push(moveLine(outcome, b.state));
+      if (outcome === 'move' || outcome === 'alreadyMoved')
+        reviewed.push({
+          stepId: step.stepId,
+          targetRecordId: a.target,
+          targetRevision: b.revision,
+          expect: outcome,
+        });
       continue;
     }
     let state: LinkedStepState;
@@ -329,6 +472,7 @@ export async function previewLinkedSteps(
     recordId: request.recordId,
     expectedRevision: revision,
     lines,
+    ...(moveLines.length ? { moveLines } : {}),
     ...(reviewed.length === steps.length && steps.length > 0
       ? { linkedSteps: reviewed }
       : {}),
@@ -337,7 +481,7 @@ export async function previewLinkedSteps(
 
 export interface PreparedLinkedStep {
   readonly compiled: CompiledLinkedStep;
-  readonly reviewed: ReviewedLinkedStep;
+  readonly reviewed: ReviewedLinkedStep | ReviewedLinkedMove;
   /** handOver only: the derived booking request key, grant id and command. */
   readonly requestKey?: string;
   readonly grantId?: string;
@@ -409,7 +553,15 @@ export async function prepareLinkedSteps(
   const steps: PreparedLinkedStep[] = [];
   for (const [index, reviewed] of parsed.data.entries()) {
     const step = compiled[index]!;
-    if (reviewed.expect === 'alreadyOut') {
+    // LINKED-STEP-MOVE (note §3.2): a move is a module write, not an engine
+    // call; nothing is attested. The kinds must agree with the release.
+    if (isReviewedLinkedMove(reviewed) !== (step.operationKind === 'move'))
+      throw new LinkedStepRefusalError(
+        'stale',
+        step.stepId,
+        'booking.approvalRequired',
+      );
+    if (isReviewedLinkedMove(reviewed) || reviewed.expect === 'alreadyOut') {
       steps.push({ compiled: step, reviewed });
       continue;
     }
@@ -458,6 +610,169 @@ export interface LinkedStepRun {
   readonly handedOverAt: string;
 }
 
+/** LINKED-STEP-MOVE: a move step's run (note §7). */
+export interface LinkedMoveRun {
+  readonly stepId: string;
+  readonly targetRecordId: string;
+  readonly outcome: 'moved' | 'alreadyMoved';
+  /** B's accepted command (moved only): its child invocation's evidence. */
+  readonly command: AcceptedMutationCommand | null;
+}
+
+/**
+ * LINKED-STEP-MOVE (note §3.3-§3.4): what the interpreter hands the runner
+ * for a move step. `run` is the by-hand press body for B
+ * (`#runLinkedMove`); `lockedEpoch` takes the policy epoch lock.
+ */
+export interface LinkedMoveHooks {
+  readonly lockedEpoch: () => Promise<string>;
+  readonly run: (
+    target: LinkedMoveTarget,
+    recordId: string,
+    expectedRevision: number,
+    company: string,
+  ) => Promise<AcceptedMutationCommand>;
+}
+
+const moduleCode = (error: unknown): string | null =>
+  typeof error === 'object' &&
+  error !== null &&
+  typeof (error as { code?: unknown }).code === 'string'
+    ? (error as { code: string }).code
+    : null;
+
+/**
+ * LINKED-STEP-MOVE (note §3-§6): one move step in A's transaction, after A's
+ * UPDATE and occurrence. B is re-derived from A's stored link and compared
+ * with the review, never taken from it; B's company must equal the company
+ * A's UPDATE returned (amendment 4); the epoch is locked and compared
+ * (amendment 8a); the person's by-hand decision is made again at A's epoch
+ * (§3.3); B's own rules run in the by-hand body (§3.4). Any refusal raises.
+ */
+export async function runLinkedMove(
+  client: PoolClient,
+  storage: StorageLike,
+  request: SemanticOperationExecutionRequest,
+  definition: RegisteredTransitionOperationDefinition,
+  step: CompiledLinkedStep,
+  reviewed: ReviewedLinkedMove,
+  human: string,
+  movedCompany: string | null,
+  policyVersion: string,
+  hooks: LinkedMoveHooks | undefined,
+  withModuleRole: <T>(run: () => Promise<T>) => Promise<T>,
+): Promise<LinkedMoveRun> {
+  const recordId = (request.input as { recordId: string }).recordId;
+  const target = request.linkedMoveTargets?.find(
+    (t) => t.stepId === step.stepId,
+  );
+  const operationId = step.operationId;
+  const refuse = (
+    reason: LinkedStepRefusal,
+    code: string | null = null,
+    message?: string,
+  ) =>
+    new LinkedStepRefusalError(reason, step.stepId, code, {
+      operationId,
+      ...(message ? { message } : {}),
+    });
+  if (!target || !hooks || target.definition.operationId !== operationId)
+    throw refuse('refused', 'linkedStep.target');
+  const a = await withModuleRole(() =>
+    readLinkedRecord(
+      client,
+      storage,
+      definition.effect.entity.targetId,
+      step,
+      recordId,
+    ),
+  );
+  if (!a) throw refuse('unavailable');
+  if (!a.target) throw refuse('linkEmpty');
+  // Found by the link, checked, never used as a source.
+  if (a.target !== reviewed.targetRecordId) throw refuse('stale');
+  // Amendment 7: an already-moved B is held FOR SHARE until A commits.
+  const b = await withModuleRole(() =>
+    readMoveTarget(
+      client,
+      storage,
+      target,
+      a.target!,
+      reviewed.expect === 'alreadyMoved',
+    ),
+  );
+  // Amendment 4: B's company is the company A's UPDATE returned.
+  if (
+    !b ||
+    movedCompany === null ||
+    b.company === null ||
+    b.company !== movedCompany
+  )
+    throw refuse('unavailable');
+  // R1 analog: the same revision and the same outcome as reviewed.
+  if (b.revision !== reviewed.targetRevision) throw refuse('stale');
+  if (linkedMoveOutcome(target, b.state) !== reviewed.expect)
+    throw refuse('stale');
+  // Amendment 8a: the epoch is locked here and must be A's decision epoch.
+  if ((await hooks.lockedEpoch()) !== policyVersion) throw refuse('tryAgain');
+  // Note §3.3: the person's decision for B's move, as a by-hand press makes
+  // it, at A's epoch; on both branches (as R4).
+  const input = { recordId: a.target, expectedRevision: b.revision };
+  const decision = request.authorizeLinkedMove
+    ? await request.authorizeLinkedMove(
+        operationId,
+        input,
+        b.company,
+        policyVersion,
+      )
+    : 'deny';
+  if (decision === 'deny') throw refuse('permission');
+  if (decision === 'epoch') throw refuse('tryAgain');
+  let command: AcceptedMutationCommand | null = null;
+  if (reviewed.expect === 'move') {
+    try {
+      command = await hooks.run(target, a.target, b.revision, b.company);
+    } catch (error) {
+      if (error instanceof LinkedStepRefusalError) throw error;
+      const code = moduleCode(error);
+      // Note §4: a by-hand refusal never lets A move; database errors abort
+      // the transaction anyway, a logical one is raised here.
+      const reason = refusalForMoveCode(code);
+      throw refuse(
+        reason,
+        code ?? 'linkedStep.move',
+        reason === 'rule' && error instanceof Error ? error.message : undefined,
+      );
+    }
+  }
+  try {
+    await client.query(
+      'SELECT platform.record_linked_move_run($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [
+        request.idempotencyKey,
+        step.stepId,
+        recordId,
+        definition.operationId,
+        a.target,
+        operationId,
+        reviewed.expect === 'move' ? 'moved' : 'alreadyMoved',
+        command?.change.changeDocumentId ?? null,
+        human,
+      ],
+    );
+  } catch (error) {
+    const code = engineCode(error);
+    if (!code) throw error;
+    throw refuse(refusalForEngineCode(code), code);
+  }
+  return {
+    stepId: step.stepId,
+    targetRecordId: a.target,
+    outcome: reviewed.expect === 'move' ? 'moved' : 'alreadyMoved',
+    command,
+  };
+}
+
 /**
  * In A's transaction, after the module-role scope has closed (note §3.4, A3):
  * A's UPDATE and its occurrence are written; B is re-derived from A's stored
@@ -479,7 +794,10 @@ export async function runLinkedSteps(
   const runs: LinkedStepRun[] = [];
   const recordId = (request.input as { recordId: string }).recordId;
   for (const prepared of plan.steps) {
-    const { compiled: step, reviewed } = prepared;
+    const { compiled: step } = prepared;
+    // LINKED-STEP-MOVE: a move step is run by `runLinkedMove`.
+    if (isReviewedLinkedMove(prepared.reviewed)) continue;
+    const reviewed = prepared.reviewed;
     const a = await withModuleRole(() =>
       readLinkedRecord(
         client,

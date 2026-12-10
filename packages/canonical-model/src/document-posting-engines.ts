@@ -13,7 +13,9 @@ import { hasLineStock, LINE_STOCK_OPERATION_READER } from './line-stock.js';
 import { hasTimeClock, TIME_CLOCK_OPERATION_READER } from './time-clock.js';
 import { hasWorkLog, WORK_LOG_OPERATION_READER } from './work-log.js';
 import {
+  declaresLinkedMove,
   declaresLinkedSteps,
+  LINKED_STEP_MOVE_OPERATION_READER,
   LINKED_STEP_OPERATION_READER,
 } from './linked-step.js';
 import {
@@ -80,5 +82,9 @@ export function postingOperationReaderFloors(
   // LINKED-STEP S1: a runtime below rung 103 would run the move alone.
   if (declaresLinkedSteps(revision))
     declared.push(LINKED_STEP_OPERATION_READER);
+  // LINKED-STEP-MOVE: a runtime below rung 106 would read a move step as a
+  // hand-over.
+  if (declaresLinkedMove(revision))
+    declared.push(LINKED_STEP_MOVE_OPERATION_READER);
   return declared.length ? [Math.max(...declared, ...floors)] : floors;
 }

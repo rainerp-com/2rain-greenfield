@@ -73,15 +73,30 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
       'CUSTOMIZE_TARGET_NOT_FOUND',
       'A linked step names a link and an operation.',
     );
+  // LINKED-STEP-MOVE (note §2): an operation that is a lifecycle move on the
+  // linked type makes a move step; its id is the move's step id plus `.move`,
+  // so adding or removing a hand-over never renames it. Every admission rule
+  // (M1-M11) is the compiler's.
+  const named = list(authored, 'operations').find(
+    (candidate) => candidate.operationId === patch.operation,
+  );
+  const move =
+    (named?.effect as Json | undefined)?.kind === 'transitionStateEffect';
+  const stepId = linkedStepId(
+    namespaceOf(authored),
+    patch.entity,
+    patch.action,
+  );
   transition.linkedSteps = [
     {
       kind: 'linkedStep',
       operationId: patch.operation,
       relationId: patch.link,
       schemaVersion: version,
-      stepId: linkedStepId(namespaceOf(authored), patch.entity, patch.action),
+      stepId: move ? `${stepId}.move` : stepId,
       time: 'confirmation',
       whenLinkEmpty: 'stop',
+      ...(move ? { operationKind: 'move' } : {}),
     },
   ];
   return null;

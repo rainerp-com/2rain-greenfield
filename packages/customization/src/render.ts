@@ -2078,6 +2078,7 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
     stepId: string;
     relationId: string;
     operationId: string;
+    operationKind?: 'move';
   };
   const stepsOf = (definition: DiffDefinition) => {
     const found = new Map<
@@ -2112,6 +2113,44 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
     const operation = ((to.operations ?? []) as Json[]).find(
       (op) => op.operationId === step.operationId,
     );
+    if (step.operationKind === 'move') {
+      // LINKED-STEP-MOVE (note §2 preview sentence).
+      const targetMachine = ((to.stateMachines ?? []) as Json[]).find((m) =>
+        ((m.transitions ?? []) as Json[]).some(
+          (t) =>
+            t.transitionId ===
+            (
+              (operation?.effect as Json | undefined)?.transition as
+                Json | undefined
+            )?.targetId,
+        ),
+      );
+      const targetTransition = (
+        (targetMachine?.transitions ?? []) as Json[]
+      ).find(
+        (t) =>
+          t.transitionId ===
+          (
+            (operation?.effect as Json | undefined)?.transition as
+              Json | undefined
+          )?.targetId,
+      );
+      const stateLabel = (ref: unknown) =>
+        String(
+          ((targetMachine?.states ?? []) as Json[]).find(
+            (state) => state.stateId === (ref as Json | undefined)?.targetId,
+          )?.label ?? '?',
+        );
+      const moveLabel = String(targetTransition?.label ?? 'the move');
+      const from = stateLabel(targetTransition?.fromState);
+      const toB = stateLabel(targetTransition?.toState);
+      const lower = (text: string) => text.toLowerCase();
+      lines.push(
+        `When a person moves a ${a} to ${toState}, that same confirmation also moves the ${target} it links to from ${from} to ${toB} (${moveLabel}), with the same checks as pressing ${moveLabel}. If the ${lower(target)} was already ${toB} when the person reviewed, the ${lower(a)} moves and both records say so. If the ${lower(target)} cannot be moved — it is not ${from}, its own checks refuse, or the person may not ${lower(moveLabel)} it — the ${lower(a)} does not move. Rules on this move see the ${lower(target)} before it is moved.`,
+        'A person confirms; no workflow or assistant can do this step on its own.',
+      );
+      continue;
+    }
     const booking = operation?.booking as Json | undefined;
     const resource = booking
       ? entityLabel(to, String(booking.resourceEntity))
@@ -2122,8 +2161,14 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
       'A person confirms; no workflow or assistant can do this step on its own.',
     );
   }
-  for (const [stepId, { machine, transition }] of before) {
+  for (const [stepId, { step, machine, transition }] of before) {
     if (after.has(stepId)) continue;
+    if (step.operationKind === 'move') {
+      lines.push(
+        `${entityLabel(from, String((machine.entity as Json).targetId))} "${String(transition.label)}" no longer also moves the linked record.`,
+      );
+      continue;
+    }
     lines.push(
       `${entityLabel(from, String((machine.entity as Json).targetId))} "${String(transition.label)}" no longer also hands over on the linked record.`,
     );

@@ -363,6 +363,9 @@ export function customerDecisionRefusal(
       !transition ||
       transition.approval ||
       transition.argumentFields ||
+      // LINKED-STEP-MOVE M10 (amendment 6): a move that does a linked step is
+      // pressed by a person only; the Decide door runs no step.
+      transition.linkedSteps ||
       !priorStateOnly(
         operation.precondition,
         machine.stateField.fieldId,
