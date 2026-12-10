@@ -47,7 +47,7 @@ export function consentRevisionPlan(
   const next = Math.max(current, storedMaximum) + 1;
   if (current === 0) return { next, steps: [next] };
   const steps: number[] = [];
-  for (let from = current; from < next; ) {
+  for (let from = current; from < next;) {
     from = Math.min(from + CONSENT_REVISION_MAX_RISE, next);
     steps.push(from);
   }

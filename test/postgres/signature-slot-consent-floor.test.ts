@@ -206,13 +206,8 @@ test(
         );
 
         const docket = async (name: string) =>
-          (
-            await f.world.create(
-              local,
-              { name },
-              { guarantor: f.morgan },
-            )
-          ).recordId;
+          (await f.world.create(local, { name }, { guarantor: f.morgan }))
+            .recordId;
         const publish = async (record: string) =>
           (await f.publish(record, local, templateId)).versionId;
 
@@ -237,37 +232,43 @@ test(
           }
         };
         const floor = (consent: string, principal: string | null) =>
-          asRuntime(principal, async (c) =>
-            (
-              await c.query<{ floor: number | null }>(
-                'SELECT platform.consent_revision_floor($1) AS floor',
-                [consent],
-              )
-            ).rows[0]!.floor,
+          asRuntime(
+            principal,
+            async (c) =>
+              (
+                await c.query<{ floor: number | null }>(
+                  'SELECT platform.consent_revision_floor($1) AS floor',
+                  [consent],
+                )
+              ).rows[0]!.floor,
           );
         const waiting = () =>
-          asRuntime(f.principalId, async (c) =>
-            (
-              await c.query<{ count: number | null }>(
-                'SELECT platform.live_sign_invitation_count() AS count',
-              )
-            ).rows[0]!.count,
+          asRuntime(
+            f.principalId,
+            async (c) =>
+              (
+                await c.query<{ count: number | null }>(
+                  'SELECT platform.live_sign_invitation_count() AS count',
+                )
+              ).rows[0]!.count,
           );
         const lines = (record: string, principal: string) =>
-          asRuntime(principal, async (c) =>
-            (
-              await c.query<{
-                status: string;
-                can_void: boolean;
-                consent_digest: string;
-                consent_revision: number;
-                invitation_live: boolean;
-              }>('SELECT * FROM platform.signature_record_lines($1,$2,$3)', [
-                company,
-                entity,
-                record,
-              ])
-            ).rows,
+          asRuntime(
+            principal,
+            async (c) =>
+              (
+                await c.query<{
+                  status: string;
+                  can_void: boolean;
+                  consent_digest: string;
+                  consent_revision: number;
+                  invitation_live: boolean;
+                }>('SELECT * FROM platform.signature_record_lines($1,$2,$3)', [
+                  company,
+                  entity,
+                  record,
+                ])
+              ).rows,
           );
         const store = (
           tenant: string,
@@ -705,7 +706,11 @@ test(
             const first = await request(a, await publish(a));
             let [line] = await lines(a, f.principalId);
             assert.equal(line?.consent_revision, 4);
-            assert.equal(line?.invitation_live, true, 'a live request read as ended');
+            assert.equal(
+              line?.invitation_live,
+              true,
+              'a live request read as ended',
+            );
             await f.live(amend(4, 5));
             assert.equal(
               await context(first),

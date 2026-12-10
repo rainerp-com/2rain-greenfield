@@ -151,9 +151,7 @@ export const parseContactChoice = (value: unknown) => staffChoice.parse(value);
 export class ContactRequestRefused extends Error {
   constructor(
     readonly refusal:
-      | 'consent-revision-taken'
-      | 'consent-changed'
-      | 'request-changed',
+      'consent-revision-taken' | 'consent-changed' | 'request-changed',
     message: string,
   ) {
     super(message);
@@ -317,8 +315,7 @@ export class ContactIdentity {
     if (fresh.reviewed !== reviewed && request) {
       // The digest decides; the reviewed consent only picks the sentence (C13, A7, K5).
       const now = fresh.terms.consent as
-        | { consentId?: unknown; revision?: unknown }
-        | undefined;
+        { consentId?: unknown; revision?: unknown } | undefined;
       throw reviewedConsent &&
         (now?.consentId !== reviewedConsent.consentId ||
           now?.revision !== reviewedConsent.revision)

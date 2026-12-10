@@ -110,9 +110,9 @@ function selection(input: Record<string, unknown>): DecisionSelection {
     targets: targets as string[],
   };
 }
-function reviewedConsentOf(
-  value: unknown,
-): { reviewedConsent?: ReviewedConsent } {
+function reviewedConsentOf(value: unknown): {
+  reviewedConsent?: ReviewedConsent;
+} {
   const reviewedConsent = parseReviewedConsent(value);
   return reviewedConsent ? { reviewedConsent } : {};
 }
