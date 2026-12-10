@@ -28,6 +28,12 @@ bounded-concurrency fetch of 4, each row independent). Budget target: 50 rows < 
 If measured above that, STOP and ship nothing rather than raise the cap. Read-only: no lock, no write, no
 new storage, no migration.
 
+Amended 2026-12-10 (ruling: option A, constrained): measured 3695 ms in CI, the page is now read in one
+read snapshot. Read once per page, because each is the same for every row under one viewer: the policy
+epoch, the viewer's grant set, and the terms read's plan and grant check (one SQL function for the page's
+customers, migration 0138: the one storage addition, a function, no table). Still per row: each row's
+decision, its record reads in the page's company, and its refusal. Cap 50, concurrency 4, budget 3 s.
+
 ## 4. Refusal
 A row whose quote refuses shows a blank cell with the refusal reason as tooltip (never a number). A missing
 quote grant omits the column. A stale or unpublished-price plan refuses with the plan's own reason text.
