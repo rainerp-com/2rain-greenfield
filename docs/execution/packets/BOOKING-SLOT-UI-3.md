@@ -1,7 +1,7 @@
 # BOOKING-SLOT-UI-3 — each business decides when a booking role may be booked
 
 Status: CI RUNNING
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48486788465
 
 Tier Critical (bookings; migration `0138`, next contiguous on main — orchestrator renumbers). Design `docs/design-notes/BOOKING-SLOT-UI.md` slice 3 (§2.1 T5, §3.5, §3.6, §3.7). Base `origin/main` `931bf915`. Owner rule 2026-12-06: a rental books only at contract, never at quote (closes BOOKING-SLOT-UI-1 "Owed" line 1). Stops: none. Reader rung: `BOOKING_STATE_LIMIT_OPERATION_READER = 107` (operation family; `scripts/renumber-rungs.mjs` moves it at merge). PG shard 92.
 
@@ -33,7 +33,10 @@ Tier Critical (bookings; migration `0138`, next contiguous on main — orchestra
 
 ## Gates
 
-- Local: tsc, eslint, prettier; unit `booking-slot-ui-states` 12/12, `rental-customize-discovery` green, `customization-ai-draft-gates` + `expected-red-live-target` green; PostgreSQL `booking-slot-ui-states` on apt PostgreSQL 16 via a local docker shim.
+- Full CI on code `b93a73c1f` (record commits after it are docs only): the CI tier run above.
+- Local: tsc, eslint, prettier, renumber-rungs `--check`, expected-red validate; unit `booking-slot-ui-states` 12/12, `customization-upgrade` 97/97, `rental-customize-discovery`, `customization-ai-draft-gates`, `expected-red-live-target`, `test-reachability` green; `repository-hygiene` green except the matrix-lock test (needs Docker; fails in this sandbox on main too). PostgreSQL `booking-slot-ui-states` (5 tests) and `-set` (1) green on apt PostgreSQL 16 via a local docker shim (from LIST-SEARCH-1, not committed); control `booking-state-limit-enforced` reproduced locally (killed, restored).
+- Schema snapshot regenerated locally on that PostgreSQL 16 (the evidence artifact host is blocked from this lane): the diff is only `booking_apply`, `booking_apply_kit` and the new `booking_owner_state_allowed`; the fresh-tenant replay snapshot is unchanged. Evidence snapshots run 48483675067 (on `363f2502`) green; CI's schema step checks the committed file.
+- Evidence controls: run 48483697346 (three entries).
 
 ## Test it yourself
 
