@@ -222,9 +222,24 @@ discovered at execution.
 Relations are create-only all the way down: emitted only for
 `createRecordEffect`, absent from `updateRecordEffect`'s closed argument keys,
 and hardcoded to `relations: Object.freeze({})` on the provider's update branch
-(`module-runtime-interpreter.ts:3369`). Changing a supplier on a draft is rare and
+(`module-runtime-interpreter.ts:12244-12252`, the `updateRecordEffect` case; the original `:3369` citation was stale, corrected 2026-12-06). Changing a supplier on a draft is rare and
 the workaround — cancel and re-create — exists, so an operation-contract change
 is **not** bought here.
+
+**AMENDED 2026-12-06 (orchestrator ruling, LINK-SET-LATER-DESIGN; design `docs/design-notes/LINK-SET-LATER.md`).**
+Update effects still carry no relations, and the parser rule above is unchanged for them. A single-purpose
+`setRelationEffect` (inputs `recordId`, `expectedRevision`, `target`; `target` null clears) may change **one optional link after create**.
+Required links stay create-only. The effect must always: (1) re-check the actor's read grant on the target type and the
+target's company in the record's stored company; (2) refuse in the type's change-approval states; (3) run the type's
+validation rules, read at run time from the type's active update operation in the pinned release, not from a copy made at
+emission; (4) carry the update operation's precondition, so a posted or terminal record refuses: the writer evaluates the
+precondition of the type's active update operation(s) in the pinned release at run time, and its own on top, and refuses when
+the type has no active update operation (LINK-SET-LATER confirm2 B1); (5) give one failure, one code,
+subject and message, for an unknown, other-company, archived or no-grant target, an archived target refused for every link,
+not only a `restrict` one (confirm2 B4); (6) write an audit row (old and new target);
+(7) bump the revision; and (8) be compiled with confirmation `humanRequired`, which the effect schema enforces and Customize and
+the drafter cannot lower; and (9) take `target` as a required key: an explicit null clears, a call without the key is refused,
+never read as a clear (confirm2 B3). Built in LINK-SET-LATER-S1. Optional-link setting is offered for tenant record types that are not line tables.
 
 **But an operator must not discover the freeze by editing a draft and finding no
 control.** The update form states it: the relation is named, and the sentence says

@@ -802,8 +802,13 @@ function repositoryEntries(): ManifestEntry[] {
   return entries;
 }
 
+/** The classified count over this tree; scripts/regen-shared.mjs regenerates CLASSIFIED from it. */
+export function repositoryClassified(): number {
+  return analyse(repositoryMigrations(), repositoryEntries()).classified;
+}
+
 /** Classified migration-targeted entries on this tip. */
-const CLASSIFIED = 687;
+const CLASSIFIED = 689;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
