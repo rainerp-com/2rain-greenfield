@@ -1190,3 +1190,187 @@ test('Fix 3: End on a schedule that has not started ends it with that last day; 
     'a last day before the start did not withdraw the schedule',
   );
 });
+
+/** Stores a second row with `recordId` in `company`, naming `person`, past every writer (as a row could be before the create guard). */
+async function storeTwice(
+  w: ScheduleWorld,
+  who: Person,
+  local: string,
+  recordId: string,
+  company: string,
+  person: string,
+) {
+  const releaseId = await w.run(
+    who.actor,
+    async (view) => view.release.releaseId,
+  );
+  const { rows } = await w.admin.query<{ table: string; column: string }>(
+    `SELECT s.value->>'physicalTableName' AS table, r.value->'relationColumn'->>'physicalName' AS column
+       FROM jsonb_array_elements(north_star_internal.booking_projection($1,$2,$3,'storageTargetPayload')->'entities') s,
+            jsonb_array_elements(north_star_internal.booking_projection($1,$2,$3,'storageTargetPayload')->'relations') r
+      WHERE s.value->>'entityId'=$4 AND r.value->>'relationId'=$5`,
+    [
+      w.tenant,
+      w.environment,
+      releaseId,
+      `${NS}:entity.${local}`,
+      PERSON(local),
+    ],
+  );
+  const { table, column } = rows[0]!;
+  const client = await w.admin.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      `CREATE TEMP TABLE twice ON COMMIT DROP AS SELECT * FROM north_star_module."${table}"
+        WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+      [w.tenant, w.environment, recordId],
+    );
+    await client.query(`UPDATE twice SET legal_entity_id=$1, "${column}"=$2`, [
+      company,
+      person,
+    ]);
+    // Every stored column but the generated ones.
+    const { rows: stored } = await client.query<{ name: string }>(
+      `SELECT quote_ident(attname) AS name FROM pg_attribute
+        WHERE attrelid=format('north_star_module.%I',$1::text)::regclass
+          AND attnum > 0 AND NOT attisdropped AND attgenerated='' ORDER BY attnum`,
+      [table],
+    );
+    const list = stored.map((c) => c.name).join(',');
+    await client.query(
+      `INSERT INTO north_star_module."${table}" (${list}) SELECT ${list} FROM twice`,
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+test('Fix round 3 / FIX 1: a worker record id stored in two companies is refused, never answered from one of its rows', async () => {
+  const { w, ana, newYork } = await world();
+  const mine = await w.link(ana);
+  const ann = await w.worker(TECH, 'Ann', { person: mine });
+  await w.command(ana, TECH, 'setSchedule', ann, {
+    patternId: FOUR_TENS,
+    effectiveFrom: '2031-08-04',
+  });
+  const readMine = async () =>
+    (
+      (await w.run(ana.actor, (view) =>
+        w.world.runtime.myShifts.myShifts(view as never),
+      )) as { people: Record<string, unknown>[] }
+    ).people.filter((p) => p.recordId === ann);
+  // Before: one row, so every read answers.
+  assert.equal(
+    ((await w.shifts(ana.actor, TECH, ann)).schedules as unknown[]).length,
+    1,
+  );
+  assert.ok(
+    (
+      (await windows(w, ana, [tech(ann)], '2031-08-04', 7))[0]!.shifts as
+        unknown[] | null
+    )?.length,
+  );
+  assert.equal((await readMine()).length, 1);
+  // A create in another company reusing the id is refused, with or without
+  // a Person: one schedule never answers for two rows.
+  const bea = await w.party('Bea worker');
+  for (const relations of [{ [PERSON(TECH)]: bea }, {}]) {
+    assert.match(
+      await refusedWith(
+        w.world.invoke(`${TECH}_create`, {
+          recordId: ann,
+          legalEntityId: newYork,
+          values: { [`${NS}:field.${TECH}_name`]: 'Bea' },
+          relations,
+        }),
+      ),
+      /already used in another company/u,
+      'a worker record id of another company was created again',
+    );
+  }
+  // A second row stored anyway (the primary key allows it): every read by
+  // the id refuses or leaves it out.
+  await storeTwice(w, ana, TECH, ann, newYork, bea);
+  for (const [command, input] of [
+    ['addException', { civilDate: '2031-08-05', kind: 'off', reason: 'x' }],
+    ['endSchedule', { lastDay: '2031-08-31' }],
+    ['setSchedule', { patternId: DAYS_NIGHTS, effectiveFrom: '2031-09-01' }],
+  ] as const)
+    assert.match(
+      await refusedWith(
+        direct(w, ana, command, { recordId: ann, ...input }).then((r) => {
+          if (r.refused) throw new Error(String(r.refused));
+        }),
+      ),
+      /^schedule\.endpointUnavailable$/u,
+      `${command} answered for a record id stored in two companies`,
+    );
+  assert.notEqual(
+    await refusedWith(
+      w.command(ana, TECH, 'addException', ann, {
+        civilDate: '2031-08-05',
+        kind: 'off',
+        reason: 'x',
+      }),
+    ),
+    'succeeded',
+  );
+  assert.match(
+    await refusedWith(
+      w.asRuntime(ana.actor, async (client, view) =>
+        client.query('SELECT platform.schedule_for_record($1,$2,$3,$4)', [
+          view.release.releaseId,
+          SHIFTS_PERMISSION(TECH),
+          `${NS}:entity.${TECH}`,
+          ann,
+        ]),
+      ),
+    ),
+    /schedule\.readRefused/u,
+    'the Shifts list answered for a record id stored in two companies',
+  );
+  assert.match(
+    await refusedWith(windows(w, ana, [tech(ann)], '2031-08-04', 7)),
+    /schedule\.readRefused/u,
+    'the windows answered for a record id stored in two companies',
+  );
+  assert.deepEqual(
+    await readMine(),
+    [],
+    'My shifts listed a record id stored in two companies',
+  );
+});
+
+test('Fix round 3 / L1: the record-write refusal names the person only for an actor who may read the person record', async () => {
+  const { w, ana, ben, newYork } = await world();
+  const max = await w.party('Max worker');
+  const one = await w.worker(TECH, 'Max one', { person: max });
+  const two = await w.worker(TECH, 'Max two', { person: await w.party('Nia') });
+  await w.command(ana, TECH, 'setSchedule', one, {
+    patternId: FOUR_TENS,
+    effectiveFrom: '2031-10-06',
+  });
+  await w.command(ana, TECH, 'setSchedule', two, {
+    patternId: FOUR_TENS,
+    effectiveFrom: '2031-10-06',
+  });
+  const named = await guard(w, ana, TECH, two, { [PERSON(TECH)]: max });
+  assert.match(String(named?.personName), /^Max worker/u);
+  await memberships(w, ben, [newYork]);
+  try {
+    const anonymous = await guard(w, ben, TECH, two, { [PERSON(TECH)]: max });
+    assert.ok(anonymous, 'the overlap was not refused');
+    assert.equal(
+      anonymous.personName,
+      null,
+      'the refusal named a person the actor may not read',
+    );
+  } finally {
+    await memberships(w, ben, [null]);
+  }
+});

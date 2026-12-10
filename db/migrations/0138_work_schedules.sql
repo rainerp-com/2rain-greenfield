@@ -746,7 +746,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   EXECUTE format('SELECT (array_agg(%s))[1],count(*)=1,count(*) FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3',
     CASE WHEN spec ? 'legalEntity' THEN 'legal_entity_id' ELSE 'NULL::uuid' END,spec->>'physicalTableName')
     INTO company,present,n USING t,e,record;
-  IF present IS DISTINCT FROM true OR n <> 1 OR NOT north_star_internal.time_holds(t,e,p,company,permission,entity)
+  IF n <> 1 THEN RAISE EXCEPTION 'schedule.readRefused'; END IF;
+  IF present IS DISTINCT FROM true OR NOT north_star_internal.time_holds(t,e,p,company,permission,entity)
     OR NOT north_star_internal.time_holds(t,e,p,company,b->>'recordReadPermission',entity)
     THEN RAISE EXCEPTION 'schedule.readRefused'; END IF;
   zone := north_star_internal.schedule_zone(t,e,company,(north_star_internal.schedule_now() AT TIME ZONE 'UTC')::date);
