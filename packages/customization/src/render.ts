@@ -754,6 +754,31 @@ export function renderReleaseDiff(input: {
         purpose.disclosedFieldIds.map((id) => fieldLabel(to, id)).join(', ') +
         '. The Record records each authorized read.',
     );
+    // FAB-GAPS-2: a record with no line table is locked after a decision
+    // the way a line-table record is: changed only while it is in its first
+    // state. Say so before the owner accepts.
+    if (purpose.kind === 'decide') {
+      const hasLines = (to.relations ?? []).some(
+        (r) =>
+          r.ownership === 'parentScopedChild' &&
+          (r.targetEntity as Json | undefined)?.targetId === link.entityId,
+      );
+      const machine = (to.stateMachines ?? []).find(
+        (m) => (m.entity as Json | undefined)?.targetId === link.entityId,
+      );
+      if (!hasLines && machine) {
+        const initial = String((machine.initialState as Json).targetId);
+        const first = (machine.states as Json[]).find(
+          (state) => state.stateId === initial,
+        );
+        lines.push(
+          entityLabel(to, link.entityId) +
+            ' can then be changed only while ' +
+            String(first?.label ?? initial) +
+            '.',
+        );
+      }
+    }
   }
   for (const link of from.customerLinks ?? [])
     if (!to.customerLinks?.some((c) => c.definitionId === link.definitionId))
@@ -1110,11 +1135,15 @@ export function renderReleaseDiff(input: {
           ? `(the ${String(term.unit)} from ${formula(term.from as Json)} to ${formula(term.to as Json)}, ${rounded(term)}${term.unit === 'days' ? ', counted on the calendar' : ''})`
           : term.kind === 'shift'
             ? `(${formula(term.from as Json)} + ${formula(term.amount as Json)} ${term.unit === 'days' ? 'calendar days' : String(term.unit)})`
-            : `(${formula(term.left as Json)} ${
-                { add: '+', subtract: '−', multiply: '×' }[
-                  String(term.operator) as 'add'
-                ]
-              } ${formula(term.right as Json)})`;
+            : term.operator === 'divide'
+              ? // FAB-GAPS-2: a quotient names its rounding and what an
+                // empty divisor does.
+                `(${formula(term.left as Json)} ÷ ${formula(term.right as Json)}, ${rounded(term)}; empty when ${formula(term.right as Json)} is zero)`
+              : `(${formula(term.left as Json)} ${
+                  { add: '+', subtract: '−', multiply: '×' }[
+                    String(term.operator) as 'add'
+                  ]
+                } ${formula(term.right as Json)})`;
   // G13: an aggregate names what it computes, over which records, and
   // exactly which of them it counts (the filter and the window).
   const relationOf = (relationId: string) =>
