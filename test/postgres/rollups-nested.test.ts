@@ -1,4 +1,4 @@
-// postgres-suite: postgres-71 (estimate 120 s)
+// postgres-suite: postgres-72 (estimate 150 s)
 /**
  * ROLLUPS-S1 on PostgreSQL (docs/design-notes/ROLLUPS.md §6): a work order
  * (the project) adds its visits' (phases') own material-cost totals, on read,

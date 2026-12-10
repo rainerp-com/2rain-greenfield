@@ -33,7 +33,7 @@ Stops: none. Amounts are displayed totals computed on read; nothing is posted.
 
 - `test/unit/rollups-nested.test.ts` (in `test:unit`): binder, pinned shape, parse refusals, compiled floor, refusals,
   approval text.
-- `test/postgres/rollups-nested.test.ts` (shard `postgres-71`; 86 does not exist on main and a new shard edits `.github/`): two companies; 100 + 50 and 25 → 175, an archived
+- `test/postgres/rollups-nested.test.ts` (shard `postgres-72`; 86 does not exist on main and a new shard edits `.github/`; moved from 71 when main filled it): two companies; 100 + 50 and 25 → 175, an archived
   1000 line, another project's 3000 and South's 7 never count; edit 50→60 → 185; archived visit → 12 h; South reads
   7 / 32; without the materials list the total is withheld and the plain hours total still shows.
 - `test/evidence/ROLLUPS-S1.expected-red.json`: six reds, all reproduced with `check-expected-red.sh --run` — inner

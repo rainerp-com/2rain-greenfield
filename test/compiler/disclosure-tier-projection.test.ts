@@ -6,7 +6,9 @@ import {
   ADOPTED_COMPILER_SEMANTIC_PROFILE_VERSION,
   COMPILER_SEMANTIC_PROFILE_V1_VERSION,
   COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+  compilerSemanticProfileAtLeast,
   COMPILER_SEMANTIC_PROFILE_V3_VERSION,
+  COMPILER_SEMANTIC_PROFILE_V4_VERSION,
   COMPILER_SEMANTIC_PROFILE_VERSION,
   PROJECTION_FAMILY_IDS,
   SUPPORTED_COMPILER_SEMANTIC_PROFILE_VERSIONS,
@@ -85,9 +87,12 @@ test('compiler-semantic v2 is readable and adopted', () => {
     ),
     'v2 must be readable',
   );
-  assert.equal(
-    ADOPTED_COMPILER_SEMANTIC_PROFILE_VERSION,
-    COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+  // LIST-SEARCH-1 adopted v4, which keeps everything v2 emits (append-only).
+  assert.ok(
+    compilerSemanticProfileAtLeast(
+      ADOPTED_COMPILER_SEMANTIC_PROFILE_VERSION,
+      COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+    ),
     'profile-v2-adoption moved the adopted constant to v2, so the tier now reaches the compiled artifact',
   );
   assert.notEqual(
@@ -104,8 +109,10 @@ test('the axis stays append-only when v2 is cut', () => {
       COMPILER_SEMANTIC_PROFILE_VERSION,
       COMPILER_SEMANTIC_PROFILE_V1_VERSION,
       COMPILER_SEMANTIC_PROFILE_V2_VERSION,
-      // Cut, not adopted, by AI-UNDO-1 (the reversibility key).
+      // Cut by AI-UNDO-1 (the reversibility key); adopted with v4.
       COMPILER_SEMANTIC_PROFILE_V3_VERSION,
+      // Cut and adopted by LIST-SEARCH-1 (the stored search key).
+      COMPILER_SEMANTIC_PROFILE_V4_VERSION,
     ],
     'cutting a version appends; it never renames or drops an existing one',
   );
