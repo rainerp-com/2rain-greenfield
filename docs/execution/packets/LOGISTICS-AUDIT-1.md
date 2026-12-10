@@ -1,7 +1,7 @@
 # LOGISTICS-AUDIT-1 — what a logistics company can and cannot build through Customize only
 
-Status: DRAFT
-CI tier: full (not run yet)
+Status: CI RUNNING
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48608913003
 Packet: test and audit doc only. No product code, no migration. Base `origin/main` `1875077fb`; branch `packet/LOGISTICS-AUDIT-1`. Pre-tenant mode (ADR-0066) applies; nothing here touches storage.
 
 ## Claims
