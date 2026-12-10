@@ -1,6 +1,6 @@
 # COMPILE-PERF-1 — faster isolated Customize compile (no limit raised)
 
-Status: CI RUNNING
+Status: BUILT
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48654134461
 Behavioral · lands ahead of feature PRs · no Critical path, no migration, no rung · 90 s wall clock and 1 GB heap unchanged.
 
@@ -30,6 +30,7 @@ Not the cause: chain replay is per prefix by protocol (not an extra n²); releas
 | discovery 48 / 49 / 50 (local, alone) | 40.3 / 81.1 / 39.2 s | 23.5 / 48.5 / 22.9 s |
 | discovery 48 / 49 / 50 (local, inside `test:unit`) | — | 29.8 / 59.7 / 22.8 s (51: 2.9 s) |
 | discovery 48 / 49 / 50 (CI Unit tests) | 90.1 killed / 90.1 killed / 63.7 s (run 48574131861, main + #230) | 52.1 / 109.4 (two compiles) / 30.6 s; 51: 4.4 s (run 48608187791, main) |
+| same, after merging main with #230 (CI) | 90.1 killed / 90.1 killed / 63.7 s (as above) | 47.1 / 87.7 (two compiles) / 27.1 s; 51: 3.6 s (run 48654134461) |
 
 ## Byte-identity proof
 - Full chain, every step: per-step JSON digest of the sandbox answer on origin/main `5fd43e95…` = this branch `5fd43e95…` (same request bytes; the v8 answer digest was equal too before entry sharing, which changes only object identity).
@@ -38,7 +39,7 @@ Not the cause: chain replay is per prefix by protocol (not an extra n²); releas
 - `check:app-release`, `check:demo-release`, compiler golden vectors and `report-company-access` (reproduces every release byte) green.
 
 ## Cannot prove
-- The CI target is met for step 50 (30.6 s) but not for step 48 (52.1 s; target well under 45 s): on CI the same compile ran 1.7-2.2× slower than locally, because three unit files run at once. Further cuts need incremental compile work (out of scope here).
+- The CI target is met for step 50 (27.1-30.6 s) but not for step 48 (47.1-52.1 s; target well under 45 s): on CI the same compile ran 1.7-2.2× slower than locally, because three unit files run at once. Further cuts need incremental compile work (out of scope here).
 - Equality for packages unlike the walkthrough beyond the randomized and edge-case differential of `canonicalize`.
 
 ## Gates
