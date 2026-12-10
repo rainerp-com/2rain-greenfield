@@ -31,6 +31,7 @@ import {
   ORDER,
   ORDER_GET,
   v,
+  VISIT,
   type Authored,
 } from '../helpers/filtered-aggregates-fixture.js';
 import {
@@ -168,7 +169,33 @@ test('ROLLUPS-S1: refusals by name', () => {
   const own = apply(base, [nestedPatches[1]]);
   assert.equal(
     refusal(apply(own, [outer({ aggregandFieldId: ORDER_PLANNED_HOURS })])),
-    'A total of totals reads a total of the records it counts, declared before it.',
+    'A total of totals reads a total of the records it counts.',
+  );
+  // A windowed inner total: its ends are the visit's own dates, which no
+  // list authorizing the order's total selects.
+  const windowed = apply(base, [
+    {
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: VISIT,
+      value: {
+        kind: 'total',
+        label: 'Recent material',
+        relationId: MATERIALS_PARENT,
+        aggregandFieldId: m('cost'),
+        window: {
+          fieldId: m('used_on'),
+          from: { fieldId: v('visit_date'), inclusive: true },
+        },
+      },
+    },
+  ]);
+  assert.equal(
+    refusal(
+      apply(windowed, [outer({ aggregandFieldId: v('recent_material') })]),
+    ),
+    'A total of totals reads an inner total without a date window.',
+    'a total of windowed totals was admitted',
   );
   // A validation cannot read a total of totals.
   const nested = projectAuthored();
@@ -195,6 +222,20 @@ test('ROLLUPS-S1: refusals by name', () => {
     JSON.stringify(lineOnLine),
     /A line table cannot have its own line table: make it a record type that links here/u,
   );
+});
+
+test('ROLLUPS-S1: the total of totals binds whatever order its IDs sort in', () => {
+  const normalized = normalizeApplicationPackage(projectAuthored());
+  const rollups = (normalized as { rollups?: readonly { fieldId: string }[] })
+    .rollups!;
+  for (const order of [rollups, [...rollups].reverse()]) {
+    const result = bindLineTotals({ ...normalized, rollups: order } as never);
+    assert.equal(
+      result.status,
+      'bound',
+      `the binder depended on the declaration order: ${JSON.stringify(result)}`,
+    );
+  }
 });
 
 test('ROLLUPS-S1: the approver reads the total of totals in words', () => {

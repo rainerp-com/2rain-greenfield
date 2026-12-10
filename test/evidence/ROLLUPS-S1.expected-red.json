@@ -3,6 +3,24 @@
   "packet": "ROLLUPS-S1",
   "entries": [
     {
+      "name": "rollups-inner-window-refused",
+      "claim": "A total of totals never reads a windowed inner total, whose ends are child dates no authorizing list selects.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      if (inner.window)",
+      "replacement": "      if (inner.window && inner.fieldId === '')",
+      "test": {
+        "files": ["test/unit/rollups-nested.test.ts"],
+        "namePattern": "^ROLLUPS-S1: refusals by name$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/rollups-nested.test.ts",
+          "name": "ROLLUPS-S1: refusals by name",
+          "expected": "the binder admitted it"
+        }
+      ]
+    },
+    {
       "name": "rollups-inner-correlated",
       "claim": "Each child's inner total sums only that child's own lines, not lines correlated to the outer record.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",

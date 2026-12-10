@@ -98,6 +98,7 @@ test(
                 [m('line_number')]: String(++line),
                 [m('item')]: 'Plate',
                 [m('cost')]: cost,
+                [m('used_on')]: '2026-03-05',
               },
               relations: { [MATERIALS_PARENT]: parent },
             });

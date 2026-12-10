@@ -13,7 +13,8 @@ Stops: none. Amounts are displayed totals computed on read; nothing is posted.
    earlier (sum, min or max). The binder compiles it as `aggregandTotal` (the inner `CompiledRollup`) in place of a
    field (`line-totals.ts`, `bindLineTotals`); precision is the inner precision plus the outer maximum's digits.
 2. Refused by name: a total that is not of the records counted ("A total of totals reads a total of the records it
-   counts, declared before it."); a twice-nested inner; a stored-currency inner ("fixed-currency amounts only"); over
+   counts."); a windowed inner total ("without a date window": its ends are child dates no authorizing list
+   selects); a twice-nested inner; a stored-currency inner ("fixed-currency amounts only"); over
    lines rather than a link; a validation rule reading it ("A rule cannot read a total of totals yet: …"), because a
    grandchild write locks its parent, not the grandparent.
 3. Runtime (`module-runtime-interpreter.ts`, `rollupSubquery`): the inner total is computed once per child row in a
@@ -35,11 +36,19 @@ Stops: none. Amounts are displayed totals computed on read; nothing is posted.
 - `test/postgres/rollups-nested.test.ts` (shard `postgres-71`; 86 does not exist on main and a new shard edits `.github/`): two companies; 100 + 50 and 25 → 175, an archived
   1000 line, another project's 3000 and South's 7 never count; edit 50→60 → 185; archived visit → 12 h; South reads
   7 / 32; without the materials list the total is withheld and the plain hours total still shows.
-- `test/evidence/ROLLUPS-S1.expected-red.json`: five reds, all reproduced with `check-expected-red.sh --run` — inner
-  correlation, archive at both levels, inner list authorization, validation refusal, query floor (the binder flag; a
+- `test/evidence/ROLLUPS-S1.expected-red.json`: six reds, all reproduced with `check-expected-red.sh --run` — inner
+  correlation, archive at both levels, inner list authorization, validation refusal, windowed inner refused, query floor (the binder flag; a
   single disagreeing floor site is already refused by the compiler's cross-projection check).
 - Re-pointed at the refactored text: G13 `g13-archived-excluded`, LINE-TOTALS s1 `total-parent-join` and
   `total-withheld`. Local: typecheck, build typecheck, prettier, eslint, `test:unit` (1392, green after one fix).
+
+## Code review (one, after the build)
+
+- Fixed: a windowed inner total read child dates neither authorizing list selects (now refused, red
+  `rollups-inner-window-refused`); the inner total was found only when its ID sorted first (totals of totals now
+  bind after every plain total; test "whatever order its IDs sort in").
+- Filed, not fixed (nit, announces nothing wrong): an inner total over its precision is added into the outer sum
+  without the inner overflow refusal; the outer value is still exact.
 
 ## Decisions
 

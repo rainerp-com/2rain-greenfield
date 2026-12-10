@@ -2199,7 +2199,15 @@ export function bindLineTotals(
         )
         .map((field) => [field.fieldId, field]),
     );
-  for (const declaration of declarations.rollups) {
+  // ROLLUPS-S1: a total of totals binds after every plain total, so its
+  // inner total is found whatever the IDs' sort order (normalize sorts).
+  const readsTotal = (declaration: RollupDeclaration) =>
+    declaration.aggregandFieldId !== undefined &&
+    rollupFields.has(declaration.aggregandFieldId);
+  for (const declaration of [
+    ...declarations.rollups.filter((entry) => !readsTotal(entry)),
+    ...declarations.rollups.filter(readsTotal),
+  ]) {
     const path = '$.rollups';
     const id = declaration.fieldId;
     if (declaredIds.has(id))
@@ -2271,7 +2279,15 @@ export function bindLineTotals(
         return refuse(
           path,
           id,
-          'A total of totals reads a total of the records it counts, declared before it.',
+          'A total of totals reads a total of the records it counts.',
+        );
+      // Its window's ends are the child's own dates, which neither list
+      // that authorizes the total selects: a reader could learn them.
+      if (inner.window)
+        return refuse(
+          path,
+          id,
+          'A total of totals reads an inner total without a date window.',
         );
       if (inner.aggregandTotal)
         return refuse(

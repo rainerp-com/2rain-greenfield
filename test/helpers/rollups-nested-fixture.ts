@@ -31,6 +31,7 @@ export const materialsPatches = [
     fields: [
       { label: 'Item', type: 'text', required: true },
       { label: 'Cost', type: 'decimal', scale: 2, required: true },
+      { label: 'Used on', type: 'date', required: true },
     ],
   },
   {
