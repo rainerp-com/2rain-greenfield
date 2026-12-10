@@ -2,7 +2,7 @@
 
 Status: AMENDED (round 2)
 
-CI tier: quick https://github.com/rainerp-com/2rain-greenfield/actions/runs/48583525946
+CI tier: quick https://github.com/rainerp-com/2rain-greenfield/actions/runs/48599991900
 
 Tier: design only (docs); the designed work is tier Critical (identity and permissions). Branch
 `packet/PORTAL-KIOSK-DESIGN` from `origin/main` `506750fd`. Critical paths touched: none. Stops
