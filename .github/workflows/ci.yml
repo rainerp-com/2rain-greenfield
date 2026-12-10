@@ -606,6 +606,8 @@ jobs:
         # activations, about 480 s) runs in shard 74; no shard had that room.
         # BOOKING-START-GUARD-1: booking-start-guard (240 s), shard 75.
         # LINK-SET-LATER-S1: link-set-later, shard 76.
+        # SIGN-SLOT-CUSTOMIZE-S2: signature-slot-consent-floor, shard 79 (77-78
+        # are held by parallel lanes).
         shard:
           [
             1,
@@ -682,6 +684,7 @@ jobs:
             74,
             75,
             76,
+            79,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -930,6 +933,9 @@ jobs:
       - name: Run PostgreSQL shard 76
         if: matrix.shard == 76
         run: corepack pnpm test:postgres:76
+      - name: Run PostgreSQL shard 79
+        if: matrix.shard == 79
+        run: corepack pnpm test:postgres:79
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale
