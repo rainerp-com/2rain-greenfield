@@ -89,7 +89,7 @@ export function postingOperationReaderFloors(
   // LINK-SET-LATER S1: a runtime below rung 106 cannot read a set operation.
   if (declaresSetRelation(revision))
     declared.push(SET_RELATION_OPERATION_READER);
-  // LINKED-STEP S2: a runtime below rung 106 would refuse a Return step.
+  // LINKED-STEP S2: a runtime below rung 107 would refuse a Return step.
   if (declaresLinkedReturn(revision))
     declared.push(LINKED_STEP_RETURN_OPERATION_READER);
   return declared.length ? [Math.max(...declared, ...floors)] : floors;

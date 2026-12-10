@@ -2,7 +2,7 @@
  * LINKED-STEP S2 (docs/design-notes/LINKED-STEP.md §11 S2, rulings Q8, R1-R4):
  * Return is the second linkable operation on the same member. Completing a
  * Pickup, confirmed by a person, also does Return on the booking of the Visit
- * it links to. Here: the member and admission, rung 106, the preview, the
+ * it links to. Here: the member and admission, rung 107, the preview, the
  * outcome the booking state gives, the one command (no quantity, no time),
  * the writer's compares, and the page's lines. The engine, billing and the
  * start guard are pinned in test/postgres/linked-step-return.test.ts.
@@ -59,7 +59,7 @@ const u = (n: number) =>
 
 // ------------------------------------------------------------ the member
 
-test('S2: addLinkedStep takes Return on the same member; the move compiles its step and rides rung 106', () => {
+test('S2: addLinkedStep takes Return on the same member; the move compiles its step and rides rung 107', () => {
   const d = linkedReturnAuthored();
   const machine = (d.stateMachines as Row[]).find(
     (m) => (m.entity as Row).targetId === pickupId,
@@ -87,7 +87,7 @@ test('S2: addLinkedStep takes Return on the same member; the move compiles its s
       whenLinkEmpty: 'stop',
     },
   ]);
-  // A runtime at rung 103 reads Hand over only; a Return step asks for 106.
+  // A runtime at rung 103 reads Hand over only; a Return step asks for 107.
   assert.ok(declaresLinkedReturn(d));
   assert.ok(
     postingOperationReaderFloors(d).every(
