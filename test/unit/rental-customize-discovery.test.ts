@@ -379,6 +379,19 @@ const STEPS: readonly Step[] = [
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Bill repair lines', source: ent('repair_order'),
       target: { kind: 'bill', document: ent('rental_invoice'), counterparty: rel('rental_order_customer'), currency: { code: 'CAD' },
         lines: { kind: 'relation', relation: rel('repair_order_lines_parent'), amount: fld('repair_order_lines_hours') }, earned: { kind: 'pressDay' } } }) },
+  // A delivery work order: its own record, linked to the rental order that books the unit (S12b).
+  { id: 'S40 delivery work order record type, linked to the rental order, Open -> Completed', kind: 'addRecordType + addLink + declareLifecycle', drafter: true, expect: 'accepted', text: '',
+    build: () => ({ kind: 'changeSet', patches: [
+      record('Delivery work order', []),
+      { kind: 'addLink', entity: ent('delivery_work_order'), label: 'Rental order', target: ent('rental_order'), required: false },
+      { kind: 'declareLifecycle', entity: ent('delivery_work_order'), initial: 'Open', states: [{ label: 'Open' }, { label: 'Completed', role: 'success' }, { label: 'Checked in', role: 'success' }], transitions: [{ from: 'Open', to: 'Completed', label: 'Complete' }, { from: 'Completed', to: 'Checked in', label: 'Check in' }] },
+    ] }) },
+  // LINKED-STEP-S1: completing the delivery also does Hand over on the rental order's tracked Unit booking.
+  { id: 'S41 completing the delivery hands the unit over (addLinkedStep; hand-typed, no screen form, no drafter)', kind: 'addLinkedStep', drafter: false, expect: 'accepted', text: '',
+    build: () => ({ kind: 'addLinkedStep', entity: ent('delivery_work_order'), action: 'Complete', link: rel('delivery_work_order_rental_order'), operation: `${NS}:operation.custom_rental_order_unit_start` }) },
+  // LINKED-STEP-S2 flips S42: check-in (Return) is the second linkable operation on the same member.
+  { id: 'S42 unit checked in at the shop (return) as a linked step (addLinkedStep; LINKED-STEP-S2)', kind: 'addLinkedStep', drafter: false, expect: 'accepted', text: '',
+    build: () => ({ kind: 'addLinkedStep', entity: ent('delivery_work_order'), action: 'Check in', link: rel('delivery_work_order_rental_order'), operation: `${NS}:operation.custom_rental_order_unit_return` }) },
 ];
 
 const refusalText = (r: { code: string; message: string }) =>
@@ -487,6 +500,23 @@ test('the rental + repair walkthrough, built step by step through Customize', as
           0,
           2000,
         ),
+      );
+    },
+  );
+
+  await t.test(
+    'LINKED-STEP-S2: the Return linked step (unit check-in) is in the chain that compiles',
+    () => {
+      // S42 is kept (not a probe), so "everything accepted compiles" above
+      // compiled it beside S41's Hand over step on the same record type.
+      assert.ok(
+        chain.some(
+          (patch) =>
+            patch.kind === 'addLinkedStep' &&
+            (patch as { operation?: string }).operation ===
+              `${NS}:operation.custom_rental_order_unit_return`,
+        ),
+        'the Return step is not in the compiled chain',
       );
     },
   );
