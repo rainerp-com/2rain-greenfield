@@ -1,7 +1,7 @@
 # AI-EMPLOYEE-S1 — An AI employee account that acts across all operations (owner settings, off switch, attribution)
 
 Status: CI RUNNING
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48620243374
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48631233504
 
 Tier Critical (migration `0138`, identity, permissions, RLS/grant SQL). Design `docs/design-notes/AI-EMPLOYEE.md` §14 slice S1 on
 `packet/AI-EMPLOYEE-DESIGN` (capability-first amendment; read `e13475b9b`). Base `origin/main` `1875077f`. Five tools kept; no new
@@ -44,6 +44,7 @@ issuance (`ai-off-switch-issuance`) and refuses the next write in SQL (`ai-off-s
 ## Gates
 
 - `test/postgres/ai-employee.test.ts` in shard postgres-73 (estimate 150 s; 89 s locally; 73 was at 260 s). No new shard.
+- Merged origin/main (after PR 230) at `25b9e99cb`: clean; CLASSIFIED and table count unchanged on main (680/241). Run 48620243374 cancelled (pre-merge).
 - First full run 48609704439 failed at Prettier on the expected-red manifest (fixed in `bce192a6`; superseded run cancelled).
 - Local: tsc, prettier, eslint; test:architecture 362/368 (the 6 reds are the Docker matrix-lease tests, not runnable with the local PostgreSQL stand-in); `test/agent` business-map, assistant-endpoint, operations-agent, booking-slot-assistant green;
   schema snapshot regenerated on local PostgreSQL 16 (fresh-tenant replay unchanged).
