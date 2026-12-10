@@ -1,7 +1,7 @@
 # LINK-SET-LATER-S2 — the system knows what depends on a link, and counts the customer links a change would stop
 
 Status: BUILT
-CI tier: full CI_URL_FIX1
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48482242938
 
 Full mode, tier Critical (migration 0138). Base: #230 (S1) unmerged, so S1's tip with `origin/main` (#228) merged in
 (`1f06352b`): S1's suite moved 75 -> 76 (75 is BOOKING-START-GUARD-1); S1's unit file restored to the reachability list.
@@ -47,7 +47,8 @@ record stops working if you change this", even if they may not send customer lin
 Unit: `lsl2-c9-collector`, `-c10-emit`, `-c23-never`, `-a1b-confirm`, `-g5-booking`, `-w5-backlink`; architecture:
 `-a2-closed`, `-g1-catchall`. PostgreSQL shard 76: `-n1-unchanged`, `-n3-company`, `-g5-archived`, `-g1-precondition`,
 `-p1-record-get`; shard 77 (migration-targeted): `-c13-issue`, `-c19-decide`, `-g3-company`, `-g3-expired`, `-g6-lock`.
-Round 0 evidence (11/11): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48449314766. Round 1: EVIDENCE_URL_FIX1
+Round 0 evidence (11/11): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48449314766. Round 1 (18/18):
+https://github.com/rainerp-com/2rain-greenfield/actions/runs/48461754011; S1's 20 on the changed fixture: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48461756909
 
 ## Review (`reviews/LINK-SET-LATER-S2-review.md`, FIX 1)
 Taken: P1, P3, G1, G2, G3, G5, G6, W1-W4, W7. Owed before S3 emits: G4 (structural ratchet; object-key and substring cases),
@@ -56,9 +57,10 @@ S1 gaps still owed before S3: G1-G4, G5-required, G6, G7 single-company actor, G
 
 ## Gates
 - Local (Node 22.22.2): typecheck, build typecheck, eslint, prettier; `test:unit` 1402/1402 (round 0); unit
-  `link-set-dependents` 8/8; PostgreSQL `link-set-open-links` 5/5, `link-set-later` LOCAL_76.
+  `link-set-dependents` 8/8; PostgreSQL `link-set-open-links` 5/5, `link-set-later` 17/17.
 - Schema snapshot regenerated locally on a C-collation cluster (the CI artifact host is not reachable from this lane).
-- Full CI: line 4 (round 0 green at `7069fb0eb`, https://github.com/rainerp-com/2rain-greenfield/actions/runs/48452061918).
+- Full CI: line 4, at `f116a37eb` (round 0 green at `7069fb0eb`, run 48452061918). PR run 48463895669 was red once on
+  shard 75 (booking-start-guard, a pooled connection killed by the world's DROP DATABASE WITH (FORCE)); it passed on re-run.
 
 ## Test it yourself
 1. `node --import tsx --test test/unit/link-set-dependents.test.ts` (seconds): custody links are never offered; a new
@@ -70,4 +72,6 @@ S1 gaps still owed before S3: G1-G4, G5-required, G6, G7 single-company actor, G
 - S3: line-table links stay refused (A9) — the progress entries' `emit` and the count (decide checks line revisions too) rely on it (W6, review 2).
 - S4: the generic confirmation page issues no company, so a set bound there answers N3's sentence; align note §3.5 wording (W5).
 
-RECORD_CLAIM
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"LINK-SET-LATER-S2","base":"1f06352b8033b67432e5c024d90631d2f2024107","head":"f116a37eb7e57ffe3250a5f34c001bef33574b53","changedPaths":[".github/workflows/ci.yml","db/migrations/0138_link_set_open_customer_links.sql","db/schema.snapshot.json","package.json","packages/canonical-model/src/index.ts","packages/canonical-model/src/link-set-dependents.ts","packages/postgres-provider/src/document-attachments.ts","packages/postgres-provider/src/module-runtime-interpreter.ts","packages/runtime/src/document-gateway.ts","packages/runtime/src/semantic-operation-gateway.ts","scripts/run-matrix.sh","test/architecture/expected-red-live-target.test.ts","test/architecture/link-set-dependents.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/LINK-SET-LATER-S2.expected-red.json","test/helpers/link-set-fixture.ts","test/helpers/reachability-producers.ts","test/postgres/link-set-later.test.ts","test/postgres/link-set-open-links.test.ts","test/unit/link-set-dependents.test.ts"],"symbols":[{"path":"packages/canonical-model/src/link-set-dependents.ts","name":"LINK_DEPENDENT_REGISTRY"},{"path":"packages/canonical-model/src/link-set-dependents.ts","name":"collectLinkReferencePaths"},{"path":"packages/canonical-model/src/link-set-dependents.ts","name":"classifyLinkDependents"},{"path":"packages/canonical-model/src/link-set-dependents.ts","name":"linkSetMayBeEmitted"},{"path":"packages/canonical-model/src/link-set-dependents.ts","name":"linkSetOpenLinksSentence"},{"path":"packages/postgres-provider/src/module-runtime-interpreter.ts","name":"prepareLinkSet"},{"path":"packages/postgres-provider/src/module-runtime-interpreter.ts","name":"LINK_SET_REFUSALS"}]}
+```
