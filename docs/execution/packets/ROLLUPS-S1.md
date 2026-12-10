@@ -1,0 +1,55 @@
+# ROLLUPS-S1 — a total may add a total of the records that link to it (a project adds its phases' material cost)
+
+Status: BUILT
+CI tier: pending full
+Design `docs/design-notes/ROLLUPS.md` §4 and §7 slice 1 (LIGHT: no design read; one code review after the build). Base
+`origin/main` `506750fd6` plus `packet/ROLLUPS-DESIGN`. No migration (next on main stays `0138`). No Critical path.
+Query reader rung `NESTED_AGGREGATE_QUERY_READER` = 19 (`renumber-rungs --base origin/main`: already follows main).
+Stops: none. Amounts are displayed totals computed on read; nothing is posted.
+
+## Claims
+
+1. `addDerivedValue` `total` over a link may name, as `aggregandFieldId`, a total of the linking record type declared
+   earlier (sum, min or max). The binder compiles it as `aggregandTotal` (the inner `CompiledRollup`) in place of a
+   field (`line-totals.ts`, `bindLineTotals`); precision is the inner precision plus the outer maximum's digits.
+2. Refused by name: a total that is not of the records counted ("A total of totals reads a total of the records it
+   counts, declared before it."); a twice-nested inner; a stored-currency inner ("fixed-currency amounts only"); over
+   lines rather than a link; a validation rule reading it ("A rule cannot read a total of totals yet: …"), because a
+   grandchild write locks its parent, not the grandparent.
+3. Runtime (`module-runtime-interpreter.ts`, `rollupSubquery`): the inner total is computed once per child row in a
+   `CROSS JOIN LATERAL`, correlated to that child, with the same archive, same-company and viewer-scope predicates at
+   both levels; an inner malformed child refuses the outer total (B5).
+4. The gateway reads the total only when the viewer may list the children AND the inner total's lines; otherwise it
+   is withheld, never partial (`semantic-query-gateway.ts`).
+5. `parseCompiledRollups` admits `aggregandTotal` only on a link sum/min/max without a field and never nested twice.
+6. Floors: compiler, release registration and the runtime view raise the query floor to the nested rung.
+7. `addLineTable` on a line table is refused in words ("make it a record type that links here") instead of failing at
+   normalization (`CANON_RELATION_PARENT_TOPOLOGY_INVALID`).
+8. Approval text: "as the sum of “Material cost” over the live Visit records that link to it". Drafter guidance names
+   the total of totals (rule 12: guidance only; no new patch kind, no schema change).
+
+## Tests and controls
+
+- `test/unit/rollups-nested.test.ts` (in `test:unit`): binder, pinned shape, parse refusals, compiled floor, refusals,
+  approval text.
+- `test/postgres/rollups-nested.test.ts` (shard `postgres-71`; 86 does not exist on main and a new shard edits `.github/`): two companies; 100 + 50 and 25 → 175, an archived
+  1000 line, another project's 3000 and South's 7 never count; edit 50→60 → 185; archived visit → 12 h; South reads
+  7 / 32; without the materials list the total is withheld and the plain hours total still shows.
+- `test/evidence/ROLLUPS-S1.expected-red.json`: five reds — inner correlation, archive at both levels, inner list
+  authorization, validation refusal, query floor.
+
+## Decisions
+
+- On read only (design Q1). Totals of derived totals, deeper nesting, and validations on nested totals are later
+  slices (1b); time entries and stock slips are slices 3–4 (migrations).
+- Local PostgreSQL ran through a scratch docker shim (the prompt's `scripts/dev/fake-docker.sh` is not in the repo).
+
+## Test it yourself (under ten minutes)
+
+`corepack pnpm dev`, sign in as manager, **Customize**:
+1. Add record type **Project** (Name). Add **Phase** (Name, Planned hours: decimal 2, required) with a link to
+   Project. Add a line table **Materials** on Phase (Item, Cost: decimal 2, required).
+2. Ask the assistant: *"On Phase, total the Cost of its Materials as Material cost. On Project, total the Material
+   cost of its Phases, and their Planned hours."* Approve and activate.
+3. Make a project, two phases, materials 100 + 50 and 25: the project shows **175.00** and the phases' hours.
+4. Archive the 25 line: the project shows **150.00**.
