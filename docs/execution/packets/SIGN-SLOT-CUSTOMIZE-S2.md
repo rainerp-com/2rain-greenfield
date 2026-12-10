@@ -1,7 +1,7 @@
 # SIGN-SLOT-CUSTOMIZE-S2 — Stored consent revisions and honest record lines: no form can propose a used revision, a stored collision is named, a retired slot takes no request
 
 Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48476830858
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48497187691
 
 Tier Critical (`db/migrations/**` plus GRANTs; e-signing integrity). Branch `packet/SIGN-SLOT-CUSTOMIZE-S2` from `origin/main` `506750fd`. Design: `docs/design-notes/SIGN-SLOT-CUSTOMIZE.md` §4.3, §4.4 (C12, C13, C13g), §6 (record-line columns), §8, §11 slice 2. Migration **0138** (next free on `origin/main` at build time; the orchestrator renumbers at integration). PostgreSQL shard **79** (76-78 reserved for parallel lanes). No reader rung, no table, no stop.
 
@@ -33,7 +33,7 @@ sign-slot-floor-grant · sign-slot-floor-tenant · sign-slot-floor (server half)
 
 ## Gates
 - Local (Node 22.22.2, PostgreSQL 16): tsc (both configs), eslint, prettier clean; `check:expected-red`, `-controls`, `check:demo-release`, `check:app-release` OK; architecture tests green except the lease tests that fail as root without this change; `test:unit` 1389/1390 (the one failure: an expected-red self-check run while the tree was being committed); `signature-slot-consent-floor.test.ts` 9/9.
-- Full CI green at `b7e22a8a4`: line 4.
+- Full CI green at `915c3053a` (origin/main and the review merged): line 4. Earlier green at `b7e22a8a4`: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48476830858.
 
 ## Test it yourself (about ten minutes)
 1. `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/signature-slot-consent-floor.test.ts` (shard 79): nine subtests. (`/tmp/fakebin/docker` must be a local stand-in; `scripts/dev/fake-docker.sh` named in the brief is not in the repository.)
