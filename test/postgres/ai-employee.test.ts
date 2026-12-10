@@ -39,7 +39,6 @@ import {
   type AgentWorld,
 } from '../agent/agent-world.js';
 import { f, ids, NAMES, op, rel } from '../agent/arrange.js';
-import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 
 const BUYER = { headers: { cookie: 'northstar-demo-actor=buyer' } };
 const OWNER = { headers: { cookie: 'northstar-demo-actor=manager' } };
