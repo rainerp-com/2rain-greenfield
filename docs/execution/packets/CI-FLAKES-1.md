@@ -1,7 +1,7 @@
 # CI-FLAKES-1 — root causes of the three intermittent CI failures that eject PRs from the merge queue
 
-Status: IN PROGRESS
-CI tier: full (not yet dispatched)
+Status: CI RUNNING
+CI tier: pending full
 Behavioral, test infrastructure only · no Critical path · no migration, no rung · no gate weakened (no timeout, budget, retry, skip or assertion changed).
 
 ## Class C — `booking-slot-tracked` dies with 57P01 (shard 64, run 48558661314)
@@ -18,8 +18,21 @@ Behavioral, test infrastructure only · no Critical path · no migration, no run
 **Correctness.** `price-lists.test.ts` (`PRICE_ROW_AMBIGUOUS` on a tied ranked row write, and on an imported tie) green.
 **Cannot prove.** A CI time is a sample: at ~1.8x the local times sit near 225-240 s against the unchanged 300 s bound, not far below it. The plan is data-dependent; the CTE fixes the order for any data, but the outer join's cost still grows with the matching rows.
 
-## Class B — customization fields browser runner exceeds 600 s
-(in progress)
+## Class B — customization fields browser runner exceeds 600 s — OPEN (cause narrowed, not found)
+**What the logs fix.** Two failures (48556665212 purchase_order; 48436211047 party; 1 in 41 recent full runs). Each Customize compile is one forked sandbox, and each fork prints one `ExperimentalWarning` (`--experimental-transform-types`); locally the mapping is exact: draft POST -> fork 1 (2.5 s), Approve POST -> fork 2 (34 s request). In both failures fork 1 appears ~110 s in and nothing else follows for 8 minutes; passing runs show fork 2 six seconds after fork 1. A Playwright `click({ timeout })` bounds the form POST it triggers (checked: a never-answered POST fails the click at its bound), so a stalled Approve would have failed at 180 s; only `Draft this field` had no bound. So **the draft POST forked its sandbox and never answered**. It does not wait on something slow: the sandbox is killed at 90 s and its failure is rendered (`customize-screen.ts:775`).
+**Ruled out.** No background worker runs in this journey (address poller needs `NORTH_STAR_CONNECTOR_WORKER=1`, the scheduler needs `workflowScheduler`); no other Customize request takes the release-scope lock concurrently; `entry.run` holds no snapshot; the draft's post-compile pool use is sequential. Six local runs of the journey under two extra CPU hogs passed, with a `pg_stat_activity` watcher logging no lock wait or idle transaction over 20 s.
+**Remaining suspects (product code, not test infrastructure).** The post-compile section waits without a bound in three places: `withReleaseScopeLock`'s session `pg_advisory_lock`, `pg.Pool.connect()` on the customization service's 2-client admin pool, and row locks taken by `reconcileInventoryScopeToPointer` / `ensurePersistedRelease`. Whether a request may wait unbounded there is a product decision; not guessed here.
+**Change (diagnostic only, no gate relaxed).** The two Draft clicks and Roll back (the only unbounded POST clicks) take the same 180 s bound as their sibling Approve/Activate steps, so a stall fails at its own step; a failed or timed-out journey prints (inside the journey before cleanup, or in `afterEach` after a test timeout) `CUSTOMIZE_JOURNEY_STALLED` with every backend's state, wait event, blocking PIDs and query, and the worker's active resource types. The next occurrence names its wait. Checked locally with a forced throw: the report lists each backend, its last query and blockers.
+**Cannot prove.** That the hang is gone: it is not fixed, only made to report itself.
 
 ## Gates
-- Local: typecheck; `booking-slot-tracked` 2/2 on local PostgreSQL 16.
+- Local (PostgreSQL 16, Node 22): typecheck, eslint, prettier on the changed files; `booking-slot-tracked` 2/2; `price-lists` 6/6; verification test 7 and advancement test 1 green (timings above); customization-fields journey 6/6 under load plus party 1/1.
+- Full CI: line 4.
+
+## Decisions (one line each)
+- Class B is left open: its remaining suspects are unbounded waits in product code, and bounding them is a product decision.
+- No timeout, budget, retry, skip or assertion was relaxed; the three new click bounds are tighter than the 600 s test bound they sit under.
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"CI-FLAKES-1","base":"1875077fbd0650afc858230c1a3c4bf10c3f46a6","head":"ee472a574c93b818a54e50f8f5bc2310ec4e9049","changedPaths":["apps/web/test/browser/customize-journey-fields.composed-application.spec.ts","packages/postgres-provider/src/module-runtime-interpreter.ts","test/agent/agent-world.ts"],"symbols":[{"path":"test/agent/agent-world.ts","name":"dropWorldDatabase"},{"path":"packages/postgres-provider/src/module-runtime-interpreter.ts","name":"validateSelectionSources"},{"path":"apps/web/test/browser/customize-journey-fields.composed-application.spec.ts","name":"reportStall"}]}
+```
