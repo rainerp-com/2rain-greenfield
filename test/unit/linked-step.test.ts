@@ -219,7 +219,7 @@ test('admission refuses each rule by its own sentence', () => {
       (transitionOf(d).linkedSteps as Row[])[0]!.operationId =
         `${NS}:operation.custom_visit_rental_hold`;
     }),
-    'A linked step does Hand over on a unit or pool booking of the linked record type.',
+    'A linked step does Hand over or Return on a unit or pool booking of the linked record type.',
   );
   assert.equal(
     refusalOf((d) => {
@@ -228,7 +228,7 @@ test('admission refuses each rule by its own sentence', () => {
       )!;
       (op.booking as Row).kind = 'class';
     }),
-    'A linked step cannot hand over a class booking.',
+    'A linked step cannot hand over or return a class booking.',
   );
   assert.equal(
     refusalOf((d) => {
@@ -747,7 +747,7 @@ test("B's record shows each linked run: which record moved, who and when", () =>
   assert.equal(renderLinkedStepRuns([]), '');
   assert.match(
     renderLinkedStepRuns(['a <b>']),
-    /data-linked-step-runs[^>]*><h2>Linked hand-overs<\/h2><ul><li>a &lt;b&gt;<\/li><\/ul>/u,
+    /data-linked-step-runs[^>]*><h2>Linked steps<\/h2><ul><li>a &lt;b&gt;<\/li><\/ul>/u,
   );
 });
 

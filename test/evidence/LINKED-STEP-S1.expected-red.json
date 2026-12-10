@@ -178,7 +178,7 @@
         {
           "file": "test/unit/linked-step.test.ts",
           "name": "admission refuses each rule by its own sentence",
-          "expected": "cannot hand over a class booking"
+          "expected": "cannot hand over or return a class booking"
         }
       ]
     },

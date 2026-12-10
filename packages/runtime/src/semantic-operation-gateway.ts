@@ -579,8 +579,18 @@ export interface LinkedStepReviewLine {
   readonly operationId: string;
   readonly targetEntityId: string;
   readonly targetRecordId: string | null;
-  /** handOver / alreadyOut: the step can run; otherwise why not (no token). */
-  readonly outcome: 'handOver' | 'alreadyOut' | LinkedStepRefusal;
+  /**
+   * handOver / alreadyOut (S1), return / alreadyReturned (S2): the step can
+   * run; otherwise why not (no token).
+   */
+  readonly outcome:
+    | 'handOver'
+    | 'alreadyOut'
+    | 'return'
+    | 'alreadyReturned'
+    | LinkedStepRefusal;
+  /** The step's booking operation: Hand over (`start`) or Return (S2). */
+  readonly operation?: 'start' | 'return';
   readonly resourceRecordId?: string | null;
   readonly agreed?: { readonly start: string; readonly end: string } | null;
   readonly handedOverBy?: string | null;
@@ -591,6 +601,10 @@ export interface LinkedStepReviewLine {
   readonly viewerName?: string | null;
   /** For a stopped step: the latest booking's state in that role, if any. */
   readonly latestState?: string | null;
+  /** S2 already returned: who returned it and when (its return row). */
+  readonly returnedBy?: string | null;
+  readonly returnedByName?: string | null;
+  readonly returnedAt?: string | null;
 }
 
 export interface LinkedStepPreview {
@@ -610,7 +624,8 @@ export interface LinkedStepRunLine {
   readonly aRecord: string;
   readonly aOperation: string;
   readonly bRecord: string;
-  readonly outcome: 'handedOver' | 'alreadyOut';
+  readonly outcome: 'handedOver' | 'alreadyOut' | 'returned' | 'alreadyReturned';
+  /** Who and when the booking event was recorded (hand-over or return row). */
   readonly handedOverBy: string;
   readonly handedOverByName: string | null;
   readonly handedOverAt: string;
