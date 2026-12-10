@@ -39,12 +39,12 @@ it (`ai-own-settings-owner-only`), no AI policy write (`ai-no-policy-write`), AI
 (`ai-never-recorded-as-person`), AGENT row names the issuance person (`ai-attribution-names-the-person`), off switch stops
 issuance (`ai-off-switch-issuance`) and refuses the next write in SQL (`ai-off-switch-write`), tenant isolation of the account
 (`ai-tenant-isolation`), intersection with the person's grants (`ai-intersection-with-person`), the setting decides asking
-(`ai-settings-decide-asking`). Local run: (pending).
+(`ai-settings-decide-asking`). Local run on `589be17e9` (local PostgreSQL 16): `expected-red: OK (9 expected red(s) reproduced and restored)`.
 
 ## Gates
 
 - `test/postgres/ai-employee.test.ts` in shard postgres-73 (estimate 150 s; 89 s locally; 73 was at 260 s). No new shard.
-- Local: tsc, prettier, eslint; `test/agent` business-map, assistant-endpoint, operations-agent, booking-slot-assistant green;
+- Local: tsc, prettier, eslint; test:architecture 362/368 (the 6 reds are the Docker matrix-lease tests, not runnable with the local PostgreSQL stand-in); `test/agent` business-map, assistant-endpoint, operations-agent, booking-slot-assistant green;
   schema snapshot regenerated on local PostgreSQL 16 (fresh-tenant replay unchanged).
 - Re-pointed one auth control (`missing-identity-falls-back-to-demo`) at the factored `authenticate` line; same mutation.
 
