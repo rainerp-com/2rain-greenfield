@@ -357,7 +357,9 @@ const STEPS: readonly Step[] = [
       return draftSignatureSlot(normalized as never, targets.signatureTargets ?? [], targets.customerLinkTargets ?? [], { kind: 'addSignatureSlot', entityId: ent('rental_order'), revisionId: linkPurpose.revisionId, contactRelationId: linkBase.contactRelationId, label: 'Guarantor signature', consentText: 'By typing my name and pressing Sign I guarantee the attached rental terms and rates.' }, 1);
     } },
   // The consent is the slot's own; a change of words is a new revision (screen form and drafter).
-  { id: 'S29d consent words changed later - SIGN-SLOT-CUSTOMIZE-S3', kind: 'amendSignatureConsent', drafter: true, expect: 'accepted', text: '',
+  // A probe, like S29c: the chain stays main's length, since every later compile replays it
+  // and the BILLING-BINDINGS probe runs near the sandbox's 90 s limit on CI.
+  { id: 'S29d consent words changed later - SIGN-SLOT-CUSTOMIZE-S3', kind: 'amendSignatureConsent', drafter: true, expect: 'accepted', text: '', keep: false,
     build: (a) => {
       const slot = (customizationTargets(normalizeApplicationPackage(a) as never).signatureSlots ?? []).find((s) => s.label === 'Customer signature')!;
       return consentAmendMembers(slot.fieldId, slot.revision, consentRevisionPlan(slot.revision, 0)!, { locale: slot.locale, title: slot.consentTitle, text: 'By typing my name and pressing Sign I agree to the attached rental contract and damage waiver.' })[0];
