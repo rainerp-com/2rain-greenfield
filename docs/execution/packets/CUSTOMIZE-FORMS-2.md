@@ -1,7 +1,7 @@
 # CUSTOMIZE-FORMS-2 — FORMS-1 review fixes on the rate plan path; a button that creates one record from another and a booking role's missing Tasks by screen form or by asking the AI drafter
 
-Status: BUILDING
-CI tier: pending full
+Status: CI RUNNING
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48467528656
 
 LIGHT mode (one code review after). Not Critical by pathspec: no migration, no grant SQL, no new runtime behaviour, no new rung. Branched from `packet/CUSTOMIZE-FORMS-1` (not merged yet; `main` has not moved since). Part A answers the FORMS-1 review (2026-12-10, verdict MERGE); Part B closes the two members FORMS-1 left owed (item 4 of `RENTAL-CUSTOMIZE-GAPS.md`). Stops taken: none.
 
@@ -28,7 +28,7 @@ None: no silent-harm claim. P3 narrows what apply already refuses (`draftLinesPr
 
 ## Gates
 
-- Full CI: pending.
+- Full CI on `eb9052fd0`: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48467528656 (conclusion pending).
 - Local: typecheck, `tsc -p tsconfig.build.json`, eslint, prettier, test:unit.
 - `test/unit/customize-forms.test.ts` (21): every screen test applies `drafted[0]`; billing cases `{ posting, lines: revenue }` and taxed `TAXED_LINES` submitted through the form (bytes and apply); every listed customer, start/end, quantity, tracked slot and invoice-role pair applies; a plan version and its binding in one drafted change set; empty and tampered submissions refused in sentences; docgen form and drafter bytes for inspection → repair order and survey → job (links, quantity, stored-currency amount), every listed back link, copy, line copy and state applies; booking Tasks over a `booking.slot/v1` role.
 - `billing-binding-customize`: the two preview sentences now name the customer and currency fields.
