@@ -70,3 +70,12 @@ export {
   renderBusinessMap,
   type BusinessMapStructure,
 } from './business-map.js';
+export {
+  BULK_PLAN_STEPS,
+  CONFIRMATION_CLASSES,
+  confirmationClassOf,
+  planConfirmationClass,
+  type ConfirmationChoice,
+  type ConfirmationClass,
+  type ConfirmationSettings,
+} from './risk.js';

@@ -125,6 +125,25 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
   };
   const scroll = () => { log.scrollTop = log.scrollHeight; };
 
+  // AI-EMPLOYEE-S1: ask an AI employee instead of the assistant acting as you.
+  // The list comes from the endpoint; choosing one starts a new conversation.
+  const employeeSelect = root.querySelector('[data-assistant-employee]');
+  let employee = read('-employee') || '';
+  post('employees', {}).then((r) => (r.ok ? r.json() : { employees: [] })).then((reply) => {
+    for (const option of reply.employees || []) {
+      employeeSelect.append(element('option', option.name + ' (AI employee)'));
+      employeeSelect.lastChild.value = option.id;
+    }
+    employeeSelect.hidden = !(reply.employees && reply.employees.length);
+    employeeSelect.value = [...employeeSelect.options].some((o) => o.value === employee) ? employee : '';
+    employee = employeeSelect.value;
+  }).catch(() => undefined);
+  employeeSelect.addEventListener('change', () => {
+    employee = employeeSelect.value;
+    remember('-employee', employee || null);
+    fresh.click();
+  });
+
   // Bold runs inside one line, as text nodes only.
   const inline = (parent, text) => {
     const parts = text.split('**');
@@ -424,7 +443,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     try {
       const params = new URLSearchParams(location.search);
       const response = await post('ask', {
-        conversation, startId, text,
+        conversation, startId, text, employee: employee || undefined,
         screen: params.get('surface') ? { surfaceId: params.get('surface'), recordId: params.get('record') } : null,
       });
       if (!response.ok || !response.body) throw new Error('The assistant did not answer (' + response.status + ').');
@@ -591,7 +610,7 @@ const TOGGLE = (placement: 'inline' | 'floating') =>
 /** Where the shell's top bar puts its account menu: the toggle sits before it. */
 const SHELL_ACCOUNT = '<details class="shell-account">';
 
-const PANEL_MARKUP = `<aside id="assistant-panel" class="assistant-panel" data-assistant-panel aria-label="Assistant" hidden><div class="assistant-resize" role="separator" tabindex="0" aria-label="Resize assistant" aria-orientation="vertical" aria-controls="assistant-panel" aria-valuemin="320" aria-valuenow="420"></div><header><h2>Assistant</h2><button type="button" data-assistant-new>New conversation</button><button type="button" data-assistant-close aria-label="Close the assistant">Close</button></header><div class="assistant-log" data-assistant-log aria-live="polite"></div><div class="assistant-status" data-assistant-status role="status" hidden><span data-assistant-step>Working</span><span data-assistant-elapsed>0 s</span><button type="button" data-assistant-stop hidden>Stop</button></div><form data-assistant-form><label class="visually-hidden" for="assistant-input">Ask the assistant</label><textarea id="assistant-input" name="text" rows="2" placeholder="Ask or tell the assistant…"></textarea><button type="submit">Send</button></form><p class="assistant-muted" data-assistant-spend hidden></p></aside>`;
+const PANEL_MARKUP = `<aside id="assistant-panel" class="assistant-panel" data-assistant-panel aria-label="Assistant" hidden><div class="assistant-resize" role="separator" tabindex="0" aria-label="Resize assistant" aria-orientation="vertical" aria-controls="assistant-panel" aria-valuemin="320" aria-valuenow="420"></div><header><h2>Assistant</h2><select data-assistant-employee aria-label="Who does the work" hidden><option value="">Assistant (as you)</option></select><button type="button" data-assistant-new>New conversation</button><button type="button" data-assistant-close aria-label="Close the assistant">Close</button></header><div class="assistant-log" data-assistant-log aria-live="polite"></div><div class="assistant-status" data-assistant-status role="status" hidden><span data-assistant-step>Working</span><span data-assistant-elapsed>0 s</span><button type="button" data-assistant-stop hidden>Stop</button></div><form data-assistant-form><label class="visually-hidden" for="assistant-input">Ask the assistant</label><textarea id="assistant-input" name="text" rows="2" placeholder="Ask or tell the assistant…"></textarea><button type="submit">Send</button></form><p class="assistant-muted" data-assistant-spend hidden></p></aside>`;
 
 /**
  * Mount on full pages, including the shell returning a form for correction.

@@ -121,12 +121,17 @@ import {
 } from './release-verification-service.js';
 import { PostgresRequestRuntimeViewService } from './request-runtime-view-service.js';
 import {
+  createAiEmployeeDirectory,
+  type AiEmployeeDirectory,
+} from './ai-employees.js';
+import {
   withReadSnapshot,
   withTrustedRequestTransaction,
 } from './request-context.js';
 import {
   CURRENT_POLICY_RUNTIME_BINDINGS,
   ADDRESS_CONNECTOR_CONFIGURE_BINDING,
+  AI_EMPLOYEE_MANAGE_BINDING,
   type CurrentPolicyPermissionBinding,
 } from './current-policy.js';
 import { localDemoActor } from '../../runtime/src/local-demo-actor.js';
@@ -235,6 +240,8 @@ export interface ComposedApplicationRuntime {
   readonly customizationUpgrade: UpgradePreparation | null;
   readonly activeReleaseId: MintedUuid;
   readonly entry: AuthenticatedRequestRuntimeEntryAdapter;
+  /** AI-EMPLOYEE-S1: AI employee accounts, the owner's decisions, issuance. */
+  readonly aiEmployees: AiEmployeeDirectory;
   companyCivilDays(
     view: RequestRuntimeView,
     company: string,
@@ -514,16 +521,24 @@ export async function createComposedApplicationRuntime(
         ? { scanner: options.documents.stagedScanner ?? scanner, scannerPool }
         : undefined,
     );
+    const authenticate: AuthenticateRequest = options.localDemoIdentity
+      ? async (request) =>
+          localDemoActor(request.headers?.cookie) === 'manager'
+            ? identities.manager
+            : identities.runtime
+      : (options.authenticateRequest ?? (async () => null));
     const entry = new AuthenticatedRequestRuntimeEntryAdapter(
-      new AuthenticatedRequestEntryAdapter(
-        options.localDemoIdentity
-          ? async (request) =>
-              localDemoActor(request.headers?.cookie) === 'manager'
-                ? identities.manager
-                : identities.runtime
-          : (options.authenticateRequest ?? (async () => null)),
-      ),
+      new AuthenticatedRequestEntryAdapter(async (request) => {
+        const identity = await authenticate(request);
+        // AI-EMPLOYEE-S1: an AI delegation is issued only by aiEmployees.open.
+        return identity && !identity.agent ? identity : null;
+      }),
       new PostgresRequestRuntimeViewService(runtimePool),
+      policy,
+    );
+    const aiEmployees = createAiEmployeeDirectory(
+      runtimePool,
+      authenticate,
       policy,
     );
     const pools = [
@@ -546,6 +561,7 @@ export async function createComposedApplicationRuntime(
         await Promise.all(pools.map((pool) => pool.end()));
       },
       entry,
+      aiEmployees,
       addresses,
       recordTemplates,
       recordApprovals,
@@ -1183,6 +1199,8 @@ export async function provisionLocalDemoReleaseAuthorization(
       resourceId: 'northstar.runtime:customization.application',
     },
     ADDRESS_CONNECTOR_CONFIGURE_BINDING,
+    // AI-EMPLOYEE-S1: the demo manager is the owner who manages AI employees.
+    AI_EMPLOYEE_MANAGE_BINDING,
     // TAX-2: the local demo's full role holds the tax catalog permissions.
     ...TAX_CATALOG_BINDINGS,
   ];
@@ -1193,6 +1211,7 @@ export async function provisionLocalDemoReleaseAuthorization(
       bindings.filter(
         (binding) =>
           binding !== ADDRESS_CONNECTOR_CONFIGURE_BINDING &&
+          binding !== AI_EMPLOYEE_MANAGE_BINDING &&
           !/:permission\.template_(?:publish|assign|disclose)_/u.test(
             binding.permissionId,
           ) &&
