@@ -25,6 +25,7 @@ import { WorkflowDefinitionSchema } from '../../packages/canonical-model/src/sch
 import {
   ADOPTED_COMPILER_SEMANTIC_PROFILE_VERSION,
   COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+  COMPILER_SEMANTIC_PROFILE_V4_VERSION,
 } from '../../packages/compiler/src/index.js';
 import { REVERSIBILITY_AGENT_READER } from '../../packages/canonical-model/src/reversibility.js';
 import { PASSIVE_RELEASE_MEMBERS } from '../../packages/compiler/src/reversibility.js';
@@ -191,21 +192,9 @@ test('a release compiled under the cut v3 profile emits the declaration the rele
 
 test('profile v3 is v2 plus the reversibility key and nothing else', () => {
   const { view, compiled } = compiledAppViewV3();
-  type Application = {
-    releaseManifest: {
-      projections: {
-        familyId: string;
-        artifactRoot: string;
-        requiredRuntimeCapability?: unknown;
-      }[];
-    };
-  };
-  const file = JSON.parse(
-    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
-  ) as { applications?: Application[]; application?: Application };
-  // The checked-in release may be a v2 lineage: compare with its head entry,
-  // the one compiled from today's authored package.
-  const head = (file.applications?.at(-1) ?? file.application)!;
+  // The head compiled under v2, the profile before the cut (the checked-in
+  // head is v4 since LIST-SEARCH-1, which adds the search key on top of v3).
+  const v2 = compileHeadAt(COMPILER_SEMANTIC_PROFILE_V2_VERSION).result.bundle;
   const agentFamily = 'northstar.compiler:projection-family.agent-discovery';
   const roots = (
     projections: readonly { familyId: string; artifactRoot: string }[],
@@ -217,43 +206,89 @@ test('profile v3 is v2 plus the reversibility key and nothing else', () => {
     );
   assert.deepEqual(
     roots(compiled.bundle.releaseManifest.projections),
-    roots(head.releaseManifest.projections),
+    roots(v2.releaseManifest.projections),
   );
   const { reversibility, ...rest } = view.projections.agent.payload as Record<
     string,
     unknown
   >;
   assert.ok(reversibility);
-  assert.deepEqual(rest, compiledAppView().projections.agent.payload);
+  const { reversibility: headReversibility, ...headRest } = compiledAppView()
+    .projections.agent.payload as Record<string, unknown>;
+  assert.deepEqual(headReversibility, reversibility);
+  assert.deepEqual(rest, headRest);
 });
 
-test('the adopted v2 release carries no declaration and keeps its agent-discovery floor (v3 is cut, not adopted)', () => {
+test('profile v4 is v3 plus the stored search key and nothing else', () => {
+  const { compiled } = compiledAppViewV3();
+  type Application = {
+    releaseManifest: {
+      compilerSemanticProfileVersion: string;
+      projections: { familyId: string; artifactRoot: string }[];
+    };
+  };
+  const file = JSON.parse(
+    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
+  ) as { applications: Application[] };
+  const head = file.applications.at(-1)!;
+  assert.equal(
+    head.releaseManifest.compilerSemanticProfileVersion,
+    COMPILER_SEMANTIC_PROFILE_V4_VERSION,
+  );
+  const storage = new Set([
+    'northstar.compiler:projection-family.storage-target',
+    'northstar.compiler:projection-family.storage-transition',
+  ]);
+  const roots = (
+    projections: readonly { familyId: string; artifactRoot: string }[],
+    changed: boolean,
+  ) =>
+    Object.fromEntries(
+      projections
+        .filter((projection) => storage.has(projection.familyId) === changed)
+        .map((projection) => [projection.familyId, projection.artifactRoot]),
+    );
+  assert.deepEqual(
+    roots(head.releaseManifest.projections, false),
+    roots(compiled.bundle.releaseManifest.projections, false),
+  );
+  const v3Storage = roots(compiled.bundle.releaseManifest.projections, true);
+  for (const [family, root] of Object.entries(
+    roots(head.releaseManifest.projections, true),
+  ))
+    assert.notEqual(root, v3Storage[family], family);
+});
+
+test('the adopted v4 head carries the declaration at floor 5; the v2 entries before it keep floor 2', () => {
   assert.equal(
     ADOPTED_COMPILER_SEMANTIC_PROFILE_VERSION,
-    COMPILER_SEMANTIC_PROFILE_V2_VERSION,
+    COMPILER_SEMANTIC_PROFILE_V4_VERSION,
   );
   assert.ok(
-    !Object.hasOwn(
+    Object.hasOwn(
       compiledAppView().projections.agent.payload as object,
       'reversibility',
     ),
   );
   type Application = {
+    attestation: { compilerSemanticProfileVersion: string };
     releaseManifest: {
       projections: { familyId: string; requiredRuntimeCapability: unknown }[];
     };
   };
   const file = JSON.parse(
     readFileSync('apps/web/release/app.compiled.json', 'utf8'),
-  ) as { applications?: Application[]; application?: Application };
-  // Every lineage entry is an adopted v2 release: none carries v3's floor.
-  const entries = file.applications ?? [file.application!];
-  assert.ok(entries.length > 0);
+  ) as { applications: Application[] };
+  const entries = file.applications;
+  assert.ok(entries.length > 1);
   for (const entry of entries)
     assert.deepEqual(agentCapability(entry.releaseManifest), {
       capabilityId: 'northstar.runtime:capability.agent-discovery',
-      // Today: assistant confirmations (2); main's floor, unchanged.
-      minimumVersion: 2,
+      minimumVersion:
+        entry.attestation.compilerSemanticProfileVersion ===
+        COMPILER_SEMANTIC_PROFILE_V4_VERSION
+          ? REVERSIBILITY_AGENT_READER
+          : 2,
     });
 });
 
@@ -343,7 +378,7 @@ test('a parent with a lifecycle but no read-back query holds in no state', () =>
   assert.deepEqual(parseReversibilityDeclaration(declaration), declaration);
 });
 
-test('the head compiled under the adopted v2 profile carries no declaration', () => {
+test('the head compiled under the v2 profile carries no declaration', () => {
   const { result } = compileHeadAt(COMPILER_SEMANTIC_PROFILE_V2_VERSION);
   const reference = result.bundle.releaseManifest.projections.find(
     (projection) =>
