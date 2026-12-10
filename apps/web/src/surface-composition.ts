@@ -469,7 +469,7 @@ async function present(
  * BOOKING-SLOT-UI §3.5 `booking.ownerStateNotAllowed`: the states the refused
  * operation's limit allows, in the record's own state words ("Quote or
  * Contract"), and the role it limits. A set's root carries no limit: its
- * members' own limits are read (the writer checks each member, 0138), and
+ * members' own limits are read (the writer checks each member, 0140), and
  * when they differ nothing is named. A state is named only by its label in
  * the release, never by its ID; null when any label is missing or no limit
  * applies (the sentence then names no states).

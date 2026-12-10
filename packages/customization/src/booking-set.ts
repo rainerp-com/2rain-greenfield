@@ -600,7 +600,7 @@ export function applyBookingSet(
     // Rules stay on members (amendment 9): the roots carry no eligibility or
     // block, so a set retire never removes a rule's anchor. BOOKING-SLOT-UI-3:
     // nor a member's state limit; the root's precondition stays true and the
-    // writer checks each member's own (booking_apply_kit, migration 0138).
+    // writer checks each member's own (booking_apply_kit, migration 0140).
     const { precondition: _limit, ...unlimited } = member;
     void _limit;
     const root = {

@@ -68,7 +68,7 @@ export const BOOKING_EXACT_SET_OPERATION_READER = 44;
 /** BOOKING-SLOT-UI slice 3 (§2.1 reader floor 3, §3.6): a booking operation
  * that carries a state limit needs the executor and `booking_apply` that
  * evaluate it; an older reader would ignore the limit silently. */
-export const BOOKING_STATE_LIMIT_OPERATION_READER = 107;
+export const BOOKING_STATE_LIMIT_OPERATION_READER = 109;
 /** The commands a state limit applies to; Cancel is never limited (C1). */
 export const BOOKING_LIMITED_COMMANDS: readonly string[] = Object.freeze([
   'hold',
