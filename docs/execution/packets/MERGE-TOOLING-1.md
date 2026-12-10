@@ -1,6 +1,6 @@
 # MERGE-TOOLING-1 — a shared-file merge conflict becomes one command
 
-Status: CI RUNNING
+Status: BUILT
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48604555048
 
 Branch `packet/MERGE-TOOLING-1` from origin/main 506750fd6. Tooling only: no product code, no migration, no rung. Owner request 2026-12-10 (~15 parallel lanes collide on the same derived files).
