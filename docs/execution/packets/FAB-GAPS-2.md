@@ -1,6 +1,6 @@
 # FAB-GAPS-2 — divide in computed values, later links on line tables, customer decisions on records without lines
 
-Status: CI RUNNING
+Status: BUILT
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48488563929
 Packet: three generic Customize blocks closing FAB-PROJECT-GAPS rows 5, 11, 12. Base `origin/main` `506750fd6` (+ `packet/FAB-PROJECT-AUDIT-1` merged for the audit and discovery test). No migration (next on main stays 0138). Critical path touched: `packages/postgres-provider/src/release-verification-service.ts` (one bound line). No stops.
 
@@ -29,6 +29,7 @@ Packet: three generic Customize blocks closing FAB-PROJECT-GAPS rows 5, 11, 12. 
 - `decide-link-locks-lineless-record` → an approved line-less record stays editable.
 
 ## Gates
+- Full CI green: run 48488563929 at `e0ffe2597` (conclusion success).
 - Local: `tsc` (both configs), eslint, prettier --check, `test/unit/fab-gaps-2.test.ts` 10/10, discovery 49/49, line-totals/derived/date-maths/ai-draft/link-later/line-rows/customize-screen/rung registry green; PostgreSQL `test/postgres/fab-gaps-2.test.ts` 2/2 on local PG 16. Full CI: the run on line 4.
 
 ## Test it yourself
