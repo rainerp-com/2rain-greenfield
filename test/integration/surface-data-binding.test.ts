@@ -10120,10 +10120,14 @@ test('ORDER-PARITY: order Lists sum their lines, link each row to its work, and 
     scope,
   );
   assert.equal(target.hash, `#${id('dataset', 'fulfillment_lines')}`);
+  // UI-POLISH-1: a View that only repeats the row's title link is dropped;
+  // the row's Actions cell is empty.
   for (const other of [shipped, draft]) {
-    const view = action(sales.html, other)!;
-    assert.equal(view.label, 'View');
-    assert.equal(new URL(view.href, 'http://fixture.local').hash, '');
+    assert.equal(action(sales.html, other), null);
+    assert.match(
+      row(sales.html, other),
+      /<td data-column-label="Actions" data-cell-role="actions"><\/td>/u,
+    );
   }
   // Progress re-enters current policy for the companies listed, every request
   // -- the page's and the sidebar's queue counts' (To receive sums purchase
@@ -10187,7 +10191,7 @@ test('ORDER-PARITY: order Lists sum their lines, link each row to its work, and 
     ),
   );
   // Nothing open can be stated, so no row promises the work.
-  assert.equal(action(withheld.html, open)?.label, 'View');
+  assert.equal(action(withheld.html, open), null); // UI-POLISH-1: no repeated View
   const refusedView = await renderSurfaceRuntimeWithData(
     f.view,
     salesUrl({ view: salesView('to_ship') }),
@@ -10392,8 +10396,8 @@ test('ORDER-PARITY: order Lists sum their lines, link each row to its work, and 
     scope,
   );
   assert.equal(receiving.hash, `#${id('dataset', 'purchasing_lines')}`);
-  assert.equal(action(orders.html, received)?.label, 'View');
-  assert.equal(action(orders.html, unpriced)?.label, 'View');
+  assert.equal(action(orders.html, received), null); // UI-POLISH-1: no repeated View
+  assert.equal(action(orders.html, unpriced), null); // UI-POLISH-1: no repeated View
   // The page read its query and each paged order's lines, nothing else.
   const binding = readCompiledSurfaceDataBinding(
     f.view,
@@ -10430,7 +10434,7 @@ test('ORDER-PARITY: order Lists sum their lines, link each row to its work, and 
     ),
   );
   assert.doesNotMatch(linesWithheld.html, /data-overdue-days=/u);
-  assert.equal(action(linesWithheld.html, late)?.label, 'View');
+  assert.equal(action(linesWithheld.html, late), null); // UI-POLISH-1: no repeated View
   const lateRefused = await renderSurfaceRuntimeWithData(
     f.view,
     purchaseUrl({ view: purchaseView('late') }),
@@ -10743,7 +10747,7 @@ test('SUPPLY-WARNINGS: the Sales orders List counts Blocked by supply and Reserv
   assert.equal(action(sales.html, elsewhere.orderId)?.label, 'Post shipment');
   assert.equal(action(sales.html, bolts.orderId)?.label, 'Fulfill');
   for (const order of [draft, closed])
-    assert.equal(action(sales.html, order.orderId)?.label, 'View');
+    assert.equal(action(sales.html, order.orderId), null); // UI-POLISH-1: no repeated View
   // The supply re-enters current policy for the List's company on every
   // request -- the page, each of the eight tab counts and the To ship queue
   // count (SPEED-1) -- query by query.
@@ -11363,7 +11367,9 @@ test('ORDER-PARITY: an invoice states its sales order through its own get, label
     [id('parameter', 'customer_invoice_get_legal_entity_scope')]: scope,
   }).toString()}`;
   const fact = (html: string) =>
-    /<div><dt>Sales order<\/dt><dd>([^<]*)<\/dd><\/div>/u.exec(html)?.[1];
+    /<div(?: data-field-quiet)?><dt>Sales order<\/dt><dd>([^<]*)<\/dd><\/div>/u.exec(
+      html,
+    )?.[1];
 
   const page = await renderSurfaceRuntimeWithData(f.view, path, gateways);
   assert.equal(page.statusCode, 200);
@@ -12701,7 +12707,9 @@ test('PAYABLES (PY-G): each order line shows its three-way match as the read mod
     [id('parameter', 'bill_comparison_get_legal_entity_scope')]: scope,
   }).toString()}`;
   const fact = (html: string) =>
-    /<div><dt>Purchase order<\/dt><dd>([^<]*)<\/dd><\/div>/u.exec(html)?.[1];
+    /<div(?: data-field-quiet)?><dt>Purchase order<\/dt><dd>([^<]*)<\/dd><\/div>/u.exec(
+      html,
+    )?.[1];
   const page = await renderSurfaceRuntimeWithData(
     f.view,
     billPath,

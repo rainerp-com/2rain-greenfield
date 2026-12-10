@@ -1187,7 +1187,30 @@ function renderCompositionFacts(
       surface.composition!.fields.find((column) => column.columnId === id)!
         .label,
     );
-  return `<section class="panel composition-facts" aria-label="Key facts"><dl class="composition-header-facts">${header.facts.map((id) => `<div><dt>${label(id)}</dt><dd>${h(data.fields.cells[id] ?? '—')}</dd></div>`).join('')}</dl></section>`;
+  const facts = header.facts.map((id) => {
+    const value = data.fields.cells[id] ?? '—';
+    return { value, quiet: isQuietFigure(value) };
+  });
+  return `<section class="panel composition-facts" aria-label="Key facts"><dl class="composition-header-facts">${header.facts.map((id, index) => `<div${facts[index]!.quiet ? ' data-field-quiet' : ''}><dt>${label(id)}</dt><dd>${h(facts[index]!.value)}</dd></div>`).join('')}</dl>${showAllFields(facts.filter((fact) => fact.quiet).length)}</section>`;
+}
+
+/**
+ * UI-POLISH-1: a summary block leads with what is known. A figure that is
+ * empty ("—") or zero (a derived amount or count nobody has moved yet, with
+ * or without its currency or unit) is quiet: it stays in the markup and is
+ * shown by the block's own "Show all fields" disclosure (CSS `:has`, so it
+ * works with scripts off).
+ */
+export function isQuietFigure(value: string | undefined): boolean {
+  if (value === undefined || value === '' || value === '—') return true;
+  return /^-?0(?:\.0+)?(?: [A-Za-z%()]{1,12})?$/u.test(value.trim());
+}
+
+/** The disclosure that reveals a block's quiet fields; nothing when none. */
+export function showAllFields(quiet: number): string {
+  return quiet > 0
+    ? `<details class="show-all-fields" data-show-all-fields><summary>Show all fields <span class="muted">(${String(quiet)} more)</span></summary></details>`
+    : '';
 }
 /** A dataset's row name: its primary cell, else its first column's. */
 function rowName(
@@ -1936,16 +1959,24 @@ export function renderCompositionFields(
       .filter(
         (column) => !header || column.showWhenEmpty || present(column.columnId),
       )
-      .map((column) => ({
-        orderKey: column.orderKey,
-        html: `<div><dt>${h(column.label)}</dt><dd>${h(data.fields.cells[column.columnId] ?? '—')}</dd></div>`,
-      })),
+      .map((column) => {
+        const value = data.fields.cells[column.columnId] ?? '—';
+        // Under a declared header a zero figure waits behind "Show all
+        // fields"; a field kept visible while empty stays shown.
+        const quiet = !!header && !column.showWhenEmpty && isQuietFigure(value);
+        return {
+          orderKey: column.orderKey,
+          quiet,
+          html: `<div${quiet ? ' data-field-quiet' : ''}><dt>${h(column.label)}</dt><dd>${h(value)}</dd></div>`,
+        };
+      }),
     ...blocks.map((block) => {
       const lines = block.columns
         .map((id) => data.fields.cells[id])
         .filter((value): value is string => !!value && value !== '—');
       return {
         orderKey: place(block.columns[0]!),
+        quiet: false,
         // One compact line on screen; printed documents keep one per line.
         html: `<div data-composition-block><dt>${h(block.label)}</dt><dd>${lines.length ? lines.map((line) => h(line)).join(', ') : '—'}</dd></div>`,
       };
@@ -1956,9 +1987,13 @@ export function renderCompositionFields(
   // repeated as this panel's heading.
   if (!cards.length) return '';
   // The first facts show; the rest wait under More details (round 3).
-  const shown = header ? cards.slice(0, 8) : cards;
-  const rest = header ? cards.slice(8) : [];
-  return `<section class="panel" data-composition-fields><h2>${h(header ? 'Details' : surface.label)}</h2><dl class="record-fields">${shown.map((card) => card.html).join('')}</dl>${rest.length ? `<details class="draft-more composition-more-fields"><summary>More details</summary><dl class="record-fields">${rest.map((card) => card.html).join('')}</dl></details>` : ''}</section>`;
+  // Quiet figures (UI-POLISH-1) do not take one of the eight places.
+  const loud = cards.filter((card) => !card.quiet);
+  const quiet = cards.filter((card) => card.quiet);
+  const lead = header ? new Set(loud.slice(0, 8)) : new Set(loud);
+  const shown = cards.filter((card) => lead.has(card) || card.quiet);
+  const rest = header ? loud.slice(8) : [];
+  return `<section class="panel" data-composition-fields><h2>${h(header ? 'Details' : surface.label)}</h2><dl class="record-fields">${shown.map((card) => card.html).join('')}</dl>${showAllFields(quiet.length)}${rest.length ? `<details class="draft-more composition-more-fields"><summary>More details</summary><dl class="record-fields">${rest.map((card) => card.html).join('')}</dl></details>` : ''}</section>`;
 }
 export function renderCompositionChildren(
   data: CompositionData,

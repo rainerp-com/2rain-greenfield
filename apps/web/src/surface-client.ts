@@ -7,6 +7,39 @@ import { createHash } from 'node:crypto';
  * field's own server-rendered action, and every answer is server HTML.
  */
 export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
+  // UI-POLISH-1: on a wide screen the sidebar's groups are disclosures that
+  // remember, in this browser and per person, which ones were closed. The
+  // group holding the current page always opens. Without this script, or
+  // when storage is refused, every group stays open.
+  const nav = document.querySelector('nav[data-nav-memory]');
+  if (!nav) return;
+  // Per person: the principal the account menu's diagnostics already show.
+  const principal = [...document.querySelectorAll('.shell-diagnostics dt')].find((term) => term.textContent === 'Principal')?.nextElementSibling?.textContent || '';
+  const key = 'northstar-nav-closed:' + principal;
+  const wide = window.matchMedia('(min-width: 901px)');
+  let closed = [];
+  try { closed = JSON.parse(localStorage.getItem(key) || '[]'); } catch { closed = []; }
+  if (!Array.isArray(closed)) closed = [];
+  const groups = [...nav.querySelectorAll('details.navigation-group')];
+  const name = (group) => group.querySelector(':scope > summary .nav-group-label')?.textContent || '';
+  const apply = () => {
+    if (!wide.matches) return;
+    for (const group of groups)
+      group.open = group.hasAttribute('data-current') || !closed.includes(name(group));
+  };
+  apply();
+  document.documentElement.setAttribute('data-nav-memory-ready', '');
+  for (const group of groups)
+    group.addEventListener('toggle', () => {
+      if (!wide.matches) return;
+      const label = name(group);
+      closed = closed.filter((entry) => entry !== label);
+      if (!group.open) closed.push(label);
+      try { localStorage.setItem(key, JSON.stringify(closed)); } catch {}
+    });
+  wide.addEventListener('change', apply);
+})();
+(() => {
   for (const form of document.querySelectorAll('[data-customize-action]')) {
     const progress = form.querySelector('[role="status"]');
     if (!progress) continue;
