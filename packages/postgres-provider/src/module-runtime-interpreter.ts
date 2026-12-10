@@ -2723,7 +2723,8 @@ export class PostgresModuleRuntimeInterpreter
    * in the record's stored company? Decided exactly as a direct get of the
    * target would be: the query boundary, the target get's own permission and,
    * for a company-owned target, the company read scope -- at this write's
-   * policy epoch. Anything undecidable is "no" (fail closed).
+   * policy epoch, for every active get of the target type. A missing get is
+   * "no"; a fault is not a decision and propagates (review N2).
    */
   async #authorizeLinkTargetRead(
     request: SemanticOperationExecutionRequest,
@@ -2743,22 +2744,33 @@ export class PostgresModuleRuntimeInterpreter
         }[];
       }
     ).queries;
-    const get = (Array.isArray(queries) ? queries : []).find(
-      (query) =>
-        query.queryType === 'get' &&
-        query.lifecycle === 'active' &&
-        query.sourceEntityId === targetEntityId,
+    // Review N4: every active get of the target type, in id order -- never
+    // the first one the catalog happens to list. The actor may read the
+    // target only if EVERY one of them allows it (fail closed).
+    const gets = (Array.isArray(queries) ? queries : [])
+      .filter(
+        (query) =>
+          query.queryType === 'get' &&
+          query.lifecycle === 'active' &&
+          query.sourceEntityId === targetEntityId &&
+          typeof query.queryId === 'string',
+      )
+      .map((query) => query.queryId as string)
+      .sort();
+    const definitions = gets.map((queryId) =>
+      registeredSemanticQueryFromPinnedView(view, queryId),
     );
-    const definition =
-      typeof get?.queryId === 'string'
-        ? registeredSemanticQueryFromPinnedView(view, get.queryId)
-        : undefined;
-    if (!definition) return false;
-    try {
-      const policy = await this.#validationReadPolicy(view.release.releaseId);
-      const current = (decision: { decision: string; policyVersion: string }) =>
-        decision.decision === 'ALLOW' &&
-        decision.policyVersion === request.policyVersion;
+    if (!definitions.length || definitions.some((definition) => !definition))
+      return false;
+    // Review N2: no catch-all here. A policy-store fault, a deadlock or a lost
+    // connection propagates under its own name and aborts the write (fail
+    // closed); only a decision that says "no" becomes "not readable".
+    const policy = await this.#validationReadPolicy(view.release.releaseId);
+    const current = (decision: { decision: string; policyVersion: string }) =>
+      decision.decision === 'ALLOW' &&
+      decision.policyVersion === request.policyVersion;
+    for (const definition of definitions) {
+      if (!definition) return false;
       const scope = definition.legalEntityScope?.operand.parameterId;
       if (scope) {
         if (company === null) return false;
@@ -2794,17 +2806,8 @@ export class PostgresModuleRuntimeInterpreter
         );
         if (!current(decision)) return false;
       }
-      return true;
-    } catch (error) {
-      // Review N2: a policy-store fault refuses the write under its own name
-      // (fail closed), never as "that record isn't available".
-      throw failure(
-        'MODULE_LINK_SET_POLICY_UNAVAILABLE',
-        'The permission check could not be completed. Try again.',
-        targetEntityId,
-        { cause: String(error) },
-      );
     }
+    return true;
   }
 
   async #authorizeValidationReads(
@@ -6384,6 +6387,19 @@ export const LINK_SET_REFUSALS = Object.freeze({
     message:
       "This record can't be edited, so its links can't be changed either.",
   },
+  // LINK-SET-LATER S2, review N1: a set to the value the link already has
+  // writes nothing and does not bump the revision (which would stop an open
+  // customer decide link and make a drafted invoice need re-drafting).
+  unchanged: {
+    code: 'MODULE_LINK_SET_UNCHANGED',
+    message: 'This link already points there, so nothing was changed.',
+  },
+  // Review N3: on a company-owned type the entry must name the record's
+  // company; a set is never addressed as "whichever row has the id".
+  company: {
+    code: 'MODULE_LINK_SET_COMPANY_REQUIRED',
+    message: 'Open this record from its company before changing its links.',
+  },
 } as const);
 
 /**
@@ -6455,6 +6471,9 @@ async function prepareLinkSet(
       'a link change names a link of its own record type',
       definition.operationId,
     );
+  // Review N3: the record's company is pinned by the entry, never inferred.
+  if (entity.legalEntity && !request.recordCompanyId)
+    throw linkSetRefusal('company', relation.relationId);
   // Step 1: the record, locked, in the company the write was authorized for
   // (pinned; `editCompany` comes from the locked owner read, never the body).
   const prior = await loadRawRecord(
@@ -6508,11 +6527,17 @@ async function prepareLinkSet(
     for (const update of updates)
       requirePrecondition(update.precondition, prior.values, 'prior');
     requirePrecondition(definition.precondition, prior.values, 'prior');
-  } catch {
+  } catch (error) {
+    // Review N2: only a precondition that does not hold is "can't be changed
+    // in its current state"; an unexecutable one keeps its own name.
+    if (
+      (error as { code?: unknown }).code !==
+      'MODULE_OPERATION_PRECONDITION_REFUSED'
+    )
+      throw error;
     throw linkSetRefusal('state', relation.relationId);
   }
-  // The prior link value, for the audit row. A set to the same target still
-  // writes (review N1, owed to S2: decide refuse or no-op before S3 emits).
+  // The prior link value, for the audit row and the "nothing changed" case.
   const priorValues: unknown[] = [input.recordId];
   const priorLink = (
     await client.query<{ target: string | null }>(
@@ -6568,6 +6593,10 @@ async function prepareLinkSet(
     if (found.archivedAt !== null)
       throw linkSetRefusal('unavailable', relation.relationId);
   }
+  // Review N1: after the target checks (so an unreadable target still reads
+  // as unavailable), a set to the stored value writes nothing.
+  if ((priorLink?.toLowerCase() ?? null) === (target?.toLowerCase() ?? null))
+    throw linkSetRefusal('unchanged', relation.relationId);
   // Step 4 (P4, A6): every validation rule of the type's active update
   // operations that reads through this link, against the NEW target.
   const projection = request.view.projections.formulaRule;
