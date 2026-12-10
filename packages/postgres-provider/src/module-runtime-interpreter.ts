@@ -1043,9 +1043,23 @@ export class PostgresModuleRuntimeInterpreter
     request: SemanticOperationNonAcceptedRequest,
   ): Promise<void> {
     const actor = await this.actorIssuer.issue(request.context);
+    const step = request.linkedStepRefusal;
     const metadata: EvidenceMetadataInput = Object.freeze({
       operationId: classified('INTERNAL', request.operationId),
       requestKind: classified('INTERNAL', 'generic-o0'),
+      // LINKED-STEP-MOVE amendment 14 (fix round 1 item 4): a refused step
+      // is findable from A -- its record, the step, the reason, B's move.
+      ...(step
+        ? {
+            linkedStep: classified('INTERNAL', {
+              recordId: step.recordId,
+              stepId: step.stepId,
+              reason: step.reason,
+              operationId: step.operationId,
+              engineCode: step.engineCode,
+            }),
+          }
+        : {}),
     });
     await this.#trust.recordNonAcceptedInvocation(
       request.context,
@@ -2452,6 +2466,15 @@ export class PostgresModuleRuntimeInterpreter
             const parent = accepted.command;
             const hooks: LinkedMoveHooks = {
               lockedEpoch: () => lockedPolicyVersion(client, request),
+              // Note §3.3 (fix round 1 item 3): B's decision is read on this
+              // write's connection, inside A's transaction.
+              onWriteConnection: (decide) =>
+                withRecordCompanyPolicyClient(
+                  this.pool,
+                  client,
+                  request.context,
+                  decide,
+                ),
               run: (target, recordId, expectedRevision, company) =>
                 this.#runLinkedMove(
                   client,
@@ -2476,7 +2499,6 @@ export class PostgresModuleRuntimeInterpreter
                     linkedDefinition,
                     prepared.compiled,
                     prepared.reviewed,
-                    linkedPlan.human,
                     movedCompanies.get(request) ?? null,
                     policyVersion,
                     hooks,
@@ -2788,7 +2810,8 @@ export class PostgresModuleRuntimeInterpreter
       definition: target.definition,
       idempotencyKey: parent.idempotencyKey,
       input: Object.freeze({ recordId, expectedRevision }),
-      inputDigest: parent.inputDigest,
+      // Fix round 1 item 7: B's invocation digests B's own input.
+      inputDigest: digestOperationInput({ recordId, expectedRevision }),
       parentGuards: parent.parentGuards,
       policyVersion,
       readBackDefinition: target.readBackDefinition,
@@ -2855,6 +2878,13 @@ export class PostgresModuleRuntimeInterpreter
               legalEntityId,
             ),
         );
+        // Fix round 1 item 2: B's transition occurrence is B's own -- recorded
+        // under B's action and sealed by B's child outbox row (the trust
+        // service's private path) -- never folded into A's.
+        await client.query(
+          "SELECT set_config('north_star.creation_action', $1, true)",
+          [request.definition.operationId],
+        );
         await executeMutationOnClient(
           client,
           storage,
@@ -2866,6 +2896,10 @@ export class PostgresModuleRuntimeInterpreter
           ),
           request.readBackDefinition.selections,
           this.#capabilityFactories,
+        );
+        await client.query(
+          "SELECT set_config('north_star.creation_action', $1, true)",
+          [parent.definition.operationId],
         );
         await validateSelectionSources(
           client,

@@ -326,11 +326,15 @@ export async function readMoveTarget(
 }
 
 /**
- * LINKED-STEP-MOVE (note §4, amendments 11-12): B's by-hand refusal, by its
- * code, to the step's reason. Anything unmapped is `refused` with the code
- * kept; the step never returns on a refusal.
+ * LINKED-STEP-MOVE (note §4, amendments 11-12; fix round 1 item 1): B's
+ * declared by-hand refusal, by its code, to the step's reason. Only these
+ * codes become a business refusal; anything else (a deadlock or
+ * serialization failure, a bug) is `null` and propagates unchanged to the
+ * trust write's retry and fault path.
  */
-export function refusalForMoveCode(code: string | null): LinkedStepRefusal {
+export function refusalForMoveCode(
+  code: string | null,
+): LinkedStepRefusal | null {
   switch (code) {
     case 'MODULE_REVISION_CONFLICT':
     case 'MODULE_MUTATION_PRECONDITION_FAILED':
@@ -338,8 +342,13 @@ export function refusalForMoveCode(code: string | null): LinkedStepRefusal {
       return 'stale';
     case 'MODULE_TRANSITION_GUARD_REFUSED':
       return 'rule';
+    case 'MOVE_APPROVAL_REQUIRED':
+    case 'MODULE_OPERATION_PRECONDITION_UNSUPPORTED':
+    case 'MODULE_RECORD_NOT_FOUND':
+    case 'CAPABILITY_MOVE_UNDECLARED':
+      return 'refused';
     default:
-      return code !== null && /^LINE_STOCK_/u.test(code) ? 'rule' : 'refused';
+      return code !== null && /^LINE_STOCK_/u.test(code) ? 'rule' : null;
   }
 }
 
@@ -626,6 +635,11 @@ export interface LinkedMoveRun {
  */
 export interface LinkedMoveHooks {
   readonly lockedEpoch: () => Promise<string>;
+  /**
+   * Note §3.3 (fix round 1 item 3): runs a policy decision on this write's
+   * connection, inside A's transaction (`withRecordCompanyPolicyClient`).
+   */
+  readonly onWriteConnection: <T>(decide: () => Promise<T>) => Promise<T>;
   readonly run: (
     target: LinkedMoveTarget,
     recordId: string,
@@ -656,7 +670,6 @@ export async function runLinkedMove(
   definition: RegisteredTransitionOperationDefinition,
   step: CompiledLinkedStep,
   reviewed: ReviewedLinkedMove,
-  human: string,
   movedCompany: string | null,
   policyVersion: string,
   hooks: LinkedMoveHooks | undefined,
@@ -716,14 +729,18 @@ export async function runLinkedMove(
   // Amendment 8a: the epoch is locked here and must be A's decision epoch.
   if ((await hooks.lockedEpoch()) !== policyVersion) throw refuse('tryAgain');
   // Note §3.3: the person's decision for B's move, as a by-hand press makes
-  // it, at A's epoch; on both branches (as R4).
-  const input = { recordId: a.target, expectedRevision: b.revision };
-  const decision = request.authorizeLinkedMove
-    ? await request.authorizeLinkedMove(
-        operationId,
-        input,
-        b.company,
-        policyVersion,
+  // it, at A's epoch; on both branches (as R4). Decided on this write's
+  // connection, inside A's transaction (fix round 1 item 3). The input is
+  // the reviewed revision (item 8), never B's live one.
+  const input = {
+    recordId: a.target,
+    expectedRevision: reviewed.targetRevision,
+  };
+  const authorize = request.authorizeLinkedMove;
+  const company = b.company;
+  const decision = authorize
+    ? await hooks.onWriteConnection(() =>
+        authorize(operationId, input, company, policyVersion),
       )
     : 'deny';
   if (decision === 'deny') throw refuse('permission');
@@ -731,33 +748,43 @@ export async function runLinkedMove(
   let command: AcceptedMutationCommand | null = null;
   if (reviewed.expect === 'move') {
     try {
-      command = await hooks.run(target, a.target, b.revision, b.company);
+      // Fix round 1 item 8: the writer gets the reviewed revision; a change
+      // since the review is the writer's own revision refusal (`stale`).
+      command = await hooks.run(
+        target,
+        a.target,
+        reviewed.targetRevision,
+        company,
+      );
     } catch (error) {
       if (error instanceof LinkedStepRefusalError) throw error;
+      // Fix round 1 item 1: only B's declared by-hand refusals become the
+      // step's refusal; a deadlock, a serialization failure or any other
+      // error propagates unchanged to the retry and fault path.
       const code = moduleCode(error);
-      // Note §4: a by-hand refusal never lets A move; database errors abort
-      // the transaction anyway, a logical one is raised here.
       const reason = refusalForMoveCode(code);
+      if (reason === null) throw error;
       throw refuse(
         reason,
-        code ?? 'linkedStep.move',
+        code,
         reason === 'rule' && error instanceof Error ? error.message : undefined,
       );
     }
   }
+  // Fix round 1 item 5: the definer derives B, B's operation, the outcome
+  // and the person from the release, A's stored link and this transaction's
+  // transition occurrences; only the request key, step, A and B's change
+  // document are named here, and each is verified there.
   try {
     await client.query(
-      'SELECT platform.record_linked_move_run($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      'SELECT platform.record_linked_move_run($1,$2,$3,$4,$5,$6)',
       [
+        request.view.release.releaseId,
         request.idempotencyKey,
         step.stepId,
         recordId,
         definition.operationId,
-        a.target,
-        operationId,
-        reviewed.expect === 'move' ? 'moved' : 'alreadyMoved',
         command?.change.changeDocumentId ?? null,
-        human,
       ],
     );
   } catch (error) {

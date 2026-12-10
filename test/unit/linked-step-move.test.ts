@@ -32,8 +32,10 @@ import {
 } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
+  LinkedStepRefusalError,
   linkedMoveOutcome,
   refusalForMoveCode,
+  runLinkedMove,
 } from '../../packages/postgres-provider/src/linked-step-runner.js';
 import { completeOp } from '../helpers/linked-step-fixture.js';
 import {
@@ -344,10 +346,160 @@ test("B's state names the outcome; B's by-hand refusals map to the step's reason
   );
   assert.equal(refusalForMoveCode('MODULE_TRANSITION_GUARD_REFUSED'), 'rule');
   assert.equal(refusalForMoveCode('LINE_STOCK_WAITING'), 'rule');
-  // Amendment 12: anything unmapped is `refused`.
+  // Amendment 12: the declared by-hand refusals that name no rule are
+  // `refused`.
   assert.equal(refusalForMoveCode('MOVE_APPROVAL_REQUIRED'), 'refused');
   assert.equal(refusalForMoveCode('MODULE_RECORD_NOT_FOUND'), 'refused');
-  assert.equal(refusalForMoveCode(null), 'refused');
+  // Fix round 1 item 1: anything undeclared is no business refusal at all.
+  assert.equal(refusalForMoveCode('MODULE_PROVIDER_FAILURE'), null);
+  assert.equal(refusalForMoveCode('40P01'), null);
+  assert.equal(refusalForMoveCode(null), null);
+});
+
+/** A move step's run over a fake connection: A links B, B is in from-state. */
+function fakeMoveRun(thrown: unknown) {
+  const storage = {
+    entities: [
+      {
+        entityId: 'a',
+        physicalTableName: 'a_rows',
+        legalEntity: { column: 'legal_entity_id' },
+        recordIdentity: { column: 'record_id' },
+        optimisticRevision: { column: 'revision' },
+        archive: { archivedAtColumn: 'archived_at' },
+      },
+      {
+        entityId: 'b',
+        physicalTableName: 'b_rows',
+        columns: [{ canonicalFieldId: 'b_state', physicalName: 'state' }],
+        legalEntity: { column: 'legal_entity_id' },
+        recordIdentity: { column: 'record_id' },
+        optimisticRevision: { column: 'revision' },
+        archive: { archivedAtColumn: 'archived_at' },
+      },
+    ],
+    relations: [
+      {
+        relationId: 'a_b',
+        sourceEntityId: 'a',
+        targetEntityId: 'b',
+        relationColumn: { physicalName: 'b_link' },
+      },
+    ],
+  };
+  const company = '00000000-0000-4000-8000-0000000000c0';
+  const aId = '00000000-0000-4000-8000-0000000000a1';
+  const bId = '00000000-0000-4000-8000-0000000000b1';
+  const client = {
+    query: async (sql: string) => {
+      if (sql.includes('AS target'))
+        return { rows: [{ revision: '2', company, target: bId }] };
+      if (sql.includes('AS state'))
+        return { rows: [{ revision: '5', company, state: 'reserved' }] };
+      throw new Error(`unexpected query: ${sql}`);
+    },
+  };
+  const step = {
+    operationId: 'b_send_out',
+    relationId: 'a_b',
+    stepId: 'a.step:b_send_out.move',
+    targetEntityId: 'b',
+    time: 'confirmation',
+    whenLinkEmpty: 'stop',
+    operationKind: 'move',
+  };
+  const request = {
+    input: { recordId: aId },
+    idempotencyKey: '00000000-0000-4000-8000-0000000000d1',
+    view: { release: { releaseId: '00000000-0000-4000-8000-0000000000e1' } },
+    authorizeLinkedMove: async () => 'allow',
+    linkedMoveTargets: [
+      {
+        stepId: step.stepId,
+        definition: {
+          operationId: 'b_send_out',
+          effect: {
+            entity: { targetId: 'b' },
+            stateFieldId: 'b_state',
+            fromStateId: 'reserved',
+            toStateId: 'out',
+          },
+        },
+      },
+    ],
+  };
+  const reviewed = {
+    stepId: step.stepId,
+    targetRecordId: bId,
+    targetRevision: 5,
+    expect: 'move',
+  };
+  return runLinkedMove(
+    client as never,
+    storage as never,
+    request as never,
+    {
+      operationId: 'a_complete',
+      effect: { entity: { targetId: 'a' } },
+    } as never,
+    step as never,
+    reviewed as never,
+    company,
+    'epoch-1',
+    {
+      lockedEpoch: async () => 'epoch-1',
+      onWriteConnection: (decide) => decide(),
+      run: async () => {
+        throw thrown;
+      },
+    },
+    (run) => run(),
+  );
+}
+
+test("fix round 1 item 1: a deadlock or serialization failure in B's move propagates unchanged; only declared refusals become the step's", async () => {
+  // The by-hand body translates a provider error and keeps its SQLSTATE,
+  // which the idempotent write's retry reads; the step must not hide it.
+  const deadlock = Object.assign(new Error('module provider rejected'), {
+    code: 'MODULE_PROVIDER_FAILURE',
+    providerMetadata: { sqlstate: '40P01' },
+  });
+  await assert.rejects(fakeMoveRun(deadlock), (error: unknown) => {
+    assert.equal(
+      error,
+      deadlock,
+      "a deadlock in B's move became a business refusal",
+    );
+    return true;
+  });
+  const serialization = Object.assign(new Error('could not serialize'), {
+    code: '40001',
+  });
+  await assert.rejects(fakeMoveRun(serialization), (error: unknown) => {
+    assert.equal(
+      error,
+      serialization,
+      "a serialization failure in B's move became a business refusal",
+    );
+    return true;
+  });
+  const bug = new TypeError('undefined is not a function');
+  await assert.rejects(fakeMoveRun(bug), (error: unknown) => {
+    assert.equal(error, bug, "a bug in B's move became a business refusal");
+    return true;
+  });
+  // A declared by-hand refusal is the step's refusal.
+  await assert.rejects(
+    fakeMoveRun(
+      Object.assign(new Error('changed'), { code: 'MODULE_REVISION_CONFLICT' }),
+    ),
+    (error: unknown) => {
+      assert.ok(error instanceof LinkedStepRefusalError, String(error));
+      assert.equal(error.reason, 'stale');
+      assert.equal(error.details.engineCode, 'MODULE_REVISION_CONFLICT');
+      return true;
+    },
+  );
 });
 
 test('the page says what the move step does, or why not, with a way forward (amendment 13)', () => {
@@ -452,4 +604,40 @@ test("amendment 1: B's run calls every listed by-hand function, in the by-hand o
   assert.match(body, /parentGuards: parent\.parentGuards/u);
   assert.match(body, /readBackDefinition: target\.readBackDefinition/u);
   assert.match(body, /editCompany: company/u);
+  // Fix round 1 item 7: B's invocation digests B's own input, never A's.
+  assert.match(
+    body,
+    /inputDigest: digestOperationInput\(\{ recordId, expectedRevision \}\)/u,
+  );
+  assert.doesNotMatch(body, /parent\.inputDigest/u);
+});
+
+test("fix round 1 items 3 and 8: B's decision is made on the write's connection; the writer gets the reviewed revision", () => {
+  const runner = readFileSync(
+    'packages/postgres-provider/src/linked-step-runner.ts',
+    'utf8',
+  );
+  const start = runner.indexOf('export async function runLinkedMove(');
+  const body = runner.slice(start, runner.indexOf('\n}\n', start));
+  // Item 3: the gateway's decision runs inside `onWriteConnection`.
+  assert.match(
+    body,
+    /await hooks\.onWriteConnection\(\(\) =>\s+authorize\(operationId, input, company, policyVersion\),?\s+\)/u,
+  );
+  // Item 8: the decision input and the writer both take the reviewed
+  // revision, never B's live one.
+  assert.match(body, /expectedRevision: reviewed\.targetRevision/u);
+  assert.match(
+    body,
+    /hooks\.run\(\s+target,\s+a\.target,\s+reviewed\.targetRevision,/u,
+  );
+  assert.doesNotMatch(body, /expectedRevision: b\.revision/u);
+  const interpreter = readFileSync(
+    'packages/postgres-provider/src/module-runtime-interpreter.ts',
+    'utf8',
+  );
+  assert.match(
+    interpreter,
+    /onWriteConnection: \(decide\) =>\s+withRecordCompanyPolicyClient\(\s+this\.pool,\s+client,\s+request\.context,\s+decide,\s+\)/u,
+  );
 });

@@ -734,6 +734,56 @@ export interface SemanticOperationNonAcceptedRequest {
   readonly policyDecision: 'ALLOW' | 'DENY';
   readonly policyVersion: string;
   readonly view: IssuedRequestRuntimeView;
+  /**
+   * LINKED-STEP-MOVE amendment 14 (fix round 1 item 4): a refused linked
+   * step leaves a findable trace on A -- A's record, the step, its reason
+   * and B's operation -- in the non-accepted invocation's metadata.
+   */
+  readonly linkedStepRefusal?: LinkedStepRefusalTrace;
+}
+
+/** LINKED-STEP-MOVE amendment 14: what a refused step records on A. */
+export interface LinkedStepRefusalTrace {
+  readonly recordId: string | null;
+  readonly stepId: string;
+  readonly reason: string;
+  readonly operationId: string | null;
+  readonly engineCode: string | null;
+}
+
+/** The trace of a refused linked step, read from its typed error. */
+export function linkedStepRefusalTrace(
+  error: unknown,
+  input: unknown,
+): LinkedStepRefusalTrace | undefined {
+  if (
+    typeof error !== 'object' ||
+    error === null ||
+    (error as { code?: unknown }).code !== 'MODULE_LINKED_STEP_REFUSED'
+  )
+    return undefined;
+  const details = (error as { details?: unknown }).details;
+  if (typeof details !== 'object' || details === null) return undefined;
+  const text = (key: string) => {
+    const value = (details as Record<string, unknown>)[key];
+    return typeof value === 'string' ? value : null;
+  };
+  const stepId = text('stepId');
+  const reason = text('reason');
+  if (!stepId || !reason) return undefined;
+  const recordId =
+    typeof input === 'object' &&
+    input !== null &&
+    typeof (input as { recordId?: unknown }).recordId === 'string'
+      ? (input as { recordId: string }).recordId
+      : null;
+  return Object.freeze({
+    recordId,
+    stepId,
+    reason,
+    operationId: text('operationId'),
+    engineCode: text('engineCode'),
+  });
 }
 
 export interface TrustedSemanticOperationInvocation {
@@ -2200,6 +2250,10 @@ export class SemanticOperationGateway {
           stableFailureCode(error),
           outcome === 'DENIED' ? 'DENY' : policyDecision,
           policyVersion,
+          linkedStepRefusalTrace(
+            error,
+            isRecord(requestInput) ? requestInput.input : undefined,
+          ),
         );
       }
       throw typedOperationFailure(error);
@@ -2214,6 +2268,7 @@ export class SemanticOperationGateway {
     failureCode: string,
     policyDecision: 'ALLOW' | 'DENY',
     policyVersion: string,
+    linkedStepRefusal?: LinkedStepRefusalTrace,
   ): Promise<void> {
     if (!this.executor) return;
     await this.executor.recordNonAccepted(
@@ -2226,6 +2281,7 @@ export class SemanticOperationGateway {
         policyDecision,
         policyVersion,
         view,
+        ...(linkedStepRefusal ? { linkedStepRefusal } : {}),
       }),
     );
   }

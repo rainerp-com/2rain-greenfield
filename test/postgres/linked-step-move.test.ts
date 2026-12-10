@@ -257,6 +257,32 @@ test('M-T1: one confirmation completes the delivery and sends the visit out; bot
     ).rows[0];
     assert.ok(parent, "B's invocation does not share A's correlation");
     assert.equal(parent.request_id, invocation?.request_id);
+    // Fix round 1 item 2: each move's transition occurrence is its own --
+    // recorded under its own action and sealed by its own event.
+    const occurrence = async (recordId: string) =>
+      (
+        await s.admin.query<{ action_id: string; domain_event_id: string }>(
+          `SELECT o.action_id,b.domain_event_id FROM platform.record_creation_occurrences o
+             JOIN platform.record_creation_batches b USING (tenant_id,environment_id,writer_xid,request_id,action_id)
+            WHERE o.record_id=$1 AND o.kind='transitioned'`,
+          [recordId],
+        )
+      ).rows;
+    const bEvent = (
+      await s.admin.query<{ domain_event_id: string }>(
+        'SELECT domain_event_id FROM platform.trust_action_invocations WHERE invocation_id=$1',
+        [moved.invocation_id],
+      )
+    ).rows[0]!.domain_event_id;
+    assert.deepEqual(
+      await occurrence(s.visit.recordId),
+      [{ action_id: sendOutOp, domain_event_id: bEvent }],
+      "B's move was not recorded as its own occurrence under its own event",
+    );
+    assert.deepEqual(
+      (await occurrence(s.delivery.recordId)).map((o) => o.action_id),
+      [completeOp],
+    );
     // On A: its change document lists the move step.
     const aDoc = (
       await s.admin.query<{ changes: { fieldId: string }[] }>(
@@ -362,6 +388,25 @@ test('M-T6: a rule bound to Send out refuses -> its own message, the delivery is
     assert.equal(await s.deliveryRevision(), before);
     assert.equal(await s.visitState(), RESERVED);
     assert.equal((await s.runs()).length, 0);
+    // Amendment 14 (fix round 1 item 4): the refused confirm is findable
+    // from A -- its failed invocation names A, the step, why and B's move.
+    const traces = (
+      await s.admin.query<{ trace: Record<string, unknown> }>(
+        `SELECT metadata->'linkedStep'->'value' AS trace FROM platform.trust_action_invocations
+          WHERE action_id=$1 AND outcome='FAILED' AND failure_code='MODULE_LINKED_STEP_REFUSED'
+            AND metadata->'linkedStep'->'value'->>'recordId'=$2`,
+        [completeOp, s.delivery.recordId],
+      )
+    ).rows;
+    assert.equal(traces.length, 1, 'the refused Send out left no trace on A');
+    assert.deepEqual(
+      {
+        stepId: traces[0]!.trace.stepId,
+        reason: traces[0]!.trace.reason,
+        operationId: traces[0]!.trace.operationId,
+      },
+      { stepId: moveStepId, reason: 'rule', operationId: sendOutOp },
+    );
     // By hand the same rule refuses Send out.
     await assert.rejects(s.byHand('send_out'));
   });
@@ -553,5 +598,119 @@ test('M-T15: the customer Decide door refuses a move that does a linked step (de
       for (const transition of machine.transitions)
         delete transition.linkedSteps;
     assert.equal(await edge(plain), 1);
+  });
+});
+
+test('M-T4c: reviewed already Out, then the visit is edited (still Out, new revision) -> stale, never "already Out"', async () => {
+  await within('m-t4c', 'Gate 15', async (s) => {
+    await s.byHand('send_out');
+    const prepared = await s.review();
+    assert.equal(prepared.review.moveLines?.[0]?.outcome, 'alreadyMoved');
+    const { table } = await s.raw();
+    await s.admin.query(
+      `UPDATE north_star_module."${table}" SET revision=revision+1 WHERE record_id=$1`,
+      [s.visit.recordId],
+    );
+    const before = await s.deliveryRevision();
+    await assert.rejects(s.confirm(prepared, key(42)), refusedWith('stale'));
+    assert.equal(await s.deliveryRevision(), before);
+    assert.equal((await s.runs()).length, 0);
+  });
+});
+
+test("M-T16: B's move history survives a release that retires the move (fix round 1 item 6)", async () => {
+  await within('m-t16', 'Gate 16', async (s) => {
+    const prepared = await s.review();
+    await s.confirm(prepared, key(16));
+    const [run] = (
+      await s.admin.query<Record<string, unknown>>(
+        'SELECT * FROM platform.linked_move_runs WHERE b_record=$1',
+        [s.visit.recordId],
+      )
+    ).rows;
+    assert.ok(run);
+    // A run recorded under an earlier release, by a move that release had
+    // and the current one does not (a fixture row: the definer writes only
+    // what the current transaction did).
+    const retired = `${NS}:operation.custom_visit_action_retired_send_out`;
+    const earlier = randomUUID();
+    const fixture = await s.admin.connect();
+    try {
+      await fixture.query('BEGIN');
+      await fixture.query("SET LOCAL session_replication_role = 'replica'");
+      await fixture.query(
+        `INSERT INTO platform.linked_move_runs (tenant_id,environment_id,parent_request_key,step_id,release_id,a_record,
+           a_operation,b_record,b_entity,b_operation,b_read_permission,outcome,b_change_document_id,human_id,created_at)
+         SELECT tenant_id,environment_id,$2,step_id,$3,a_record,a_operation,b_record,b_entity,$4,b_read_permission,
+                'alreadyMoved',NULL,human_id,created_at - interval '1 day'
+           FROM platform.linked_move_runs WHERE b_record=$1`,
+        [s.visit.recordId, randomUUID(), earlier, retired],
+      );
+      await fixture.query('COMMIT');
+    } finally {
+      fixture.release();
+    }
+    const shown = await s.world.runtime.entry.run(manager, (view) =>
+      s.world.runtime.operationGateway.readLinkedMoveRuns(
+        view,
+        s.visit.recordId,
+      ),
+    );
+    assert.deepEqual(
+      shown.map((line) => line.bOperation),
+      [retired, sendOutOp],
+      "B's history lost the run of a move the current release retired",
+    );
+  });
+});
+
+test("M-T17: the join row is the definer's own -- a call naming an A that did not move in this transaction is refused (fix round 1 item 5)", async () => {
+  await within('m-t17', 'Gate 17', async (s) => {
+    const prepared = await s.review();
+    await s.confirm(prepared, key(17));
+    const [run] = (
+      await s.admin.query<{
+        tenant_id: string;
+        environment_id: string;
+        release_id: string;
+        step_id: string;
+        a_record: string;
+        a_operation: string;
+        human_id: string;
+      }>(
+        'SELECT tenant_id,environment_id,release_id,step_id,a_record,a_operation,human_id FROM platform.linked_move_runs WHERE b_record=$1',
+        [s.visit.recordId],
+      )
+    ).rows;
+    assert.ok(run);
+    const forger = await s.admin.connect();
+    try {
+      await forger.query('BEGIN');
+      await forger.query(
+        `SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),
+                set_config('north_star.principal_id',$3,true)`,
+        [run.tenant_id, run.environment_id, run.human_id],
+      );
+      // The delivery completed in an earlier transaction and the visit is
+      // Out: a fresh request key would otherwise read as "already Out".
+      await assert.rejects(
+        forger.query(
+          'SELECT platform.record_linked_move_run($1,$2,$3,$4,$5,$6)',
+          [
+            run.release_id,
+            randomUUID(),
+            run.step_id,
+            run.a_record,
+            run.a_operation,
+            null,
+          ],
+        ),
+        /linkedStep\.unavailable/u,
+      );
+    } finally {
+      await forger.query('ROLLBACK').catch(() => undefined);
+      forger.release();
+    }
+    assert.equal((await s.runs()).length, 1);
   });
 });

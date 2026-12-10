@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "linked-move-atomic",
-      "claim": "Note \u00a74 (amendment 15): a refusal of B's move raises, so A never completes while B stays Reserved. The mutant returns when B's move is refused for permission (a logical refusal, no database error); M-T7 observes the half state: the confirm succeeds, the delivery moves and the visit does not.",
+      "claim": "Note §4 (amendment 15): a refusal of B's move raises, so A never completes while B stays Reserved. The mutant returns when B's move is refused for permission (a logical refusal, no database error); M-T7 observes the half state: the confirm succeeds, the delivery moves and the visit does not.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
       "original": "  if (decision === 'deny') throw refuse('permission');\n",
       "replacement": "  if (decision === 'deny')\n    return { stepId: step.stepId, targetRecordId: a.target, outcome: 'moved', command: null };\n",
@@ -21,8 +21,44 @@
       ]
     },
     {
+      "name": "linked-move-retry-propagates",
+      "claim": "Fix round 1 item 1 (review C1): only B's declared by-hand refusals become the step's refusal; a deadlock or serialization failure (and any other error) propagates unchanged, SQLSTATE and all, to the idempotent write's retry and fault path. The mutant maps every error to a business refusal again; the unit test sees a translated 40P01 come back as MODULE_LINKED_STEP_REFUSED.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "      if (reason === null) throw error;\n",
+      "replacement": "      if (reason === null && code === '') throw error;\n",
+      "test": {
+        "files": ["test/unit/linked-step-move.test.ts"],
+        "namePattern": "^(?:fix\\ round\\ 1\\ item\\ 1\\:\\ a\\ deadlock\\ or\\ serialization\\ failure\\ in\\ B\\'s\\ move\\ propagates\\ unchanged\\;\\ only\\ declared\\ refusals\\ become\\ the\\ step\\'s)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-step-move.test.ts",
+          "name": "fix round 1 item 1: a deadlock or serialization failure in B's move propagates unchanged; only declared refusals become the step's",
+          "expected": "a deadlock in B's move became a business refusal"
+        }
+      ]
+    },
+    {
+      "name": "linked-move-own-occurrence",
+      "claim": "Fix round 1 item 2 (review C2): B's transition occurrence is recorded under B's own action and sealed by B's child event, never folded into A's. The mutant records B's move under A's action (the bound parameter stays referenced; only its value changes); the definer finds no move of B under B's action in this transaction and refuses the join row, so M-T1's confirm is refused.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        await client.query(\n          \"SELECT set_config('north_star.creation_action', $1, true)\",\n          [request.definition.operationId],\n        );\n        await executeMutationOnClient(\n",
+      "replacement": "        await client.query(\n          \"SELECT set_config('north_star.creation_action', $1, true)\",\n          [parent.definition.operationId],\n        );\n        await executeMutationOnClient(\n",
+      "test": {
+        "files": ["test/postgres/linked-step-move.test.ts"],
+        "namePattern": "^(?:M\\-T1\\:\\ one\\ confirmation\\ completes\\ the\\ delivery\\ and\\ sends\\ the\\ visit\\ out\\;\\ both\\ records\\ are\\ audited)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-move.test.ts",
+          "name": "M-T1: one confirmation completes the delivery and sends the visit out; both records are audited",
+          "expected": "linkedStep.stale"
+        }
+      ]
+    },
+    {
       "name": "linked-move-permission",
-      "claim": "Note \u00a73.3: the gateway makes the by-hand decision for B's move permission at confirm; with Send out revoked after the review, the confirm is refused. The mutant ignores the DENY in `authorizeLinkedMove`; M-T7 sees the visit sent out by a person without the permission.",
+      "claim": "Note §3.3: the gateway makes the by-hand decision for B's move permission at confirm; with Send out revoked after the review, the confirm is refused. The mutant ignores the DENY in `authorizeLinkedMove`; M-T7 sees the visit sent out by a person without the permission.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
       "original": "    if (permission.decision !== 'ALLOW') return 'deny';\n",
       "replacement": "    if (permission.decision !== 'ALLOW' && Date.now() < 0) return 'deny';\n",
@@ -40,7 +76,7 @@
     },
     {
       "name": "linked-move-own-rules",
-      "claim": "Note \u00a73.4 (amendment 1): B's own rules run in B's by-hand body. The mutant hands B's run a view without the rule projection; M-T6 sees a Send out the rule refuses by hand go through.",
+      "claim": "Note §3.4 (amendment 1): B's own rules run in B's by-hand body. The mutant hands B's run a view without the rule projection; M-T6 sees a Send out the rule refuses by hand go through.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "      view: parent.view,\n",
       "replacement": "      view: {\n        ...parent.view,\n        projections: { ...parent.view.projections, formulaRule: undefined },\n      } as typeof parent.view,\n",
@@ -58,25 +94,25 @@
     },
     {
       "name": "linked-move-reviewed-revision",
-      "claim": "Note \u00a76 / R1 analog (amendment 15, split): B's revision at confirm must equal the reviewed one. The mutant drops the compare; M-T4b sees a visit edited after the review sent out anyway.",
+      "claim": "Note §6 / R1 analog (amendment 15, split): B's revision at confirm must equal the reviewed one. Fix round 1 item 8 hands the writer the reviewed revision, so a reviewed move is also refused by the writer's own revision check; an already-moved B has no writer, so the compare is its only guard. The mutant drops the compare; M-T4c sees a visit edited after an 'already Out' review recorded as already Out.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
       "original": "  if (b.revision !== reviewed.targetRevision) throw refuse('stale');\n",
       "replacement": "  if (b.revision !== reviewed.targetRevision && b.revision < 0)\n    throw refuse('stale');\n",
       "test": {
         "files": ["test/postgres/linked-step-move.test.ts"],
-        "namePattern": "^(?:M\\-T4b:\\ the\\ visit\\ edited\\ after\\ the\\ review\\ \\(same\\ state,\\ new\\ revision\\)\\ \\->\\ stale,\\ nothing\\ moved)$"
+        "namePattern": "^(?:M\\-T4c\\:\\ reviewed\\ already\\ Out\\,\\ then\\ the\\ visit\\ is\\ edited\\ \\(still\\ Out\\,\\ new\\ revision\\)\\ \\-\\>\\ stale\\,\\ never\\ \\\"already\\ Out\\\")$"
       },
       "kills": [
         {
           "file": "test/postgres/linked-step-move.test.ts",
-          "name": "M-T4b: the visit edited after the review (same state, new revision) -> stale, nothing moved",
+          "name": "M-T4c: reviewed already Out, then the visit is edited (still Out, new revision) -> stale, never \"already Out\"",
           "expected": "Missing expected rejection"
         }
       ]
     },
     {
       "name": "linked-move-reviewed-outcome",
-      "claim": "Note \u00a76 / R1 analog (amendment 15, split): the outcome at confirm must equal the reviewed one. The mutant drops the compare; M-T3b records \"already Out\" for a visit that is Reserved.",
+      "claim": "Note §6 / R1 analog (amendment 15, split): the outcome at confirm must equal the reviewed one. The mutant drops the compare; M-T3b records \"already Out\" for a visit that is Reserved.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
       "original": "  if (linkedMoveOutcome(target, b.state) !== reviewed.expect)\n",
       "replacement": "  if (linkedMoveOutcome(target, b.state) !== reviewed.expect && b.revision < 0)\n",
@@ -112,7 +148,7 @@
     },
     {
       "name": "linked-move-audit-b",
-      "claim": "Note \u00a77 (amendment 16): B's move leaves its own accepted invocation and change document, as a manual press does. The mutant drops the child evidence; M-T1 finds no change document for B's move.",
+      "claim": "Note §7 (amendment 16): B's move leaves its own accepted invocation and change document, as a manual press does. The mutant drops the child evidence; M-T1 finds no change document for B's move.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "            ...(linkedCommands.length ? { linkedCommands } : {}),\n",
       "replacement": "            ...(linkedCommands.length < 0 ? { linkedCommands } : {}),\n",
@@ -130,7 +166,7 @@
     },
     {
       "name": "linked-move-parent-guards",
-      "claim": "Note \u00a73.4 (amendment 1b): B's derived request carries the catalog's parent guards, as the by-hand press does. The mutant passes none; the architecture test sees it (the fixture's B has no parent, so no PostgreSQL scene can observe it).",
+      "claim": "Note §3.4 (amendment 1b): B's derived request carries the catalog's parent guards, as the by-hand press does. The mutant passes none; the architecture test sees it (the fixture's B has no parent, so no PostgreSQL scene can observe it).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "      parentGuards: parent.parentGuards,\n",
       "replacement": "      parentGuards: [],\n",
@@ -215,6 +251,24 @@
           "file": "test/postgres/linked-step-move.test.ts",
           "name": "M-T15: the customer Decide door refuses a move that does a linked step (definer, amendment 6)",
           "expected": "a stepped move was admitted as a Decide edge"
+        }
+      ]
+    },
+    {
+      "name": "linked-move-join-derived",
+      "claim": "Fix round 1 item 5 (review C12): platform.record_linked_move_run trusts no argument -- A must have moved in this transaction under A's action, B and the outcome are derived. The mutant drops the 'A moved here' check (every variable and bound parameter stays referenced); M-T17's forged call naming an A completed in an earlier transaction writes a join row.",
+      "file": "db/migrations/0138_linked_move_runs.sql",
+      "original": "  IF b IS NULL OR a_company IS NULL OR NOT EXISTS (SELECT FROM platform.record_creation_occurrences o\n",
+      "replacement": "  IF b IS NULL OR a_company IS NULL OR NOT EXISTS (SELECT WHERE true) AND EXISTS (SELECT FROM platform.record_creation_occurrences o\n",
+      "test": {
+        "files": ["test/postgres/linked-step-move.test.ts"],
+        "namePattern": "^(?:M\\-T17\\:\\ the\\ join\\ row\\ is\\ the\\ definer\\'s\\ own\\ \\-\\-\\ a\\ call\\ naming\\ an\\ A\\ that\\ did\\ not\\ move\\ in\\ this\\ transaction\\ is\\ refused\\ \\(fix\\ round\\ 1\\ item\\ 5\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-move.test.ts",
+          "name": "M-T17: the join row is the definer's own -- a call naming an A that did not move in this transaction is refused (fix round 1 item 5)",
+          "expected": "Missing expected rejection"
         }
       ]
     }
