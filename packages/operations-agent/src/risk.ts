@@ -63,6 +63,14 @@ export function operationRisk(
       riskClass: 'needsYes',
       reason: 'Changing these resource reservations needs your OK.',
     };
+  // LINK-SET-LATER S1 (confirm2 B2): a link change runs only after a
+  // person's yes, whatever its catalog says about confirmation. The plan is
+  // not run at once and the yes on the plan card is the confirmation.
+  if (kind === 'setRelationEffect')
+    return {
+      riskClass: 'needsYes',
+      reason: 'Changing a link needs your OK.',
+    };
   if (tier === 'o1')
     return {
       riskClass: 'needsYes',
