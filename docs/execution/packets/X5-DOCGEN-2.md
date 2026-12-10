@@ -5,7 +5,7 @@ CI tier: pending full
 
 Cloud lane, 2026-12-10, `packet/X5-DOCGEN-2` from `origin/main` `506750fd` (BILLING-BINDINGS-1B part 1 and 1B2 merged:
 `relaxNotNull` is on main, so W4 holds for a published invoice type). Design `docs/design-notes/X5-DOCGEN.md` §8 row 2.
-Tier Critical: migration `0139_open_item_consumed_once.sql` (number assigned by the orchestrator), the core reader,
+Tier Critical: migration `0138_open_item_consumed_once.sql` (number assigned by the orchestrator), the core reader,
 the issue fence, `engines.manifest.json`. Surface reader rung `DOCGEN_BILL_SURFACE_READER` 107 (renumber-rungs).
 PostgreSQL shard 78 (76, 77 reserved gaps). Labour: route 1 (§9.2). Stops taken: none.
 
