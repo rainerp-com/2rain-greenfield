@@ -1,7 +1,7 @@
 # X5-DOCGEN-2 — Bill: a record's lines billed once onto a taxed invoice, fenced, posted by issue
 
 Status: CI RUNNING
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48526521766
 
 Cloud lane, 2026-12-10, `packet/X5-DOCGEN-2`, `origin/main` merged at `931bf915`. Design `docs/design-notes/X5-DOCGEN.md`
 §8 row 2. Tier Critical: migration `0138_open_item_consumed_once.sql`, the core reader, the issue fence,
@@ -45,7 +45,7 @@ lines (D15), withdraw committed (D15b), earned day (D17), header fence and hold 
 
 - Local (Node 22.23.5, PostgreSQL 16, docker shim): tsc (both), eslint, prettier, unit 1403/1403; `docgen-bill` 18/18;
   `check-schema` PASS (138); all 15 controls red for their declared kills and restored, after the renumber to 0138.
-- Full CI: PENDING.
+- Full CI: run 48526521766 on `54ec121a` (fix round 1).
 
 ## Test it yourself
 
