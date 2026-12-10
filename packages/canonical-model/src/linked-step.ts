@@ -20,7 +20,7 @@ export const LINKED_STEP_OPERATION_READER = 103;
  * reads Hand over only), so a release declaring one asks for this rung.
  * Operation family; next above the base's top, renumbered at merge.
  */
-export const LINKED_STEP_RETURN_OPERATION_READER = 106;
+export const LINKED_STEP_RETURN_OPERATION_READER = 108;
 
 /** The one refusal code family a step raises (`linkedStep.<reason>`). */
 export const LINKED_STEP_REFUSALS = [
@@ -183,7 +183,7 @@ export function linkableBooking(operation: {
   };
 }
 
-/** S2: does any active move step into a Return (rung 106)? */
+/** S2: does any active move step into a Return (rung 108)? */
 export function declaresLinkedReturn(revision: unknown): boolean {
   const source = revision as Partial<StepSource> | null;
   if (!Array.isArray(source?.stateMachines)) return false;

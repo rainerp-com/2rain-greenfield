@@ -3,7 +3,7 @@
 Status: CI RUNNING
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48484422552
 
-Tier Critical (booking writes, grant path, migration). Base `origin/main` `506750fd6`; branch `packet/LINKED-STEP-S2`. Design `docs/design-notes/LINKED-STEP.md` §11 S2, rulings Q8, R1-R5; S1 record `LINKED-STEP-S1.md`. Migration `0138_linked_step_return.sql` (next on the base; renumbered at integration). Reader rung 106 (`LINKED_STEP_RETURN_OPERATION_READER`, operation family, renumbered at merge). Shard `postgres-80` (76-79 reserved for parallel lanes). Why: WALKTHROUGH-REAUDIT-1 item 3 (check-in must return the unit). Stops: none.
+Tier Critical (booking writes, grant path, migration). Base `origin/main` `506750fd6`; branch `packet/LINKED-STEP-S2`. Design `docs/design-notes/LINKED-STEP.md` §11 S2, rulings Q8, R1-R5; S1 record `LINKED-STEP-S1.md`. Migration `0139_linked_step_return.sql` (next on the base; renumbered at integration). Reader rung 106 (`LINKED_STEP_RETURN_OPERATION_READER`, operation family, renumbered at merge). Shard `postgres-80` (76-79 reserved for parallel lanes). Why: WALKTHROUGH-REAUDIT-1 item 3 (check-in must return the unit). Stops: none.
 
 ## Claims
 1. `addLinkedStep` takes Return (`return` on a unit or pool `booking.fulfilment/v1` role, confirmed by a person) as the second linkable operation on the same member; admission refuses anything else by `A linked step does Hand over or Return on a unit or pool booking of the linked record type.` (class: `cannot hand over or return a class booking`). A release with a Return step asks for rung 106 (a 103 runtime would refuse it at review).
