@@ -34,8 +34,8 @@ CREATE TABLE platform.work_schedule_revisions (
   -- Active: open, or ending the day before the worker's next schedule starts
   -- (derived by Set). Ended: End gave it a last day. Withdrawn: End before it
   -- started; its range is empty, so it leaves the exclusion and has no shifts.
-  CHECK (CASE state WHEN 'withdrawn' THEN effective_to = effective_from
-    WHEN 'ended' THEN effective_to > effective_from
+  CHECK (CASE state WHEN 'withdrawn' THEN effective_to IS NOT NULL AND effective_to = effective_from
+    WHEN 'ended' THEN effective_to IS NOT NULL AND effective_to > effective_from
     ELSE effective_to IS NULL OR effective_to > effective_from END),
   CHECK (jsonb_typeof(pattern) = 'object'),
   CHECK (date_trunc('second',recorded_at) = recorded_at),
@@ -61,8 +61,8 @@ CREATE TABLE platform.work_schedule_heads (
   pattern_id text NOT NULL, pattern jsonb NOT NULL, cycle_start date NOT NULL,
   state text NOT NULL CHECK (state IN ('active','ended','withdrawn')),
   PRIMARY KEY (tenant_id,environment_id,schedule_id),
-  CHECK (CASE state WHEN 'withdrawn' THEN effective_to = effective_from
-    WHEN 'ended' THEN effective_to > effective_from
+  CHECK (CASE state WHEN 'withdrawn' THEN effective_to IS NOT NULL AND effective_to = effective_from
+    WHEN 'ended' THEN effective_to IS NOT NULL AND effective_to > effective_from
     ELSE effective_to IS NULL OR effective_to > effective_from END),
   FOREIGN KEY (tenant_id,environment_id,schedule_id,revision)
     REFERENCES platform.work_schedule_revisions,
@@ -359,6 +359,91 @@ LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   IF jsonb_typeof(v) <> 'string' OR btrim(v #>> '{}') !~ '^([01]\d|2[0-3]):[0-5]\d$' THEN RAISE EXCEPTION 'schedule.timeInvalid'; END IF;
   RETURN (btrim(v #>> '{}'))::time; END $$;
 
+-- Ruling 6b: the first other non-archived worker record naming `person` (any
+-- type with Shifts, any company of the tenant) that has a schedule over
+-- [from_day,to_day), with the dates both overlap on; NULL when none. Shared by
+-- Set and by the record-write guard below.
+CREATE FUNCTION north_star_internal.schedule_person_other(
+  t uuid,e uuid,r uuid,entity text,record uuid,person uuid,target text,from_day date,to_day date
+) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  storage jsonb := north_star_internal.booking_projection(t,e,r,'storageTargetPayload');
+  b jsonb; other_spec jsonb; other_rel jsonb; found jsonb; BEGIN
+  FOR b IN SELECT DISTINCT value->'workSchedule' FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations')
+      WHERE value->>'lifecycle'='active' AND value->'workSchedule'->>'bindingVersion'='schedule.work/v1'
+        AND value->'workSchedule'->>'operation'='setSchedule' LOOP
+    SELECT value INTO other_spec FROM jsonb_array_elements(storage->'entities') WHERE value->>'entityId'=b->>'entityId' AND value->>'lifecycle'='active';
+    SELECT value INTO other_rel FROM jsonb_array_elements(storage->'relations')
+      WHERE value->>'relationId'=b->>'workerRelationId' AND value->>'sourceEntityId'=b->>'entityId'
+        AND value->>'targetEntityId'=target;
+    CONTINUE WHEN other_spec IS NULL OR other_rel IS NULL OR other_spec->>'physicalTableName' !~ '^[a-z_][a-z0-9_]{0,62}$'
+      OR other_rel->'relationColumn'->>'physicalName' !~ '^[a-z_][a-z0-9_]{0,62}$';
+    EXECUTE format('SELECT jsonb_build_object(''otherEntityId'',$4::text,''otherRecordId'',m.record_id,''otherCompanyId'',%s,
+          ''overlapFrom'',greatest(h.effective_from,$5::date),
+          ''overlapTo'',CASE WHEN h.effective_to IS NULL THEN $6::date WHEN $6::date IS NULL THEN h.effective_to ELSE least(h.effective_to,$6::date) END)
+        FROM north_star_module.%I m JOIN platform.work_schedule_heads h
+          ON (h.tenant_id,h.environment_id,h.worker_entity_id,h.worker_record_id)=(m.tenant_id,m.environment_id,$4::text,m.record_id)
+        WHERE m.tenant_id=$1::uuid AND m.environment_id=$2::uuid AND m.%I=$3::uuid AND m.archived_at IS NULL
+          AND NOT ($4::text=$7::text AND m.record_id=$8::uuid)
+          AND daterange(h.effective_from,h.effective_to,''[)'') && daterange($5::date,$6::date,''[)'')
+        ORDER BY h.effective_from, m.record_id LIMIT 1',
+      CASE WHEN other_spec ? 'legalEntity' THEN 'm.legal_entity_id' ELSE 'NULL::uuid' END,
+      other_spec->>'physicalTableName',other_rel->'relationColumn'->>'physicalName')
+      INTO found USING t,e,person,b->>'entityId',from_day,to_day,entity,record;
+    IF found IS NOT NULL THEN RETURN found; END IF; END LOOP;
+  RETURN NULL; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.schedule_person_other(uuid,uuid,uuid,text,uuid,uuid,text,date,date) FROM PUBLIC;
+
+-- Ruling 6b on the worker record's own write (restore, or any write that names
+-- a Person link): the record's schedules may not overlap another schedule of
+-- the person it names. Called from the record write's transaction, as
+-- `require_record_archivable` is. The record row and the person are locked
+-- first (the person lock is Set's), so a Set on another record of the person
+-- and this write serialize: whichever commits second sees the first. Returns
+-- NULL, or the refusal's detail (the person's name and the overlapping dates).
+-- `candidate` carries the relations the write names (a Person link being
+-- changed or filled); a link the write does not name keeps its stored value.
+CREATE FUNCTION north_star_internal.require_schedule_person_free(r uuid,entity text,record uuid,candidate jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  t uuid := north_star_internal.trusted_tenant_id();
+  e uuid := north_star_internal.trusted_environment_id();
+  b jsonb; storage jsonb; spec jsonb; rel jsonb; target jsonb; person uuid; person_name text; name_column text;
+  h record; other jsonb; BEGIN
+  IF current_setting('transaction_isolation') <> 'read committed' THEN RAISE EXCEPTION 'schedule.requiresReadCommitted'; END IF;
+  SELECT DISTINCT value->'workSchedule' INTO b FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations')
+    WHERE value->>'lifecycle'='active' AND value->'workSchedule'->>'bindingVersion'='schedule.work/v1'
+      AND value->'workSchedule'->>'operation'='setSchedule' AND value->'workSchedule'->>'entityId'=entity LIMIT 1;
+  IF b IS NULL THEN RETURN NULL; END IF;
+  storage := north_star_internal.booking_projection(t,e,r,'storageTargetPayload');
+  SELECT value INTO spec FROM jsonb_array_elements(storage->'entities') WHERE value->>'entityId'=entity AND value->>'lifecycle'='active';
+  SELECT value INTO rel FROM jsonb_array_elements(storage->'relations')
+    WHERE value->>'relationId'=b->>'workerRelationId' AND value->>'sourceEntityId'=entity;
+  IF spec IS NULL OR rel IS NULL OR spec->>'physicalTableName' !~ '^[a-z_][a-z0-9_]{0,62}$'
+    OR rel->'relationColumn'->>'physicalName' !~ '^[a-z_][a-z0-9_]{0,62}$' THEN RETURN NULL; END IF;
+  -- The record row first (the writer holds it already), then the person.
+  EXECUTE format('SELECT %I FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR UPDATE',
+    rel->'relationColumn'->>'physicalName',spec->>'physicalTableName') INTO person USING t,e,record;
+  IF candidate ? (b->>'workerRelationId') THEN person := nullif(candidate->>(b->>'workerRelationId'),'')::uuid; END IF;
+  IF person IS NULL THEN RETURN NULL; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('schedule-person:'||t::text||e::text||person::text,0));
+  FOR h IN SELECT effective_from,effective_to FROM platform.work_schedule_heads
+      WHERE (tenant_id,environment_id,worker_entity_id,worker_record_id)=(t,e,entity,record) AND state <> 'withdrawn'
+      ORDER BY effective_from LOOP
+    other := north_star_internal.schedule_person_other(t,e,r,entity,record,person,rel->>'targetEntityId',h.effective_from,h.effective_to);
+    IF other IS NOT NULL THEN
+      -- The person's name, from the first text field the target record has called a name.
+      SELECT value INTO target FROM jsonb_array_elements(storage->'entities') WHERE value->>'entityId'=rel->>'targetEntityId';
+      SELECT c->>'physicalName' INTO name_column FROM jsonb_array_elements(coalesce(target->'columns','[]')) c
+        WHERE c->>'canonicalFieldId' ~ '_name$' AND c->>'physicalName' ~ '^[a-z_][a-z0-9_]{0,62}$' LIMIT 1;
+      IF name_column IS NOT NULL AND target->>'physicalTableName' ~ '^[a-z_][a-z0-9_]{0,62}$' THEN
+        EXECUTE format('SELECT %I::text FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 LIMIT 1',
+          name_column,target->>'physicalTableName') INTO person_name USING t,e,person; END IF;
+      RETURN other || jsonb_build_object('personId',person,'personName',person_name); END IF; END LOOP;
+  RETURN NULL; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.require_schedule_person_free(uuid,text,uuid,jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.require_schedule_person_free(uuid,text,uuid,jsonb) TO north_star_module_runtime;
+
 -- THE writer. Order follows worklog_apply / time_apply / booking_apply:
 -- principal and request, humanOnly, the release pointer at the fence, the
 -- operation and its binding from the pinned catalog, the closed input, the
@@ -378,7 +463,7 @@ DECLARE
   prior platform.work_schedule_receipts; digest text; at_now timestamptz; head platform.work_schedule_heads;
   from_day date; to_day date; cycle date; last_day date; on_day date; today date; kind text; sw time; ew time; unpaid integer; why text;
   schedule uuid; rev integer; voided jsonb; subject uuid; result jsonb; payload jsonb; changes jsonb; record_type text;
-  rel jsonb; person uuid; b jsonb; other_spec jsonb; other_rel jsonb; other_record uuid; other_company uuid;
+  rel jsonb; person uuid; other_detail jsonb;
   refusal_detail jsonb := '{}'::jsonb; receipt uuid := gen_random_uuid(); BEGIN
   IF current_setting('transaction_isolation') <> 'read committed' THEN RAISE EXCEPTION 'schedule.requiresReadCommitted'; END IF;
   IF principal IS NULL OR (actor->'executionPrincipal'->>'principalId')::uuid IS DISTINCT FROM principal
@@ -468,27 +553,10 @@ DECLARE
       -- per person serializes two records of the same person.
       IF person IS NOT NULL THEN
         PERFORM pg_advisory_xact_lock(hashtextextended('schedule-person:'||t::text||e::text||person::text,0));
-        FOR b IN SELECT DISTINCT value->'workSchedule' FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations')
-            WHERE value->>'lifecycle'='active' AND value->'workSchedule'->>'bindingVersion'='schedule.work/v1'
-              AND value->'workSchedule'->>'operation'='setSchedule' LOOP
-          SELECT value INTO other_spec FROM jsonb_array_elements(storage->'entities') WHERE value->>'entityId'=b->>'entityId' AND value->>'lifecycle'='active';
-          SELECT value INTO other_rel FROM jsonb_array_elements(storage->'relations')
-            WHERE value->>'relationId'=b->>'workerRelationId' AND value->>'sourceEntityId'=b->>'entityId'
-              AND value->>'targetEntityId'=rel->>'targetEntityId';
-          CONTINUE WHEN other_spec IS NULL OR other_rel IS NULL OR other_spec->>'physicalTableName' !~ '^[a-z_][a-z0-9_]{0,62}$'
-            OR other_rel->'relationColumn'->>'physicalName' !~ '^[a-z_][a-z0-9_]{0,62}$';
-          EXECUTE format('SELECT m.record_id,%s FROM north_star_module.%I m JOIN platform.work_schedule_heads h
-              ON (h.tenant_id,h.environment_id,h.worker_entity_id,h.worker_record_id)=(m.tenant_id,m.environment_id,$4,m.record_id)
-            WHERE m.tenant_id=$1 AND m.environment_id=$2 AND m.%I=$3 AND m.archived_at IS NULL
-              AND NOT ($4=$7 AND m.record_id=$8)
-              AND daterange(h.effective_from,h.effective_to,''[)'') && daterange($5,$6,''[)'')
-            ORDER BY h.effective_from, m.record_id LIMIT 1',
-            CASE WHEN other_spec ? 'legalEntity' THEN 'm.legal_entity_id' ELSE 'NULL::uuid' END,
-            other_spec->>'physicalTableName',other_rel->'relationColumn'->>'physicalName')
-            INTO other_record,other_company USING t,e,person,b->>'entityId',from_day,to_day,binding->>'entityId',record_key;
-          IF other_record IS NOT NULL THEN
-            refusal_detail := jsonb_build_object('otherEntityId',b->>'entityId','otherRecordId',other_record,'otherCompanyId',other_company);
-            RAISE EXCEPTION 'schedule.personHasSchedule'; END IF; END LOOP; END IF;
+        other_detail := north_star_internal.schedule_person_other(t,e,r,binding->>'entityId',record_key,person,rel->>'targetEntityId',from_day,to_day);
+        IF other_detail IS NOT NULL THEN
+          refusal_detail := other_detail - 'overlapFrom' - 'overlapTo';
+          RAISE EXCEPTION 'schedule.personHasSchedule'; END IF; END IF;
       schedule := gen_random_uuid(); rev := 1; subject := schedule; record_type := 'schedule';
       INSERT INTO platform.work_schedule_revisions VALUES (t,e,schedule,1,binding->>'blockId',binding->>'entityId',record_key,company,
         from_day,to_day,pat->>'patternId',pat->>'revision',
@@ -516,9 +584,11 @@ DECLARE
       IF head.schedule_id IS NULL THEN RAISE EXCEPTION 'schedule.noSchedule'; END IF;
       today := (at_now AT TIME ZONE coalesce(north_star_internal.schedule_zone(t,e,head.company_id,(at_now AT TIME ZONE 'UTC')::date),'UTC'))::date;
       rev := head.revision + 1; subject := head.schedule_id; record_type := 'schedule';
-      IF head.effective_from > today THEN
-        -- Ruling 6(b): a schedule that has not started yet is withdrawn: its
-        -- range becomes empty, so it leaves the exclusion; history is kept.
+      IF head.effective_from > today AND last_day < head.effective_from THEN
+        -- Ruling 6(b): a schedule that has not started yet, and whose last day
+        -- falls before its start, is withdrawn: its range becomes empty, so it
+        -- leaves the exclusion; history is kept. A last day on or after the
+        -- start ends it normally (a not-started schedule may end ahead).
         to_day := head.effective_from; kind := 'withdrawn';
       ELSE
         IF head.effective_from > last_day THEN RAISE EXCEPTION 'schedule.noSchedule'; END IF;

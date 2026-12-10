@@ -274,10 +274,10 @@
     },
     {
       "name": "schedule-one-per-person",
-      "claim": "Ruling 6b: two worker records naming one person (any type with Shifts, any company) never carry overlapping schedules.",
+      "claim": "Ruling 6b at Set: a Set that would give a person a second overlapping schedule on another worker record (any type with Shifts, any company) is refused.",
       "file": "db/migrations/0138_work_schedules.sql",
-      "original": "          IF other_record IS NOT NULL THEN\n",
-      "replacement": "          IF false THEN\n",
+      "original": "        IF other_detail IS NOT NULL THEN\n",
+      "replacement": "        IF false THEN\n",
       "test": {
         "files": ["test/postgres/work-schedule.test.ts"],
         "namePattern": "^Ruling\\ 6b:\\ one\\ schedule\\ per\\ person\\ across\\ worker\\ records,\\ types\\ and\\ companies$"
@@ -287,6 +287,78 @@
           "file": "test/postgres/work-schedule.test.ts",
           "name": "Ruling 6b: one schedule per person across worker records, types and companies",
           "expected": "two worker records of one person got overlapping schedules"
+        }
+      ]
+    },
+    {
+      "name": "schedule-person-guard",
+      "claim": "Ruling 6b on every path: the worker record's own write (a Person link changed or filled, a restore) is refused when it would leave the person two overlapping schedules.",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "    IF other IS NOT NULL THEN\n",
+      "replacement": "    IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^Fix\\ 2\\ \\/\\ ruling\\ 6b\\ on\\ the\\ record\\ write\\:\\ changing\\ the\\ Person\\,\\ filling\\ an\\ empty\\ Person\\ and\\ restoring\\ an\\ archived\\ record\\ never\\ leave\\ a\\ person\\ two\\ schedules$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "Fix 2 / ruling 6b on the record write: changing the Person, filling an empty Person and restoring an archived record never leave a person two schedules",
+          "expected": "the Person link was changed to someone with an overlapping schedule"
+        }
+      ]
+    },
+    {
+      "name": "schedule-revisions-last-day",
+      "claim": "A withdrawn or ended revision must carry its last day: the CHECK cannot pass on NULL.",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "  CHECK (CASE state WHEN 'withdrawn' THEN effective_to IS NOT NULL AND effective_to = effective_from\n    WHEN 'ended' THEN effective_to IS NOT NULL AND effective_to > effective_from\n    ELSE effective_to IS NULL OR effective_to > effective_from END),\n  CHECK (jsonb_typeof(pattern)",
+      "replacement": "  CHECK (CASE state WHEN 'withdrawn' THEN effective_to = effective_from\n    WHEN 'ended' THEN effective_to > effective_from\n    ELSE effective_to IS NULL OR effective_to > effective_from END),\n  CHECK (jsonb_typeof(pattern)",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^Fix\\ 1\\:\\ a\\ withdrawn\\ or\\ ended\\ schedule\\ must\\ have\\ its\\ last\\ day\\,\\ in\\ the\\ revisions\\ and\\ in\\ the\\ heads$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "Fix 1: a withdrawn or ended schedule must have its last day, in the revisions and in the heads",
+          "expected": "a withdrawn schedule with no last day was stored in the revisions"
+        }
+      ]
+    },
+    {
+      "name": "schedule-heads-last-day",
+      "claim": "A withdrawn or ended head must carry its last day: the CHECK cannot pass on NULL.",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "  CHECK (CASE state WHEN 'withdrawn' THEN effective_to IS NOT NULL AND effective_to = effective_from\n    WHEN 'ended' THEN effective_to IS NOT NULL AND effective_to > effective_from\n    ELSE effective_to IS NULL OR effective_to > effective_from END),\n  FOREIGN KEY (tenant_id,environment_id,schedule_id,revision)",
+      "replacement": "  CHECK (CASE state WHEN 'withdrawn' THEN effective_to = effective_from\n    WHEN 'ended' THEN effective_to > effective_from\n    ELSE effective_to IS NULL OR effective_to > effective_from END),\n  FOREIGN KEY (tenant_id,environment_id,schedule_id,revision)",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^Fix\\ 1\\:\\ a\\ withdrawn\\ or\\ ended\\ schedule\\ must\\ have\\ its\\ last\\ day\\,\\ in\\ the\\ revisions\\ and\\ in\\ the\\ heads$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "Fix 1: a withdrawn or ended schedule must have its last day, in the revisions and in the heads",
+          "expected": "a withdrawn schedule with no last day was stored in the heads"
+        }
+      ]
+    },
+    {
+      "name": "schedule-end-not-started",
+      "claim": "End on a schedule that has not started withdraws it only when the last day is before its start; a last day on or after the start ends it normally.",
+      "file": "db/migrations/0138_work_schedules.sql",
+      "original": "      IF head.effective_from > today AND last_day < head.effective_from THEN\n",
+      "replacement": "      IF head.effective_from > today THEN\n",
+      "test": {
+        "files": ["test/postgres/work-schedule.test.ts"],
+        "namePattern": "^Fix\\ 3\\:\\ End\\ on\\ a\\ schedule\\ that\\ has\\ not\\ started\\ ends\\ it\\ with\\ that\\ last\\ day\\;\\ only\\ a\\ last\\ day\\ before\\ the\\ start\\ withdraws\\ it$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/work-schedule.test.ts",
+          "name": "Fix 3: End on a schedule that has not started ends it with that last day; only a last day before the start withdraws it",
+          "expected": "a not-started schedule with a last day after its start was withdrawn"
         }
       ]
     }

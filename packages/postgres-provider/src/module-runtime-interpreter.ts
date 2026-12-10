@@ -1,5 +1,6 @@
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import { requireNothingWaiting } from './line-stock-guard.js';
+import { requireSchedulePersonFree } from './work-schedule-guard.js';
 import { DOCGEN_LINE_CAP } from '../../canonical-model/src/document-generation.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { pricingCivilDay } from '../../runtime/src/civil-date.js';
@@ -4214,6 +4215,22 @@ async function prepareMutationOnClient(
     },
     (code, message) => failure(code, message, request.definition.operationId),
   );
+  // SHIFTS ruling 6b: one schedule per person on every path. A restore (and
+  // any write naming a relation) is refused here, in this transaction and
+  // under the record and person locks, when it would leave the person with
+  // two schedules over the same dates.
+  if (
+    kind === 'restoreRecordEffect' ||
+    (kind === 'updateRecordEffect' && Object.keys(input.relations).length > 0)
+  )
+    await requireSchedulePersonFree(
+      client,
+      request.view.release.releaseId,
+      entity.entityId,
+      input.recordId,
+      input.relations,
+      (code, message) => failure(code, message, request.definition.operationId),
+    );
   let lockedPrior: RawRecord | null = null;
   if (entries?.length) {
     lockedPrior =

@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { COMPANY, NS } from '../agent/agent-world.js';
+import { withModuleRuntimeRole } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import {
   CREW,
   DAYS_NIGHTS,
@@ -16,6 +17,7 @@ import {
   MANAGE_PERMISSION,
   memberships,
   op,
+  PERSON,
   COMMANDS,
   outcome,
   SHIFTS_PERMISSION,
@@ -923,4 +925,262 @@ test('Ruling 6b: one schedule per person across worker records, types and compan
     patternId: FOUR_TENS,
     effectiveFrom: '2031-03-03',
   });
+});
+
+/** The guard the worker record's own write runs, called as the write does. */
+async function guard(
+  w: ScheduleWorld,
+  who: Person,
+  local: string,
+  recordId: string,
+  relations: Record<string, string> = {},
+) {
+  return w.asRuntimeWrite(who.actor, async (client, view) => {
+    await client.query('SELECT platform.lock_current_policy_epoch($1,$2)', [
+      w.tenant,
+      w.environment,
+    ]);
+    // The record write runs as the module runtime role.
+    return withModuleRuntimeRole(
+      client,
+      async () =>
+        (
+          await client.query<{ found: Record<string, string> | null }>(
+            'SELECT north_star_internal.require_schedule_person_free($1,$2,$3,$4::jsonb) AS found',
+            [
+              view.release.releaseId,
+              `${NS}:entity.${local}`,
+              recordId,
+              JSON.stringify(relations),
+            ],
+          )
+        ).rows[0]!.found,
+    );
+  });
+}
+
+test('Fix 2 / ruling 6b on the record write: changing the Person, filling an empty Person and restoring an archived record never leave a person two schedules', async () => {
+  const { w, ana } = await world();
+  const gus = await w.party('Gus worker');
+  const hal = await w.party('Hal worker');
+  // (a) Change the Person link to someone who already has a schedule then.
+  const gusRecord = await w.worker(TECH, 'Gus', { person: gus });
+  const halRecord = await w.worker(TECH, 'Hal', { person: hal });
+  for (const [record, patternId] of [
+    [gusRecord, FOUR_TENS],
+    [halRecord, DAYS_NIGHTS],
+  ] as const)
+    await w.command(ana, TECH, 'setSchedule', record, {
+      patternId,
+      effectiveFrom: '2031-05-05',
+    });
+  const changed = await guard(w, ana, TECH, halRecord, {
+    [PERSON(TECH)]: gus,
+  });
+  assert.ok(
+    changed,
+    'the Person link was changed to someone with an overlapping schedule',
+  );
+  assert.match(
+    String(changed.personName),
+    /^Gus worker/u,
+    'the refusal did not name the person',
+  );
+  assert.equal(changed.overlapFrom, '2031-05-05');
+  assert.equal(changed.overlapTo, null, 'the overlap is open-ended');
+  assert.equal(
+    await guard(w, ana, TECH, halRecord),
+    null,
+    'a write that names no link refused although the stored Person is free',
+  );
+  assert.equal(
+    await guard(w, ana, TECH, halRecord, { [PERSON(TECH)]: hal }),
+    null,
+  );
+  // (b) Fill an empty Person likewise: dated sentence names both dates.
+  const empty = await w.worker(TECH, 'Ida');
+  await w.command(ana, TECH, 'setSchedule', empty, {
+    patternId: FOUR_TENS,
+    effectiveFrom: '2031-05-12',
+  });
+  await w.command(ana, TECH, 'endSchedule', empty, { lastDay: '2031-05-18' });
+  const filled = await guard(w, ana, TECH, empty, { [PERSON(TECH)]: gus });
+  assert.ok(filled, 'an empty Person was filled with someone already planned');
+  assert.equal(filled.overlapFrom, '2031-05-12');
+  assert.equal(filled.overlapTo, '2031-05-19');
+  assert.equal(
+    await guard(w, ana, TECH, empty, { [PERSON(TECH)]: await w.party('Jo') }),
+    null,
+  );
+  // (c) Restore an archived record whose schedule overlaps the person's other.
+  const kim = await w.party('Kim worker');
+  const first = await w.worker(TECH, 'Kim one', { person: kim });
+  await w.command(ana, TECH, 'setSchedule', first, {
+    patternId: FOUR_TENS,
+    effectiveFrom: '2031-06-02',
+  });
+  await w.command(ana, TECH, 'endSchedule', first, { lastDay: '2031-06-29' });
+  const archived = await w.invoke(ana.actor, op(TECH, 'archive'), {
+    recordId: first,
+    expectedRevision: 1,
+  });
+  assert.equal(archived.outcome, 'succeeded', JSON.stringify(archived));
+  const second = await w.worker(CREW, 'Kim two', {
+    company: null,
+    person: kim,
+  });
+  await w.command(ana, CREW, 'setSchedule', second, {
+    patternId: DAYS_NIGHTS,
+    effectiveFrom: '2031-06-16',
+  });
+  assert.match(
+    await refusedWith(
+      w.invoke(ana.actor, op(TECH, 'restore'), {
+        recordId: first,
+        expectedRevision: 2,
+      }),
+    ),
+    /^Kim worker.* already has a schedule on another worker record from 2031-06-16 to 2031-06-29\./u,
+    'an archived record was restored over the same person’s other schedule',
+  );
+  // Once the other ends before it, the restore goes through.
+  await w.command(ana, CREW, 'endSchedule', second, { lastDay: '2031-06-15' });
+  const restored = await w.invoke(ana.actor, op(TECH, 'restore'), {
+    recordId: first,
+    expectedRevision: 2,
+  });
+  assert.equal(restored.outcome, 'succeeded', JSON.stringify(restored));
+  // The race: a restore and a Set on the person's other record at once. The
+  // two serialize on the person; exactly one succeeds.
+  const lee = await w.party('Lee worker');
+  const one = await w.worker(TECH, 'Lee one', { person: lee });
+  await w.command(ana, TECH, 'setSchedule', one, {
+    patternId: FOUR_TENS,
+    effectiveFrom: '2031-07-07',
+  });
+  const gone = await w.invoke(ana.actor, op(TECH, 'archive'), {
+    recordId: one,
+    expectedRevision: 1,
+  });
+  assert.equal(gone.outcome, 'succeeded', JSON.stringify(gone));
+  const two = await w.worker(CREW, 'Lee two', { company: null, person: lee });
+  const raced = await Promise.all([
+    refusedWith(
+      w.invoke(ana.actor, op(TECH, 'restore'), {
+        recordId: one,
+        expectedRevision: 2,
+      }),
+    ),
+    refusedWith(
+      w.command(ana, CREW, 'setSchedule', two, {
+        patternId: DAYS_NIGHTS,
+        effectiveFrom: '2031-07-14',
+      }),
+    ),
+  ]);
+  assert.equal(
+    raced.filter((r) => r === 'succeeded').length,
+    1,
+    `a restore and a Set both succeeded for one person: ${JSON.stringify(raced)}`,
+  );
+});
+
+test('Fix 1: a withdrawn or ended schedule must have its last day, in the revisions and in the heads', async () => {
+  const { w } = await world();
+  const record = randomUUID();
+  const schedule = randomUUID();
+  const entity = `${NS}:entity.${TECH}`;
+  const refused = async (table: 'revisions' | 'heads', state: string) => {
+    const client = await w.admin.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO platform.work_schedule_workers VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
+        [w.tenant, w.environment, entity, record],
+      );
+      const common = [
+        w.tenant,
+        w.environment,
+        schedule,
+        1,
+        'b',
+        entity,
+        record,
+      ];
+      if (table === 'revisions')
+        await client.query(
+          `INSERT INTO platform.work_schedule_revisions VALUES($1,$2,$3,$4,$5,$6,$7,NULL,'2031-09-01',NULL,'p','1','{}'::jsonb,'2031-09-01',$8,$9,now(),NULL,$10,$11,$12)`,
+          [
+            ...common,
+            state,
+            randomUUID(),
+            randomUUID(),
+            randomUUID(),
+            randomUUID(),
+          ],
+        );
+      else
+        await client.query(
+          `INSERT INTO platform.work_schedule_heads VALUES($1,$2,$3,$4,$5,$6,$7,NULL,'2031-09-01',NULL,'p','{}'::jsonb,'2031-09-01',$8)`,
+          [...common, state],
+        );
+      return 'inserted';
+    } catch (error) {
+      const failed = error as { code?: string; constraint?: string };
+      return failed.code === '23514' ? 'check_violation' : String(failed.code);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  };
+  for (const table of ['revisions', 'heads'] as const)
+    for (const state of ['withdrawn', 'ended'])
+      assert.equal(
+        await refused(table, state),
+        'check_violation',
+        `a ${state} schedule with no last day was stored in the ${table}`,
+      );
+});
+
+test('Fix 3: End on a schedule that has not started ends it with that last day; only a last day before the start withdraws it', async () => {
+  const { w, ana } = await world();
+  // Today is 3 March 2031. Set from 1 Apr; End with last day 30 Apr.
+  const mo = await w.worker(TECH, 'Mo');
+  await w.command(ana, TECH, 'setSchedule', mo, {
+    patternId: FOUR_TENS,
+    effectiveFrom: '2031-04-01',
+  });
+  const ended = await w.command(ana, TECH, 'endSchedule', mo, {
+    lastDay: '2031-04-30',
+  });
+  assert.equal(
+    ended.state,
+    'ended',
+    'a not-started schedule with a last day after its start was withdrawn',
+  );
+  assert.equal(ended.lastDay, '2031-04-30');
+  assert.deepEqual(
+    (
+      (await w.shifts(ana.actor, TECH, mo)).schedules as Record<
+        string,
+        unknown
+      >[]
+    ).map((s) => [s.effectiveFrom, s.effectiveTo, s.state]),
+    [['2031-04-01', '2031-05-01', 'ended']],
+  );
+  // A last day before the start withdraws it.
+  const no = await w.worker(TECH, 'No');
+  await w.command(ana, TECH, 'setSchedule', no, {
+    patternId: FOUR_TENS,
+    effectiveFrom: '2031-04-07',
+  });
+  assert.equal(
+    (
+      await w.command(ana, TECH, 'endSchedule', no, {
+        lastDay: '2031-04-06',
+      })
+    ).state,
+    'withdrawn',
+    'a last day before the start did not withdraw the schedule',
+  );
 });
