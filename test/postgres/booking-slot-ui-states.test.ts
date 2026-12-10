@@ -1,4 +1,4 @@
-// postgres-suite: postgres-92 (estimate 420 s)
+// postgres-suite: postgres-92 (estimate 510 s)
 /**
  * BOOKING-SLOT-UI slice 3 (docs/design-notes/BOOKING-SLOT-UI.md §3.6, §4):
  * the business decides when a role may be booked. The Visit -> Equipment role
@@ -20,6 +20,7 @@ import {
   WHICH,
   day,
   hold,
+  interval,
   run,
   preparedId,
   task,
@@ -30,9 +31,12 @@ import {
 } from '../helpers/booking-slot-ui-world.js';
 import {
   MOVE,
+  POOL,
   STATE,
+  bookingStatesKindsRelease,
   bookingStatesRelease,
 } from '../helpers/booking-states-fixture.js';
+import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { NS } from '../agent/agent-world.js';
 
 const HOLD = `${NS}:operation.custom_visit_equipment_hold`;
@@ -290,6 +294,148 @@ test('the record page offers Hold only at Contract; a stale or forged Task never
       stale.slice(-1200),
     );
     assert.equal(await liveCount(admin, v.recordId), 0);
+    // Fix round 1: the writer's own refusal reaches the page as the plain
+    // sentence. The visit is at Contract again when reviewed; its state then
+    // leaves Contract without its revision moving (no Customize path does
+    // this; it isolates the state check from the revision check), so the
+    // writer, not the revision, refuses the confirmed hold.
+    await move(w, v.recordId, 'accept');
+    await move(w, v.recordId, 'sign');
+    driver.reset();
+    await driver.post({ compositionAction: task('hold') });
+    const again = await driver.post({ ...holdFields, taskStage: 'prepare' });
+    const { table, row } = await moduleRow(admin, v.recordId);
+    const column = Object.keys(row).find((k) => row[k] === STATE('contract'))!;
+    await admin.query(
+      `UPDATE north_star_module."${table}" SET "${column}"=$2 WHERE record_id=$1`,
+      [v.recordId, STATE('order')],
+    );
+    const refused = await driver.post({
+      compositionAction: task('hold'),
+      taskStage: 'confirm',
+      preparedId: preparedId(again),
+    });
+    assert.match(
+      refused,
+      /Equipment can be booked only while this Visit is Contract\./u,
+      refused.slice(-1200),
+    );
+    assert.equal(await liveCount(admin, v.recordId), 0);
+  } finally {
+    await admin.end();
+    await w.close();
+  }
+});
+
+/** The module table and row of a record, found by its own record ID. */
+async function moduleRow(admin: pg.Pool, recordId: string) {
+  for (const { t } of (
+    await admin.query<{ t: string }>(
+      `SELECT table_name AS t FROM information_schema.columns
+        WHERE table_schema='north_star_module' AND column_name='record_id'`,
+    )
+  ).rows) {
+    const row = (
+      await admin.query<{ r: Record<string, unknown> }>(
+        `SELECT to_jsonb(x) AS r FROM north_star_module."${t}" x WHERE record_id=$1`,
+        [recordId],
+      )
+    ).rows[0]?.r;
+    if (row) return { table: t, row };
+  }
+  throw new Error('no module row for ' + recordId);
+}
+
+test('class and pool Holds on a Quote visit are booking.ownerStateNotAllowed; at Contract they hold', async () => {
+  // Fix round 1: the owner rule (books only at contract, never at quote)
+  // holds for every kind of role, not only a named unit.
+  const { world: w, unit } = await visitWorld(
+    'booking-states-kinds',
+    bookingStatesKindsRelease(),
+  );
+  const admin = new pg.Pool({ connectionString: w.databaseUrl });
+  try {
+    const local = (operationId: string) => operationId.split(':operation.')[1]!;
+    const catalog = await run(w, async (view) =>
+      parsePinnedOperationCatalog(view.projections.operation.payload),
+    );
+    const find = (version: string, kind: string, operation: string) =>
+      catalog.find((o) => {
+        const b = (o as { booking?: Record<string, unknown> }).booking;
+        return (
+          b?.bindingVersion === version &&
+          b.kind === kind &&
+          b.operation === operation &&
+          (operation === 'addMember' ||
+            b.ownerEntity === `${NS}:entity.custom_visit`)
+        );
+      })!.operationId;
+    const classHold = local(find('booking.commitment/v1', 'class', 'hold'));
+    const enroll = local(find('booking.class/v1', 'class', 'addMember'));
+    // An Equipment type with one enrolled unit; a unit kept as a pool.
+    const type = await w.create('custom_equipment_type', { name: 'Diggers' });
+    const member = await unit('U-1');
+    const enrolled = await w.invoke(enroll, {
+      recordId: type.recordId,
+      expectedRevision: type.revision,
+      arguments: {
+        resourceId: member.recordId,
+        membershipRevision: 0,
+        reason: 'Enroll',
+      },
+    });
+    assert.equal(enrolled.outcome, 'succeeded', JSON.stringify(enrolled));
+    const pool = await unit('P-1');
+    const visit = await w.create('custom_visit', { name: 'Visit K' });
+    const holdOf = async (operation: string, resourceId: string) =>
+      w
+        .invoke(operation, {
+          recordId: visit.recordId,
+          expectedRevision: (await w.read('custom_visit', visit.recordId))
+            .revision,
+          arguments: {
+            resourceId,
+            quantity: '1',
+            interval: interval('09:00', '12:00'),
+          },
+        })
+        .then((r) => (r.capabilityResult as { state: string }).state);
+    // At Quote (and at Order) neither kind is held.
+    for (const step of ['quote', 'accept'] as const) {
+      if (step === 'accept') await move(w, visit.recordId, 'accept');
+      await assert.rejects(holdOf(classHold, type.recordId), {
+        message: 'booking.ownerStateNotAllowed',
+      });
+      await assert.rejects(holdOf(POOL('hold'), pool.recordId), {
+        message: 'booking.ownerStateNotAllowed',
+      });
+    }
+    assert.equal(await liveCount(admin, visit.recordId), 0);
+    await move(w, visit.recordId, 'sign');
+    // The pool's capacity, set as its steward would (no pool command is
+    // declared through Customize yet); it cites the enrolment's receipt.
+    const { row } = await moduleRow(admin, pool.recordId);
+    await admin.query(
+      `WITH d AS (INSERT INTO platform.booking_resources
+           (tenant_id,environment_id,entity_id,company_id,record_id,kind,unit,quantity_scale)
+         VALUES ($1,$2,$3,$4,$5,'pool','each',0) RETURNING *)
+       INSERT INTO platform.booking_pool_capacity
+         (tenant_id,environment_id,resource_key,revision,valid_from,quantity,receipt_id)
+       SELECT d.tenant_id,d.environment_id,d.resource_key,1,'2000-01-01',2,
+         (SELECT receipt_id FROM platform.booking_receipts r
+           WHERE (r.tenant_id,r.environment_id)=(d.tenant_id,d.environment_id) LIMIT 1)
+         FROM d`,
+      [
+        row.tenant_id,
+        row.environment_id,
+        `${NS}:entity.custom_equipment`,
+        row.legal_entity_id ?? null,
+        pool.recordId,
+      ],
+    );
+    assert.equal(await holdOf(classHold, type.recordId), 'hold');
+    assert.equal(await holdOf(POOL('hold'), pool.recordId), 'hold');
+    assert.equal(await liveCount(admin, visit.recordId), 2);
   } finally {
     await admin.end();
     await w.close();

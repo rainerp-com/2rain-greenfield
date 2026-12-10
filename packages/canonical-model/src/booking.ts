@@ -744,8 +744,9 @@ export function bookingDeclarationProblem(
       return operation.operationId;
     // Rules on these operations acquire their own satisfying and refusing witnesses with Customize.
     // BOOKING-SLOT-UI slice 3 (§3.6.2): the one admitted precondition is a
-    // state limit on a unit role's Hold, Confirm or Change hours, over the
-    // owner's own active lifecycle field, listing states that machine has.
+    // state limit on a role's Hold, Confirm or Change hours (unit, class or
+    // pool: `booking_apply` reads it for every kind), over the owner's own
+    // active lifecycle field, listing states that machine has.
     const limit = bookingStateLimit(operation.precondition);
     const machine =
       limit &&
@@ -759,7 +760,6 @@ export function bookingDeclarationProblem(
       limit === undefined ||
       (limit &&
         (b.bindingVersion !== 'booking.commitment/v1' ||
-          b.kind !== 'unit' ||
           !BOOKING_LIMITED_COMMANDS.includes(b.operation) ||
           !machine ||
           !limit.states.every((state) =>

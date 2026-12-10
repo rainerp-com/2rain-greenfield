@@ -75,19 +75,31 @@ const active = (row: Row) => row.lifecycle !== 'retired';
 const target = (value: unknown) =>
   String((value as Row | undefined)?.targetId ?? '');
 
-/** The role's operations by command: plain unit roles only. */
+/** The role's operations by command: every commitment role (unit, class or
+ * pool), as `booking_apply` checks the limit for each kind (0138). */
 function roleOperations(source: unknown, slotId: string) {
   return rows(source, 'operations').filter((op) => {
     const b = op.booking as Row | undefined;
     return (
       active(op) &&
       b?.bindingVersion === 'booking.commitment/v1' &&
-      b.kind === 'unit' &&
       b.slotId === slotId
     );
   });
 }
 const commandOf = (op: Row) => String((op.booking as Row).operation);
+/** Whether the role has Change hours: the limit then covers moving it too. */
+const movable = (source: unknown, slotId: string) =>
+  roleOperations(source, slotId).some(
+    (op) => commandOf(op) === 'changeInterval',
+  );
+/** "Quote", "Quote or Contract", "Quote, Order or Contract". */
+const either = (names: readonly string[]) =>
+  names.length > 1
+    ? names.slice(0, -1).join(', ') + ' or ' + names.at(-1)!
+    : (names[0] ?? '');
+const verbsOf = (moves: boolean) =>
+  moves ? 'held, confirmed and moved' : 'held and confirmed';
 const limited = (ops: readonly Row[]) =>
   ops.filter((op) => BOOKING_LIMITED_COMMANDS.includes(commandOf(op)));
 
@@ -118,6 +130,13 @@ const labelOf = (source: unknown, entityId: string) =>
       entityId,
   );
 
+/** A role's name: its Hold's label without the verb; a class role's Hold
+ * carries no label, so the class's record type names it ("Equipment type"). */
+const roleOf = (source: unknown, hold: Row) =>
+  typeof hold.label === 'string' && hold.label
+    ? hold.label.replace(/^Hold /u, '')
+    : labelOf(source, String((hold.booking as Row).resourceEntity));
+
 export interface BookingStatesTarget {
   readonly slotId: string;
   readonly ownerEntity: string;
@@ -131,9 +150,11 @@ export interface BookingStatesTarget {
   }[];
   /** The states the role is limited to now; null when booking is open. */
   readonly current: readonly string[] | null;
+  /** Whether the role has Change hours (its sentences then say "moved"). */
+  readonly moves: boolean;
 }
 
-/** Each declared unit role whose owner has one active lifecycle. */
+/** Each declared role (unit, class or pool) whose owner has one active lifecycle. */
 export function bookingStatesTargets(source: unknown): BookingStatesTarget[] {
   const slots = new Map<string, Row>();
   for (const op of rows(source, 'operations')) {
@@ -141,7 +162,6 @@ export function bookingStatesTargets(source: unknown): BookingStatesTarget[] {
     if (
       active(op) &&
       b?.bindingVersion === 'booking.commitment/v1' &&
-      b.kind === 'unit' &&
       b.operation === 'hold'
     )
       slots.set(String(b.slotId), op);
@@ -156,10 +176,11 @@ export function bookingStatesTargets(source: unknown): BookingStatesTarget[] {
       slotId,
       ownerEntity: owner,
       ownerLabel: labelOf(source, owner),
-      roleLabel: String(hold.label ?? slotId).replace(/^Hold /u, ''),
+      roleLabel: roleOf(source, hold),
       stateField: lifecycle.stateField,
       states: lifecycle.states,
       current: limit ? [...limit.states] : null,
+      moves: movable(source, slotId),
     });
   }
   return targets.sort((a, b) =>
@@ -259,7 +280,7 @@ export const BOOKING_STATES_REFUSALS = {
   stateField:
     'The booking rule must use the states of {Owner}; draft it again.',
   unknownState:
-    'The {role} booking rule lists a state {Owner} does not have; choose from its states.',
+    'The {role} booking rule lists a state {Owner} does not have. Choose from its states: {states}.',
   preconditionTaken:
     "{role}'s booking commands already carry a condition this change did not write.",
   placedButton:
@@ -270,12 +291,17 @@ export interface BookingStatesProblem {
   readonly subject: string;
   readonly words?: Readonly<Record<string, string>>;
 }
+/** Causes whose sentence already names everything the person can act on: a
+ * state ID appended would be a bare identifier, not a pointer (fix round 1). */
+const SENTENCE_ONLY: ReadonlySet<string> = new Set(['unknownState']);
 /** The plain sentence with the blocking ID appended (BOOKING-SLOT §4). */
 export function bookingStatesMessage(problem: BookingStatesProblem): string {
   let text: string = BOOKING_STATES_REFUSALS[problem.cause];
   for (const [key, value] of Object.entries(problem.words ?? {}))
     text = text.replaceAll('{' + key + '}', value);
-  return text + ' (' + problem.subject + ')';
+  return SENTENCE_ONLY.has(problem.cause)
+    ? text
+    : text + ' (' + problem.subject + ')';
 }
 
 const TRUE_PRECONDITION = {
@@ -306,7 +332,7 @@ export function applyBookingStates(
   const owner = String((hold.booking as Row).ownerEntity);
   const words = {
     Owner: labelOf(authored, owner),
-    role: String(hold.label ?? patch.slotId).replace(/^Hold /u, ''),
+    role: roleOf(authored, hold),
   };
   const was = activeLimit(previous, patch.slotId);
   const targets = limited(ops);
@@ -350,7 +376,11 @@ export function applyBookingStates(
     unknown !== undefined ||
     new Set(patch.choices.states).size !== patch.choices.states.length
   )
-    return { cause: 'unknownState', subject: unknown ?? patch.slotId, words };
+    return {
+      cause: 'unknownState',
+      subject: unknown ?? patch.slotId,
+      words: { ...words, states: either(lifecycle.states.map((x) => x.label)) },
+    };
   for (const op of targets)
     if (bookingStateLimit(op.precondition ?? TRUE_PRECONDITION) !== null)
       return {
@@ -390,11 +420,8 @@ export function bookingStatesChangeSentences(from: unknown, to: unknown) {
     const was = before.get(slotId)?.states ?? null;
     if (canonicalize(was) === canonicalize(states)) continue;
     const owner = labelOf(to, String((op.booking as Row).ownerEntity));
-    const role = String(op.label ?? slotId).replace(/^Hold /u, '');
-    const moved = roleOperations(to, slotId).some(
-      (o) => commandOf(o) === 'changeInterval',
-    );
-    const verbs = moved ? 'held, confirmed and moved' : 'held and confirmed';
+    const role = roleOf(to, op);
+    const verbs = verbsOf(movable(to, slotId));
     if (!states) {
       lines.push(`${role} can be ${verbs} in every state of a ${owner} again.`);
       continue;
@@ -406,10 +433,7 @@ export function bookingStatesChangeSentences(from: unknown, to: unknown) {
     const names = states.map(
       (s) => lifecycle?.states.find((x) => x.stateId === s)?.label ?? s,
     );
-    const listed =
-      names.length > 1
-        ? names.slice(0, -1).join(', ') + ' or ' + names.at(-1)!
-        : names[0]!;
+    const listed = either(names);
     lines.push(
       `${role} can be ${verbs} only while a ${owner} is ${listed}. Cancel is always allowed.`,
       `${role} already booked stays booked if the ${owner} moves to another state: it can still be cancelled, and it can be confirmed or moved only while the ${owner} is ${listed}.`,
@@ -420,10 +444,11 @@ export function bookingStatesChangeSentences(from: unknown, to: unknown) {
 
 /** The form's and the drafter's sentence for a listed role. */
 export function bookingStatesSentence(t: BookingStatesTarget): string {
+  const verbs = verbsOf(t.moves);
   if (!t.current)
-    return `${t.roleLabel} can be booked in every state of a ${t.ownerLabel}. Choose the states in which it may be held and confirmed; Cancel is always allowed.`;
+    return `${t.roleLabel} can be booked in every state of a ${t.ownerLabel}. Choose the states in which it may be ${verbs}; Cancel is always allowed.`;
   const names = t.current.map(
     (s) => t.states.find((x) => x.stateId === s)?.label ?? s,
   );
-  return `${t.roleLabel} can be held and confirmed only while a ${t.ownerLabel} is ${names.join(' or ')}. Cancel is always allowed.`;
+  return `${t.roleLabel} can be ${verbs} only while a ${t.ownerLabel} is ${either(names)}. Cancel is always allowed.`;
 }

@@ -81,6 +81,14 @@ test('set hold of a Quote work order is refused; at Contract the set holds', asy
         'a set held a Quote work order',
       );
       assert.doesNotMatch(refused.html, /Hold Delivery crew: done/u);
+      // The writer refused booking.ownerStateNotAllowed (the member's limit;
+      // no other code yields this sentence), and the page says so
+      // naming the limited member and its own states (fix round 1).
+      assert.match(
+        refused.html,
+        /Truck can be booked only while this Delivery work order is Contract\./u,
+        refused.html.slice(-1600),
+      );
       for (const verb of ['accept', 'sign'])
         await d.world.invoke(`custom_delivery_work_order_action_${verb}`, {
           recordId: owner,

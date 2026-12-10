@@ -24,8 +24,12 @@ import { postingOperationReaderFloors } from '../../packages/canonical-model/src
 import {
   applyCustomizationPatches,
   bookingStatesChangeSentences,
+  bookingStatesRevision,
+  bookingStatesSentence,
+  bookingSetIds,
   bookingStatesTargets,
   compileInSandbox,
+  draftBookingStates,
   customizationTargets,
   draftPatchFromRequest,
   serializeRelease,
@@ -41,12 +45,26 @@ import { bookingRefusal } from '../../packages/runtime/src/refusal-sentences.js'
 import { evaluateRegisteredOperationPrecondition } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
+import { firstStepGuardHolds } from '../../apps/web/src/surface-composition.js';
+import type { CompiledSurfaceDefinition } from '../../apps/web/src/surface-contract.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
+import {
+  AuthenticatedRequestRuntimeEntryAdapter,
+  CURRENT_POLICY_DECISION_VERSION,
+  REQUEST_RUNTIME_PROJECTION_FAMILIES,
+  type LoadedRequestRuntimeDefinition,
+  type RequestRuntimeView,
+} from '../../packages/runtime/src/request-runtime-view.js';
+import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { TRUCK_SLOT, setFixture } from '../helpers/booking-set-fixture.js';
+import { DELIVERY } from '../helpers/resource-rows-fixture.js';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import { holdId } from '../helpers/booking-rule-fixture.js';
 import {
   SLOT,
   STATE,
   applied,
+  lifecycle,
   limitTo,
   openAgain,
   statesFixture,
@@ -138,44 +156,93 @@ test('a second limit needs the first opened in the same change; the drafter draf
   );
 });
 
-test('a state the owner does not have, and a role without a lifecycle, are refused in plain words', () => {
-  const unknown = {
-    ...f.limit,
-    choices: { ...f.limit.choices!, states: [`${NS}:state.custom_visit_lost`] },
-  };
-  unknown.revision = limitTo(f.typed, ['Contract'])[0]!.revision; // a stale revision is refused first
-  const stale = applyCustomizationPatches(base, [...f.chain, unknown]);
-  assert.equal(stale.status, 'refused');
+/** A limit member with its own fresh revision, so the cause under test is
+ * reached (never pre-empted by the revision check). */
+const fresh = (slotId: string, stateField: string, states: string[]) => {
+  const choices = { stateField, states };
+  return {
+    kind: 'limitBookingStates',
+    slotId,
+    revision: bookingStatesRevision(slotId, choices),
+    choices,
+  } as unknown as CustomizationPatch;
+};
+const refusedWith = (chain: readonly CustomizationPatch[]) => {
+  const result = applyCustomizationPatches(base, chain);
+  assert.equal(result.status, 'refused', JSON.stringify(result).slice(0, 400));
+  return (result as { code: string; message: string }).message;
+};
+const FIELD = `${NS}:derived_state_field.machine.custom_visit`;
+
+test('each refusal cause is reached with a fresh revision and says its own reason', () => {
+  // A role that is not declared.
+  const ghost = `${NS}:slot.custom_visit_ghost`;
+  assert.equal(
+    refusedWith([...f.chain, fresh(ghost, FIELD, [STATE('contract')])]),
+    `This booking role is not declared; declare it first. (${ghost})`,
+  );
+  // An owner without a lifecycle (the form does not offer the role either).
+  const noLifecycle = f.chain.slice(0, -1);
+  assert.deepEqual(bookingStatesTargets(applied(base, noLifecycle)), []);
+  assert.equal(
+    refusedWith([...noLifecycle, fresh(SLOT, FIELD, [STATE('contract')])]),
+    `Visit needs one set of states before booking can be limited to some of them. (${NS}:entity.custom_visit)`,
+  );
+  // Another field than the owner's lifecycle.
+  const zone = `${NS}:field.custom_visit_zone`;
+  assert.equal(
+    refusedWith([...f.chain, fresh(SLOT, zone, [STATE('contract')])]),
+    `The booking rule must use the states of Visit; draft it again. (${zone})`,
+  );
+  // A state the owner does not have: a plain sentence naming its states.
+  assert.equal(
+    refusedWith([
+      ...f.chain,
+      fresh(SLOT, FIELD, [`${NS}:state.custom_visit_lost`]),
+    ]),
+    'The Equipment booking rule lists a state Visit does not have. Choose from its states: Quote, Order or Contract.',
+  );
+  // A stale revision is refused as such.
+  const stale = { ...f.limit, revision: `${NS}:revision.bst_stale` };
+  assert.equal(
+    refusedWith([...f.chain, stale]),
+    `This change was drafted against an older version of this booking rule; draft it again. (${NS}:revision.bst_stale)`,
+  );
+  // Opening a role that has no limit.
+  assert.equal(
+    refusedWith([...f.chain, { ...f.limit, choices: null }]),
+    `Equipment has no booking rule to open. (${SLOT})`,
+  );
+  // The drafter refuses a word that is not a state, listing the states.
   assert.throws(
     () => limitTo(f.typed, ['Lost']),
-    /Lost is not a state of Visit\. Choose from: Quote, Order, Contract\./u,
+    /^Error: Lost is not a state of Visit\. Choose from: Quote, Order, Contract\.$/u,
   );
-  // No lifecycle on the owner: the role is not offered.
-  const noLifecycle = applied(base, f.chain.slice(0, -1));
-  assert.deepEqual(bookingStatesTargets(noLifecycle), []);
 });
 
 test('rule listing a retired state is refused, naming the rule', () => {
-  // C3: no member retires a state; a release edited by hand is refused by the
-  // compiler's admission, and Customize refuses a state the machine lacks.
+  // C3: no member retires a state. A limit replayed onto an owner whose
+  // lifecycle lacks one of its states (Contract became Signed) is refused in
+  // a plain sentence naming the states it has, never a code or a bare ID.
+  const signed = {
+    ...(lifecycle as unknown as Row),
+    states: ['Quote', 'Order', 'Signed'].map((label) => ({ label })),
+    transitions: [
+      ['Accept', 'Quote', 'Order'],
+      ['Sign', 'Order', 'Signed'],
+      ['Reopen', 'Signed', 'Quote'],
+    ].map(([label, from, to]) => ({ label, from, to })),
+  } as unknown as CustomizationPatch;
+  const message = refusedWith([...f.chain.slice(0, -1), signed, f.limit]);
+  assert.equal(
+    message,
+    'The Equipment booking rule lists a state Visit does not have. Choose from its states: Quote, Order or Signed.',
+  );
+  assert.doesNotMatch(message, /CANON_|northstar\.app:/u);
+  // The compiler's admission refuses it too, should a package reach it
+  // without Customize.
   const pkg = normalized(limited);
   assert.equal(bookingDeclarationProblem(pkg), undefined);
-  const edited = structuredClone(limited);
-  const machine = (edited.stateMachines as Row[]).find(
-    (m) => (m.entity as Row).targetId === `${NS}:entity.custom_visit`,
-  )!;
-  const contract = (machine.states as Row[]).find(
-    (s) => s.stateId === STATE('contract'),
-  )!;
-  contract.stateId = `${NS}:state.custom_visit_signed`;
-  for (const t of machine.transitions as Row[])
-    for (const key of ['fromState', 'toState'])
-      if ((t[key] as Row).targetId === STATE('contract'))
-        (t[key] as Row).targetId = contract.stateId;
-  // The model refuses a state comparison naming a state the machine lacks
-  // before the compiler is reached: the refusal announces itself.
-  assert.throws(() => normalized(edited), /CANON_PREDICATE_VALUE_INVALID/u);
-  // The admission refuses it too, should a package reach it unnormalized.
   const pkg2 = structuredClone(pkg) as unknown as Row;
   const m2 = (pkg2.stateMachines as Row[]).find(
     (m) => (m.entity as Row).targetId === `${NS}:entity.custom_visit`,
@@ -199,6 +266,13 @@ test('the compiler admits a limit on Hold, Confirm and Change hours only', () =>
     bookingDeclarationProblem(normalized(onCancel)),
     String(op(limited, 'cancel').operationId),
   );
+  // Fix round 1: a pool (and a class) role is limited like a unit role; the
+  // writer checks every kind (0138).
+  const pool = structuredClone(normalized(limited)) as unknown as Row;
+  for (const o of pool.operations as Row[])
+    if ((o.booking as Row | undefined)?.slotId === SLOT)
+      (o.booking as Row).kind = 'pool';
+  assert.equal(bookingDeclarationProblem(pool as never), undefined);
   const otherField = structuredClone(limited);
   const pre = op(otherField, 'hold').precondition as Row;
   ((pre.terms as Row[])[0]!.field as Row).targetId =
@@ -462,4 +536,210 @@ test('every Task offered on the shipped release’s record pages before T5 is of
   // Those T5 does evaluate are guarded by their first step's own record state,
   // as the bare command was (Place order, Post, Void, the counter sale's confirm).
   assert.ok(guarded.includes('Place order'));
+});
+
+// ---- fix round 1 ----
+
+test('the form sentence says moved when the role has Change hours, as the preview does', () => {
+  const [open] = bookingStatesTargets(f.typed);
+  assert.equal(open!.moves, true);
+  assert.equal(
+    bookingStatesSentence(open!),
+    'Equipment can be booked in every state of a Visit. Choose the states in which it may be held, confirmed and moved; Cancel is always allowed.',
+  );
+  const [now] = bookingStatesTargets(limited);
+  assert.equal(
+    bookingStatesSentence(now!),
+    bookingStatesChangeSentences(f.typed, limited)[0],
+  );
+  // Without Change hours the sentence does not promise moving.
+  const unmovable = structuredClone(limited);
+  op(unmovable, 'changeInterval').lifecycle = 'retired';
+  const [still] = bookingStatesTargets(unmovable);
+  assert.equal(
+    bookingStatesSentence(still!),
+    'Equipment can be held and confirmed only while a Visit is Contract. Cancel is always allowed.',
+  );
+});
+
+test('set declared before the limit: the set root stays open and each member carries its own limit', () => {
+  const s = setFixture();
+  const roles = [
+    ...s.chain,
+    s.calendar,
+    s.crew,
+    {
+      ...(lifecycle as unknown as Row),
+      entity: DELIVERY,
+    } as unknown as CustomizationPatch,
+  ];
+  const typed = applied(s.base, roles);
+  const [truck] = draftBookingStates(bookingStatesTargets(typed), {
+    kind: 'limitBookingStates',
+    bookingStates: {
+      action: 'limit',
+      slotId: TRUCK_SLOT,
+      states: ['Contract'],
+    },
+  });
+  const after = applied(s.base, [...roles, truck!]);
+  const ops = after.operations as Row[];
+  const ids = bookingSetIds(DELIVERY, 'crew');
+  const root = ops.find((o) => o.operationId === ids.operationIds.hold)!;
+  assert.equal(limitOf(root.precondition), null);
+  const members = (root.booking as Row).memberOperations as string[];
+  const limits = members.map((id) =>
+    limitOf(ops.find((o) => o.operationId === id)!.precondition),
+  );
+  assert.deepEqual(
+    limits.map((l) => l?.states ?? null),
+    [[`${NS}:state.custom_delivery_work_order_contract`], null],
+  );
+  // The same release, limit first and set after, carries the same limits.
+  const limitFirst = applied(s.base, [
+    ...s.chain,
+    s.calendar,
+    { ...(lifecycle as unknown as Row), entity: DELIVERY } as never,
+    truck!,
+    s.crew,
+  ]);
+  const memberLimits = (d: Row) =>
+    (d.operations as Row[])
+      .filter((o) => (o.booking as Row | undefined)?.slotId === TRUCK_SLOT)
+      .map((o) => [o.operationId, limitOf(o.precondition)]);
+  assert.deepEqual(memberLimits(after), memberLimits(limitFirst));
+});
+
+/** A view issued over the shipped release's own projections (no database). */
+async function shippedView(): Promise<RequestRuntimeView> {
+  const app = (
+    compiled as {
+      applications: {
+        artifacts: { contentHash: string; canonicalBytesBase64: string }[];
+        releaseManifest: {
+          projections: { familyId: string; artifactRoot: string }[];
+        };
+      }[];
+    }
+  ).applications[0]!;
+  const bytes = (hash: string) =>
+    JSON.parse(
+      Buffer.from(
+        app.artifacts.find((a) => a.contentHash === hash)!.canonicalBytesBase64,
+        'base64',
+      ).toString('utf8'),
+    ) as { chunks: { contentHash: string }[] };
+  const projection = (familyId: string) => {
+    const reference = app.releaseManifest.projections.find(
+      (p) => p.familyId === familyId,
+    )!;
+    const manifest = bytes(reference.artifactRoot);
+    return { ...reference, payload: bytes(manifest.chunks[0]!.contentHash) };
+  };
+  const family = REQUEST_RUNTIME_PROJECTION_FAMILIES;
+  const identity = Object.freeze({
+    environmentId: 'c2000000-0000-4000-8000-000000000002',
+    principalId: 'c3000000-0000-4000-8000-000000000003',
+    tenantId: 'c1000000-0000-4000-8000-000000000001',
+  });
+  const definition = {
+    environmentId: identity.environmentId,
+    pointer: { fence: 1, pointerId: 'c7000000-0000-4000-8000-000000000007' },
+    projections: Object.fromEntries(
+      (['agent', 'catalog', 'operation', 'query', 'surface'] as const).map(
+        (key) => [key, projection(family[key])],
+      ),
+    ),
+    release: {
+      contentHash: 'b'.repeat(64),
+      releaseId: 'c8000000-0000-4000-8000-000000000008',
+    },
+    tenantId: identity.tenantId,
+  } as unknown as LoadedRequestRuntimeDefinition;
+  const entry = new AuthenticatedRequestRuntimeEntryAdapter(
+    new AuthenticatedRequestEntryAdapter(async () => identity),
+    { load: async () => definition },
+    {
+      authorize: async () => ({
+        decision: 'DENY' as const,
+        decisionVersion: CURRENT_POLICY_DECISION_VERSION,
+        policyVersion: 'v',
+      }),
+      readCurrentVersion: async () => ({ policyVersion: 'v' }),
+    },
+  );
+  let issued: RequestRuntimeView | undefined;
+  await entry.run({}, (value) => {
+    issued = value;
+  });
+  return issued!;
+}
+
+test('T5: a Task is withheld only when its first step provably fails on the record image', async () => {
+  const view = await shippedView();
+  const surfaces = (
+    view.projections.surface.payload as unknown as {
+      surfaces: CompiledSurfaceDefinition[];
+    }
+  ).surfaces;
+  const operations = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  // The shipped "Place order": step 1 runs on the page's own record, guarded
+  // by that record's state.
+  let found:
+    | {
+        surface: CompiledSurfaceDefinition;
+        action: NonNullable<
+          CompiledSurfaceDefinition['composition']
+        >['actions'][number];
+        pre: Row;
+      }
+    | undefined;
+  for (const surface of surfaces)
+    for (const action of surface.composition?.actions ?? [])
+      if (action.label === 'Place order' && surface.surfaceRole === 'record')
+        found ??= {
+          surface,
+          action,
+          pre: operations.find(
+            (o) => o.operationId === action.steps[0]!.operation.targetId,
+          )!.precondition as Row,
+        };
+  assert.ok(found, 'the shipped Place order Task');
+  const comparisons: Row[] = [];
+  const walk = (p: Row) => {
+    if (p.kind === 'fieldComparisonPredicate') comparisons.push(p);
+    for (const t of (p.terms as Row[] | undefined) ?? []) walk(t);
+    if (p.term) walk(p.term as Row);
+  };
+  walk(found.pre);
+  assert.ok(comparisons.length > 0);
+  const image = (value: (c: Row) => unknown) => ({
+    recordId: 'r-1',
+    values: Object.fromEntries(
+      comparisons.map((c) => [String((c.field as Row).targetId), value(c)]),
+    ),
+  });
+  const holds = (record: { values: Record<string, unknown> }) =>
+    firstStepGuardHolds(view, found.surface, record as never, found.action);
+  // Holds on the record: offered.
+  assert.equal(
+    holds(image((c) => (c.value as Row).value ?? null)),
+    true,
+    'offered while it holds',
+  );
+  // Provably fails (another state): withheld.
+  assert.equal(
+    holds(image(() => 'northstar.app:state.not_this_one')),
+    false,
+    'withheld while it provably fails',
+  );
+  // The state is absent from the page image: unevaluable, so offered (fail open).
+  assert.equal(holds({ values: {} }), true, 'absent value withholds the Task');
+  assert.equal(
+    holds(image(() => null)),
+    true,
+    'a null value withholds the Task',
+  );
 });

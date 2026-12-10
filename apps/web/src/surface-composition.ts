@@ -468,27 +468,64 @@ async function present(
 /**
  * BOOKING-SLOT-UI §3.5 `booking.ownerStateNotAllowed`: the states the refused
  * operation's limit allows, in the record's own state words ("Quote or
- * Contract"); null when the operation carries no limit.
+ * Contract"), and the role it limits. A set's root carries no limit: its
+ * members' own limits are read (the writer checks each member, 0138), and
+ * when they differ nothing is named. A state is named only by its label in
+ * the release, never by its ID; null when any label is missing or no limit
+ * applies (the sentence then names no states).
  */
+export function allowedStates(
+  view: RequestRuntimeView,
+  operationId: string,
+): { readonly words: string; readonly slotIds: readonly string[] } | null {
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const byId = (id: string) =>
+    catalog.find((candidate) => candidate.operationId === id);
+  const operation = byId(operationId);
+  const members = (
+    operation as
+      { booking?: { memberOperations?: readonly string[] } } | undefined
+  )?.booking?.memberOperations;
+  const limited = (members ?? [operationId]).flatMap((id) => {
+    const op = byId(id);
+    const limit = op ? bookingStateLimit(op.precondition) : null;
+    const slotId = (op as { booking?: { slotId?: string } } | undefined)
+      ?.booking?.slotId;
+    return limit ? [{ limit, slotId: slotId ?? '' }] : [];
+  });
+  const first = limited[0]?.limit;
+  if (
+    !first ||
+    limited.some(
+      ({ limit }) =>
+        limit.fieldId !== first.fieldId ||
+        limit.states.join() !== first.states.join(),
+    )
+  )
+    return null;
+  const field = presentedField(view, first.fieldId);
+  const words = first.states.map((state) =>
+    field?.kind === 'enumFieldType'
+      ? field.options.find((option) => option.optionId === state)?.label
+      : undefined,
+  );
+  if (words.some((word) => word === undefined)) return null;
+  return {
+    words:
+      words.length > 1
+        ? words.slice(0, -1).join(', ') + ' or ' + words.at(-1)!
+        : words[0]!,
+    slotIds: limited.map(({ slotId }) => slotId),
+  };
+}
+/** The allowed states' words alone (see `allowedStates`). */
 export function allowedStatesWords(
   view: RequestRuntimeView,
   operationId: string,
 ): string | null {
-  const operation = parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  ).find((candidate) => candidate.operationId === operationId);
-  const limit = operation ? bookingStateLimit(operation.precondition) : null;
-  if (!limit) return null;
-  const field = presentedField(view, limit.fieldId);
-  const words = limit.states.map(
-    (state) =>
-      (field?.kind === 'enumFieldType'
-        ? field.options.find((option) => option.optionId === state)?.label
-        : undefined) ?? state.slice(state.lastIndexOf('_') + 1),
-  );
-  return words.length > 1
-    ? words.slice(0, -1).join(', ') + ' or ' + words.at(-1)!
-    : words[0]!;
+  return allowedStates(view, operationId)?.words ?? null;
 }
 
 /**
@@ -500,7 +537,8 @@ export function allowedStatesWords(
  * and steps over other types are not evaluated: an earlier step may make
  * theirs true, or they read another record (control C4). Only a precondition
  * that provably fails on the record withholds the offer; one the page image
- * cannot evaluate keeps today's offer, because the executor (for booking,
+ * cannot evaluate (a compared value absent from the image included) keeps
+ * today's offer, because the executor (for booking,
  * `booking_apply`) is the authority either way.
  */
 export function firstStepGuardHolds(
@@ -537,6 +575,7 @@ export function firstStepGuardHolds(
     evaluateRegisteredOperationPrecondition(
       operation.precondition,
       record.values,
+      { absentUnknown: true },
     ).outcome !== 'refused'
   );
 }
@@ -3911,6 +3950,17 @@ export async function submitCompositionAction(
           candidate.operationId === current.action.steps[0]?.operation.targetId,
       ) as { booking?: { operation?: string; slotId?: string } } | undefined;
       const slot = firstOperation?.booking?.slotId;
+      // BOOKING-SLOT-UI-3: a state-limit refusal names the limited role and
+      // its states (a set's member, not the set's root).
+      const limit =
+        code === 'booking.ownerStateNotAllowed'
+          ? allowedStates(
+              view,
+              current.action.steps[0]?.operation.targetId ?? '',
+            )
+          : null;
+      const limitSlot =
+        limit?.slotIds.length === 1 ? limit.slotIds[0] : undefined;
       // WORK-LOG: a work-log refusal speaks in plain words naming the person;
       // the entry-step codes return to "1 · Enter details" (generic marks).
       const logCode =
@@ -3940,7 +3990,8 @@ export async function submitCompositionAction(
               {
                 unit: bookingUnitWords(slot),
                 owner: ownerLabel(surface),
-                role: slotBinding(view, slot)?.roleLabel ?? 'booking',
+                role:
+                  slotBinding(view, limitSlot ?? slot)?.roleLabel ?? 'booking',
                 zone: bookingZone(current.data),
                 pinnedDeadline:
                   reviewedBooking && 'unit' in reviewedBooking
@@ -3950,10 +4001,7 @@ export async function submitCompositionAction(
                   firstOperation?.booking?.operation ?? 'change',
                 ),
                 handedOverAt: bookingHandedOverAt(failure),
-                states: allowedStatesWords(
-                  view,
-                  current.action.steps[0]?.operation.targetId ?? '',
-                ),
+                states: limit?.words ?? null,
               },
               Date.now(),
             )
