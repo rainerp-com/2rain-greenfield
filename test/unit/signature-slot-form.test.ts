@@ -28,6 +28,7 @@ import {
   signatureSlotForms,
   signatureSlotSubmission,
 } from '../../apps/web/src/customize-screen.js';
+import { renderSignaturesSection } from '../../apps/web/src/surface-runtime.js';
 
 type Json = Record<string, unknown>;
 const id = (suffix: string) => 'northstar.app:' + suffix;
@@ -414,5 +415,45 @@ test('sign-slot-publish-warning: publish and Roll back say waiting invitations e
   assert.match(
     invitationWarningText(null, 'publishing'),
     /^Signature invitations waiting for a contact, if any, end when this is published/u,
+  );
+});
+
+test('sign-slot-open-line: an open line says the consent revision, or that its invitation ended (§6)', () => {
+  const line = (invitationLive: boolean) =>
+    renderSignaturesSection(
+      {
+        roots: [],
+        lines: [
+          {
+            fieldId: 'northstar.app:field.signature',
+            label: 'Customer signature',
+            definitionId: 'northstar.app:link.sign',
+            status: 'open',
+            pointerRevision: 2,
+            versionId: '00000000-0000-4000-8000-000000000001',
+            fileName: 'Agreement.pdf',
+            changedSince: false,
+            canVoid: false,
+            consentRevision: 3,
+            invitationLive,
+            outcomes: [],
+          },
+        ],
+      },
+      { surfaceId: 's', recordId: 'r', companyId: 'c' },
+      undefined,
+    );
+  assert.match(
+    line(true),
+    /Awaiting signature — v2, under consent revision 3\./u,
+  );
+  const ended = line(false);
+  assert.ok(
+    !ended.includes('Awaiting signature'),
+    'a dead invitation read Awaiting signature',
+  );
+  assert.match(
+    ended,
+    /The invitation has ended\. Request the signature again\./u,
   );
 });

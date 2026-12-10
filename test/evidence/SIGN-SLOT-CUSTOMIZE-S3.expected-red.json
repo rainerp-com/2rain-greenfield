@@ -36,6 +36,23 @@
           "expected": "the drafter proposed a stored revision"
         }
       ]
+    },
+    {
+      "name": "sign-slot-invitation-ended",
+      "claim": "An open record line whose invitation ended (any activation, expiry, re-issued account; S2's invitation_live) says so instead of Awaiting signature (record half; the K3 expiry case at the database is S2's invitation_live).",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "        line.invitationLive === false\n",
+      "replacement": "        line.invitationLive === null\n",
+      "test": {
+        "files": ["test/unit/signature-slot-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/signature-slot-form.test.ts",
+          "name": "sign-slot-open-line: an open line says the consent revision, or that its invitation ended (§6)",
+          "expected": "a dead invitation read Awaiting signature"
+        }
+      ]
     }
   ]
 }
