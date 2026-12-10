@@ -1752,6 +1752,15 @@ const listColumn = z.strictObject({
    * key (ADR-0047 §7).
    */
   overdue: z.strictObject({ view: CanonicalIdSchema }).optional(),
+  /**
+   * RUNNING-CHARGE: the cell is the running charge (before tax) that a bound
+   * rate plan's quote query reads for the row's record, under the viewer's
+   * own grants, after paging. Its `field` is that query's explanation result.
+   * Optional v6 key (ADR-0047 §7).
+   */
+  charge: z
+    .strictObject({ query: compositionReference('queryReference') })
+    .optional(),
 });
 const listFieldValue = z.strictObject({
   field: CanonicalIdSchema,

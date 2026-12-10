@@ -1,7 +1,7 @@
 # RUNNING-CHARGE-1 — a running charge column on lists, from the bound rate plan
 
-Status: STOP — design confirmed, build not started: it is a multi-lane vertical, not one light pass (reason below)
-CI tier: full (not dispatched; no executable change on this branch)
+Status: BUILDING
+CI tier: full (not dispatched yet)
 Branch `packet/RUNNING-CHARGE-1` = design note `docs/design-notes/RUNNING-CHARGE.md` + a two-parent merge of `origin/main` (1875077fb). No product code. No migration, no rung.
 
 ## Claims
