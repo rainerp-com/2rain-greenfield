@@ -3664,6 +3664,12 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'DT01-DT02 are written (DOCUMENT_TAX_CASES) and scored offline with a scripted model; their open-item base cannot be installed until a Customize member declares the open-item role.',
     },
+    amendSignatureConsent: {
+      since: '2026-12-10',
+      owner: 'SIGN-SLOT-CUSTOMIZE slice S3b',
+      reason:
+        'Scored offline with a scripted model (test/unit/signature-slot-form.test.ts: the step-up and C10). BUILD_CASES has no published template, contact link and signature slot fixture; the five-business eval (held-out labels, a non-customer signer) needs one.',
+    },
     addRecordTemplateBindingRevision: {
       since: '2026-11-22',
       owner: 'TEMPLATE-1 slice 2',
