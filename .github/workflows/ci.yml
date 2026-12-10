@@ -599,6 +599,7 @@ jobs:
         # BILLING-BINDINGS-1B2: billing-binding-possession and the zone-data
         # agreement check run in shard 65 (shard 64 measured 491 of 480 s).
         # TIME-CLOCK-1: time-clock (300 s) runs in new shard 69.
+        # LIST-SEARCH-1: the stored search key journey runs in shard 70.
         # X17-S4A: resource-rows-customize runs in shard 72 (67-71 reserved
         # for parallel lanes). X17-S4B1: booking-set-customize, shard 73.
         # FILES-STAGING-1: document-form-staging (two tenants, two Customize
@@ -673,6 +674,7 @@ jobs:
             66,
             68,
             69,
+            70,
             71,
             72,
             73,
@@ -904,6 +906,9 @@ jobs:
       - name: Run PostgreSQL shard 69
         if: matrix.shard == 69
         run: corepack pnpm test:postgres:69
+      - name: Run PostgreSQL shard 70
+        if: matrix.shard == 70
+        run: corepack pnpm test:postgres:70
       - name: Run PostgreSQL shard 71
         if: matrix.shard == 71
         run: corepack pnpm test:postgres:71
