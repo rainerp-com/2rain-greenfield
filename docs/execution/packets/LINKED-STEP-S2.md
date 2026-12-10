@@ -1,7 +1,7 @@
 # LINKED-STEP-S2 — completing a pickup, confirmed by a person, also returns its rental booking
 
-Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48470334377
+Status: CI RUNNING
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48484422552
 
 Tier Critical (booking writes, grant path, migration). Base `origin/main` `506750fd6`; branch `packet/LINKED-STEP-S2`. Design `docs/design-notes/LINKED-STEP.md` §11 S2, rulings Q8, R1-R5; S1 record `LINKED-STEP-S1.md`. Migration `0138_linked_step_return.sql` (next on the base; renumbered at integration). Reader rung 106 (`LINKED_STEP_RETURN_OPERATION_READER`, operation family, renumbered at merge). Shard `postgres-80` (76-79 reserved for parallel lanes). Why: WALKTHROUGH-REAUDIT-1 item 3 (check-in must return the unit). Stops: none.
 
