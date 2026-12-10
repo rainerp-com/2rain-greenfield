@@ -120,6 +120,7 @@ export {
 } from './schemas.js';
 export {
   canonicalAuthoredProjection,
+  canonicalizeNormalized,
   normalizeApplicationPackage,
   parseAuthoredApplicationPackageJson,
   parseNormalizedApplicationPackageJson,
@@ -174,6 +175,8 @@ export {
 export {
   canonicalize,
   canonicalizeAndHash,
+  canonicalTextAndHash,
+  COMPILE_REFERENCE_PATH,
   type CanonicalizedContent,
 } from './canonicalize.js';
 export {
@@ -265,6 +268,7 @@ export * from './line-stock.js';
 export * from './time-clock.js';
 export * from './work-log.js';
 export * from './linked-step.js';
+export * from './link-set.js';
 export * from './document-posting-engines.js';
 export * from './ledger-document-posting.js';
 export * from './document-generation.js';

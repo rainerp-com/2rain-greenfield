@@ -8,7 +8,10 @@ import {
   MAXIMUM_ROLLUP_PRECISION,
 } from '../../../canonical-model/src/line-totals.js';
 import { formulaFieldType } from '../../../canonical-model/src/formula-validation-bindings.js';
-import type { DerivedValueTerm } from '../derived-value.js';
+import {
+  DEFAULT_NESTED_QUOTIENT_SCALE,
+  type DerivedValueTerm,
+} from '../derived-value.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import {
   type Json,
@@ -55,7 +58,27 @@ export function addDerivedValue(
     return hit ? String(hit.fieldId) : null;
   };
   let missing: string | null = null;
-  const resolve = (term: DerivedValueTerm): Json => {
+  // FAB-GAPS-2: the places of the value a division fills when it is the
+  // whole value (rounded once); inside a larger expression, six.
+  let ownScale = 0;
+  // x 100 keeps two more places in a nested quotient, so the value is
+  // rounded once (as ratio-draft.ts does).
+  const multiplierPlaces = (term: DerivedValueTerm): number => {
+    if (term.kind !== 'arithmetic') return 0;
+    const power = (side: DerivedValueTerm): number =>
+      side.kind === 'decimalLiteral' && /^10*$/u.test(side.value)
+        ? side.value.length - 1
+        : 0;
+    return Math.max(
+      term.operator === 'multiply'
+        ? Math.max(power(term.left), power(term.right))
+        : 0,
+      multiplierPlaces(term.left),
+      multiplierPlaces(term.right),
+    );
+  };
+  let nestedScale = DEFAULT_NESTED_QUOTIENT_SCALE;
+  const resolve = (term: DerivedValueTerm, top = false): Json => {
     switch (term.kind) {
       case 'value': {
         const fieldId = byLabel(term.label);
@@ -68,6 +91,12 @@ export function addDerivedValue(
           operator: term.operator,
           left: resolve(term.left),
           right: resolve(term.right),
+          ...(term.operator === 'divide'
+            ? {
+                scale: term.scale ?? (top ? ownScale : nestedScale),
+                rounding: 'halfAwayFromZero',
+              }
+            : {}),
         };
       // X7: a duration or shift is placed as is, its operands resolved.
       case 'duration':
@@ -133,7 +162,15 @@ export function addDerivedValue(
         });
         return null;
       }
-      const expression = resolve(value.expression);
+      const target = list(authored, 'fields').find(
+        (entry) => entry.fieldId === value.fieldId,
+      );
+      ownScale = Number(
+        (target?.fieldType as Json | undefined)?.scale ??
+          DEFAULT_NESTED_QUOTIENT_SCALE,
+      );
+      nestedScale = ownScale + multiplierPlaces(value.expression);
+      const expression = resolve(value.expression, true);
       if (missing !== null)
         return refusal(
           'CUSTOMIZE_TARGET_NOT_FOUND',
@@ -201,7 +238,9 @@ export function addDerivedValue(
         });
         return null;
       }
-      const expression = resolve(value.expression);
+      ownScale = value.scale;
+      nestedScale = ownScale + multiplierPlaces(value.expression);
+      const expression = resolve(value.expression, true);
       if (missing !== null)
         return refusal(
           'CUSTOMIZE_TARGET_NOT_FOUND',

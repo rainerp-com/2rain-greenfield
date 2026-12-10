@@ -1,4 +1,5 @@
 export * from './upgrade-diagnostics.js';
+export * from './signature-consent.js';
 export { finalFormulaConflict } from './upgrade-replay.js';
 export * from './board-revision.js';
 export * from './calendar-revision.js';
