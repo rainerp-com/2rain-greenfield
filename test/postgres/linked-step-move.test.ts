@@ -546,7 +546,7 @@ test('M-T15: the customer Decide door refuses a move that does a linked step (de
       'a stepped move was admitted as a Decide edge',
     );
     // ... and the same move without its step is one (the refusal is the step).
-    const plain = structuredClone(app) as {
+    const plain = structuredClone(app) as unknown as {
       stateMachines: { transitions: Record<string, unknown>[] }[];
     };
     for (const machine of plain.stateMachines)
