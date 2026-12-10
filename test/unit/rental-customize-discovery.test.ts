@@ -14,6 +14,7 @@
  * the parser's "unsupported" answer; they are not planned member names.
  */
 import assert from 'node:assert/strict';
+import { fork } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
@@ -39,6 +40,7 @@ import {
   parseCustomizationPatch,
   serializeRelease,
   type CustomizationPatch,
+  type SandboxResponse,
 } from '../../packages/customization/src/index.js';
 
 const NS = 'northstar.app';
@@ -510,6 +512,7 @@ test('the rental + repair walkthrough, built step by step through Customize', as
     );
   });
 
+  let whole: SandboxResponse | undefined;
   await t.test(
     'everything accepted compiles in the isolated worker',
     async () => {
@@ -519,6 +522,7 @@ test('the rental + repair walkthrough, built step by step through Customize', as
         chain,
         tip: serializeRelease(tip),
       });
+      whole = result;
       assert.equal(
         result.status,
         'compiled',
@@ -575,6 +579,45 @@ test('the rental + repair walkthrough, built step by step through Customize', as
         JSON.stringify(result),
         /A linked step does Hand over on a unit or pool booking of the linked record type\./u,
       );
+    },
+  );
+
+  await t.test(
+    'COMPILE-PERF-1: the last step of the whole walkthrough compiles to identical bytes on the reference path',
+    async () => {
+      // The reference path is the pre-COMPILE-PERF-1 composition (no native
+      // canonicalize, no normalize or canonical-text cache, the original
+      // derivation check, no shared artifact entries), switched on in the
+      // isolated worker's own environment only.
+      assert.equal(whole?.status, 'compiled');
+      const steps = whole.status === 'compiled' ? whole.steps : [];
+      assert.equal(steps.length, chain.length);
+      const reference = await compileInSandbox(
+        {
+          acknowledgement,
+          base,
+          chain,
+          startAt: chain.length - 1,
+          tip: steps.at(-2)!.release,
+        },
+        {
+          launch: (path, execArgv, environment) =>
+            fork(path, [], {
+              env: { ...environment, NORTH_STAR_COMPILE_REFERENCE_PATH: '1' },
+              execArgv: [...execArgv],
+              serialization: 'advanced',
+              stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+            }),
+        },
+      );
+      assert.equal(reference.status, 'compiled');
+      const [step] = reference.status === 'compiled' ? reference.steps : [];
+      assert.equal(
+        JSON.stringify(step!.release),
+        JSON.stringify(steps.at(-1)!.release),
+        'the release bytes differ between the reference and the fast path',
+      );
+      assert.deepEqual(step, steps.at(-1));
     },
   );
 });

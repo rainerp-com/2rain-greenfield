@@ -7,7 +7,7 @@ import {
   type ReplayOrigin,
 } from './upgrade-diagnostics.js';
 import {
-  canonicalize,
+  canonicalizeNormalized,
   normalizeApplicationPackage,
   parseNormalizedApplicationPackageJson,
 } from '@north-star/canonical-model';
@@ -135,7 +135,7 @@ export function compileCustomizationCandidate(input: {
   let normalizedDefinitionBytes: Uint8Array;
   try {
     normalizedDefinitionBytes = new TextEncoder().encode(
-      canonicalize(normalizeApplicationPackage(applied.authored)),
+      canonicalizeNormalized(normalizeApplicationPackage(applied.authored)),
     );
   } catch (error) {
     return rejected(error);
