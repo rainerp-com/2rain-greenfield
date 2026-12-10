@@ -1,7 +1,7 @@
 # TIMELINE-VIEW-S1 · A timeline (Gantt) of any record type, one row per linked record, built in Customize
 
-Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48466207240
+Status: FIX ROUND 1 (local gates)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48466207240 (before the fix round)
 
 LIGHT mode (owner, 2026-12-10). Base `origin/main` `506750fd6` + `packet/TIMELINE-VIEW-DESIGN`; branch
 `packet/TIMELINE-VIEW-S1`. Design `docs/design-notes/TIMELINE-VIEW.md` §3.1 and the slice-1 row of §6. No migration, no
@@ -16,8 +16,8 @@ reader rung (served reader 79), no PostgreSQL shard, no Critical path.
    compiler's `timelineProblem` is the final gate.
 5. Screen form **Customize → Add view → Add Timeline view** (one row per, start, finish, facts) and drafter entry
    `addTimelineViewRevision` (targets: links, dates with their kind, facts, existing timelines) draft the same bytes (U).
-6. Plain diff sentence: "Adds the timeline “…” to Task: one row per Project, each Task a bar from Start date to
-   Finish date (inclusive). … It adds no permissions" (U). Replay on a new base names a retired link (U, upgrade case).
+6. Plain diff sentence: "Adds the timeline “…” to Task: one row per Project, by the link “Project”, each Task a bar
+   from Start date to Finish date (inclusive). … It adds no permissions" (U). Replay on a new base names a retired link (U, upgrade case).
 7. The rows member's surface writer is factored out (`writeRowsSurface`) and shared; its bytes are unchanged (its 12
    tests pass).
 
@@ -46,5 +46,27 @@ reader rung (served reader 79), no PostgreSQL shard, no Critical path.
 - A retired link is checked before the final gate, so replay names the link rather than the surface.
 - No real-model eval case added (the scored outcomes are per member; owed with slice 2).
 
+## Fix round 1
+Review verdict FIX; orchestrator rulings, all four fixed.
+1. **No pre-selection by field order** (the CUSTOMIZE-FORMS P1 class). The link, Start and Finish begin at
+   "Choose…" on the form; the drafter fills only what `timelineViewDefaults` allows: the only link, or the one field
+   whose own name says start/begin (Start) or finish/end (Finish). Otherwise the draft is refused: "Choose the Start for
+   the timeline." Test: two date fields (Opened/Closed) and two links to Project leave all three empty and every partial
+   draft is refused; one link with Start date/Finish date is pre-selected.
+2. **A link is named by its own label**, never the target type: the preview says "by the link “Backup project”", the diff
+   "one row per Project, by the link “Backup project”"; two links that read alike get their ID's last word appended.
+   Test: two links to Project, the chosen one named in the preview and the diff, the other absent.
+3. **Bars that vanish are said so** on the form, preview and diff: "A record without both dates, with a finish before its
+   start, or without a <link> is not shown." (the served reader drops them silently). Test: all three places.
+4. **tenantShared types** read through the real gateway: `test/postgres/timeline-view-tenant-shared.test.ts`
+   (postgres-84; Task and Project `tenantShared`, a timeline compiled and served, the page read via
+   `queryGateway.invoke` with `timelinePage`) returns the project row with the task's bar. It does not throw, so no
+   authoring refusal is added (the wording 'A timeline needs a record type owned by a company.' is held back until a
+   reader change makes it true).
+   The fixture serves the release as first-party (the tenant compile gate is not the question here).
+   Local: the file passes against apt PostgreSQL 16 (about 90 s).
+
 ## Owed
+- **TIMELINE-VIEW-S2**: the reader-side "N not shown" count and an unscheduled list (the reader still drops the records
+  the sentence above names; slice 1 only says so in words).
 - Slice 2 (% done, rung), 3 (dependency block, arrows), 4 (drag), 5 (start page and favourites, migration).

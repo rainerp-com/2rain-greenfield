@@ -56,6 +56,7 @@ export const TIMELINE_VIEW_REFUSALS = {
     'Choose two different fields of the same kind for start and finish: two dates, or two date and times.',
   convention: 'A timeline over date and times ends at its finish (exclusive).',
   facts: 'Choose up to three distinct facts from this List.',
+  missing: 'Choose the {what} for the timeline.',
   compile: 'The timeline does not fit the published app: {subject}.',
 } as const;
 export type TimelineViewRefusal = keyof typeof TIMELINE_VIEW_REFUSALS;
@@ -130,14 +131,28 @@ function rowSource(source: Catalog, rowEntity: string) {
   };
 }
 
-/** Single links from the type to another type whose rows can be listed. */
-function linksOf(source: Catalog, entityId: string, listSurfaceId: string) {
+/** A link's own name: its List column's label, else the row type's label. */
+export function timelineLinkLabel(
+  source: Catalog,
+  listSurfaceId: string,
+  relationId: string,
+  rowLabel: string,
+): string {
   const columns =
     (
       source.surfaces.find((s) => s.surfaceId === listSurfaceId)?.list as
         { columns?: { field?: string; label?: string }[] } | undefined
     )?.columns ?? [];
-  return (source.relations ?? []).flatMap((r): TimelineViewLink[] => {
+  return columns.find((c) => c.field === relationId)?.label ?? rowLabel;
+}
+
+/** What a reader silently leaves out (served reader), said where it is chosen. */
+export const timelineNotShown = (link: string) =>
+  `A record without both dates, with a finish before its start, or without a ${link} is not shown.`;
+
+/** Single links from the type to another type whose rows can be listed. */
+function linksOf(source: Catalog, entityId: string, listSurfaceId: string) {
+  const found = (source.relations ?? []).flatMap((r): TimelineViewLink[] => {
     const rowEntity = target(r.targetEntity);
     const row = rowEntity ? rowSource(source, rowEntity) : null;
     if (
@@ -155,13 +170,24 @@ function linksOf(source: Catalog, entityId: string, listSurfaceId: string) {
     return [
       {
         relationId: String(r.relationId),
-        label: columns.find((c) => c.field === r.relationId)?.label ?? rowLabel,
+        label: timelineLinkLabel(
+          source,
+          listSurfaceId,
+          String(r.relationId),
+          rowLabel,
+        ),
         rowEntity,
         rowLabel,
         row,
       },
     ];
   });
+  // Two links must never read alike at approval.
+  return found.map((l) =>
+    found.filter((o) => o.label === l.label).length > 1
+      ? { ...l, label: l.label + ' (' + l.relationId.split(':').pop() + ')' }
+      : l,
+  );
 }
 
 function timelineViews(source: Catalog, listSurfaceId?: string) {
@@ -229,12 +255,38 @@ export function timelineViewChoices(body: TimelineBody): TimelineViewChoices {
   };
 }
 
+/**
+ * What may be pre-selected without a guess: the only link, or the one
+ * field whose own name says start / finish. Never field order.
+ */
+export function timelineViewDefaults(t: TimelineViewTarget) {
+  const only = (ids: string[]) => (ids.length === 1 ? ids[0] : undefined);
+  const named = (re: RegExp) =>
+    only(
+      t.points
+        .filter((p) => re.test(p.label.trim()))
+        .map((p) => p.point.fieldId),
+    );
+  return {
+    relationId: only(t.links.map((l) => l.relationId)),
+    startFieldId: named(/^(start|begin)|\b(start|begin)s?$/iu),
+    endFieldId: named(/^(finish|end)|\b(finish|end)(s|ed)?$/iu),
+  };
+}
+
 /** §3.1: the body, from the type's List frame and the person's choices. */
 export function timelineViewBodyFor(
   t: TimelineViewTarget,
   choices: TimelineViewChoices,
 ): TimelineBody | TimelineViewProblem {
   const Owner = t.ownerLabel;
+  for (const [value, what] of [
+    [choices.relationId, 'link to group by'],
+    [choices.startFieldId, 'Start'],
+    [choices.endFieldId, 'Finish'],
+  ] as const)
+    if (!value)
+      return { cause: 'missing', subject: t.entityId, words: { what } };
   const link = t.links.find((l) => l.relationId === choices.relationId);
   if (!link)
     return { cause: 'link', subject: choices.relationId, words: { Owner } };
@@ -340,8 +392,8 @@ export const TimelineViewDraft = z.strictObject({
 });
 
 /**
- * The drafter's entry (§3.1): defaults are the type's first single link and
- * its first two compatible endpoints; naming an existing timeline (`surface`)
+ * The drafter's entry (§3.1): defaults are the type's only single link and
+ * its start and finish only when one link or one field name says so; naming an existing timeline (`surface`)
  * revises or removes it.
  */
 export function draftTimelineViewFromInput(
@@ -364,21 +416,15 @@ export function draftTimelineViewFromInput(
       timelineViewMessage({ cause: 'noList', subject: d.entity ?? '—' }),
     );
   const was = prior ? timelineViewChoices(prior.body) : undefined;
-  const pick = (g: string) =>
-    t.points
-      .filter((p) => p.point.granularity === g)
-      .map((p) => p.point.fieldId);
-  const pair = (['date', 'instant'] as const)
-    .map(pick)
-    .find((ids) => ids.length >= 2);
+  const guess = timelineViewDefaults(t);
   return draftTimelineViewRevision(
     t,
     d.label,
     {
-      relationId:
-        d.relationId ?? was?.relationId ?? t.links[0]?.relationId ?? '',
-      startFieldId: d.startFieldId ?? was?.startFieldId ?? pair?.[0] ?? '',
-      endFieldId: d.endFieldId ?? was?.endFieldId ?? pair?.[1] ?? '',
+      relationId: d.relationId ?? was?.relationId ?? guess.relationId ?? '',
+      startFieldId:
+        d.startFieldId ?? was?.startFieldId ?? guess.startFieldId ?? '',
+      endFieldId: d.endFieldId ?? was?.endFieldId ?? guess.endFieldId ?? '',
       axis: was?.axis ?? { kind: 'companyBusinessCalendar' },
       factFieldIds: d.factFieldIds ?? was?.factFieldIds ?? [],
     },

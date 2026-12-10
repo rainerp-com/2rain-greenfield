@@ -174,7 +174,7 @@ test('timeline applies, writes the related-interval rows and mints nothing', () 
   }).text;
   assert.ok(
     diff.includes(
-      'Adds the timeline “Shop timeline” to Task: one row per Project, each Task a bar from Start date to Finish date (inclusive).',
+      'Adds the timeline “Shop timeline” to Task: one row per Project, by the link “Project”, each Task a bar from Start date to Finish date (inclusive).',
     ),
     diff,
   );
@@ -348,4 +348,190 @@ test('timeline screen form drafts the same revision the member applies', async (
   const revision = drafts[0] as TimelineViewRevision;
   assert.equal(apply(authored, revision).status, 'applied');
   assert.deepEqual(revision.body, draft(authored).body);
+});
+
+/** Task with two links to Project and two date fields whose names say nothing. */
+function twoLinks(): Row {
+  const applied = applyCustomizationPatches(base, [
+    SHOP[1]!,
+    {
+      kind: 'addRecordType',
+      label: 'Task',
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Opened', type: 'date' },
+        { label: 'Closed', type: 'date' },
+      ],
+    },
+    { kind: 'addLink', label: 'Lead project', entity: TASK, target: PROJECT },
+    {
+      kind: 'addLink',
+      label: 'Backup project',
+      entity: TASK,
+      target: PROJECT,
+    },
+  ] as CustomizationPatch[]);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  return (applied as { authored: Row }).authored;
+}
+const stubService = (authored: Row, drafts: unknown[] = []) => {
+  const targets = customizationTargets(authored as never);
+  return {
+    targets,
+    service: {
+      targets: () => Promise.resolve(targets),
+      status: () =>
+        Promise.resolve({
+          rollbackAvailable: false,
+          activeChain: [],
+          activeFence: 2,
+          upgrades: [],
+          upgradeRefusal: null,
+          activeReleaseId: 'r',
+          activeReleaseRoot: 'a'.repeat(64),
+          patches: [],
+        }),
+      draft: (input: unknown) => {
+        drafts.push(input);
+        return Promise.resolve({
+          canonicalDiffDigest: 'c'.repeat(64),
+          patchId: '11111111-1111-4111-8111-111111111111',
+          releaseId: 'r',
+          releaseRoot: 'b'.repeat(64),
+          renderedDigest: 'd'.repeat(64),
+          renderedDiff: 'Adds the timeline',
+          revisionId: 'v',
+          reused: false,
+          status: 'drafted',
+        });
+      },
+    } as unknown as CustomizeScreenService,
+  };
+};
+const formFor = (service: CustomizeScreenService, list: string) =>
+  renderCustomizeScreen(
+    service,
+    'http://local/?customize&viewType=timeline&viewList=' +
+      encodeURIComponent(list),
+    null,
+  );
+const selectHtml = (html: string, name: string) =>
+  new RegExp(`<select name="${name}">(.*?)</select>`, 'su').exec(html)![1]!;
+const diffOf = (from: Row, to: Row) =>
+  renderReleaseDiff({
+    diff: { changes: [] } as never,
+    from: normalizeApplicationPackage(from) as never,
+    to: normalizeApplicationPackage(to) as never,
+    storage: [],
+  }).text;
+
+test('timeline never pre-selects by field order', async () => {
+  const authored = twoLinks();
+  const t = taskTarget(authored);
+  const { service } = stubService(authored);
+  const { html } = await formFor(service, t.frame.listSurfaceId);
+  for (const name of ['relation', 'start', 'end'])
+    assert.doesNotMatch(
+      selectHtml(html, name).replace(
+        /<option value=""[^>]*>[^<]*<\/option>/u,
+        '',
+      ),
+      /selected/u,
+      name + ' was chosen for the person',
+    );
+  for (const extra of [
+    {},
+    { relationId: t.links[0]!.relationId },
+    {
+      relationId: t.links[0]!.relationId,
+      startFieldId: t.points[0]!.point.fieldId,
+    },
+  ])
+    assert.throws(
+      () => draft(authored, extra),
+      /Choose the (link to group by|Start|Finish)/u,
+    );
+  // One link and field names that say start and finish: pre-selected.
+  const one = shop();
+  const named = taskTarget(one);
+  const page = await formFor(
+    stubService(one).service,
+    named.frame.listSurfaceId,
+  );
+  assert.match(selectHtml(page.html, 'relation'), /value="[^"]+" selected/u);
+  assert.match(selectHtml(page.html, 'start'), /selected>Start date</u);
+  assert.match(selectHtml(page.html, 'end'), /selected>Finish date</u);
+  assert.equal(draft(one).body.sources[0]!.kind, 'relatedInterval');
+});
+
+test('two links to one row type are named by their own labels at approval', async () => {
+  const authored = twoLinks();
+  const t = taskTarget(authored);
+  assert.deepEqual(t.links.map((l) => l.label).sort(), [
+    'Backup project',
+    'Lead project',
+  ]);
+  const backup = t.links.find((l) => l.label === 'Backup project')!;
+  const choices = {
+    relationId: backup.relationId,
+    startFieldId: t.points[0]!.point.fieldId,
+    endFieldId: t.points[1]!.point.fieldId,
+  };
+  const revision = draft(authored, choices);
+  const { service } = stubService(authored);
+  const form = await formFor(service, t.frame.listSurfaceId);
+  const value = (name: string) =>
+    new RegExp(`name="${name}" value="([^"]*)"`, 'u').exec(form.html)![1]!;
+  const response = await renderCustomizeScreen(
+    service,
+    'http://local/?customize',
+    {
+      action: 'draft',
+      kind: 'addTimelineViewRevision',
+      list: value('list'),
+      source: value('source'),
+      label: 'Shop timeline',
+      relation: choices.relationId,
+      start: choices.startFieldId,
+      end: choices.endFieldId,
+      lifecycle: 'active',
+    },
+  );
+  assert.match(response.html, /by the link “Backup project”/u);
+  assert.doesNotMatch(response.html, /Lead project/u);
+  const live = (apply(authored, revision) as { authored: Row }).authored;
+  const diff = diffOf(authored, live);
+  assert.ok(diff.includes('by the link “Backup project”'), diff);
+  assert.ok(!diff.includes('Lead project'), diff);
+});
+
+test('timeline says on the form, preview and diff which records are not shown', async () => {
+  const authored = shop();
+  const t = taskTarget(authored);
+  const sentence =
+    'A record without both dates, with a finish before its start, or without a Project is not shown.';
+  const { service } = stubService(authored);
+  const form = await formFor(service, t.frame.listSurfaceId);
+  assert.ok(form.html.includes(sentence), 'form');
+  const value = (name: string) =>
+    new RegExp(`name="${name}" value="([^"]*)"`, 'u').exec(form.html)![1]!;
+  const response = await renderCustomizeScreen(
+    service,
+    'http://local/?customize',
+    {
+      action: 'draft',
+      kind: 'addTimelineViewRevision',
+      list: value('list'),
+      source: value('source'),
+      label: 'Shop timeline',
+      relation: t.links[0]!.relationId,
+      start: t.points[0]!.point.fieldId,
+      end: t.points[1]!.point.fieldId,
+      lifecycle: 'active',
+    },
+  );
+  assert.ok(response.html.includes(sentence), 'preview');
+  const live = (apply(authored, draft(authored)) as { authored: Row }).authored;
+  assert.ok(diffOf(authored, live).includes(sentence), 'diff');
 });
