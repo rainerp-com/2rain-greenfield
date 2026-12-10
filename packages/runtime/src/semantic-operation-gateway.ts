@@ -624,7 +624,8 @@ export interface LinkedStepRunLine {
   readonly aRecord: string;
   readonly aOperation: string;
   readonly bRecord: string;
-  readonly outcome: 'handedOver' | 'alreadyOut' | 'returned' | 'alreadyReturned';
+  readonly outcome:
+    'handedOver' | 'alreadyOut' | 'returned' | 'alreadyReturned';
   /** Who and when the booking event was recorded (hand-over or return row). */
   readonly handedOverBy: string;
   readonly handedOverByName: string | null;

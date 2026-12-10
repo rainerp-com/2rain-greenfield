@@ -126,10 +126,7 @@ export interface LinkedStepState {
 }
 
 export type LinkedStepRunnable =
-  | 'handOver'
-  | 'alreadyOut'
-  | 'return'
-  | 'alreadyReturned';
+  'handOver' | 'alreadyOut' | 'return' | 'alreadyReturned';
 const RUNNABLE: ReadonlySet<string> = new Set([
   'handOver',
   'alreadyOut',
@@ -502,7 +499,10 @@ export async function prepareLinkedSteps(
   const steps: PreparedLinkedStep[] = [];
   for (const [index, reviewed] of parsed.data.entries()) {
     const step = compiled[index]!;
-    if (reviewed.expect === 'alreadyOut' || reviewed.expect === 'alreadyReturned') {
+    if (
+      reviewed.expect === 'alreadyOut' ||
+      reviewed.expect === 'alreadyReturned'
+    ) {
       steps.push({ compiled: step, reviewed });
       continue;
     }
@@ -543,10 +543,7 @@ export async function prepareLinkedSteps(
 }
 
 export type LinkedStepRunOutcome =
-  | 'handedOver'
-  | 'alreadyOut'
-  | 'returned'
-  | 'alreadyReturned';
+  'handedOver' | 'alreadyOut' | 'returned' | 'alreadyReturned';
 const RUN_OUTCOME: Readonly<Record<LinkedStepRunnable, LinkedStepRunOutcome>> =
   {
     handOver: 'handedOver',

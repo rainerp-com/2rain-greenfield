@@ -196,7 +196,9 @@ export function declaresLinkedReturn(revision: unknown): boolean {
     (machine: StepSource['stateMachines'][number]) =>
       machine.lifecycle !== 'retired' &&
       machine.transitions?.some(
-        (transition: StepSource['stateMachines'][number]['transitions'][number]) =>
+        (
+          transition: StepSource['stateMachines'][number]['transitions'][number],
+        ) =>
           (transition.linkedSteps ?? []).some((step: LinkedStepDefinition) =>
             returns.has(step.operationId),
           ),
