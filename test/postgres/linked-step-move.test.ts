@@ -134,7 +134,7 @@ async function scene(name: string, note: string | null, own?: Shared) {
   const raw = async () => {
     const tables = (
       await admin.query<{ table_name: string }>(
-        "SELECT table_name FROM information_schema.tables WHERE table_schema='north_star_module' AND table_name LIKE '%visit%'",
+        "SELECT table_name FROM information_schema.columns WHERE table_schema='north_star_module' AND column_name='record_id'",
       )
     ).rows;
     for (const { table_name } of tables) {
@@ -516,7 +516,22 @@ test('M-T10: an already-Out confirm holds the visit; a by-hand change committing
 
 test('M-T15: the customer Decide door refuses a move that does a linked step (definer, amendment 6)', async () => {
   await within('m-t15', 'Gate 14', async (s) => {
-    const app = linkedMoveAuthored();
+    // The stored definition is normalized: every machine and operation
+    // carries its lifecycle, and a machine its derived state field.
+    const app = structuredClone(linkedMoveAuthored()) as {
+      stateMachines: {
+        lifecycle?: string;
+        entity: { targetId: string };
+        stateField?: { fieldId: string };
+      }[];
+      operations: { lifecycle?: string }[];
+    };
+    for (const node of [...app.stateMachines, ...app.operations])
+      node.lifecycle ??= 'active';
+    for (const machine of app.stateMachines)
+      machine.stateField ??= {
+        fieldId: `${NS}:derived_state_field.machine.${machine.entity.targetId.split('.').pop()!}`,
+      };
     const edge = async (definition: unknown) =>
       (
         await s.admin.query(
