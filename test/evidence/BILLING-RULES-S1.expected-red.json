@@ -50,6 +50,11 @@
           "file": "test/postgres/billing-rules-bill.test.ts",
           "name": "C2, C15 (A1): a warranty job drafts 0.00 lines and issues Settled with no entry; when warranty is denied, void posts nothing and the next press bills the lines",
           "expected": "A1: a settled 0\\.00 invoice with nothing applied is voided"
+        },
+        {
+          "file": "test/postgres/billing-rules-bill.test.ts",
+          "name": "A1 (fix round 1, item 3): a 0.00 invoice issued before books start is voided after books start; it posts nothing and the lines bill again",
+          "expected": "a 0\\.00 invoice issued before books start is voided once books start"
         }
       ]
     },
@@ -118,6 +123,96 @@
           "file": "test/unit/billing-rules.test.ts",
           "name": "C17 (A6): the approval screen names who can write every field a rule reads",
           "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/unit/billing-rules.test.ts",
+          "name": "C17, fix round 1 item 1 (A6): a Raise button and a gated capability write count as writers; a retired one and an unrelated role do not",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-half-up",
+      "claim": "C1, review item 4 (wrong amount): the one rounding is half up; floor or half-even bills 10.05 at 50% as 5.02 off (5.03 is right).",
+      "file": "packages/canonical-model/src/billing-rule-stage.ts",
+      "original": "  return (2n * numerator + denominator) / (2n * denominator);\n",
+      "replacement": "  return numerator / denominator;\n",
+      "test": {
+        "files": ["test/unit/billing-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-rules.test.ts",
+          "name": "fix round 1 (review item 4): the rules stage rounds half up, once",
+          "expected": "10\\d\\d at 50%|5 at 10%"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-raise-writers",
+      "claim": "A6, fix round 1 item 1 (unseen price authority): a Raise button that creates the record writes its fields under its own permission, so its roles are named on the approval screen; leaving it out hides a technician who can tick Warranty.",
+      "file": "packages/canonical-model/src/billing-rule-set.ts",
+      "original": "          if (target.entityId === entityId || lineTarget === entityId)\n",
+      "replacement": "          if (lineTarget === null)\n",
+      "test": {
+        "files": ["test/unit/billing-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billing-rules.test.ts",
+          "name": "C17, fix round 1 item 1 (A6): a Raise button and a gated capability write count as writers; a retired one and an unrelated role do not",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-adjustments-keys",
+      "claim": "Fix round 1 item 2 (unrecoverable evidence): the adjustments CHECK requires grossCents, netCents and steps; without the key test a row missing one passes (a CHECK passes on NULL) and, immutable, can never be corrected.",
+      "file": "db/migrations/0139_open_item_supplied_adjustments.sql",
+      "original": "    AND adjustments ?& array['grossCents', 'netCents', 'steps']\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/billing-rules-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-rules-bill.test.ts",
+          "name": "fix round 1, item 2: the adjustments CHECK refuses a direct insert that leaves out a required key",
+          "expected": "was not refused by the CHECK"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-prebooks-void",
+      "claim": "A1, fix round 1 item 3 (lost billing): a 0.00 invoice issued before books start is voided once books start and releases its lines; refusing it (voidBeforeBooks) consumes the rule-zeroed lines for good.",
+      "file": "db/migrations/0139_open_item_supplied_adjustments.sql",
+      "original": "         AND NOT (prior.not_posted = 'booksNotStarted' AND doc.total = 0) THEN\n",
+      "replacement": "         AND true THEN\n",
+      "test": {
+        "files": ["test/postgres/billing-rules-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-rules-bill.test.ts",
+          "name": "A1 (fix round 1, item 3): a 0.00 invoice issued before books start is voided after books start; it posts nothing and the lines bill again",
+          "expected": "voided once books start"
+        }
+      ]
+    },
+    {
+      "name": "billing-rules-paid-void-not-open",
+      "claim": "A1, review item 5 (lost posting): only a settled item whose total is 0 passes the void guard; a settled item paid in full refuses as not open, not only because something is applied.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "        !(stateBefore === states.settled && total === 0n)\n",
+      "replacement": "        !(stateBefore === states.settled)\n",
+      "test": {
+        "files": ["test/postgres/open-items.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-items.test.ts",
+          "name": "void: an open item with nothing applied is voided and keeps its number; an applied one is refused",
+          "expected": "a fee note paid in full was voided or refused for another reason"
         }
       ]
     }

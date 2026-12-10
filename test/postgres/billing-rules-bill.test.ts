@@ -42,6 +42,7 @@ import {
 } from '../helpers/postgres.js';
 
 const NS = 'northstar.app:';
+type Json = Record<string, unknown>;
 const b = DOCGEN_BILL;
 const f = b.field;
 const role = (name: string) => `northstar.ledger:role.${name}`;
@@ -647,6 +648,115 @@ test(
           );
 
           await t.test(
+            'A1 (fix round 1, item 3): a 0.00 invoice issued before books start is voided after books start; it posts nothing and the lines bill again',
+            async () => {
+              const rp = await workOrder(
+                'RP-9 warranty before books',
+                [
+                  ['Hose', 'parts', '85.00', yesterday],
+                  ['Labour 1.5 h', 'labour', '135.00', yesterday],
+                ],
+                true,
+              );
+              await updateWarranty(rp.id, true);
+              const invoice = (await press(rp.id)).documentId!;
+              const books = (start: string | null) =>
+                pool.query(
+                  'UPDATE platform.ledger_companies SET books_start=$4 WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)',
+                  [tenant, environment, COMPANY, start],
+                );
+              await books(null);
+              try {
+                assert.equal(await issue(invoice, '0'), 'succeeded');
+              } finally {
+                await books('2000-01-01');
+              }
+              assert.deepEqual(
+                (
+                  await pool.query<{ not_posted: string | null }>(
+                    `SELECT not_posted FROM platform.open_item_post_dispositions
+                      WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND reason_code='openItem.issue'`,
+                    [tenant, environment, invoice],
+                  )
+                ).rows.map((r) => r.not_posted),
+                ['booksNotStarted'],
+                'the issue is recorded before books start, not as zeroTotal',
+              );
+              assert.equal(
+                await invoiceState(invoice),
+                b.state('invoice_settled'),
+              );
+              await updateWarranty(rp.id, false);
+              assert.equal(
+                await voidInvoice(invoice),
+                'succeeded',
+                'a 0.00 invoice issued before books start is voided once books start',
+              );
+              assert.equal(
+                await invoiceState(invoice),
+                b.state('invoice_void'),
+              );
+              assert.equal(await entries(invoice), 0, 'the void posts nothing');
+              const again = await press(rp.id);
+              assert.equal(again.drafted, 2, 'the released lines bill again');
+            },
+          );
+
+          await t.test(
+            'fix round 1, item 2: the adjustments CHECK refuses a direct insert that leaves out a required key',
+            async () => {
+              // Inside a rolled-back transaction on one connection: a copy
+              // of a real supplied row with a new line and key, and the
+              // adjustments under test (a SQL NULL stays allowed: no rule).
+              const refusedBy = async (adjustments: unknown) => {
+                const one = await pool.connect();
+                await one.query('BEGIN');
+                try {
+                  await one.query(
+                    `INSERT INTO platform.open_item_supplied_lines
+                     SELECT (jsonb_populate_record(s, jsonb_build_object(
+                       'line_id', gen_random_uuid(), 'supply_key', gen_random_uuid()::text,
+                       'released_at', NULL, 'issued_at', NULL, 'adjustments', $2::jsonb))).*
+                       FROM platform.open_item_supplied_lines s
+                      WHERE s.tenant_id = $1 AND s.adjustments IS NOT NULL
+                      LIMIT 1`,
+                    [tenant, JSON.stringify(adjustments)],
+                  );
+                  return 'inserted';
+                } catch (error) {
+                  return `${String((error as { code?: string }).code)} ${(error as Error).message}`;
+                } finally {
+                  await one.query('ROLLBACK');
+                  one.release();
+                }
+              };
+              for (const missing of [
+                {},
+                { grossCents: '100', netCents: '50' },
+                { steps: [] },
+                { grossCents: '100', steps: [] },
+                { netCents: '50', steps: [] },
+                'text',
+              ])
+                assert.match(
+                  await refusedBy(missing),
+                  /^23514 /u,
+                  `adjustments ${JSON.stringify(missing)} was not refused by the CHECK`,
+                );
+              assert.equal(
+                await refusedBy({
+                  grossCents: '100',
+                  netCents: '50',
+                  steps: [],
+                  companionOf: null,
+                }),
+                'inserted',
+                'the same insert with every key is accepted (control)',
+              );
+            },
+          );
+
+          await t.test(
             'C4: the customer Discount % edited after drafting holds the invoice; the next press re-drafts at the new percent',
             async () => {
               const rp = await workOrder('RP-6', [
@@ -699,6 +809,133 @@ test(
                 'issued rows are never touched',
               );
               assert.match(await refusal(issued.id), /Nothing new to bill/u);
+            },
+          );
+
+          await t.test(
+            'fix round 1 (review item 9): a zeroed line beside a charged one, omit through the press, 100% from a header field, a blank customer Discount',
+            async () => {
+              await ship({
+                kind: 'changeSet',
+                patches: [
+                  {
+                    kind: 'addField',
+                    entity: b.order,
+                    field: { label: 'Goodwill', type: 'yesNo' },
+                  },
+                  {
+                    kind: 'addField',
+                    entity: b.order,
+                    field: { label: 'Job discount', type: 'decimal', scale: 4 },
+                  },
+                ],
+              });
+              const choice = (k: 'parts' | 'labour') => ({
+                kind: 'choice',
+                fieldId: f('work_order_lines_kind'),
+                optionIds: [kind(k)],
+              });
+              await ship({
+                ...ruleSet(),
+                rules: [
+                  {
+                    kind: 'noCharge',
+                    label: 'Goodwill labour',
+                    scope: choice('labour'),
+                    when: {
+                      kind: 'checked',
+                      operand: {
+                        on: 'header',
+                        fieldId: f('work_order_goodwill'),
+                      },
+                    },
+                  },
+                  {
+                    kind: 'noCharge',
+                    label: 'Warranty parts left off',
+                    scope: choice('parts'),
+                    show: 'omit',
+                    when: {
+                      kind: 'checked',
+                      operand: {
+                        on: 'header',
+                        fieldId: f('work_order_warranty'),
+                      },
+                    },
+                  },
+                  {
+                    kind: 'percentOff',
+                    label: 'Job discount',
+                    scope: { kind: 'allLines' },
+                    rate: { fieldId: f('work_order_job_discount') },
+                  },
+                  {
+                    kind: 'percentOff',
+                    label: 'Customer discount',
+                    scope: { kind: 'allLines' },
+                    rate: { counterpartyFieldId: f('client_discount') },
+                  },
+                ],
+              });
+              const patchOrder = async (id: string, patch: Json) =>
+                succeeded(
+                  await world.invoke('custom_work_order_update', {
+                    recordId: id,
+                    expectedRevision: await revision(b.order, id),
+                    patch: patch as never,
+                  }),
+                );
+              const lines: Line[] = [
+                ['Hose', 'parts', '85.00', yesterday],
+                ['Labour 1.5 h', 'labour', '135.00', yesterday],
+              ];
+              await setDiscount(acme, null);
+              try {
+                // Goodwill: the labour line bills 0.00 beside the charged
+                // hose; a blank Discount and a blank Job discount apply no
+                // percent.
+                const a = await workOrder('RP-10 goodwill', lines, true);
+                await patchOrder(a.id, { [f('work_order_goodwill')]: true });
+                const first = await press(a.id);
+                assert.equal(first.drafted, 2, JSON.stringify(first));
+                assert.deepEqual(
+                  (await invoiceLines(first.documentId!))
+                    .map((l) => [l.item, l.amount, l.rule])
+                    .sort(),
+                  [
+                    ['Hose', '85.00', null],
+                    ['Labour 1.5 h', '0.00', 'Goodwill labour'],
+                  ],
+                );
+                // The blank Discount is fenced as blank: set, it holds.
+                await setDiscount(acme, '10');
+                assert.match(
+                  await issue(first.documentId!, '89.25'),
+                  /openItem\.lineSourceChanged/u,
+                  'a blank customer Discount set after drafting holds the line',
+                );
+                await setDiscount(acme, null);
+                // Warranty with a 100% job discount: the hose is left off
+                // (omit drafts nothing) and the labour bills 0.00.
+                const w = await workOrder('RP-11 warranty', lines, true);
+                await patchOrder(w.id, {
+                  [f('work_order_warranty')]: true,
+                  [f('work_order_job_discount')]: '100',
+                });
+                const second = await press(w.id);
+                assert.equal(second.drafted, 1, JSON.stringify(second));
+                assert.deepEqual(
+                  (await invoiceLines(second.documentId!)).map((l) => [
+                    l.item,
+                    l.amount,
+                    l.gross,
+                  ]),
+                  [['Labour 1.5 h', '0.00', '135.00']],
+                  'omit drafts nothing; 100% from a header field nets 0.00',
+                );
+              } finally {
+                await setDiscount(acme, '10');
+              }
             },
           );
         } finally {

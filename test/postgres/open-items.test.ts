@@ -940,6 +940,22 @@ async function run(
         [after.state, after.applied],
         ['partially_settled', '5.00'],
       );
+      // BILLING-RULES A1 (fix round 1, review item 5): only a settled item
+      // whose total is 0 is voided; one paid in full refuses as not open
+      // (not merely as applied), so the total test is what refuses it.
+      const full = await issuedNote('12.00');
+      const cash = await issuedReceipt('12.00');
+      assert.equal(
+        await apply(cash, [{ target: full, amount: '12.00' }]),
+        'succeeded',
+      );
+      assert.equal((await stored('fee_note', full)).state, 'settled');
+      const paidVoid = await voidItem('fee_note', full);
+      assert.match(
+        paidVoid,
+        /openItem\.notOpen/u,
+        `a fee note paid in full was voided or refused for another reason: ${paidVoid}`,
+      );
     },
   );
 

@@ -502,8 +502,13 @@ test('C17 (A6): the approval screen names who can write every field a rule reads
     writers.map((w) => `${w.fieldLabel} on ${w.entityLabel}`),
     ['Warranty on Work order', 'Discount on Client'],
   );
-  for (const writer of writers)
-    assert.ok(writer.roles.length > 0, `${writer.fieldLabel} names no role`);
+  // Review item 7: the exact roles. Admin holds every permission; the
+  // release's Mechanic/Driver holds one unrelated permission and must not
+  // appear.
+  assert.deepEqual(
+    writers.map((w) => w.roles),
+    [['Admin'], ['Admin']],
+  );
   const preview = customization.renderReleaseDiff({
     diff: { changes: [] } as never,
     from: normalizeApplicationPackage(withButton) as never,
@@ -513,8 +518,8 @@ test('C17 (A6): the approval screen names who can write every field a rule reads
   for (const words of [
     "Adds billing rules on “Work order”: “Warranty — no charge”: no charge (shown at 0.00); “Customer discount”: the customer's “Discount” off.",
     'No-charge rules apply first, then percents, which compound and are rounded once',
-    '“Warranty” on “Work order” sets prices and is written by: ',
-    '“Discount” on “Client” sets prices and is written by: ',
+    '“Warranty” on “Work order” sets prices and is written by: Admin.',
+    '“Discount” on “Client” sets prices and is written by: Admin.',
   ])
     assert.ok(preview.includes(words), `${words} in: ${preview}`);
 });
@@ -533,4 +538,127 @@ test('C5: the rules digest joins the Bill digest; without rules it is unchanged'
   const b2 = billDeclarationDigest(target, billingRuleSetDigest(fifteen));
   assert.notEqual(a, plain);
   assert.notEqual(a, b2, 'a rule edit must make drafted rows stale');
+});
+
+test('C17, fix round 1 item 1 (A6): a Raise button and a gated capability write count as writers; a retired one and an unrelated role do not', () => {
+  const outcome = apply(rules(), withButton);
+  assert.ok(outcome.status === 'applied');
+  const def = structuredClone(
+    normalizeApplicationPackage(outcome.authored),
+  ) as unknown as {
+    operations: Json[];
+    documentGenerations?: Json[];
+    staffRoles?: Json[];
+    relations: { relationId: string }[];
+  };
+  const update = def.operations.find(
+    (o) =>
+      (o.effect as Json).kind === 'updateRecordEffect' &&
+      ((o.effect as Json).entity as Json).targetId === b.order,
+  )!;
+  const template = def.operations.find(
+    (o) => (o.effect as Json).kind === 'registeredCapabilityEffect',
+  )!;
+  const capabilityOp = (
+    key: string,
+    effect: Json,
+    lifecycle = 'active',
+  ): Json => ({
+    ...structuredClone(template),
+    operationId: `${NS}operation.custom_${key}`,
+    lifecycle,
+    permission: {
+      ...(template.permission as Json),
+      targetId: `${NS}permission.custom_${key}`,
+    },
+    effect: { ...(template.effect as Json), ...effect },
+  });
+  // A Raise button whose new record is a Work order (it copies Warranty in),
+  // one that raises a Client, a retired Raise of a Work order, and an X30
+  // gated write naming the client's Discount.
+  const raise = (key: string, entityId: string): Json => ({
+    schemaVersion: 'v6',
+    operationId: `${NS}operation.custom_${key}`,
+    label: key,
+    sourceEntityId: b.client,
+    target: {
+      kind: 'create',
+      entityId,
+      backLinkRelationId: def.relations[0]!.relationId,
+      header: [{ from: f('client_name'), to: f('work_order_warranty') }],
+      repeat: 'eachPress',
+    },
+  });
+  def.operations.push(
+    capabilityOp('raise_order', {}),
+    capabilityOp('raise_client', {}),
+    capabilityOp('raise_retired', {}, 'retired'),
+    capabilityOp('approve_discount', {
+      gatedWrites: [
+        {
+          bound: 'approvedValue',
+          field: { targetId: f('client_discount') },
+          kind: 'gatedWrite',
+          schemaVersion: 'v6',
+        },
+      ],
+    }),
+  );
+  def.documentGenerations = [
+    ...(def.documentGenerations ?? []),
+    raise('raise_order', b.order),
+    raise('raise_client', b.client),
+    raise('raise_retired', b.order),
+  ];
+  const role = (label: string, permissions: readonly string[]) => ({
+    roleKey: label.toLowerCase(),
+    label,
+    applicationPermissions: permissions,
+    manageStaff: false,
+  });
+  def.staffRoles = [
+    role('Office', [(update.permission as Json).targetId as string]),
+    role('Technician', [`${NS}permission.custom_raise_order`]),
+    role('Intake', [`${NS}permission.custom_raise_client`]),
+    role('Approver', [`${NS}permission.custom_approve_discount`]),
+    role('Former', [`${NS}permission.custom_raise_retired`]),
+    role('Viewer', []),
+  ];
+  const normalized = def as unknown as VersionedNormalizedApplicationPackage;
+  const writers = ruleSetFieldWriters(
+    normalized,
+    billingRuleSetsOf(normalized)[0]!,
+  );
+  assert.deepEqual(
+    writers.map((w) => [w.fieldLabel, w.roles]),
+    [
+      ['Warranty', ['Office', 'Technician']],
+      ['Discount', ['Intake', 'Approver']],
+    ],
+  );
+});
+
+test('fix round 1 (review item 4): the rules stage rounds half up, once', () => {
+  for (const [gross, percent, net, step] of [
+    // 10.05 at 50% is 5.025: half up 5.03 (floor and half-even: 5.02).
+    [1005n, '50', 503n, '502'],
+    // 0.05 at 10% is 0.045: half up 0.05, a step of 0.00 (others: 0.04).
+    [5n, '10', 5n, '0'],
+  ] as const) {
+    const out = applyBillingRules(
+      set([percentOff('half', percent)]),
+      [line('x', gross)],
+      noFacts,
+    );
+    assert.ok(out.ok);
+    assert.equal(
+      out.lines[0]!.netCents,
+      net,
+      `${String(gross)} at ${percent}%`,
+    );
+    assert.deepEqual(
+      out.lines[0]!.steps.map((s) => s.cents),
+      [step],
+    );
+  }
 });

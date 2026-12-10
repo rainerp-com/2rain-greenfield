@@ -405,8 +405,9 @@ export function billingRuleSetProblems(
 /**
  * A6: for every field a rule set reads, the staff roles that can write it
  * today (main has no per-field write control: a role that may update or
- * create the record writes the field). The approval screen lists them so a
- * price-setting field never changes hands unseen.
+ * create the record writes the field, and so does a role holding a Raise
+ * button or a gated capability write onto it). The approval screen lists
+ * them so a price-setting field never changes hands unseen.
  */
 export function ruleSetFieldWriters(
   def: VersionedNormalizedApplicationPackage,
@@ -471,6 +472,34 @@ export function ruleSetFieldWriters(
           )
           .map((o) => o.permission.targetId),
       );
+      // Fix round 1, item 1: a capability operation writes the record under
+      // its own permission. A Raise button (document generation, target
+      // create) creates a record of this type or of its line table; an X30
+      // gated write names the field. Each is counted like a create.
+      for (const o of def.operations) {
+        if (
+          o.lifecycle !== 'active' ||
+          o.effect.kind !== 'registeredCapabilityEffect'
+        )
+          continue;
+        const effect = o.effect as {
+          gatedWrites?: readonly { field: { targetId: string } }[];
+        };
+        if (effect.gatedWrites?.some((w) => w.field.targetId === field.fieldId))
+          permissions.add(o.permission.targetId);
+        for (const g of documentGenerationsOf(def)) {
+          if (g.operationId !== o.operationId || g.target.kind !== 'create')
+            continue;
+          const target = g.target;
+          const lineTarget = target.lines
+            ? def.relations.find(
+                (r) => r.relationId === target.lines!.toRelationId,
+              )?.sourceEntity.targetId
+            : undefined;
+          if (target.entityId === entityId || lineTarget === entityId)
+            permissions.add(o.permission.targetId);
+        }
+      }
       const roles = (v6.staffRoles ?? [])
         .filter(
           (role) =>

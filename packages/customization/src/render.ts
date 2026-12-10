@@ -2362,7 +2362,7 @@ function billingRuleSetSentences(
     set,
   ))
     out.push(
-      `“${writer.fieldLabel}” on “${writer.entityLabel}” sets prices and is written by: ${writer.roles.length ? writer.roles.join(', ') : 'every role that can edit it'}.`,
+      `“${writer.fieldLabel}” on “${writer.entityLabel}” sets prices and is written by: ${writer.roles.length ? writer.roles.join(', ') : 'no staff role today'}.`,
     );
   return out;
 }
