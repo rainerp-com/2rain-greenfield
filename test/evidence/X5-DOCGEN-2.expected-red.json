@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/docgen-bill.test.ts",
           "name": "D6, D4: one press drafts parts and labour from one Lines table under their own roles and one tax code; issue posts Cr revenue 85.00, Cr other income 135.00 and the tax; the line is billed once",
-          "expected": "a second live row under an issued key is refused by the consume-once index (D4)"
+          "expected": "a second live row under an issued key is refused by the consume-once index \\(D4\\)"
         }
       ]
     },
@@ -49,7 +49,7 @@
         {
           "file": "test/postgres/docgen-bill.test.ts",
           "name": "D6, D4: one press drafts parts and labour from one Lines table under their own roles and one tax code; issue posts Cr revenue 85.00, Cr other income 135.00 and the tax; the line is billed once",
-          "expected": "each line carries the role its Kind maps to and the tax code (D6)"
+          "expected": "each line carries the role its Kind maps to and the tax code \\(D6\\)"
         }
       ]
     },
@@ -66,7 +66,7 @@
         {
           "file": "test/postgres/docgen-bill.test.ts",
           "name": "D15: L1 archived after billing: the next press withdraws it and the invoice issues at 135.00 + tax",
-          "expected": "Nothing new to bill on RP-6."
+          "expected": "Nothing new to bill on RP-6\\."
         }
       ]
     },
@@ -83,7 +83,7 @@
         {
           "file": "test/postgres/docgen-bill.test.ts",
           "name": "D15b (N2): Kind blanked after billing: the press withdraws the line, names the refused re-draft, and the rest issues",
-          "expected": "Hose on RP-7 has no choice for its posting role."
+          "expected": "Hose on RP-7 has no choice for its posting role\\."
         }
       ]
     },
@@ -117,12 +117,12 @@
         {
           "file": "test/postgres/docgen-bill.test.ts",
           "name": "D18: currency changed after billing: issue refuses; the next press moves the line to a draft in the new currency",
-          "expected": "The input did not match the regular expression /lineSourceChanged/u"
+          "expected": "The input did not match the regular expression \\/lineSourceChanged\\/u"
         },
         {
           "file": "test/postgres/docgen-bill.test.ts",
           "name": "D18: a fenced header field (PO number) corrected after billing: issue refuses; the next press re-drafts and it issues",
-          "expected": "The input did not match the regular expression /lineSourceChanged/u"
+          "expected": "The input did not match the regular expression \\/lineSourceChanged\\/u"
         }
       ]
     },
@@ -139,7 +139,7 @@
         {
           "file": "test/postgres/docgen-bill.test.ts",
           "name": "D18: moved to Cancelled (outside the hold states): issue refuses, the next press withdraws",
-          "expected": "The input did not match the regular expression /lineSourceChanged/u"
+          "expected": "The input did not match the regular expression \\/lineSourceChanged\\/u"
         }
       ]
     },
@@ -174,7 +174,7 @@
         {
           "file": "test/unit/docgen-bill-customize.test.ts",
           "name": "D3, D7: Bill writes a dedicated grant copied from the invoice create grant, and a person-confirmed action reading back the work order",
-          "expected": "bill is humanRequired: the assistant’s press waits for a person (D7)"
+          "expected": "bill is humanRequired: the assistant’s press waits for a person \\(D7\\)"
         }
       ]
     },
