@@ -1,6 +1,6 @@
 # ROLLUPS-S1 — a total may add a total of the records that link to it (a project adds its phases' material cost)
 
-Status: BUILT
+Status: AMENDED (integrates on TRAIN-2; full CI rides TRAIN-3)
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48605169133
 (Green exact full on branch tip b0a3bf48e, which carries code tip f92aaca35: merge(main) plus the rollups-nested shard move to postgres-72; this line is recorded in the next, docs-only commit.)
 Design `docs/design-notes/ROLLUPS.md` §4 and §7 slice 1 (LIGHT: no design read; one code review after the build). Base
@@ -70,6 +70,17 @@ Stops: none. Amounts are displayed totals computed on read; nothing is posted.
   is 1,000,000, not 200,000: the default maxima (1,000 x 1,000) must stay admitted; only a raised maximum (up to 100,000
   each) can reach it. Unit test covers the refusal.
 - Local PostgreSQL ran through a scratch docker shim (`scripts/dev/fake-docker.sh` is still not in the repo).
+
+## Integration fix (2026-12-10)
+
+- Merged `origin/packet/TRAIN-2` `d4b60881` (two-parent; `package.json` by `regen-shared`; drafter guidance keeps
+  TRAIN-2's divide text plus the total-of-totals clause). No migration or rung to renumber.
+- Cause: claim 7 refuses `addLineTable` on a line table at apply; FAB-GAPS-2's audit step A04 pinned the older truth
+  (accepted at apply, refused at compile with `CANON_RELATION_PARENT_TOPOLOGY_INVALID`).
+- Ruling (b), deliberate: the shape never compiled; the audit's row 1 names "the owner-facing refusal at apply" as
+  its close. A04 now expects `unsupported` with the exact text; row 1 and the A04 step row in
+  `docs/execution/audits/FAB-PROJECT-GAPS.md` say so. No product code changed. Row 3 / B09 unchanged (its probe keeps
+  B07 out of the chain, so it still refuses for a missing inner total; re-probing it is FAB's next audit pass).
 
 ## Decisions
 
