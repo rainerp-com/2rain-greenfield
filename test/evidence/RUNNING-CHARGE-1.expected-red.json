@@ -18,6 +18,23 @@
           "expected": "a viewer without the quote grant must not get the column"
         }
       ]
+    },
+    {
+      "name": "running-charge-row-company",
+      "claim": "Option A reads a page's running charges once (one read snapshot, one grant set, one terms check), but each row's record is still read in the page's company: a row of another company is a blank cell, never a charge (silent harm: a crossed company boundary on a money read). The probe drops the per-row company predicate of the record read, so the page's quote decision stands for every row.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    `${column} = ANY(${parameter(values, [...readScope.legalEntityIds])}::uuid[])`,",
+      "replacement": "    'TRUE',",
+      "test": {
+        "files": ["test/postgres/billing-running-charge.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-running-charge.test.ts",
+          "name": "a row of another company is blank on the page; the others still show their own charge",
+          "expected": "a row of another company must be blank"
+        }
+      ]
     }
   ]
 }

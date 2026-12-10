@@ -31,6 +31,8 @@ import {
   AGREEMENT_LIST,
   RUNNING_CHARGE_VIEW,
 } from '../helpers/billing-drafts-fixture.js';
+import { AGREEMENT } from '../helpers/role-binding-fixture.js';
+import { runningChargeOf } from '../../packages/canonical-model/src/billing-running-charge.js';
 import { withBillingDraftsWorld } from '../helpers/billing-drafts-world.js';
 
 const NS = 'northstar.app:';
@@ -191,6 +193,110 @@ test(
               } finally {
                 await quoteGrant(false);
               }
+            },
+          );
+
+          await t.test(
+            'a row of another company is blank on the page; the others still show their own charge',
+            async () => {
+              // Option A reads the page once (one snapshot, one grant set, one
+              // terms check); each row's record is still read in the page's
+              // company. The declared red probe drops that per-row company
+              // check, so the page's decision stands for every row.
+              const other = randomUUID();
+              const created = await w.world.invoke('legal_entity_create', {
+                recordId: other,
+                relations: {},
+                values: {
+                  [`${NS}field.legal_entity_name`]: 'Second company',
+                  [`${NS}field.legal_entity_code`]: 'SECOND',
+                  [`${NS}field.legal_entity_is_default`]: false,
+                  [`${NS}field.legal_entity_status`]: `${NS}option.legal_entity_status_active`,
+                },
+              });
+              assert.equal(
+                created.outcome,
+                'succeeded',
+                JSON.stringify(created),
+              );
+              const moved = await w.service('Cedar');
+              const table = w.physical(AGREEMENT);
+              const changed = await w.pool.query(
+                `UPDATE ${table.table} SET ${table.company} = $1 WHERE record_id = $2`,
+                [other, moved.hire.recordId],
+              );
+              assert.equal(changed.rowCount, 1);
+              const read = await charges([
+                aspen.hire.recordId,
+                moved.hire.recordId,
+              ]);
+              assert.equal(read.status, 'read', JSON.stringify(read));
+              if (read.status !== 'read') return;
+              assert.equal(
+                read.cells[moved.hire.recordId]!.status,
+                'refused',
+                `a row of another company must be blank, got ${JSON.stringify(read.cells[moved.hire.recordId])}`,
+              );
+              assert.deepEqual(read.cells[aspen.hire.recordId], {
+                status: 'charge',
+                amount: '210.00',
+                currency: 'CAD',
+              });
+            },
+          );
+
+          await t.test(
+            'the page’s numbers are the single quote’s and Generate’s, row by row',
+            async () => {
+              // Three customers on three intervals: the batched terms read must
+              // give each row its own customer's terms and its own charge.
+              const rows = [
+                await w.service('Dogwood', undefined, {
+                  starts: -3,
+                  ends: null,
+                }),
+                await w.service('Elm', undefined, { starts: -10, ends: null }),
+                await w.service('Fir', undefined, { starts: -17, ends: null }),
+              ];
+              const page = await charges(rows.map((r) => r.hire.recordId));
+              assert.equal(page.status, 'read', JSON.stringify(page));
+              if (page.status !== 'read') return;
+              const amounts = new Set<string>();
+              for (const row of rows) {
+                const cell = page.cells[row.hire.recordId]!;
+                assert.equal(cell.status, 'charge', JSON.stringify(cell));
+                if (cell.status !== 'charge') return;
+                amounts.add(cell.amount);
+                const single = runningChargeOf(
+                  await w.readQuote(row.hire.recordId),
+                );
+                assert.deepEqual(
+                  cell,
+                  single,
+                  'the page must show the single quote’s charge',
+                );
+                const alone = await charges([row.hire.recordId]);
+                assert.deepEqual(
+                  alone.status === 'read' && alone.cells[row.hire.recordId],
+                  cell,
+                  'a one-row page must equal the many-row page',
+                );
+                assert.equal(await w.generate(row.hire.recordId), 'succeeded');
+                const drafted = (await row.lines()).reduce(
+                  (sum, line) => sum + BigInt(line.amount.replace('.', '')),
+                  0n,
+                );
+                assert.equal(
+                  drafted,
+                  BigInt(cell.amount.replace('.', '')),
+                  'the page’s charge must equal what Generate drafts',
+                );
+              }
+              assert.equal(
+                amounts.size,
+                3,
+                `rows differ: ${[...amounts].join(', ')}`,
+              );
             },
           );
 
