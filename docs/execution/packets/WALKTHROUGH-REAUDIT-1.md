@@ -1,7 +1,7 @@
 # WALKTHROUGH-REAUDIT-1 — re-run the rental + repair walkthrough audit against the current tree
 
-Status: IN PROGRESS
-CI tier: pending
+Status: INTEGRATED
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48445645087
 
 Light packet: test and audit doc only. No product code, no migration, no shard. Base `origin/main` `506750fd6` (BOOKING-START-GUARD #228 merged; LIST-SEARCH #225 and LINK-SET-LATER-S1 #230 still open and not counted).
 
