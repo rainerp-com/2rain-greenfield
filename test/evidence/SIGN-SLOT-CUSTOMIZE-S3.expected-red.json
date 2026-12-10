@@ -10,7 +10,7 @@
       "replacement": "        value,\n        1,\n      ),\n",
       "test": {
         "files": ["test/postgres/signature-slot-consent-floor.test.ts"],
-        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\\\ stored\\\\ consent\\\\ revisions,\\\\ named\\\\ refusals\\\\ and\\\\ live\\\\ invitations$"
+        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\ stored\\ consent\\ revisions,\\ named\\ refusals\\ and\\ live\\ invitations$"
       },
       "kills": [
         {

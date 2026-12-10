@@ -457,3 +457,35 @@ test('sign-slot-open-line: an open line says the consent revision, or that its i
     /The invitation has ended\. Request the signature again\./u,
   );
 });
+
+test('sign-slot-form: a second slot on the same record type gets a link name of its own', () => {
+  const c = businesses[0];
+  const first = built(c);
+  const firstChange = draftSignatureSlot(
+    first.definition as never,
+    first.targets.signatureTargets ?? [],
+    first.targets.customerLinkTargets ?? [],
+    { kind: 'addSignatureSlot', entityId: first.entity, consentText: words },
+    1,
+  );
+  const second = built(c, [firstChange]);
+  const change = draftSignatureSlot(
+    second.definition as never,
+    second.targets.signatureTargets ?? [],
+    second.targets.customerLinkTargets ?? [],
+    {
+      kind: 'addSignatureSlot',
+      entityId: first.entity,
+      label: 'Owner signature',
+      consentText: words,
+    },
+    1,
+  ) as unknown as { patches: Json[] };
+  assert.equal(
+    change.patches[1]!.label,
+    'Send for signature (Owner signature)',
+    'the default link name collided with an existing link',
+  );
+  const applied = apply(second.authored, change);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+});

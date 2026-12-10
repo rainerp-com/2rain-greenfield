@@ -146,9 +146,40 @@ export function signatureSlotIds(
   };
 }
 
+/**
+ * The default sign link name: "Send for signature", or with the slot's name
+ * when the record type already has a link of that name (a second slot).
+ */
+function freeLinkLabel(
+  definition: { readonly customerLinks?: readonly Json[] | undefined },
+  target: SignatureTarget,
+  slotName: string,
+): string {
+  const [namespace, local] = target.entityId.split(':entity.');
+  const taken = new Set(
+    (definition.customerLinks ?? []).map((l) => String(l.definitionId)),
+  );
+  const free = (label: string) =>
+    !taken.has(
+      `${String(namespace)}:link.custom_${String(local)}_${slug(label)}`,
+    );
+  for (const label of [
+    'Send for signature',
+    `Send for signature (${slotName})`,
+  ])
+    if (free(label)) return label;
+  for (let n = 2; ; n += 1) {
+    const label = `Send for signature (${slotName} ${String(n)})`;
+    if (free(label)) return label;
+  }
+}
+
 /** The choices resolved against the targets, with every default filled. */
 export function resolveSignatureSlot(
-  definition: { readonly documentFields?: readonly Json[] | undefined },
+  definition: {
+    readonly documentFields?: readonly Json[] | undefined;
+    readonly customerLinks?: readonly Json[] | undefined;
+  },
   targets: readonly SignatureTarget[],
   value: unknown,
 ) {
@@ -206,7 +237,7 @@ export function resolveSignatureSlot(
     consentTitle,
     consentText,
     locale: choice.locale ?? template.locale,
-    linkLabel: choice.linkLabel ?? 'Send for signature',
+    linkLabel: choice.linkLabel ?? freeLinkLabel(definition, target, label),
     maximumLifetimeHours: choice.maximumLifetimeHours ?? 8,
     ids: signatureSlotIds(definition, target.entityId, label, signerLabel),
   };
@@ -219,7 +250,10 @@ export function resolveSignatureSlot(
  * revision (§4.3), never chosen here.
  */
 export function draftSignatureSlot(
-  definition: { readonly documentFields?: readonly Json[] | undefined },
+  definition: {
+    readonly documentFields?: readonly Json[] | undefined;
+    readonly customerLinks?: readonly Json[] | undefined;
+  },
   targets: readonly SignatureTarget[],
   linkTargets: readonly CustomerLinkTarget[],
   value: unknown,
