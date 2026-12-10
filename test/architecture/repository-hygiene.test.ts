@@ -79,6 +79,7 @@ const suiteDefinitions = [
       'test/unit/dispatch-timeline.test.ts',
       'test/unit/docgen-customize.test.ts',
       'test/unit/document-tax-customize.test.ts',
+      'test/unit/document-template-draft.test.ts',
       'test/unit/field-validation.test.ts',
       'test/unit/files-fields.test.ts',
       'test/unit/filtered-aggregates-member.test.ts',
