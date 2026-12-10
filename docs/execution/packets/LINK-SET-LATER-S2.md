@@ -1,7 +1,7 @@
 # LINK-SET-LATER-S2 — the system knows what depends on a link, and counts the customer links a change would stop
 
-Status: IN PROGRESS
-CI tier: full (dispatch pending)
+Status: BUILT
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48452061918
 
 Full mode, tier Critical (platform migration 0138, `db/migrations/**`). Base: PR #230 (S1) not merged at start, so
 `origin/packet/LINK-SET-LATER-S1` with `origin/main` (#228) merged in (`1f06352b`): S1's suite moved 75 -> 76 (75 is
@@ -54,7 +54,7 @@ working if you change this" to the person about to change it, even if they may n
 ## Controls (`test/evidence/LINK-SET-LATER-S2.expected-red.json`, 10)
 Unit: `lsl2-c9-collector`, `-c10-emit`, `-c23-never`, `-a1b-confirm`; architecture: `-a2-closed`. PostgreSQL (shard 76):
 `-n1-unchanged`, `-n3-company`, `-g5-archived`; (shard 77, migration-targeted): `-c13-issue`, `-c19-decide`.
-Evidence run: pending.
+Evidence run (11/11 red under mutation, with S1's `lsl-c4-revision` whose setup changed): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48449314766
 
 ## S1 review gaps
 Closed here: G5 (archived record at run time), G7 (entry naming no company; N3). Owed before S3: G1 (per-door grant
@@ -64,11 +64,17 @@ refusal: the fixture has no set op on a required link), G6 (company leg of the r
 
 ## Gates
 - Local (Node 22.22.2): typecheck, build typecheck, eslint, prettier; unit `link-set-dependents` 7/7, `link-set-later` 7/7;
-  PostgreSQL `link-set-open-links` 5/5 (about 4 min), `link-set-later` 15 scenes.
-- Full CI: pending.
+  PostgreSQL `link-set-open-links` 5/5 (about 4 min), `link-set-later` 15/15; `test:unit` 1402/1402; schema check PASS.
+- Schema snapshot regenerated locally on a C-collation cluster (the CI artifact host is not reachable from this lane);
+  the diff is the two new functions only, and `check:schema` passes on it in full CI.
+- Full CI: line 4, at `7069fb0eb` (first run red on the hard-coded shard list in `test-lock-observability`; fixed).
 
 ## Test it yourself
 1. `node --import tsx --test test/unit/link-set-dependents.test.ts` (seconds): custody links are never offered; a new
    unknown key blocks a link; every link on a type with a customer link needs a confirm.
 2. With Docker: `node --import tsx --test test/postgres/link-set-open-links.test.ts` (~5 min): one issued link is counted,
    without the issue permission and without waiting on locks.
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"LINK-SET-LATER-S2","base":"1f06352b8033b67432e5c024d90631d2f2024107","head":"7069fb0eb76695266574f672eeb211a00c4ba07d","changedPaths":[".github/workflows/ci.yml","db/migrations/0138_link_set_open_customer_links.sql","db/schema.snapshot.json","package.json","packages/canonical-model/src/index.ts","packages/canonical-model/src/link-set-dependents.ts","packages/postgres-provider/src/document-attachments.ts","packages/postgres-provider/src/module-runtime-interpreter.ts","packages/runtime/src/document-gateway.ts","packages/runtime/src/semantic-operation-gateway.ts","scripts/run-matrix.sh","test/architecture/expected-red-live-target.test.ts","test/architecture/link-set-dependents.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/LINK-SET-LATER-S2.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/link-set-later.test.ts","test/postgres/link-set-open-links.test.ts","test/unit/link-set-dependents.test.ts"],"symbols":[{"path":"packages/canonical-model/src/link-set-dependents.ts","name":"LINK_DEPENDENT_REGISTRY"},{"path":"packages/canonical-model/src/link-set-dependents.ts","name":"collectLinkReferencePaths"},{"path":"packages/canonical-model/src/link-set-dependents.ts","name":"classifyLinkDependents"},{"path":"packages/canonical-model/src/link-set-dependents.ts","name":"linkSetMayBeEmitted"},{"path":"packages/canonical-model/src/link-set-dependents.ts","name":"linkSetOpenLinksSentence"},{"path":"packages/postgres-provider/src/module-runtime-interpreter.ts","name":"prepareLinkSet"},{"path":"packages/postgres-provider/src/module-runtime-interpreter.ts","name":"LINK_SET_REFUSALS"}]}
+```
