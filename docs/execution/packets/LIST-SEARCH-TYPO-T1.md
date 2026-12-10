@@ -1,7 +1,7 @@
 # LIST-SEARCH-TYPO-T1 — lists find records despite typos: the query-correction vocabulary (slice T1)
 
 Status: CI RUNNING
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48622918896
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48638513614
 
 LIGHT mode · Critical paths touched: `module-storage-materializer.ts` (log triggers next to the key, their catalog expectation), `db/migrations/0138_search_vocabulary.sql` · base `origin/main` `1875077f` · stops: none · design `docs/design-notes/LIST-SEARCH-TYPO.md` on `packet/LIST-SEARCH-TYPO-DESIGN` (amended, approved), slice T1.
 
@@ -39,7 +39,7 @@ Local runs of `test/helpers/expected-red.mjs run <name>` (C21 at `192dd1d1`, C2-
 
 ## Gates
 - Local: preflight (lint, format, typecheck, hygiene, reachability, ci-evidence ok; lock-observability fails locally only, as recorded by LIST-SEARCH-1), typecheck, eslint and prettier on the changed files, `test/unit/search-key.test.ts` (16 pass), `test/postgres/list-search-vocabulary.test.ts` (9 pass, 3.6 min), `db/schema.snapshot.json` (0138 objects only; two overloads kept in main's order) and the full-replay snapshot regenerated.
-- Full CI: line 4 (dispatched on the record commit).
+- Full CI: line 4, dispatched after merging `origin/main` (after #230; it changed `ci.yml`, so the PR run could not promote). The first dispatch (48622918896) was cancelled while queued.
 
 ## Test it yourself
 1. `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/list-search-vocabulary.test.ts` (setup in `CLAUDE.md`'s common rules): nine passes. The first two are the slice's test: "Forklift Hire Ltd" logs `forklift`, `hire`, `ltd` under the name tag; one runner pass holds `forklift` and its eight deletions; "forklfit" is corrected, tenant B's "tractor" is not offered to tenant A.
