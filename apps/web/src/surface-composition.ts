@@ -55,6 +55,7 @@ import {
   bookingCode,
   bookingRefusal,
   bookingReview,
+  bookingHandedOverAt,
   bookingVerbWords,
   bookingNotices,
   bookingValue,
@@ -3869,6 +3870,7 @@ export async function submitCompositionAction(
                 verb: bookingVerbWords(
                   firstOperation?.booking?.operation ?? 'change',
                 ),
+                handedOverAt: bookingHandedOverAt(failure),
               },
               Date.now(),
             )

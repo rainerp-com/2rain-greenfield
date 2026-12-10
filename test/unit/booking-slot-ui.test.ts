@@ -13,6 +13,7 @@ import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/
 import {
   BOOKING_REFUSALS,
   bookingCode,
+  bookingHandedOverAt,
   bookingReadCause,
   bookingRefusal,
   bookingReview,
@@ -799,6 +800,32 @@ test('every booking refusal has a plain sentence', () => {
     ),
     'booking.closed',
   );
+});
+
+test('a moved start on a handed-over booking names the hand-over (BOOKING-START-GUARD-1)', () => {
+  const refusal = Object.assign(new Error('booking.startHandedOver'), {
+    handedOverAt: '2031-03-04T08:30:00.000Z',
+  });
+  const at = bookingHandedOverAt(
+    Object.assign(new Error('wrapped'), { cause: refusal }),
+  );
+  assert.equal(at, '2031-03-04T08:30:00.000Z');
+  assert.equal(
+    bookingRefusal(
+      bookingCode(refusal)!,
+      'changeInterval',
+      { ...words, handedOverAt: at },
+      0,
+    )?.sentence,
+    'This booking was handed over on 2031-03-04 09:30; its start can no longer change. To change when it actually went out, correct the hand-over.',
+  );
+  // Without the instant (the database's refusal alone) the sentence stands.
+  assert.equal(
+    bookingRefusal('booking.startHandedOver', 'changeInterval', words, 0)
+      ?.sentence,
+    'This booking was handed over; its start can no longer change. To change when it actually went out, correct the hand-over.',
+  );
+  assert.equal(bookingHandedOverAt(new Error('booking.closed')), null);
 });
 
 test("a non-booking Task's refused step keeps 'Retry same request'", () => {
