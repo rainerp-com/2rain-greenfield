@@ -15,6 +15,7 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import {
   applyCustomizationPatches,
+  customizationTargets,
   draftShiftPattern,
   draftWorkSchedule,
   workScheduleChangeSentences,
@@ -138,6 +139,17 @@ test('declareShiftPattern adds, changes and retires a pattern; a retired one can
   assert.throws(
     () => draftShiftPattern(added, SHIFT_NS, fourTens),
     /already exists/u,
+  );
+  // LOW 9: a new pattern's id is minted in the package's own namespace; the
+  // Customize targets carry it, so the form never guesses one.
+  const foreign = applyCustomizationPatches(base, [
+    draftShiftPattern(base, 'other.app', fourTens),
+  ] as never);
+  assert.equal(foreign.status, 'refused');
+  assert.match(JSON.stringify(foreign), /belongs to this application/u);
+  assert.equal(
+    customizationTargets(base as never).shiftPatternNamespace,
+    SHIFT_NS,
   );
 });
 

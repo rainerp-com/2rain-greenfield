@@ -139,6 +139,7 @@ interface CustomizationTargets {
   readonly workLogs?: ServiceTargets['workLogs'];
   readonly workSchedules?: ServiceTargets['workSchedules'];
   readonly shiftPatterns?: ServiceTargets['shiftPatterns'];
+  readonly shiftPatternNamespace?: ServiceTargets['shiftPatternNamespace'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
   readonly timeClockRules?: ServiceTargets['timeClockRules'];
   readonly journalCostObjectTargets?: NonNullable<
@@ -515,10 +516,13 @@ export async function renderCustomizeScreen(
               `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(parsed)}</p>${backLink()}`,
             );
           const targets = await loadTargets();
-          const namespace =
-            (targets.workSchedules?.[0]?.entityId ?? 'northstar.app:').split(
-              ':',
-            )[0] ?? 'northstar.app';
+          // The package's own namespace, never guessed from another target.
+          const namespace = targets.shiftPatternNamespace;
+          if (!namespace)
+            return page(
+              'Not drafted',
+              `${pageHeading('This change cannot be drafted')}<p>Shift patterns are not available in this application.</p>${backLink()}`,
+            );
           const patternId = `${namespace}:shift_pattern.custom_${slug(parsed.label)}`;
           if (
             (targets.shiftPatterns ?? []).some((p) => p.patternId === patternId)

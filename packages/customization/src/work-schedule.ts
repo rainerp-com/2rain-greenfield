@@ -99,6 +99,8 @@ export const SCHEDULE_SENTENCES = {
   patternRetired: '{Pattern} is no longer offered.',
   patternLast: 'Keep at least one pattern while shifts are in use.',
   patternFull: 'Up to 20 patterns can be offered at once. Retire one first.',
+  patternNamespace:
+    'A new pattern belongs to this application; draft it again from Shift patterns.',
 } as const;
 export type ScheduleRefusal = keyof typeof SCHEDULE_SENTENCES;
 export function scheduleMessage(
@@ -242,6 +244,14 @@ export function applyShiftPattern(
       };
     if (!existing && offeredPatterns(authored).length >= 20)
       return { cause: 'patternFull', subject: patch.patternId };
+    // A new pattern's id is minted in the package's own namespace.
+    const namespace = (authored.package as Row | undefined)?.namespace;
+    if (
+      !existing &&
+      (typeof namespace !== 'string' ||
+        !patch.patternId.startsWith(`${namespace}:shift_pattern.custom_`))
+    )
+      return { cause: 'patternNamespace', subject: patch.patternId };
     const row = {
       patternId: patch.patternId,
       revision: patch.revision,

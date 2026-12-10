@@ -33,6 +33,7 @@ import {
   readCompiledSurfaceManifest,
   surfaceSourceEntityId,
 } from './surface-contract.js';
+import { recordDisplayName } from './record-display-name.js';
 import {
   displayFieldValue,
   presentedField,
@@ -112,6 +113,7 @@ import {
   SCHEDULE_ENTRY_STEP_REFUSALS,
   scheduleCode,
   scheduleLine,
+  scheduleOtherRecord,
   scheduleSentence,
   shiftLine,
   SHIFTS_HEADING,
@@ -3951,9 +3953,30 @@ export async function submitCompositionAction(
         (firstOperation as { workSchedule?: unknown } | undefined)?.workSchedule
           ? scheduleCode(failure)
           : null;
+      // Ruling 6b: the other record of the same person is named only when
+      // the viewer can read it (its own record read); otherwise anonymous.
+      const otherShifts =
+        shiftCode === 'schedule.personHasSchedule'
+          ? scheduleOtherRecord(failure)
+          : null;
+      const otherName = otherShifts
+        ? await recordDisplayName(
+            view,
+            readCompiledSurfaceManifest(view).surfaces,
+            gateways,
+            otherShifts.entityId,
+            otherShifts.recordId,
+            otherShifts.companyId ?? '',
+          )
+        : null;
       const shiftRefusal = shiftCode
         ? {
-            sentence: scheduleSentence(shiftCode),
+            sentence: scheduleSentence(shiftCode, {
+              other:
+                otherShifts && otherName
+                  ? `${entityWords(otherShifts.entityId)} ${otherName}`
+                  : null,
+            }),
             returnsToEntry: SCHEDULE_ENTRY_STEP_REFUSALS.has(shiftCode),
           }
         : null;
@@ -4375,6 +4398,21 @@ export function renderTimeEntries(
  * shown in the top bar with a Clock out button each. Only a release that
  * declares a time block reads it; an unreadable clock shows nothing.
  */
+/**
+ * Where the shell's top bar closes, when its opening tag carries `marker`
+ * (each top-bar feature has its own attribute); else -1.
+ */
+export function topbarEnd(html: string, marker: string): number {
+  const at = html.indexOf('<header class="topbar"');
+  const open = at < 0 ? -1 : html.indexOf('>', at);
+  if (open < 0) return -1;
+  const attributes = html
+    .slice(at + '<header class="topbar"'.length, open)
+    .trim()
+    .split(/\s+/u);
+  return attributes.includes(marker) ? html.indexOf('</header>', open) : -1;
+}
+
 export async function withTimeClockIndicator<
   Page extends { readonly html: string; readonly statusCode: number },
 >(
@@ -4385,9 +4423,7 @@ export async function withTimeClockIndicator<
   /** The outcome of this browser's last clock-out post (a cookie), never a link. */
   outcome: string | null = null,
 ): Promise<Page> {
-  const marker = '<header class="topbar" data-time-clock>';
-  const at = page.html.indexOf(marker);
-  const end = at < 0 ? -1 : page.html.indexOf('</header>', at);
+  const end = topbarEnd(page.html, 'data-time-clock');
   if (page.statusCode !== 200 || end < 0) return page;
   let indicator = '';
   try {
@@ -4474,9 +4510,7 @@ export async function withMyShifts<
     }) => Promise<string>,
   ) => Promise<string>,
 ): Promise<Page> {
-  const marker = '<header class="topbar" data-time-clock>';
-  const at = page.html.indexOf(marker);
-  const end = at < 0 ? -1 : page.html.indexOf('</header>', at);
+  const end = topbarEnd(page.html, 'data-my-shifts');
   if (page.statusCode !== 200 || end < 0) return page;
   const wanted = url.searchParams.get(MY_SHIFTS_QUERY) === '1';
   let link = '';

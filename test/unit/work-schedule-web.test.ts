@@ -10,13 +10,65 @@ import {
   dayBefore,
   declaresSchedules,
   scheduleCode,
+  scheduleLine,
+  scheduleOtherRecord,
   scheduleSentence,
 } from '../../apps/web/src/work-schedule.js';
 import {
   renderMyShifts,
   renderShifts,
+  topbarEnd,
   withMyShifts,
+  withTimeClockIndicator,
 } from '../../apps/web/src/surface-composition.js';
+import { renderSurfaceRuntime } from '../../apps/web/src/surface-runtime.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
+import {
+  AuthenticatedRequestRuntimeEntryAdapter,
+  CURRENT_POLICY_DECISION_VERSION,
+  type LoadedRequestRuntimeDefinition,
+  type RequestRuntimeView,
+} from '../../packages/runtime/src/request-runtime-view.js';
+import { catalogRuntimeProjections } from '../fixtures/g2/catalog/compiler.js';
+import { scheduleRelease } from '../helpers/work-schedule-fixture.js';
+
+/** A view issued for the compiled Shifts release (Shifts, no time block). */
+async function shiftsReleaseView(): Promise<RequestRuntimeView> {
+  const { compiled } = parseCompiledApplication(scheduleRelease()).application;
+  const identity = Object.freeze({
+    environmentId: 'c2000000-0000-4000-8000-000000000002',
+    principalId: 'c3000000-0000-4000-8000-000000000003',
+    tenantId: 'c1000000-0000-4000-8000-000000000001',
+  });
+  const definition = {
+    environmentId: identity.environmentId,
+    pointer: { fence: 1, pointerId: 'c7000000-0000-4000-8000-000000000007' },
+    projections: catalogRuntimeProjections(compiled),
+    release: {
+      contentHash: 'b'.repeat(64),
+      releaseId: 'c8000000-0000-4000-8000-000000000008',
+    },
+    tenantId: identity.tenantId,
+  } as unknown as LoadedRequestRuntimeDefinition;
+  const entry = new AuthenticatedRequestRuntimeEntryAdapter(
+    new AuthenticatedRequestEntryAdapter(async () => identity),
+    { load: async () => definition },
+    {
+      authorize: async () => ({
+        decision: 'DENY' as const,
+        decisionVersion: CURRENT_POLICY_DECISION_VERSION,
+        policyVersion: 'v',
+      }),
+      readCurrentVersion: async () => ({ policyVersion: 'v' }),
+    },
+  );
+  let issued: RequestRuntimeView | undefined;
+  await entry.run({}, (value) => {
+    issued = value;
+  });
+  return issued!;
+}
 
 const view = {
   schedules: [
@@ -126,7 +178,41 @@ test('My shifts: unlinked, no schedule, and the person’s own shifts', () => {
 test('refusal sentences are plain, and a refusal across companies never names a pattern (A10)', () => {
   assert.equal(
     scheduleSentence('schedule.overlapsExisting', { name: 'Bea Kovač' }),
-    'Bea Kovač already has a schedule in that period. End it first or start this one after it.',
+    'Bea Kovač already has a schedule in that period. End it first (one that has not started is withdrawn), or start this one after it.',
+  );
+  // Ruling 6b: the other record of the same person, named only when readable.
+  assert.equal(
+    scheduleSentence('schedule.personHasSchedule', {
+      name: 'Bea Kovač',
+      other: 'crew member Bea K.',
+    }),
+    'Bea Kovač already has a schedule in that period as crew member Bea K.. One person has one schedule: end that one first.',
+  );
+  assert.match(
+    scheduleSentence('schedule.personHasSchedule', { name: 'Bea Kovač' }),
+    /on another record/u,
+  );
+  assert.equal(
+    scheduleOtherRecord({
+      message: 'x',
+      cause: {
+        message: 'schedule.personHasSchedule',
+        scheduleOther: {
+          entityId: 'a:entity.b',
+          recordId: 'r',
+          companyId: null,
+        },
+      },
+    })?.recordId,
+    'r',
+  );
+  assert.equal(
+    scheduleLine({
+      ...view.schedules[0]!,
+      state: 'withdrawn',
+      effectiveTo: '2031-03-03',
+    }),
+    '4x10 Mon–Thu from 2031-03-03, withdrawn before it started',
   );
   assert.equal(
     scheduleSentence('schedule.cycleStartInvalid'),
@@ -143,10 +229,67 @@ test('refusal sentences are plain, and a refusal across companies never names a 
   assert.equal(scheduleCode(new Error('other')), null);
 });
 
+test('FIX 1: the real shell of a release with Shifts and no time block offers My shifts', async () => {
+  const view = await shiftsReleaseView();
+  const shell = renderSurfaceRuntime(view, '/');
+  assert.equal(shell.statusCode, 200);
+  assert.doesNotMatch(shell.html, /data-time-clock/u);
+  const gateway = {
+    myShifts: async () => ({ linked: true, people: [] }),
+  };
+  const home = await withMyShifts(
+    shell,
+    new URL('http://x/'),
+    gateway,
+    (read) => read(view),
+  );
+  assert.match(
+    home.html,
+    /href="\/\?myShifts=1">My shifts</u,
+    'My shifts was unreachable without a time block',
+  );
+  // The time clock still finds only its own marker.
+  let clockReads = 0;
+  await withTimeClockIndicator(
+    shell,
+    new URL('http://x/'),
+    {
+      myOpenEntries: () => {
+        clockReads += 1;
+        return Promise.resolve({
+          name: null,
+          flagOpenAfterHours: 12,
+          entries: [],
+        });
+      },
+      ownClockOut: () => Promise.resolve({ refused: 'x' }),
+    } as never,
+    (read) => read(view),
+  );
+  assert.equal(clockReads, 0);
+  assert.equal(
+    topbarEnd(
+      '<header class="topbar" data-time-clock data-my-shifts></header>',
+      'data-time-clock',
+    ),
+    topbarEnd(
+      '<header class="topbar" data-time-clock data-my-shifts></header>',
+      'data-my-shifts',
+    ),
+  );
+  assert.equal(
+    topbarEnd(
+      '<header class="topbar" data-my-shifts-x></header>',
+      'data-my-shifts',
+    ),
+    -1,
+  );
+});
+
 test('My shifts is linked from the top bar only when the release declares shifts, and read only on its page', async () => {
   const shell = {
     statusCode: 200,
-    html: '<header class="topbar" data-time-clock><nav></nav></header><main id="surface-content" tabindex="-1"><p>Home</p></main>',
+    html: '<header class="topbar" data-my-shifts><nav></nav></header><main id="surface-content" tabindex="-1"><p>Home</p></main>',
   };
   const declared = {
     projections: {

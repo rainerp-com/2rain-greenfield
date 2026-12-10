@@ -35,12 +35,20 @@ export interface ShiftsSectionView {
  */
 export function scheduleSentence(
   code: string,
-  context: { readonly name?: string | null } = {},
+  context: {
+    readonly name?: string | null;
+    /** The other worker record of the same person, when the viewer can read it. */
+    readonly other?: string | null;
+  } = {},
 ): string {
   const who = context.name ?? 'This person';
   switch (code) {
     case 'schedule.overlapsExisting':
-      return `${who} already has a schedule in that period. End it first or start this one after it.`;
+      return `${who} already has a schedule in that period. End it first (one that has not started is withdrawn), or start this one after it.`;
+    case 'schedule.personHasSchedule':
+      return context.other
+        ? `${who} already has a schedule in that period as ${context.other}. One person has one schedule: end that one first.`
+        : `${who} already has a schedule in that period on another record. One person has one schedule: end that one first.`;
     case 'schedule.patternRetired':
       return 'That pattern is no longer offered. Choose another pattern.';
     case 'schedule.cycleStartInvalid':
@@ -60,7 +68,7 @@ export function scheduleSentence(
     case 'schedule.reasonRequired':
       return 'Say why, in a few words.';
     case 'schedule.noSchedule':
-      return `${who} has no schedule on that day.`;
+      return `${who} has no schedule on that day or after it that has not started.`;
     case 'schedule.alreadyEnded':
       return 'That schedule already ends on or before that day.';
     case 'schedule.noChangeThatDay':
@@ -86,6 +94,7 @@ export function scheduleSentence(
 /** Codes that return the person to "1 · Enter details" with the inputs kept. */
 export const SCHEDULE_ENTRY_STEP_REFUSALS: ReadonlySet<string> = new Set([
   'schedule.overlapsExisting',
+  'schedule.personHasSchedule',
   'schedule.patternRetired',
   'schedule.cycleStartInvalid',
   'schedule.dateRequired',
@@ -99,6 +108,26 @@ export const SCHEDULE_ENTRY_STEP_REFUSALS: ReadonlySet<string> = new Set([
   'schedule.alreadyEnded',
   'schedule.noChangeThatDay',
 ]);
+
+/** The other worker record a person-overlap refusal met (from the writer), else null. */
+export function scheduleOtherRecord(error: unknown): {
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly companyId: string | null;
+} | null {
+  for (let e: unknown = error, depth = 0; e && depth < 4; depth++) {
+    const other = (e as { scheduleOther?: unknown }).scheduleOther;
+    if (
+      typeof other === 'object' &&
+      other !== null &&
+      typeof (other as { entityId?: unknown }).entityId === 'string' &&
+      typeof (other as { recordId?: unknown }).recordId === 'string'
+    )
+      return other as never;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return null;
+}
 
 /** The code of a schedule refusal in an error chain, else null. */
 export function scheduleCode(error: unknown): string | null {
@@ -118,6 +147,8 @@ const KIND_WORDS: Record<ScheduleChangeRow['kind'], string> = {
 };
 
 export function scheduleLine(row: ScheduleReadRow): string {
+  if (row.state === 'withdrawn')
+    return `${row.patternLabel} from ${row.effectiveFrom}, withdrawn before it started`;
   const until = row.effectiveTo
     ? ` until ${dayBefore(row.effectiveTo)}`
     : ', no end date';
