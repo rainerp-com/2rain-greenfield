@@ -220,6 +220,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-63', 'postgres', 'test:postgres:63'),
   // BOOKING-SLOT-2: shard 64 (61 is X5-DOCGEN-1; 60 was at 470 of 480 s).
   postgresSuiteProducer('postgres-64', 'postgres', 'test:postgres:64'),
+  // BILLING-BINDINGS-1B2: shard 65 (64 measured 491 of 480 s).
+  postgresSuiteProducer('postgres-65', 'postgres', 'test:postgres:65'),
   postgresSuiteProducer('postgres-66', 'postgres', 'test:postgres:66'),
   // LINKED-STEP-S1: shard 68 (65-67 are held by parallel lanes).
   postgresSuiteProducer('postgres-68', 'postgres', 'test:postgres:68'),
@@ -230,6 +232,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-71', 'postgres', 'test:postgres:71'),
   postgresSuiteProducer('postgres-72', 'postgres', 'test:postgres:72'),
   postgresSuiteProducer('postgres-73', 'postgres', 'test:postgres:73'),
+  // FILES-STAGING-1: shard 74 (two tenant installs, about 480 s).
+  postgresSuiteProducer('postgres-74', 'postgres', 'test:postgres:74'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',
