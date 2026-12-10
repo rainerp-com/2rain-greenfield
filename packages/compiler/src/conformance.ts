@@ -2518,6 +2518,50 @@ export function validateModuleConformance(
         );
       }
     }
+    // LINK-SET-LATER S1 (ADR-0052 §4, amended 2026-12-06): a set operation
+    // is a person's decision, always. Confirmation `none` is refused here, by
+    // name, before any catalog is built; the gateway refuses it again when it
+    // reads a catalog, so a hand-made artifact cannot lower it either.
+    if (operation.effect.kind === 'setRelationEffect') {
+      const effect = operation.effect;
+      if (operation.confirmation !== 'humanRequired')
+        diagnostics.push(
+          compilerDiagnostic(
+            'COMPILER_SET_RELATION_CONFIRMATION_REQUIRED',
+            'wholeModelValidation',
+            '$.operations.confirmation',
+            operation.operationId,
+          ),
+        );
+      // One optional, active, ordinary link whose source is the effect's own
+      // record type, and a source that is not a line table (A9: a line's
+      // states are its header's, and this writer carries no header guard).
+      const relation = packageRevision.relations.find(
+        (candidate) => candidate.relationId === effect.relationId,
+      );
+      const sourceIsLine = packageRevision.relations.some(
+        (candidate) =>
+          candidate.ownership === 'parentScopedChild' &&
+          candidate.sourceEntity.targetId === effect.entity.targetId,
+      );
+      if (
+        operation.tier !== 'o0' ||
+        !relation ||
+        relation.lifecycle !== 'active' ||
+        relation.required ||
+        relation.ownership !== 'reference' ||
+        relation.sourceEntity.targetId !== effect.entity.targetId ||
+        sourceIsLine
+      )
+        diagnostics.push(
+          compilerDiagnostic(
+            'COMPILER_SET_RELATION_UNSUPPORTED',
+            'wholeModelValidation',
+            '$.operations.effect.relationId',
+            operation.operationId,
+          ),
+        );
+    }
   }
   for (const field of packageRevision.fields) {
     if (

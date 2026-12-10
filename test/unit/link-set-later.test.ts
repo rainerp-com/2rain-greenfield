@@ -1,0 +1,214 @@
+/**
+ * LINK-SET-LATER S1 (docs/design-notes/LINK-SET-LATER.md; ADR-0052 §4
+ * amended 2026-12-06; confirm2 B1-B4): the contract half. A set operation
+ * compiles only humanRequired and only over one optional link of its own
+ * type; its catalog entry takes exactly three inputs; a catalog that lowers
+ * the confirmation is refused; a release carrying one needs reader rung
+ * SET_RELATION_OPERATION_READER; the assistant always asks first; and only
+ * the named doors can mint a confirmation grant.
+ */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import { customPermissionBindings } from '../../packages/customization/src/apply.js';
+import { SET_RELATION_OPERATION_READER } from '../../packages/canonical-model/src/link-set.js';
+import { OPERATION_READER_RUNGS } from '../../packages/canonical-model/src/reader-rungs.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
+import { operationRisk } from '../../packages/operations-agent/src/risk.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { parseMutationInput } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
+import {
+  assertPinnedOperationDefinition,
+  parsePinnedOperationCatalog,
+  type RegisteredOperationDefinition,
+  type RegisteredRecordOperationDefinition,
+} from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
+import {
+  billingLink,
+  linkSetRelease,
+  linkSetTypes,
+  setBilling,
+  setOperation,
+} from '../helpers/link-set-fixture.js';
+
+type Row = Record<string, unknown>;
+const compiled = () =>
+  JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')) as Row;
+const compile = (authored: Row) =>
+  nextPlatformRelease(compiled(), authored, customPermissionBindings(authored));
+
+function catalogOf(release: unknown): readonly RegisteredOperationDefinition[] {
+  const { application } = parseCompiledApplication(release);
+  for (const artifact of application.compiled.bundle.artifacts) {
+    const text = Buffer.from(
+      (artifact as { canonicalBytes: Uint8Array }).canonicalBytes,
+    ).toString('utf8');
+    if (text.includes('"operationCatalogPayload"'))
+      return parsePinnedOperationCatalog(JSON.parse(text));
+  }
+  throw new Error('no operation catalog');
+}
+
+const setEntry = () =>
+  catalogOf(linkSetRelease()).find(
+    (operation) => operation.operationId === setBilling,
+  ) as RegisteredRecordOperationDefinition;
+
+test('a set operation compiles to exactly three inputs, always confirmed by a person', () => {
+  const entry = setEntry();
+  assert.ok(entry, 'the set operation is in the catalog');
+  assert.equal(entry.confirmation, 'humanRequired');
+  assert.deepEqual(entry.effect, {
+    entity: entry.effect.entity,
+    kind: 'setRelationEffect',
+    relationId: billingLink,
+    schemaVersion: entry.effect.schemaVersion,
+  });
+  assert.deepEqual(entry.inputContract?.closedArgumentKeys, [
+    'expectedRevision',
+    'recordId',
+    'target',
+  ]);
+  assert.deepEqual(entry.inputContract?.fields, []);
+  assert.deepEqual(entry.inputContract?.relationInputs, []);
+});
+
+test('confirmation none is refused at compile and in a pinned catalog (C18)', () => {
+  assert.throws(
+    () =>
+      compile(
+        linkSetTypes((authored) => [
+          setOperation(
+            authored,
+            'northstar.app:operation.custom_site_set_billing_quietly',
+            billingLink,
+            { confirmation: 'none' },
+          ),
+        ]),
+      ),
+    /COMPILER_SET_RELATION_CONFIRMATION_REQUIRED/u,
+    'C18: a set operation compiled with confirmation none',
+  );
+  const lowered = { ...setEntry(), confirmation: 'none' };
+  assert.throws(
+    () => assertPinnedOperationDefinition(lowered),
+    /always confirmed by a person/u,
+    'C18: a pinned catalog lowered the confirmation of a set operation',
+  );
+  const widened = {
+    ...setEntry(),
+    inputContract: {
+      ...setEntry().inputContract!,
+      closedArgumentKeys: ['expectedRevision', 'patch', 'recordId', 'target'],
+    },
+  };
+  assert.throws(
+    () => assertPinnedOperationDefinition(widened),
+    /exactly its three inputs/u,
+  );
+});
+
+test('a required link has no set operation (C5)', () => {
+  const authored = linkSetTypes();
+  const relation = (authored.relations as Row[]).find(
+    (candidate) => candidate.relationId === billingLink,
+  )!;
+  relation.required = true;
+  assert.throws(
+    () => compile(authored),
+    /COMPILER_SET_RELATION_UNSUPPORTED/u,
+    'C5: a set operation compiled for a required link',
+  );
+});
+
+test('a release with a set operation needs the set reader rung (C6)', () => {
+  assert.ok(
+    Object.values(OPERATION_READER_RUNGS).includes(
+      SET_RELATION_OPERATION_READER,
+    ),
+  );
+  const { application } = parseCompiledApplication(linkSetRelease());
+  assert.equal(
+    application.compiled.bundle.releaseManifest.projections.find(
+      (projection) =>
+        projection.familyId === PROJECTION_FAMILY_IDS.operationCatalog,
+    )?.requiredRuntimeCapability.minimumVersion,
+    SET_RELATION_OPERATION_READER,
+    'C6: a release carrying a set operation does not require the set reader',
+  );
+});
+
+test('the writer reads an explicit target only; a missing one is never a clear (B3)', () => {
+  const entry = setEntry();
+  const recordId = '75000000-0000-4000-8000-000000000001';
+  assert.equal(
+    parseMutationInput(entry, { recordId, expectedRevision: 1, target: null })
+      .linkSet?.target,
+    null,
+  );
+  assert.throws(
+    () => parseMutationInput(entry, { recordId, expectedRevision: 1 }),
+    /names its target/u,
+    'B3: a set without a target was read as a clear',
+  );
+});
+
+test('the assistant always asks before a link change, whatever the catalog says (B2 i)', () => {
+  const lowered = {
+    ...setEntry(),
+    confirmation: 'none',
+  } as RegisteredOperationDefinition;
+  assert.equal(
+    operationRisk({} as never, lowered, [], []).riskClass,
+    'needsYes',
+    'B2: the assistant may run a link change before the person says yes',
+  );
+});
+
+/**
+ * B2 ii: every door that mints a confirmation grant, by file. A new door
+ * fails here until it is read and listed; each is read in the packet record.
+ * The release verifier mints with no person, but only on records it created
+ * during verification, and only for operations an assertion or a formula
+ * probe names (it never invokes a set operation on its own).
+ */
+test('only the listed doors mint a confirmation grant (B2 ii)', () => {
+  const callers = (name: string) =>
+    execFileSync(
+      'git',
+      [
+        'grep',
+        '-l',
+        `${name}(`,
+        '--',
+        'apps',
+        'packages',
+        ':!*.test.ts',
+        ':!*/test/*',
+      ],
+      { encoding: 'utf8' },
+    )
+      .trim()
+      .split('\n')
+      .filter(
+        (file) => file !== 'packages/runtime/src/semantic-operation-gateway.ts',
+      )
+      .sort();
+  assert.deepEqual(callers('issueOrdinaryGrant'), [
+    'apps/api/src/measure-page.ts',
+    'apps/web/src/board.ts',
+    'apps/web/src/document-editor.ts',
+    'apps/web/src/surface-composition.ts',
+    'apps/web/src/surface-runtime.ts',
+    'packages/operations-agent/src/session.ts',
+    'packages/postgres-provider/src/release-verification-service.ts',
+    'packages/postgres-provider/src/serving-gateways.ts',
+  ]);
+  assert.deepEqual(callers('issueConfirmationGrant'), [
+    'apps/web/src/surface-runtime.ts',
+    'packages/postgres-provider/src/release-verification-service.ts',
+  ]);
+});
