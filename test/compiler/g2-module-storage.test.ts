@@ -102,7 +102,9 @@ test('the v1 transition envelope matches its structural golden and has no provis
   assert.doesNotMatch(canonicalize(transition), /v0-provisional/);
   assert.doesNotMatch(canonicalize(transition), /storageTransitionPayload/);
   assert.equal(transition.fromReleaseRoot, first.releaseRoot);
-  assert.equal(transition.elements.length, 6);
+  // Six storage elements plus, since compiler profile v4 (LIST-SEARCH-1), the
+  // deferred rebuild of the master's grown search key (pinned in the golden).
+  assert.equal(transition.elements.length, 7);
   assert.deepEqual(
     structuralTransition(transition),
     JSON.parse(
