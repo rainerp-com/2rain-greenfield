@@ -249,6 +249,8 @@ jobs:
         run: node scripts/check-record-ci-tier.mjs
       - name: Check formatting
         run: corepack pnpm format
+      - name: Check shared derived values match the tree (MERGE-TOOLING-1)
+        run: node scripts/regen-shared.mjs --check
       - name: Lint
         run: corepack pnpm lint
       - name: Typecheck
