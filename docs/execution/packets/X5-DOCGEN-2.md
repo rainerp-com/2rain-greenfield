@@ -50,14 +50,17 @@ PostgreSQL shard 78 (76, 77 reserved gaps). Labour: route 1 (§9.2). Stops taken
 
 `test/evidence/X5-DOCGEN-2.expected-red.json` (11): consume-once index (D4), line revision fence (D5), role per line
 (D6), gone lines (D15), withdraw committed (D15b), earned day (D17), header fence and hold (D18), invoiced lock (A7),
-`humanRequired` (D7), amount check (D11). Run: pending.
+`humanRequired` (D7), amount check (D11). All 11 reproduced locally with exactly their declared kills and were restored
+(`expected-red.mjs run`, PostgreSQL 16 through a local docker shim, a local no-op 0138). Evidence-workflow run: pending
+(it needs 0138 on main too).
 
 ## Gates
 
 - Local: `tsc` (both configs), eslint, prettier clean; `expected-red validate` OK; `check:app-release`,
   `check:demo-release` unchanged; unit `docgen-bill-customize` 5/5, `rental-customize-discovery` (S36b accepted);
   PostgreSQL `docgen-bill` 11/11 and `docgen-raise` green with 0139.
-- Full CI: pending.
+- Full CI: blocked. Run 48457449946 (triggered by the PR) fails only `migration stream must be contiguous: expected
+  0138`: the assigned 0139 needs LINK-SET-LATER-S2 (#233, draft) on main. Unit 1393/1393 locally.
 
 ## Test it yourself
 
@@ -82,3 +85,7 @@ PostgreSQL shard 78 (76, 77 reserved gaps). Labour: route 1 (§9.2). Stops taken
   `time_entries` (0133).
 - Slice 3 (gather, N8); slice 4 drafter entry; invoice numbers in the refusal sentences.
 - A read is owed after merge (Critical: migration, reader, issue fence, interpreter guard).
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"X5-DOCGEN-2","base":"506750fd6cedcc70ecb109ed580564d5a7d63ce3","head":"5a07d2385be530354669aa71df2c41298934ae0b","changedPaths":[".github/workflows/ci.yml","db/migrations/0139_open_item_consumed_once.sql","docs/execution/packets/X5-DOCGEN-2.md","package.json","packages/canonical-model/src/document-generation-schema.ts","packages/canonical-model/src/document-generation.ts","packages/canonical-model/src/reader-rungs.ts","packages/compiler/src/projections.ts","packages/customization/src/apply/billing-binding.ts","packages/customization/src/apply/document-generation.ts","packages/customization/src/document-generation.ts","packages/customization/src/render.ts","packages/postgres-provider/src/docgen-bill.ts","packages/postgres-provider/src/docgen-capability-executor.ts","packages/postgres-provider/src/docgen-invoiced-guard.ts","packages/postgres-provider/src/module-runtime-interpreter.ts","packages/postgres-provider/src/open-item-capability-executor.ts","scripts/run-matrix.sh","test/architecture/engines.manifest.json","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/test-lock-observability.test.ts","test/architecture/test-reachability.test.ts","test/evidence/X5-DOCGEN-1.expected-red.json","test/evidence/X5-DOCGEN-2.expected-red.json","test/fixtures/g2/language-conformance/decisions/X5-DOCGEN-2.json","test/helpers/docgen-fixture.ts","test/helpers/reachability-producers.ts","test/postgres/docgen-bill.test.ts","test/unit/docgen-bill-customize.test.ts","test/unit/docgen-customize.test.ts","test/unit/rental-customize-discovery.test.ts"],"symbols":[{"path":"packages/postgres-provider/src/docgen-bill.ts","name":"executeBill"},{"path":"packages/postgres-provider/src/docgen-invoiced-guard.ts","name":"requireNotInvoiced"},{"path":"packages/canonical-model/src/document-generation.ts","name":"billDeclarationDigest"},{"path":"packages/canonical-model/src/document-generation.ts","name":"DOCGEN_BILL_SURFACE_READER"},{"path":"packages/customization/src/apply/billing-binding.ts","name":"relaxDraftedDocumentFields"}]}
+```
