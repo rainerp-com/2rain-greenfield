@@ -1,6 +1,6 @@
 # BOOKING-SLOT-UI-3 — each business decides when a booking role may be booked
 
-Status: CI RED (STOP c: rental walkthrough sandbox compile at its 90 s limit)
+Status: AMENDED (compile fits after COMPILE-PERF-1; full CI rides an integration train; confirm read owed)
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48565521802
 
 Tier Critical (bookings; migration `0140`, next contiguous on main — orchestrator renumbers). Design `docs/design-notes/BOOKING-SLOT-UI.md` slice 3 (§2.1 T5, §3.5, §3.6, §3.7). Base `origin/main` `931bf915`. Owner rule 2026-12-06: a rental books only at contract, never at quote (closes BOOKING-SLOT-UI-1 "Owed" line 1). Stops: none. Reader rung: `BOOKING_STATE_LIMIT_OPERATION_READER = 109` (operation family; `scripts/renumber-rungs.mjs` moves it at merge). PG shard 92.
@@ -44,6 +44,18 @@ Review verdict FIX 1, orchestrator rulings applied. FIX 1: compiler (`booking.ts
 - Local: tsc, eslint, prettier, renumber-rungs `--check`, expected-red validate; unit `booking-slot-ui-states` 12/12, `customization-upgrade` 97/97, `rental-customize-discovery`, `customization-ai-draft-gates`, `expected-red-live-target`, `test-reachability` green; `repository-hygiene` green except the matrix-lock test (needs Docker; fails in this sandbox on main too). PostgreSQL `booking-slot-ui-states` (5 tests) and `-set` (1) green on apt PostgreSQL 16 via a local docker shim (from LIST-SEARCH-1, not committed); control `booking-state-limit-enforced` reproduced locally (killed, restored).
 - Schema snapshot regenerated locally on that PostgreSQL 16 (the evidence artifact host is blocked from this lane): the diff is only `booking_apply`, `booking_apply_kit` and the new `booking_owner_state_allowed`; the fresh-tenant replay snapshot is unchanged. Evidence snapshots run 48483675067 (on `363f2502`) green; CI's schema step checks the committed file.
 - Evidence controls: run 48483697346, green: each of the three killed with its declared reason and restored.
+
+## Continue (2026-12-10)
+
+- Merge: `origin/packet/TRAIN-2` `d4b608810` (COMPILE-PERF-1, TRAIN-1 `0138`, LINKED-STEP-S2 `0139`) merged two-parent (`74eece02`); 9 shared files resolved mechanically: shards 76/79/80 then 92/93, CLASSIFIED 680 + 8 + 3 = 691, reserved shards 55/67/77/78/81-91; `regen-shared --check` current.
+- Renumber: migration `0138_booking_state_limit` → `0140`; rung `BOOKING_STATE_LIMIT_OPERATION_READER` 107 → 109 (6 expected-red manifests rewritten by the script, 7 comments by hand).
+- Compile (90 s limit, 1 GB heap unchanged): `rental-customize-discovery` 53/53 alone in 93 s; slowest isolated sandbox request 21.3 s (LINKED-STEP-S2 probe; BILLING-BINDINGS 2 requests 42.8 s; accepted-set 20.3 s), was 113.0 s locally before COMPILE-PERF-1.
+- Merge fallout: AI-COVERAGE-AUDIT-1's drafter table had no `limitBookingStates` row; added (59 kinds, 47 drafted).
+- Local: typecheck and `tsconfig.build.json` 0 errors; eslint and prettier clean on the merge diff; unit `booking-slot-ui-states`, `customization-upgrade`, `-ai-draft-gates`, `reader-rung-registry`, `expected-red-live-target`, `test-reachability` green; `test-lock-observability` 2 reds are root-only (also red on TRAIN-2 here).
+- `test:unit` (full history, `git fetch --unshallow`; 19 reds before it read pinned commits a shallow clone lacks): 1528/1528 (`record-import-task` expected-red control rerun on a clean tree).
+- PostgreSQL 16 (apt, docker shim): `booking-slot-ui-states` 6/6 and `-set` 1/1; controls `booking-state-limit-enforced`, `-after-receipt`, `-kit-members` each killed 1 and restored; `expected-red validate` 1888 entries / 148 manifests OK.
+- Snapshots regenerated on 140 migrations: `schema.snapshot.json` differs only by the known host-collation order of the two `attest_booking_approval` overloads (committed pinned-image order kept); fresh-tenant replay snapshot unchanged.
+- Owed: full CI in the orchestrator's train; Critical confirm read; live BUILD_CASES scorer for BS06 (unchanged).
 
 ## Test it yourself
 
