@@ -13,7 +13,7 @@ import {
   runSchedulePass,
   scheduledWorkBanner,
   scheduleIdempotencyKey,
-  ScheduleHandlerDeadline,
+  type ScheduleHandlerDeadline,
   scheduleRecurrenceFrom,
   SCHEDULES_NOT_RUNNING,
   type ClaimedOccurrence,

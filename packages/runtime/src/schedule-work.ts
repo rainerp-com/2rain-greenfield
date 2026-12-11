@@ -3,7 +3,7 @@
  * amendments 13, 16, 22, 23, 25): one pass of the shared scheduler over a port.
  *
  * TypeScript computes every occurrence key and instant through the §2.1
- * `calendarRecurrence` signature (SCHED-1); SQL stores them and checks only that
+ * recurrence signature (SCHED-1); SQL stores them and checks only that
  * keys increase. A pass is bounded by occurrence count and elapsed monotonic time,
  * and a failing scope or handler never stops the next one. A handler's effect is
  * keyed by (schedule, occurrence key, step), never by the lease or the attempt, so
@@ -36,7 +36,7 @@ export type RecurrenceRefusal =
   'recurrence.invalid' | 'calendar.undeclared' | 'calendar.zoneUnknown';
 
 /**
- * The §2.1 signature of SCHED-1's `calendarRecurrence`, generic over its
+ * The §2.1 signature of SCHED-1's recurrence function, generic over its
  * `Instant` type. Assumed: `occurrences` are the keys after `after` whose instant
  * is at or before `through`, ascending, at most `limit`; `next` is the first
  * occurrence not returned (so when `limit` truncates, `next` may be at or before
@@ -77,20 +77,14 @@ export type ScheduleRecurrence = (
 
 /** Adapt SCHED-1's function (§2.1 signature) to the store's question. */
 export function scheduleRecurrenceFrom<Instant>(
-  calendarRecurrence: CalendarRecurrenceSignature<Instant>,
+  recur: CalendarRecurrenceSignature<Instant>,
   toInstant: (date: Date) => Instant,
   fromInstant: (instant: Instant) => Date,
 ): ScheduleRecurrence {
   return (rule, calendar, after, through) => {
     let cursor = after;
     for (let page = 0; page < 100; page += 1) {
-      const result = calendarRecurrence(
-        rule,
-        calendar,
-        cursor,
-        toInstant(through),
-        400,
-      );
+      const result = recur(rule, calendar, cursor, toInstant(through), 400);
       if ('refused' in result) return { refused: result.refused };
       if (!result.next) return null;
       const dueAt = fromInstant(result.next.dueAt);
@@ -98,10 +92,10 @@ export function scheduleRecurrenceFrom<Instant>(
         return { key: result.next.key, dueAt };
       const last = result.occurrences.at(-1);
       if (!last || (cursor !== null && last.key <= cursor))
-        throw new Error('calendarRecurrence did not advance');
+        throw new Error('the recurrence did not advance');
       cursor = last.key;
     }
-    throw new Error('calendarRecurrence paged too far');
+    throw new Error('the recurrence paged too far');
   };
 }
 
