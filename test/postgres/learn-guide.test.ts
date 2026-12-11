@@ -22,6 +22,10 @@ import {
   parseCompiledApplication,
   trustedContext,
 } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  GUIDE_TOUR_CSP_HASH,
+  GUIDE_TOUR_SCRIPT,
+} from '../../apps/web/src/guide-tour.js';
 import { readGuideAudience } from '../../packages/postgres-provider/src/learn-guide-audience.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
@@ -155,6 +159,87 @@ test(
         assert.equal(digest(first.html), digest(second.html));
         const unknown = await get('/?guide=nobody');
         assert.equal(unknown.status, 403);
+
+        // LEARN-1 S2: a tour over the real screens. Only a cookie moves.
+        const admin = await get('/?guide=admin');
+        const create = 'task:northstar.app:operation.legal_entity_create';
+        const showMe = new RegExp(
+          `data-guide-task="${create}"><h3>[^<]*</h3><p><a class="secondary-action" data-guide-show-me href="([^"]+)"`,
+          'u',
+        ).exec(admin.html)?.[1];
+        assert.ok(showMe, 'the create task has Show me');
+        const start = await fetch(
+          new URL(showMe.replaceAll('&amp;', '&'), app.baseUrl),
+          { redirect: 'manual' },
+        );
+        assert.equal(start.status, 303);
+        const list = '/?surface=northstar.app%3Asurface.legal_entity_list';
+        assert.equal(start.headers.get('location'), list);
+        const cookie = start.headers.get('set-cookie')!.split(';')[0]!;
+        assert.match(cookie, /^northstar-guide-tour=/u);
+        const toured = await fetch(new URL(list, app.baseUrl), {
+          headers: { cookie },
+        });
+        const page = await toured.text();
+        assert.equal(toured.status, 200, page);
+        assert.match(
+          page,
+          /data-guide-tour-anchor="nav" data-guide-tour-target="northstar\.app:surface\.legal_entity_list"/u,
+        );
+        // The anchor is on the real nav link and page, not made up.
+        assert.match(
+          page,
+          /data-nav-id="northstar\.app:surface\.legal_entity_list"/u,
+        );
+        assert.match(
+          page,
+          /data-surface-id="northstar\.app:surface\.legal_entity_list"/u,
+        );
+        assert.ok(page.includes(`<script>${GUIDE_TOUR_SCRIPT}</script>`));
+        assert.ok(
+          toured.headers
+            .get('content-security-policy')!
+            .includes(`'${GUIDE_TOUR_CSP_HASH}'`),
+        );
+        // The press step's anchor is on the real Save button of the form.
+        const form = await get(
+          '/?surface=northstar.app%3Asurface.legal_entity_form',
+        );
+        assert.match(
+          form.html,
+          /data-action-id="northstar\.app:operation\.legal_entity_create"/u,
+        );
+        // Resumable: the guide page shows where the tour stands.
+        const resumed = await fetch(new URL('/?guide', app.baseUrl), {
+          headers: { cookie },
+        });
+        assert.match(
+          await resumed.text(),
+          /data-guide-tour-step="step:northstar\.app:operation\.legal_entity_create\/open"/u,
+        );
+        // Refused: an unknown task, a step past the end, a role not readable.
+        for (const [path, status] of [
+          [
+            `/?guideTour=task:northstar.app:operation.nonexistent&role=admin&step=0`,
+            404,
+          ],
+          [`/?guideTour=${create}&role=admin&step=99`, 404],
+          [`/?guideTour=${create}&role=nobody&step=0`, 403],
+        ] as const) {
+          const refused = await fetch(new URL(path, app.baseUrl), {
+            redirect: 'manual',
+          });
+          assert.equal(refused.status, status, path);
+          assert.equal(refused.headers.get('set-cookie'), null, path);
+        }
+        // Skippable: End tour clears the cookie and returns to the guide.
+        const end = await fetch(
+          new URL('/?guideTour=end&role=admin', app.baseUrl),
+          { redirect: 'manual', headers: { cookie } },
+        );
+        assert.equal(end.status, 303);
+        assert.equal(end.headers.get('location'), '/?guide=admin');
+        assert.match(end.headers.get('set-cookie')!, /Max-Age=0/u);
       } finally {
         await Promise.all([app.close(), runtimePool.end()]);
       }

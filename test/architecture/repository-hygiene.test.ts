@@ -91,6 +91,7 @@ const suiteDefinitions = [
       'test/unit/language-conformance-ledger.test.ts',
       'test/unit/language-coverage-credit.test.ts',
       'test/unit/learn-guide.test.ts',
+      'test/unit/learn-tour.test.ts',
       'test/unit/ledger-report.test.ts',
       'test/unit/line-fill.test.ts',
       'test/unit/line-logical-field.test.ts',

@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "LEARN-1-S2",
+  "entries": [
+    {
+      "name": "learn-tour-script-clicks",
+      "claim": "A tour highlights the real element and never clicks, focuses or submits it, so following a tour cannot change data.",
+      "file": "apps/web/src/guide-tour.ts",
+      "original": "t.scrollIntoView({block:'center'});})();",
+      "replacement": "t.scrollIntoView({block:'center'});t.click();})();",
+      "test": {
+        "files": ["test/unit/learn-tour.test.ts"],
+        "namePattern": "the highlight script only points"
+      },
+      "kills": [
+        {
+          "file": "test/unit/learn-tour.test.ts",
+          "name": "LEARN-1 S2: the highlight script only points: no click, focus, submit or write",
+          "expected": "to not match"
+        }
+      ]
+    },
+    {
+      "name": "learn-tour-open-redirect",
+      "claim": "A tour step only returns to a same-origin shell page; a crafted return link cannot send the person elsewhere.",
+      "file": "apps/web/src/guide-tour.ts",
+      "original": "  return value && /^\\/\\?[^\\\\]*$/u.test(value) && !value.startsWith('//')",
+      "replacement": "  return value",
+      "test": {
+        "files": ["test/unit/learn-tour.test.ts"],
+        "namePattern": "same-origin shell page"
+      },
+      "kills": [
+        {
+          "file": "test/unit/learn-tour.test.ts",
+          "name": "LEARN-1 S2: a tour only returns to a same-origin shell page",
+          "expected": "//evil.example/?x"
+        }
+      ]
+    },
+    {
+      "name": "learn-tour-end-keeps-cookie",
+      "claim": "End tour clears the tour cookie, so a skipped tour does not come back on the next page.",
+      "file": "apps/web/src/guide-tour.ts",
+      "original": "    : `${GUIDE_TOUR_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;",
+      "replacement": "    : `${GUIDE_TOUR_COOKIE}=; Path=/; HttpOnly; SameSite=Lax`;",
+      "test": {
+        "files": ["test/unit/learn-tour.test.ts"],
+        "namePattern": "the tour place lives in one cookie"
+      },
+      "kills": [
+        {
+          "file": "test/unit/learn-tour.test.ts",
+          "name": "LEARN-1 S2: the tour place lives in one cookie, and only a well-formed one is read",
+          "expected": "Max-Age=0"
+        }
+      ]
+    },
+    {
+      "name": "learn-tour-command-button-unanchored",
+      "claim": "Every command button carries data-action-id, so a tour step's press anchor names a real button.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "<button class=\"secondary-action\" type=\"submit\" data-action-id=\"${escapeHtml(operation.operationId)}\">",
+      "replacement": "<button class=\"secondary-action\" type=\"submit\">",
+      "test": {
+        "files": ["test/unit/learn-tour.test.ts"],
+        "namePattern": "conformance"
+      },
+      "kills": [
+        {
+          "file": "test/unit/learn-tour.test.ts",
+          "name": "LEARN-1 S2 conformance: every command button carries data-action-id (amendment 5)",
+          "expected": "without data-action-id"
+        }
+      ]
+    }
+  ]
+}

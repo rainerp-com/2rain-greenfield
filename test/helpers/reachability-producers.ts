@@ -147,6 +147,7 @@ export const reachabilityProducers = [
     'test/unit/contract-signing-http.test.ts',
     'test/unit/search-key.test.ts',
     'test/unit/learn-guide.test.ts',
+    'test/unit/learn-tour.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
