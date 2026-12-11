@@ -54,7 +54,7 @@
     {
       "name": "x21-target-lock",
       "claim": "A readable target must stay live through commit.",
-      "file": "db/migrations/0141_ledger_dimensions.sql",
+      "file": "db/migrations/0147_ledger_dimensions.sql",
       "original": " || ' FOR SHARE NOWAIT)'",
       "replacement": " || ')'",
       "test": {
@@ -71,7 +71,7 @@
     {
       "name": "x21-retained-digest",
       "claim": "An unassigned leg preserves every legacy digest byte.",
-      "file": "db/migrations/0141_ledger_dimensions.sql",
+      "file": "db/migrations/0147_ledger_dimensions.sql",
       "original": "'lines', accepted,",
       "replacement": "'lines', (SELECT jsonb_agg(jsonb_build_object('costObject',NULL) || value ORDER BY ordinality) FROM jsonb_array_elements(accepted) WITH ORDINALITY),",
       "test": {
@@ -105,7 +105,7 @@
     {
       "name": "x21-mirror",
       "claim": "A historical reversal keeps the stored dimension on each line.",
-      "file": "db/migrations/0141_ledger_dimensions.sql",
+      "file": "db/migrations/0147_ledger_dimensions.sql",
       "original": "THEN (original_sets->>((a->>'n')::integer-1))::uuid",
       "replacement": "THEN NULL::uuid",
       "test": {
@@ -122,7 +122,7 @@
     {
       "name": "x21-balance",
       "claim": "A breakdown with a balance discrepancy is withheld.",
-      "file": "db/migrations/0141_ledger_dimensions.sql",
+      "file": "db/migrations/0147_ledger_dimensions.sql",
       "original": "IF NOT reconciled THEN",
       "replacement": "IF false AND NOT reconciled THEN",
       "test": {

@@ -1,7 +1,7 @@
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
 /** ME-3a: a release declaring ledger dimension kinds or a v3 journal binding. */
-export const LEDGER_DIMENSION_OPERATION_READER = 109;
+export const LEDGER_DIMENSION_OPERATION_READER = 111;
 export const LEDGER_DIMENSION_QUERY_READER = 20;
 
 /** The cost-object kind plus the declared kinds: at most four per release. */
