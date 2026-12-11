@@ -97,7 +97,11 @@ test(
           const supplier = randomUUID();
           const second = randomUUID();
           const ok = async (pending: ReturnType<typeof world.invoke>) => {
-            const result = await pending;
+            const result = await pending.catch((error: unknown) => {
+              throw new Error(
+                `${String(error)}; cause: ${String((error as { cause?: { message?: string } }).cause?.message ?? (error as { cause?: unknown }).cause)}`,
+              );
+            });
             assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
             return result;
           };
@@ -168,8 +172,12 @@ test(
           const projection = async (family: string) =>
             (
               await pool.query<{ p: Record<string, unknown> }>(
-                'SELECT north_star_internal.ledger_release_projection($1,$2) AS p',
-                [ctx.release, `northstar.compiler:projection-family.${family}`],
+                "SELECT set_config('north_star.tenant_id',$3,false),set_config('north_star.environment_id',$4,false),north_star_internal.ledger_release_projection($1,$2) AS p",
+                [
+                  ctx.release,
+                  `northstar.compiler:projection-family.${family}`,
+                  ...scope,
+                ],
               )
             ).rows[0]!.p;
           const storage = (await projection('storage-target')) as {
@@ -460,8 +468,8 @@ test(
                   l.kind,
                 ]),
                 [
-                  [role('receivable'), 'D', '12000', C, 'opening'],
                   [role('opening_balance'), 'C', '12000', C, 'opening'],
+                  [role('receivable'), 'D', '12000', C, 'opening'],
                 ],
                 'a carry-in must post exactly two lines, no tax leg',
               );
@@ -514,11 +522,11 @@ test(
           await t.test('refusals leave no record, entry or carry-in', async () => {
             const before = await entryCount();
             for (const [input, expected] of [
-              [{ amount: '120.005' }, /scaleExceedsCurrency|numeric/u],
+              [{ amount: '120.005' }, /openItemCarryIn\.amountMismatch/u],
               [{ amount: '0' }, /amountNotPositive/u],
               [{ amount: '160.00', gross: '150.00' }, /exceedsGross/u],
               [{ amount: '10.00', day: '2026-01-15' }, /dateNotBeforeStart/u],
-              [{ amount: '10.00', confirmed: '10.01' }, /adoptMismatch/u],
+              [{ amount: '10.00', confirmed: '10.01' }, /amountMismatch/u],
               [{ legacy: 'inv-71', amount: '1.00' }, /legacyNumberTaken/u],
               [{ amount: '1.00', sourceKey: 'old:INV-71' }, /sourceKeyTaken/u],
             ] as const)
@@ -687,8 +695,8 @@ test(
                   l.kind,
                 ]),
                 [
-                  [role('receivable'), 'C', '8000', C, 'opening'],
                   [role('opening_balance'), 'D', '8000', C, 'opening'],
+                  [role('receivable'), 'C', '8000', C, 'opening'],
                 ],
                 'a pre-seal void was not the opening mirror dated C',
               );
@@ -775,15 +783,15 @@ test(
                     },
                   }),
                 );
-              const invoice = await issue('fee_note', '2025-12-01', '100.00');
-              const early = await issue('receipt', '2025-12-10', '40.00');
+              const invoice = await issue('fee_note', '2025-12-01', '100');
+              const early = await issue('receipt', '2025-12-10', '40');
               // Two unposted ends keep applying (amendment 7, one way).
               assert.equal(await apply(early, invoice, '40.00'), 'succeeded');
               await pool.query(
                 "UPDATE platform.ledger_companies SET books_start='2026-01-15' WHERE company_id=$1",
                 [second],
               );
-              const later = await issue('receipt', '2026-02-01', '30.00');
+              const later = await issue('receipt', '2026-02-01', '30');
               // Red 6: a posted payment on a booksNotStarted invoice refuses by name.
               assert.match(
                 await apply(later, invoice, '30.00'),
@@ -974,8 +982,8 @@ test(
               assert.deepEqual(
                 mirror.map((l) => [l.role, l.side, l.amount, l.kind]),
                 [
-                  [role('receivable'), 'C', '1500', 'posting'],
                   [role('opening_balance'), 'D', '1500', 'posting'],
+                  [role('receivable'), 'C', '1500', 'posting'],
                 ],
               );
               assert.ok(

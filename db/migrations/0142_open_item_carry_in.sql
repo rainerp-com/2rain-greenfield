@@ -68,7 +68,8 @@ ALTER TABLE platform.open_item_post_dispositions DROP CONSTRAINT open_item_post_
     CHECK (reason_code IN ('openItem.issue','openItem.void','openItem.carryIn')),
   ADD CONSTRAINT open_item_post_dispositions_carry_in_posted CHECK (reason_code <> 'openItem.carryIn' OR entry_id IS NOT NULL);
 
--- One carry-in entry and one pre-seal carry-in void per record.
+-- One carry-in entry and one pre-seal carry-in void per record (ordinal 1 and 2 under
+-- the document key of 0079 too).
 CREATE UNIQUE INDEX ledger_entries_carry_in_key ON platform.ledger_entries
   (tenant_id, environment_id, company_id, source_type_id, record_id, reason_code)
   WHERE entry_kind = 'opening' AND reason_code IN ('openItem.carryIn','openItem.carryInVoid');
@@ -354,8 +355,7 @@ DECLARE
         WHERE (c.tenant_id,c.environment_id,c.entity_id,c.record_id) = (t,e,item->>'entityId',item_id);
       IF FOUND THEN
         SELECT * INTO STRICT original FROM platform.ledger_entries x WHERE
-          (x.tenant_id,x.environment_id,x.entry_id,x.company_id,x.currency_code) = (t,e,carried.entry_id,company,currency); END IF;
-      END IF; END IF;
+          (x.tenant_id,x.environment_id,x.entry_id,x.company_id,x.currency_code) = (t,e,carried.entry_id,company,currency); END IF; END IF; END IF;
   IF posting IS NULL AND original.entry_id IS NULL AND coalesce(prior.not_posted,'undeclared') = 'undeclared' THEN
     disposition := 'undeclared';
   ELSE
@@ -425,7 +425,7 @@ DECLARE
         currency,legs,jsonb_build_object('sourceTypeId',item->>'entityId','recordId',item_id,'sourceHeaderRevision',doc.revision,
           'sourceLineSetVersion',0,'ruleId',rule,'ruleVersion',version,'reasonCode',entry_reason,
           'lineSetDigest',g.input#>>'{arguments,lineSetDigest}','grantId',grant_key)
-          || CASE WHEN entry_kind = 'opening' THEN jsonb_build_object('operationReceiptId',g.invocation_id,'entryOrdinal',1)
+          || CASE WHEN entry_kind = 'opening' THEN jsonb_build_object('operationReceiptId',g.invocation_id,'entryOrdinal',2)
              ELSE '{}'::jsonb END,original.entry_id); END IF; END IF;
   INSERT INTO platform.open_item_post_dispositions
     (tenant_id,environment_id,company_id,entity_id,record_id,reason_code,grant_id,entry_id,currency_code,not_posted)
@@ -499,7 +499,8 @@ DECLARE
     header->>'physicalTableName') INTO cells USING t,e,item_id,company;
   IF (cells->>'currentWrite')::boolean IS DISTINCT FROM true
       OR (cells->>'revision')::bigint IS DISTINCT FROM (g.input->>'expectedRevision')::bigint + 1
-      OR cells->>(col->>(item->>'stateFieldId')) IS DISTINCT FROM item#>>'{states,open}' THEN
+      OR (cells->>(col->>(item->>'stateFieldId')) IS DISTINCT FROM item#>>'{states,open}'
+        AND (mode <> 'adopt' OR cells->>(col->>(item->>'stateFieldId')) IS DISTINCT FROM item#>>'{states,partiallySettled}')) THEN
     RAISE EXCEPTION 'openItemPost.recordChanged'; END IF;
   SELECT * INTO prior FROM platform.open_item_post_dispositions d
     WHERE (d.tenant_id,d.environment_id,d.entity_id,d.record_id,d.reason_code)=(t,e,item->>'entityId',item_id,'openItem.issue');
@@ -515,7 +516,7 @@ DECLARE
   IF outstanding IS NULL OR outstanding <= 0 THEN RAISE EXCEPTION 'openItemCarryIn.amountNotPositive'; END IF;
   -- The person confirmed this amount; adopt's must equal the current balance exactly.
   IF (g.input#>>'{arguments,outstanding}')::numeric IS DISTINCT FROM outstanding THEN
-    RAISE EXCEPTION 'openItemCarryIn.adoptMismatch'; END IF;
+    RAISE EXCEPTION '%', CASE mode WHEN 'adopt' THEN 'openItemCarryIn.adoptMismatch' ELSE 'openItemCarryIn.amountMismatch' END; END IF;
   IF binding ? 'legacyGrossFieldId' THEN gross := (cells->>(col->>(binding->>'legacyGrossFieldId')))::numeric; END IF;
   IF gross IS NOT NULL AND outstanding > gross THEN RAISE EXCEPTION 'openItemCarryIn.exceedsGross'; END IF;
   -- A carried item has no lines and no tax evidence.
@@ -593,8 +594,7 @@ DECLARE
   entry := north_star_internal.ledger_write_entry(released,company,'opening',jsonb_build_object('civil',to_char(cutover,'YYYY-MM-DD')),
     currency,legs,jsonb_build_object('sourceTypeId',item->>'entityId','recordId',item_id,'sourceHeaderRevision',cells->'revision',
       'sourceLineSetVersion',0,'ruleId',posting->>'id','ruleVersion',posting->>'version','reasonCode','openItem.carryIn',
-      'operationReceiptId',g.invocation_id,'entryOrdinal',1,'grantId',grant_key),NULL);
-  BEGIN
+      'operationReceiptId',g.invocation_id,'entryOrdinal',1,'grantId',grant_key),NULL); BEGIN
     INSERT INTO platform.open_item_carry_ins(tenant_id,environment_id,company_id,entity_id,record_id,mode,number_scope,legacy_number,
         document_date,due_date,currency_code,outstanding,legacy_gross,source_key,grant_id,entry_id)
       VALUES (t,e,company,item->>'entityId',item_id,mode,CASE WHEN payable THEN party ELSE '00000000-0000-0000-0000-000000000000'::uuid END,
