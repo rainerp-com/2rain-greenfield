@@ -45,8 +45,7 @@
       "original": "          if (target.repeat !== 'once') return;\n",
       "replacement": "          if (target.repeat !== 'once' || sameType) return;\n",
       "test": {
-        "files": ["test/postgres/docgen-raise.test.ts"],
-        "namePattern": "^(?:SDG\\-S13c:\\ a\\ second\\ press\\ on\\ JOB\\-7\\ is\\ refused\\ and\\ raises\\ nothing)$"
+        "files": ["test/postgres/docgen-raise.test.ts"]
       },
       "kills": [
         {
@@ -63,8 +62,7 @@
       "original": "          if (sameType && current.rows[0]?.raised_from != null)\n",
       "replacement": "          if (sameType && current.rows[0]?.raised_from != null && !sameType)\n",
       "test": {
-        "files": ["test/postgres/docgen-raise.test.ts"],
-        "namePattern": "^(?:SDG\\-S13c:\\ a\\ press\\ on\\ the\\ return\\ visit\\ is\\ refused\\ \\(no\\ chain\\))$"
+        "files": ["test/postgres/docgen-raise.test.ts"]
       },
       "kills": [
         {
@@ -81,8 +79,7 @@
       "original": "    permission: ref('permissionReference', ids.permissionId),\n",
       "replacement": "    permission: update.permission as Json,\n",
       "test": {
-        "files": ["test/postgres/docgen-raise.test.ts"],
-        "namePattern": "^(?:SDG\\-S13c:\\ a\\ person\\ without\\ the\\ job\\ create\\ grant\\ is\\ refused\\ and\\ raises\\ nothing)$"
+        "files": ["test/postgres/docgen-raise.test.ts"]
       },
       "kills": [
         {
