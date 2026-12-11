@@ -1,7 +1,7 @@
 # LINKED-STEP-S2 — completing a pickup, confirmed by a person, also returns its rental booking
 
-Status: CI RUNNING
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48484422552
+Status: BUILT
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48661523924/attempts/2
 
 Tier Critical (booking writes, grant path, migration). Base `origin/main` `506750fd6`; branch `packet/LINKED-STEP-S2`. Design `docs/design-notes/LINKED-STEP.md` §11 S2, rulings Q8, R1-R5; S1 record `LINKED-STEP-S1.md`. Migration `0138_linked_step_return.sql` (next on the base; renumbered at integration). Reader rung 107 (`LINKED_STEP_RETURN_OPERATION_READER`, operation family; 106 went to LINK-SET-LATER-S1 on main, renumbered by `renumber-rungs.mjs`). Shard `postgres-77` (was 80; main took 76 and left no gap). Why: WALKTHROUGH-REAUDIT-1 item 3 (check-in must return the unit). Stops: none.
 
@@ -26,6 +26,8 @@ Tier Critical (booking writes, grant path, migration). Base `origin/main` `50675
 `linked-step-return-no-time` (P5/Q8: a sent time ends possession early; T19), `linked-step-return-permission-already-returned` (R4; T19f), `linked-step-return-join-row` (0138: the join reads the return row, not the hand-over; T19b). S1's `linked-step-reviewed-booking` re-pointed to the shared compare (`linkedStepBooking`); S1's class sentence updated. On CI (evidence.yml, head `7ea9d64bd`): https://github.com/rainerp-com/2rain-greenfield/actions/runs/48460821892 — all five (the three new, the two touched S1 entries) killed with the declared reason and restored green. `CLASSIFIED` 680 → 681 (the 0138 control); `expectedTableCount` unchanged (no table).
 
 ## Gates
+- Merge with main after #225 and #230 (`7d6342b19`): registries unioned, shard 80 → 77, rung 106 → 107; no migration on main since the base, so 0138 stands. Full CI attempt 1 and the PR's own full run 48667742777 were red only on composed test 7 (300 s timeout; main's own full run 48653159672 passed it at 293 s); the one whole-workflow re-run (line 4, attempt 2) is green, all 107 jobs, conclusion verified.
+- Discovery fix `70d04ad63`: S42 compiles as its own probe (the BILLING probe compile hit 90 s with S42 in the shared chain); full CI 48513013083 green.
 - Full CI on `7ea9d64bd` (every code commit; after it only this record): the run on line 4, conclusion verified `success` (99 jobs green, 1 skipped), shard 80 included. Base `origin/main` `506750fd6` unchanged at dispatch.
 - Local (Node 22.22.2; PostgreSQL 16 via a fake-docker shim): typecheck, `tsc -p tsconfig.build.json`, eslint, prettier clean; `test:unit` 1399/1399; PostgreSQL `linked-step-return` 6/6 (262 s; T19g also on 22.23.5), `linked-step` (S1, on 0138) 14/14.
 - Schema snapshot: evidence run 48459344212 said DIFFERS (+33 -5); regenerated locally on a C-collation cluster with the same +33 -5 (artifact download is blocked from this sandbox). Fresh-tenant replay snapshot IDENTICAL.
