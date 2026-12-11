@@ -252,3 +252,7 @@ Day estimates are judgement. Tax and legal points are for the accountant and law
 
 ## Orchestrator ruling (2026-12-11)
 GO, 27 amendments adopted. Wave 1 (P2P-0, P2P-1, P2P-2) launched now from origin/packet/TRAIN-3; they land one at a time for migration numbers. Later waves wait on the named ACCT-DOC / INV-VALUATION work. Owner asked: returns freeze lifted; one or two approvers for a price difference and a payment run in a one-person company (recommended: one person may approve, with an audit trail); whether a return can reopen the order (recommended: yes, as an option). Accountant and lawyer questions recorded.
+
+## Owner decision addendum (2026-12-11)
+Owner reply 2026-12-11 ~03:06Z, verbatim: "Yes, as recommended" (answering: "Approve the purchasing and integrations calls as recommended?").
+Approved: the freeze on supplier returns is lifted; in a one-person company one person may approve a price difference and a payment run (audited); a return may reopen the order for a replacement (an option each business turns on). Merge gates for these are released.
