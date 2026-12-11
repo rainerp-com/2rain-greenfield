@@ -3,7 +3,7 @@ Confirming review of P2P-2 at origin/packet/P2P-2 101e8006a (code head 542587956
 Read-only, by reading; nothing was run. Two small required items (1, 2); the six original findings are otherwise fixed.
 REQUIRED
 1. The reversal netting depends on the current release still declaring the reversal link (finding 1 half closed).
-   db/migrations/0141_progress_chain.sql:88-97 (progress_chain_links finds reduce links by scanning the CURRENT
+   db/migrations/0149_progress_chain.sql:88-97 (progress_chain_links finds reduce links by scanning the CURRENT
    release's active operations), :101-107 (net sums by link ID), :398 (reader selects by own measure or named ID).
    Example: receive 100, reverse 20, bill 80. A later release drops or retires the "Shipment reversal" link. Its
    live -20 row stays, but `fed` no longer contains its ID: billed cap returns to 100 and 20 reversed units become

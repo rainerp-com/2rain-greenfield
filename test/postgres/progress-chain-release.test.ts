@@ -1,4 +1,4 @@
-// postgres-suite: postgres-57 (estimate 140 s)
+// postgres-suite: postgres-68 (estimate 140 s)
 // P2P-2 PROGRESS-CHAIN across releases (fix round 2, confirm item 1): a
 // successor release drops the reversal link (design note 3.4's return shape, a
 // reduce link on received). Reversed rows posted before stay netted in the

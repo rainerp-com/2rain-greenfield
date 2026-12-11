@@ -5,7 +5,7 @@
     {
       "name": "p2p2-reduce-links-lower-the-cap",
       "claim": "I4: a chained cap subtracts its reduceLinkIds' net, so a returned unit is never billable.",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "cap := base_after - north_star_internal.progress_chain_net(t,e,company,touched.id,\n        north_star_internal.progress_chain_measures(ops,measure#>'{cap,reduceLinkIds}'),NULL);",
       "replacement": "cap := base_after;",
       "test": {
@@ -27,7 +27,7 @@
     {
       "name": "p2p2-floor-below-consumed",
       "claim": "I9: lowering a chained cap's linkIds net (a receipt undone or reversed) below live consumption is refused (PROGRESS_FLOOR_BELOW_CONSUMED).",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "IF base_after < base_before AND used > cap THEN RAISE EXCEPTION 'PROGRESS_FLOOR_BELOW_CONSUMED'; END IF;",
       "replacement": "NULL;",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "p2p2-chained-cap-enforced",
       "claim": "Raising consumption of a chained measure above its cap is refused under the source line lock, including an undone credit.",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "IF used > used_before AND used > cap THEN RAISE EXCEPTION 'PROGRESS_QUANTITY_EXCEEDED'; END IF;",
       "replacement": "NULL;",
       "test": {
@@ -139,7 +139,7 @@
     {
       "name": "p2p2-reader-subtracts-returns",
       "claim": "The staging reader shows the same chained cap the allocation check enforces.",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "IF given ? posted.measure_id THEN cap := cap - posted.quantity; END IF;",
       "replacement": "NULL;",
       "test": {
@@ -181,7 +181,7 @@
     {
       "name": "p2p2-reduce-on-fed-measure",
       "claim": "Finding 1: a reduce link on a measure a cap names (design 3.4's return shape, a reversal on received) is netted in the cap and the floor by its rows; a reversed unit is never billable.",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "AND a.measure_id IN (SELECT jsonb_array_elements_text(coalesce(measure_ids,'[]')))",
       "replacement": "AND a.measure_id IN (SELECT jsonb_array_elements_text(coalesce(measure_ids,'[]'))) AND NOT a.reduces",
       "test": {
@@ -211,7 +211,7 @@
     {
       "name": "p2p2-stored-cap",
       "claim": "Finding 2: on a chain release a stored cap still refuses consumption above it (receiving more than ordered).",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "(measure#>>'{cap,kind}'='storedField' AND delta > 0 AND used + delta > cap)",
       "replacement": "false",
       "test": {
@@ -233,7 +233,7 @@
     {
       "name": "p2p2-never-below-zero",
       "claim": "Finding 2: net consumption never goes below zero: an excess credit and an undone bill under a live credit are refused.",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "IF used + delta < 0 OR",
       "replacement": "IF false OR",
       "test": {
@@ -265,7 +265,7 @@
     {
       "name": "p2p2-source-line-lock",
       "claim": "Finding 3: the chain path takes the X31 source line lock, so two bills for the last units serialize.",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "ORDER BY level,type_id,id LOOP",
       "replacement": "WHERE level<>2 ORDER BY level,type_id,id LOOP",
       "test": {
@@ -309,7 +309,7 @@
     {
       "name": "p2p2-unit-check",
       "claim": "Finding 3: the chain path refuses consumption in a unit other than the source line's (PROGRESS_UNIT_MISMATCH).",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "EXISTS (SELECT FROM unnest(proposed.units) u WHERE u IS DISTINCT FROM unit)",
       "replacement": "false",
       "test": {
@@ -331,7 +331,7 @@
     {
       "name": "p2p2-source-floor",
       "claim": "Finding 3: a source line edit never lowers a stored cap below live consumption on a chain release.",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "(cap IS NULL OR cap<used)",
       "replacement": "(cap IS NULL OR cap<0)",
       "test": {
@@ -353,7 +353,7 @@
     {
       "name": "p2p2-parent-archive-floor",
       "claim": "Finding 3: archiving a source parent with live allocations is refused on a chain release.",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "HAVING sum(a.quantity) FILTER (WHERE NOT a.reduces)>0 OR sum(a.quantity) FILTER (WHERE a.reduces)<0)",
       "replacement": "HAVING false)",
       "test": {
@@ -375,7 +375,7 @@
     {
       "name": "p2p2-reader-named-type-grant",
       "claim": "Finding 3 / claim 5: the chained reader withholds the row when a type read only through the cap's named links is unreadable.",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "THEN RETURN NULL; END IF; END LOOP;",
       "replacement": "THEN RETURN '{}'::jsonb; END IF; END LOOP;",
       "test": {
@@ -397,7 +397,7 @@
     {
       "name": "p2p2-reader-company",
       "claim": "Finding 3 / claim 5: the chained reader is scoped to the requested and stored company.",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "AND s.legal_entity_id=$4",
       "replacement": "AND $4::uuid IS NOT NULL",
       "test": {
@@ -419,7 +419,7 @@
     {
       "name": "p2p2-reader-unknown-contributor",
       "claim": "Finding 3 / claim 5: a live allocation under a link that is not one of the reader's current bindings withholds the row.",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "THEN RETURN NULL; END IF;\n    IF posted.measure_id=measure->>'id'",
       "replacement": "THEN NULL; END IF;\n    IF posted.measure_id=measure->>'id'",
       "test": {
@@ -449,7 +449,7 @@
     {
       "name": "p2p2-dispatch-decided-once",
       "claim": "Finding 5: an activated release's chain dispatch is decided once, from its catalog, and kept by key.",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "IF ops IS NOT NULL THEN\n    INSERT INTO platform.progress_chain_releases",
       "replacement": "IF false THEN\n    INSERT INTO platform.progress_chain_releases",
       "test": {
@@ -566,7 +566,7 @@
     {
       "name": "p2p2-release-drops-reversal-link",
       "claim": "Confirm item 1: reversal netting does not depend on the current release; a successor that drops the reversal link never makes reversed units billable again (the mutation counts reduce rows only when posted under the active release).",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "AND a.measure_id IN (SELECT jsonb_array_elements_text(coalesce(measure_ids,'[]')))",
       "replacement": "AND a.measure_id IN (SELECT jsonb_array_elements_text(coalesce(measure_ids,'[]'))) AND (NOT a.reduces OR a.release_id IN (SELECT p.release_id FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(t,e)))",
       "test": {
@@ -583,7 +583,7 @@
     {
       "name": "p2p2-reader-per-release-measures",
       "claim": "Confirm item 2: the reader's per-posting-release grant arm reads every binding of the cap's measures, so an older release's reversal types still guard it.",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "AND (b#>>'{measure,id}'=measure->>'id' OR named ? (b#>>'{measure,id}'))",
       "replacement": "AND b#>>'{measure,id}'=measure->>'id'",
       "test": {
@@ -600,7 +600,7 @@
     {
       "name": "p2p2-reader-per-release-refusal",
       "claim": "Confirm item 2: the reader's per-posting-release grant arm withholds the row when a type an older release declared is unreadable.",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "        RETURN NULL; END IF; END LOOP; END LOOP;",
       "replacement": "        NULL; END IF; END LOOP; END LOOP;",
       "test": {
@@ -617,7 +617,7 @@
     {
       "name": "p2p2-header-proof",
       "claim": "Confirm item 2: the chain path allocates only for a header this transaction moved into the counted state (PROGRESS_HEADER_UNPROVEN).",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "AND revision=$4 AND %I=$5 AND archived_at IS NULL AND xmin=pg_current_xact_id()::text::xid",
       "replacement": "AND revision=$4 AND %I IS NOT NULL AND $5::text IS NOT NULL AND archived_at IS NULL",
       "test": {
@@ -639,7 +639,7 @@
     {
       "name": "p2p2-original-lookup",
       "claim": "Confirm item 2: an undo finds a reduce original by its absolute quantity (originals of a reduce link are stored negative).",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "IF abs(original.quantity) IS DISTINCT FROM",
       "replacement": "IF original.quantity IS DISTINCT FROM",
       "test": {
@@ -671,7 +671,7 @@
     {
       "name": "p2p2-original-reduces",
       "claim": "Confirm item 2: an undo never compensates an original of the other kind (consuming vs reduce) (PROGRESS_ORIGINAL_UNAVAILABLE).",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "OR original.unit_id IS DISTINCT FROM leg->>'unit'\n        OR original.reduces IS DISTINCT FROM (leg->>'reduces')::boolean",
       "replacement": "OR original.unit_id IS DISTINCT FROM leg->>'unit'",
       "test": {
@@ -693,7 +693,7 @@
     {
       "name": "p2p2-reader-fence",
       "claim": "Confirm item 2: the chained reader refuses a stale release fence (PROGRESS_STALE_RELEASE).",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "WHERE (tenant_id,environment_id,release_id,fence)=(t,e,released,fence_number))",
       "replacement": "WHERE (tenant_id,environment_id,release_id)=(t,e,released) AND fence_number IS NOT NULL)",
       "test": {
@@ -715,7 +715,7 @@
     {
       "name": "p2p2-reader-runtime-grants",
       "claim": "Confirm item 2: the chained reader requires both runtime grants (semantic query boundary and company read scope).",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "AND north_star_internal.ledger_may(acting_company,'northstar.runtime:permission.legal-entity-read-scope'",
       "replacement": "OR north_star_internal.ledger_may(acting_company,'northstar.runtime:permission.legal-entity-read-scope'",
       "test": {
@@ -737,7 +737,7 @@
     {
       "name": "p2p2-reader-runtime-refusal",
       "claim": "Confirm item 2: a missing runtime grant withholds the chained staging row.",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": ",'northstar.runtime:scope.legal-entity'))\n    THEN RETURN NULL; END IF;",
       "replacement": ",'northstar.runtime:scope.legal-entity'))\n    THEN RETURN '{}'::jsonb; END IF;",
       "test": {
@@ -759,7 +759,7 @@
     {
       "name": "p2p2-dispatch-reads-memo",
       "claim": "Confirm item 5: the release dispatch reads its activation decision by key (a broken read would only be slower, so the row is flipped to prove it is read).",
-      "file": "db/migrations/0141_progress_chain.sql",
+      "file": "db/migrations/0149_progress_chain.sql",
       "original": "SELECT coalesce((SELECT r.chained FROM platform.progress_chain_releases r\n      WHERE (r.tenant_id",
       "replacement": "SELECT coalesce((SELECT r.chained FROM platform.progress_chain_releases r\n      WHERE false AND (r.tenant_id",
       "test": {

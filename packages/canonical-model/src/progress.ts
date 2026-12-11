@@ -15,7 +15,7 @@ export const PROGRESS_OPERATION_READER = 35;
  * a stored-field cap and a consuming link), so a release declaring one asks
  * for this rung and an older reader refuses it.
  */
-export const PROGRESS_CHAIN_OPERATION_READER = 109;
+export const PROGRESS_CHAIN_OPERATION_READER = 112;
 
 /** A revision opts into chained caps or reduce links (and nothing else does). */
 export function declaresProgressChain(value: unknown): boolean {
@@ -340,7 +340,7 @@ export function bindProgress(
         );
     }
     // The cap counts each named measure whole (every live row of it, reduce
-    // rows included, 0141 progress_chain_measures), so it names every
+    // rows included, 0149 progress_chain_measures), so it names every
     // consuming link of that measure, and all of them on one side.
     const sides = new Map<string, Set<'link' | 'reduce'>>();
     for (const [side, ids] of [

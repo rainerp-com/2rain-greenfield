@@ -2,7 +2,7 @@ VERDICT: FIX
 
 Review of packet P2P-2 at origin/packet/P2P-2 7f473dd59 (code head 094e40a93; the last commit is the record only),
 diffed against its merge base 5ea65f0fd on origin/packet/TRAIN-3 (TRAIN-3 has since advanced to ecbee4cc0). Read in
-full: the record, 0141_progress_chain.sql, 0114/0115 (the X31 bodies), the progress binder/reader/schema diff, both
+full: the record, 0149_progress_chain.sql, 0114/0115 (the X31 bodies), the progress binder/reader/schema diff, both
 test files, the fixture, the control manifest, design note sections 3.1/3.4/4.3/5/6 and the design read with the
 orchestrator ruling and owner addendum (83313c0d7). Read-only. Nothing was run successfully: PostgreSQL files and
 controls were not run, and the unit file could not be loaded here (the shared checkout's node_modules is on another
@@ -13,7 +13,7 @@ arithmetic that exists is exact.
 FINDINGS
 
 1. A `reduce` link on a measure that feeds a chained cap is ignored by the cap and by the floor (I4 and I9 hole).
-   db/migrations/0141_progress_chain.sql:33-40 (progress_chain_net sums by link ID only), :143-150 (the chained
+   db/migrations/0149_progress_chain.sql:33-40 (progress_chain_net sums by link ID only), :143-150 (the chained
    check), packages/canonical-model/src/progress.ts:323-338 (the binder refuses a reduce link NAMED in a cap, but
    binds a reduce link on the fed measure that no cap names).
    Failing example, bindable today: measures received (stored cap) and billed (cap linkIds [receive]); add a
@@ -31,7 +31,7 @@ FINDINGS
    record that a return is a consuming link of its own measure, not the design's reduce-on-received.
 
 2. The stored-cap arm and the "never below zero" arm of the chain path have no control, and the stored-cap arm has
-   no test. db/migrations/0141_progress_chain.sql:112.
+   no test. db/migrations/0149_progress_chain.sql:112.
    For a chain release, line 112 replaces 0114:141. test/postgres/progress-chain.test.ts never over-receives (there
    is no refusedPost(kinds.receive, ...)), so deleting `(measure#>>'{cap,kind}'='storedField' AND delta > 0 AND
    used + delta > cap)` leaves all 18 subtests green: receive 150 against an order of 100 would issue in every

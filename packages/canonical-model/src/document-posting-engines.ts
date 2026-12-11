@@ -118,7 +118,7 @@ export function postingOperationReaderFloors(
   // booking state limit (§2.1 reader floor 3).
   if (hasBookingStateLimit(revision))
     declared.push(BOOKING_STATE_LIMIT_OPERATION_READER);
-  // P2P-2: a runtime below rung 109 cannot read a chained cap or reduce link.
+  // P2P-2: a runtime below rung 112 cannot read a chained cap or reduce link.
   if (declaresProgressChain(revision))
     declared.push(PROGRESS_CHAIN_OPERATION_READER);
   return declared.length ? [Math.max(...declared, ...floors)] : floors;

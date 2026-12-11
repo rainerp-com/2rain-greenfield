@@ -3,7 +3,7 @@ Second confirming review of P2P-2 at origin/packet/P2P-2 ee8e0f122 (code head 64
 Read-only, by reading; nothing was run. No required items. Paths below are on the branch.
 ROUND-2 RULING ITEMS
 1. Item 1 (reversal netting must not depend on the current release): FIXED, second option, said so in the record.
-   db/migrations/0141_progress_chain.sql:101-107 now turns a cap's link IDs into measures; :111-118 sums every row of
+   db/migrations/0149_progress_chain.sql:101-107 now turns a cap's link IDs into measures; :111-118 sums every row of
    those measures on the line, whichever link or release posted it; :221-225 (cap and floor) and :336-338, :408,
    :419-421 (reader) use it. Receive 100, reverse 20, bill 80, then a release drops the reversal link: the -20 row is
    still a `received` row, so the cap stays 80 and a bill for 1 is refused; the reader withholds that line (:414-418).
