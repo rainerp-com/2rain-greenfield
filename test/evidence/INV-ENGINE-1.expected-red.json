@@ -425,7 +425,7 @@
         {
           "file": "test/unit/inventory-costing.test.ts",
           "name": "finding 2: a malformed minor-unit table is refused, never a RangeError",
-          "expected": "RangeError"
+          "expected": "minor units -1 were not refused"
         }
       ]
     },

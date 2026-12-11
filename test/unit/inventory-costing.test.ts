@@ -706,18 +706,25 @@ test('finding 2: an allocator failure is a CostingRefused with a refusal code', 
 });
 
 test('finding 2: a malformed minor-unit table is refused, never a RangeError', () => {
-  for (const scale of [-1, 1.5, 19])
-    assert.equal(
-      refusalOf(
+  for (const scale of [-1, 1.5, 19]) {
+    let code: string | undefined;
+    try {
+      code = refusalOf(
         applyCostDocument(
           fresh('movingAverage'),
           { company: COMPANY, lines: [receive('A', '1', '1')] },
           { ...CONTEXT, minorUnits: { CAD: scale } },
         ),
-      )?.code,
+      )?.code;
+    } catch {
+      code = 'thrown';
+    }
+    assert.equal(
+      code,
       'COST_CURRENCY_UNKNOWN',
       `minor units ${scale} were not refused`,
     );
+  }
 });
 
 test('finding 3: a mixed-currency WIP pool holds its completion', () => {
