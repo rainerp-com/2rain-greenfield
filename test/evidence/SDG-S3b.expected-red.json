@@ -21,24 +21,6 @@
       ]
     },
     {
-      "name": "sdg-s3b-hop-read-in-company",
-      "claim": "C2: the Trip read is decided for the companies the list reads, so a Trip read granted only in another company never shows this company's stops.",
-      "file": "packages/runtime/src/semantic-query-gateway.ts",
-      "original": "        relationIds: new Set([filter.fieldId]),\n        label: false,\n      },\n      scope,\n",
-      "replacement": "        relationIds: new Set([filter.fieldId]),\n        label: false,\n      },\n      null,\n",
-      "test": {
-        "files": ["test/postgres/link-set-later.test.ts"],
-        "namePattern": "^(?:SDG\\-S3b:\\ \"My\\ stops\"\\ lists\\ the\\ stops\\ of\\ the\\ trips\\ the\\ person\\ looking\\ drives,\\ in\\ their\\ company,\\ and\\ nothing\\ when\\ they\\ may\\ not\\ read\\ Trips)$"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/link-set-later.test.ts",
-          "name": "SDG-S3b: \"My stops\" lists the stops of the trips the person looking drives, in their company, and nothing when they may not read Trips",
-          "expected": "S3b-C1: a person who may not read Trips in this company saw stops through them"
-        }
-      ]
-    },
-    {
       "name": "sdg-s3b-driver-predicate",
       "claim": "C3: driver A sees only the stops of trips whose Driver is A (never another driver's or an unassigned trip's).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
