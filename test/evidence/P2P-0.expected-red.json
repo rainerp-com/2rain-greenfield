@@ -9,9 +9,7 @@
       "original": "AND (m.legal_entity_id IS NULL OR m.legal_entity_id = company)",
       "replacement": "AND true",
       "test": {
-        "files": [
-          "test/postgres/document-tolerances.test.ts"
-        ]
+        "files": ["test/postgres/document-tolerances.test.ts"]
       },
       "kills": [
         {
@@ -33,9 +31,7 @@
       "original": "WHERE (d.tenant_id, d.environment_id, d.company_id, d.setting_id) = (north_star_internal.trusted_tenant_id(),\n         north_star_internal.trusted_environment_id(), scope_company, setting)\n   ORDER BY d.revision DESC LIMIT 1;",
       "replacement": "WHERE (d.company_id, d.setting_id) = (scope_company, setting)\n   ORDER BY d.revision DESC LIMIT 1;",
       "test": {
-        "files": [
-          "test/postgres/document-tolerances.test.ts"
-        ]
+        "files": ["test/postgres/document-tolerances.test.ts"]
       },
       "kills": [
         {
@@ -52,9 +48,7 @@
       "original": "AND (NOT configure_only OR EXISTS",
       "replacement": "AND (true OR EXISTS",
       "test": {
-        "files": [
-          "test/postgres/document-tolerances.test.ts"
-        ]
+        "files": ["test/postgres/document-tolerances.test.ts"]
       },
       "kills": [
         {
@@ -71,9 +65,7 @@
       "original": "AND m.revoked_at IS NULL AND r.revoked_at IS NULL",
       "replacement": "AND r.revoked_at IS NULL",
       "test": {
-        "files": [
-          "test/postgres/document-tolerances.test.ts"
-        ]
+        "files": ["test/postgres/document-tolerances.test.ts"]
       },
       "kills": [
         {
@@ -90,9 +82,7 @@
       "original": "RETURN QUERY SELECT d.revision, trim_scale(d.price_percent)::text,",
       "replacement": "RETURN QUERY SELECT d.revision, trim_scale(coalesce(d.price_percent, 0))::text,",
       "test": {
-        "files": [
-          "test/postgres/document-tolerances.test.ts"
-        ]
+        "files": ["test/postgres/document-tolerances.test.ts"]
       },
       "kills": [
         {
@@ -109,9 +99,7 @@
       "original": "IF expected_revision IS DISTINCT FROM current_revision THEN",
       "replacement": "IF false THEN",
       "test": {
-        "files": [
-          "test/postgres/document-tolerances.test.ts"
-        ]
+        "files": ["test/postgres/document-tolerances.test.ts"]
       },
       "kills": [
         {
@@ -128,9 +116,7 @@
       "original": "IF requested_price_percent <> round(requested_price_percent, 4)",
       "replacement": "IF false",
       "test": {
-        "files": [
-          "test/postgres/document-tolerances.test.ts"
-        ]
+        "files": ["test/postgres/document-tolerances.test.ts"]
       },
       "kills": [
         {
@@ -147,9 +133,7 @@
       "original": "RAISE EXCEPTION 'DOCUMENT_TOLERANCE_APPEND_ONLY' USING ERRCODE = '55000';",
       "replacement": "RETURN NULL;",
       "test": {
-        "files": [
-          "test/postgres/document-tolerances.test.ts"
-        ]
+        "files": ["test/postgres/document-tolerances.test.ts"]
       },
       "kills": [
         {
@@ -166,9 +150,7 @@
       "original": "NULL::text, '0'::text, true, 'storedDefault'::text;",
       "replacement": "NULL::text, '0'::text, false, 'storedDefault'::text;",
       "test": {
-        "files": [
-          "test/postgres/document-tolerances.test.ts"
-        ]
+        "files": ["test/postgres/document-tolerances.test.ts"]
       },
       "kills": [
         {
