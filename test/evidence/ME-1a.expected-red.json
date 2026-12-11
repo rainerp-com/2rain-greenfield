@@ -29,8 +29,8 @@
       "name": "home-currency-backfill-never-guesses",
       "claim": "The backfill leaves a company with entries in two currencies without a home currency, owed to its owner.",
       "file": "db/migrations/0141_ledger_home_currency.sql",
-      "original": "                            WHEN cardinality(used.codes) = 1 THEN used.codes[1] END,\n       home_currency_owed = coalesce(cardinality(used.codes) > 1, false)",
-      "replacement": "                            ELSE used.codes[1] END,\n       home_currency_owed = false",
+      "original": "                            WHEN cardinality(used.codes) = 1 THEN used.codes[1] END,\n       home_currency_owed = coalesce(cardinality(used.codes) > 1, false),\n       home_currency_source = CASE WHEN coalesce(cardinality(used.codes), 0) <= 1 THEN 'backfill' END",
+      "replacement": "                            ELSE used.codes[1] END,\n       home_currency_owed = false,\n       home_currency_source = 'backfill'",
       "test": {
         "files": ["test/postgres/ledger-home-currency.test.ts"],
         "namePattern": "^home currency: the backfill never guesses, and the setter freezes it at the first entry$"
@@ -40,6 +40,11 @@
           "file": "test/postgres/ledger-home-currency.test.ts",
           "name": "a company with entries in two currencies is not auto-filled",
           "expected": "the backfill guessed a home currency for a two-currency company"
+        },
+        {
+          "file": "test/postgres/ledger-home-currency.test.ts",
+          "name": "the backfill records its values as backfilled, never as chosen by the owner",
+          "expected": "a backfilled home currency reads as chosen by the owner"
         }
       ]
     },
