@@ -175,8 +175,7 @@ DO $tables$ DECLARE tab text; BEGIN
     EXECUTE format('CREATE TRIGGER %I BEFORE UPDATE OR DELETE ON platform.%I '
       'FOR EACH ROW EXECUTE FUNCTION north_star_internal.ledger_bank_match_end_only()', tab || '_end_only', tab);
     EXECUTE format('CREATE TRIGGER %I BEFORE TRUNCATE ON platform.%I '
-      'FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.ledger_append_only()', tab || '_no_truncate', tab); END LOOP;
-END $tables$;
+      'FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.ledger_append_only()', tab || '_no_truncate', tab); END LOOP; END $tables$;
 
 -- Authority: the trusted principal holds the permission through a membership that is
 -- unscoped or scoped to this company ("not yours" and "not there" are one refusal).
@@ -240,7 +239,7 @@ CREATE FUNCTION platform.ledger_bank_import(company uuid, file uuid, statement u
   lines jsonb, closing jsonb) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  f platform.ledger_bank_files; currency text; n integer; first_day date; last_day date; repeats integer; overlaps jsonb;
+  f platform.ledger_bank_files; currency text; n integer; first_day date; last_day date; repeats integer; overlapping jsonb;
   closing_amount bigint; closing_day date; earlier uuid; BEGIN
   PERFORM north_star_internal.ledger_bank_access(company, 'northstar.ledger:permission.bank_import', true);
   SELECT x.* INTO f FROM platform.ledger_bank_files x JOIN platform.ledger_bank_file_bytes USING
@@ -272,8 +271,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       THEN RAISE EXCEPTION 'bank.invalidLines'; END IF;
     closing_amount := (closing->>'amount')::bigint; closing_day := to_date(closing->>'on', 'YYYY-MM-DD'); END IF;
   SELECT count(*), min(to_date(v->>'postedOn', 'YYYY-MM-DD')), max(to_date(v->>'postedOn', 'YYYY-MM-DD'))
-    INTO n, first_day, last_day FROM jsonb_array_elements(lines) v;
-  BEGIN
+    INTO n, first_day, last_day FROM jsonb_array_elements(lines) v; BEGIN
     INSERT INTO platform.ledger_bank_statements (tenant_id, environment_id, company_id, statement_id, bank_account_id,
         currency_code, file_id, file_sha256, parser, mapping, period_from, period_to, line_count, closing_balance,
         closing_on, imported_by)
@@ -300,16 +298,16 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   SELECT count(*) INTO repeats FROM platform.ledger_bank_statement_lines l
     WHERE (l.tenant_id, l.environment_id, l.company_id, l.statement_id) = (t, e, company, statement)
       AND l.repeats_statement_id IS NOT NULL;
-  SELECT coalesce(jsonb_agg(s.statement_id ORDER BY s.period_from, s.statement_id), '[]') INTO overlaps
+  SELECT coalesce(jsonb_agg(s.statement_id ORDER BY s.period_from, s.statement_id), '[]') INTO overlapping
     FROM platform.ledger_bank_statements s
     WHERE (s.tenant_id, s.environment_id, s.company_id, s.bank_account_id) = (t, e, company, f.bank_account_id)
       AND s.statement_id <> statement AND s.period_from <= last_day AND s.period_to >= first_day;
   RETURN jsonb_build_object('statementId', statement, 'lineCount', n, 'periodFrom', first_day, 'periodTo', last_day,
-    'repeatedLines', repeats, 'overlappingStatements', overlaps); END $$;
+    'repeatedLines', repeats, 'overlappingStatements', overlapping); END $$;
 
 -- Live matches of a company, and whether a matched journal line's source has since
 -- written a later entry on the same account (a void or edit): shown, never hidden.
-CREATE FUNCTION north_star_internal.ledger_bank_source_changed(t uuid, e uuid, company uuid, match uuid)
+CREATE FUNCTION north_star_internal.ledger_bank_source_changed(t uuid, e uuid, company uuid, live_match uuid)
 RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT EXISTS (SELECT FROM platform.ledger_bank_match_lines m
     JOIN platform.ledger_entries x ON (x.tenant_id, x.environment_id, x.entry_id) = (m.tenant_id, m.environment_id, m.entry_id)
@@ -318,7 +316,7 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     JOIN platform.ledger_entries later ON (later.tenant_id, later.environment_id, later.company_id,
         later.source_type_id, later.record_id) = (x.tenant_id, x.environment_id, x.company_id, x.source_type_id, x.record_id)
       AND later.entry_number > x.entry_number
-    WHERE (m.tenant_id, m.environment_id, m.company_id, m.match_id) = (t, e, company, match) AND m.ended_at IS NULL
+    WHERE (m.tenant_id, m.environment_id, m.company_id, m.match_id) = (t, e, company, live_match) AND m.ended_at IS NULL
       AND x.record_id IS NOT NULL
       AND EXISTS (SELECT FROM platform.ledger_lines ll WHERE (ll.tenant_id, ll.environment_id, ll.entry_id, ll.account_id) =
         (later.tenant_id, later.environment_id, later.entry_id, gl.account_id)))
@@ -412,7 +410,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 CREATE FUNCTION platform.ledger_bank_match_confirm(company uuid, statement uuid, line integer, gl_lines jsonb)
 RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  s platform.ledger_bank_statement_lines; bound uuid; match uuid := gen_random_uuid(); found_count integer; total numeric;
+  s platform.ledger_bank_statement_lines; bound uuid; new_match uuid := gen_random_uuid(); found_count integer; total numeric;
   wanted integer; BEGIN
   IF NOT north_star_internal.ledger_may_read(company) THEN RAISE EXCEPTION 'bank.unavailable'; END IF;
   PERFORM north_star_internal.ledger_bank_access(company, 'northstar.ledger:permission.bank_match', true);
@@ -436,22 +434,21 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     WHERE gl.company_id = company AND gl.account_id = bound AND gl.currency_code = s.currency_code
       AND gl.side = CASE WHEN s.amount > 0 THEN 'D' ELSE 'C' END;
   IF found_count <> wanted THEN RAISE EXCEPTION 'bank.invalidMatch'; END IF;
-  IF total <> abs(s.amount) THEN RAISE EXCEPTION 'bank.sumMismatch'; END IF;
-  BEGIN
+  IF total <> abs(s.amount) THEN RAISE EXCEPTION 'bank.sumMismatch'; END IF; BEGIN
     INSERT INTO platform.ledger_bank_matches (tenant_id, environment_id, company_id, match_id, statement_id, line_number,
         confirmed_by)
-      VALUES (t, e, company, match, statement, line, nullif(current_setting('north_star.principal_id', true), '')::uuid);
+      VALUES (t, e, company, new_match, statement, line, nullif(current_setting('north_star.principal_id', true), '')::uuid);
     INSERT INTO platform.ledger_bank_match_lines (tenant_id, environment_id, company_id, match_id, entry_id, gl_line_number, amount)
-      SELECT t, e, company, match, gl.entry_id, gl.line_number, gl.amount
+      SELECT t, e, company, new_match, gl.entry_id, gl.line_number, gl.amount
         FROM jsonb_array_elements(gl_lines) v
         JOIN platform.ledger_lines gl ON (gl.tenant_id, gl.environment_id, gl.entry_id, gl.line_number) =
           (t, e, (v->>'entryId')::uuid, (v->>'lineNumber')::integer);
   EXCEPTION WHEN unique_violation THEN RAISE EXCEPTION 'bank.alreadyMatched'; END;
-  RETURN match; END $$;
+  RETURN new_match; END $$;
 
 -- A person ends a live match with a reason; the statement line and the journal lines
 -- become matchable again. The match row and its lines are kept.
-CREATE FUNCTION platform.ledger_bank_match_end(company uuid, match uuid, reason text)
+CREATE FUNCTION platform.ledger_bank_match_end(company uuid, ended_match uuid, reason text)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   stamp timestamptz := statement_timestamp(); BEGIN
@@ -459,10 +456,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF reason IS NULL OR btrim(reason) = '' OR length(reason) > 500 THEN RAISE EXCEPTION 'bank.reasonRequired'; END IF;
   UPDATE platform.ledger_bank_matches m SET ended_at = stamp, ended_by =
       nullif(current_setting('north_star.principal_id', true), '')::uuid, end_reason = reason
-    WHERE (m.tenant_id, m.environment_id, m.company_id, m.match_id) = (t, e, company, match) AND m.ended_at IS NULL;
+    WHERE (m.tenant_id, m.environment_id, m.company_id, m.match_id) = (t, e, company, ended_match) AND m.ended_at IS NULL;
   IF NOT FOUND THEN RAISE EXCEPTION 'bank.matchNotFound'; END IF;
   UPDATE platform.ledger_bank_match_lines ml SET ended_at = stamp
-    WHERE (ml.tenant_id, ml.environment_id, ml.company_id, ml.match_id) = (t, e, company, match); END $$;
+    WHERE (ml.tenant_id, ml.environment_id, ml.company_id, ml.match_id) = (t, e, company, ended_match); END $$;
 
 DO $access$ DECLARE routine text; BEGIN
   FOREACH routine IN ARRAY ARRAY[
