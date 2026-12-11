@@ -1,76 +1,72 @@
-# TIME-TOTALS-1 — total over time entries (MFG block 10 = FAB-PROJECT-GAPS row 6): STOPPED before code
+# TIME-TOTALS-1 — a total of the hours clocked on a record, and a parent's total of them (FAB F4, D04 / row 6)
 
-Status: DRAFT (design addendum written; design read owed)
-CI tier: full (pending)
-Branch `packet/TIME-TOTALS-1` = `origin/packet/FAB-GAPS-3-S1` `56c3781f` (F1/F2, block 8) + this record only.
-No migration, no rung, no Critical path touched. Narrative-only: no record-claim block owed.
-
-## Why it stopped (STOP list (a) money/permission ruling and (d) design fork)
-
-The charter asks for clocked hours **and** hours x rate as labour cost, with the rate "as the designs say (person,
-role or item rate)". The designs decide the hours half and do **not** agree on a buildable labour-cost half:
-
-1. **Hours (decided, buildable): FAB-GAPS-3 §5 = F4** (`origin/packet/FAB-GAPS-3-DESIGN` a38a45fd6):
-   `addDerivedValue` `total` with `source: { kind: 'timeEntries' }`; closed head revisions only (open clocks not
-   counted, page says so; A8); seconds summed exactly, hours = seconds / 3600 rounded once, half away from zero, at
-   the total's scale, roll-ups sum inner seconds (A11, control C-F4d); SQL `platform.time_seconds_for_records`
-   SECURITY DEFINER, company- and permission-checked, withheld = "Hidden" (A10, A12); new reader rung; migration
-   (Critical). MFG-AUDIT-1 read amendment 15: "FAB F4 owns D04".
-2. **Labour cost (not buildable here).**
-   - TIME-CLOCK §9 (slice 5 = X6 W4) = INV-VALUATION P10 **TIME-COST-1**: rate source is a **company-owned,
-     append-only, dated rate per worker record**, selected in SQL on the entry's `work_day`; cost is frozen on an
-     **approve** revision (rate x seconds / 3600, quantized once, **half-even**, currency exponent); missing rate
-     refuses `rate.missing`. None of it exists: `0133_time_entries.sql` stores "no rate and no cost"
-     (INV-VALUATION.md:108); no rate table, no approve revision, on this base or any pushed branch.
-   - MFG-AUDIT-1 read amendment 15: "Labour cost in money is INV P10/P11, **not hours x a typed rate**." The
-     charter's "hours x rate" over unapproved clock time contradicts both designs (they cost approved entries only).
-   - FAB-GAPS-3 §0 lists labour cost as "Not in this plan (TIME-CLOCK slice 5)".
-3. **Who sees cost is unruled.** MFG read amendment 4: answered three ways (FAB per-type `readCost`, INV D11
-   `inventory.cost.read`, BOM D10 no permission); "one owner ruling before F5, P12 or BOM-3 ships a cost figure".
-   TIME-CLOCK defines no pay-rate permission. The charter's "a person who cannot see pay rates never sees labour
-   cost" has no permission to bind to.
-
-## Options (five-line stop)
-
-- What: block 10 is two members with different owners; only the hours member has a decided design.
-- Option A: orchestrator re-charters TIME-TOTALS-1 as **F4 only** (hours; M, Critical migration + rung, after F2
-  which is on this base); labour cost rides P10 TIME-COST-1 then a cost-source total after the cost ruling.
-- Option B: hold the whole block until P10 lands and the owner rules who sees cost; then one packet does both.
-- **Recommendation: A.** It closes D04 / row 6 (the visible gap: actual vs planned hours) now; money waits for
-  the rate store and ruling it needs anyway. The split is the orchestrator's (AGENTS §3), so this lane did not make it.
-
-## Decisions (one line each)
-
-- Rate source written down: per-worker dated rate, frozen at approval (TIME-CLOCK §9 / INV P10) — **design read owed**
-  on (i) whether a cost total may read unapproved time, (ii) the cost permission (amendment 4), (iii) half-even (W4)
-  vs half-away-from-zero (F4) when a cost total and an hours total sit side by side.
-- TRAIN-3 merge **not made**: FAB-GAPS-3-S1 does not contain `origin/packet/TRAIN-3`; a trial two-parent merge
-  conflicts in 8 files (`.github/workflows/ci.yml`, `package.json`, `scripts/run-matrix.sh`,
-  `docs/execution/audits/FAB-PROJECT-GAPS.md`, four `test/architecture`/`test/helpers` reachability and
-  expected-red files). Aborted: resolving `.github/` in a no-code stop adds a Critical-read item for nothing; the
-  build lane does it (two-parent, no rebase) when re-chartered. FAB-GAPS-3-S1's own review also owes this merge.
-- Nothing pushed but this record; no gate weakened, no limit raised.
+Status: BUILT (Critical review owed; full CI rides a train)
+CI tier: pending full
+Design `docs/design-notes/TIME-TOTALS-1-DESIGN.md` + read `docs/execution/reviews/TIME-TOTALS-1-design-read.md` (GO, 12
+amendments, orchestrator ruling 2026-12-11: hours only, cost stays with INV P10 TIME-COST-1, form in scope); FAB-GAPS-3 §5.
+Base `packet/FAB-GAPS-3-S1` `56c3781f` (ruling: relaunched from this branch tip). Critical: `db/migrations/0140_*` (new
+SECURITY DEFINER read + grant). Rung: query reader 20. Stops: none.
 
 ## Claims
 
-1. No code, test, migration or control is claimed. The expected-red file `test/evidence/TIME-TOTALS-1.expected-red.json`
-   is not written (no claim to kill).
+1. `addDerivedValue` `total` takes `source: { kind: 'timeEntries' }` in place of `relationId`: `sum` = hours (`scale` 0-4,
+   default 2), `count` = entries. Persisted shape `rollups[].source/scale` (a door, re-baselined pre-tenant).
+2. Counted: each entry's head revision that has ended (`seconds`/`ended_at` set) and is not void, in the record's company
+   (by fact, not `state = 'closed'`: an approved revision of P10 still counts). Open clocks are not counted; the page says so.
+3. Hours = summed seconds / 3600 rounded once, half away from zero, at the total's scale. A roll-up (`total` over a link
+   whose `aggregandFieldId` is a time total) sums its records' seconds and rounds once (C-F4d), sum only.
+4. `platform.time_seconds_for_records(r, permission, entity, records[], companies[])` (migration 0140, SECURITY DEFINER,
+   EXECUTE to `north_star_runtime` only): one call per total per get for all its records (roll-up bounded by the outer
+   total's `maximumLines`); each record asked in its own company under the Time list's read permission (`time_holds`);
+   returns no row when withheld, never raises. `permission`/`entity` come from the compiled rollup (`timePermissionId`,
+   the Time list query TIME-CLOCK minted), never from a request.
+5. Withheld = "Hidden", never 0 or a part: a record whose time is withheld, a NULL company, or (roll-up) any record in
+   another company than the totalling record withholds the whole total (C-F4a, C-F4c, C-F4e); a derived total reading it
+   (% of plan) is withheld too. The record's own read grant is the get's (gateway, unchanged); each linked record's list
+   read is the outer total's dependent read (unchanged).
+6. Compiler refusals: `{Type} has no clock-in to total.`; a rule reading it: `A rule cannot read “{Total}”: a clock-out
+   does not lock the record. Show it on the page instead.`; relation+source, field/filter/window/stages, min/max refused.
+7. Query reader rung 20 (`TIME_TOTAL_QUERY_READER`) when any total reads clocked time; older readers refuse the key.
+8. Screen: *Add a total* → "Time clocked on this {Type}" (types with Time entries); approval text and drafter (existing
+   `timeEntries` catalog, A9; member guidance names the source). Record page: "Hidden" / "· Open clocks are not counted."
 
-## Controls owed by the build (from the designs; for the re-chartered lane)
+## Decisions
 
-- F4: C-F4a company predicate dropped; C-F4b open entries included; C-F4c permission skipped -> withheld read;
-  C-F4d 3 x 20 min at scale 1 -> 1.0 h (0.9 = red). Cost (after P10): C17 dated-rate SQL; cost shown without the
-  ruled permission; unapproved entry costed.
+- Read placement (A12 kept exactly: runtime-only grant): the module statement only states the records and companies (one
+  snapshot with the record); the hours are read right after it in the same read transaction as `north_star_runtime`
+  (`MODULE_RUNTIME_READ_ROLE` restore/assume, verified), not inside the module role (which lacks the grant).
+- The company wall is also structural: a link's storage key carries the company; the PG test forges it past the key.
+- Time totals skip the gateway's dependent-read check (the SQL decides per record); a narrowed reader still withholds.
+- `maximumLines` is pinned on a time roll-up's compiled entry (the one-call bound); refused on any other entry.
+- No `approvedOnly` option and no void filter beyond `state <> 'void'` (A8): P10/slice 2 extend the function.
+- G16 slice 2 order (am. 9): this lane runs first per the relaunch; G16-S2 merges after it (same apply/aggregate files).
+- Base carries two `0138` migrations (am. 8): this migration takes 0140; renumbering is the integrator's. Local PG runs
+  renamed them in the working tree only (never committed).
+- Cost is out (am. 6); filed for TIME-COST-1's read: an hours total beside a cost total on a one-worker record reveals
+  the pay rate; for TIME-CLOCK slice 2: the Time-list footer total must reuse this function (am. 7).
 
-## Gates
+## Slices
 
-- `scripts/check-records.sh` rc 0 (build mode); one warning: line 4 uses the charter's `full (pending)`, the checker
-  wants `pending full` (FAB-GAPS-3-S1 has the same line). Full CI not run (none owed for a stop).
+- One slice: member + binder + rung + migration + read + page + form + drafter + controls (test-it-yourself below).
+
+## Controls (`test/evidence/TIME-TOTALS-1.expected-red.json`, 7 entries, `test/postgres/time-totals.test.ts`)
+
+- `time-totals-company-predicate` (C-F4a) → 2, 5; `time-totals-rollup-company-wall` (C-F4a roll-up) → 5;
+  `time-totals-open-entries` (C-F4b) → 2; `time-totals-permission` (C-F4c) → 4, 5;
+  `time-totals-round-once-entries`, `time-totals-round-once-rollup` (C-F4d) → 3; `time-totals-withheld-whole` (C-F4e) → 5.
+
+## Gates (local sandbox)
+
+- See the Gates round below (filled at the end of the build).
 
 ## Test it yourself
 
-- `git show origin/packet/TIME-TOTALS-1 --stat` -> one file, this record. Read "Options" and rule A or B.
+- Customize: Project; Phase (Planned hours) linked to Project; Time entries on Phase. *Add a total* → "Time clocked on
+  this Phase", "Actual hours". Ask the assistant: "Project actual hours = sum of the phases' actual hours".
+- Publish; clock 20 min three times on Phase A: Phase shows `1.00 · Open clocks are not counted.`; Project `1.00`.
+  Clock in again and leave it open: unchanged. A person without "See Phase time" sees `Hidden` on both.
 
 ## Filed
 
-- MFG-GAPS block 10 row text ("hours x rate as labour cost") contradicts read amendment 15; fix on MFG-AUDIT-1 re-record.
+- MFG-AUDIT-1 re-record: MFG block 10 reads "hours total (F4, TIME-TOTALS-1); labour cost (TIME-COST-1 then P11)"; D04
+  flips there after the train merge (mfg-discovery is not on this base, am. 10).
