@@ -25,11 +25,13 @@ import {
   structureBindings,
   type StructureBinding,
 } from '../../packages/canonical-model/src/structure.js';
+import { composedApplicationSeed } from '../../packages/domain/src/app/seed.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
   CHILD,
   ITEM,
   LINES,
+  MAKES_ITEM,
   LIST,
   MAKES,
   NAME,
@@ -133,7 +135,7 @@ export async function prepareStructureWorld(
   const list = async (
     name: string,
     makes?: string,
-    options: { company?: string; recordId?: string } = {},
+    options: { company?: string; recordId?: string; item?: string } = {},
   ) => {
     const recordId = options.recordId ?? randomUUID();
     succeeded(
@@ -141,6 +143,25 @@ export async function prepareStructureWorld(
         recordId,
         legalEntityId: options.company ?? COMPANY,
         values: { [NAME]: name, ...(makes ? { [MAKES]: makes } : {}) },
+        relations: options.item ? { [MAKES_ITEM]: options.item } : {},
+      }),
+    );
+    return recordId;
+  };
+  // An item, copied from the demo seed's (startComposedApplication seeds it).
+  const seededItem = composedApplicationSeed('distributor').find(
+    (r) => r.operationId === 'northstar.app:operation.item_create',
+  )!;
+  const item = async (sku: string, name: string) => {
+    const recordId = randomUUID();
+    succeeded(
+      await invoke('item_create', {
+        recordId,
+        values: {
+          ...(seededItem.values as Record<string, unknown>),
+          'northstar.app:field.item_sku': sku,
+          'northstar.app:field.item_name': name,
+        },
         relations: {},
       }),
     );
@@ -266,6 +287,7 @@ export async function prepareStructureWorld(
     invoke,
     succeeded,
     list,
+    item,
     line,
     lineInput,
     addLine,

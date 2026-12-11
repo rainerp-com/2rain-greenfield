@@ -95,6 +95,7 @@ test('the member puts the binding on the lines create, and nowhere else', () => 
     quantity: QTY,
     batch: fld('parts_list_makes'),
     item: rel('parts_list_lines_item'),
+    makes: rel('parts_list_makes_item'),
   });
   assert.equal(structureDeclarationProblem(a), null);
   // The drafter's shape names no lines table: the child link's is used.

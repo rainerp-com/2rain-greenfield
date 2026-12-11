@@ -145,20 +145,35 @@ export async function structurePath(
 ): Promise<readonly string[] | null> {
   if (from === to) return [from];
   const { list, lines, binding } = storage;
+  // An item line names the lists that make its item (design read H1).
+  const itemHop =
+    binding.item !== undefined && binding.makes !== undefined
+      ? `
+          UNION ALL
+          SELECT m.${storage.id(list)}::text
+            FROM ${storage.table(list)} m
+           WHERE ${pinned('m')}
+             AND m.${storage.company(list)} = l.${storage.company(lines)}
+             AND m.${storage.relation(list, binding.makes)} =
+                 l.${storage.relation(lines, binding.item)}`
+      : '';
   const result = await client.query<{ parent: string; node: string }>(
     `WITH RECURSIVE reach(parent, node) AS (
        SELECT NULL::text, $2::text
        UNION
-       SELECT r.node, l.${storage.relation(lines, binding.child)}::text
+       SELECT r.node, n.next
          FROM reach r
          JOIN ${storage.table(lines)} l
            ON l.${storage.relation(lines, binding.lines)}::text = r.node
           AND ${pinned('l')}
           AND l.${storage.company(lines)} = $1::uuid
           AND l.${storage.archived(lines)} IS NULL
-          AND l.${storage.relation(lines, binding.child)} IS NOT NULL
+        CROSS JOIN LATERAL (
+          SELECT l.${storage.relation(lines, binding.child)}::text AS next
+           WHERE l.${storage.relation(lines, binding.child)} IS NOT NULL${itemHop}
+        ) n
          JOIN ${storage.table(list)} s
-           ON s.${storage.id(list)} = l.${storage.relation(lines, binding.child)}
+           ON s.${storage.id(list)}::text = n.next
           AND ${pinned('s')}
           AND s.${storage.company(list)} = l.${storage.company(lines)}
           AND (s.${storage.archived(list)} IS NULL

@@ -14,6 +14,7 @@ export const LINES = ent('parts_list_lines');
 export const PARENT = rel('parts_list_lines_parent');
 export const CHILD = rel('parts_list_lines_sub_list');
 export const ITEM = rel('parts_list_lines_item');
+export const MAKES_ITEM = rel('parts_list_makes_item');
 export const QTY = fld('parts_list_lines_qty');
 export const MAKES = fld('parts_list_makes');
 export const NAME = fld('parts_list_name');
@@ -56,6 +57,12 @@ export function listChange(options: { readonly label?: string } = {}) {
         label: 'Sub list',
         target: ent(local),
       },
+      {
+        kind: 'addLink',
+        entity: ent(local),
+        label: 'Makes item',
+        target: `${NS}:entity.item`,
+      },
     ],
   };
 }
@@ -77,6 +84,7 @@ export function structureMember(
     quantity: fld(`${local}_lines_qty`),
     batch: fld(`${local}_makes`),
     item: rel(`${local}_lines_item`),
+    makes: rel(`${local}_makes_item`),
     ...overrides,
   };
 }

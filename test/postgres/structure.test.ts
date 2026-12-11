@@ -132,6 +132,30 @@ test(
         });
 
         await t.test(
+          'two items whose lists name each other are refused by name',
+          async () => {
+            // Frame's list holds the item Sub-frame; Sub-frame's list holds
+            // the item Frame. No Sub-list link anywhere.
+            const frameItem = await w.item('BOM-FR', 'Frame item');
+            const subItem = await w.item('BOM-SF', 'Sub-frame item');
+            const frameList = await w.list('Frame build', undefined, {
+              item: frameItem,
+            });
+            const subList = await w.list('Sub-frame build', undefined, {
+              item: subItem,
+            });
+            await w.line(frameList, '2', { item: subItem });
+            assert.equal(
+              await refusalOf(w.addLine(subList, '1', { item: frameItem })),
+              'STRUCTURE_CYCLE: Sub-frame build cannot contain Frame build: Frame build already contains Sub-frame build (Frame build → Sub-frame build).',
+            );
+            // An item no list makes names nothing.
+            const plain = await w.item('BOM-BOLT', 'Bolt');
+            await w.line(subList, '4', { item: plain });
+          },
+        );
+
+        await t.test(
           'the explosion multiplies down every level and rounds once',
           async () => {
             const rows = await explode(w, frame, '5');
@@ -224,12 +248,27 @@ test(
         );
 
         await t.test(
-          'two people adding A→B and B→A at the same moment: exactly one commits',
+          'two people adding A→B and B→A at the same moment (a new line and a restored one): exactly one commits',
           async () => {
             const a = await w.list('A');
             const b = await w.list('B');
+            // B → A, archived; restoring it races a new A → B line. (Two
+            // creates in one company already queue on the company before
+            // the check; a restore takes another road, so only the
+            // structure key orders the pair.)
+            const ba0 = await w.line(b, '1', { child: a });
+            w.succeeded(
+              await w.invoke('custom_parts_list_lines_archive', {
+                recordId: ba0,
+                expectedRevision: await w.revision(LINES, ba0),
+              }),
+            );
+            const restoreInput = {
+              recordId: ba0,
+              expectedRevision: await w.revision(LINES, ba0),
+            };
             // The barrier: hold the lines table so both writes pass their
-            // check (or wait for the key) before either can insert.
+            // check (or wait for the key) before either can write.
             const holder = await pool.connect();
             try {
               await holder.query('BEGIN');
@@ -241,22 +280,32 @@ test(
                   (r) => r.outcome,
                   (e: { code?: string }) => String(e.code),
                 );
+              // Blocked writers other than this test's own connection.
+              const blocked = async (count: number) => {
+                let waiting = 0;
+                for (
+                  let attempt = 0;
+                  attempt < 600 && waiting < count;
+                  attempt += 1
+                ) {
+                  await new Promise((resolve) => setTimeout(resolve, 50));
+                  waiting = (
+                    await pool.query<{ n: number }>(
+                      `SELECT count(*)::int AS n FROM pg_locks
+                        WHERE NOT granted AND pid <> pg_backend_pid()`,
+                    )
+                  ).rows[0]!.n;
+                }
+                return waiting;
+              };
+              // The restore first, so the order is fixed: it has checked
+              // and waits to write when the new line starts its check.
+              const ba = settle(
+                w.invoke('custom_parts_list_lines_restore', restoreInput),
+              );
+              assert.equal(await blocked(1), 1, 'the restore is waiting');
               const ab = settle(w.addLine(a, '1', { child: b }));
-              const ba = settle(w.addLine(b, '1', { child: a }));
-              let waiting = 0;
-              for (
-                let attempt = 0;
-                attempt < 600 && waiting < 2;
-                attempt += 1
-              ) {
-                await new Promise((resolve) => setTimeout(resolve, 50));
-                waiting = (
-                  await pool.query<{ n: number }>(
-                    `SELECT count(*)::int AS n FROM pg_locks
-                      WHERE NOT granted AND pid <> pg_backend_pid()`,
-                  )
-                ).rows[0]!.n;
-              }
+              const waiting = await blocked(2);
               assert.equal(waiting, 2, 'both writes reached the barrier');
               await holder.query('COMMIT');
               const results = await Promise.all([ab, ba]);

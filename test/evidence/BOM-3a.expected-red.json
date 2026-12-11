@@ -15,7 +15,7 @@
       "kills": [
         {
           "file": "test/postgres/structure.test.ts",
-          "name": "two people adding A→B and B→A at the same moment: exactly one commits",
+          "name": "two people adding A→B and B→A at the same moment (a new line and a restored one): exactly one commits",
           "expected": "Expected values|deepStrictEqual|deep-equal"
         }
       ]
@@ -24,8 +24,8 @@
       "name": "bom3a-line-restore-unchecked",
       "claim": "Claim 3 (I4): restoring an archived line whose Sub-list link would close a loop is refused.",
       "file": "packages/postgres-provider/src/structure-guard.ts",
-      "original": "    const child = linkChild ?? row.child;",
-      "replacement": "    const child = linkChild ?? null;",
+      "original": "          : storedValue;",
+      "replacement": "          : null;",
       "test": {
         "files": ["test/postgres/structure.test.ts"],
         "namePattern": "^BOM-3a: lines can contain another list, and a list never contains itself$"
@@ -42,8 +42,8 @@
       "name": "bom3a-list-restore-unchecked",
       "claim": "Claim 3 (I4): restoring an archived list that would close a loop through it is refused.",
       "file": "packages/postgres-provider/src/structure-guard.ts",
-      "original": "      (write.entityId === binding.entity &&\n        write.effectKind === 'restoreRecordEffect');",
-      "replacement": "      (false && write.effectKind === 'restoreRecordEffect');",
+      "original": "  if (\n    write.entityId === binding.entity &&\n    write.effectKind === 'restoreRecordEffect'\n  ) {",
+      "replacement": "  if (\n    false &&\n    write.effectKind === 'restoreRecordEffect'\n  ) {",
       "test": {
         "files": ["test/postgres/structure.test.ts"],
         "namePattern": "^BOM-3a: lines can contain another list, and a list never contains itself$"
@@ -52,6 +52,24 @@
         {
           "file": "test/postgres/structure.test.ts",
           "name": "a restored list that would close a loop is refused",
+          "expected": "Expected values|strictEqual|succeeded"
+        }
+      ]
+    },
+    {
+      "name": "bom3a-item-loop-unchecked",
+      "claim": "Claim 3 (design read H1): two items whose lists name each other (an item line names the lists that make its item) are refused by name, as a Sub-list loop is.",
+      "file": "packages/postgres-provider/src/structure-read.ts",
+      "original": "             AND m.${storage.relation(list, binding.makes)} =\n                 l.${storage.relation(lines, binding.item)}`",
+      "replacement": "             AND false`",
+      "test": {
+        "files": ["test/postgres/structure.test.ts"],
+        "namePattern": "^BOM-3a: lines can contain another list, and a list never contains itself$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/structure.test.ts",
+          "name": "two items whose lists name each other are refused by name",
           "expected": "Expected values|strictEqual|succeeded"
         }
       ]
