@@ -14,23 +14,18 @@
  */
 import { createHash } from 'node:crypto';
 
+import type { CalendarVersion } from '@north-star/canonical-model';
+
 /** A civil date in the company zone, `YYYY-MM-DD`: the occurrence key. */
 export type OccurrenceKey = string;
 
-/** One business calendar version as the store returns it (0073). */
-export interface ScheduleCalendarVersion {
-  readonly calendarId: string;
-  readonly version: number;
-  /**
-   * ISO-8601 instant the version takes effect (SCHED-1's `CalendarVersion`);
-   * null: in effect since the beginning (a tenant default's first version).
-   * Never a Date: SCHED-1 refuses anything that is not an ISO string.
-   */
-  readonly effectiveFrom: string | null;
-  readonly timeZone: string;
-  readonly businessDayBoundary: string;
-  readonly weekStart: number;
-}
+/**
+ * One business calendar version as the store returns it (0073): SCHED-1's
+ * `CalendarVersion` itself, imported as a type only (SCHED-2a confirm ruling,
+ * item 12). `effectiveFrom` is an ISO-8601 instant or null (the unbounded first
+ * version; the store maps 0073's '-infinity' to null), never a Date.
+ */
+export type ScheduleCalendarVersion = CalendarVersion;
 
 export type RecurrenceRefusal =
   | 'recurrence.invalid'

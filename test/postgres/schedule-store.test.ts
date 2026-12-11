@@ -1,7 +1,7 @@
 // postgres-suite: postgres-64 (estimate 90 s)
 /**
  * SCHED-2a (docs/design-notes/SCHEDULER-SHARED.md §3, §5; design read amendments
- * 13, 16, 23, 25; migration 0141): the schedule store. One migrated database;
+ * 13, 16, 23, 25; migration 0143): the schedule store. One migrated database;
  * every test declares its own tenant and runs the worker over its own scopes only.
  */
 import assert from 'node:assert/strict';
