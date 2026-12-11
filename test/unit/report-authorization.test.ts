@@ -448,7 +448,11 @@ test('RB-3a export: the file needs the export grant on top of every field', asyn
   const w = world(report());
   w.policy.denied.add(REPORT_EXPORT_PERMISSION);
   assert.equal((await w.run()).kind, 'page');
-  assert.equal(await w.listed(true), false);
+  assert.equal(
+    await w.listed(true),
+    false,
+    'a viewer without the export grant is offered the file',
+  );
   assert.equal(
     served(await w.run({ export: { resultDigest: 'x'.repeat(64) } })),
     false,

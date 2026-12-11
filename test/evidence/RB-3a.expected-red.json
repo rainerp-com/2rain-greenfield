@@ -80,7 +80,7 @@
         {
           "file": "test/unit/report-authorization.test.ts",
           "name": "RB-3a export: the file needs the export grant on top of every field",
-          "expected": "a viewer without the export grant downloaded the file"
+          "expected": "a viewer without the export grant"
         }
       ]
     },
