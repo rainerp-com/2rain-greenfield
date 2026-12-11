@@ -6,8 +6,8 @@
       "name": "int1a-wall-connection-row",
       "claim": "Every function that takes a connection id finds it only in the trusted tenant and environment and the named company (I4).",
       "file": "db/migrations/0141_connection_core.sql",
-      "original": "   WHERE (k.tenant_id,k.environment_id,k.company_id,k.connection_id) =",
-      "replacement": "   WHERE true OR (k.tenant_id,k.environment_id,k.company_id,k.connection_id) =",
+      "original": "   WHERE (k.tenant_id,k.environment_id,k.company_id,k.connection_id) =\n         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),scope_company,scope_connection)",
+      "replacement": "   WHERE k.connection_id = scope_connection AND scope_company IS NOT NULL",
       "test": {
         "files": ["test/postgres/connection-core.test.ts"],
         "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
@@ -64,8 +64,8 @@
       "name": "int1a-wall-claimed-item",
       "claim": "The worker records an attempt or settles an item only inside the trusted tenant and the named company.",
       "file": "db/migrations/0141_connection_core.sql",
-      "original": "   WHERE (h.tenant_id,h.environment_id,h.company_id,h.item_id,h.claim_id) =",
-      "replacement": "   WHERE true OR (h.tenant_id,h.environment_id,h.company_id,h.item_id,h.claim_id) =",
+      "original": "   WHERE (h.tenant_id,h.environment_id,h.company_id,h.item_id,h.claim_id) =\n         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),scope_company,scope_item,scope_claim)",
+      "replacement": "   WHERE (h.item_id,h.claim_id) = (scope_item,scope_claim) AND scope_company IS NOT NULL",
       "test": {
         "files": ["test/postgres/connection-core.test.ts"],
         "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
@@ -105,8 +105,8 @@
       "name": "int1a-wall-connection-secret-retire",
       "claim": "platform.connection_secret_retire reaches only rows of the trusted tenant and environment and the named company (I4).",
       "file": "db/migrations/0141_connection_core.sql",
-      "original": "   WHERE (r.tenant_id,r.environment_id,r.company_id,r.connection_id,r.slot) =",
-      "replacement": "   WHERE true OR (r.tenant_id,r.environment_id,r.company_id,r.connection_id,r.slot) =",
+      "original": "   WHERE (r.tenant_id,r.environment_id,r.company_id,r.connection_id,r.slot) =\n         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),scope_company,scope_connection,scope_slot)",
+      "replacement": "   WHERE (r.connection_id,r.slot) = (scope_connection,scope_slot) AND scope_company IS NOT NULL",
       "test": {
         "files": ["test/postgres/connection-core.test.ts"],
         "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
@@ -123,8 +123,8 @@
       "name": "int1a-wall-connection-secret-read",
       "claim": "platform.connection_secret_read reaches only rows of the trusted tenant and environment and the named company (I4).",
       "file": "db/migrations/0141_connection_core.sql",
-      "original": "   WHERE (o.tenant_id,o.environment_id,o.company_id,o.connection_id,o.slot) =",
-      "replacement": "   WHERE true OR (o.tenant_id,o.environment_id,o.company_id,o.connection_id,o.slot) =",
+      "original": "   WHERE (o.tenant_id,o.environment_id,o.company_id,o.connection_id,o.slot) =\n         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),scope_company,scope_connection,scope_slot)",
+      "replacement": "   WHERE (o.connection_id,o.slot) = (scope_connection,scope_slot) AND scope_company IS NOT NULL",
       "test": {
         "files": ["test/postgres/connection-core.test.ts"],
         "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
@@ -141,8 +141,8 @@
       "name": "int1a-wall-connection-link-decide",
       "claim": "platform.connection_link_decide reaches only rows of the trusted tenant and environment and the named company (I4).",
       "file": "db/migrations/0141_connection_core.sql",
-      "original": "   WHERE (d.tenant_id,d.environment_id,d.company_id,d.connection_id,d.object_kind,d.external_id) =",
-      "replacement": "   WHERE true OR (d.tenant_id,d.environment_id,d.company_id,d.connection_id,d.object_kind,d.external_id) =",
+      "original": "   WHERE (d.tenant_id,d.environment_id,d.company_id,d.connection_id,d.object_kind,d.external_id) =\n         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),scope_company,\n          scope_connection,scope_kind,scope_external);",
+      "replacement": "   WHERE (d.connection_id,d.object_kind,d.external_id) = (scope_connection,scope_kind,scope_external) AND scope_company IS NOT NULL;",
       "test": {
         "files": ["test/postgres/connection-core.test.ts"],
         "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
@@ -159,8 +159,8 @@
       "name": "int1a-wall-connection-links-for-record",
       "claim": "platform.connection_links_for_record reaches only rows of the trusted tenant and environment and the named company (I4).",
       "file": "db/migrations/0141_connection_core.sql",
-      "original": "   WHERE (f.tenant_id,f.environment_id,f.company_id,f.entity_id,f.record_id) =",
-      "replacement": "   WHERE true OR (f.tenant_id,f.environment_id,f.company_id,f.entity_id,f.record_id) =",
+      "original": "   WHERE (f.tenant_id,f.environment_id,f.company_id,f.entity_id,f.record_id) =\n         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),scope_company,scope_entity,scope_record)",
+      "replacement": "   WHERE (f.entity_id,f.record_id) = (scope_entity,scope_record) AND scope_company IS NOT NULL",
       "test": {
         "files": ["test/postgres/connection-core.test.ts"],
         "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
@@ -177,8 +177,8 @@
       "name": "int1a-wall-connection-run-reconcile",
       "claim": "platform.connection_run_reconcile reaches only rows of the trusted tenant and environment and the named company (I4).",
       "file": "db/migrations/0141_connection_core.sql",
-      "original": "   WHERE (q.tenant_id,q.environment_id,q.company_id,q.run_id) =",
-      "replacement": "   WHERE true OR (q.tenant_id,q.environment_id,q.company_id,q.run_id) =",
+      "original": "   WHERE (q.tenant_id,q.environment_id,q.company_id,q.run_id) =\n         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),scope_company,scope_run)",
+      "replacement": "   WHERE q.run_id = scope_run AND scope_company IS NOT NULL",
       "test": {
         "files": ["test/postgres/connection-core.test.ts"],
         "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
@@ -213,8 +213,8 @@
       "name": "int1a-wall-webhook-subscription-set-status",
       "claim": "platform.webhook_subscription_set_status reaches only rows of the trusted tenant and environment and the named company (I4).",
       "file": "db/migrations/0141_connection_core.sql",
-      "original": "   WHERE (m.tenant_id,m.environment_id,m.company_id,m.subscription_id) =",
-      "replacement": "   WHERE true OR (m.tenant_id,m.environment_id,m.company_id,m.subscription_id) =",
+      "original": "   WHERE (m.tenant_id,m.environment_id,m.company_id,m.subscription_id) =\n         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),scope_company,scope_subscription)",
+      "replacement": "   WHERE m.subscription_id = scope_subscription AND scope_company IS NOT NULL",
       "test": {
         "files": ["test/postgres/connection-core.test.ts"],
         "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
@@ -249,8 +249,8 @@
       "name": "int1a-wall-webhook-event-source-mark",
       "claim": "platform.webhook_event_source_mark reaches only rows of the trusted tenant and environment and the named company (I4).",
       "file": "db/migrations/0141_connection_core.sql",
-      "original": "   WHERE (j.tenant_id,j.environment_id,j.company_id,j.subscription_id) =",
-      "replacement": "   WHERE true OR (j.tenant_id,j.environment_id,j.company_id,j.subscription_id) =",
+      "original": "   WHERE (j.tenant_id,j.environment_id,j.company_id,j.subscription_id) =\n         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),scope_company,scope_subscription)",
+      "replacement": "   WHERE j.subscription_id = scope_subscription AND scope_company IS NOT NULL",
       "test": {
         "files": ["test/postgres/connection-core.test.ts"],
         "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
@@ -267,8 +267,8 @@
       "name": "int1a-wall-connection-mapping-confirm",
       "claim": "platform.connection_mapping_confirm reaches only rows of the trusted tenant and environment and the named company (I4).",
       "file": "db/migrations/0142_connection_mappings.sql",
-      "original": "   WHERE (mc.tenant_id,mc.environment_id,mc.company_id,mc.mapping_id,mc.revision) =",
-      "replacement": "   WHERE true OR (mc.tenant_id,mc.environment_id,mc.company_id,mc.mapping_id,mc.revision) =",
+      "original": "   WHERE (mc.tenant_id,mc.environment_id,mc.company_id,mc.mapping_id,mc.revision) =\n         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),scope_company,scope_mapping,scope_revision);",
+      "replacement": "   WHERE (mc.mapping_id,mc.revision) = (scope_mapping,scope_revision) AND scope_company IS NOT NULL;",
       "test": {
         "files": ["test/postgres/connection-core.test.ts"],
         "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
@@ -285,8 +285,8 @@
       "name": "int1a-wall-connection-mapping-head",
       "claim": "platform.connection_mapping_head reaches only rows of the trusted tenant and environment and the named company (I4).",
       "file": "db/migrations/0142_connection_mappings.sql",
-      "original": "   WHERE (hc.tenant_id,hc.environment_id,hc.company_id,hc.connection_id,hc.object_kind,hc.target_entity_id) =",
-      "replacement": "   WHERE true OR (hc.tenant_id,hc.environment_id,hc.company_id,hc.connection_id,hc.object_kind,hc.target_entity_id) =",
+      "original": "   WHERE (hc.tenant_id,hc.environment_id,hc.company_id,hc.connection_id,hc.object_kind,hc.target_entity_id) =\n         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),scope_company,\n          scope_connection,scope_kind,scope_target)",
+      "replacement": "   WHERE (hc.connection_id,hc.object_kind,hc.target_entity_id) = (scope_connection,scope_kind,scope_target) AND scope_company IS NOT NULL",
       "test": {
         "files": ["test/postgres/connection-core.test.ts"],
         "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
@@ -303,8 +303,8 @@
       "name": "int1a-wall-connection-mapping-propose",
       "claim": "platform.connection_mapping_propose reaches only rows of the trusted tenant and environment and the named company (I4).",
       "file": "db/migrations/0142_connection_mappings.sql",
-      "original": "      WHERE (mo.tenant_id,mo.environment_id,mo.company_id,mo.connection_id,mo.mapping_id,mo.object_kind,mo.target_entity_id) =",
-      "replacement": "      WHERE true OR (mo.tenant_id,mo.environment_id,mo.company_id,mo.connection_id,mo.mapping_id,mo.object_kind,mo.target_entity_id) =",
+      "original": "      WHERE (mo.tenant_id,mo.environment_id,mo.company_id,mo.connection_id,mo.mapping_id,mo.object_kind,mo.target_entity_id) =\n            (c.tenant_id,c.environment_id,scope_company,c.connection_id,scope_mapping,scope_kind,scope_target)) THEN",
+      "replacement": "      WHERE mo.mapping_id = scope_mapping AND scope_company IS NOT NULL) THEN",
       "test": {
         "files": ["test/postgres/connection-core.test.ts"],
         "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
@@ -321,8 +321,8 @@
       "name": "int1a-wall-connection-run-finish",
       "claim": "platform.connection_run_finish reaches only runs of the trusted tenant and the named company (I4).",
       "file": "db/migrations/0141_connection_core.sql",
-      "original": "  SELECT * INTO r FROM platform.connection_runs z\n   WHERE (z.tenant_id,z.environment_id,z.company_id,z.run_id) =",
-      "replacement": "  SELECT * INTO r FROM platform.connection_runs z\n   WHERE true OR (z.tenant_id,z.environment_id,z.company_id,z.run_id) =",
+      "original": "  SELECT * INTO r FROM platform.connection_runs z\n   WHERE (z.tenant_id,z.environment_id,z.company_id,z.run_id) =\n         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),scope_company,scope_run)",
+      "replacement": "  SELECT * INTO r FROM platform.connection_runs z\n   WHERE z.run_id = scope_run AND scope_company IS NOT NULL",
       "test": {
         "files": ["test/postgres/connection-core.test.ts"],
         "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
@@ -339,8 +339,8 @@
       "name": "int1a-wall-connection-item-act",
       "claim": "A person acts only on items of the trusted tenant and the company they manage (I4).",
       "file": "db/migrations/0141_connection_core.sql",
-      "original": "  SELECT * INTO i FROM platform.connection_items y\n   WHERE (y.tenant_id,y.environment_id,y.company_id,y.item_id) =",
-      "replacement": "  SELECT * INTO i FROM platform.connection_items y\n   WHERE true OR (y.tenant_id,y.environment_id,y.company_id,y.item_id) =",
+      "original": "  SELECT * INTO i FROM platform.connection_items y\n   WHERE (y.tenant_id,y.environment_id,y.company_id,y.item_id) =\n         (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),scope_company,scope_item)",
+      "replacement": "  SELECT * INTO i FROM platform.connection_items y\n   WHERE y.item_id = scope_item AND scope_company IS NOT NULL",
       "test": {
         "files": ["test/postgres/connection-core.test.ts"],
         "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
