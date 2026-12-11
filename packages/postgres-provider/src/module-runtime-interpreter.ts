@@ -1,4 +1,5 @@
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
+import { linkGroupsBody } from '../../canonical-model/src/report-pivot.js';
 import { requireNothingWaiting } from './line-stock-guard.js';
 import {
   buildSearchKeyPredicate,
@@ -896,7 +897,7 @@ export class PostgresModuleRuntimeInterpreter
                     // The company master is tenant-shared physically. A
                     // link group resolves it only inside the working company.
                     if (
-                      report.revision.body.version === 'grouped-report/v3' &&
+                      linkGroupsBody(report.revision.body) &&
                       linkEntities[i]!.legalEntityMaster
                     ) {
                       predicates.push(

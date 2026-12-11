@@ -21,7 +21,9 @@ export const REPORT_COLUMN_CEILING = 24;
 
 /** v3 and later bodies may group by a link (a hidden target is Restricted).
  * The one place the gateway and the provider ask "v3 or later". */
-export const linkGroupsBody = (body: Pick<ReportBody, 'version'>) =>
+export const linkGroupsBody = <B extends Pick<ReportBody, 'version'>>(
+  body: B,
+): body is Extract<B, { version: 'grouped-report/v3' | 'grouped-report/v4' }> =>
   body.version === 'grouped-report/v3' || body.version === 'grouped-report/v4';
 
 /** The pivot a v4 body declares, or undefined for every older body. */
@@ -296,3 +298,8 @@ export function evaluatePivotFacts(
     declaredColumns,
   );
 }
+
+/** The column axis as a path-bearing operand list (empty before v4): a link
+ * the axis reaches through supplies a value, so it stays required. */
+export const reportColumnAxes = (body: ReportBody) =>
+  body.version === 'grouped-report/v4' && body.columns ? [body.columns] : [];
