@@ -1,7 +1,7 @@
 # BC-0 BILL-CLAIM-ENGINE — a bill stock line splits into clearing relief and price variance, to the cent
 
 Status: AMENDED (fix round done; full CI rides a train)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48844789712
 
 Branch `packet/BC-0` from `origin/packet/TRAIN-3` `5ea65f0fd`. Pure engine, oracle, ADR text. No posting, no
 migration, no SQL, no Critical path (§4 pathspecs). Charter: BILL-CLAIM design read amendments 7-9, orchestrator

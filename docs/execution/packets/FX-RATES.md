@@ -1,7 +1,7 @@
 # FX-RATES — a dated exchange-rate table whose lookup refuses a stale or missing rate; it converts nothing
 
 Status: AMENDED (fix round done; full CI rides a train)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48844789712
 Authority: GL-CLOSE-FX design read (origin/packet/GL-CLOSE-FX-DESIGN) amendments 1-3, 12, 13, control 29; owner D1 signed 2026-12-11 (addendum there).
 Critical paths: `db/migrations/0142_dated_factors.sql` (new). No ledger table, writer, trigger, poster, release, rung or mount file touched. Stops: none.
 

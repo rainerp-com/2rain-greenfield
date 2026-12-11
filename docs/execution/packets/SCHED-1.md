@@ -1,7 +1,7 @@
 # SCHED-1 — the shared scheduler's calendar rule: one pure function from a repeat rule to dated occurrences
 
 Status: AMENDED (fix round done; full CI rides a train)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48844789712
 Design `docs/design-notes/SCHEDULER-SHARED.md` §2.1, §7, §8 (on `packet/SCHEDULER-SHARED-DESIGN`), design read GO with
 amendments 6, 16, 26 (SCHED-1/All) and the orchestrator ruling of 2026-12-11. Base `origin/packet/TRAIN-3` `5ea65f0f`.
 No migration, no SQL, no PostgreSQL file, no Critical path. Stops: none.

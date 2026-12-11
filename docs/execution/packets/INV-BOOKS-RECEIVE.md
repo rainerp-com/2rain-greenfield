@@ -1,7 +1,7 @@
 # INV-BOOKS-RECEIVE — a confirmed goods receipt books its actual cost to inventory and GRNI, to the cent
 
 Status: AMENDED (fix round done; full CI rides a train)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48844789712
 INV-VALUATION P3 = X22 lane 1, as amended (design read amendments 2, 12, 13, 14; orchestrator ruling 2026-12-11) and BILL-CLAIM amendment 3.
 Tier Critical (money; `db/migrations/**`; `inventory-posting-service.ts`). Base `origin/packet/TRAIN-3` `5ea65f0f`.
 Migration **0141** (renumbered at integration). PG shard **64**. No new operation, query or reader rung. Stops: none.

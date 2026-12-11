@@ -1,7 +1,7 @@
 # INV-ENGINE-1 — the pure costing engine: moving average, FIFO layers, WIP, exact to the cent and the unit
 
 Status: AMENDED (fix round done; full CI rides a train)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48844789712
 P1 of INV-VALUATION (`docs/design-notes/INV-VALUATION.md` on `origin/packet/INV-VALUATION-DESIGN`, amendments 1-8 of
 `docs/execution/reviews/INV-VALUATION-DESIGN-design-read.md`). Base `origin/packet/TRAIN-3` `5ea65f0f`. New files only
 (amendment 6); no SQL, no migration, no kernel call yet (P4A swaps `freezeStockCosts` onto it). No §4 Critical path

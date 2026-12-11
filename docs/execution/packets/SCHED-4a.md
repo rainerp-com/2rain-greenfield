@@ -1,7 +1,7 @@
 # SCHED-4a — a scheduled result or a draft waiting for a person lands in that person's own inbox
 Packet: SCHED-4a (shared scheduler, wave 1; design `origin/packet/SCHEDULER-SHARED-DESIGN` f6ad86b2, read amendments 4, 21, 26)
 Status: AMENDED (fix round done; full CI rides a train)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48844789712
 
 **Amendment 4 check (done first): PASS — COMMS-1 does not provide the path; built on its block, nothing beside it.**
 COMMS-1 on the base (`ecbee4cc`) built slice 1 only: `platform.personal_inbox` (0066) with one channel

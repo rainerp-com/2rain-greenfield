@@ -1,7 +1,7 @@
 # SCHED-2a — the shared scheduler's store: schedules, the once-per-civil-date occurrence, claim, lease and finish
 
 Status: AMENDED (fix round done; full CI rides a train)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48844789712
 Tier Critical (`db/migrations/**`, RLS, grants): migration **0141** (renumbered at merge), PG shard **64**. Stops: none.
 Base `origin/packet/TRAIN-3` `5ea65f0f`; carries `packet/SCHED-1` at `b45a8b2d` (merged, never rebased; integrate SCHED-1 first or together).
 Design: `docs/design-notes/SCHEDULER-SHARED.md` §3, §5, design read (amendments 1, 13, 16, 22-26). Review: `reviews/SCHED-2a-review.md`.
