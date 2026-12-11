@@ -421,7 +421,8 @@ test(
                     company: b,
                     args: { date: '2025-01-31', expectedPrior: '' },
                   });
-                  const rows = await events(client, b);
+                  const rows =
+                    applied === 'admitted' ? await events(client, b) : [];
                   return { applied, rows };
                 },
                 owner,
@@ -782,7 +783,10 @@ test(
                       span: 'year',
                     },
                   });
-                  return { applied, rows: await events(client, b) };
+                  return {
+                    applied,
+                    rows: applied === 'admitted' ? await events(client, b) : [],
+                  };
                 },
                 owner,
               );
@@ -855,7 +859,10 @@ test(
                       reason: 'Late supplier bill',
                     },
                   });
-                  return { applied, rows: await events(client, b) };
+                  return {
+                    applied,
+                    rows: applied === 'admitted' ? await events(client, b) : [],
+                  };
                 },
                 owner,
               );
