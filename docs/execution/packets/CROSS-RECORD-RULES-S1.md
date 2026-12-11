@@ -52,5 +52,5 @@ Design `docs/design-notes/CROSS-RECORD-RULES.md` (Status AMENDED, A1-A15 folded)
 - The default sentence is stored as `"{Type} cannot {action} yet: it needs the linked {Target} to be {states}."`; the runtime recognises it and puts the record's own title first; an owner's sentence replaces it and gets "({Target} {title} is {stage}.)" appended only when readable.
 - New refusal code `CUSTOMIZE_GUARD_MOVE_INVALID` (repairable: the drafter chose an ID not offered).
 - Eval: a scripted-model drafter test here; a live-scored build-eval case is a dated exception owned by S2 (`EVAL_CASE_EXCEPTIONS.guardMove`).
-- PostgreSQL test in existing shard `postgres-73` (260 → 460 of 480 s estimated); no new shard, no `.github` change.
+- PostgreSQL test in existing shard `postgres-64` (270 → 470 of 480 s estimated; it was in 73 until main moved `rollups-nested` there); no new shard, no `.github` change.
 - Design: A15 is the design read's housekeeping item (it numbers A1-A14 and announces fifteen).
