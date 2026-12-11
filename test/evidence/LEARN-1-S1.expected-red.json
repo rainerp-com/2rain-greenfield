@@ -91,6 +91,42 @@
           "expected": "Expected values to be strictly deep-equal"
         }
       ]
+    },
+    {
+      "name": "learn-guide-open-step-names-unreadable-screen",
+      "claim": "Review item 1: an Open step names only a screen whose query permission the role holds, so a tour is never sent to a screen the role may not open.",
+      "file": "packages/customization/src/learn-guide.ts",
+      "original": "        if (!granted.has(permissionId)) return false;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/learn-guide.test.ts"],
+        "namePattern": "item 1"
+      },
+      "kills": [
+        {
+          "file": "test/unit/learn-guide.test.ts",
+          "name": "LEARN-1 S1 item 1: an Open step names only a screen the role may open",
+          "expected": "a screen the role may not open"
+        }
+      ]
+    },
+    {
+      "name": "learn-guide-route-ignores-viewer",
+      "claim": "C2 at the route (review item 2): /?guide decides with the requesting person's own audience, so a person holding only Mechanic/Driver gets 403 for Admin's guide.",
+      "file": "apps/web/src/app-server.ts",
+      "original": "            openRoleGuide({ ...inputs, roleKey }),",
+      "replacement": "            openRoleGuide({\n              ...inputs,\n              audience: { ...inputs.audience, managesStaff: true },\n              roleKey,\n            }),",
+      "test": {
+        "files": ["test/postgres/learn-guide.test.ts"],
+        "namePattern": "LEARN-1 S1: the guide role filter equals staff_role_catalog"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/learn-guide.test.ts",
+          "name": "LEARN-1 S1: the guide role filter equals staff_role_catalog, and /?guide serves it",
+          "expected": "200 !== 403"
+        }
+      ]
     }
   ]
 }

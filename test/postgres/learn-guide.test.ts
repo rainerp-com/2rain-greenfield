@@ -240,6 +240,56 @@ test(
         assert.equal(end.status, 303);
         assert.equal(end.headers.get('location'), '/?guide=admin');
         assert.match(end.headers.get('set-cookie')!, /Max-Age=0/u);
+
+        // Review item 2: who the default local demo person is. Provisioning
+        // withholds template publish/assign/disclose and the purchase-order
+        // approve family from it (composed-application-runtime.ts); none of
+        // those is an active permission of the served release, so the person
+        // holds every application grant Admin's role lists and may open it.
+        const definition = JSON.parse(
+          new TextDecoder().decode(release.normalizedDefinitionBytes),
+        ) as { permissions: { permissionId: string; lifecycle: string }[] };
+        assert.deepEqual(
+          definition.permissions
+            .filter(
+              (permission) =>
+                permission.lifecycle === 'active' &&
+                /:permission\.(?:template_(?:publish|assign|disclose)_|purchase_order_approve)/u.test(
+                  permission.permissionId,
+                ),
+            )
+            .map((permission) => permission.permissionId),
+          [],
+        );
+        const adminAsDefault = await get('/?guide=admin');
+        assert.equal(adminAsDefault.status, 200, adminAsDefault.html);
+        assert.match(adminAsDefault.html, /data-guide-task=/u);
+
+        // C2 at the route (review item 2): the same request path, the person
+        // now holding only Mechanic/Driver, asks for Admin's guide.
+        const person = app.runtime.identity.principalId;
+        await pool.query(
+          `UPDATE platform.current_policy_memberships SET revoked_at = now()
+            WHERE tenant_id=$1 AND environment_id=$2 AND principal_id=$3 AND revoked_at IS NULL`,
+          [tenantId, environmentId, person],
+        );
+        await pool.query(
+          `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id,revoked_at)
+           VALUES ($1,$2,$3,$4,$5,NULL,NULL)`,
+          [tenantId, environmentId, randomUUID(), person, mechanic.version],
+        );
+        const refused = await get('/?guide=admin');
+        assert.equal(refused.status, 403, refused.html);
+        assert.doesNotMatch(
+          refused.html,
+          /data-guide-task|data-guide-record|data-guide-step/u,
+        );
+        const own = await get('/?guide=mechanic-driver');
+        assert.equal(own.status, 200, own.html);
+        assert.match(own.html, /data-guide-record=/u);
+        const guideList = await get('/?guide');
+        assert.match(guideList.html, /href="\/\?guide=mechanic-driver"/u);
+        assert.doesNotMatch(guideList.html, /href="\/\?guide=admin"/u);
       } finally {
         await Promise.all([app.close(), runtimePool.end()]);
       }
