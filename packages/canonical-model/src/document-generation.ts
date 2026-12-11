@@ -59,7 +59,7 @@ export const DOCGEN_PER_LINE_SURFACE_READER = 109;
 export const DOCGEN_BUILT_IN_SURFACE_READER = 110;
 /** Most records one per-line press raises (design note §Cap, am. 5). */
 export const DOCGEN_PER_LINE_CAP = 25;
-/** Most header cells one supplied row may be fenced on (0141 header_fence). */
+/** Most header cells one supplied row may be fenced on (0142 header_fence). */
 export const DOCGEN_HEADER_FENCE_CAP = 12;
 
 export {

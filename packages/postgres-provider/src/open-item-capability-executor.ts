@@ -2299,7 +2299,7 @@ export async function recordSuppliedLines(
         readonly recordId: string;
         readonly cursor: string;
       }[];
-      /** X5-DOCGEN slice 2 (0141): consumed among draft and issued rows. */
+      /** X5-DOCGEN slice 2 (0142): consumed among draft and issued rows. */
       readonly consumeOnce?: boolean;
       readonly headerFence?: readonly SuppliedHeaderCell[];
       readonly hold?: SuppliedHold;
