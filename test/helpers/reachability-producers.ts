@@ -240,6 +240,9 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-75', 'postgres', 'test:postgres:75'),
   // LINK-SET-LATER-S1: shard 76.
   postgresSuiteProducer('postgres-76', 'postgres', 'test:postgres:76'),
+  // FILL-FROM-FILE-1-S1: shard 77 (one Customize activation pair; 76 held
+  // no room beside link-set-later).
+  postgresSuiteProducer('postgres-77', 'postgres', 'test:postgres:77'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

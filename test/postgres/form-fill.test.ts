@@ -1,4 +1,4 @@
-// postgres-suite: postgres-76 (estimate 200 s)
+// postgres-suite: postgres-77 (estimate 330 s)
 // FILL-FROM-FILE slice 1 (docs/design-notes/FILL-FROM-FILE.md §3, §5, §6): a file
 // dropped on a form is staged as a `read` stage that belongs to no record, scanned,
 // read by a scripted model (no network), and proposed into the unsaved form. Each
