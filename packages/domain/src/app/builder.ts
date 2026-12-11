@@ -115,10 +115,12 @@ const MODULE_REGISTRY = Object.freeze([
   }),
   Object.freeze({
     // Reorder points, a preferred location and standard costs (REPLENISHMENT);
-    // aliases, an inventory policy and a reorder rule (CATALOG-EXTRAS).
+    // aliases, an inventory policy and a reorder rule (CATALOG-EXTRAS);
+    // lead time and preferred supplier for planning (BOM-6a).
     create: (namespace: string) =>
       catalogModuleDefinition(namespace, {
         catalogExtras: true,
+        planning: true,
         replenishment: true,
         sellingPrices: true,
       }),
