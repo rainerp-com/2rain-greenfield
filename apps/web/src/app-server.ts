@@ -34,7 +34,7 @@ import {
   type GuideAudience,
   type GuideTask,
 } from '../../../packages/customization/src/learn-guide.js';
-import { renderRoleGuidePage, ROLE_GUIDE_HREF } from './role-guide.js';
+import { ROLE_GUIDE_HREF } from './role-guide.js';
 import {
   GUIDE_TOUR_CSP_HASH,
   GUIDE_TOUR_PARAMETER,
@@ -70,6 +70,7 @@ import {
   renderApplicationDiagnostic,
   renderSurfaceRuntime,
   renderRecordApprovals,
+  renderRoleGuidePage,
   renderWorkflowApprovals,
   withLocalDemoIdentity,
   withStaffSession,
