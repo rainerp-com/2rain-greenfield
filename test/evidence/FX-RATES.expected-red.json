@@ -43,8 +43,23 @@
         },
         {
           "file": "test/postgres/dated-factors.test.ts",
+          "name": "a weekend reads the last business day",
+          "expected": "a weekend did not read the last business day"
+        },
+        {
+          "file": "test/postgres/dated-factors.test.ts",
           "name": "a missing rate is refused, never 1",
           "expected": "a day before the first rate answered the lookup"
+        },
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "a correction is a new revision and the pinned row never changes",
+          "expected": "the lookup did not answer the latest date on or before the day"
+        },
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "a company never reads another company or environment",
+          "expected": "an environment read another environment's rate"
         }
       ]
     },
@@ -68,6 +83,11 @@
           "file": "test/postgres/dated-factors.test.ts",
           "name": "a missing rate is refused, never 1",
           "expected": "a day before the first rate answered the lookup"
+        },
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "a company never reads another company or environment",
+          "expected": "company B read company A's rate"
         }
       ]
     },
@@ -103,7 +123,7 @@
         {
           "file": "test/postgres/dated-factors.test.ts",
           "name": "a correction is a new revision and the pinned row never changes",
-          "expected": "a recorded factor changed"
+          "expected": "a recorded factor changed: UPDATE"
         }
       ]
     },
@@ -139,7 +159,7 @@
         {
           "file": "test/postgres/dated-factors.test.ts",
           "name": "a company never reads another company or environment",
-          "expected": "company B read company A's rate"
+          "expected": "another environment's rate answered the lookup"
         }
       ]
     },

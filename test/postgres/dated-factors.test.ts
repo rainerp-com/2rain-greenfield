@@ -217,7 +217,11 @@ test('dated factors: lookup, refusals, frozen rows and boundaries', async (t) =>
 
       await t.test('a weekend reads the last business day', async () => {
         const saturday = await on(admin, companyA, 'USD', 'CAD', '2026-01-03');
-        assert.equal(saturday.factor_date, '2026-01-02');
+        assert.equal(
+          saturday.factor_date,
+          '2026-01-02',
+          'a weekend did not read the last business day',
+        );
         assert.equal(saturday.factor, '1.374100000000');
       });
 
@@ -289,7 +293,11 @@ test('dated factors: lookup, refusals, frozen rows and boundaries', async (t) =>
           );
           assert.equal(corrected.revision, 2);
           const now = await on(admin, companyB, 'EUR', 'CAD', '2026-01-08');
-          assert.equal(now.factor_date, '2026-01-08');
+          assert.equal(
+            now.factor_date,
+            '2026-01-08',
+            'the lookup did not answer the latest date on or before the day',
+          );
           const sameDay = await on(admin, companyB, 'EUR', 'CAD', '2026-01-07');
           assert.equal(
             sameDay.factor_id,
@@ -342,7 +350,11 @@ test('dated factors: lookup, refusals, frozen rows and boundaries', async (t) =>
             '2026-01-23',
             'manual',
           );
-          assert.equal(own.factor, '1.400000000000');
+          assert.equal(
+            own.factor,
+            '1.400000000000',
+            "another environment's rate answered the lookup",
+          );
           await refusal(
             on(admin, companyB, 'USD', 'CAD', '2026-01-23', 'manual'),
             'ledger.rateMissing',
