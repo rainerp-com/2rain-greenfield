@@ -108,3 +108,7 @@ NOT VERIFIED: plan 5.13, 12.2, 12.5 and 12.10 (seen as search hits only; 10.4 ru
 
 ## Orchestrator ruling (2026-12-11)
 GO for the connection core. Wave 1 launched now from origin/packet/TRAIN-3: INT-1a (migration, definer functions, module mount) and INT-1b (secrets, transport, recorded harness, fetch-site test; no migration). INT-7 (QuickBooks opening balances) folds into the single opening-engine design (OPENING-OPEN-ITEMS) and is HELD; INT-11 HELD per amendment 23. D2 and D3 taken as recommended (mapping as connection-scoped, versioned tenant data rather than a release-pinned workflow body) but they overrule ADR-0080 and plan 10.4 rung 8, so the owner is asked and nothing depending on them merges before the yes. D12 and the other legal items go to the lawyer before the Intuit/Shopify developer apps are created. Accountant: cutover rules, Shopify tax figure, how a Shopify sale reaches the books.
+
+## Owner decision addendum (2026-12-11)
+Owner reply 2026-12-11 ~03:06Z, verbatim: "Yes, as recommended" (answering: "Approve the purchasing and integrations calls as recommended?").
+Approved: D2 and D3, mappings are connection-scoped, versioned, confirmed tenant data fenced to the release root (overrules ADR-0080:19, :48, :101 and plan 10.4 rung 8 / 12.3; amendment written by the OWNER-DECISIONS-2026-12-11 docs packet). Merge gate released once that amendment is on the train.
