@@ -4743,6 +4743,73 @@ export function openItemAccountsHtml(
       '</tbody></table>'
     );
   }
+  // ACCT-AP-AGING-1: payments in a chosen period, beside the balances.
+  const paymentsHtml = () => {
+    const keep = new URLSearchParams(url.searchParams);
+    for (const key of [
+      'paidFrom',
+      'paidUntil',
+      'balancePage',
+      'balanceRevision',
+    ])
+      keep.delete(key);
+    const hidden = [...keep]
+      .map(
+        ([key, value]) =>
+          '<input type="hidden" name="' +
+          h(key) +
+          '" value="' +
+          h(value) +
+          '">',
+      )
+      .join('');
+    const payments = result.payments;
+    const table =
+      payments?.kind === 'payments'
+        ? payments.rows.length
+          ? '<table><caption>' +
+            h(words.payments) +
+            ' from ' +
+            h(payments.from) +
+            ' up to ' +
+            h(payments.until) +
+            '</caption><thead><tr><th>' +
+            [words.party, 'Currency', 'Documents', words.paid].join(
+              '</th><th>',
+            ) +
+            '</th></tr></thead><tbody>' +
+            payments.rows
+              .map(
+                (r) =>
+                  '<tr><th scope="row">' +
+                  h(r.partyTitle) +
+                  '</th><td>' +
+                  code(r.currency) +
+                  '</td><td>' +
+                  h(String(r.documents)) +
+                  '</td><td>' +
+                  h(r.paid) +
+                  '</td></tr>',
+              )
+              .join('') +
+            '</tbody></table>'
+          : '<p>No payments in this period.</p>'
+        : payments
+          ? '<p role="alert">Payments not available</p>'
+          : '';
+    return (
+      '<h2>' +
+      h(words.payments) +
+      '</h2><form method="get">' +
+      hidden +
+      '<label>From <input type="date" name="paidFrom" required value="' +
+      h(url.searchParams.get('paidFrom') ?? '') +
+      '"></label><label>Up to (not including) <input type="date" name="paidUntil" required value="' +
+      h(url.searchParams.get('paidUntil') ?? '') +
+      '"></label><button>Show payments</button></form>' +
+      table
+    );
+  };
   const overdue = url.searchParams.get('overdue') === 'yes';
   const listContext = selectedParty
     ? context +
@@ -4848,7 +4915,8 @@ export function openItemAccountsHtml(
         pager
       : selectedParty && accounts.length === 0
         ? '<p>' + words.nothing + '</p>'
-        : '<p>No open items in this view.</p>')
+        : '<p>No open items in this view.</p>') +
+    paymentsHtml()
   );
 }
 

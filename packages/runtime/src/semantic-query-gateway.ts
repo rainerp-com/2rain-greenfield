@@ -1,7 +1,11 @@
-import { OPEN_ITEM_AGING_PROFILE } from '../../canonical-model/src/open-item-detail.js';
+import {
+  OPEN_ITEM_AGING_PROFILE,
+  openItemPeriod,
+} from '../../canonical-model/src/open-item-detail.js';
 import type {
   RegisteredOpenItemDetail,
   OpenItemAccountsResult,
+  OpenItemPeriod,
 } from '../../canonical-model/src/open-item-detail.js';
 import {
   timelineBinding,
@@ -398,6 +402,8 @@ export interface OpenItemDetailExecution {
   partyCompanyIds: readonly string[] | null;
   maximumFacts: number;
   remaining: () => number;
+  /** ACCT-AP-AGING-1: also total the payments in this period. */
+  period?: OpenItemPeriod | null;
 }
 export interface SemanticQueryExecutor {
   executeOpenItemDetail?(
@@ -981,8 +987,11 @@ export class SemanticQueryGateway {
     queryId: string,
     company: string,
     partyId: string | null = null,
+    period: OpenItemPeriod | null = null,
   ): Promise<OpenItemAccountsResult> {
     assertRequestRuntimeView(view);
+    if (period !== null && !openItemPeriod(period))
+      return { kind: 'unavailable' };
     const deadline = performance.now() + REPORT_READER_POLICY.deadlineMs;
     const remaining = () => {
       const ms = Math.floor(deadline - performance.now());
@@ -1004,6 +1013,7 @@ export class SemanticQueryGateway {
           view,
           company,
           remaining,
+          period,
         });
       } catch (error) {
         return {
@@ -1097,7 +1107,7 @@ export class SemanticQueryGateway {
               REPORT_READER_POLICY,
               {
                 coverage: detail.coverage,
-                dimensionLabels: ['Customer'],
+                dimensionLabels: [snapshot.partyLabel],
                 dimensionTypes: ['text'],
                 measureLabels: snapshot.measureLabels,
                 revisionId: view.release.releaseId,

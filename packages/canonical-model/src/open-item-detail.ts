@@ -275,6 +275,8 @@ export function openItemAccountWords(
         creditOnAccount: 'prepaid to supplier',
         nothing: 'Nothing owed to this supplier.',
         charges: 'Age of open bills',
+        payments: 'Payments made',
+        paid: 'Paid',
       }
     : {
         party: 'Customer',
@@ -286,6 +288,8 @@ export function openItemAccountWords(
         creditOnAccount: 'credit on account',
         nothing: 'Nothing owed.',
         charges: 'Age of open charges',
+        payments: 'Payments received',
+        paid: 'Received',
       };
 }
 
@@ -392,6 +396,7 @@ export function accountAgingReport(
     horizon: result.horizon,
     facts: result.accounts.reduce((n, a) => n + a.details.length, 0),
     measureLabels: fields.map(([, label]) => label),
+    partyLabel: words.party,
   };
 }
 
@@ -495,6 +500,68 @@ export interface OpenItemCoverage {
   counterpartyEntityId: string;
   sourceEntityIds: string[];
 }
+/** ACCT-AP-AGING-1: a civil-day period, `until` exclusive. */
+export interface OpenItemPeriod {
+  from: string;
+  until: string;
+}
+export function openItemPeriod(value: unknown): OpenItemPeriod | null {
+  const day = (v: unknown): v is string =>
+    typeof v === 'string' &&
+    /^\d{4}-\d\d-\d\d$/u.test(v) &&
+    Number.isFinite(Date.parse(v)) &&
+    new Date(v).toISOString().slice(0, 10) === v;
+  if (!value || typeof value !== 'object') return null;
+  const { from, until } = value as Record<string, unknown>;
+  return day(from) && day(until) && from < until ? { from, until } : null;
+}
+/** The population's payments: credit-side items with an entered amount (a
+ * payment or receipt, not a credit note with lines), dated by document date. */
+export function openItemPaymentSources(binding: OpenItemDetailBinding) {
+  return binding.sources.filter(
+    (s) => s.item.side === 'credit' && s.item.amountFieldId !== undefined,
+  );
+}
+export interface OpenItemPaymentRow {
+  partyId: string;
+  partyTitle: string;
+  currency: string | null;
+  /** Exact decimal sum of issued, unvoided payment totals. */
+  paid: string;
+  documents: number;
+}
+/** Combine per-source sums of one party and currency exactly. */
+export function combinePayments(
+  rows: readonly (OpenItemPaymentRow & { scale: number })[],
+): OpenItemPaymentRow[] {
+  const groups = new Map<string, (OpenItemPaymentRow & { scale: number })[]>();
+  for (const row of rows) {
+    const key = JSON.stringify([row.partyId, row.currency]);
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  return [...groups.values()]
+    .map((lines) => {
+      const scale = Math.max(...lines.map((l) => l.scale));
+      const sum = lines.reduce((n, l) => n + units(l.paid, scale), 0n);
+      return {
+        partyId: lines[0]!.partyId,
+        partyTitle: lines[0]!.partyTitle,
+        currency: lines[0]!.currency,
+        paid: renderDecimal(sum, scale),
+        documents: lines.reduce((n, l) => n + l.documents, 0),
+      };
+    })
+    .sort(
+      (a, b) =>
+        compareCodeUnits(a.partyTitle, b.partyTitle) ||
+        compareCodeUnits(a.partyId, b.partyId) ||
+        compareCodeUnits(a.currency ?? '~', b.currency ?? '~'),
+    );
+}
+export type OpenItemPaymentsResult =
+  | { kind: 'unavailable' }
+  | ({ kind: 'payments'; rows: OpenItemPaymentRow[] } & OpenItemPeriod);
+
 export type OpenItemAccountsResult =
   | { kind: 'unavailable' | 'narrow' | 'refresh' }
   | {
@@ -504,4 +571,6 @@ export type OpenItemAccountsResult =
       aging: ReturnType<typeof accountAgingReport>;
       coverage: OpenItemCoverage;
       accounts: ReturnType<typeof summarizeOpenItems>;
+      /** ACCT-AP-AGING-1: payments in the requested period, when asked. */
+      payments?: OpenItemPaymentsResult;
     };

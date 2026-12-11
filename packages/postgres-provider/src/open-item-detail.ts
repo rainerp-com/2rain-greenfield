@@ -4,8 +4,13 @@ import type {
   StorageEntityTarget,
 } from '../../compiler/src/storage.js';
 import {
+  combinePayments,
+  openItemPaymentSources,
   type OpenItemDetailBinding,
   type OpenItemDetailRow,
+  type OpenItemPaymentRow,
+  type OpenItemPaymentsResult,
+  type OpenItemPeriod,
 } from '../../canonical-model/src/open-item-detail.js';
 import {
   REPORT_READER_POLICY,
@@ -153,4 +158,77 @@ export async function readOpenItemDetail(
     }
   }
   return { kind: 'detail', rows, selectedParty } as const;
+}
+
+/** ACCT-AP-AGING-1: what was paid to (or received from) each counterparty in
+ * a period: issued, unvoided payments (open, partially settled or settled;
+ * never a draft or a void) by their document date, in the caller's company
+ * and snapshot. An unapplied payment is still a payment. Every payment source
+ * must carry a document date, or the total is withheld, never partial. */
+export async function readOpenItemPayments(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  binding: OpenItemDetailBinding,
+  scope: {
+    tenantId: string;
+    environmentId: string;
+    company: string;
+    partyId: string | null;
+    partyCompanyIds: readonly string[] | null;
+  },
+  period: OpenItemPeriod,
+): Promise<OpenItemPaymentsResult> {
+  const unavailable = { kind: 'unavailable' } as const;
+  const party = storage.entities.find(
+    (e) => e.entityId === binding.population.counterpartyEntityId,
+  );
+  if (!party) return unavailable;
+  const rows: (OpenItemPaymentRow & { scale: number })[] = [];
+  for (const { item, stateFieldId, scale } of openItemPaymentSources(binding)) {
+    const entity = storage.entities.find((e) => e.entityId === item.entityId);
+    const relation = storage.relations.find(
+      (r) =>
+        r.relationId === item.counterpartyRelationId &&
+        r.sourceEntityId === item.entityId &&
+        r.targetEntityId === party.entityId,
+    );
+    if (!entity?.legalEntity || !relation || !item.documentDateFieldId)
+      return unavailable;
+    const rel = 'i.' + escapeIdentifier(relation.relationColumn.physicalName);
+    const id = escapeIdentifier(party.recordIdentity.column);
+    const { rows: sums } = await client.query<
+      Omit<OpenItemPaymentRow, 'partyTitle'> & { partyTitle: string | null }
+    >(
+      `SELECT ${rel}::text AS "partyId", p.${column(party, binding.population.titleFieldId)} AS "partyTitle",
+          i.${column(entity, item.currencyFieldId)} AS currency,
+          sum(i.${column(entity, item.totalFieldId)})::text AS paid, count(*)::int AS documents
+         FROM ${tableName(entity)} i LEFT JOIN ${tableName(party)} p
+           ON p.tenant_id=i.tenant_id AND p.environment_id=i.environment_id
+          ${party.legalEntity ? 'AND p.legal_entity_id=i.legal_entity_id' : ''}
+          AND p.${id}=${rel}
+          AND ($8::uuid[] IS NULL OR p.${id}=ANY($8::uuid[]))
+          AND p.archived_at IS NULL
+        WHERE i.tenant_id=$1 AND i.environment_id=$2 AND i.legal_entity_id=$3::uuid
+          AND i.archived_at IS NULL AND i.${column(entity, stateFieldId)}=ANY($4::text[])
+          AND i.${column(entity, item.documentDateFieldId)}>=$5::date
+          AND i.${column(entity, item.documentDateFieldId)}<$6::date
+          AND ($7::uuid IS NULL OR ${rel}=$7::uuid)
+        GROUP BY 1,2,3`,
+      [
+        scope.tenantId,
+        scope.environmentId,
+        scope.company,
+        [item.states.open, item.states.partiallySettled, item.states.settled],
+        period.from,
+        period.until,
+        scope.partyId,
+        scope.partyCompanyIds,
+      ],
+    );
+    for (const sum of sums) {
+      if (sum.partyTitle === null || sum.paid === null) return unavailable;
+      rows.push({ ...sum, partyTitle: sum.partyTitle, scale });
+    }
+  }
+  return { kind: 'payments', ...period, rows: combinePayments(rows) };
 }

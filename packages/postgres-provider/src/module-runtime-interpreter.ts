@@ -22,6 +22,7 @@ import { registeredQueryFromPinnedView } from '../../runtime/src/semantic-query-
 import { issueLegalEntityReadScope } from '../../runtime/src/request-runtime-view.js';
 import {
   readOpenItemDetail,
+  readOpenItemPayments,
   companyAccountHorizon,
 } from './open-item-detail.js';
 import {
@@ -782,6 +783,21 @@ export class PostgresModuleRuntimeInterpreter
                 aging,
                 ...(detail.selectedParty && {
                   selectedParty: detail.selectedParty,
+                }),
+                ...(request.period && {
+                  payments: await readOpenItemPayments(
+                    client,
+                    storage,
+                    binding,
+                    {
+                      tenantId: view.tenantId,
+                      environmentId: view.environmentId,
+                      company,
+                      partyId: request.partyId,
+                      partyCompanyIds: request.partyCompanyIds,
+                    },
+                    request.period,
+                  ),
                 }),
               };
               if (

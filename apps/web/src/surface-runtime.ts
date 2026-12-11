@@ -5,7 +5,10 @@ import type { CompanyCivilDays } from '../../../packages/runtime/src/civil-date.
 import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.js';
 import { hostedBindings, hostedReviewReason } from './hosted-card.js';
 import type { HostedCardGateway } from '../../../packages/runtime/src/hosted-card.js';
-import { openItemDetailQueryId } from '../../../packages/canonical-model/src/open-item-detail.js';
+import {
+  openItemDetailQueryId,
+  openItemPeriod,
+} from '../../../packages/canonical-model/src/open-item-detail.js';
 import { calendarSlots } from './calendar.js';
 import {
   RecordImportRefusal,
@@ -894,6 +897,10 @@ async function renderSurfaceRuntimeWithDataInContext(
             openItemDetailQueryId(selection.selected.surfaceId),
             reportCompany,
             url.searchParams.get('account'),
+            openItemPeriod({
+              from: url.searchParams.get('paidFrom'),
+              until: url.searchParams.get('paidUntil'),
+            }),
           )
         : ({ kind: 'unavailable' } as const);
     const declaration = selection.selected.openItemAccount;
