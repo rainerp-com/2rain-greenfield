@@ -5,7 +5,7 @@
     {
       "name": "inv-bins-warehouse-of-nearest",
       "claim": "The warehouse of a location is the nearest warehouse on its chain of containing locations, never a location around that warehouse.",
-      "file": "packages/domain/src/location/warehouse-of.ts",
+      "file": "packages/postgres-provider/src/warehouse-of.ts",
       "original": "    if (current.typeId === warehouseType) return current.recordId;",
       "replacement": "    if (current.typeId === warehouseType && current.parentId === null)\n      return current.recordId;",
       "test": {

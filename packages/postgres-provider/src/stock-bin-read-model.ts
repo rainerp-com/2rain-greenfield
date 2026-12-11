@@ -1,10 +1,9 @@
-import { STOCK_BIN_READ_MODEL_BINDING } from '../../domain/src/inventory/bins.js';
 import {
   containmentIndex,
   warehouseOf,
   warehouseTypeId,
   type LocationContainment,
-} from '../../domain/src/location/warehouse-of.js';
+} from './warehouse-of.js';
 import {
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -42,9 +41,8 @@ export const stockBinReadModel: SemanticQueryReadModelExecutor = async ({
   result,
   gateway,
 }) => {
+  // Routed here by its binding (`inventory-count-read-model.ts`).
   const model = definition.readModel!;
-  if (model.binding !== STOCK_BIN_READ_MODEL_BINDING)
-    throw new Error('Unknown stock bin read-model binding');
   const ns = definition.sourceEntityId.split(':')[0]!;
   const scope = definition.legalEntityScope;
   if (!scope || !args || typeof args !== 'object' || Array.isArray(args))

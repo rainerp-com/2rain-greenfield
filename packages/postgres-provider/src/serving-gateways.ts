@@ -126,8 +126,6 @@ import { COMMERCIAL_CAPABILITY_ID } from '../../domain/src/sales/definition.js';
 import { fulfillmentReadModel } from './fulfillment-read-model.js';
 import { receivingReadModel } from './receiving-read-model.js';
 import { inventoryCountReadModel } from './inventory-count-read-model.js';
-import { stockBinReadModel } from './stock-bin-read-model.js';
-import { STOCK_BIN_READ_MODEL_BINDING } from '../../domain/src/inventory/bins.js';
 import { INVENTORY_POSTING_CAPABILITY_ID } from './inventory-posting-service.js';
 import { RECEIVING_CAPABILITY_ID } from './goods-receipt.js';
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -283,13 +281,7 @@ export function composeServingGateways(
     [VALUATION_CAPABILITY_ID]: inventoryValuationReadModel,
     // A receipt's lines with what each can still reverse (ORDER-PARITY).
     [RECEIVING_CAPABILITY_ID]: receivingReadModel,
-    // A count's lines, and stock by warehouse and bin (INV-BINS-1).
-    [INVENTORY_POSTING_CAPABILITY_ID]: (
-      request: Parameters<SemanticQueryReadModelExecutor>[0],
-    ) =>
-      request.definition.readModel?.binding === STOCK_BIN_READ_MODEL_BINDING
-        ? stockBinReadModel(request)
-        : inventoryCountReadModel(request),
+    [INVENTORY_POSTING_CAPABILITY_ID]: inventoryCountReadModel,
   };
   // Release-scoped state -- the policy bindings of a release's permissions
   // and the capability executors pinned to its id, root and projections --

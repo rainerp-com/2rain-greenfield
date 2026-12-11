@@ -845,6 +845,8 @@ export function stockImpact(
  */
 export const INVENTORY_READ_MODEL_BINDINGS = Object.freeze({
   countLine: 'northstar.inventory:read_model.count_line',
+  // INV-BINS-1: stock by warehouse and bin (`bins.ts`).
+  stockBin: 'northstar.inventory:read_model.stock_bin',
 });
 /** The count line read model's outputs. */
 export const INVENTORY_READ_MODEL_OUTPUTS = Object.freeze({

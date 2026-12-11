@@ -20,7 +20,7 @@ import {
   warehouseOf,
   warehouseTypeId,
   type LocationContainment,
-} from '../../packages/domain/src/location/index.js';
+} from '../../packages/postgres-provider/src/warehouse-of.js';
 
 type Row = Record<string, unknown>;
 const ns = 'northstar.app';

@@ -1,4 +1,5 @@
 import { INVENTORY_READ_MODEL_BINDINGS } from '../../domain/src/inventory/workspace.js';
+import { stockBinReadModel } from './stock-bin-read-model.js';
 import {
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -25,7 +26,16 @@ import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.
  * A display, not the rule: a withheld count or stock read states no figure,
  * and nothing here decides what posts.
  */
-export const inventoryCountReadModel: SemanticQueryReadModelExecutor = async ({
+export const inventoryCountReadModel: SemanticQueryReadModelExecutor = (
+  context,
+) =>
+  // INV-BINS-1: stock by warehouse and bin reads on the same capability.
+  context.definition.readModel?.binding ===
+  INVENTORY_READ_MODEL_BINDINGS.stockBin
+    ? stockBinReadModel(context)
+    : countLineReadModel(context);
+
+const countLineReadModel: SemanticQueryReadModelExecutor = async ({
   view,
   definition,
   arguments: args,

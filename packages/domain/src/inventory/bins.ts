@@ -1,3 +1,5 @@
+import { INVENTORY_READ_MODEL_BINDINGS } from './workspace.js';
+
 /**
  * INV-BINS-1 (INV-VALUATION B7): stock by warehouse and bin. A bin is a
  * location inside a warehouse (ADR-0069), so this adds no stock dimension:
@@ -11,7 +13,7 @@
  * lists, each under current policy and the page's company.
  */
 export const STOCK_BIN_READ_MODEL_BINDING =
-  'northstar.inventory:read_model.stock_bin' as const;
+  INVENTORY_READ_MODEL_BINDINGS.stockBin;
 
 /** The query's own local name. */
 export const STOCK_BIN_QUERY = 'posted_stock_bin_list' as const;

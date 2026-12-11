@@ -14,7 +14,8 @@
  * never guesses. A containing location it cannot see (not readable, not
  * given) ends the chain where it is. Containment cannot loop (a location
  * names only one that already exists, and never changes it), but a loop in
- * what it is given is refused rather than followed. P12's reads reuse it.
+ * what it is given is refused rather than followed. P12's reads (in this
+ * provider, beside the stock-by-bin read model) reuse it.
  */
 export interface LocationContainment {
   /** The location's own record id. */
