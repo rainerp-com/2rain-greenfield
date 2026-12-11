@@ -812,7 +812,11 @@ test('C7: without a cell the model’s spreadsheet value is dropped', () => {
 
 test('a cell with more decimals than the field takes is flagged with its exact value, never rounded', () => {
   const outcome = admitSheet({ key: 'f1', cell: '1!B3' });
-  assert.equal(outcome.kind, 'proposal');
+  assert.equal(
+    outcome.kind,
+    'proposal',
+    'a value with more decimals than the field was rounded or not flagged',
+  );
   const proposal = outcome.kind === 'proposal' ? outcome.proposal : undefined;
   assert.deepEqual(
     [proposal?.value, proposal?.reason, proposal?.confidence],
