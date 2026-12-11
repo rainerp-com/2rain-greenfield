@@ -4794,9 +4794,19 @@ export function openItemAccountsHtml(
               .join('') +
             '</tbody></table>'
           : '<p>No payments in this period.</p>'
-        : payments
-          ? '<p role="alert">Payments not available</p>'
-          : '';
+        : payments?.kind === 'undated'
+          ? '<p role="alert">' +
+            h(words.payments) +
+            ' not available: ' +
+            h(String(payments.documents)) +
+            ' issued ' +
+            (payments.documents === 1 ? 'payment has' : 'payments have') +
+            ' no document date. Enter the date to include ' +
+            (payments.documents === 1 ? 'it' : 'them') +
+            '.</p>'
+          : payments
+            ? '<p role="alert">Payments not available</p>'
+            : '';
     return (
       '<h2>' +
       h(words.payments) +

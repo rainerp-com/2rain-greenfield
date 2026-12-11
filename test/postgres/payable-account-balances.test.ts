@@ -10,6 +10,7 @@ import test from 'node:test';
 
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
+import { escapeIdentifier } from 'pg';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import {
   openItemDetailQueryId,
@@ -25,7 +26,12 @@ import {
   payableAccountFixture,
   payableSurface,
 } from '../helpers/payable-account-fixture.js';
-import { installableOpenItems } from '../helpers/open-item-fixture.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import {
+  installableOpenItems,
+  receipt as receiptField,
+  RECEIPT,
+} from '../helpers/open-item-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -306,7 +312,9 @@ test(
           // First company: Maple's overdue bill (112.00, due 45 days ago),
           // a supplier credit (11.20) and a payment of 50.00 of which 30.00
           // pays the bill. Birch: a bill not yet due, a payment issued then
-          // voided, and a draft payment. Second company: one Maple bill.
+          // voided, and a draft payment. Second company: one Maple bill and
+          // a 7.00 Maple payment dated inside November (fix round 1: the
+          // payments read must keep it out of the first company's table).
           const mapleBill = await bill(maple, shift(-45));
           await bill(birch, shift(10));
           await document('credit_note', maple, {
@@ -360,6 +368,12 @@ test(
             issue: false,
           });
           await bill(maple, shift(-5), second);
+          await document('receipt', maple, {
+            company: second,
+            amount: '7',
+            total: '7.00',
+            day: '2026-11-10',
+          });
 
           /** The payables control balance (credit minus debit), in cents. */
           const control = async (company: string) =>
@@ -458,8 +472,8 @@ test(
                 {
                   'Maple Supply': {
                     open: '112.00',
-                    unapplied: '0.00',
-                    net: '112.00',
+                    unapplied: '7.00',
+                    net: '105.00',
                     overdue: '112.00',
                     bands: { d0_30: '112.00' },
                   },
@@ -487,19 +501,31 @@ test(
             },
           );
 
-          const paymentsIn = async (from: string, until: string) => {
+          const periodRead = async (
+            from: string,
+            until: string,
+            company: string = COMPANY,
+          ) => {
             const result = await runtime.entry.run(manager, (view) =>
               runtime.queryGateway.invokeOpenItemDetail(
                 view,
                 openItemDetailQueryId(payableSurface),
-                COMPANY,
+                company,
                 null,
                 { from, until },
               ),
             );
             assert.ok(result.kind === 'accounts', JSON.stringify(result));
-            assert.ok(result.payments?.kind === 'payments');
-            return result.payments.rows.map((r) => [
+            return result.payments;
+          };
+          const paymentsIn = async (
+            from: string,
+            until: string,
+            company: string = COMPANY,
+          ) => {
+            const payments = await periodRead(from, until, company);
+            assert.ok(payments?.kind === 'payments', JSON.stringify(payments));
+            return payments.rows.map((r) => [
               r.partyTitle,
               r.currency,
               r.paid,
@@ -519,6 +545,16 @@ test(
                 [],
               );
               assert.deepEqual(
+                await paymentsIn('2026-11-15', '2026-11-16'),
+                [['Maple Supply', 'CAD', '50.00', 1]],
+                'a payment dated on the From day must count',
+              );
+              assert.deepEqual(
+                await paymentsIn('2026-11-01', '2026-11-15'),
+                [],
+                'a payment dated on the Up to day must not count',
+              );
+              assert.deepEqual(
                 await runtime.entry.run(manager, (view) =>
                   runtime.queryGateway.invokeOpenItemDetail(
                     view,
@@ -530,6 +566,61 @@ test(
                 ),
                 { kind: 'unavailable' },
               );
+            },
+          );
+
+          await t.test(
+            'one company’s payments never reach another company’s period table',
+            async () => {
+              assert.deepEqual(
+                await paymentsIn('2026-11-01', '2026-12-01'),
+                [['Maple Supply', 'CAD', '50.00', 1]],
+                'another company’s payments reached this company',
+              );
+              assert.deepEqual(
+                await paymentsIn('2026-11-01', '2026-12-01', second),
+                [['Maple Supply', 'CAD', '7.00', 1]],
+                'another company’s payments reached this company',
+              );
+            },
+          );
+
+          await t.test(
+            'an issued payment with no document date is counted, never silently left out',
+            async () => {
+              // A payment type that does not post can be issued without a
+              // document date; store the first company's Maple payment so.
+              const rel =
+                'north_star_module.' +
+                escapeIdentifier(physicalNameFor('table', RECEIPT));
+              const day = escapeIdentifier(
+                physicalNameFor('column', receiptField('document_date')),
+              );
+              const undated = await pool.query(
+                `UPDATE ${rel} SET ${day}=NULL WHERE legal_entity_id=$1 AND record_id=$2`,
+                [COMPANY, paid],
+              );
+              assert.equal(undated.rowCount, 1);
+              try {
+                assert.deepEqual(
+                  await periodRead('2026-11-01', '2026-12-01'),
+                  { kind: 'undated', documents: 1 },
+                  'an issued payment with no date was silently left out',
+                );
+                assert.deepEqual(
+                  await paymentsIn('2026-11-01', '2026-12-01', second),
+                  [['Maple Supply', 'CAD', '7.00', 1]],
+                  'another company’s undated payment withheld this table',
+                );
+              } finally {
+                await pool.query(
+                  `UPDATE ${rel} SET ${day}='2026-11-15' WHERE legal_entity_id=$1 AND record_id=$2`,
+                  [COMPANY, paid],
+                );
+              }
+              assert.deepEqual(await paymentsIn('2026-11-01', '2026-12-01'), [
+                ['Maple Supply', 'CAD', '50.00', 1],
+              ]);
             },
           );
 

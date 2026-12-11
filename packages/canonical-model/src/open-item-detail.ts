@@ -560,6 +560,9 @@ export function combinePayments(
 }
 export type OpenItemPaymentsResult =
   | { kind: 'unavailable' }
+  /** Fix round 1: issued, unvoided payments with no document date cannot be
+   * placed in any period; the table is withheld and they are counted. */
+  | { kind: 'undated'; documents: number }
   | ({ kind: 'payments'; rows: OpenItemPaymentRow[] } & OpenItemPeriod);
 
 export type OpenItemAccountsResult =

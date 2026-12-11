@@ -164,7 +164,10 @@ export async function readOpenItemDetail(
  * a period: issued, unvoided payments (open, partially settled or settled;
  * never a draft or a void) by their document date, in the caller's company
  * and snapshot. An unapplied payment is still a payment. Every payment source
- * must carry a document date, or the total is withheld, never partial. */
+ * must declare a document date, or the total is withheld; an issued,
+ * unvoided payment stored without one cannot be placed in any period, so the
+ * table is withheld and those payments are counted (`undated`), never
+ * silently left out. */
 export async function readOpenItemPayments(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
@@ -184,6 +187,7 @@ export async function readOpenItemPayments(
   );
   if (!party) return unavailable;
   const rows: (OpenItemPaymentRow & { scale: number })[] = [];
+  let undated = 0;
   for (const { item, stateFieldId, scale } of openItemPaymentSources(binding)) {
     const entity = storage.entities.find((e) => e.entityId === item.entityId);
     const relation = storage.relations.find(
@@ -196,6 +200,26 @@ export async function readOpenItemPayments(
       return unavailable;
     const rel = 'i.' + escapeIdentifier(relation.relationColumn.physicalName);
     const id = escapeIdentifier(party.recordIdentity.column);
+    const states = [
+      item.states.open,
+      item.states.partiallySettled,
+      item.states.settled,
+    ];
+    const { rows: missing } = await client.query<{ documents: number }>(
+      `SELECT count(*)::int AS documents FROM ${tableName(entity)} i
+        WHERE i.legal_entity_id=$3::uuid AND i.tenant_id=$1 AND i.environment_id=$2
+          AND i.archived_at IS NULL AND i.${column(entity, stateFieldId)}=ANY($4::text[])
+          AND i.${column(entity, item.documentDateFieldId)} IS NULL
+          AND ($5::uuid IS NULL OR ${rel}=$5::uuid)`,
+      [
+        scope.tenantId,
+        scope.environmentId,
+        scope.company,
+        states,
+        scope.partyId,
+      ],
+    );
+    undated += missing[0]?.documents ?? 0;
     const { rows: sums } = await client.query<
       Omit<OpenItemPaymentRow, 'partyTitle'> & { partyTitle: string | null }
     >(
@@ -218,7 +242,7 @@ export async function readOpenItemPayments(
         scope.tenantId,
         scope.environmentId,
         scope.company,
-        [item.states.open, item.states.partiallySettled, item.states.settled],
+        states,
         period.from,
         period.until,
         scope.partyId,
@@ -230,5 +254,6 @@ export async function readOpenItemPayments(
       rows.push({ ...sum, partyTitle: sum.partyTitle, scale });
     }
   }
+  if (undated > 0) return { kind: 'undated', documents: undated };
   return { kind: 'payments', ...period, rows: combinePayments(rows) };
 }
