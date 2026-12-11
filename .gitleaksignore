@@ -12,3 +12,8 @@ a71aa33157ac35f54dd3c9e4f36bd65b5c5e0861:test/postgres/trust-substrate.test.ts:g
 # (a replay-test request id, not a credential); the branch tip already uses a
 # fixture-style UUID. Fingerprinted ignore, as G2-P1's sentinel.
 4ce7e841a8d12d957b320ec25798728940700751:test/postgres/unit-down.test.ts:generic-api-key:135
+# INT-1b connector-transport test: deliberately tainted fixtures for the credential detector. Line 339 is a
+# JWT whose parts decode to {"alg":"HS256"} | {"sub":"1"} | "sig"; line 346 is the first 40 hex of sha256("test").
+# Not credentials. The history scan covers every ref, so a packet-branch commit reds every train until listed.
+40ee14f108d5465a3b63b286a0332f6223bce87c:test/unit/connector-transport.test.ts:generic-api-key:339
+40ee14f108d5465a3b63b286a0332f6223bce87c:test/unit/connector-transport.test.ts:generic-api-key:346
