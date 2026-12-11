@@ -1,7 +1,7 @@
 # TRAIN-4 - integration train: 7 packets (2 migrations, 2 rungs), stacked on TRAIN-3 (#272)
 
 Status: CI RUNNING
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48703841539
 
 Branch `packet/TRAIN-4` cut from `origin/packet/TRAIN-3` `c3910fd26` (its own full run
 [48690968127](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48690968127) was still
@@ -103,3 +103,7 @@ review file on its branch (test and audit doc only; pre-tenant, nothing waits fo
 ## Decisions
 - Drops after the first push: `revert -m 1` (no force push), tail first.
 - On merge of this PR, #260 #257 #245 #253 #246 #248 #267 close; it contains TRAIN-3, TRAIN-2 and TRAIN-1.
+
+## Full CI
+- [48703841539](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48703841539) at `f0093b5d8`
+  (workflow_dispatch, tier full): running. Later commits are records only.
