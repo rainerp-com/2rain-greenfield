@@ -1,5 +1,10 @@
 import { journalInquiryAccess } from './reports.js';
 import { bookkeepingDraftDeclarations } from './draft.js';
+import {
+  LEDGER_BOOKS_CLOSE_CAPABILITY_ID,
+  LEDGER_BOOKS_REOPEN_CAPABILITY_ID,
+  bookkeepingCloseIds,
+} from './close.js';
 
 const version = 'v6' as const;
 const normalizationProfileVersion = 'northstar.normalization/v6' as const;
@@ -98,6 +103,7 @@ export function bookkeepingModuleDefinition(
   company: BookkeepingCompanyRecord,
 ): Record<string, unknown> {
   const definitionIds = ids(namespace);
+  const closeIds = bookkeepingCloseIds(namespace);
   // DOCUMENT-POSTING slice 1: the staged manual journal and its post.
   const draft = bookkeepingDraftDeclarations(
     namespace,
@@ -143,6 +149,8 @@ export function bookkeepingModuleDefinition(
         LEDGER_BOOKS_START_CAPABILITY_ID,
         LEDGER_ACCOUNT_PUT_CAPABILITY_ID,
         LEDGER_CHART_SETUP_CAPABILITY_ID,
+        LEDGER_BOOKS_CLOSE_CAPABILITY_ID,
+        LEDGER_BOOKS_REOPEN_CAPABILITY_ID,
         draft.capabilityId,
       ].map(ledgerCapability),
       report.capability,
@@ -188,6 +196,19 @@ export function bookkeepingModuleDefinition(
         LEDGER_CHART_SETUP_CAPABILITY_ID,
         definitionIds.permissionIds.chartSetup,
       ),
+      // CLOSE-1: the books lock, each move under its own permission.
+      ledgerOperation(
+        closeIds.operationIds.close,
+        'Close books through',
+        LEDGER_BOOKS_CLOSE_CAPABILITY_ID,
+        closeIds.permissionIds.close,
+      ),
+      ledgerOperation(
+        closeIds.operationIds.reopen,
+        'Reopen books to',
+        LEDGER_BOOKS_REOPEN_CAPABILITY_ID,
+        closeIds.permissionIds.reopen,
+      ),
       ...draft.operations,
     ],
     package: {
@@ -205,6 +226,8 @@ export function bookkeepingModuleDefinition(
       ),
       ledgerPermission(definitionIds.permissionIds.accountPut, 'Put account'),
       ledgerPermission(definitionIds.permissionIds.chartSetup, 'Set up chart'),
+      ledgerPermission(closeIds.permissionIds.close, 'Close books through'),
+      ledgerPermission(closeIds.permissionIds.reopen, 'Reopen books to'),
       ...draft.permissions,
       report.permission,
     ],
