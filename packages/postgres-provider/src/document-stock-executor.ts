@@ -34,7 +34,11 @@ import {
   INVENTORY_POSTING_CAPABILITY_VERSION,
 } from './inventory-posting-service.js';
 import { anyHeldTask, withRecordWrite } from './record-writer-transaction.js';
-import { LineStockDraftRefusal, takeOnMoveSentence } from './line-stock-draft.js';
+import {
+  LineStockDraftRefusal,
+  lineStockTaskHooks,
+  takeOnMoveSentence,
+} from './line-stock-draft.js';
 import type { LineStockBinding } from '../../canonical-model/src/line-stock.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 
@@ -56,7 +60,7 @@ function refuseConfirmOutsideTask(
   view: Preparation['view'],
   definition: RegisteredCapabilityOperationDefinition,
 ): void {
-  if (anyHeldTask()) return;
+  if (anyHeldTask() || lineStockTaskHooks.standaloneOnMove) return;
   const operations =
     (
       view.projections.operation.payload as {

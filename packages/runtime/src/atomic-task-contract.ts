@@ -115,7 +115,11 @@ export class TaskRefusedError extends Error {
     /** True only when COMMIT itself could not be confirmed (§9). */
     readonly commitUncertain = false,
   ) {
-    super(`task ${actionId} was not done at ${stepId ?? 'its start'}: ${code}`);
+    super(
+      `task ${actionId} was not done at ${stepId ?? 'its start'}: ${code}${
+        cause instanceof Error ? ` (${cause.name}: ${cause.message})` : ''
+      }`,
+    );
     this.code = code;
   }
 }

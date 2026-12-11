@@ -825,6 +825,29 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return withoutReadSnapshot(() => gateway.readLinkedStepRuns(...args));
   }
 
+  // ATOMIC-TASK S1: a together Task's review, run and receipt are routed by
+  // the release its view names, outside any page read snapshot.
+  override async prepareTaskReview(
+    ...args: Parameters<SemanticOperationGateway['prepareTaskReview']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.prepareTaskReview(...args));
+  }
+
+  override async invokeTask(
+    ...args: Parameters<SemanticOperationGateway['invokeTask']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.invokeTask(...args));
+  }
+
+  override async readTaskReceipt(
+    ...args: Parameters<SemanticOperationGateway['readTaskReceipt']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.readTaskReceipt(...args));
+  }
+
   override async previewEligibility(
     ...args: Parameters<SemanticOperationGateway['previewEligibility']>
   ): ReturnType<SemanticOperationGateway['previewEligibility']> {

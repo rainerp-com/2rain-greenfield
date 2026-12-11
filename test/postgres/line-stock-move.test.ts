@@ -36,6 +36,7 @@ import {
 } from '../helpers/line-stock-world.js';
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
 import { requireNothingWaiting } from '../../packages/postgres-provider/src/line-stock-guard.js';
+import { lineStockTaskHooks } from '../../packages/postgres-provider/src/line-stock-draft.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -63,6 +64,14 @@ test(
   'PARTS-FROM-STOCK-S2: "Parts used" takes the parts from stock and commits only after them',
   { timeout: 1_200_000 },
   async (t) => {
+    // ATOMIC-TASK S1: on a take-on-move record, Take and confirm are done
+    // only by the move's Task (test/postgres/atomic-task.test.ts). This
+    // suite proves the line guard (the backstop) with them done on their own,
+    // as a record from before that change has them.
+    lineStockTaskHooks.standaloneOnMove = true;
+    t.after(() => {
+      lineStockTaskHooks.standaloneOnMove = false;
+    });
     await withEphemeralPostgres(
       'line-stock-move',
       async ({ connection, pool }) => {

@@ -23,6 +23,7 @@ import type { TrustedRequestContext } from '@north-star/runtime';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import type { TrustedActorEnvelope } from '../../platform-runtime/src/trust/contracts.js';
 import {
+  TaskCommitUncertainError,
   TaskForeignStockWriteError,
   TaskKeyReusedError,
 } from './atomic-task-errors.js';
@@ -49,6 +50,7 @@ import {
 } from './trust/postgres-trust-service.js';
 
 export {
+  TaskCommitUncertainError,
   TaskForeignStockWriteError,
   TaskKeyReusedError,
   TaskStepAlreadyCommittedError,
@@ -235,14 +237,6 @@ async function attemptTask(
             task.stepsRunning = true;
             const result = await steps();
             task.stepsRunning = false;
-            // Deferred checks fire now, before the fact observation.
-            await client.query('SET CONSTRAINTS ALL IMMEDIATE');
-            await assertNoForeignFactWrites(
-              client,
-              baseline,
-              task,
-              await storedFactRelations(client),
-            );
             const metadata = {
               steps: {
                 classification: 'INTERNAL' as const,
@@ -308,7 +302,24 @@ async function attemptTask(
         throw new TaskKeyReusedError();
       throw error;
     }
-    await client.query('COMMIT');
+    // Deferred checks fire now (after the Task receipt's own deferred trust
+    // rows exist), then the stock fact observation, then COMMIT (§4.3 item 6).
+    await client.query('SET CONSTRAINTS ALL IMMEDIATE');
+    await assertNoForeignFactWrites(
+      client,
+      baseline,
+      task,
+      await storedFactRelations(client),
+    );
+    try {
+      await client.query('COMMIT');
+    } catch (error) {
+      open = false;
+      // A server answer with a SQLSTATE means it did not commit; no answer
+      // at all (the connection was lost) leaves it unknown (note §4.1 step 9).
+      if (sqlState(error) === undefined) throw new TaskCommitUncertainError(error);
+      throw error;
+    }
     open = false;
     return { replayed: !ranSteps, receipt };
   } catch (error) {

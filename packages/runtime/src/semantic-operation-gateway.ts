@@ -1853,22 +1853,19 @@ export class SemanticOperationGateway {
           );
       }
       const context = trustedContextForRequestRuntimeView(view);
-      const hostEntity = (() => {
-        const surface = (
-          view.projections.surface.payload as unknown as {
-            surfaces?: {
-              composition?: { actions?: { actionId: string }[] };
-              entity?: { targetId?: string };
-              sourceEntityId?: string;
-            }[];
-          }
-        ).surfaces?.find((candidate) =>
-          candidate.composition?.actions?.some(
-            (a) => a.actionId === request.actionId,
-          ),
-        );
-        return surface?.entity?.targetId ?? surface?.sourceEntityId ?? 'task';
-      })();
+      // The Task's change document names the record its moves act on.
+      const hostEntity =
+        definitions
+          .flatMap((d) =>
+            d.effect.kind === 'registeredCapabilityEffect'
+              ? []
+              : [d.effect.entity.targetId],
+          )
+          .at(0) ??
+        registeredQueryFromPinnedView(view, definitions[0]!.readBackQueryId)
+          ?.sourceEntityId;
+      if (!hostEntity)
+        throw new NoSuchRegisteredOperationError(request.actionId, view);
       const identities = plans.flatMap((plan) =>
         plan.plan === 'nothing' ? [] : plan.identities,
       );
@@ -2004,6 +2001,7 @@ export class SemanticOperationGateway {
               failedStep,
               taskFailureCode(error),
               error,
+              taskFailureCode(error) === 'TASK_COMMIT_UNCERTAIN',
             );
       // One non-accepted attempt, after the rollback, in its own transaction.
       if (refusal.code !== 'TASK_KEY_REUSED')

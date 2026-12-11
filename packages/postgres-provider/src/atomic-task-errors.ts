@@ -30,3 +30,13 @@ export class TaskForeignStockWriteError extends Error {
     );
   }
 }
+
+/** COMMIT got no answer (the connection was lost): committed or not is
+ * unknown, so the person is told to Retry, which replays or runs fresh. */
+export class TaskCommitUncertainError extends Error {
+  readonly code = 'TASK_COMMIT_UNCERTAIN' as const;
+  override readonly name = 'TaskCommitUncertainError';
+  constructor(override readonly cause: unknown) {
+    super('We could not confirm it was saved.');
+  }
+}

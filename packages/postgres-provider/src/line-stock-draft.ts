@@ -657,7 +657,8 @@ function draftExecutor(
     binding: LineStockBinding,
   ) => {
     const moves = binding.host.takeMoves ?? [];
-    if (!moves.length || anyHeldTask()) return;
+    if (!moves.length || anyHeldTask() || lineStockTaskHooks.standaloneOnMove)
+      return;
     refuse(takeOnMoveSentence(view, binding));
   };
   const hostIdOf = (input: unknown): string => {
@@ -984,6 +985,15 @@ function draftExecutor(
     },
   };
 }
+
+/**
+ * Test seam: PARTS-FROM-STOCK-S2's own suite drives the line guard with a
+ * Take and a confirmation made on their own, as a record from before
+ * ATOMIC-TASK has them. Product code never sets it.
+ */
+export const lineStockTaskHooks: { standaloneOnMove: boolean } = {
+  standaloneOnMove: false,
+};
 
 /** The refusal of a standalone Take or confirm on a take-on-move record. */
 export function takeOnMoveSentence(
