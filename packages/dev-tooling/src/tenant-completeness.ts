@@ -52,6 +52,8 @@ const tenantIndependentV1TableAuthorities: ReadonlyMap<
   ['platform.ledger_chart_starter_accounts', 'shared-immutable-catalog'],
   ['platform.ledger_core_roles', 'shared-immutable-catalog'],
   ['platform.ledger_currencies', 'shared-immutable-catalog'],
+  // CLOSE-2: the readiness block's declared checks, written only by migrations.
+  ['platform.readiness_checks', 'shared-immutable-catalog'],
   ['platform.release_activation_write_guard', 'kernel-integrity-witness'],
   // X14-SIGN-4A1 [O4]: deployment-global receipt key history and its operator log.
   ['platform.receipt_key_events', 'kernel-integrity-witness'],

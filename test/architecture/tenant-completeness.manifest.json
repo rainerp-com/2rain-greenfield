@@ -1,7 +1,7 @@
 {
   "schemaVersion": "northstar.tenant-completeness-manifest/v1",
   "tenantIndependentDefinition": "A table is tenant-independent only when its rows represent a database-wide kernel mechanism or immutable content deliberately shared across tenants; business records are never tenant-independent, and absence of a tenant column is not evidence.",
-  "expectedTableCount": 242,
+  "expectedTableCount": 244,
   "tables": [
     {
       "schema": "north_star_internal",
@@ -343,6 +343,19 @@
     {
       "schema": "platform",
       "table": "progress_allocations",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "readiness_checks",
+      "classification": "tenant-independent",
+      "reasonCode": "shared-immutable-catalog",
+      "reason": "The readiness block's declared checks (gate, check key, owning engine, label, mode, timing, reader function), written only by migrations; every tenant's gate evaluates the same checks against its own rows."
+    },
+    {
+      "schema": "platform",
+      "table": "readiness_item_versions",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
