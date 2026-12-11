@@ -12896,18 +12896,6 @@ async function resolveTimeTotals(
   await MODULE_RUNTIME_READ_ROLE.restore(client, true);
   try {
     for (const { plan, time, input } of asked) {
-      // The company wall of a roll-up: every record in the totalling
-      // record's own company, never skipped, never summed across it.
-      if (
-        plan.aggregandTotal &&
-        input.companies.some(
-          (company) => company === null || company !== input.parent,
-        )
-      ) {
-        values.set(plan.fieldId, null);
-        continue;
-      }
-      const scale = (plan.aggregandTotal ?? plan).scale;
       const result = await client.query<{
         returned: number;
         hours: string;
@@ -12923,21 +12911,29 @@ async function resolveTimeTotals(
           time.entityId,
           input.records,
           input.companies,
-          scale,
+          plan.scale,
         ],
       );
       const read = result.rows[0]!;
-      // Withheld whole: a record the reader may not see the time of never
-      // makes the total smaller, it makes it Hidden.
-      if (read.returned !== new Set(input.records).size) {
-        values.set(plan.fieldId, null);
-        continue;
-      }
+      // Withheld whole, never smaller: every record's time is returned (the
+      // reader holds the time permission in its company), and a roll-up's
+      // records all lie in the totalling record's own company (never
+      // skipped, never summed across it).
+      const whole =
+        read.returned === new Set(input.records).size &&
+        !(
+          plan.aggregandTotal &&
+          input.companies.some(
+            (company) => company === null || company !== input.parent,
+          )
+        );
       values.set(
         plan.fieldId,
-        (plan.aggregandTotal ?? plan).operator === 'count'
-          ? read.entries
-          : read.hours,
+        !whole
+          ? null
+          : (plan.aggregandTotal ?? plan).operator === 'count'
+            ? read.entries
+            : read.hours,
       );
     }
   } finally {

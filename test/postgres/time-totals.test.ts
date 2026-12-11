@@ -188,8 +188,12 @@ test('C-F4b / C-F4d: a record shows the hours of its ended entries, seconds summ
   const shown = await read(w, 'manager', REPAIR, ro);
   assert.deepEqual(shown.withheld, []);
   // 3 x 20 min = 3600 s = 1.0 h; three rounded 0.3 h would be 0.9.
-  assert.equal(shown.values[ORDER_HOURS], '1.0');
-  assert.equal(shown.values[ORDER_ENTRIES], '3');
+  assert.equal(shown.values[ORDER_ENTRIES], '3', 'an open clock was counted');
+  assert.equal(
+    shown.values[ORDER_HOURS],
+    '1.0',
+    'the hours were rounded per entry, not once',
+  );
   await w.settle();
   const after = await read(w, 'manager', REPAIR, ro);
   assert.equal(after.values[ORDER_HOURS], '1.8', 'the closed clock counts');
@@ -209,7 +213,11 @@ test('C-F4d: a job adds its repair orders’ clocked seconds and rounds once; it
   }
   const shown = await read(w, 'manager', JOB, j);
   assert.deepEqual(shown.withheld, []);
-  assert.equal(shown.values[JOB_HOURS], '1.0', 'summed rounded hours (0.9)');
+  assert.equal(
+    shown.values[JOB_HOURS],
+    '1.0',
+    'the job added rounded hours, not seconds',
+  );
   assert.equal(shown.values[JOB_PERCENT], '50');
   const empty = await read(w, 'manager', JOB, await job(w, 'JOB-EMPTY'));
   assert.equal(empty.values[JOB_HOURS], '0.0');
@@ -223,12 +231,18 @@ test('C-F4c: a reader without the Time list permission sees the record, and its 
   const restore = await withoutTimeRead(w, w.ben);
   try {
     const shown = await read(w, 'buyer', REPAIR, ro);
-    assert.ok(shown.withheld.includes(ORDER_HOURS), JSON.stringify(shown));
+    assert.ok(
+      shown.withheld.includes(ORDER_HOURS),
+      'a reader without the time permission saw the hours',
+    );
     assert.ok(shown.withheld.includes(ORDER_ENTRIES));
     assert.equal(Object.hasOwn(shown.values, ORDER_HOURS), false);
     assert.equal(shown.values[`${NS}:field.${REPAIR}_name`], 'RO-HIDDEN');
     const total = await read(w, 'buyer', JOB, j);
-    assert.ok(total.withheld.includes(JOB_HOURS), JSON.stringify(total));
+    assert.ok(
+      total.withheld.includes(JOB_HOURS),
+      'a reader without the time permission saw the job hours',
+    );
     // The % of plan reads the withheld total, so it is withheld too.
     assert.ok(total.withheld.includes(JOB_PERCENT));
     assert.equal(Object.hasOwn(total.values, JOB_HOURS), false);
@@ -264,12 +278,16 @@ test('C-F4a: an entry of another company on the same record is never counted', a
   assert.equal(shown.values[ORDER_ENTRIES], '1');
 });
 
-test('C-F4e / C-F4a: a job with a repair order in another company shows Hidden, never the partial sum', async () => {
-  const { w, at } = await world();
-  const j = await job(w, 'JOB-WALL');
+/**
+ * A company-A job with a company-A repair order (30 min) and, forged past the
+ * storage key that refuses it, a company-B repair order (60 min) linked to it.
+ */
+async function foreignJob(
+  w: TimeWorld,
+  at: (minutes: number) => Promise<void>,
+) {
+  const j = await job(w, `JOB-WALL-${randomUUID().slice(0, 4)}`);
   await clocked(w, at, await order(w, 'RO-HOME', j), 30);
-  // A repair order of company B with an hour clocked on it, pointed at the
-  // company-A job.
   const foreign = await order(w, 'RO-FOREIGN', undefined, w.companyB);
   await clocked(w, at, foreign, 60);
   const plan = (
@@ -319,15 +337,31 @@ test('C-F4e / C-F4a: a job with a repair order in another company shows Hidden, 
   } finally {
     forge.release();
   }
-  // Ana reads time in every company: the company wall alone withholds it.
+  return j;
+}
+
+test('C-F4a (roll-up): a job with a repair order in another company is Hidden even to a reader of both companies’ time', async () => {
+  const { w, at } = await world();
+  const j = await foreignJob(w, at);
   const wall = await read(w, 'manager', JOB, j);
-  assert.ok(wall.withheld.includes(JOB_HOURS), JSON.stringify(wall));
-  // Ana reads time in company A only: the foreign order's time is withheld
-  // from her, and the job still shows Hidden, not the 0.5 h of company A.
+  assert.ok(
+    wall.withheld.includes(JOB_HOURS),
+    'the job summed a repair order of another company',
+  );
+  assert.equal(Object.hasOwn(wall.values, JOB_HOURS), false);
+});
+
+test('C-F4e: a job whose repair order’s time is withheld from the reader shows Hidden, never the partial sum', async () => {
+  const { w, at } = await world();
+  const j = await foreignJob(w, at);
+  // Ana reads time in company A only: the foreign order's time is withheld.
   await memberships(w, w.ana, [COMPANY]);
   try {
     const partial = await read(w, 'manager', JOB, j);
-    assert.ok(partial.withheld.includes(JOB_HOURS), JSON.stringify(partial));
+    assert.ok(
+      partial.withheld.includes(JOB_HOURS),
+      'the job showed a partial sum',
+    );
     assert.equal(Object.hasOwn(partial.values, JOB_HOURS), false);
   } finally {
     await memberships(w, w.ana, [null]);

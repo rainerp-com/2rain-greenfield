@@ -263,9 +263,17 @@ const STEPS: readonly Step[] = [
   { id: 'B16 the issued cost lands on the phase (costing withCost: is the issued cost readable as a field?)', kind: 'none exists', drafter: false, expect: 'unsupported',
     text: 'This version does not support patch kind "addIssuedCostTotal".',
     build: () => ({ kind: 'addIssuedCostTotal', entity: ent('phase') }) },
-  { id: 'B17 actual hours on the project rolled up from the clock-in time entries', kind: 'none exists', drafter: false, expect: 'unsupported',
-    text: 'This version does not support patch kind "addActualHoursTotal".',
-    build: () => ({ kind: 'addActualHoursTotal', entity: ent('project') }) },
+  // TIME-TOTALS-1 (FAB-GAPS-3 F4, row 6): a total over the clocked time, re-pointed from the made-up
+  // "addActualHoursTotal" to the real member; the project adds its phases' seconds and rounds once.
+  { id: 'B17 actual hours on each phase from the clock-in time entries (total, source timeEntries)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
+    build: () => total(ent('phase'), { kind: 'total', label: 'Actual hours', source: { kind: 'timeEntries' }, scale: 2 }) },
+  { id: 'B17b actual hours on the project = sum of the Phase actual hours (total of totals over clocked time)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
+    build: () => total(ent('project'), { kind: 'total', label: 'Actual hours', relationId: rel('phase_project'), operator: 'sum', aggregandFieldId: fld('phase_actual_hours') }) },
+  { id: 'B17c actual hours as % of plan on the project (division of the clocked total)', kind: 'addDerivedValue (derivedTotal)', drafter: true, expect: 'accepted', text: '', compile: 'compiled', keep: false,
+    build: () => ({ kind: 'changeSet', patches: [
+      total(ent('project'), { kind: 'total', label: 'Planned hours', relationId: rel('phase_project'), operator: 'sum', aggregandFieldId: fld('phase_planned_hours') }),
+      total(ent('project'), { kind: 'derivedTotal', label: 'Hours of plan', expression: op('multiply', { ...op('divide', { kind: 'value', label: 'Actual hours' }, { kind: 'value', label: 'Planned hours' }), scale: 3 }, { kind: 'decimalLiteral', value: '100' }), scale: 1 }),
+    ] }) },
   // ---- order of phases: B cannot start before A is done ----
   { id: 'B18 a phase links to the phase before it (self link, set at creation: "Previous phase", B04)', kind: 'addLink', drafter: true, expect: 'accepted', text: '', keep: false,
     build: () => ({ kind: 'addLink', entity: ent('phase'), label: 'Predecessor', target: ent('phase'), required: false }) },

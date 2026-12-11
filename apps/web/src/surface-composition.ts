@@ -49,6 +49,7 @@ import {
   renderChoice,
 } from './control-semantics.js';
 import { offsetLabel } from '../../../packages/canonical-model/src/date-time-field.js';
+import { TIME_TOTAL_OPEN_NOTE } from '../../../packages/canonical-model/src/time-totals.js';
 import { operationMessageRef } from './gateway-error-codes.js';
 import {
   actionBookingSlot,
@@ -619,6 +620,29 @@ export async function loadSurfaceComposition(
         ),
       ),
     );
+    // TIME-TOTALS-1: a total of clocked time says that open clocks are not
+    // counted, and reads "Hidden" (never 0) when the time is withheld.
+    const read = registeredSemanticQueryFromPinnedView(
+      view,
+      surface.dataSourceQueryId,
+    );
+    const clocked = new Set<string>(
+      (read && read.queryType === 'get' ? (read.rollups ?? []) : [])
+        .filter(
+          (rollup) =>
+            rollup.source === 'timeEntries' ||
+            rollup.aggregandTotal?.source === 'timeEntries',
+        )
+        .map((rollup) => rollup.fieldId),
+    );
+    const cells: Record<string, string> = { ...data.fields.cells };
+    for (const column of composition.fields) {
+      if (!clocked.has(column.field) || !(column.columnId in cells)) continue;
+      cells[column.columnId] = record.withheldFieldIds?.includes(column.field)
+        ? 'Hidden'
+        : `${cells[column.columnId]} · ${TIME_TOTAL_OPEN_NOTE}`;
+    }
+    data.fields = { ...data.fields, cells };
   } catch {
     data.fieldsFailed = true;
   }

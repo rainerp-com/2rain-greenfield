@@ -600,9 +600,13 @@ export function parseCompiledRollups(
         (operator !== undefined && operator !== 'count') ||
         (operator === 'count' && entry.scale !== 0) ||
         Number(entry.scale) > MAXIMUM_TIME_TOTAL_SCALE ||
-        ['aggregandFieldId', 'aggregandTotal', 'filter', 'window'].some((key) =>
-          Object.hasOwn(entry, key),
-        )
+        [
+          'aggregandFieldId',
+          'aggregandTotal',
+          'filter',
+          'maximumLines',
+          'window',
+        ].some((key) => Object.hasOwn(entry, key))
       )
         return null;
       seen.add(entry.fieldId);

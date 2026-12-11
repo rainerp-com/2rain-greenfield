@@ -141,6 +141,7 @@ const suiteDefinitions = [
       'test/unit/tax-catalog-bindings.test.ts',
       'test/unit/time-clock-customize.test.ts',
       'test/unit/time-clock-web.test.ts',
+      'test/unit/time-totals.test.ts',
       'test/unit/unique-scope.test.ts',
       'test/unit/unit-down.test.ts',
       'test/unit/ux-empty-wording.test.ts',
