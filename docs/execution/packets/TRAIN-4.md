@@ -1,7 +1,7 @@
 # TRAIN-4 - integration train: 7 packets (2 migrations, 2 rungs), stacked on TRAIN-3 (#272)
 
 Status: CI RUNNING
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48703841539
+CI tier: pending full
 
 Branch `packet/TRAIN-4` cut from `origin/packet/TRAIN-3` `c3910fd26` (its own full run
 [48690968127](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48690968127) was still
@@ -22,7 +22,10 @@ train. Seven packets chartered; none dropped.
 | 7 | LOGISTICS-AUDIT-1 | #267 | `eecdad041f1fabaa6c7d310baed02bb3054ba870` | [48617412114](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48617412114) success on `f75a3907c` | `62228b6d3` + re-record `6c7d41d44` |
 
 Train fixes (mechanical): `e8ba9d8b9` (shard chain de-duplicated; guard-move PostgreSQL file 73 -> 81),
-`a1618189f` (SHIFTS-S1's two pinned unclassified expected-red entries restored).
+`a1618189f` (SHIFTS-S1's two pinned unclassified expected-red entries restored), `330017e01`
+(AI-COVERAGE drafter table: rows for guardMove, addTimelineViewRevision, declareShiftPattern,
+addWorkSchedule, stated from `ai-draft-kinds.ts` as merged; `ai-coverage-reachability` (AI-COVERAGE-AUDIT-1,
+TRAIN-2) reds on a kind without a row; first red at the CROSS-RECORD-RULES-S1 merge).
 
 Reviews: SIGN-SLOT-CUSTOMIZE-S3 (`SIGN-SLOT-CUSTOMIZE-S3-confirm2.md` MERGE), SHIFTS-S1
 (`SHIFTS-S1-confirm3.md` LAND), BOOKING-SLOT-UI-3 (`BOOKING-SLOT-UI-3-confirm.md` MERGE) carry a ruling
@@ -97,6 +100,9 @@ review file on its branch (test and audit doc only; pre-tenant, nothing waits fo
 - PostgreSQL (apt 16, fake-docker) on the train: `work-schedule` 18/18, `booking-slot-ui-states` 6/6,
   `booking-slot-ui-states-set` 1/1, `declared-list` 2/2 (UI-POLISH-1's TRAIN-2 red),
   `signature-slot-consent-floor` 12/12.
+- `test:unit` at `bec4b0d4e`: 1703/1704 (19 min, under load); the one red was
+  `ai-coverage-reachability` "every customization patch kind has a row in the audit drafter table",
+  fixed in `330017e01` (file 4/4).
 - Expected-red controls of SHIFTS-S1 (24), BOOKING-SLOT-UI-3 (3), SIGN-SLOT-CUSTOMIZE-S3 (5): running
   (`expected-red.mjs run --manifest`, one worktree each); results recorded below when done.
 
@@ -106,4 +112,5 @@ review file on its branch (test and audit doc only; pre-tenant, nothing waits fo
 
 ## Full CI
 - [48703841539](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48703841539) at `f0093b5d8`
-  (workflow_dispatch, tier full): running. Later commits are records only.
+  (workflow_dispatch, tier full): cancelled by the train for `330017e01` (its unit suite would red on
+  ai-coverage-reachability).
