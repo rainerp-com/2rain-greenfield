@@ -89,7 +89,7 @@ DECLARE
     IF present IS NULL THEN RAISE EXCEPTION 'PROGRESS_ENDPOINT_UNAVAILABLE'; END IF; END LOOP;
 
   FOR proposed IN SELECT x->'measure' AS measure,(x->>'source')::uuid AS id,(x->>'parent')::uuid AS parent,
-      sum(CASE WHEN (x->>'reduces')::boolean = (action='apply') THEN -1 ELSE 1 END * (x->>'quantity')::numeric) AS quantity,
+      sum(CASE WHEN (x->>'reduces')::boolean THEN -1 ELSE 1 END * (x->>'quantity')::numeric) AS quantity,
       array_agg(x->>'unit') AS units, bool_and(coalesce((x->>'quantity')::numeric > 0,false)) AS positive
     FROM jsonb_array_elements(batch) x GROUP BY 1,2,3 LOOP
     measure := proposed.measure;
@@ -147,8 +147,7 @@ DECLARE
         INTO used,used_before FROM platform.progress_allocations a
         WHERE (a.tenant_id,a.environment_id,a.company_id,a.measure_id,a.source_line_id)=(t,e,company,measure->>'id',touched.id);
       IF used > used_before AND used > cap THEN RAISE EXCEPTION 'PROGRESS_QUANTITY_EXCEEDED'; END IF;
-      IF base_after < base_before AND used > cap THEN RAISE EXCEPTION 'PROGRESS_FLOOR_BELOW_CONSUMED'; END IF;
-    END LOOP; END LOOP; END $$;
+      IF base_after < base_before AND used > cap THEN RAISE EXCEPTION 'PROGRESS_FLOOR_BELOW_CONSUMED'; END IF; END LOOP; END LOOP; END $$;
 
 CREATE OR REPLACE FUNCTION platform.progress_apply(released uuid, operation text, request_key uuid, target uuid) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
@@ -344,8 +343,7 @@ EXCEPTION WHEN no_data_found OR too_many_rows THEN RETURN NULL; END $$;
 CREATE FUNCTION platform.progress_remaining(released uuid, fence_number bigint, query_id text, acting_company uuid, source_id uuid, source_revision bigint DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   IF north_star_internal.progress_chain_release(released) THEN
-    RETURN north_star_internal.progress_chain_remaining(released,fence_number,query_id,acting_company,source_id,source_revision);
-  END IF;
+    RETURN north_star_internal.progress_chain_remaining(released,fence_number,query_id,acting_company,source_id,source_revision); END IF;
   RETURN north_star_internal.progress_remaining_stored(released,fence_number,query_id,acting_company,source_id,source_revision); END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.progress_chain_release(uuid), north_star_internal.progress_chain_net(uuid,uuid,uuid,uuid,jsonb,uuid),
