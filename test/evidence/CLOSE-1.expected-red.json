@@ -53,10 +53,10 @@
     },
     {
       "name": "close-coverage-unknown",
-      "claim": "C5 (amendment 5, D11; review 9): unknown coverage (the count absent, refused or unanswered) is never taken as none; taken as known-empty, a close the count did not answer commits.",
+      "claim": "C5 (amendment 5, D11; review 9): unknown coverage (the count absent, refused or unanswered) is never taken as none; taken as known and empty, a close the count did not answer commits.",
       "file": "db/migrations/0142_close_readiness.sql",
       "original": "  known := known AND (missing > 1000 OR missing = jsonb_array_length(exceptions));\n",
-      "replacement": "  known := known AND (missing > 1000 OR missing = jsonb_array_length(exceptions));\n  known := true;\n",
+      "replacement": "  known := known AND (missing > 1000 OR missing = jsonb_array_length(exceptions));\n  known := true; missing := coalesce(missing, 0);\n",
       "test": {
         "files": ["test/postgres/ledger-close.test.ts"]
       },
