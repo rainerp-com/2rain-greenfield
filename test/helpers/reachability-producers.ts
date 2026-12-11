@@ -45,6 +45,7 @@ export const reachabilityProducers = [
     'test/unit/customization-resource-rows.test.ts',
     'test/unit/customization-booking-set.test.ts',
     'test/unit/docgen-customize.test.ts',
+    'test/unit/document-template-draft.test.ts',
     'test/unit/link-set-later.test.ts',
     'test/unit/calculated-display.test.ts',
     'test/unit/close-fixture-app.test.ts',
