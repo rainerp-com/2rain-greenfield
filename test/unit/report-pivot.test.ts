@@ -552,6 +552,7 @@ test('RB-1: a pivot page is cut by grid row; each row carries its own total, rea
         ['2', '3.03', '1'],
       ],
     ],
+    'a row total is not the reader’s own figure for its grouping set (added up from its cells?)',
   );
   assert.deepEqual(
     page.pivot.rows.map((row) => row.map((cells) => cells[1]!.value)),

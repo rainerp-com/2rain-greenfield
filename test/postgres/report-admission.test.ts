@@ -192,6 +192,7 @@ test('release admission refuses an analysed report or a named measure whose rele
         (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
       )?.requiredRuntimeCapability.minimumVersion,
       required,
+      'the compiled surface floor is not the reader rung of the report it carries',
     );
     const understated = rewriteProjectionPayload(
       compiled,
