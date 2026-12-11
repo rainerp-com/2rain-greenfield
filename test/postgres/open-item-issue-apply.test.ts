@@ -1,4 +1,4 @@
-// postgres-suite: postgres-64 (estimate 170 s)
+// postgres-suite: postgres-64 (estimate 190 s)
 /**
  * ACCT-DOC-CORE: the posting kernel's issue-with-application, zero-total void
  * and stock-bill guard, on the tenant-named fixture (fee notes and receipts;
@@ -168,7 +168,7 @@ async function bench(
     lines: readonly (readonly [
       string,
       string | null,
-      boolean?,
+      (boolean | undefined)?,
       { part?: string; delivery?: string }?,
     ])[],
     company: string = COMPANY,
