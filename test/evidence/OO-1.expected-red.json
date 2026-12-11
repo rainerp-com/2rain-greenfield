@@ -118,6 +118,11 @@
           "file": "test/postgres/open-item-carry-in.test.ts",
           "name": "a pre-seal void mirrors the carry-in as an opening entry dated C, once",
           "expected": "a pre-seal void was not the opening mirror dated C"
+        },
+        {
+          "file": "test/postgres/open-item-carry-in.test.ts",
+          "name": "the stranded payment: an unposted end applies only to unposted ends until it is carried in",
+          "expected": "an adopted pre-seal void was not the opening mirror dated C"
         }
       ]
     },

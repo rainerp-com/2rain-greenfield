@@ -960,6 +960,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
                 [role('opening_balance'), 'D', '1000'],
                 [role('receivable'), 'C', '1000'],
               ],
+              'an adopted pre-seal void was not the opening mirror dated C',
             );
             assert.equal(
               (
