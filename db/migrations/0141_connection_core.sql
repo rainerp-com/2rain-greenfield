@@ -35,10 +35,14 @@ CREATE TABLE platform.connections (
   FOREIGN KEY (tenant_id,environment_id) REFERENCES platform.environments(tenant_id,id)
 );
 -- One company per provider account, platform-wide (ADR-0093:260, amendment 5):
--- the same realm or shop cannot feed two companies, in this tenant or another.
--- A revoked connection frees its account.
-CREATE UNIQUE INDEX connections_account_once ON platform.connections (connector_id,account_ref)
-  WHERE account_ref IS NOT NULL AND status <> 'revoked';
+-- the same realm or shop, in any letter case, cannot feed two companies once a
+-- connection is live, in this tenant or another. A draft reserves the account
+-- only inside its own tenant, so no tenant can squat another's realm or shop
+-- (the proof of ownership is the OAuth step, INT-5). Revoked frees it.
+CREATE UNIQUE INDEX connections_account_once ON platform.connections (connector_id,lower(account_ref))
+  WHERE account_ref IS NOT NULL AND status IN ('active','paused');
+CREATE UNIQUE INDEX connections_account_tenant_once ON platform.connections
+  (tenant_id,environment_id,connector_id,lower(account_ref)) WHERE account_ref IS NOT NULL AND status <> 'revoked';
 CREATE TABLE platform.connections_history (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, connection_id uuid NOT NULL,
   revision bigint NOT NULL, status text NOT NULL, principal_id uuid NOT NULL,
@@ -80,7 +84,7 @@ CREATE TABLE platform.connection_links (
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   CHECK (invocation_id IS NOT NULL OR linked_by IS NOT NULL),
   PRIMARY KEY (connection_id,object_kind,external_id),
-  UNIQUE (connection_id,entity_id,record_id),
+  CONSTRAINT connection_links_record_once UNIQUE (connection_id,entity_id,record_id),
   FOREIGN KEY (tenant_id,environment_id,company_id,connection_id) REFERENCES platform.connections
 );
 CREATE INDEX connection_links_record ON platform.connection_links (tenant_id,environment_id,company_id,entity_id,record_id);
@@ -90,6 +94,8 @@ CREATE TABLE platform.connection_runs (
   run_id uuid NOT NULL DEFAULT gen_random_uuid(),
   purpose text NOT NULL CHECK (purpose IN ('import','sync','file')),
   cursor jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(cursor) = 'object'), cutover_date date,
+  -- A run that carries money completes only with its reconciliation pairs.
+  carries_money boolean NOT NULL,
   status text NOT NULL DEFAULT 'running' CHECK (status IN ('running','held','complete')),
   started_at timestamptz NOT NULL DEFAULT clock_timestamp(), finished_at timestamptz,
   PRIMARY KEY (tenant_id,environment_id,company_id,run_id), UNIQUE (run_id),
@@ -264,6 +270,36 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           AND g.resource_id = 'northstar.runtime:connector.connections'))) THEN
     RAISE EXCEPTION 'connection.denied' USING ERRCODE='42501'; END IF; END $$;
 
+-- The active release's storage projection for a tenant and environment.
+CREATE FUNCTION north_star_internal.connection_release_storage(t uuid, e uuid) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT convert_from(blob.canonical_bytes,'UTF8')::jsonb
+    FROM platform.active_release_pointers p
+    JOIN platform.tenant_release_projection_links projection USING (tenant_id,environment_id,release_id)
+    JOIN platform.tenant_release_chunk_links chunk USING (tenant_id,environment_id,release_id,projection_instance_id)
+    JOIN platform.release_artifact_blobs blob ON blob.content_hash = chunk.chunk_hash AND blob.artifact_kind = 'projectionChunk'
+   WHERE (p.tenant_id,p.environment_id) = (t,e)
+     AND projection.projection_family_id = 'northstar.compiler:projection-family.storage-target'
+   LIMIT 1
+$$;
+
+-- A live company: the release's legal-entity master holds the record, active
+-- (the tax and ledger engines read the company the same way).
+CREATE FUNCTION north_star_internal.connection_company_live(company uuid) RETURNS boolean
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE masters jsonb; master jsonb; stored uuid; BEGIN
+  IF company IS NULL THEN RETURN false; END IF;
+  SELECT jsonb_agg(v) INTO masters FROM jsonb_array_elements(north_star_internal.connection_release_storage(
+      north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())->'entities') v
+   WHERE v ? 'legalEntityMaster';
+  IF jsonb_array_length(coalesce(masters,'[]'::jsonb)) <> 1 THEN RETURN false; END IF;
+  master := masters->0;
+  EXECUTE format('SELECT record_id FROM north_star_module.%I WHERE tenant_id = $1 AND environment_id = $2 AND record_id = $3
+      AND archived_at IS NULL AND %I = $4', master->>'physicalTableName', master#>>'{legalEntityMaster,fieldColumns,status}')
+    INTO stored USING north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company,
+      master#>>'{legalEntityMaster,activeStatusValue}';
+  RETURN stored IS NOT NULL; END $$;
+
 -- The company's connection, locked; refuses one outside the caller's scope by
 -- the same name as one that does not exist.
 CREATE FUNCTION north_star_internal.connection_row(scope_company uuid, scope_connection uuid, live_only boolean)
@@ -286,6 +322,8 @@ CREATE FUNCTION platform.connection_add(scope_company uuid, requested_connector 
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE created uuid := gen_random_uuid(); p uuid := north_star_internal.connection_principal(); BEGIN
   PERFORM north_star_internal.connection_guard(scope_company,'manage');
+  IF NOT north_star_internal.connection_company_live(scope_company) THEN
+    RAISE EXCEPTION 'connection.companyUnknown' USING ERRCODE='42704'; END IF;
   <<add>> BEGIN
     INSERT INTO platform.connections(tenant_id,environment_id,company_id,connection_id,connector_id,contract_version,account_ref,created_by)
     VALUES (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),scope_company,created,
@@ -307,8 +345,17 @@ DECLARE c platform.connections; p uuid := north_star_internal.connection_princip
   IF c.status = 'revoked' OR NOT ((c.status,next_status) IN (('draft','active'),('active','paused'),('paused','active'))
      OR next_status = 'revoked') THEN
     RAISE EXCEPTION 'connection.transitionRefused' USING ERRCODE='55000'; END IF;
-  UPDATE platform.connections x SET status = next_status, revision = x.revision + 1
-   WHERE (x.tenant_id,x.environment_id,x.company_id,x.connection_id) = (c.tenant_id,c.environment_id,scope_company,c.connection_id);
+  -- Connecting an account consumes a staff decision proof outside the demo
+  -- (ADR-0080 "Who can connect a company"); no proof kind for it exists until
+  -- SIGNIN-1 slice 2b, so only a store claimed for the demo activates.
+  IF c.status = 'draft' AND next_status = 'active'
+     AND NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode = 'demo') THEN
+    RAISE EXCEPTION 'connection.activationNeedsProof' USING ERRCODE='42501'; END IF;
+  <<live>> BEGIN
+    UPDATE platform.connections x SET status = next_status, revision = x.revision + 1
+     WHERE (x.tenant_id,x.environment_id,x.company_id,x.connection_id) = (c.tenant_id,c.environment_id,scope_company,c.connection_id);
+  EXCEPTION WHEN unique_violation THEN
+    RAISE EXCEPTION 'connection.accountTaken' USING ERRCODE='23505'; END;
   INSERT INTO platform.connections_history(tenant_id,environment_id,company_id,connection_id,revision,status,principal_id)
   VALUES (c.tenant_id,c.environment_id,scope_company,c.connection_id,c.revision+1,next_status,p);
   RETURN c.revision + 1; END $$;
@@ -400,6 +447,7 @@ CREATE FUNCTION north_star_internal.connection_link_verdict(l platform.connectio
   incoming_digest text) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT CASE WHEN l.connection_id IS NULL THEN 'new'
+    WHEN incoming_rank IS NULL OR incoming_digest IS NULL THEN 'unchanged'
     WHEN incoming_rank < l.revision_rank THEN 'stale'
     WHEN incoming_rank = l.revision_rank AND incoming_digest = l.source_digest THEN 'unchanged'
     WHEN incoming_rank = l.revision_rank THEN 'conflict'
@@ -427,24 +475,33 @@ CREATE FUNCTION platform.connection_link_apply(scope_company uuid, scope_connect
   scope_external text, target_entity text, target_record uuid, incoming_rank numeric, incoming_digest text,
   used_mapping integer, write_invocation uuid) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE c platform.connections; l platform.connection_links; verdict text; person uuid; BEGIN
-  IF north_star_internal.trusted_tenant_id() IS NULL OR north_star_internal.trusted_environment_id() IS NULL THEN
-    RAISE EXCEPTION 'connection.denied' USING ERRCODE='42501'; END IF;
-  c := north_star_internal.connection_row(scope_company,scope_connection,true);
-  IF session_user <> 'north_star_connector_worker'
-     AND c.service_principal IS DISTINCT FROM north_star_internal.connection_principal() THEN
+DECLARE c platform.connections; l platform.connection_links; verdict text; person uuid;
+  p uuid := north_star_internal.connection_principal(); BEGIN
+  -- Every call is authorized before any row is read or locked; none skips.
+  IF session_user = 'north_star_connector_worker' THEN
+    PERFORM north_star_internal.connection_guard(scope_company,'worker');
+  ELSIF p IS NULL THEN
+    RAISE EXCEPTION 'connection.denied' USING ERRCODE='42501';
+  ELSIF EXISTS (SELECT FROM platform.connections sv
+      WHERE (sv.tenant_id,sv.environment_id,sv.company_id,sv.connection_id) =
+            (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),scope_company,scope_connection)
+        AND sv.service_principal = p) THEN
+    PERFORM north_star_internal.connection_guard(scope_company,'read'); -- the service principal, a member of the company
+  ELSE
     PERFORM north_star_internal.connection_guard(scope_company,'manage');
-    person := north_star_internal.connection_principal(); END IF;
+    person := p; END IF;
   IF person IS NULL AND write_invocation IS NULL THEN RAISE EXCEPTION 'link.invocationRequired' USING ERRCODE='22023'; END IF;
+  c := north_star_internal.connection_row(scope_company,scope_connection,true);
   SELECT * INTO l FROM platform.connection_links a
    WHERE (a.tenant_id,a.environment_id,a.company_id,a.connection_id,a.object_kind,a.external_id) =
          (c.tenant_id,c.environment_id,scope_company,c.connection_id,scope_kind,scope_external) FOR UPDATE;
+  -- One external object links to one record, whatever its revision says.
+  IF l.connection_id IS NOT NULL AND (l.entity_id,l.record_id) IS DISTINCT FROM (target_entity,target_record) THEN
+    RAISE EXCEPTION 'link.duplicateExternal' USING ERRCODE='23505'; END IF;
   verdict := north_star_internal.connection_link_verdict(l,incoming_rank,incoming_digest);
   IF verdict = 'stale' THEN RAISE EXCEPTION 'link.staleRevision' USING ERRCODE='40001'; END IF;
   IF verdict = 'conflict' THEN RAISE EXCEPTION 'link.revisionConflict' USING ERRCODE='40001'; END IF;
   IF verdict = 'unchanged' THEN RETURN verdict; END IF;
-  IF verdict = 'newer' AND (l.entity_id,l.record_id) IS DISTINCT FROM (target_entity,target_record) THEN
-    RAISE EXCEPTION 'link.duplicateExternal' USING ERRCODE='23505'; END IF;
   <<put>> BEGIN
     INSERT INTO platform.connection_links AS k(tenant_id,environment_id,company_id,connection_id,object_kind,external_id,entity_id,record_id,
       revision_rank,source_digest,mapping_revision,invocation_id,linked_by)
@@ -458,11 +515,23 @@ DECLARE c platform.connections; l platform.connection_links; verdict text; perso
     RAISE EXCEPTION 'link.duplicateExternal' USING ERRCODE='23505'; END;
   RETURN verdict; END $$;
 
--- At commit: an import link names a change document of this transaction for
--- exactly its record, written on the IMPORT channel. A record written in one
--- transaction and linked in another (the crash window) is refused.
+-- At commit: the linked record exists in the active release's storage and,
+-- when its type is company-owned, belongs to the link's company. An import link
+-- names a change document of this transaction for exactly its record, written
+-- on the IMPORT channel; a record written in one transaction and linked in
+-- another (the crash window) is refused.
 CREATE FUNCTION north_star_internal.connection_link_same_transaction() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE ent jsonb; found_record uuid; owner uuid; BEGIN
+  SELECT v INTO ent FROM jsonb_array_elements(north_star_internal.connection_release_storage(NEW.tenant_id,NEW.environment_id)->'entities') v
+   WHERE v->>'entityId' = NEW.entity_id LIMIT 1;
+  IF ent IS NULL THEN RAISE EXCEPTION 'link.recordUnknown' USING ERRCODE='23514'; END IF;
+  EXECUTE format('SELECT record_id, %s FROM north_star_module.%I WHERE tenant_id = $1 AND environment_id = $2 AND record_id = $3',
+      CASE WHEN ent ? 'legalEntity' THEN quote_ident(ent#>>'{legalEntity,column}') ELSE 'NULL::uuid' END, ent->>'physicalTableName')
+    INTO found_record, owner USING NEW.tenant_id, NEW.environment_id, NEW.record_id;
+  IF found_record IS NULL THEN RAISE EXCEPTION 'link.recordUnknown' USING ERRCODE='23514'; END IF;
+  IF ent ? 'legalEntity' AND owner IS DISTINCT FROM NEW.company_id THEN
+    RAISE EXCEPTION 'link.recordOtherCompany' USING ERRCODE='23514'; END IF;
   IF NEW.invocation_id IS NULL THEN RETURN NULL; END IF;
   IF NOT EXISTS (SELECT FROM platform.trust_business_change_documents d
       JOIN platform.trust_action_invocations i USING (tenant_id,environment_id,invocation_id)
@@ -489,13 +558,13 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $
 -- Runs and reconciliation.
 -- ---------------------------------------------------------------------------
 CREATE FUNCTION platform.connection_run_open(scope_company uuid, scope_connection uuid, run_purpose text,
-  run_cutover date) RETURNS uuid
+  run_cutover date, run_money boolean) RETURNS uuid
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE c platform.connections; opened uuid := gen_random_uuid(); BEGIN
   PERFORM north_star_internal.connection_guard(scope_company,'work');
   c := north_star_internal.connection_row(scope_company,scope_connection,true);
-  INSERT INTO platform.connection_runs(tenant_id,environment_id,company_id,connection_id,run_id,purpose,cutover_date)
-  VALUES (c.tenant_id,c.environment_id,scope_company,c.connection_id,opened,run_purpose,run_cutover);
+  INSERT INTO platform.connection_runs(tenant_id,environment_id,company_id,connection_id,run_id,purpose,cutover_date,carries_money)
+  VALUES (c.tenant_id,c.environment_id,scope_company,c.connection_id,opened,run_purpose,run_cutover,run_money);
   RETURN opened; END $$;
 
 CREATE FUNCTION platform.connection_run_reconcile(scope_company uuid, scope_run uuid, pair_currency text, pair_kind text,
@@ -514,8 +583,9 @@ DECLARE r platform.connection_runs; BEGIN
   VALUES (r.tenant_id,r.environment_id,scope_company,scope_run,pair_currency,pair_kind,source_minor,imported_minor,pair_source);
   RETURN source_minor = imported_minor; END $$;
 
--- Complete only when every reconciliation pair is equal and no item of the run
--- is pending, running, held or failed; otherwise held. Final either way.
+-- Complete only when every reconciliation pair is equal, a run declared to carry
+-- money has at least one pair, and no item of the run is pending, running, held
+-- or failed; otherwise held. Final either way: no item joins a finished run.
 CREATE FUNCTION platform.connection_run_finish(scope_company uuid, scope_run uuid) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE r platform.connection_runs; verdict text; BEGIN
@@ -529,6 +599,8 @@ DECLARE r platform.connection_runs; verdict text; BEGIN
   verdict := CASE WHEN EXISTS (SELECT FROM platform.connection_reconciliations n
       WHERE (n.tenant_id,n.environment_id,n.company_id,n.run_id) = (r.tenant_id,r.environment_id,scope_company,scope_run)
         AND n.source_total_minor <> n.imported_total_minor)
+    OR (r.carries_money AND NOT EXISTS (SELECT FROM platform.connection_reconciliations m0
+      WHERE (m0.tenant_id,m0.environment_id,m0.company_id,m0.run_id) = (r.tenant_id,r.environment_id,scope_company,scope_run)))
     OR EXISTS (SELECT FROM platform.connection_items w
       WHERE (w.tenant_id,w.environment_id,w.company_id,w.run_id) = (r.tenant_id,r.environment_id,scope_company,scope_run)
         AND w.state IN ('pending','running','held','failed'))
@@ -550,6 +622,12 @@ DECLARE c platform.connections; l platform.connection_links; verdict text := 'ne
   why text; made uuid := gen_random_uuid(); BEGIN
   PERFORM north_star_internal.connection_guard(scope_company,'work');
   c := north_star_internal.connection_row(scope_company,scope_connection,true);
+  -- An item joins only a running run of its own connection.
+  IF scope_run IS NOT NULL AND NOT EXISTS (SELECT FROM platform.connection_runs ru
+      WHERE (ru.tenant_id,ru.environment_id,ru.company_id,ru.connection_id,ru.run_id) =
+            (c.tenant_id,c.environment_id,scope_company,c.connection_id,scope_run)
+        AND ru.status = 'running' FOR SHARE) THEN
+    RAISE EXCEPTION 'run.finished' USING ERRCODE='55000'; END IF;
   IF item_external IS NOT NULL AND item_direction = 'inbound' THEN
     SELECT * INTO l FROM platform.connection_links b
      WHERE (b.tenant_id,b.environment_id,b.company_id,b.connection_id,b.object_kind,b.external_id) =
@@ -755,7 +833,7 @@ GRANT EXECUTE ON FUNCTION platform.connection_inbound_target(uuid), platform.con
 GRANT EXECUTE ON FUNCTION platform.connection_secret_put(uuid,uuid,text,integer,text,bytea,bytea),
   platform.connection_link_decide(uuid,uuid,text,text,numeric,text),
   platform.connection_link_apply(uuid,uuid,text,text,text,uuid,numeric,text,integer,uuid),
-  platform.connection_run_open(uuid,uuid,text,date),
+  platform.connection_run_open(uuid,uuid,text,date,boolean),
   platform.connection_run_reconcile(uuid,uuid,text,text,bigint,bigint,text),
   platform.connection_run_finish(uuid,uuid),
   platform.connection_item_put(uuid,uuid,uuid,text,text,text,numeric,text,text,jsonb),

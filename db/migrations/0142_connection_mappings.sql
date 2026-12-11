@@ -41,16 +41,22 @@ DO $$ DECLARE tab regclass; BEGIN
       FOR EACH STATEMENT EXECUTE FUNCTION platform.refuse_staff_audit_change()',tab); END LOOP; END $$;
 
 -- The closed converter union: every rule names a source path, a target field
--- the revision lists, and one converter; nothing else is accepted.
+-- the revision lists, and one converter; nothing else is accepted. NULL-safe:
+-- a missing key, a NULL value or a NULL listed field is a violation, and the
+-- result is never NULL.
 CREATE FUNCTION north_star_internal.connection_mapping_rules_closed(rules jsonb, fields text[]) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT jsonb_typeof(rules) = 'array' AND jsonb_array_length(rules) BETWEEN 1 AND 256 AND NOT EXISTS (
-    SELECT FROM jsonb_array_elements(rules) r WHERE jsonb_typeof(r) <> 'object'
+  SELECT coalesce(jsonb_typeof(rules) = 'array' AND jsonb_array_length(rules) BETWEEN 1 AND 256
+    AND cardinality(fields) BETWEEN 1 AND 256 AND array_position(fields, NULL) IS NULL
+    AND NOT EXISTS (SELECT FROM jsonb_array_elements(rules) r WHERE (
+      jsonb_typeof(r) <> 'object'
       OR EXISTS (SELECT FROM jsonb_object_keys(r) k WHERE k NOT IN ('source','target','converter','options'))
+      OR NOT (r ? 'source' AND r ? 'target' AND r ? 'converter')
       OR jsonb_typeof(r->'source') <> 'string' OR length(r->>'source') NOT BETWEEN 1 AND 200
       OR jsonb_typeof(r->'target') <> 'string' OR NOT ((r->>'target') = ANY (fields))
-      OR coalesce(r->>'converter','') NOT IN ('text','decimal','integer','date','datetime','boolean','choice','link','constant','skip')
-      OR (r ? 'options' AND (jsonb_typeof(r->'options') <> 'object' OR octet_length((r->'options')::text) > 8192)))
+      OR (r->>'converter') NOT IN ('text','decimal','integer','date','datetime','boolean','choice','link','constant','skip')
+      OR (r ? 'options' AND (jsonb_typeof(r->'options') <> 'object' OR octet_length((r->'options')::text) > 8192))
+    ) IS NOT FALSE), false)
 $$;
 
 CREATE FUNCTION platform.connection_mapping_propose(scope_company uuid, scope_connection uuid, scope_mapping uuid,
@@ -60,7 +66,8 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS
 DECLARE c platform.connections; next_revision integer; BEGIN
   PERFORM north_star_internal.connection_guard(scope_company,'manage');
   c := north_star_internal.connection_row(scope_company,scope_connection,false);
-  IF NOT north_star_internal.connection_mapping_rules_closed(proposed_rules,proposed_fields) THEN
+  IF c.status = 'revoked' THEN RAISE EXCEPTION 'connection.notActive' USING ERRCODE='55000'; END IF;
+  IF north_star_internal.connection_mapping_rules_closed(proposed_rules,proposed_fields) IS NOT TRUE THEN
     RAISE EXCEPTION 'mapping.expressionRefused' USING ERRCODE='22023'; END IF;
   SELECT coalesce(max(mp.revision),0) + 1 INTO next_revision FROM platform.connection_mappings mp
    WHERE mp.mapping_id = scope_mapping;
@@ -83,6 +90,16 @@ DECLARE mr platform.connection_mappings; BEGIN
    WHERE (mc.tenant_id,mc.environment_id,mc.company_id,mc.mapping_id,mc.revision) =
          (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),scope_company,scope_mapping,scope_revision);
   IF NOT FOUND THEN RAISE EXCEPTION 'connection.notFound' USING ERRCODE='42704'; END IF;
+  IF EXISTS (SELECT FROM platform.connections rc WHERE rc.connection_id = mr.connection_id AND rc.status = 'revoked') THEN
+    RAISE EXCEPTION 'connection.notActive' USING ERRCODE='55000'; END IF;
+  -- One confirmation at a time per (connection, kind, target); the head never
+  -- moves back to a revision a person already replaced.
+  PERFORM pg_advisory_xact_lock(hashtextextended('north_star.connection_mapping_head:'||mr.connection_id||':'||mr.object_kind||':'||mr.target_entity_id,0));
+  IF EXISTS (SELECT FROM platform.connection_mapping_confirmations hd
+      WHERE (hd.tenant_id,hd.environment_id,hd.company_id,hd.connection_id,hd.object_kind,hd.target_entity_id) =
+            (mr.tenant_id,mr.environment_id,scope_company,mr.connection_id,mr.object_kind,mr.target_entity_id)
+        AND hd.revision > mr.revision AND hd.mapping_id = mr.mapping_id) THEN
+    RAISE EXCEPTION 'mapping.olderThanHead' USING ERRCODE='55000'; END IF;
   INSERT INTO platform.connection_mapping_confirmations(tenant_id,environment_id,company_id,connection_id,mapping_id,revision,
     object_kind,target_entity_id,confirmed_by)
   VALUES (mr.tenant_id,mr.environment_id,scope_company,mr.connection_id,mr.mapping_id,mr.revision,mr.object_kind,

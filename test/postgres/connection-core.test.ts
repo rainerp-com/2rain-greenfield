@@ -117,7 +117,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
         const member = async (
           tenant: string,
           principal: string,
-          company: string,
+          company: string | null,
           manage: boolean,
         ) => {
           const role = randomUUID();
@@ -139,6 +139,102 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
         await member(t1, managerB, companyB, true);
         await member(t1, reader, companyA, false);
         await member(t2, foreign, companyA, true);
+        // A tenant-wide manager, and the service principal, a member of company A
+        // (read only).
+        const wide = randomUUID();
+        await member(t1, wide, null, true);
+        await member(t1, service, companyA, false);
+
+        // One released storage per tenant: a company master (the legal-entity
+        // registry) and a company-owned customer record type.
+        const storageChunk = JSON.stringify({
+          entities: [
+            {
+              entityId: 'example.office:entity.company',
+              physicalTableName: 'test_company',
+              legalEntityMaster: {
+                fieldColumns: { status: 'status' },
+                activeStatusValue: 'active',
+              },
+            },
+            {
+              entityId: ENTITY,
+              physicalTableName: 'test_customer',
+              legalEntity: { column: 'legal_entity_id' },
+            },
+          ],
+        });
+        await admin.query(`CREATE TABLE north_star_module.test_company (tenant_id uuid, environment_id uuid,
+          record_id uuid, archived_at timestamptz, status text, PRIMARY KEY (tenant_id,environment_id,record_id))`);
+        await admin.query(`CREATE TABLE north_star_module.test_customer (tenant_id uuid, environment_id uuid,
+          legal_entity_id uuid, record_id uuid PRIMARY KEY)`);
+        const releaseContentHash = 'c'.repeat(64);
+        const chunkHash = hex(storageChunk),
+          manifestHash = 'e'.repeat(64);
+        await admin.query(
+          `INSERT INTO platform.release_artifact_blobs VALUES($1,'releaseManifest','fixture',
+          'application/vnd.northstar.canonical+json',convert_to('{}','UTF8'),2),
+          ($2,'projectionChunk','fixture','application/vnd.northstar.canonical+json',convert_to($3::text,'UTF8'),octet_length($3::text)),
+          ($4,'projectionManifest','fixture','application/vnd.northstar.canonical+json',convert_to('{}','UTF8'),2)`,
+          [releaseContentHash, chunkHash, storageChunk, manifestHash],
+        );
+        const releases = new Map<string, { releaseId: string; pointer: { pointer_id: string; fence: string } }>();
+        for (const tenant of [t1, t2]) {
+          const releaseId = randomUUID(),
+            revision = randomUUID();
+          await admin.query(
+            `INSERT INTO platform.app_package_revisions(tenant_id,revision_id,schema_version,language_version,normalization_profile_version,
+            canonicalization_profile_version,hash_algorithm,content_hash,desired_state,provenance,created_by)
+            VALUES($1,$2,'v6','v6','v1','v1','sha256',repeat('d',64),convert_to('{}','UTF8'),'firstParty',$3)`,
+            [tenant, revision, manager],
+          );
+          await admin.query(
+            `INSERT INTO platform.tenant_releases(tenant_id,environment_id,release_id,app_package_revision_id,compiler_version,
+            compiler_semantic_profile_version,output_protocol_version,content_hash,compiler_attestation_digest,verification_evidence_id,created_by)
+            VALUES($1,$2,$3,$4,'compiler/v1','profile/v1','protocol/v1',$5,repeat('b',64),gen_random_uuid(),$6)`,
+            [tenant, env, releaseId, revision, releaseContentHash, manager],
+          );
+          await admin.query(
+            `INSERT INTO platform.tenant_release_artifact_links VALUES ($1,$2,$3,$4,'projectionChunk'),($1,$2,$3,$5,'projectionManifest')`,
+            [tenant, env, releaseId, chunkHash, manifestHash],
+          );
+          await admin.query(
+            `INSERT INTO platform.tenant_release_projection_links(tenant_id,environment_id,release_id,projection_instance_id,projection_family_id,projection_manifest_hash)
+            VALUES ($1,$2,$3,'storage','northstar.compiler:projection-family.storage-target',$4)`,
+            [tenant, env, releaseId, manifestHash],
+          );
+          await admin.query(
+            `INSERT INTO platform.tenant_release_chunk_links(tenant_id,environment_id,release_id,projection_instance_id,chunk_id,chunk_hash)
+            VALUES ($1,$2,$3,'storage','payload',$4)`,
+            [tenant, env, releaseId, chunkHash],
+          );
+          const pointer = (
+            await admin.query<{ pointer_id: string; fence: string }>(
+              `UPDATE platform.active_release_pointers SET release_id=$3,fence=fence+1
+              WHERE tenant_id=$1 AND environment_id=$2 RETURNING pointer_id, fence`,
+              [tenant, env, releaseId],
+            )
+          ).rows[0]!;
+          releases.set(tenant, { releaseId, pointer });
+        }
+        for (const [tenant, company] of [
+          [t1, companyA],
+          [t1, companyB],
+          [t2, companyA],
+        ] as const)
+          await admin.query(
+            "INSERT INTO north_star_module.test_company VALUES ($1,$2,$3,NULL,'active')",
+            [tenant, env, company],
+          );
+        // A customer record of a company: the record an import writes.
+        const customer = async (company: string, tenant = t1) => {
+          const id = randomUUID();
+          await admin.query(
+            'INSERT INTO north_star_module.test_customer VALUES ($1,$2,$3,$4)',
+            [tenant, env, company, id],
+          );
+          return id;
+        };
 
         // One transaction as a login, with the trusted context set locally.
         const tx = async <T>(
@@ -214,10 +310,17 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
         // Company A's world: an active connection with a link, a run, a held
         // item, an inbox row, a subscription, a sealed secret and a mapping.
         const conn = await add(A, companyA, 'fake-books', 'realm-a');
+        // Outside a store claimed for the demo, activation needs a decision
+        // proof no product mints yet (ADR-0080; SIGNIN-1 slice 2b).
+        const unproved = await activate(A, companyA, conn).then(
+          () => 'activated',
+          (error: Error) => error.message,
+        );
+        await admin.query("SELECT platform.claim_staff_store_mode('demo')");
         await activate(A, companyA, conn);
         const connB = await add(B, companyB, 'fake-books', 'realm-b');
         await activate(B, companyB, connB);
-        const recordA = randomUUID();
+        const recordA = await customer(companyA);
         await q(
           runtime,
           A,
@@ -228,7 +331,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
           await one<{ id: string }>(
             worker,
             W1,
-            'SELECT platform.connection_run_open($1,$2,$3,NULL) AS id',
+            'SELECT platform.connection_run_open($1,$2,$3,NULL,false) AS id',
             [companyA, conn, 'import'],
           )
         ).id;
@@ -376,6 +479,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
             const added = after.filter((fact) => !prior.has(fact));
             const strange = added.filter(
               (fact) =>
+                !fact.startsWith('acl north_star_module.test_') &&
                 !/(connection|webhook)/.test(fact) ||
                 /^acl platform\.(?!connection|webhook)/.test(fact),
             );
@@ -454,26 +558,34 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
         await t.test(
           'one company per provider account, platform-wide',
           async () => {
-            await add(A, companyA, 'fake-books', 'realm-shared');
+            // A draft in another tenant reserves nothing here: no squatting.
+            const squat = await add(T2, companyA, 'fake-books', 'Realm-Shared');
+            const live = await add(A, companyA, 'fake-books', 'realm-shared');
+            await activate(A, companyA, live);
             await refused(
-              add(B, companyB, 'fake-books', 'realm-shared'),
+              add(B, companyB, 'fake-books', 'REALM-SHARED'),
               /connection\.accountTaken/,
               'a second company in the tenant took the same provider account',
             );
             await refused(
-              add(T2, companyA, 'fake-books', 'realm-shared'),
+              activate(T2, companyA, squat),
               /connection\.accountTaken/,
               'a company in another tenant took the same provider account',
             );
             // Another connector may use the same account text.
             await add(B, companyB, 'fake-shop', 'realm-shared');
+            await refused(
+              add({ t: t1, e: env, p: wide }, randomUUID(), 'fake-files', null),
+              /connection\.companyUnknown/,
+              'a connection was added for a company that does not exist',
+            );
           },
         );
 
         await t.test(
           'a link maps one external object to one record, both ways',
           async () => {
-            const other = randomUUID();
+            const other = await customer(companyA);
             await refused(
               q(
                 runtime,
@@ -537,7 +649,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
         await t.test(
           'an older external revision never overwrites a newer one',
           async () => {
-            const record = randomUUID();
+            const record = await customer(companyA);
             await q(
               runtime,
               A,
@@ -592,33 +704,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
 
         // A real trust chain: one release, the trust service writing the change
         // document of an IMPORT-channel invocation in the link's transaction.
-        const releaseId = randomUUID(),
-          revision = randomUUID(),
-          releaseContentHash = 'c'.repeat(64);
-        await admin.query(
-          `INSERT INTO platform.app_package_revisions(tenant_id,revision_id,schema_version,language_version,normalization_profile_version,
-          canonicalization_profile_version,hash_algorithm,content_hash,desired_state,provenance,created_by)
-          VALUES($1,$2,'v6','v6','v1','v1','sha256',repeat('d',64),convert_to('{}','UTF8'),'firstParty',$3)`,
-          [t1, revision, manager],
-        );
-        await admin.query(
-          `INSERT INTO platform.release_artifact_blobs VALUES($1,'releaseManifest','fixture',
-          'application/vnd.northstar.canonical+json',convert_to('{}','UTF8'),2)`,
-          [releaseContentHash],
-        );
-        await admin.query(
-          `INSERT INTO platform.tenant_releases(tenant_id,environment_id,release_id,app_package_revision_id,compiler_version,
-          compiler_semantic_profile_version,output_protocol_version,content_hash,compiler_attestation_digest,verification_evidence_id,created_by)
-          VALUES($1,$2,$3,$4,'compiler/v1','profile/v1','protocol/v1',$5,repeat('b',64),gen_random_uuid(),$6)`,
-          [t1, env, releaseId, revision, releaseContentHash, manager],
-        );
-        const pointer = (
-          await admin.query<{ pointer_id: string; fence: string }>(
-            `UPDATE platform.active_release_pointers SET release_id=$3,fence=fence+1
-            WHERE tenant_id=$1 AND environment_id=$2 RETURNING pointer_id, fence`,
-            [t1, env, releaseId],
-          )
-        ).rows[0]!;
+        const { releaseId, pointer } = releases.get(t1)!;
         await q(
           runtime,
           A,
@@ -731,7 +817,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
         await t.test(
           'the record write and its link commit in one transaction',
           async () => {
-            const together = randomUUID();
+            const together = await customer(companyA);
             await importRecord(together, { external: 'C-T1' });
             const linked = await admin.query(
               "SELECT record_id FROM platform.connection_links WHERE connection_id=$1 AND external_id='C-T1'",
@@ -739,7 +825,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
             );
             assert.equal(linked.rows[0]?.record_id, together);
             // The crash window: the record committed alone, the link later.
-            const apart = randomUUID();
+            const apart = await customer(companyA);
             const invocation = await importRecord(apart, null);
             await refused(
               q(
@@ -788,7 +874,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
               await one<{ id: string }>(
                 worker,
                 W1,
-                "SELECT platform.connection_run_open($1,$2,'import',NULL) AS id",
+                "SELECT platform.connection_run_open($1,$2,'import',NULL,true) AS id",
                 [companyA, conn],
               )
             ).id;
@@ -819,7 +905,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
               await one<{ id: string }>(
                 worker,
                 W1,
-                "SELECT platform.connection_run_open($1,$2,'import',NULL) AS id",
+                "SELECT platform.connection_run_open($1,$2,'import',NULL,true) AS id",
                 [companyA, conn],
               )
             ).id;
@@ -1177,7 +1263,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
             q(
               runtime,
               s,
-              "SELECT platform.connection_run_open($1,$2,'import',NULL)",
+              "SELECT platform.connection_run_open($1,$2,'import',NULL,true)",
               [c, conn],
               false,
             ),
