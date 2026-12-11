@@ -41,7 +41,8 @@ Branch `packet/ACCT-TAX-RETURN-1` from `origin/main` `aae9fe1a0`. Critical: `db/
 - `test/postgres/ledger-tax-return.test.ts`: 6 pass (73 s). Expected-red `run`: 4 reproduced red, killed exactly as declared, restored green.
 - `typecheck`, `eslint`, `prettier --check` on changed files: clean. `test/unit/ledger-tax-return.test.ts`: 3 pass.
 - `test:unit`: the only failures were the shallow clone (`git show` of old commits) and the not-yet-committed tree; after fetching those commits and committing, every failing file re-ran green (206 pass).
-- Architecture: harness kill/SIGINT/SIGTERM cleanup tests fail under the fake-docker shim (environment only); see final report.
+- Architecture: `expected-red-live-target` 13 pass after moving `CLASSIFIED` 680 → 684 (shared pin; parallel lanes bump it too, resolve by sum at integration); `repository-hygiene`, `ledger-journal-core`, `module-press-law`, `renumber`, `test-reachability` pass except one test needing `docker ps`; the harness kill/SIGINT/SIGTERM tests in `dependency-boundaries` fail under the fake-docker shim. Both environment only.
+- `scripts/check-records.sh`: exit 0; one build-mode warning, the dictated `CI tier: full (pending)` wording.
 - Full CI not dispatched (instruction); it rides the integration train.
 
 ## Test it yourself
@@ -56,10 +57,10 @@ Branch `packet/ACCT-TAX-RETURN-1` from `origin/main` `aae9fe1a0`. Critical: `db/
 
 ```record-claim
 {
-  "schemaVersion":"northstar.record-claim/v1","packet":"ACCT-TAX-RETURN-1","base":"aae9fe1a0a0672ab15b5ce8ef6e9083a921346d9","head":"d491c282fcc5748c47274493bceaeaf017bd1485",
+  "schemaVersion":"northstar.record-claim/v1","packet":"ACCT-TAX-RETURN-1","base":"aae9fe1a0a0672ab15b5ce8ef6e9083a921346d9","head":"e0ed31be33b5eb000a9f57a09b298b224f891121",
   "changedPaths":[
     "db/migrations/0138_ledger_tax_return.sql","db/schema.snapshot.json","package.json","packages/postgres-provider/src/ledger-tax-return-read.ts",
-    "test/architecture/repository-hygiene.test.ts","test/evidence/ACCT-TAX-RETURN-1.expected-red.json","test/helpers/reachability-producers.ts",
+    "test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/evidence/ACCT-TAX-RETURN-1.expected-red.json","test/helpers/reachability-producers.ts",
     "test/postgres/ledger-tax-return.test.ts","test/unit/ledger-tax-return.test.ts"
   ],
   "symbols":[{"path":"packages/postgres-provider/src/ledger-tax-return-read.ts","name":"taxReturnFigures"}]
