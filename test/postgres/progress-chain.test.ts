@@ -675,7 +675,11 @@ for (const names of CHAINS)
                 'UPDATE platform.progress_chain_releases SET chained=false WHERE (tenant_id,environment_id,release_id)=($1,$2,$3)',
                 [pin.tenant, pin.environment, pin.release],
               );
-              assert.equal(flipped.rowCount, 1);
+              assert.equal(
+                flipped.rowCount,
+                1,
+                'the activation wrote no decision to read',
+              );
               const decided = await conn.query<{ chained: boolean }>(
                 'SELECT north_star_internal.progress_chain_release($1) AS chained',
                 [pin.release],

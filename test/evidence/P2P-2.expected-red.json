@@ -465,6 +465,16 @@
           "file": "test/postgres/progress-chain.test.ts",
           "name": "the release dispatch is decided once, at activation / fabricator chain",
           "expected": "the activated chain release was not decided once"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "the release dispatch reads its decision / sales chain",
+          "expected": "the activation wrote no decision to read"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "the release dispatch reads its decision / fabricator chain",
+          "expected": "the activation wrote no decision to read"
         }
       ]
     },
