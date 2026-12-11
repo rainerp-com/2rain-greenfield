@@ -78,8 +78,8 @@
       "name": "declining-opening-value-formula",
       "claim": "Declining balance applies the yearly rate to the year's opening value / 12 (ruling 2026-12-11): computing each month on the current value compounds monthly and writes off less than ruled.",
       "file": "packages/domain/src/schedules/spread.ts",
-      "original": "          yearStart + ((cost - yearStart) * rn * month) / (rd * 12n);",
-      "replacement": "          previous + ((cost - previous) * rn) / (rd * 12n);",
+      "original": "        cumulative = yearStart + ((cost - yearStart) * rn * month) / (rd * 12n);",
+      "replacement": "        cumulative = previous + ((cost - previous) * rn) / (rd * 12n);",
       "test": {
         "files": ["test/unit/schedule-spread.test.ts"],
         "namePattern": "^declining balance \\(ruled\\)"
