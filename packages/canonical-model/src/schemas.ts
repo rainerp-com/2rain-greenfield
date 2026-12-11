@@ -1766,6 +1766,13 @@ const listFigureRows = z.strictObject({
   query: compositionReference('queryReference'),
   match: CanonicalIdSchema,
   quantity: CanonicalIdSchema.optional(),
+  /**
+   * `match` names the rows' many-to-one link to the listed entity instead of
+   * a text field -- a line of a record type built in Customize holds its item
+   * through a link (BOM-5 item flow). Optional v6 key; absence preserves
+   * bytes.
+   */
+  relation: z.literal(true).optional(),
 });
 /**
  * Only rows whose parent -- through the rows' relation to it -- holds one of
@@ -1926,6 +1933,12 @@ const listFigureSum = z.strictObject({
   rows: listFigureRows,
   within: listFigureWithin.optional(),
   related: listFigureRelated.optional(),
+  /**
+   * With `remaining` and no `related`: each row's quantity less this number
+   * of its own, never below zero per row -- what a line still has open when
+   * it records what is done itself (BOM-5 item flow). Optional v6 key.
+   */
+  settled: CanonicalIdSchema.optional(),
   sum: z.enum(['rows', 'related', 'remaining']),
 });
 /** A figure declared before, or an exact decimal the List's own query selects. */
@@ -2052,9 +2065,11 @@ const listFigureChoice = z.strictObject({
  * `choices` is an optional v6 key of its own (CATALOG-EXTRAS).
  */
 const listFigures = z.strictObject({
-  sums: z.array(listFigureSum).min(1).max(8),
+  // BOM-5: up to four item flows add a sum each, and Committed and On order
+  // add a total each, beside the Buying worklist's own.
+  sums: z.array(listFigureSum).min(1).max(12),
   choices: z.array(listFigureChoice).max(2).optional(),
-  totals: z.array(listFigureTotal).max(6).optional(),
+  totals: z.array(listFigureTotal).max(8).optional(),
   bands: z.array(listFigureBand).max(2).optional(),
   latest: z.array(listFigureLatest).max(2).optional(),
 });

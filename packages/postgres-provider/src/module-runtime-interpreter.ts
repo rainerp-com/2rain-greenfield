@@ -9458,7 +9458,10 @@ type StorageColumn = StorageEntity['columns'][number];
 
 interface FigureRowsPlan {
   readonly entity: StorageEntity;
-  /** The rows' text column that holds the listed record's id. */
+  /**
+   * The rows' text column that holds the listed record's id, or -- BOM-5 --
+   * the compiled relation column of their link to the listed entity.
+   */
   readonly matchColumn: string;
   readonly quantityColumn: string | null;
 }
@@ -9489,6 +9492,8 @@ interface FigureSumPlan {
   readonly rows: FigureRowsPlan;
   readonly within: FigureWithinPlan | null;
   readonly related: FigureRelatedPlan | null;
+  /** BOM-5: the rows' own settled number, subtracted in place of related rows. */
+  readonly settledColumn: string | null;
   readonly sum: 'related' | 'remaining' | 'rows';
 }
 
@@ -9619,19 +9624,42 @@ function figurePartsPlanner(
     matchFieldId: string,
     quantityFieldId?: string,
     matchMessage = 'a figure matches the listed record by a compiled text column',
+    matchThrough?: 'relation',
+    listedEntityId?: string,
   ): FigureRowsPlan => {
     const target = entityOf(queryId);
+    // BOM-5: a link of the rows to the listed entity -- its compiled
+    // relation column, compared as the listed record's identity.
+    const linked = () => {
+      const relation = storage.relations.find(
+        (candidate) =>
+          candidate.relationId === matchFieldId &&
+          candidate.sourceEntityId === target.entityId &&
+          candidate.targetEntityId === listedEntityId,
+      );
+      if (!relation)
+        return refuse(
+          matchFieldId,
+          'a figure matches the listed record through a compiled link to it',
+        );
+      return relation.relationColumn.physicalName;
+    };
     return Object.freeze({
       entity: target,
-      matchColumn: column(target, matchFieldId, ['textFieldType'], matchMessage)
-        .physicalName,
+      matchColumn:
+        matchThrough === 'relation'
+          ? linked()
+          : column(target, matchFieldId, ['textFieldType'], matchMessage)
+              .physicalName,
       quantityColumn:
         quantityFieldId === undefined
           ? null
           : column(
               target,
               quantityFieldId,
-              ['exactDecimalFieldType'],
+              matchThrough === 'relation'
+                ? ['exactDecimalFieldType', 'integerFieldType']
+                : ['exactDecimalFieldType'],
               'a figure sums a compiled exact decimal column',
             ).physicalName,
     });
@@ -9717,12 +9745,15 @@ function figurePartsPlanner(
   const sumPlan = (
     sum: Omit<SharedListFigureSum, 'figureId'>,
     matchMessage?: string,
+    listedEntityId?: string,
   ): FigureSumPlan => {
     const rows = rowsPlan(
       sum.rows.queryId,
       sum.rows.matchFieldId,
       sum.rows.quantityFieldId,
       matchMessage,
+      sum.rows.matchThrough,
+      listedEntityId,
     );
     // Related rows resolve before the parent, as the figures always have.
     const related = sum.related ? relatedPlan(sum.related, rows) : null;
@@ -9730,6 +9761,15 @@ function figurePartsPlanner(
       rows,
       within: sum.within ? withinPlan(rows, sum.within) : null,
       related,
+      settledColumn:
+        sum.settledFieldId === undefined
+          ? null
+          : column(
+              rows.entity,
+              sum.settledFieldId,
+              ['exactDecimalFieldType', 'integerFieldType'],
+              'a figure subtracts a compiled number column of its rows',
+            ).physicalName,
       sum: sum.sum,
     });
   };
@@ -9846,7 +9886,10 @@ function listFiguresPlan(
     }),
   );
   const sums = requested.sums.map((sum) =>
-    Object.freeze({ figureId: sum.figureId, ...sumPlan(sum) }),
+    Object.freeze({
+      figureId: sum.figureId,
+      ...sumPlan(sum, undefined, entity.entityId),
+    }),
   );
   const totals = (requested.totals ?? []).map((total) =>
     Object.freeze({
@@ -10026,7 +10069,9 @@ function figureSumSql(
         readScope,
         values,
       )
-    : null;
+    : sum.settledColumn
+      ? `coalesce(${qualified(aliases.rows, sum.settledColumn)}, 0)`
+      : null;
   const term =
     sum.sum === 'rows'
       ? quantity!
