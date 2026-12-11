@@ -180,6 +180,10 @@ import {
   COST_OBJECT_QUERY_READER,
 } from '../../canonical-model/src/ledger-cost-object.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
+import {
+  declaresMineThrough,
+  MINE_THROUGH_QUERY_READER,
+} from '../../canonical-model/src/surface-list.js';
 import { timeClockDeclarationProblem } from '../../canonical-model/src/time-clock.js';
 import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js';
 import { linkedStepProblem } from './linked-step-admission.js';
@@ -2040,7 +2044,11 @@ function decorateV3ProjectionPlans(
       };
       return {
         ...plan,
-        ...(costObjects || hasReadModels || hasListSums || rollups.size > 0
+        ...(costObjects ||
+        hasReadModels ||
+        hasListSums ||
+        rollups.size > 0 ||
+        declaresMineThrough(packageRevision)
           ? {
               requiredRuntimeCapability: {
                 capabilityId: 'northstar.runtime:capability.query-catalog',
@@ -2069,6 +2077,10 @@ function decorateV3ProjectionPlans(
                   rollups.size > 0 ? ROLLUP_QUERY_READER : 0,
                   derivedTotals.size > 0 ? DERIVED_TOTAL_QUERY_READER : 0,
                   filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
+                  // SDG-S3b: a "mine" view through a link joins its record.
+                  declaresMineThrough(packageRevision)
+                    ? MINE_THROUGH_QUERY_READER
+                    : 0,
                 ),
               },
             }
@@ -2783,6 +2795,7 @@ function verifyCompleteness(
     hasBookingAvailability(packageRevision)
       ? bookingAvailabilityReaderFloor(packageRevision)
       : 0,
+    declaresMineThrough(packageRevision) ? MINE_THROUGH_QUERY_READER : 0,
   );
   const queryFloor = floorFor(PROJECTION_FAMILY_IDS.queryCatalog);
   const lineFloors = lineTotalsReaderFloors(packageRevision);

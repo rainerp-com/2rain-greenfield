@@ -186,7 +186,28 @@ export interface SharedListBeforeFilter {
 export type SharedListViewerFilter = {
   readonly fieldId: string;
   readonly operand: ViewerOperandId;
+  /**
+   * SDG-S3b: `fieldId` is a link of the record ONE to-one link away, read
+   * through `relationId` of the listed record and authorized as `queryId`
+   * (the linked record's own list query). Unreadable: the view is empty.
+   */
+  readonly through?: SharedListViewerThrough;
 };
+
+export type SharedListViewerThrough = {
+  readonly relationId: string;
+  readonly queryId: string;
+};
+
+/**
+ * SDG-S3b: the gateway's answer for one viewer hop: the linked record's
+ * entity, and whether the viewer may read it for the companies the List
+ * reads. A hop that is not readable makes its filter match nothing.
+ */
+export interface AuthorizedSharedListViewerHop extends SharedListViewerThrough {
+  readonly targetEntityId: string;
+  readonly readable: boolean;
+}
 
 export type SharedListViewCount = {
   readonly viewId: string;
@@ -269,6 +290,8 @@ export interface AuthorizedSharedListRequest {
   readonly progress?: AuthorizedSharedListProgress;
   readonly figures?: AuthorizedSharedListFigures;
   readonly searchChildren?: readonly AuthorizedSharedListSearchChild[];
+  /** SDG-S3b: one entry per distinct viewer hop the request names. */
+  readonly viewerHops?: readonly AuthorizedSharedListViewerHop[];
 }
 
 export interface SharedListCoverage {
@@ -987,8 +1010,29 @@ function parseViewerFilters(
   return Object.freeze(
     value.map((entry) => {
       if (!isRecord(entry)) throw malformed('viewer filter must be an object');
-      assertExactKeys(entry, ['fieldId', 'operand']);
+      assertExactKeys(
+        entry,
+        entry.through === undefined
+          ? ['fieldId', 'operand']
+          : ['fieldId', 'operand', 'through'],
+      );
       assertCanonicalId(entry.fieldId, 'viewer filter fieldId');
+      let through: SharedListViewerThrough | undefined;
+      if (entry.through !== undefined) {
+        const hop = entry.through;
+        if (!isRecord(hop))
+          throw malformed('viewer filter through must be an object');
+        assertExactKeys(hop, ['queryId', 'relationId']);
+        assertCanonicalId(hop.relationId, 'viewer filter through relationId');
+        assertCanonicalId(hop.queryId, 'viewer filter through queryId');
+        // Only the linked-record operand reads a link, here or one away.
+        if (entry.operand !== CONTEXT_OPERAND_IDS.currentRecord)
+          throw malformed('a viewer filter through a link reads a linked record');
+        through = Object.freeze({
+          relationId: hop.relationId as string,
+          queryId: hop.queryId as string,
+        });
+      }
       if (
         typeof entry.operand !== 'string' ||
         !(VIEWER_OPERAND_IDS as readonly string[]).includes(entry.operand)
@@ -1000,6 +1044,7 @@ function parseViewerFilters(
       return Object.freeze({
         fieldId: entry.fieldId,
         operand: entry.operand as ViewerOperandId,
+        ...(through ? { through } : {}),
       });
     }),
   );

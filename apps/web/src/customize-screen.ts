@@ -218,6 +218,7 @@ interface CustomizationTargets {
       readonly mine?: readonly {
         readonly field: string;
         readonly label: string;
+        readonly through?: string;
       }[];
     };
   }[];
@@ -1462,7 +1463,8 @@ async function savedViewForm(
   const mine = (view.mine ?? [])
     .map(
       (link, index) =>
-        `<label for="saved-view-mine-${index}"><input type="checkbox" id="saved-view-mine-${index}" name="view_mine:${escapeHtml(link.field)}" value="on"> Only records where ${escapeHtml(link.label)} is the person looking</label>`,
+        // SDG-S3b: 'mine' through a link names the link after a bar.
+        `<label for="saved-view-mine-${index}"><input type="checkbox" id="saved-view-mine-${index}" name="view_mine:${escapeHtml(link.field)}${link.through ? `|${escapeHtml(link.through)}` : ''}" value="on"> Only records where ${link.through ? 'the ' : ''}${escapeHtml(link.label)} is the person looking</label>`,
     )
     .join(' ');
   return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
@@ -1780,19 +1782,22 @@ export function patchFromForm(
         ),
         filters: Object.entries(form).flatMap<
           | { field: string; value: string }
-          | { field: string; viewer: 'linkedRecord' }
-        >(([key, value]) =>
-          key.startsWith('view_filter:') && value
-            ? [{ field: key.slice('view_filter:'.length), value }]
-            : key.startsWith('view_mine:') && value === 'on'
-              ? [
-                  {
-                    field: key.slice('view_mine:'.length),
-                    viewer: 'linkedRecord' as const,
-                  },
-                ]
-              : [],
-        ),
+          | { field: string; viewer: 'linkedRecord'; through?: string }
+        >(([key, value]) => {
+          if (key.startsWith('view_filter:') && value)
+            return [{ field: key.slice('view_filter:'.length), value }];
+          if (!key.startsWith('view_mine:') || value !== 'on') return [];
+          const [field = '', through] = key
+            .slice('view_mine:'.length)
+            .split('|');
+          return [
+            {
+              field,
+              viewer: 'linkedRecord' as const,
+              ...(through ? { through } : {}),
+            },
+          ];
+        }),
       };
     case 'arrangeLayout': {
       if (form.formLayout)

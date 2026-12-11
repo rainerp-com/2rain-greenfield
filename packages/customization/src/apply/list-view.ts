@@ -5,6 +5,7 @@
 import {
   CONTEXT_OPERAND_IDS,
   isViewerOperand,
+  mineThroughOptions,
 } from '@north-star/canonical-model';
 import type { CustomizationPatch } from '../patch.js';
 import { unsupported } from '../patch.js';
@@ -352,6 +353,88 @@ export function saveListView(
   return null;
 }
 
+type ViewFilter = {
+  field: string;
+  value: string;
+  through?: {
+    relation: string;
+    query: { kind: 'queryReference'; schemaVersion: string; targetId: string };
+  };
+};
+
+/** SDG-S3b: an owner's name for a link: its column heading, else its id. */
+function linkName(authored: Json, relationId: string): string {
+  for (const surface of list(authored, 'surfaces')) {
+    const column = (
+      ((surface.list as Json | undefined)?.columns as Json[] | undefined) ?? []
+    ).find((candidate) => candidate.field === relationId);
+    if (typeof column?.label === 'string') return column.label;
+  }
+  const words = (localOf(relationId).split('_').at(-1) ?? relationId).trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * SDG-S3b: 'mine' through ONE to-one link (Stop -> Trip -> Driver). The view
+ * stores the hop and the linked record's own list query; the person looking
+ * must be allowed to read that list, or the view shows them nothing.
+ * Eligibility is the canonical rule's (`mineThroughOptions`), so what is
+ * admitted here compiles.
+ */
+function resolveMineThrough(
+  authored: Json,
+  query: Json,
+  recordLabel: string,
+  field: string,
+  through: string,
+): ViewFilter | string {
+  const relations = list(authored, 'relations');
+  const hop = relations.find((candidate) => candidate.relationId === through);
+  const entityId = String((query.sourceEntity as Json).targetId);
+  const target = list(authored, 'entities').find(
+    (candidate) =>
+      candidate.entityId === (hop?.targetEntity as Json | undefined)?.targetId,
+  );
+  if (
+    !hop ||
+    (hop.sourceEntity as Json).targetId !== entityId ||
+    hop.cardinality !== 'manyToOne' ||
+    !target
+  )
+    return `'Mine' through a link needs a link from ${recordLabel} to one other record. ${linkName(authored, through)} is not one.`;
+  const targetLabel = String(target.label ?? 'linked record');
+  const options = mineThroughOptions(authored, String(query.queryId)).filter(
+    (option) => option.through === through,
+  );
+  const link = relations.find((candidate) => candidate.relationId === field);
+  const workers = list(authored, 'entities').find(
+    (candidate) =>
+      candidate.entityId === (link?.targetEntity as Json | undefined)?.targetId,
+  );
+  if (
+    !link ||
+    (link.sourceEntity as Json).targetId !== target.entityId ||
+    link.cardinality !== 'manyToOne' ||
+    !workers?.accountLinkTarget
+  )
+    return `Only a link to your workers can mean 'mine'. ${targetLabel} has no such link named ${linkName(authored, field)}.`;
+  const option = options.find((candidate) => candidate.field === field);
+  if (!option)
+    return `'Mine' through ${targetLabel} needs a link that is in use and a ${targetLabel} list everyone with access can read, in the same company as ${recordLabel}.`;
+  return {
+    field,
+    value: CONTEXT_OPERAND_IDS.currentRecord,
+    through: {
+      relation: through,
+      query: {
+        kind: 'queryReference',
+        schemaVersion: version,
+        targetId: option.queryId,
+      },
+    },
+  };
+}
+
 const BAD_FILTER =
   "A view can filter on a choice or on status, or on 'mine' through a worker link. Nothing else yet.";
 
@@ -372,7 +455,7 @@ function resolveViewFilters(
   query: Json,
   declared: Json,
   entries: Extract<CustomizationPatch, { kind: 'saveListView' }>['filters'],
-): { filters: { field: string; value: string }[] } | { refusal: Outcome } {
+): { filters: ViewFilter[] } | { refusal: Outcome } {
   const bad = (message: string) => ({
     refusal: refusal('CUSTOMIZE_LIST_VIEW_INVALID', message),
   });
@@ -425,9 +508,21 @@ function resolveViewFilters(
     };
   };
   const selections = query.selections as Json[];
-  const out: { field: string; value: string }[] = [];
+  const out: ViewFilter[] = [];
   for (const entry of entries) {
     const { field } = entry;
+    if ('viewer' in entry && entry.through !== undefined) {
+      const resolved = resolveMineThrough(
+        authored,
+        query,
+        recordLabel,
+        field,
+        entry.through,
+      );
+      if (typeof resolved === 'string') return bad(resolved);
+      out.push(resolved);
+      continue;
+    }
     const relation = list(authored, 'relations').find(
       (candidate) => candidate.relationId === field,
     );

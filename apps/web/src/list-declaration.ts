@@ -710,7 +710,21 @@ export function declaredViewerFilters(
   return Object.freeze(
     (view?.filters ?? []).flatMap((filter) =>
       isViewerOperand(filter.value)
-        ? [Object.freeze({ fieldId: filter.field, operand: filter.value })]
+        ? [
+            Object.freeze({
+              fieldId: filter.field,
+              operand: filter.value,
+              // SDG-S3b: 'mine' through a link names the hop and its reader.
+              ...(filter.through
+                ? {
+                    through: Object.freeze({
+                      relationId: filter.through.relation,
+                      queryId: filter.through.query.targetId,
+                    }),
+                  }
+                : {}),
+            }),
+          ]
         : [],
     ),
   );

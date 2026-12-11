@@ -101,6 +101,7 @@ import {
   type AuthorizedSharedListProgress,
   type AuthorizedSharedListRelatedFilter,
   type AuthorizedSharedListSearchChild,
+  type AuthorizedSharedListViewerHop,
   type AuthorizedSharedListReferenceLabel,
   type AuthorizedSharedListRequest,
   type SharedListCoverage,
@@ -2620,9 +2621,58 @@ async function authorizeSharedListProjection(
       }),
     );
   }
+  // SDG-S3b (G16 linked read): "mine" through a link reads the linked record
+  // in the listed row's company. The viewer must be allowed to read that
+  // record's own list query for the companies the List reads; when not, the
+  // filter matches nothing (the view is empty), never a wider read. Not
+  // refused: a person who may not read Trips still opens their Stops list.
+  const viewerHops: AuthorizedSharedListViewerHop[] = [];
+  for (const filter of [
+    ...(query.viewerFilters ?? []),
+    ...(query.viewCounts ?? []).flatMap((count) => count.viewerFilters ?? []),
+  ]) {
+    const hop = filter.through;
+    if (
+      !hop ||
+      viewerHops.some(
+        (seen) =>
+          seen.relationId === hop.relationId && seen.queryId === hop.queryId,
+      )
+    )
+      continue;
+    const authorized = await authorizeDependentRead(
+      currentPolicy,
+      view,
+      hop.queryId,
+      {
+        fieldIds: new Set<string>(),
+        relationIds: new Set([filter.fieldId]),
+        label: false,
+      },
+      scope,
+      'registeredSemanticDependentReadPolicyInput',
+      observePredicateReceipt,
+    );
+    const hopDefinition = registeredQueryFromPinnedView(view, hop.queryId);
+    viewerHops.push(
+      Object.freeze({
+        relationId: hop.relationId,
+        queryId: hop.queryId,
+        targetEntityId: authorized.sourceEntityId,
+        // A company-scoped read is never decided without the companies.
+        readable:
+          authorized.decision === 'ALLOW' &&
+          authorized.predicateAccepted &&
+          (hopDefinition?.legalEntityScope === undefined || scope !== null),
+      }),
+    );
+  }
   return Object.freeze({
     query,
     relationLabels: Object.freeze(relationLabels),
+    ...(viewerHops.length > 0
+      ? { viewerHops: Object.freeze(viewerHops) }
+      : {}),
     ...(query.referenceLabels
       ? { referenceLabels: Object.freeze(referenceLabels) }
       : {}),

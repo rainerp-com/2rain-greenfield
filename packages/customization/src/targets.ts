@@ -4,6 +4,7 @@ import {
   type ResourceRowsTarget,
 } from './resource-rows-revision.js';
 import { templateFieldIds } from '../../canonical-model/src/document-template-schema.js';
+import { mineThroughOptions } from '../../canonical-model/src/surface-list.js';
 import {
   timeEntriesChange,
   timeEntriesTargets,
@@ -256,10 +257,15 @@ export interface CustomizationTargets {
         readonly status: boolean;
         readonly options: readonly { value: string; label: string }[];
       }[];
-      /** LIST-FILTERS: links to the workers a view can read as 'mine'. */
+      /**
+       * LIST-FILTERS: links to the workers a view can read as 'mine'.
+       * SDG-S3b: `through` is the link to the record whose worker link
+       * `field` is ("worker of the linked Trip").
+       */
       readonly mine?: readonly {
         readonly field: string;
         readonly label: string;
+        readonly through?: string;
       }[];
     };
   }[];
@@ -966,7 +972,20 @@ export function customizationTargets(definition: {
         ...(((declared?.views as Json[] | undefined)?.filter(
           (view) => view.layout,
         ).length ?? 0) < 8 && visible.length > 0
-          ? { savedView: { columns: visible, filters, choices, mine } }
+          ? {
+              savedView: {
+                columns: visible,
+                filters,
+                choices,
+                mine: [
+                  ...mine,
+                  ...mineThroughTargets(
+                    definition,
+                    String((surface.dataSource as Json).targetId),
+                  ),
+                ],
+              },
+            }
           : {}),
       };
     })
@@ -1298,4 +1317,36 @@ function workLogOffers(definition: unknown): {
   } catch {
     return {};
   }
+}
+
+/**
+ * SDG-S3b: 'mine' through one link, offered as "Driver of the linked Trip".
+ * The same rule the canonical List and Customize apply use, so every option
+ * offered here saves and compiles.
+ */
+function mineThroughTargets(
+  definition: Parameters<typeof customizationTargets>[0],
+  listQueryId: string,
+): { field: string; label: string; through: string }[] {
+  const name = (relationId: string) => {
+    for (const surface of (definition.surfaces ?? []) as Json[]) {
+      const column = (
+        ((surface.list as Json | undefined)?.columns as Json[] | undefined) ??
+        []
+      ).find((candidate) => candidate.field === relationId);
+      if (typeof column?.label === 'string') return column.label;
+    }
+    const word = relationId.split('_').at(-1) ?? relationId;
+    return word.charAt(0).toUpperCase() + word.slice(1);
+  };
+  return mineThroughOptions(definition, listQueryId).map((option) => {
+    const target = definition.entities.find(
+      (entity) => entity.entityId === option.targetEntityId,
+    );
+    return {
+      field: option.field,
+      through: option.through,
+      label: `${name(option.field)} of the linked ${String(target?.label ?? name(option.through))}`,
+    };
+  });
 }

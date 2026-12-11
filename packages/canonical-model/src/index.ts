@@ -241,7 +241,13 @@ export {
   type DocumentTemplateRevision,
 } from './document-template-schema.js';
 export * from './surface-presentation-schema.js';
-export { listNeedsListFilterReader } from './surface-list.js';
+export {
+  declaresMineThrough,
+  listNeedsListFilterReader,
+  MINE_THROUGH_QUERY_READER,
+  mineThroughOptions,
+  type MineThroughOption,
+} from './surface-list.js';
 export * from './surface-presentation.js';
 export {
   SurfacePresentationRevisionSchema,

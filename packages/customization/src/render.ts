@@ -1584,10 +1584,30 @@ export function renderReleaseDiff(input: {
           lines.push(
             `  Sort: ${layout.sort.map(({ columnId, direction }) => `${String(headings.get(columnId))} ${direction}`).join(', ')}.`,
           );
-        for (const { field, value } of view.filters as {
+        for (const { field, value, through } of view.filters as {
           field: string;
           value: string;
+          through?: { relation: string };
         }[]) {
+          // SDG-S3b: 'mine' through a link names the linked record type.
+          if (through) {
+            const hop = (to.relations ?? []).find(
+              (relation) => relation.relationId === through.relation,
+            );
+            const linked = to.entities.find(
+              (entity) =>
+                entity.entityId ===
+                (hop?.targetEntity as Json | undefined)?.targetId,
+            );
+            const word = (id: string) => {
+              const last = id.split('_').at(-1) ?? id;
+              return last.charAt(0).toUpperCase() + last.slice(1);
+            };
+            lines.push(
+              `  Filter: the ${word(field)} of the linked ${String(linked?.label ?? word(through.relation))} is ${viewerOperandLabel(value) ?? value}.`,
+            );
+            continue;
+          }
           const declared = (
             list!.filters as {
               field: string;

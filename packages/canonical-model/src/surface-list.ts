@@ -53,6 +53,9 @@ export function listNeedsListFilterReader(list: unknown): boolean {
       Array.isArray(view.filters) &&
       view.filters.some((filter) => {
         if (!isObject(filter) || typeof filter.value !== 'string') return false;
+        // SDG-S3b: 'mine' through a link compares a link of the linked record.
+        if (isViewerOperand(filter.value) && isObject(filter.through))
+          return true;
         if (isViewerOperand(filter.value))
           return columns.some(
             (column) =>
@@ -65,6 +68,143 @@ export function listNeedsListFilterReader(list: unknown): boolean {
         return isObject(view.layout) && !offered(filter.field, filter.value);
       }),
   );
+}
+
+/**
+ * SDG-S3b: the query-catalog rung of a "mine" view that reads its worker link
+ * one to-one link away (Stop -> Trip -> Driver). An older runtime does not
+ * join the linked record or authorize its read, so it refuses the release.
+ */
+export const MINE_THROUGH_QUERY_READER = 19;
+
+/**
+ * SDG-S3b: whether a stored package declares a "mine" view through a link.
+ * Written over the stored JSON shape so the compiler and the release
+ * repository ask the same question of the same bytes.
+ */
+export function declaresMineThrough(definition: unknown): boolean {
+  return (
+    isObject(definition) &&
+    Array.isArray(definition.surfaces) &&
+    definition.surfaces.some(
+      (surface) =>
+        isObject(surface) &&
+        isObject(surface.list) &&
+        Array.isArray(surface.list.views) &&
+        surface.list.views.some(
+          (view) =>
+            isObject(view) &&
+            Array.isArray(view.filters) &&
+            view.filters.some(
+              (filter) => isObject(filter) && isObject(filter.through),
+            ),
+        ),
+    )
+  );
+}
+
+/** SDG-S3b: one way a list of `listQueryId` can say 'mine' through a link. */
+export interface MineThroughOption {
+  /** The to-one link of the listed record type (Stop -> Trip). */
+  readonly through: string;
+  /** The linked record's link to the workers (Trip -> Driver). */
+  readonly field: string;
+  /** The linked record's own list query the viewer must be allowed to read. */
+  readonly queryId: string;
+  readonly targetEntityId: string;
+}
+
+/**
+ * SDG-S3b: every "mine through a link" a list may declare, over the authored
+ * or normalized JSON shape (an absent lifecycle is active, an absent query
+ * filter is `true`), so Customize offers and admits exactly what
+ * `validateSurfaceLists` accepts.
+ */
+export function mineThroughOptions(
+  definition: unknown,
+  listQueryId: string,
+): readonly MineThroughOption[] {
+  if (!isObject(definition)) return [];
+  const array = (key: string): Record<string, unknown>[] =>
+    Array.isArray(definition[key])
+      ? (definition[key] as unknown[]).filter(isObject)
+      : [];
+  const targetOf = (value: unknown) =>
+    isObject(value) && typeof value.targetId === 'string'
+      ? value.targetId
+      : undefined;
+  const active = (value: Record<string, unknown>) =>
+    value.lifecycle === undefined || value.lifecycle === 'active';
+  const entities = array('entities');
+  const queries = array('queries');
+  const relations = array('relations').filter(
+    (relation) =>
+      active(relation) &&
+      relation.cardinality === 'manyToOne' &&
+      (relation.ownership === undefined || relation.ownership === 'reference'),
+  );
+  const listed = queries.find((query) => query.queryId === listQueryId);
+  const listedEntity = targetOf(listed?.sourceEntity);
+  if (!listed || !listedEntity) return [];
+  const owned = (entityId: string) =>
+    entities.some(
+      (entity) =>
+        entity.entityId === entityId &&
+        entity.companyOwnership === 'entityOwned',
+    );
+  const workers = new Set(
+    entities
+      .filter((entity) => isObject(entity.accountLinkTarget))
+      .map((entity) => String(entity.entityId)),
+  );
+  return relations.flatMap((hop) => {
+    const targetEntityId = targetOf(hop.targetEntity);
+    if (
+      targetOf(hop.sourceEntity) !== listedEntity ||
+      !targetEntityId ||
+      !entities.some(
+        (entity) => entity.entityId === targetEntityId && active(entity),
+      )
+    )
+      return [];
+    const ownedTarget = owned(targetEntityId);
+    if (
+      ownedTarget &&
+      (!owned(listedEntity) || !isObject(listed.legalEntityScope))
+    )
+      return [];
+    const reader = queries
+      .filter(
+        (query) =>
+          active(query) &&
+          query.tier === 'q0' &&
+          query.queryType === 'list' &&
+          targetOf(query.sourceEntity) === targetEntityId &&
+          query.readModel === undefined &&
+          (query.filter === undefined ||
+            (isObject(query.filter) &&
+              query.filter.kind === 'booleanPredicate' &&
+              query.filter.value === true)) &&
+          isObject(query.legalEntityScope) === ownedTarget,
+      )
+      .map((query) => String(query.queryId))
+      .sort(compareCodeUnits)[0];
+    if (!reader) return [];
+    return relations
+      .filter(
+        (link) =>
+          targetOf(link.sourceEntity) === targetEntityId &&
+          workers.has(targetOf(link.targetEntity) ?? ''),
+      )
+      .map((link) =>
+        Object.freeze({
+          through: String(hop.relationId),
+          field: String(link.relationId),
+          queryId: reader,
+          targetEntityId,
+        }),
+      );
+  });
 }
 
 /** A to-one reference link from `source` to the entity declaring the account link. */
@@ -406,6 +546,85 @@ export function validateSurfaceLists(
       )
         fail(subject, 'an enumeration filter value is one of its options');
     };
+    // SDG-S3b (G16 linked read, a new consumer): "mine" through ONE to-one
+    // link of this record type to a record whose own link names the worker.
+    // The hop is read through the target's declared list query, which shows
+    // the whole record type, in the listed row's company: a company-owned
+    // target only from a company-owned, company-scoped list (the link's key
+    // carries the company), a shared target through an unscoped query.
+    const mineThrough = (
+      filter: SurfaceList['views'][number]['filters'][number],
+      subject: string,
+    ) => {
+      const through = filter.through!;
+      if (filter.value !== CONTEXT_OPERAND_IDS.currentRecord)
+        fail(subject, 'a link is compared to the linked record only');
+      const hop = relations.get(through.relation);
+      if (
+        !hop ||
+        hop.lifecycle !== 'active' ||
+        hop.ownership !== 'reference' ||
+        hop.cardinality !== 'manyToOne' ||
+        String(hop.sourceEntity.targetId) !==
+          String(query.sourceEntity.targetId)
+      )
+        fail(
+          subject,
+          "'mine' through a link uses an active to-one link of this record type",
+        );
+      const targetId = String(hop!.targetEntity.targetId);
+      const target = model.entities.find(
+        (entity) =>
+          String(entity.entityId) === targetId && entity.lifecycle === 'active',
+      );
+      const link = relations.get(filter.field);
+      if (
+        !target ||
+        !link ||
+        link.lifecycle !== 'active' ||
+        link.ownership !== 'reference' ||
+        !isViewerLink(link, targetId, model)
+      )
+        fail(
+          subject,
+          "'mine' through a link compares the linked record's link to the account-link entity",
+        );
+      const companyOwned = (entityId: string) =>
+        model.entities.some(
+          (entity) =>
+            String(entity.entityId) === entityId &&
+            'companyOwnership' in entity &&
+            entity.companyOwnership === 'entityOwned',
+        );
+      const ownedTarget = companyOwned(targetId);
+      if (
+        ownedTarget &&
+        (!companyOwned(String(query.sourceEntity.targetId)) ||
+          !('legalEntityScope' in query && query.legalEntityScope))
+      )
+        fail(
+          subject,
+          "'mine' through a link to a company's record reads it from a company-scoped list of that company's records",
+        );
+      const reader = queries.get(String(through.query.targetId));
+      if (
+        !reader ||
+        reader.lifecycle !== 'active' ||
+        reader.tier !== 'q0' ||
+        reader.queryType !== 'list' ||
+        String(reader.sourceEntity.targetId) !== targetId ||
+        'readModel' in reader ||
+        reader.filter?.kind !== 'booleanPredicate' ||
+        reader.filter.value !== true ||
+        (ownedTarget
+          ? !('legalEntityScope' in reader && reader.legalEntityScope)
+          : 'legalEntityScope' in reader && reader.legalEntityScope)
+      )
+        fail(
+          subject,
+          "'mine' through a link reads the linked record through its own active, unfiltered list query",
+        );
+    };
     unique(
       list.views.map((view) => view.viewId),
       id,
@@ -427,7 +646,8 @@ export function validateSurfaceLists(
         'view filter fields',
       );
       for (const filter of view.filters)
-        filterable(filter.field, filter.value, view.viewId);
+        if (filter.through) mineThrough(filter, view.viewId);
+        else filterable(filter.field, filter.value, view.viewId);
       if (view.layout) {
         if (view.open || view.before || view.band || view.supply)
           fail(

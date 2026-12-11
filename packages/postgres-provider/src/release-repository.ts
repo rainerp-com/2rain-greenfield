@@ -188,6 +188,8 @@ import {
   VIEWER_FILTER_SURFACE_READER,
   LIST_FILTER_SURFACE_READER,
   listNeedsListFilterReader,
+  declaresMineThrough,
+  MINE_THROUGH_QUERY_READER,
   isViewerOperand,
   UNIQUE_SCOPE_SURFACE_READER,
   REPORT_SOURCE_READER,
@@ -1908,6 +1910,8 @@ function verifyFormulaProjectionReference(
     hasBookingAvailability(normalized)
       ? bookingAvailabilityReaderFloor(normalized)
       : 0,
+    // SDG-S3b: a "mine" view through a link needs the reader that joins it.
+    declaresMineThrough(normalized) ? MINE_THROUGH_QUERY_READER : 0,
   );
   // OPEN-ITEM-1: the open-item reader is the operation floor below the
   // document-posting reader.

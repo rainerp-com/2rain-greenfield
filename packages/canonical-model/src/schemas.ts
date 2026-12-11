@@ -1758,6 +1758,20 @@ const listFieldValue = z.strictObject({
   value: z.string().min(1).max(240),
 });
 /**
+ * A saved view's filter. SDG-S3b: a "mine" filter may compare a worker link of
+ * the record ONE to-one link away (`through`: Stop -> Trip -> Driver), read
+ * through that record's own declared list query, which the viewer must be
+ * allowed to read (G16 linked read; optional v6 key, query rung).
+ */
+const listViewFilter = listFieldValue.extend({
+  through: z
+    .strictObject({
+      relation: CanonicalIdSchema,
+      query: compositionReference('queryReference'),
+    })
+    .optional(),
+});
+/**
  * The rows of a declared list query that hold the listed record's id in one of
  * their own text fields -- an item's stock balances, reservations and order
  * lines hold the item as plain text -- and, when summed, their quantity.
@@ -2090,7 +2104,7 @@ export const SurfaceListSchema = z.strictObject({
         viewId: CanonicalIdSchema,
         label: LabelSchema,
         orderKey: boundedOrderKey,
-        filters: z.array(listFieldValue).max(3),
+        filters: z.array(listViewFilter).max(3),
         /** A saved selection and default order over this List's columns. */
         layout: z
           .strictObject({

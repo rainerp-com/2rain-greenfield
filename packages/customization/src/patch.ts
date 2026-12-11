@@ -448,6 +448,9 @@ const saveListView = z.strictObject({
         z.strictObject({
           field: canonicalId,
           viewer: z.literal('linkedRecord'),
+          // SDG-S3b: `field` is the worker link of the record this one links
+          // to through `through` (Stop -> Trip -> Driver).
+          through: canonicalId.optional(),
         }),
       ]),
     )

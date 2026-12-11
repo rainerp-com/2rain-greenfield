@@ -10620,10 +10620,69 @@ async function listSharedRecords(
   // transaction, from the verified principal and the live account link; the
   // request never carried the person, and the answer never echoes them.
   const viewer = await resolveViewerBinding(client, list.query);
+  // SDG-S3b (G16 linked read): "mine" through ONE to-one link. Both links are
+  // resolved against the pinned compiled relations (the hop from this entity
+  // to the gateway-authorized linked entity, the worker link from there to the
+  // account-link entity); anything else is refused, never ignored. The linked
+  // record is read live, in the listed row's own company when it is
+  // company-owned. A hop the viewer may not read matches nothing: the view is
+  // empty, never a wider read.
+  const viewerHopFilter = (
+    filter: SharedListViewerFilter,
+    operands: unknown[],
+  ): string => {
+    const through = filter.through!;
+    const hop = list.viewerHops?.find(
+      (candidate) =>
+        candidate.relationId === through.relationId &&
+        candidate.queryId === through.queryId,
+    );
+    const via = hop
+      ? storage?.relations.find(
+          (candidate) =>
+            candidate.relationId === through.relationId &&
+            candidate.sourceEntityId === entity.entityId &&
+            candidate.targetEntityId === hop.targetEntityId,
+        )
+      : undefined;
+    const link =
+      hop && filter.operand === CONTEXT_OPERAND_IDS.currentRecord
+        ? storage?.relations.find(
+            (candidate) =>
+              candidate.relationId === filter.fieldId &&
+              candidate.sourceEntityId === hop.targetEntityId &&
+              candidate.targetEntityId === storage.accountLinkTarget?.entityId,
+          )
+        : undefined;
+    if (!storage || !hop || !via || !link)
+      throw failure(
+        'MODULE_LIST_FIELD_INVALID',
+        'A viewer filter through a link must name a link of this record type to a record linked to the account-link entity',
+        filter.fieldId,
+      );
+    if (!hop.readable || viewer.record === null) return 'false';
+    const target = requiredEntity(storage, hop.targetEntityId);
+    const targetCompany = legalEntityReadScopeRequirement(target)?.column;
+    const sourceCompany = legalEntityReadScopeRequirement(entity)?.column;
+    // A company's record is read only in the listed row's own company.
+    if (targetCompany && !sourceCompany) return 'false';
+    const alias = 'table_viewer_hop';
+    return `EXISTS (SELECT 1 FROM north_star_module.${quoted(target.physicalTableName)} AS ${quoted(alias)}
+        WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
+          AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
+          AND ${qualified(alias, target.recordIdentity.column)} = ${qualified(sourceAlias, via.relationColumn.physicalName)}
+          AND ${qualified(alias, target.archive.archivedAtColumn)} IS NULL${
+            targetCompany
+              ? `\n          AND ${qualified(alias, targetCompany)} = ${qualified(sourceAlias, sourceCompany!)}`
+              : ''
+          }
+          AND ${qualified(alias, link.relationColumn.physicalName)} = ${parameter(operands, viewer.record)}::uuid)`;
+  };
   const viewerFilter = (
     filter: SharedListViewerFilter,
     operands: unknown[],
   ): string => {
+    if (filter.through) return viewerHopFilter(filter, operands);
     const column = selectedColumns.find(
       (candidate) => candidate.canonicalFieldId === filter.fieldId,
     );
