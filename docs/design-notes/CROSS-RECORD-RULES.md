@@ -228,7 +228,7 @@ anchors only (`I:4748`). The design:
 - A refused move stores nothing (rollback; no receipt), so a retry with the same request key re-evaluates and passes
   once the blocker clears. A succeeded move replays its stored receipt; the guard is not re-run on replay.
 - Upgrade replay: `guardMove` joins `UPGRADE_PATCH_KINDS` (`packages/customization/src/upgrade-diagnostics.ts:30`
-  list); its rule id is derived (`{ns}:rule.guard_{entity}_{action}_{n}`), recorded once at save, never re-minted.
+  list); its rule id is derived (`{ns}:rule.custom_guard_{type}_{action}_{n}`, S1) by counting the rules already there, so a replay of the same chain derives the same id; if an earlier rule on the same type and action drops out on upgrade, later ones renumber (S1 review). Storing the id in the member is an S2 option.
 
 ### 2.7 Storage, migration, rung
 
@@ -473,7 +473,7 @@ block (A12), `ownIn`, the rung, C-a4, C-a5, C-a6.
 *Test it yourself:* Assembly gets "every Fabrication on this Assembly is Done"; add two Fabrications, finish one, press
 Start: refused naming the other, *"and others are too"* absent; finish it, Start passes.
 
-**S3 — stage narrowing runtime** (L, Critical by nature). `narrow()` implementation per company (A1), the explicit
+**S3 — stage narrowing runtime** (L, Critical by nature). The S1 naming read (§2.5) names nothing under a contributed narrowing, with a control (S1 review note 1). `narrow()` implementation per company (A1), the explicit
 no-narrowing result and fail-closed gateway (A2), presence→contribution change at every presence-keyed site (A3),
 every row of §3.3 (A4), the widened census (A5), calendar/timeline/progress/booking window/map refuse for a
 narrowed person (A6), rung, C-b1..C-b7. Hand-typed `hideStages` JSON only in its test. Code read right after it lands.

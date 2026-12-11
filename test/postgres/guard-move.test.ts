@@ -448,6 +448,82 @@ test(
           );
 
           await t.test(
+            'the record page shows the sentence when Start is pressed too early (review FIX 1)',
+            async () => {
+              const f = await createFabrication(COMPANY, 'F-WEB');
+              const a = await createAssembly(COMPANY, 'A-WEB', f.recordId);
+              const cookie = 'northstar-demo-actor=manager';
+              const url = new URL('/', app.baseUrl);
+              url.searchParams.set(
+                'surface',
+                `${NS}:surface.custom_assembly_detail`,
+              );
+              url.searchParams.set('record', a.recordId);
+              url.searchParams.set(
+                `${NS}:parameter.custom_assembly_get_legal_entity_scope`,
+                COMPANY,
+              );
+              const page = new URL(
+                (await fetch(url, { headers: { cookie } })).url,
+              );
+              const formOf = (html: string, label: string) =>
+                [...html.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/gu)]
+                  .map(([form]) => form)
+                  .find((form) =>
+                    new RegExp(`<button\\b[^>]*>\\s*${label}\\s*<`, 'u').test(
+                      form,
+                    ),
+                  );
+              const fieldsOf = (form: string) => {
+                const values: Record<string, string> = {};
+                for (const [input] of form.matchAll(/<input\b[^>]*>/gu)) {
+                  const name = /name="([^"]*)"/u.exec(input)?.[1];
+                  const value = /value="([^"]*)"/u.exec(input)?.[1] ?? '';
+                  if (name && /type="hidden"/u.test(input))
+                    values[name] = value.replaceAll('&amp;', '&');
+                }
+                const button = /<button\b[^>]*>\s*Start\s*</u.exec(form)?.[0];
+                const name = button && /name="([^"]*)"/u.exec(button)?.[1];
+                const value = button && /value="([^"]*)"/u.exec(button)?.[1];
+                if (name) values[name] = value ?? '';
+                return values;
+              };
+              let html = await (
+                await fetch(page, { headers: { cookie } })
+              ).text();
+              const expected =
+                'A-WEB cannot start yet: Fabrication F-WEB is Open, not Done.';
+              for (
+                let step = 0;
+                step < 3 && !html.includes(expected);
+                step += 1
+              ) {
+                const form =
+                  formOf(html, 'Confirm Start') ?? formOf(html, 'Start');
+                assert.ok(
+                  form,
+                  `no Start form on the page: ${html.slice(-3000)}`,
+                );
+                const response = await fetch(page, {
+                  method: 'POST',
+                  headers: { origin: page.origin, cookie },
+                  body: new URLSearchParams(fieldsOf(form)),
+                });
+                html = await response.text();
+              }
+              assert.ok(
+                html.includes(expected),
+                `the page did not show the guard's sentence: ${html.slice(-3000)}`,
+              );
+              assert.match(html, /data-move-refusal/u);
+              assert.match(
+                html,
+                /Reference: <code>MODULE_TRANSITION_GUARD_REFUSED<\/code>/u,
+              );
+            },
+          );
+
+          await t.test(
             'C-a3: a person who cannot read Fabrications is refused without its title',
             async () => {
               const hidden = await createFabrication(COMPANY, 'F-SECRET');
