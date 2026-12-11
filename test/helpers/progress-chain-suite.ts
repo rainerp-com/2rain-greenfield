@@ -3,7 +3,7 @@
 // chain fixture installed, and the gateway and SQL helpers the subtests use.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import test, { type TestContext } from 'node:test';
+import type { TestContext } from 'node:test';
 import type { Pool } from 'pg';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { customPermissionBindings } from '../../packages/customization/src/index.js';
@@ -309,25 +309,26 @@ async function openSuite(
 
 export type ChainSuite = Awaited<ReturnType<typeof openSuite>>;
 
-export function chainSuite(
-  title: string,
+export const CHAINS: readonly ChainNames[] = [SALES_CHAIN, FABRICATOR_CHAIN];
+export const chainLabel = (names: ChainNames) =>
+  names === SALES_CHAIN ? 'sales chain' : 'fabricator chain';
+
+// The caller declares the node:test test (evidence is attributed to the file
+// that declares it); this runs one chain's database and body inside it.
+export async function inChain(
+  t: TestContext,
+  names: ChainNames,
   body: (suite: ChainSuite) => Promise<void>,
-  chains: readonly ChainNames[] = [SALES_CHAIN, FABRICATOR_CHAIN],
 ) {
-  for (const names of chains) {
-    const label = names === SALES_CHAIN ? 'sales chain' : 'fabricator chain';
-    test(title + label, { timeout: 900_000 }, async (t) => {
-      await withEphemeralPostgres(
-        'progress-chain',
-        async ({ connection: c, pool }) => {
-          const suite = await openSuite(t, names, label, pool, c);
-          try {
-            await body(suite);
-          } finally {
-            await suite.close();
-          }
-        },
-      );
-    });
-  }
+  await withEphemeralPostgres(
+    'progress-chain',
+    async ({ connection: c, pool }) => {
+      const suite = await openSuite(t, names, chainLabel(names), pool, c);
+      try {
+        await body(suite);
+      } finally {
+        await suite.close();
+      }
+    },
+  );
 }
