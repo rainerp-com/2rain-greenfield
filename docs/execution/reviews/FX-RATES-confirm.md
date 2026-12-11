@@ -3,7 +3,7 @@ VERDICT: MERGE
 Confirming review of origin/packet/FX-RATES @ 32012e754 (fix round = 9fedf17ff..32012e754, 6 commits, no main merges;
 6 files). Read from a git archive in /tmp; nothing checked out, committed or pushed; no pnpm.
 FINDINGS OF THE FIRST REVIEW - all fixed, none papered over
-1. FIXED (measured). NaN / Infinity. db/migrations/0141_dated_factors.sql:75 (`value >= 1000000000000` refuses NaN,
+1. FIXED (measured). NaN / Infinity. db/migrations/0142_dated_factors.sql:75 (`value >= 1000000000000` refuses NaN,
    +Infinity and anything numeric(24,12) cannot hold; -Infinity falls to `value <= 0`) and :42 (named CHECK also
    refuses NaN for any other writer). Test cases test/postgres/dated-factors.test.ts:277-280 and direct INSERT :309-322.
 2. FIXED (measured). Company row before shared row. Test :454-491 now corrects the shared row to revision 2 after the

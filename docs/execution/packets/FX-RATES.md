@@ -3,7 +3,7 @@
 Status: AMENDED (fix round done; full CI rides a train)
 CI tier: pending full
 Authority: GL-CLOSE-FX design read (origin/packet/GL-CLOSE-FX-DESIGN) amendments 1-3, 12, 13, control 29; owner D1 signed 2026-12-11 (addendum there).
-Critical paths: `db/migrations/0141_dated_factors.sql` (new). No ledger table, writer, trigger, poster, release, rung or mount file touched. Stops: none.
+Critical paths: `db/migrations/0142_dated_factors.sql` (new). No ledger table, writer, trigger, poster, release, rung or mount file touched. Stops: none.
 
 ## Claims
 1. `platform.dated_factors` is a generic dated factor table (unit kind `currency` first): tenant/environment keyed, company or environment-wide, factor `numeric(24,12) > 0` and never NaN (named CHECK), source, source ref, recorder, revision; RLS forced, no policy, no runtime grant.
@@ -71,5 +71,5 @@ Expected: Saturday 2026-01-03 answers Friday's 1.3741; 2026-01-21 answers 01-16;
 - FX-2 (review 7): withdrawing (voiding) a recorded rate, a factor_date ceiling, and refusing a company that is not a provisioned ledger company.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"FX-RATES","base":"5ea65f0fd7e49eeb23b5e5fc263450df9d069964","head":"062621d69156bcd1780758dd569fc60da2c33d6a","changedPaths":["db/migrations/0141_dated_factors.sql","db/schema.snapshot.json","package.json","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/FX-RATES.expected-red.json","test/fixtures/bank-of-canada/valet-fx-2026-01.json","test/helpers/dated-factor-oracle.ts","test/helpers/reachability-producers.ts","test/postgres/dated-factors.test.ts","test/unit/dated-factor-oracle.test.ts"],"symbols":[{"path":"test/helpers/dated-factor-oracle.ts","name":"lookupFactor"},{"path":"test/helpers/dated-factor-oracle.ts","name":"readValetObservations"},{"path":"test/helpers/dated-factor-oracle.ts","name":"canonicalFactor"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"FX-RATES","base":"5ea65f0fd7e49eeb23b5e5fc263450df9d069964","head":"062621d69156bcd1780758dd569fc60da2c33d6a","changedPaths":["db/migrations/0142_dated_factors.sql","db/schema.snapshot.json","package.json","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/FX-RATES.expected-red.json","test/fixtures/bank-of-canada/valet-fx-2026-01.json","test/helpers/dated-factor-oracle.ts","test/helpers/reachability-producers.ts","test/postgres/dated-factors.test.ts","test/unit/dated-factor-oracle.test.ts"],"symbols":[{"path":"test/helpers/dated-factor-oracle.ts","name":"lookupFactor"},{"path":"test/helpers/dated-factor-oracle.ts","name":"readValetObservations"},{"path":"test/helpers/dated-factor-oracle.ts","name":"canonicalFactor"}]}
 ```

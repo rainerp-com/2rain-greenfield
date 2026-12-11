@@ -1,5 +1,5 @@
 // FX-RATES: the TypeScript oracle for the dated factor lookup
-// (db/migrations/0141_dated_factors.sql). Written from the rules, not from the
+// (db/migrations/0142_dated_factors.sql). Written from the rules, not from the
 // SQL, so the PostgreSQL test can compare every stored answer to it. Factors
 // are exact decimals carried as BigInt at scale 12 (numeric(24,12)); no float
 // ever touches a factor. It converts nothing.

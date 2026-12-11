@@ -18,7 +18,7 @@ import {
 } from '../helpers/dated-factor-oracle.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
-// FX-RATES (0141_dated_factors.sql). The dated factor table converts nothing:
+// FX-RATES (0142_dated_factors.sql). The dated factor table converts nothing:
 // these tests prove what the lookup answers, what it refuses, and that a
 // recorded row never changes. The Bank of Canada fixture is never fetched.
 

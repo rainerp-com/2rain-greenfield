@@ -5,7 +5,7 @@
     {
       "name": "fx-rates-stale-refused",
       "claim": "A rate older than five days before the day is refused (ledger.rateStale), never returned to convert with (control 29).",
-      "file": "db/migrations/0141_dated_factors.sql",
+      "file": "db/migrations/0142_dated_factors.sql",
       "original": "  IF day - found_row.factor_date > 5 THEN RAISE EXCEPTION 'ledger.rateStale'; END IF;\n",
       "replacement": "",
       "test": {
@@ -28,7 +28,7 @@
     {
       "name": "fx-rates-no-future-rate",
       "claim": "A day before any published rate is refused (ledger.rateMissing); a later rate never answers an earlier day (control 29).",
-      "file": "db/migrations/0141_dated_factors.sql",
+      "file": "db/migrations/0142_dated_factors.sql",
       "original": "      AND f.factor_date <= day\n",
       "replacement": "",
       "test": {
@@ -66,7 +66,7 @@
     {
       "name": "fx-rates-missing-refused",
       "claim": "No row is a refusal, never an empty answer a caller could treat as 1 (control 29).",
-      "file": "db/migrations/0141_dated_factors.sql",
+      "file": "db/migrations/0142_dated_factors.sql",
       "original": "  IF NOT FOUND THEN RAISE EXCEPTION 'ledger.rateMissing'; END IF;\n  IF day -",
       "replacement": "  IF day -",
       "test": {
@@ -99,7 +99,7 @@
     {
       "name": "fx-rates-latest-revision",
       "claim": "A correction (next revision) answers the lookup instead of the corrected row.",
-      "file": "db/migrations/0141_dated_factors.sql",
+      "file": "db/migrations/0142_dated_factors.sql",
       "original": "f.revision DESC",
       "replacement": "f.revision",
       "test": {
@@ -122,7 +122,7 @@
     {
       "name": "fx-rates-frozen-rows",
       "claim": "A recorded factor is never updated or deleted, so a pinned row ID always reads the same factor (amendment 13).",
-      "file": "db/migrations/0141_dated_factors.sql",
+      "file": "db/migrations/0142_dated_factors.sql",
       "original": "CREATE TRIGGER dated_factors_append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.dated_factors\n  FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.ledger_append_only();\n",
       "replacement": "",
       "test": {
@@ -140,7 +140,7 @@
     {
       "name": "fx-rates-company-boundary",
       "claim": "A company reads only its own rows and the environment-wide rows, never another company's.",
-      "file": "db/migrations/0141_dated_factors.sql",
+      "file": "db/migrations/0142_dated_factors.sql",
       "original": "      AND (f.company_id = company OR f.company_id IS NULL)\n",
       "replacement": "      AND (f.company_id = company OR true)\n",
       "test": {
@@ -158,7 +158,7 @@
     {
       "name": "fx-rates-environment-boundary",
       "claim": "The lookup reads only the trusted tenant and environment.",
-      "file": "db/migrations/0141_dated_factors.sql",
+      "file": "db/migrations/0142_dated_factors.sql",
       "original": "    WHERE (f.tenant_id, f.environment_id) = (t, e)\n",
       "replacement": "    WHERE f.tenant_id = t AND e IS NOT NULL\n",
       "test": {
@@ -176,7 +176,7 @@
     {
       "name": "fx-rates-record-exact",
       "claim": "Recording refuses a factor finer than numeric(24,12) instead of silently rounding it.",
-      "file": "db/migrations/0141_dated_factors.sql",
+      "file": "db/migrations/0142_dated_factors.sql",
       "original": " OR value <> round(value, 12)",
       "replacement": "",
       "test": {
@@ -194,7 +194,7 @@
     {
       "name": "fx-rates-record-finite",
       "claim": "Recording refuses NaN, Infinity and a factor numeric(24,12) cannot hold with ledger.rateInvalid (review finding 1, 5).",
-      "file": "db/migrations/0141_dated_factors.sql",
+      "file": "db/migrations/0142_dated_factors.sql",
       "original": "     OR value >= 1000000000000\n",
       "replacement": "",
       "test": {
@@ -212,7 +212,7 @@
     {
       "name": "fx-rates-check-finite",
       "claim": "The table itself refuses a NaN factor from any writer (review finding 1).",
-      "file": "db/migrations/0141_dated_factors.sql",
+      "file": "db/migrations/0142_dated_factors.sql",
       "original": "CHECK (factor > 0 AND factor <> 'NaN'::numeric)",
       "replacement": "CHECK (factor > 0)",
       "test": {
@@ -230,7 +230,7 @@
     {
       "name": "fx-rates-company-precedence",
       "claim": "On one date a company's own row precedes the environment-wide row, even a later revision of it (review finding 2).",
-      "file": "db/migrations/0141_dated_factors.sql",
+      "file": "db/migrations/0142_dated_factors.sql",
       "original": "(f.company_id IS NULL), ",
       "replacement": "",
       "test": {
@@ -248,7 +248,7 @@
     {
       "name": "fx-rates-tenant-boundary",
       "claim": "The lookup never answers another tenant's row, even in an environment with the same ID (review finding 3).",
-      "file": "db/migrations/0141_dated_factors.sql",
+      "file": "db/migrations/0142_dated_factors.sql",
       "original": "    WHERE (f.tenant_id, f.environment_id) = (t, e)\n",
       "replacement": "    WHERE f.environment_id = e AND t IS NOT NULL\n",
       "test": {
@@ -266,7 +266,7 @@
     {
       "name": "fx-rates-by-id-tenant",
       "claim": "A pinned row ID never reads another tenant's row (review finding 3).",
-      "file": "db/migrations/0141_dated_factors.sql",
+      "file": "db/migrations/0142_dated_factors.sql",
       "original": "f.tenant_id = t AND f.environment_id = e AND f.factor_id = pinned",
       "replacement": "t IS NOT NULL AND f.environment_id = e AND f.factor_id = pinned",
       "test": {
@@ -284,7 +284,7 @@
     {
       "name": "fx-rates-by-id-environment",
       "claim": "A pinned row ID never reads another environment's row (review finding 3).",
-      "file": "db/migrations/0141_dated_factors.sql",
+      "file": "db/migrations/0142_dated_factors.sql",
       "original": "f.tenant_id = t AND f.environment_id = e AND f.factor_id = pinned",
       "replacement": "f.tenant_id = t AND e IS NOT NULL AND f.factor_id = pinned",
       "test": {
@@ -302,7 +302,7 @@
     {
       "name": "fx-rates-by-id-company",
       "claim": "A pinned row ID reads only the caller company's row or an environment-wide row (review finding 4).",
-      "file": "db/migrations/0141_dated_factors.sql",
+      "file": "db/migrations/0142_dated_factors.sql",
       "original": "(f.company_id IS NULL OR f.company_id = company)",
       "replacement": "(f.company_id IS NULL OR true)",
       "test": {
@@ -320,7 +320,7 @@
     {
       "name": "fx-rates-record-source",
       "claim": "A malformed source refuses ledger.rateInvalid, not a raw check violation (review finding 5).",
-      "file": "db/migrations/0141_dated_factors.sql",
+      "file": "db/migrations/0142_dated_factors.sql",
       "original": " OR src !~ '^[a-z][A-Za-z0-9_.:-]{0,127}$'",
       "replacement": "",
       "test": {
@@ -338,7 +338,7 @@
     {
       "name": "fx-rates-record-ref",
       "claim": "A source ref over 500 characters refuses ledger.rateInvalid, not a raw check violation (review finding 5).",
-      "file": "db/migrations/0141_dated_factors.sql",
+      "file": "db/migrations/0142_dated_factors.sql",
       "original": "     OR length(ref) > 500\n",
       "replacement": "",
       "test": {
@@ -356,7 +356,7 @@
     {
       "name": "fx-rates-record-lock",
       "claim": "Two simultaneous corrections of one key take consecutive revisions, never a raw unique violation (review finding 6).",
-      "file": "db/migrations/0141_dated_factors.sql",
+      "file": "db/migrations/0142_dated_factors.sql",
       "original": "  PERFORM pg_advisory_xact_lock(hashtextextended(concat_ws('|', 'dated_factor', t, e, company, kind, from_u, to_u,\n    day, src), 0));\n",
       "replacement": "",
       "test": {
