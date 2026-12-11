@@ -3,7 +3,7 @@
 Status: CI RUNNING
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48702624132
 
-Tier Critical (migration `0138`, identity, permissions, RLS/grant SQL). Design `docs/design-notes/AI-EMPLOYEE.md` §14 S1
+Tier Critical (migration `0140`, identity, permissions, RLS/grant SQL). Design `docs/design-notes/AI-EMPLOYEE.md` §14 S1
 (`packet/AI-EMPLOYEE-DESIGN`, capability-first amendment). Base `origin/main` `aae9fe1a0` (merged at `25b9e99cb`). Five tools
 kept. Demo-only until sign-in closes. PR #265. Review: `docs/execution/reviews/AI-EMPLOYEE-S1-review.md` (FIX 7, ruled in S1).
 

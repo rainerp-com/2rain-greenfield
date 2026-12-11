@@ -1,5 +1,6 @@
 import {
   displayArithmeticType,
+  type DisplayArithmetic,
   type DisplayDecimalType,
 } from './calculated-display.js';
 import {
@@ -22,6 +23,9 @@ import {
   DATE_MATHS_UNITS,
   DURATION_ROUNDINGS,
   MAXIMUM_DURATION_SCALE,
+  MAXIMUM_QUOTIENT_SCALE,
+  QUOTIENT_ROUNDINGS,
+  type DerivedArithmetic,
 } from './line-totals-schema.js';
 import {
   aggregateChildFieldIds,
@@ -103,6 +107,12 @@ export const MAXIMUM_DERIVED_DEPTH = 4;
 export const MAXIMUM_ROLLUP_PRECISION = 38;
 
 export {
+  declaresDivision,
+  DIVISION_OPERATION_READER,
+} from './derived-division.js';
+export {
+  DERIVED_ARITHMETIC,
+  MAXIMUM_QUOTIENT_SCALE,
   lineTotalsSchemas,
   compiledResolvedValuesSchema,
   type CompiledResolvedValue,
@@ -253,12 +263,24 @@ function parseTerm(value: unknown, depth: number): DerivedTerm | null {
         })
       : null;
   }
+  // FAB-GAPS-2: a quotient carries its declared scale and rounding; no other
+  // operator does.
+  const divide = value.operator === 'divide';
   if (
     value.kind !== 'arithmetic' ||
-    !exactKeys(value, ['kind', 'operator', 'left', 'right']) ||
+    !exactKeys(
+      value,
+      divide
+        ? ['kind', 'operator', 'left', 'right', 'scale', 'rounding']
+        : ['kind', 'operator', 'left', 'right'],
+    ) ||
     (value.operator !== 'add' &&
       value.operator !== 'subtract' &&
-      value.operator !== 'multiply')
+      value.operator !== 'multiply' &&
+      !divide) ||
+    (divide &&
+      (!isScale(value.scale, MAXIMUM_QUOTIENT_SCALE) ||
+        !(QUOTIENT_ROUNDINGS as readonly unknown[]).includes(value.rounding)))
   )
     return null;
   const left = parseTerm(value.left, depth + 1);
@@ -266,9 +288,15 @@ function parseTerm(value: unknown, depth: number): DerivedTerm | null {
   return left && right
     ? Object.freeze({
         kind: 'arithmetic',
-        operator: value.operator,
+        operator: value.operator as DerivedArithmetic,
         left,
         right,
+        ...(divide
+          ? {
+              scale: Number(value.scale),
+              rounding: 'halfAwayFromZero' as const,
+            }
+          : {}),
       })
     : null;
 }
@@ -731,7 +759,7 @@ function parseAggregateWindow(value: unknown): CompiledAggregateWindow | null {
 // The evaluator: the one rounding site
 // ---------------------------------------------------------------------------
 
-interface Exact {
+export interface Exact {
   readonly coefficient: bigint;
   readonly scale: number;
 }
@@ -762,6 +790,31 @@ export function roundHalfAwayFromZero(value: Exact, scale: number): bigint {
   let quotient = magnitude / divisor;
   if ((magnitude % divisor) * 2n >= divisor) quotient += 1n;
   return negative ? -quotient : quotient;
+}
+
+/**
+ * FAB-GAPS-2: `left / right` rounded ONCE, half away from zero, to `scale`
+ * digits: `2 / 3` at scale 2 is `0.67`, `-1 / 8` at scale 2 is `-0.13`. A
+ * zero divisor is `null` (the derived value is absent), never an error or an
+ * infinity. The quotient is computed from the exact operands: no float and
+ * no intermediate rounding.
+ */
+export function exactQuotient(
+  left: Exact,
+  right: Exact,
+  scale: number,
+): Exact | null {
+  if (right.coefficient === 0n) return null;
+  // left/right = (lc / 10^ls) / (rc / 10^rs) = lc * 10^rs / (rc * 10^ls);
+  // at `scale` digits the coefficient is that times 10^scale.
+  const numerator = left.coefficient * 10n ** BigInt(right.scale + scale);
+  const denominator = right.coefficient * 10n ** BigInt(left.scale);
+  const negative = numerator < 0n !== denominator < 0n;
+  const n = numerator < 0n ? -numerator : numerator;
+  const d = denominator < 0n ? -denominator : denominator;
+  let quotient = n / d;
+  if ((n % d) * 2n >= d) quotient += 1n;
+  return { coefficient: negative ? -quotient : quotient, scale };
 }
 
 /** A coefficient at `scale` in canonical spelling (no trailing zeros). */
@@ -876,6 +929,8 @@ export function evaluateDerivedField(
         const left = evaluate(term.left);
         const right = evaluate(term.right);
         if (!left || !right) return null;
+        if (term.operator === 'divide')
+          return exactQuotient(left, right, term.scale ?? 0);
         if (term.operator === 'multiply')
           return {
             coefficient: left.coefficient * right.coefficient,
@@ -1060,6 +1115,11 @@ export interface BoundLineTotals {
   /** G13: some aggregate counts, filters, windows or reads through a link. */
   readonly filteredAggregates: boolean;
   readonly declared: boolean;
+  /**
+   * FAB-GAPS-2: the type of each total and derived total (currency as the
+   * binding it reads through), for a screen to offer them as operands.
+   */
+  readonly totalTypes: ReadonlyMap<string, DisplayDecimalType>;
 }
 
 export type LineTotalsBinding =
@@ -1202,6 +1262,26 @@ function storedBindingField(binding: string | null): {
   return { via: parts.slice(0, -1), fieldId: parts.at(-1)! };
 }
 
+/**
+ * FAB-GAPS-2: a stored decimal, money or quantity field's type as the
+ * binder types an operand (currency as the binding it reads through), or
+ * null when the field is none or has no declared currency.
+ */
+export function decimalOperandType(
+  revision: PackageV6,
+  field: Field,
+): DisplayDecimalType | null {
+  const typed = decimalTypeOf(revision, field);
+  return typed
+    ? {
+        precision: typed.precision,
+        scale: typed.scale,
+        currency: typed.currency,
+        unit: typed.unit,
+      }
+    : null;
+}
+
 function decimalTypeOf(
   revision: PackageV6,
   field: Field,
@@ -1222,6 +1302,92 @@ function decimalTypeOf(
     unit: type.kind === 'quantityFieldType' ? type.baseUnit.targetId : null,
     binding,
   };
+}
+
+/**
+ * FAB-GAPS-2: the type of `left / right` at the quotient's declared scale,
+ * or the owner-facing reason it has none. Money divided by money of the same
+ * currency (read through the same field) is a plain number, as is a quantity
+ * divided by a quantity of the same unit; money or a quantity divided by a
+ * plain number keeps its currency or unit, and money divided by a quantity is
+ * money (a price per unit). A plain number divided by money or a quantity has
+ * no meaning here. The integer part is bounded by dividing by the smallest
+ * non-zero divisor the right operand's scale can hold.
+ */
+export function quotientType(
+  left: DisplayDecimalType,
+  right: DisplayDecimalType,
+  scale: number,
+): DisplayDecimalType | string {
+  let currency: string | null;
+  let unit: string | null;
+  if (right.currency) {
+    if (left.currency !== right.currency)
+      return left.currency
+        ? 'Divide amounts of the same currency, read through the same field.'
+        : 'A number or quantity cannot be divided by money.';
+    currency = null;
+    unit = null;
+  } else if (right.unit) {
+    if (left.currency) {
+      currency = left.currency;
+      unit = null;
+    } else if (left.unit !== right.unit)
+      return left.unit
+        ? 'Divide quantities of the same unit.'
+        : 'A number cannot be divided by a quantity.';
+    else {
+      currency = null;
+      unit = null;
+    }
+  } else {
+    currency = left.currency;
+    unit = left.unit;
+  }
+  const precision = left.precision - left.scale + right.scale + scale;
+  if (precision > 76 || scale > 36)
+    return 'The exact intermediate result is larger than 76 digits or scale 36.';
+  return { precision: Math.max(precision, 1), scale, currency, unit };
+}
+
+function arithmeticRefusal(
+  operator: DisplayArithmetic,
+  left: DisplayDecimalType,
+  right: DisplayDecimalType,
+): string {
+  return operator === 'multiply'
+    ? left.currency && right.currency
+      ? 'Money cannot be multiplied by money.'
+      : left.unit && right.unit
+        ? 'A quantity cannot be multiplied by a quantity.'
+        : 'The exact intermediate result is larger than 76 digits or scale 36.'
+    : left.currency !== right.currency
+      ? 'Add or subtract amounts of the same currency, read through the same field.'
+      : left.unit !== right.unit
+        ? 'Add or subtract quantities of the same unit.'
+        : 'The exact intermediate result is larger than 76 digits or scale 36.';
+}
+
+/** FAB-GAPS-2: the type of one arithmetic step, or why it has none. */
+function arithmeticType(
+  term: Extract<DerivedTerm, { kind: 'arithmetic' }>,
+  left: DisplayDecimalType,
+  right: DisplayDecimalType,
+): DisplayDecimalType | string {
+  if (term.operator === 'divide')
+    return quotientType(left, right, term.scale ?? 0);
+  return (
+    displayArithmeticType(term.operator, left, right) ??
+    arithmeticRefusal(term.operator, left, right)
+  );
+}
+
+/** FAB-GAPS-2: the term divides somewhere. */
+export function termHasDivision(term: DerivedTerm): boolean {
+  return (
+    (term.kind === 'arithmetic' && term.operator === 'divide') ||
+    termChildren(term).some(termHasDivision)
+  );
 }
 
 function literalType(value: string): DisplayDecimalType {
@@ -1246,6 +1412,41 @@ function termChildren(term: DerivedTerm): readonly DerivedTerm[] {
     default:
       return [];
   }
+}
+
+/**
+ * FAB-GAPS-2: a quotient inside a larger expression keeps no more places than
+ * the value plus the power of ten of each literal multiplier above it (x 100
+ * turns two places into four), so the value is rounded once. Returns the
+ * places allowed at the first quotient finer than that, or null.
+ */
+export function nestedQuotientTooFine(
+  term: DerivedTerm,
+  places: number,
+  top = true,
+): number | null {
+  if (term.kind === 'arithmetic') {
+    if (term.operator === 'divide' && !top && (term.scale ?? 0) > places)
+      return places;
+    const power = (side: DerivedTerm): number =>
+      side.kind === 'decimalLiteral' && /^10*$/u.test(side.value)
+        ? side.value.length - 1
+        : 0;
+    const extra =
+      term.operator === 'multiply'
+        ? Math.max(power(term.left), power(term.right))
+        : 0;
+    const into = term.operator === 'divide' ? places : places + extra;
+    return (
+      nestedQuotientTooFine(term.left, into, false) ??
+      nestedQuotientTooFine(term.right, into, false)
+    );
+  }
+  for (const child of termChildren(term)) {
+    const found = nestedQuotientTooFine(child, places, false);
+    if (found !== null) return found;
+  }
+  return null;
 }
 
 function termDepth(term: DerivedTerm): number {
@@ -1322,6 +1523,7 @@ export function bindLineTotals(
     transitionLocked: new Map(),
     filteredAggregates: false,
     declared: false,
+    totalTypes: new Map(),
   };
   if (revision.languageVersion !== 'v6' || !declaresLineTotals(revision))
     return { status: 'bound', binding: empty };
@@ -1931,20 +2133,11 @@ export function bindLineTotals(
       const left = typeOf(term.left);
       const right = typeOf(term.right);
       if (!left || !right) return null;
-      const result = displayArithmeticType(term.operator, left, right);
-      if (!result)
-        refusal =
-          term.operator === 'multiply'
-            ? left.currency && right.currency
-              ? 'Money cannot be multiplied by money.'
-              : left.unit && right.unit
-                ? 'A quantity cannot be multiplied by a quantity.'
-                : 'The exact intermediate result is larger than 76 digits or scale 36.'
-            : left.currency !== right.currency
-              ? 'Add or subtract amounts of the same currency, read through the same field.'
-              : left.unit !== right.unit
-                ? 'Add or subtract quantities of the same unit.'
-                : 'The exact intermediate result is larger than 76 digits or scale 36.';
+      const result = arithmeticType(term, left, right);
+      if (typeof result === 'string') {
+        refusal = result;
+        return null;
+      }
       return result;
     };
     // X7: an absence default is a number for a number operand; an absent
@@ -2042,6 +2235,28 @@ export function bindLineTotals(
         path,
         id,
         'A duration is rounded once: declare its scale no finer than the field it fills.',
+      );
+    // FAB-GAPS-2: a quotient that IS the value is rounded once, to the
+    // field; a finer quotient would be rounded twice.
+    const nestedFine = nestedQuotientTooFine(
+      declaration.expression,
+      targetType.scale,
+    );
+    if (nestedFine !== null)
+      return refuse(
+        path,
+        id,
+        `A division is rounded once: a division inside a larger expression keeps no more than ${String(nestedFine)} decimal places here (the value's places plus the power of ten it is multiplied by).`,
+      );
+    if (
+      declaration.expression.kind === 'arithmetic' &&
+      declaration.expression.operator === 'divide' &&
+      (declaration.expression.scale ?? 0) > targetType.scale
+    )
+      return refuse(
+        path,
+        id,
+        `A division is rounded once: declare its scale no finer than the field it fills (${String(targetType.scale)} decimal places).`,
       );
     if (resultType.currency !== targetType.currency)
       return refuse(
@@ -2146,6 +2361,7 @@ export function bindLineTotals(
   // lines or the records that link to it, filtered and windowed).
   const rollups = new Map<string, CompiledRollup[]>();
   const rollupTypes = new Map<string, Typed & { readonly entityId: string }>();
+  const totalTypes = new Map<string, DisplayDecimalType>();
   const totalled = new Map<string, CompiledTotalledRelation[]>();
   // G13: child transitions lock the parent under a widened aggregate.
   const transitionLocked = new Map<string, CompiledTotalledRelation[]>();
@@ -2414,6 +2630,7 @@ export function bindLineTotals(
         'A record template can create up to 200 lines, more than this line maximum.',
       );
     rollupTypes.set(id, { entityId: declaration.entityId, ...resultType });
+    totalTypes.set(id, resultType);
     const list = rollups.get(declaration.entityId) ?? [];
     list.push(
       Object.freeze({
@@ -2540,29 +2757,38 @@ export function bindLineTotals(
         if (typeof left === 'string') return left;
         const right = walk(term.right);
         if (typeof right === 'string') return right;
-        return (
-          displayArithmeticType(term.operator, left, right) ??
-          (term.operator === 'multiply'
-            ? left.currency && right.currency
-              ? 'Money cannot be multiplied by money.'
-              : left.unit && right.unit
-                ? 'A quantity cannot be multiplied by a quantity.'
-                : 'The exact intermediate result is larger than 76 digits or scale 36.'
-            : left.currency !== right.currency
-              ? 'Add or subtract amounts of the same currency, read through the same field.'
-              : left.unit !== right.unit
-                ? 'Add or subtract quantities of the same unit.'
-                : 'The exact intermediate result is larger than 76 digits or scale 36.')
-        );
+        return arithmeticType(term, left, right);
       };
       const result = walk(owner.expression);
-      if (typeof result !== 'string')
+      if (typeof result !== 'string') {
         derivedTotalTypes.set(owner.fieldId, result);
+        totalTypes.set(owner.fieldId, result);
+      }
       return result;
     };
     const resultType = expressionType(declaration, new Set([id]));
     if (typeof resultType === 'string' && resultType !== 'cycle')
       return refuse(path, id, resultType);
+    const nestedFine = nestedQuotientTooFine(
+      declaration.expression,
+      declaration.scale,
+    );
+    if (nestedFine !== null)
+      return refuse(
+        path,
+        id,
+        `A division is rounded once: a division inside a larger expression keeps no more than ${String(nestedFine)} decimal places here (the value's places plus the power of ten it is multiplied by).`,
+      );
+    if (
+      declaration.expression.kind === 'arithmetic' &&
+      declaration.expression.operator === 'divide' &&
+      (declaration.expression.scale ?? 0) > declaration.scale
+    )
+      return refuse(
+        path,
+        id,
+        `A division is rounded once: declare its scale no finer than the value it fills (${String(declaration.scale)} decimal places).`,
+      );
     let absentAs: Record<string, string> | undefined;
     for (const entry of declaration.absentAs ?? []) {
       if (
@@ -2675,6 +2901,7 @@ export function bindLineTotals(
       ),
       filteredAggregates,
       declared: true,
+      totalTypes,
     },
   };
 }
