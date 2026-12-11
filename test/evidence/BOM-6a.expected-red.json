@@ -70,7 +70,7 @@
         {
           "file": "test/unit/catalog-planning-fields.test.ts",
           "name": "the standalone Catalog mounts neither field, and planning without the reorder levels is refused",
-          "expected": "item_planning_list"
+          "expected": "mounts item_planning_list"
         }
       ]
     },

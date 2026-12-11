@@ -114,9 +114,12 @@ test('lead time is whole days and supplier a record id, both optional and unset 
 
 test('the standalone Catalog mounts neither field, and planning without the reorder levels is refused', () => {
   const plain = JSON.stringify(catalogModuleDefinition());
+  assert.ok(
+    !plain.includes('item_planning_list'),
+    'the standalone Catalog mounts item_planning_list',
+  );
   assert.ok(!plain.includes('item_lead_time_days'));
   assert.ok(!plain.includes('item_preferred_supplier_id'));
-  assert.ok(!plain.includes('item_planning_list'));
   assert.throws(
     () => catalogModuleDefinition(undefined, { planning: true }),
     /catalog planning fields need the replenishment and extras options/u,
