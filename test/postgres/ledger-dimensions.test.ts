@@ -838,34 +838,40 @@ test(
                 read: projected.costs.types.find((k) => k.entityId === UNIT)!
                   .read,
               };
+              // Under a dimension-ID-only key both entities get one SQL text,
+              // whichever row the planner meets first, and one answer is wrong.
               for (const kinds of [
                 [namesake, classKind],
                 [classKind, namesake],
-              ]) {
-                const sql = (
-                  await client.query<{ sql: string | null }>(
-                    `SELECT north_star_internal.ledger_dimension_target_sql(jsonb_build_object('kinds',$1::jsonb),
-                       north_star_internal.ledger_release_projection($2,'northstar.compiler:projection-family.storage-target'),
-                       $3,'class',$4) AS sql`,
-                    [JSON.stringify(kinds), released, COMPANY, CLASS],
-                  )
-                ).rows[0]!.sql;
-                assert.ok(sql, 'the class kind lost its target read');
-                const label = async (id: string) =>
-                  (
-                    await client.query<Record<string, string>>(sql, [
-                      tenantId,
-                      environmentId,
-                      COMPANY,
-                      id,
-                    ])
-                  ).rows.map((r) => Object.values(r)[0]);
-                assert.deepEqual(
-                  [await label(retail), await label(unit)],
-                  [['Retail'], []],
-                  'a class tag was checked against a namesake kind',
-                );
-              }
+              ])
+                for (const [entityId, expected] of [
+                  [CLASS, [['Retail'], []]],
+                  [UNIT, [[], ['Unit 17']]],
+                ] as const) {
+                  const sql = (
+                    await client.query<{ sql: string | null }>(
+                      `SELECT north_star_internal.ledger_dimension_target_sql(jsonb_build_object('kinds',$1::jsonb),
+                         north_star_internal.ledger_release_projection($2,'northstar.compiler:projection-family.storage-target'),
+                         $3,'class',$4) AS sql`,
+                      [JSON.stringify(kinds), released, COMPANY, entityId],
+                    )
+                  ).rows[0]!.sql;
+                  assert.ok(sql, 'a class kind lost its target read');
+                  const label = async (id: string) =>
+                    (
+                      await client.query<Record<string, string>>(sql, [
+                        tenantId,
+                        environmentId,
+                        COMPANY,
+                        id,
+                      ])
+                    ).rows.map((r) => Object.values(r)[0]);
+                  assert.deepEqual(
+                    [await label(retail), await label(unit)],
+                    expected,
+                    'a class tag was checked against a namesake kind',
+                  );
+                }
             },
           );
 
