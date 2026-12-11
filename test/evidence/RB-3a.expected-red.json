@@ -398,6 +398,41 @@
           "expected": "a throwing offer was not refused by name"
         }
       ]
+    },
+    {
+      "name": "rb3a-bound-field-roles-stored",
+      "claim": "RB-3a confirm item 4 (TRAIN-8): an already-bound report field keeps its exact role set, compared with a stored before-list; dropping the manager's report-field grants changes it.",
+      "file": "packages/postgres-provider/src/composed-application-runtime.ts",
+      "original": "    'local-demo-manager': bindings,\n",
+      "replacement": "    'local-demo-manager': bindings.filter(\n      (binding) =>\n        !binding.permissionId.includes(':permission.custom_report_field_'),\n    ),\n",
+      "test": {
+        "files": ["test/unit/report-field-bindings.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-field-bindings.test.ts",
+          "name": "RB-3a D3 roles: each already-bound field keeps its exact role set; a newly bound field goes only to its list readers",
+          "expected": "the roles reading an already-bound field changed: northstar.app:field.sales_order_payment_terms"
+        }
+      ]
+    },
+    {
+      "name": "rb3a-staff-report-read-only",
+      "claim": "RB-3a confirm note 9 (TRAIN-8): a signed-in staff report read is sealed READ ONLY after session verification; without the seal a write inside it commits.",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "      if (staffSessions.has(context))\n        await client.query('SET TRANSACTION READ ONLY');",
+      "replacement": "      if (staffSessions.has(context)) void client;",
+      "test": {
+        "files": ["test/postgres/report-read-only.test.ts"],
+        "namePattern": "^RB-3a I0 staff: "
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-read-only.test.ts",
+          "name": "RB-3a I0 staff: a signed-in staff report read is sealed read-only; a write inside it fails",
+          "expected": "a staff report read was not sealed read-only"
+        }
+      ]
     }
   ]
 }

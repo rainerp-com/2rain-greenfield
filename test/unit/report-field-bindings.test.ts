@@ -263,11 +263,27 @@ test('RB-3a D3 roles: each already-bound field keeps its exact role set; a newly
   );
 
   // 1. The set of roles that can read each already-bound field is identical.
+  // TRAIN-8 (RB-3a confirm item 4): compared with a STORED before-list, not
+  // one derived through the same grant code (which could never differ). The
+  // list was recorded at the TRAIN-8 merge, where RB-3a's grant code is a
+  // move of the pre-RB-3a filter (confirm item 4); RB-3b re-records it when it
+  // changes who is granted what.
+  const storedBefore: Readonly<Record<string, readonly string[]>> = {
+    'northstar.app:field.sales_order_payment_terms': [
+      'local-demo-full-release',
+      'local-demo-manager',
+    ],
+  };
+  for (const fieldId of Object.keys(storedBefore))
+    assert.ok(
+      releasedFields.has(fieldId),
+      'a stored already-bound field is no longer bound: ' + fieldId,
+    );
   for (const fieldId of releasedFields) {
     const permissionId = reportColumnPermission(fieldId);
     assert.deepEqual(
       holders(rolesAfter, permissionId),
-      holders(rolesBefore, permissionId),
+      storedBefore[fieldId] ?? holders(rolesBefore, permissionId),
       'the roles reading an already-bound field changed: ' + fieldId,
     );
   }

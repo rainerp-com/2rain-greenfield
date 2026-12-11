@@ -1,4 +1,4 @@
-// postgres-suite: postgres-1 (estimate 10 s)
+// postgres-suite: postgres-1 (estimate 20 s)
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -10,7 +10,13 @@ import {
   loadMigrations,
   runMigrations,
 } from '../../packages/postgres-provider/src/migrations.js';
-import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { randomBytes, randomUUID } from 'node:crypto';
+
+import { digest, secret } from '../../apps/api/src/staff-protocol.js';
+import {
+  staffRequestEntry,
+  withTrustedRequestTransaction,
+} from '../../packages/postgres-provider/src/request-context.js';
 import { withReportReadSnapshot } from '../../packages/postgres-provider/src/report-read-snapshot.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
@@ -103,6 +109,111 @@ test('RB-3a I0: the report read is a read-only snapshot; a write inside it fails
         assert.deepEqual(
           rows.rows.map((r) => r.note),
           ['outside'],
+        );
+      } finally {
+        await runtime.end();
+      }
+    },
+  );
+});
+
+// TRAIN-8 (RB-3a confirm note 9): a signed-in staff report read opens its
+// snapshot writable (session verification records a clock observation) and is
+// sealed READ ONLY before any application read; the seal is the staff line's
+// protection, so it gets its own database-level test and control.
+test('RB-3a I0 staff: a signed-in staff report read is sealed read-only; a write inside it fails', async () => {
+  await withEphemeralPostgres(
+    'report-read-only-staff',
+    async ({ connection, pool }) => {
+      const client = await pool.connect();
+      try {
+        await runMigrations(
+          client,
+          await loadMigrations(resolve('db/migrations')),
+        );
+      } finally {
+        client.release();
+      }
+      await pool.query(
+        `INSERT INTO platform.tenants (id, slug) VALUES ($1, 'report-read-only')`,
+        [tenantId],
+      );
+      await pool.query(
+        `INSERT INTO platform.environments (tenant_id, id, slug) VALUES ($1, $2, 'production')`,
+        [tenantId, environmentId],
+      );
+      await pool.query(
+        `CREATE TABLE public.business_row_probe (note text NOT NULL);
+       GRANT SELECT, INSERT ON public.business_row_probe TO north_star_runtime`,
+      );
+      const role = randomUUID();
+      await pool.query(
+        "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,'staff-reader')",
+        [tenantId, environmentId, role],
+      );
+      await pool.query(
+        'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,NULL)',
+        [tenantId, environmentId, principalId, role],
+      );
+      await pool.query(
+        "INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status) VALUES($1,$2,$3,$4,'Reader','attended','active')",
+        [tenantId, environmentId, principalId, randomBytes(32)],
+      );
+      const handle = secret();
+      await pool.query(
+        `INSERT INTO platform.staff_sessions(tenant_id,environment_id,principal_id,family_id,method,assurance,authenticated_at,last_activity,absolute_deadline,identity_digest,application_digest,handoff_deadline,browser_binding)
+        VALUES($1,$2,$3,gen_random_uuid(),'webauthn','user-verified-passkey',now(),now(),now()+interval '12 hours',$4,$5,now(),$6)`,
+        [
+          tenantId,
+          environmentId,
+          principalId,
+          digest(secret()),
+          digest(handle),
+          randomBytes(32),
+        ],
+      );
+      const runtime = new pg.Pool({
+        ...connection,
+        max: 2,
+        user: 'north_star_runtime',
+      });
+      runtime.on('error', () => undefined);
+      try {
+        const context = await staffRequestEntry(runtime, () => ({
+          tenantId,
+          environmentId,
+          digest: digest(handle),
+          foreground: false,
+        })).enter({});
+        assert.equal(context.principalId, principalId);
+        const settings = await withReportReadSnapshot(
+          runtime,
+          context,
+          async (c) =>
+            (
+              await c.query<{ read_only: string; isolation: string }>(
+                `SELECT current_setting('transaction_read_only') AS read_only,
+                      current_setting('transaction_isolation') AS isolation`,
+              )
+            ).rows[0],
+        );
+        assert.deepEqual(
+          settings,
+          { read_only: 'on', isolation: 'repeatable read' },
+          'a staff report read was not sealed read-only',
+        );
+        let refused: unknown;
+        try {
+          await withReportReadSnapshot(runtime, context, (c) =>
+            c.query(`INSERT INTO public.business_row_probe VALUES ('staff')`),
+          );
+        } catch (error) {
+          refused = (error as { code?: unknown }).code;
+        }
+        assert.equal(
+          refused,
+          '25006',
+          'a write inside a staff report read was not refused by the database',
         );
       } finally {
         await runtime.end();
