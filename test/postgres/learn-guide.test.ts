@@ -1,4 +1,4 @@
-// postgres-suite: postgres-64 (estimate 150 s)
+// postgres-suite: postgres-85 (estimate 150 s)
 /**
  * LEARN-1 S1 against PostgreSQL: the guide's role filter equals
  * `staff_role_catalog` (C1a), the audience is read from the requester's own

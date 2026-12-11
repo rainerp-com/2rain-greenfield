@@ -1,4 +1,4 @@
-// postgres-suite: postgres-68 (estimate 150 s)
+// postgres-suite: postgres-2 (estimate 150 s)
 /**
  * BOM-2: a Customize-built fill with `mode: 'append'` and `round: 'up'`
  * adds the source's lines after the record's own lines (the copied line

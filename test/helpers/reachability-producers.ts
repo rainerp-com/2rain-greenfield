@@ -274,6 +274,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-79', 'postgres', 'test:postgres:79'),
   // LINKED-STEP-S2: shard 80 (76-79 are held by parallel lanes).
   postgresSuiteProducer('postgres-80', 'postgres', 'test:postgres:80'),
+  // TRAIN-9: shard 85 (81-84 are held by TRAIN-4 and TRAIN-7).
+  postgresSuiteProducer('postgres-85', 'postgres', 'test:postgres:85'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',
