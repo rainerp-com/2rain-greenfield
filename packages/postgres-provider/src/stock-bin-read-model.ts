@@ -102,10 +102,15 @@ export const stockBinReadModel: SemanticQueryReadModelExecutor = async ({
           JSON.stringify(extra.fieldFilters)
       )
         throw new Error('Unapplied exact field filters');
+      const parent = extra.parentScope as Readonly<
+        Record<string, string>
+      > | null;
+      const applied = page.listCoverage.parentScope;
       if (
-        extra.parentScope &&
-        JSON.stringify(page.listCoverage.parentScope) !==
-          JSON.stringify(extra.parentScope)
+        parent &&
+        (!applied ||
+          applied.relationId !== parent.relationId ||
+          applied.recordId.toLowerCase() !== parent.recordId!.toLowerCase())
       )
         throw new Error('Unapplied parent scope');
       records.push(...page.records);
@@ -200,15 +205,22 @@ export const stockBinReadModel: SemanticQueryReadModelExecutor = async ({
       }),
     );
     if (bins === null) defaults.set(`${key(item)}|*`, null);
+    // One default bin per warehouse: two live ones for the same warehouse
+    // name none there (never a guess between them) until one is removed.
+    const named = new Map<string, string[]>();
     for (const row of bins ?? []) {
       const at = text(row, 'item_default_bin_warehouse_id');
       const bin = text(row, 'item_default_bin_bin_id');
       if (at === null || bin === null) continue;
+      named.set(key(at), [...(named.get(key(at)) ?? []), bin]);
+    }
+    for (const [at, candidates] of named) {
+      const [bin] = candidates;
+      if (candidates.length !== 1 || bin === undefined) continue;
       // A bin that is not inside its warehouse is never used.
       const inside = warehouse(bin);
-      if (inside === null || key(inside) !== key(at) || key(bin) === key(at))
-        continue;
-      defaults.set(`${key(item)}|${key(at)}`, bin);
+      if (inside === null || key(inside) !== at || key(bin) === at) continue;
+      defaults.set(`${key(item)}|${at}`, bin);
     }
   }
 

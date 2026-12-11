@@ -106,6 +106,10 @@ Execution: a single reversible update runs at once with Undo; everything else wa
 | item_alias_create | createRecord | o0/none | yes | yes | yes | yes |  |
 | item_alias_restore | restoreRecord | o0/none | yes | yes | yes | yes |  |
 | item_alias_update | updateRecord | o0/none | yes | yes | yes | yes |  |
+| item_default_bin_archive | archiveRecord | o0/humanRequired | yes | yes | yes | yes |  |
+| item_default_bin_create | createRecord | o0/none | yes | yes | yes | yes |  |
+| item_default_bin_restore | restoreRecord | o0/none | yes | yes | yes | yes |  |
+| item_default_bin_update | updateRecord | o0/none | yes | yes | yes | yes |  |
 | item_archive | archiveRecord | o0/humanRequired | yes | yes | yes | yes |  |
 | item_create | createRecord | o0/none | yes | yes | yes | yes |  |
 | item_restore | restoreRecord | o0/none | yes | yes | yes | yes |  |
@@ -299,6 +303,10 @@ exists (`session.ts:1170`). **Gap G-REPORT (see G):** pinned report measures and
 | item_alias_list | list | yes | n/a | n/a | n/a |
 | item_alias_resolve | resolve | yes | n/a | n/a | n/a |
 | item_alias_search | search | yes | n/a | n/a | n/a |
+| item_default_bin_get | get | yes | n/a | n/a | n/a |
+| item_default_bin_list | list | yes | n/a | n/a | n/a |
+| item_default_bin_resolve | resolve | yes | n/a | n/a | n/a |
+| item_default_bin_search | search | yes | n/a | n/a | n/a |
 | item_buying_list | list | yes | n/a | n/a | n/a |
 | item_get | get | yes | n/a | n/a | n/a |
 | item_list | list | yes | n/a | n/a | n/a |
@@ -329,6 +337,7 @@ exists (`session.ts:1170`). **Gap G-REPORT (see G):** pinned report measures and
 | party_search | search | yes | n/a | n/a | n/a |
 | posted_stock_balance_get | get | yes | n/a | n/a | n/a |
 | posted_stock_balance_list | list | yes | n/a | n/a | n/a |
+| posted_stock_bin_list | list | yes | n/a | n/a | n/a |
 | posted_stock_balance_resolve | resolve | yes | n/a | n/a | n/a |
 | posted_stock_balance_search | search | yes | n/a | n/a | n/a |
 | price_list_assignment_get | get | yes | n/a | n/a | n/a |

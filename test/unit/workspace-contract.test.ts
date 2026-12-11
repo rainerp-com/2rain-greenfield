@@ -1241,8 +1241,9 @@ test('INVENTORY-PARITY: the item page lists its stock and movements by a field o
   );
   // The shipped declaration: the item's own page, entered like the Posted
   // stock List, each stock dataset scoped by the item field of its entity.
-  // Its only tasks are its aliases' (CATALOG-EXTRAS): no stock is written
-  // from here.
+  // Its tasks are its aliases' (CATALOG-EXTRAS) and its default bins' and
+  // put-away (INV-BINS-1); stock is written from here only by a transfer
+  // document posted through that document's own Post.
   const page = surface(source, 'item_detail');
   assert.deepEqual(
     (page.composition!.actions as { actionId: string }[]).map(
@@ -1252,6 +1253,9 @@ test('INVENTORY-PARITY: the item page lists its stock and movements by a field o
       `${ns}:action.item_add_alias`,
       `${ns}:action.item_remove_alias`,
       `${ns}:action.item_merge`,
+      `${ns}:action.item_add_default_bin`,
+      `${ns}:action.item_remove_default_bin`,
+      `${ns}:action.item_put_away`,
     ],
   );
   assert.equal(page.workspace!.membership, 'contextual');
@@ -1281,6 +1285,21 @@ test('INVENTORY-PARITY: the item page lists its stock and movements by a field o
         undefined,
         {
           relationId: `${ns}:relation.item_alias_item`,
+          value: { source: 'record', field: 'recordId' },
+          ownership: 'parentScopedChild',
+        },
+      ],
+      // INV-BINS-1: stock by warehouse and bin, and the default bins.
+      [
+        `${ns}:query.posted_stock_bin_list`,
+        `${ns}:field.posted_stock_balance_item_id`,
+        undefined,
+      ],
+      [
+        `${ns}:query.item_default_bin_list`,
+        undefined,
+        {
+          relationId: `${ns}:relation.item_default_bin_item`,
           value: { source: 'record', field: 'recordId' },
           ownership: 'parentScopedChild',
         },

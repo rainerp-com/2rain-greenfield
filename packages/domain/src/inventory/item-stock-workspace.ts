@@ -283,10 +283,7 @@ export function itemStockWorkspace(namespace: string): Record<string, unknown> {
             ...locationCode,
             ...role('primary', 10),
           }),
-          column('bin_bin', 'Bin', 20, metric('stock_bin'), {
-            ...locationCode,
-            ...role('secondary', 20),
-          }),
+          column('bin_bin', 'Bin', 20, metric('stock_bin'), locationCode),
           column('bin_on_hand', 'On hand', 30, stock('posted_quantity'), {
             ...role('quantity', 30),
           }),
@@ -308,7 +305,7 @@ export function itemStockWorkspace(namespace: string): Record<string, unknown> {
         presentation: {
           selection: 'explicit',
           description:
-            'Where this item is put away in each warehouse: one bin per warehouse, a location inside it. A bin that is not inside its warehouse is never used.',
+            'Where this item is put away in each warehouse: one bin per warehouse, a location inside it. A bin that is not inside its warehouse is never used, nor are two named for one warehouse.',
         },
         label: 'Default bins',
         orderKey: 50,
@@ -327,10 +324,13 @@ export function itemStockWorkspace(namespace: string): Record<string, unknown> {
             defaultBin('warehouse_id'),
             { ...locationCode, ...role('primary', 10) },
           ),
-          column('default_bin_bin', 'Bin', 20, defaultBin('bin_id'), {
-            ...locationCode,
-            ...role('secondary', 20),
-          }),
+          column(
+            'default_bin_bin',
+            'Bin',
+            20,
+            defaultBin('bin_id'),
+            locationCode,
+          ),
         ],
       },
     ],
@@ -456,7 +456,7 @@ export function itemStockWorkspace(namespace: string): Record<string, unknown> {
         actionId: id('action', 'item_add_default_bin'),
         label: 'Add default bin',
         description:
-          'Sets the bin this item is put away to in one warehouse. One per warehouse: remove the current one first. Choose a bin inside the warehouse; one that is not is never used.',
+          'Sets the bin this item is put away to in one warehouse. One per warehouse: remove the current one first, since a warehouse with two has no default bin until one is removed. Choose a bin inside the warehouse; one that is not is never used.',
         orderKey: 40,
         conditions: [],
         inputs: [
@@ -566,10 +566,9 @@ export function itemStockWorkspace(namespace: string): Record<string, unknown> {
             bind(['values', transaction('source_id')], generated('uuid')),
             bind(['values', transaction('effective_at')], generated('instant')),
             bind(['values', transaction('recorded_at')], generated('instant')),
-            bind(['values', transaction('actor_id')], {
-              source: 'viewer',
-              field: 'displayName',
-            }),
+            // The Task that recorded it; the posting kernel records the
+            // person who posts on every movement.
+            bind(['values', transaction('actor_id')], literal('put-away')),
           ]),
           step('put_away_source', 'inventory_transaction_update', [
             bind(['recordId'], stepValue('put_away_draft', 'recordId')),

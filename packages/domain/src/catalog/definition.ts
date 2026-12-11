@@ -436,21 +436,20 @@ export function catalogModuleDefinition(
           [optionIds.aliasMergedSku, 'Merged SKU'],
         ]),
       ]),
-      // INV-BINS-1: the warehouse, one default bin per item in each (unique
-      // among the item's live default bins), and the bin inside it.
+      // INV-BINS-1: the warehouse and the bin inside it. One per warehouse
+      // is the rule the stock read applies: two live ones for one warehouse
+      // name no default bin there until one is removed (a scoped unique key
+      // would raise every release's surface reader floor).
       ...withBins([
-        {
-          ...textField({
-            entityId: entityIds.itemDefaultBin,
-            fieldId: fieldIds.defaultBinWarehouseId,
-            label: 'Warehouse',
-            maximumLength: 80,
-            orderKey: 10,
-            presence: 'required',
-            searchable: true,
-          }),
-          businessKey: { scope: 'parent' },
-        },
+        textField({
+          entityId: entityIds.itemDefaultBin,
+          fieldId: fieldIds.defaultBinWarehouseId,
+          label: 'Warehouse',
+          maximumLength: 80,
+          orderKey: 10,
+          presence: 'required',
+          searchable: true,
+        }),
         textField({
           entityId: entityIds.itemDefaultBin,
           fieldId: fieldIds.defaultBinBinId,
