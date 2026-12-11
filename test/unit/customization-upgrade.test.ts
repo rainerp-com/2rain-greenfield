@@ -37,6 +37,7 @@ import * as lineStockFixture from '../helpers/line-stock-fixture.js';
 import { fillHostPatches } from '../helpers/line-fill-fixture.js';
 import { fillMember } from '../helpers/bom-fill-fixture.js';
 import * as structureFixture from '../helpers/structure-fixture.js';
+import { itemFlowMember } from '../helpers/item-flow-fixture.js';
 import {
   billingDraftsAuthored,
   bindRatePlanMember,
@@ -1170,6 +1171,15 @@ const cases = {
     change: patch(structureFixture.structureMember()),
     code: 'RETIRED_TARGET',
     subject: structureFixture.LIST,
+  },
+  // BOM-5: a flow replays by its names; a destination that retired the
+  // record type identifies it.
+  declareItemFlow: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: patch(itemFlowMember()),
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
   },
   declareJournalCostObject: {
     source: extended,

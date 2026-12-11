@@ -421,6 +421,31 @@ function applyRefusal(
       observed: outcome.message,
     };
   }
+  // BOM-5: a flow names a record type and its lines; a retired one is
+  // absent, and anything else the apply refused is a changed contract.
+  if (patch.kind === 'declareItemFlow') {
+    const live = (entityId: string) =>
+      (target.entities as Member[]).some(
+        (e) => e.entityId === entityId && e.lifecycle !== 'retired',
+      );
+    if (!live(patch.recordType))
+      return {
+        code: 'RETIRED_TARGET',
+        subject: patch.recordType,
+        expected: { kind: patch.kind, entity: patch.recordType },
+        observed: outcome.message,
+      };
+    return {
+      code: 'INCOMPATIBLE_TYPE',
+      subject: patch.recordType,
+      expected: {
+        label: patch.label,
+        direction: patch.direction,
+        lines: patch.lines,
+      },
+      observed: outcome.message,
+    };
+  }
   // PARTS-FROM-STOCK slice 1: the recorded IDs replay verbatim; a retired
   // record type is absent, a recorded ID taken on the destination is a
   // collision, and anything else the apply refused is a changed contract.

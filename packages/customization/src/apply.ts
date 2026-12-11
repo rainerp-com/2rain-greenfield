@@ -66,6 +66,7 @@ import { bindRatePlan } from './apply/billing-binding.js';
 import { declareLineStock } from './apply/line-stock.js';
 import { declareLineFill } from './apply/line-fill.js';
 import { declareStructure } from './apply/structure.js';
+import { declareItemFlow } from './apply/item-flow.js';
 import { addTimeEntries, setTimeClockRules } from './apply/time-clock.js';
 import { addWorkLog } from './apply/work-log.js';
 import { declareDocumentGeneration } from './apply/document-generation.js';
@@ -301,6 +302,8 @@ export function applyOne(
       return declareLineFill(authored, patch);
     case 'declareStructure':
       return declareStructure(authored, patch);
+    case 'declareItemFlow':
+      return declareItemFlow(authored, patch);
     case 'addTimeEntries':
       return addTimeEntries(authored, patch, previous);
     case 'setTimeClockRules':

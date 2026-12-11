@@ -7,6 +7,7 @@ export const UPGRADE_PATCH_KINDS: ReadonlySet<string> = new Set([
   'declareLineStock',
   'declareLineFill',
   'declareStructure',
+  'declareItemFlow',
   'addTimeEntries',
   'setTimeClockRules',
   'addWorkLog',

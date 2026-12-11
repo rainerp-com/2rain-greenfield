@@ -65,6 +65,8 @@ export * from './line-stock.js';
 export * from './line-fill.js';
 export * from './structure.js';
 export { STRUCTURE_APPLY_SENTENCES } from './apply/structure.js';
+export * from './item-flow.js';
+export { ITEM_FLOW_SENTENCES } from './apply/item-flow.js';
 export * from './time-clock.js';
 export * from './work-log.js';
 export * from './document-generation.js';

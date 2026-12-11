@@ -22,7 +22,7 @@ Every claim below was read from `origin/main`; line numbers are on that tree. Ro
    and only while a person's request is open (section C).
 5. **Guardrails are hard-coded.** Two risk classes, derived from the release; no tenant-configurable setting; `AutonomyGrant` does not
    exist in code (section D).
-6. **Drafter: 46 of 58 patch kinds**; 12 dated exceptions, 2 of them in flight on `packet/DRAFTER-COVERAGE-S1`. The assistant can only
+6. **Drafter: 46 of 59 patch kinds**; 13 dated exceptions (BOM-5 added `declareItemFlow`), 2 of them in flight on `packet/DRAFTER-COVERAGE-S1`. The assistant can only
    draft; it never approves or activates (section E).
 
 ## A. Capabilities a person can reach, and the assistant's path
@@ -513,6 +513,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | declareLineStock | no | - | 2026-12-06 PARTS-FROM-STOCK slice 5 |
 | declareLineFill | yes (choice) | yes | - |
 | declareStructure | yes (schema) | yes | - |
+| declareItemFlow | no | - | 2026-12-11 BOM-6b PLAN-READ |
 | addTimeEntries | no | - | 2026-12-08 TIME-CLOCK slice 3 |
 | setTimeClockRules | no | - | 2026-12-08 TIME-CLOCK slice 3 |
 | addWorkLog | no | - | 2026-12-08 WORK-LOG slice 4 |

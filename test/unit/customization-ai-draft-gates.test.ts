@@ -124,6 +124,8 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_LINE_FILL_INVALID: true,
   // BOM-3a: the drafter emits declareStructure directly (design §8).
   CUSTOMIZE_STRUCTURE_INVALID: true,
+  // BOM-5: the drafter does not emit declareItemFlow yet (BOM-6b).
+  CUSTOMIZE_ITEM_FLOW_INVALID: false,
   // X5-DOCGEN slice 1: the drafter does not emit declareDocumentGeneration yet (slice 4).
   CUSTOMIZE_DOCUMENT_GENERATION_INVALID: false,
   // TIME-CLOCK slice 1: the drafter does not emit addTimeEntries yet (slice 3).

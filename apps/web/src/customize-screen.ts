@@ -2241,6 +2241,8 @@ function describe(patch: PatchSummary): string {
       return 'Lines can contain another list';
     case 'addLinkedStep':
       return `Linked step on “${label}”`;
+    case 'declareItemFlow':
+      return `Lines count toward stock planning “${label}”`;
     case 'declareDocumentGeneration':
       return `Button that creates one record from another “${label}”`;
     case 'addRecordType':

@@ -1,0 +1,278 @@
+{
+  "version": 1,
+  "packet": "BOM-5",
+  "entries": [
+    {
+      "name": "bom5-c1-no-flow-bytes-differ",
+      "claim": "C1 (amendment 13; screens change for everyone): without a flow, Stock by item and the Buying worklist are byte for byte as REPLENISHMENT declared them.",
+      "file": "packages/domain/src/app/list-declarations.ts",
+      "original": "      shown('incoming', 'Incoming'),",
+      "replacement": "      shown('incoming', 'Purchase orders'),",
+      "test": {
+        "files": ["test/unit/item-flow-customize.test.ts"],
+        "namePattern": "^amendment 13: without a flow both stock Lists are byte for byte as before$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/item-flow-customize.test.ts",
+          "name": "amendment 13: without a flow both stock Lists are byte for byte as before",
+          "expected": "the domain declarations of Stock by item and the Buying worklist changed"
+        }
+      ]
+    },
+    {
+      "name": "bom5-c4-one-lines-table-counted-twice",
+      "claim": "C4 (amendment 14; review finding 3; a wrong quantity: demand counted twice): one lines table counts once per direction; declared again, the flow changes in place under its figure id instead of adding a second sum.",
+      "file": "packages/customization/src/apply/item-flow.ts",
+      "original": "        sameDirection.has(sum.figureId),",
+      "replacement": "        sameDirection.has(sum.figureId) && false,",
+      "test": {
+        "files": ["test/unit/item-flow-customize.test.ts"],
+        "namePattern": "^amendment 14: one lines table counts once per direction, and at most four flows$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/item-flow-customize.test.ts",
+          "name": "amendment 14: one lines table counts once per direction, and at most four flows",
+          "expected": "one lines table counts once per direction: declared again, it changes in place"
+        }
+      ]
+    },
+    {
+      "name": "bom5-c2-settled-not-floored",
+      "claim": "C2 (a wrong quantity: under-buying): a line that used more than its quantity counts zero toward Committed, never less.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        : `greatest(${quantity!} - ${related!}, 0)`;",
+      "replacement": "        : `(${quantity!} - ${related!})`;",
+      "test": {
+        "files": ["test/postgres/item-flow.test.ts"],
+        "namePattern": "^BOM-5: lines of records built in Customize count as Committed and On order$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-flow.test.ts",
+          "name": "C2: Committed adds each counted line less what it used, never below zero",
+          "expected": "Committed adds each line less what it used, never below zero and never above its quantity"
+        },
+        {
+          "file": "test/postgres/item-flow.test.ts",
+          "name": "C3: a draft or cancelled record never counts; supply in work adds into On order",
+          "expected": "Projected nets what is counted on the Buying worklist"
+        }
+      ]
+    },
+    {
+      "name": "bom5-c3-draft-counted",
+      "claim": "C3 (an old forgotten draft hides a real shortage): a record in its first state (a draft) never counts toward Committed or On order.",
+      "file": "packages/customization/src/apply/item-flow.ts",
+      "original": "        values: [...patch.states],",
+      "replacement": "        values: [...patch.states, initial!],",
+      "test": {
+        "files": ["test/postgres/item-flow.test.ts"],
+        "namePattern": "^BOM-5: lines of records built in Customize count as Committed and On order$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-flow.test.ts",
+          "name": "C3: a draft or cancelled record never counts; supply in work adds into On order",
+          "expected": "a draft or cancelled record never counts toward Committed"
+        },
+        {
+          "file": "test/postgres/item-flow.test.ts",
+          "name": "C5: four flows on the stock Lists read inside the budget",
+          "expected": "the fourth flow adds the open lines of transfers in as demand"
+        }
+      ]
+    },
+    {
+      "name": "bom5-c5-negative-line-not-floored",
+      "claim": "C2 (review finding 1; a wrong quantity: under-buying): with settled none, a negative line of a flow never lowers Committed or On order; each line counts never below zero.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      ? `greatest(${qualified(aliases.rows, sum.rows.quantityColumn)}, 0)`",
+      "replacement": "      ? qualified(aliases.rows, sum.rows.quantityColumn)",
+      "test": {
+        "files": ["test/postgres/item-flow.test.ts"],
+        "namePattern": "^BOM-5: lines of records built in Customize count as Committed and On order$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-flow.test.ts",
+          "name": "C3: a draft or cancelled record never counts; supply in work adds into On order",
+          "expected": "On order adds each counted line never below zero"
+        },
+        {
+          "file": "test/postgres/item-flow.test.ts",
+          "name": "C5: four flows on the stock Lists read inside the budget",
+          "expected": "the fourth flow adds the open lines of transfers in as demand"
+        }
+      ]
+    },
+    {
+      "name": "bom5-c6-negative-settled-not-floored",
+      "claim": "C2 (review finding 1, lesser harm; a wrong quantity: over-counted demand): a negative settled number never adds to what a line still has open.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      ? `greatest(coalesce(${qualified(aliases.rows, sum.settledColumn)}, 0), 0)`",
+      "replacement": "      ? `coalesce(${qualified(aliases.rows, sum.settledColumn)}, 0)`",
+      "test": {
+        "files": ["test/postgres/item-flow.test.ts"],
+        "namePattern": "^BOM-5: lines of records built in Customize count as Committed and On order$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-flow.test.ts",
+          "name": "C2: Committed adds each counted line less what it used, never below zero",
+          "expected": "Committed adds each line less what it used, never below zero and never above its quantity"
+        },
+        {
+          "file": "test/postgres/item-flow.test.ts",
+          "name": "C3: a draft or cancelled record never counts; supply in work adds into On order",
+          "expected": "Projected nets what is counted on the Buying worklist"
+        }
+      ]
+    },
+    {
+      "name": "bom5-c7-other-company-counted",
+      "claim": "C2 'in its record's company' (review finding 5; a crossed company boundary): a record and its lines of another company never count on this company's stock Lists. The mutation keeps the bound read-scope parameter referenced and makes the conjunction always true.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          AND ${qualified(alias, requirement.column)} = ANY(${parameter(values, [...readScope.legalEntityIds])}::uuid[])`;",
+      "replacement": "          AND (${qualified(alias, requirement.column)} = ANY(${parameter(values, [...readScope.legalEntityIds])}::uuid[]) OR true)`;",
+      "test": {
+        "files": ["test/postgres/item-flow.test.ts"],
+        "namePattern": "^BOM-5: lines of records built in Customize count as Committed and On order$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-flow.test.ts",
+          "name": "C7: a record of another company never counts on this company's List",
+          "expected": "a record of another company never counts on this company's Committed"
+        }
+      ]
+    },
+    {
+      "name": "bom5-c8-settled-not-authorized",
+      "claim": "C5 (review finding 6; a wider read): a flow's settled number is authorized with its lines' query, and one that query does not select is refused by its name.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "          ...(sum.settledFieldId ? [sum.settledFieldId] : []),",
+      "replacement": "          ...([] as string[]),",
+      "test": {
+        "files": ["test/postgres/item-flow.test.ts"],
+        "namePattern": "^BOM-5: lines of records built in Customize count as Committed and On order$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-flow.test.ts",
+          "name": "C6: a flow's settled number and its link are read with the lines' query",
+          "expected": "the policy input of the lines' query carries the settled number"
+        }
+      ]
+    },
+    {
+      "name": "bom5-c9-link-not-authorized",
+      "claim": "C5 (review finding 6; a wider read): the lines' link to Item a flow matches through is in the policy input of the lines' query.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "        throughLink ? sum.rows.matchFieldId : undefined,",
+      "replacement": "        undefined,",
+      "test": {
+        "files": ["test/postgres/item-flow.test.ts"],
+        "namePattern": "^BOM-5: lines of records built in Customize count as Committed and On order$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/item-flow.test.ts",
+          "name": "C6: a flow's settled number and its link are read with the lines' query",
+          "expected": "the policy input of the lines' query carries their link to Item"
+        }
+      ]
+    },
+    {
+      "name": "bom5-c10-hidden-column-throws",
+      "claim": "Review finding 2: declareItemFlow refuses by name, never with a TypeError, when Incoming or Open demand is hidden on a stock List.",
+      "file": "packages/customization/src/apply/item-flow.ts",
+      "original": "      if (!column(name))",
+      "replacement": "      if (!column(name) && false)",
+      "test": {
+        "files": ["test/unit/item-flow-customize.test.ts"],
+        "namePattern": "^a hidden Incoming or Open demand is refused by name; a person’s own column names stay$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/item-flow-customize.test.ts",
+          "name": "a hidden Incoming or Open demand is refused by name; a person’s own column names stay",
+          "expected": "declareItemFlow never throws when a stock List column is hidden"
+        }
+      ]
+    },
+    {
+      "name": "bom5-c11-relabel-overwritten",
+      "claim": "Review finding 2: the first flow never overwrites a person's own name for Incoming or Open demand.",
+      "file": "packages/customization/src/apply/item-flow.ts",
+      "original": "    if (incoming.label === 'Incoming') incoming.label = 'Purchase orders';",
+      "replacement": "    incoming.label = 'Purchase orders';",
+      "test": {
+        "files": ["test/unit/item-flow-customize.test.ts"],
+        "namePattern": "^a hidden Incoming or Open demand is refused by name; a person’s own column names stay$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/item-flow-customize.test.ts",
+          "name": "a hidden Incoming or Open demand is refused by name; a person’s own column names stay",
+          "expected": "a person's own name for Incoming stays"
+        }
+      ]
+    },
+    {
+      "name": "bom5-c12-new-state-dropped",
+      "claim": "Review finding 3 (a wrong quantity: under-buying): a state a later extendLifecycle adds, which records can leave, joins the record's flows, so a record moved into it stays in Committed.",
+      "file": "packages/customization/src/apply/item-flow.ts",
+      "original": "      within.values = next;",
+      "replacement": "      within.values = [...values];",
+      "test": {
+        "files": ["test/unit/item-flow-customize.test.ts"],
+        "namePattern": "^a state a later lifecycle extension adds joins the flow when records can leave it$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/item-flow-customize.test.ts",
+          "name": "a state a later lifecycle extension adds joins the flow when records can leave it",
+          "expected": "a new state records can leave joins the flow"
+        }
+      ]
+    },
+    {
+      "name": "bom5-c13-terminal-state-counted",
+      "claim": "C3 (amendment 14; review finding 8): a state a record never leaves (Invoiced, Cancelled) is refused at apply, so a done or cancelled record never counts for ever.",
+      "file": "packages/customization/src/apply/item-flow.ts",
+      "original": "      return !state || state.terminal === true || stateId === initial;",
+      "replacement": "      return !state || stateId === initial;",
+      "test": {
+        "files": ["test/unit/item-flow-customize.test.ts"],
+        "namePattern": "^refusals in plain words$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/item-flow-customize.test.ts",
+          "name": "refusals in plain words",
+          "expected": "a draft, or a state a record never leaves, is refused: invoiced"
+        }
+      ]
+    },
+    {
+      "name": "bom5-c14-non-latin-ids-collide",
+      "claim": "Review finding 9: flows named in a non-Latin script take distinct figure ids.",
+      "file": "packages/customization/src/apply/item-flow.ts",
+      "original": "  return `${base}_${hash.toString(16).padStart(8, '0')}`;",
+      "replacement": "  return base;",
+      "test": {
+        "files": ["test/unit/item-flow-customize.test.ts"],
+        "namePattern": "^flows named in a non-Latin script take distinct ids$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/item-flow-customize.test.ts",
+          "name": "flows named in a non-Latin script take distinct ids",
+          "expected": "two flows named in a non-Latin script both apply"
+        }
+      ]
+    }
+  ]
+}

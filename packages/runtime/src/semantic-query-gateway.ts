@@ -2363,11 +2363,20 @@ async function authorizeSharedListProjection(
     const referenced = (within: { readonly referenceFieldId?: string }) =>
       within.referenceFieldId === undefined ? [] : [within.referenceFieldId];
     for (const sum of query.figures.sums) {
-      use(sum.rows.queryId, [
-        sum.rows.matchFieldId,
-        ...(sum.rows.quantityFieldId ? [sum.rows.quantityFieldId] : []),
-        ...(sum.within ? referenced(sum.within) : []),
-      ]);
+      // BOM-5: rows matched through their link to the listed record read
+      // that relation, and a settled number is a field the rows' query
+      // must select, as the quantity is.
+      const throughLink = sum.rows.matchThrough === 'relation';
+      use(
+        sum.rows.queryId,
+        [
+          ...(throughLink ? [] : [sum.rows.matchFieldId]),
+          ...(sum.rows.quantityFieldId ? [sum.rows.quantityFieldId] : []),
+          ...(sum.settledFieldId ? [sum.settledFieldId] : []),
+          ...(sum.within ? referenced(sum.within) : []),
+        ],
+        throughLink ? sum.rows.matchFieldId : undefined,
+      );
       if (sum.within)
         use(sum.within.queryId, [sum.within.fieldId], sum.within.relationId);
       if (sum.related)
