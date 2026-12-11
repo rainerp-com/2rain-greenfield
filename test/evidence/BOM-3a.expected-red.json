@@ -1,0 +1,137 @@
+{
+  "version": 1,
+  "packet": "BOM-3a",
+  "entries": [
+    {
+      "name": "bom3a-lock-removed",
+      "claim": "Claim 4 (I4, D7): two concurrent edge writes A→B and B→A cannot both commit; the structure type's advisory key serializes the check.",
+      "file": "packages/postgres-provider/src/structure-guard.ts",
+      "original": "      `SELECT pg_advisory_xact_lock(hashtextextended(",
+      "replacement": "      `SELECT pg_typeof(hashtextextended(",
+      "test": {
+        "files": ["test/postgres/structure.test.ts"],
+        "namePattern": "^BOM-3a: lines can contain another list, and a list never contains itself$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/structure.test.ts",
+          "name": "two people adding A→B and B→A at the same moment: exactly one commits",
+          "expected": "Expected values|deepStrictEqual|deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "bom3a-line-restore-unchecked",
+      "claim": "Claim 3 (I4): restoring an archived line whose Sub-list link would close a loop is refused.",
+      "file": "packages/postgres-provider/src/structure-guard.ts",
+      "original": "    const child = linkChild ?? row.child;",
+      "replacement": "    const child = linkChild ?? null;",
+      "test": {
+        "files": ["test/postgres/structure.test.ts"],
+        "namePattern": "^BOM-3a: lines can contain another list, and a list never contains itself$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/structure.test.ts",
+          "name": "a restored line that would close a loop is refused",
+          "expected": "Expected values|strictEqual|succeeded"
+        }
+      ]
+    },
+    {
+      "name": "bom3a-list-restore-unchecked",
+      "claim": "Claim 3 (I4): restoring an archived list that would close a loop through it is refused.",
+      "file": "packages/postgres-provider/src/structure-guard.ts",
+      "original": "      (write.entityId === binding.entity &&\n        write.effectKind === 'restoreRecordEffect');",
+      "replacement": "      (false && write.effectKind === 'restoreRecordEffect');",
+      "test": {
+        "files": ["test/postgres/structure.test.ts"],
+        "namePattern": "^BOM-3a: lines can contain another list, and a list never contains itself$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/structure.test.ts",
+          "name": "a restored list that would close a loop is refused",
+          "expected": "Expected values|strictEqual|succeeded"
+        }
+      ]
+    },
+    {
+      "name": "bom3a-hop-company",
+      "claim": "Claim 6 (I3): every hop of the explosion stays in the list's stored company; another company's list under the same record ID is never counted.",
+      "file": "packages/postgres-provider/src/structure-read.ts",
+      "original": "          AND s.${storage.company(list)} = $1::uuid\n          AND s.${storage.archived(list)} IS NULL",
+      "replacement": "          AND s.${storage.archived(list)} IS NULL",
+      "test": {
+        "files": ["test/postgres/structure.test.ts"],
+        "namePattern": "^BOM-3a: lines can contain another list, and a list never contains itself$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/structure.test.ts",
+          "name": "the explosion stays in the list's company: another company's list with the same ID is never counted",
+          "expected": "Expected values|strictEqual|7"
+        }
+      ]
+    },
+    {
+      "name": "bom3a-hop-archived",
+      "claim": "Claim 7 (I6, D5): an archived sub-list met on the way refuses the read by name; it is never skipped.",
+      "file": "packages/postgres-provider/src/structure-read.ts",
+      "original": "          AND c.${storage.archived(list)} IS NULL`;",
+      "replacement": "`;",
+      "test": {
+        "files": ["test/postgres/structure.test.ts"],
+        "namePattern": "^BOM-3a: lines can contain another list, and a list never contains itself$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/structure.test.ts",
+          "name": "an archived sub-list met on the way refuses by name, never skipped",
+          "expected": "Expected values|strictEqual|read"
+        }
+      ]
+    },
+    {
+      "name": "bom3a-non-person-writer-unguarded",
+      "claim": "Claim 3 (amendment 9): a writer that is not a person typing a line (a line fill into the list type) is held to the check on the single line-write path.",
+      "file": "packages/postgres-provider/src/structure-guard.ts",
+      "original": "      const child = write.relations[binding.child];",
+      "replacement": "      const child = undefined as unknown;",
+      "test": {
+        "files": ["test/postgres/structure-writers.test.ts"],
+        "namePattern": "^BOM-3a: a line fill into the list type is held to the acyclic check$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/structure-writers.test.ts",
+          "name": "a fill that would make the target contain itself is refused, and stores nothing",
+          "expected": "Expected values|strictEqual|succeeded"
+        },
+        {
+          "file": "test/postgres/structure-writers.test.ts",
+          "name": "a fill that would close a longer loop is refused, naming the path",
+          "expected": "Expected values|strictEqual|succeeded"
+        }
+      ]
+    },
+    {
+      "name": "bom3a-rung-not-raised",
+      "claim": "Claim 2: a release that declares a structure asks for operation rung 109, so an older runtime that would skip the check refuses it.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "  if (declaresStructure(revision)) declared.push(STRUCTURE_OPERATION_READER);",
+      "replacement": "  if (declaresStructure(revision)) declared.push(0);",
+      "test": {
+        "files": ["test/unit/structure.test.ts"],
+        "namePattern": "^the member puts the binding on the lines create, and nowhere else$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/structure.test.ts",
+          "name": "the member puts the binding on the lines create, and nowhere else",
+          "expected": "Expected values|deepStrictEqual|strictEqual"
+        }
+      ]
+    }
+  ]
+}
