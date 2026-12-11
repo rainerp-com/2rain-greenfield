@@ -39,6 +39,15 @@ export interface LiteralValidationTarget {
     readonly valueType: FormulaValidationFieldType;
   }[];
   /**
+   * G16-LINKED-READS-S2: the numbers of the record's own header (through its
+   * parent link) a stored computed value may read, and nothing else.
+   */
+  readonly headerFields?: readonly {
+    readonly relationId: string;
+    readonly fieldId: string;
+    readonly label: string;
+  }[];
+  /**
    * FAB-GAPS-2: what a division can read: the record's numbers, amounts
    * (also money whose currency is a stored field) and totals, including
    * derived totals, each typed the way the binder types an operand.

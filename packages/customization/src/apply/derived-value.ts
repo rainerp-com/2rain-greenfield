@@ -4,10 +4,12 @@
  * dispatches the member here).
  */
 import {
+  bindLineTotals,
   DEFAULT_MAXIMUM_LINES,
   MAXIMUM_ROLLUP_PRECISION,
 } from '../../../canonical-model/src/line-totals.js';
 import { formulaFieldType } from '../../../canonical-model/src/formula-validation-bindings.js';
+import { normalizeApplicationPackage } from '../../../canonical-model/src/index.js';
 import {
   DEFAULT_NESTED_QUOTIENT_SCALE,
   type DerivedValueTerm,
@@ -184,6 +186,20 @@ export function addDerivedValue(
         rounding: 'halfAwayFromZero',
         ...(value.absentAs ? { absentAs: value.absentAs } : {}),
       });
+      // G16-LINKED-READS-S2: a header read is refused at save with the
+      // compile's exact sentence, by the compile's own binder, so a value
+      // the compile would refuse is never accepted here first.
+      if (readsHeader(value.expression)) {
+        let bound: ReturnType<typeof bindLineTotals> | null = null;
+        try {
+          bound = bindLineTotals(normalizeApplicationPackage(authored));
+        } catch {
+          // A package that does not normalize is refused by the gate that
+          // normalizes it, with its own words.
+        }
+        if (bound?.status === 'refused' && bound.subjectId === value.fieldId)
+          return refusal('CUSTOMIZE_TARGET_NOT_FOUND', bound.message);
+      }
       return null;
     }
     case 'total':
@@ -259,6 +275,21 @@ export function addDerivedValue(
       });
       return null;
     }
+  }
+}
+
+function readsHeader(term: DerivedValueTerm): boolean {
+  switch (term.kind) {
+    case 'path':
+      return true;
+    case 'arithmetic':
+      return readsHeader(term.left) || readsHeader(term.right);
+    case 'duration':
+      return readsHeader(term.from) || readsHeader(term.to);
+    case 'shift':
+      return readsHeader(term.from) || readsHeader(term.amount);
+    default:
+      return false;
   }
 }
 
