@@ -230,7 +230,9 @@ export function anthropicModel(options: AnthropicModelOptions): ModelAdapter {
       }
       return {
         text: response.content
-          .filter((block): block is Anthropic.TextBlock => block.type === 'text')
+          .filter(
+            (block): block is Anthropic.TextBlock => block.type === 'text',
+          )
           .map((block) => block.text)
           .join(''),
         stop:
@@ -254,7 +256,9 @@ export function anthropicModel(options: AnthropicModelOptions): ModelAdapter {
  * The one place a file becomes a provider content block (A20: an
  * architecture test refuses a second builder).
  */
-export function toContentBlock(part: FileReadPart): Anthropic.ContentBlockParam {
+export function toContentBlock(
+  part: FileReadPart,
+): Anthropic.ContentBlockParam {
   if (part.kind === 'document')
     return {
       type: 'document',

@@ -1,4 +1,5 @@
 import { mapCentre } from '@north-star/canonical-model';
+import type { FormFillEndpoint } from './form-fill.js';
 import {
   type MapFrameDocument,
   type mapDisplayOrigins,
@@ -97,6 +98,8 @@ export interface SurfaceRuntimeServerOptions {
   ) => Promise<{ csrf: string; identityOrigin: string } | null>;
   /** The assistant panel (AGENT-3, local demo only); absent, no panel. */
   readonly assistant?: AssistantMount;
+  /** FILL-FROM-FILE: the fill route; absent, every form's button reads nothing. */
+  readonly formFill?: FormFillEndpoint;
   readonly documents?: DocumentGateway;
   readonly workflowApprovals?: WorkflowApprovalsService;
 }
@@ -149,6 +152,18 @@ export function createSurfaceRuntimeServer(
     }
     htmlEncodings.set(response, acceptedEncoding(request));
     const handle = async () => {
+      // FILL-FROM-FILE: composed beside the assistant (local demo only, D3).
+      const fill = gateways ? options.formFill : undefined;
+      if (fill && !options.staffTransport) {
+        const url = new URL(request.url ?? '/', 'http://surface-runtime.local');
+        if (url.pathname === '/' && url.searchParams.has('formFill')) {
+          await fill.handle(request, response, url).catch(() => {
+            if (!response.headersSent) response.statusCode = 500;
+            response.end();
+          });
+          return;
+        }
+      }
       if (options.staffTransport) {
         try {
           const transport = await options.staffTransport(request, response);
@@ -1127,3 +1142,4 @@ function writeHtml(
   );
 }
 export { assistantCompany, type AssistantCompany } from './surface-runtime.js';
+export { createFormFillEndpoint, type FormFillEndpoint } from './form-fill.js';

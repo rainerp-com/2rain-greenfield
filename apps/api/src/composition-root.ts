@@ -26,6 +26,8 @@ import {
   anthropicModel,
   assistantRoute,
   DEFAULT_ANTHROPIC_MODEL,
+  HAIKU_MODEL,
+  HAIKU_PRICES,
   loadModelKey,
   type ModelAdapter,
 } from '@north-star/operations-agent';
@@ -40,13 +42,20 @@ import {
 } from '@north-star/postgres-provider/workflow-worker';
 import {
   assistantCompany,
+  createFormFillEndpoint,
   createSurfaceRuntimeServer,
+  type FormFillEndpoint,
   mapDisplayOrigins,
 } from '@north-star/web/app-server';
 import { GOOGLE_MAP_FRAME } from '@north-star/web/google-basemap';
 import { COMPOSED_APPLICATION_SURFACE_RUNTIME_EXTENSION } from '@north-star/web/sales-section';
 
+import type {
+  FileReaderModel,
+  FormFillSettings,
+} from '../../../packages/runtime/src/file-read.js';
 import {
+  ASSISTANT_DEFAULT_PRICES,
   createAssistantEndpoint,
   loopbackAuthorities,
   type AssistantEndpoint,
@@ -98,6 +107,15 @@ export interface ComposedApplicationServerOptions {
   readonly assistantModel?: () => Promise<
     ModelAdapter | { unavailable: string }
   >;
+  /**
+   * FILL-FROM-FILE: the file reader per model id. Tests pass a scripted
+   * reader (no network); by default the key file, read on first use.
+   */
+  readonly fileReaderModel?: (
+    modelId: string,
+  ) => Promise<FileReaderModel | { unavailable: string }>;
+  /** FILL-FROM-FILE: the owner settings (Recommended until ai_settings). */
+  readonly formFillSettings?: () => FormFillSettings;
 }
 
 export interface RunningComposedApplication {
@@ -175,6 +193,7 @@ export async function startComposedApplication(
   let seededRecords: readonly ComposedApplicationSeedReceipt[];
   let server: Server | undefined;
   let assistant: AssistantEndpoint | undefined;
+  let formFill: FormFillEndpoint | undefined;
   let addressTimer: ReturnType<typeof setInterval> | undefined;
   let pollingAddresses: Promise<void> | undefined;
   async function stopAddresses() {
@@ -268,6 +287,23 @@ export async function startComposedApplication(
             },
           })
         : undefined;
+    // FILL-FROM-FILE slice 1: beside the assistant, local demo only (D3).
+    formFill =
+      runtime.identityMode === 'LOCAL_DEMO' && runtime.fileReads
+        ? createFormFillEndpoint({
+            entry: runtime.entry,
+            operationGateway: runtime.operationGateway,
+            queryGateway: runtime.queryGateway,
+            store: runtime.fileReads,
+            company: (view, page) =>
+              assistantCompany(view, runtime.queryGateway, page),
+            model: options.fileReaderModel ?? keyFileReaderModel(),
+            cost: fileReadCost,
+            ...(options.formFillSettings
+              ? { settings: options.formFillSettings }
+              : {}),
+          })
+        : undefined;
     if (options.workflowScheduler && runtime.identityMode === 'LOCAL_DEMO') {
       workflows = startWorkflowScheduler(
         options.workflowScheduler,
@@ -346,6 +382,7 @@ export async function startComposedApplication(
         requestWork: createRequestWorkProbe(),
         ...(runtime.documents ? { documents: runtime.documents } : {}),
         ...(assistant ? { assistant } : {}),
+        ...(formFill ? { formFill } : {}),
         ...(workflows ? { workflowApprovals: workflows.worker } : {}),
       },
     );
@@ -399,6 +436,42 @@ export async function startComposedApplication(
     seededRecords,
     server,
   });
+}
+
+/** FILL-FROM-FILE: the reader per model id from the key file, on first use. */
+function keyFileReaderModel() {
+  let key: ReturnType<typeof loadModelKey> | undefined;
+  const models = new Map<string, ModelAdapter>();
+  return async (modelId: string) => {
+    const cached = models.get(modelId);
+    if (cached) return cached;
+    try {
+      const model = anthropicModel({
+        key: await (key ??= loadModelKey('anthropic')),
+        modelId,
+        effort: 'low',
+        maxTokens: 8_000,
+        timeoutMs: 120_000,
+      });
+      models.set(modelId, model);
+      return model;
+    } catch {
+      key = undefined;
+      return {
+        unavailable: `Reading files needs a model key. Start the app with ${AGENT_KEY_FILE_VARIABLE} naming the key file, then try again.`,
+      };
+    }
+  };
+}
+
+/** Micro-USD for a fill, at the model's list prices (A9). */
+function fileReadCost(
+  modelId: string,
+  usage: { inputTokens: number; outputTokens: number },
+) {
+  const prices =
+    modelId === HAIKU_MODEL ? HAIKU_PRICES : ASSISTANT_DEFAULT_PRICES;
+  return usage.inputTokens * prices.input + usage.outputTokens * prices.output;
 }
 
 /** The panel's default model: the key file, read once on first use. */
