@@ -48,6 +48,8 @@ export const operation = (local: string) => `${NS}:operation.custom_${local}`;
 export const query = (local: string) => `${NS}:query.custom_${local}`;
 
 export const ACCOUNT = entity('account');
+/** OO-1 fix round: a company-owned counterparty (`ownedAccount`). */
+export const SUPPLIER = entity('supplier');
 export const NOTE = entity('fee_note');
 export const NOTE_LINES = entity('fee_note_lines');
 export const RECEIPT = entity('receipt');
@@ -390,12 +392,16 @@ function patched(
   extra: readonly unknown[] = [],
   counterparty = ACCOUNT,
   authoredBase?: Authored,
+  ownedAccount = false,
 ): {
   authored: Authored;
   bindings: readonly unknown[];
 } {
   const customized =
-    extra.length > 0 || counterparty !== ACCOUNT || authoredBase !== undefined;
+    extra.length > 0 ||
+    counterparty !== ACCOUNT ||
+    authoredBase !== undefined ||
+    ownedAccount;
   if (!cached || customized) {
     const base =
       authoredBase ??
@@ -405,12 +411,22 @@ function patched(
     const result = customization.applyCustomizationPatches(
       base,
       [
-        ...patches.map((patch) =>
+        ...patches.flatMap((patch) =>
           patch.kind === 'addLink' &&
           'target' in patch &&
           patch.target === ACCOUNT
-            ? { ...patch, target: counterparty }
-            : patch,
+            ? [{ ...patch, target: ownedAccount ? SUPPLIER : counterparty }]
+            : ownedAccount && patch === patches[0]
+              ? [
+                  patch,
+                  {
+                    kind: 'addRecordType',
+                    label: 'Supplier',
+                    companyOwnership: 'entityOwned',
+                    fields: [{ label: 'Name', type: 'text', required: true }],
+                  },
+                ]
+              : [patch],
         ),
         ...extra,
       ].map((patch) => customization.CustomizationPatchSchema.parse(patch)),
@@ -541,6 +557,10 @@ export interface OpenItemOptions {
   readonly carryIn?: boolean | 'originalGross';
   /** OO-1: the receipt declares its carry-in too (needs `carryIn`). */
   readonly carryInReceipt?: boolean;
+  /** OO-1 fix round: the fee note's series starts here (default 1). */
+  readonly numberStart?: number;
+  /** OO-1 fix round: the counterparty is a company-owned Supplier type. */
+  readonly ownedAccount?: boolean;
 }
 
 /** The patched package with the open-item role given as data. */
@@ -586,6 +606,7 @@ export function openItemAuthored(
     ],
     options.counterparty,
     authoredBase,
+    options.ownedAccount,
   );
   let authored = patchedAuthored;
   let bindings = patchedBindings;
@@ -617,7 +638,7 @@ export function openItemAuthored(
       sequenceId: `${NS}:sequence.custom_${local}_number`,
       prefix: prefix[local],
       minimumDigits: 6,
-      start: 1,
+      start: local === 'fee_note' ? (options.numberStart ?? 1) : 1,
       assignOn: { transitionId: `${NS}:transition.custom_${local}_issue` },
       scope: 'legalEntity',
     };

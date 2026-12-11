@@ -152,6 +152,8 @@ export interface BillingDraftsOptions {
   readonly tax?: 'receivable';
   /** The open-item fixture's posting (the fee note's line role is its item). */
   readonly posting?: boolean;
+  /** OO-1: the open-item fixture's fee note carry-in (OO-2a). */
+  readonly carryIn?: boolean;
   /** A second component: the waiver, 10 percent of time. */
   readonly waiver?: boolean;
   /**
@@ -371,6 +373,7 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
     ),
     ...(options.tax && { tax: options.tax }),
     ...(options.posting && { posting: true }),
+    ...(options.carryIn && { carryIn: true }),
   });
   let authored = opened.authored;
   let bindings = [...opened.bindings] as {

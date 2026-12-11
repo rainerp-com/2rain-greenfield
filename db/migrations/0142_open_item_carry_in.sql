@@ -1,5 +1,6 @@
--- OO-1 CARRYIN-KERNEL (design: docs/design-notes/OPENING-OPEN-ITEMS.md and its design
--- read, amendments 1-10, 19). An item still open in the old system at cut-over is
+-- OO-1 CARRYIN-KERNEL (design: the OPENING-OPEN-ITEMS note at afcac907d, on
+-- packet/OPENING-OPEN-ITEMS-DESIGN, not in this tree; its design read, amendments
+-- 1-10, 19; review ruling 2026-12-11). An item still open in the old system at cut-over is
 -- carried into the books once, as one `opening` entry dated the cut-over day
 -- C = books start - 1: control account against opening balance equity, for the
 -- amount still owed, no tax leg. The migration names no record type (PRESS011);
@@ -26,8 +27,12 @@ ALTER TABLE platform.ledger_companies
   ADD CONSTRAINT ledger_companies_cutover_seal CHECK ((cutover_sealed_at IS NULL) = (cutover_seal_grant_id IS NULL));
 
 -- One row per carried item: the old system's facts the item came in with.
--- A receivable's legacy number is unique per company and type; a payable's per
--- counterparty too (two suppliers may both have sent bill 1001; amendment 6).
+-- A live carry-in's legacy number (trimmed, compared exactly) is unique per
+-- company and type; a payable's per counterparty too (two suppliers may both
+-- have sent bill 1001; amendment 6). A pre-seal void releases the number and
+-- the source key (released_at, set once, with its fact in
+-- open_item_carry_in_releases) so a correction or an import undo can be
+-- re-entered (amendments 4, 23); after the seal they are frozen.
 CREATE TABLE platform.open_item_carry_ins (
   tenant_id uuid NOT NULL,
   environment_id uuid NOT NULL,
@@ -36,29 +41,70 @@ CREATE TABLE platform.open_item_carry_ins (
   record_id uuid NOT NULL,
   mode text NOT NULL CHECK (mode IN ('create','adopt')),
   number_scope uuid NOT NULL,
-  legacy_number text NOT NULL CHECK (btrim(legacy_number) <> '' AND length(legacy_number) <= 120),
-  legacy_folded text GENERATED ALWAYS AS (lower(legacy_number)) STORED,
+  legacy_number text NOT NULL CHECK (legacy_number = btrim(legacy_number) AND legacy_number <> '' AND length(legacy_number) <= 120),
   document_date date NOT NULL CHECK (isfinite(document_date)),
   due_date date CHECK (isfinite(due_date)),
   currency_code text NOT NULL,
   outstanding bigint NOT NULL CHECK (outstanding > 0),
   legacy_gross bigint CHECK (legacy_gross >= outstanding),
-  source_key text CHECK (btrim(source_key) <> '' AND length(source_key) <= 200),
+  source_key text CHECK (source_key = btrim(source_key) AND source_key <> '' AND length(source_key) <= 200),
   grant_id uuid NOT NULL UNIQUE,
   entry_id uuid NOT NULL,
+  released_at timestamptz CHECK (isfinite(released_at)),
   PRIMARY KEY (tenant_id, environment_id, entity_id, record_id),
-  UNIQUE (tenant_id, environment_id, company_id, entity_id, number_scope, legacy_folded),
   FOREIGN KEY (tenant_id, environment_id, grant_id) REFERENCES platform.open_item_approval_grants,
   FOREIGN KEY (tenant_id, environment_id, entry_id, company_id, currency_code)
     REFERENCES platform.ledger_entries (tenant_id, environment_id, entry_id, company_id, currency_code)
 );
+CREATE UNIQUE INDEX open_item_carry_ins_legacy_number ON platform.open_item_carry_ins
+  (tenant_id, environment_id, company_id, entity_id, number_scope, legacy_number) WHERE released_at IS NULL;
 CREATE UNIQUE INDEX open_item_carry_ins_source_key ON platform.open_item_carry_ins
-  (tenant_id, environment_id, company_id, source_key) WHERE source_key IS NOT NULL;
+  (tenant_id, environment_id, company_id, source_key) WHERE source_key IS NOT NULL AND released_at IS NULL;
 ALTER TABLE platform.open_item_carry_ins ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.open_item_carry_ins FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON platform.open_item_carry_ins FROM PUBLIC, north_star_runtime;
-CREATE TRIGGER open_item_carry_ins_immutable BEFORE UPDATE OR DELETE ON platform.open_item_carry_ins
+
+-- The release fact: which pre-seal void, under which grant and entry, released
+-- which number and key. Immutable; one per carry-in.
+CREATE TABLE platform.open_item_carry_in_releases (
+  tenant_id uuid NOT NULL,
+  environment_id uuid NOT NULL,
+  company_id uuid NOT NULL,
+  entity_id text NOT NULL,
+  record_id uuid NOT NULL,
+  legacy_number text NOT NULL,
+  source_key text,
+  void_grant_id uuid NOT NULL UNIQUE,
+  void_entry_id uuid NOT NULL,
+  currency_code text NOT NULL,
+  released_at timestamptz NOT NULL CHECK (isfinite(released_at)),
+  PRIMARY KEY (tenant_id, environment_id, entity_id, record_id),
+  FOREIGN KEY (tenant_id, environment_id, entity_id, record_id) REFERENCES platform.open_item_carry_ins,
+  FOREIGN KEY (tenant_id, environment_id, void_grant_id) REFERENCES platform.open_item_approval_grants,
+  FOREIGN KEY (tenant_id, environment_id, void_entry_id, company_id, currency_code)
+    REFERENCES platform.ledger_entries (tenant_id, environment_id, entry_id, company_id, currency_code)
+);
+ALTER TABLE platform.open_item_carry_in_releases ENABLE ROW LEVEL SECURITY;
+ALTER TABLE platform.open_item_carry_in_releases FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON platform.open_item_carry_in_releases FROM PUBLIC, north_star_runtime;
+CREATE TRIGGER open_item_carry_in_releases_immutable BEFORE UPDATE OR DELETE ON platform.open_item_carry_in_releases
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.open_item_number_immutable();
+CREATE TRIGGER open_item_carry_in_releases_no_truncate BEFORE TRUNCATE ON platform.open_item_carry_in_releases
+  FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.open_item_number_immutable();
+
+-- A carry-in row changes once: released_at is set from null to its release
+-- fact's instant; nothing else ever changes and nothing is deleted.
+CREATE FUNCTION north_star_internal.open_item_carry_in_release_only() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF TG_OP = 'UPDATE' AND OLD.released_at IS NULL AND NEW.released_at IS NOT NULL
+     AND (to_jsonb(NEW) - 'released_at') = (to_jsonb(OLD) - 'released_at')
+     AND EXISTS (SELECT FROM platform.open_item_carry_in_releases r
+       WHERE (r.tenant_id,r.environment_id,r.entity_id,r.record_id,r.company_id,r.legacy_number,r.released_at)
+           = (NEW.tenant_id,NEW.environment_id,NEW.entity_id,NEW.record_id,NEW.company_id,NEW.legacy_number,NEW.released_at)
+         AND r.source_key IS NOT DISTINCT FROM NEW.source_key) THEN RETURN NEW; END IF;
+  RAISE EXCEPTION 'openItem.numberImmutable'; END $$;
+CREATE TRIGGER open_item_carry_ins_immutable BEFORE UPDATE OR DELETE ON platform.open_item_carry_ins
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.open_item_carry_in_release_only();
 CREATE TRIGGER open_item_carry_ins_no_truncate BEFORE TRUNCATE ON platform.open_item_carry_ins
   FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.open_item_number_immutable();
 
@@ -429,7 +475,17 @@ DECLARE
              ELSE '{}'::jsonb END,original.entry_id); END IF; END IF;
   INSERT INTO platform.open_item_post_dispositions
     (tenant_id,environment_id,company_id,entity_id,record_id,reason_code,grant_id,entry_id,currency_code,not_posted)
-    VALUES (t,e,company,item->>'entityId',item_id,reason,grant_key,entry,currency,disposition); END $$;
+    VALUES (t,e,company,item->>'entityId',item_id,reason,grant_key,entry,currency,disposition);
+  -- Ruling 2026-12-11 on finding 5: a pre-seal void (the opening mirror, which the
+  -- writer refuses once sealed, under the company row lock) releases the carried
+  -- number and source key, recorded as its own fact.
+  IF entry_kind = 'opening' AND entry IS NOT NULL THEN
+    INSERT INTO platform.open_item_carry_in_releases(tenant_id,environment_id,company_id,entity_id,record_id,legacy_number,
+        source_key,void_grant_id,void_entry_id,currency_code,released_at)
+      VALUES (t,e,company,item->>'entityId',item_id,carried.legacy_number,carried.source_key,grant_key,entry,currency,clock_timestamp());
+    UPDATE platform.open_item_carry_ins c SET released_at = (SELECT r.released_at FROM platform.open_item_carry_in_releases r
+        WHERE (r.tenant_id,r.environment_id,r.entity_id,r.record_id)=(t,e,item->>'entityId',item_id))
+      WHERE (c.tenant_id,c.environment_id,c.entity_id,c.record_id)=(t,e,item->>'entityId',item_id); END IF; END $$;
 
 -- A grant commits only with its disposition; either leg of an issue-with-application
 -- only with the other (open_item_verify_legs).
@@ -473,7 +529,8 @@ DECLARE
   mode text; period platform.ledger_companies; cutover date; day date; due date; currency text; minor smallint;
   outstanding numeric; gross numeric; party uuid; live boolean; legacy text; series text; next_value bigint;
   prior platform.open_item_post_dispositions; lines_left bigint; payable boolean; control_role text; control text;
-  leg record; account uuid; candidates uuid[]; legs jsonb := '[]'; minor_amount bigint; entry uuid; BEGIN
+  leg record; account uuid; candidates uuid[]; legs jsonb := '[]'; minor_amount bigint; entry uuid;
+  first_value bigint; source text; BEGIN
   PERFORM north_star_internal.ledger_require_writer();
   SELECT * INTO g FROM platform.open_item_approval_grants a WHERE (a.tenant_id,a.environment_id,a.grant_id)=(t,e,grant_key);
   IF NOT FOUND OR g.consumed_xact IS DISTINCT FROM pg_current_xact_id() OR g.release_id IS DISTINCT FROM released
@@ -536,21 +593,29 @@ DECLARE
     AND p.archived_at IS NULL %s)',party_entity->>'physicalTableName',
     CASE WHEN party_entity ? 'legalEntity' THEN 'AND p.legal_entity_id=$4' ELSE '' END) INTO live USING t,e,party,company;
   IF NOT live THEN RAISE EXCEPTION 'openItemCarryIn.counterpartyUnavailable'; END IF;
-  -- The legacy number is the stored number, verbatim. A create never takes a
-  -- number of the type's own series: below the next value it is already issued,
-  -- at or above it the series would draw it later (amendment 5; the allocator
-  -- is untouched and never refuses).
-  legacy := cells->>(col->>(item->>'numberFieldId'));
-  IF legacy IS NULL OR btrim(legacy) = '' THEN RAISE EXCEPTION 'openItemCarryIn.numberMissing'; END IF;
+  -- The legacy number is the stored number, trimmed, compared exactly. A create
+  -- never takes a number of the type's own series: from the series' start up to
+  -- its last issued value it is already issued, at or above the next value the
+  -- series would draw it later (amendment 5; the allocator is untouched and never
+  -- refuses). Below the start the series can never issue it (start is frozen once
+  -- the type is live), so it carries in.
+  legacy := btrim(cells->>(col->>(item->>'numberFieldId')));
+  IF legacy IS NULL OR legacy = '' THEN RAISE EXCEPTION 'openItemCarryIn.numberMissing'; END IF;
+  IF length(legacy) > 120 THEN RAISE EXCEPTION 'openItemCarryIn.numberTooLong'; END IF;
+  source := nullif(btrim(g.input#>>'{arguments,sourceKey}'),'');
+  IF length(source) > 200 THEN RAISE EXCEPTION 'openItemCarryIn.sourceKeyTooLong'; END IF;
   IF mode = 'create' THEN
     series := substring(upper(legacy) FROM '^' || (item#>>'{number,prefix}') || '-([0-9]{1,18})$');
     IF series IS NOT NULL AND series = lpad(ltrim(series,'0'), greatest((item#>>'{number,minimumDigits}')::int,
         length(ltrim(series,'0'))), '0') AND ltrim(series,'0') <> '' THEN
+      first_value := (item#>>'{number,start}')::bigint;
       SELECT c.last_value + 1 INTO next_value FROM platform.open_item_number_counters c
         WHERE (c.tenant_id,c.environment_id,c.legal_entity_id,c.sequence_id)=(t,e,company,item#>>'{number,sequenceId}');
-      next_value := coalesce(next_value,(item#>>'{number,start}')::bigint);
-      IF series::bigint < next_value THEN RAISE EXCEPTION 'openItemCarryIn.legacyNumberTaken'; END IF;
-      RAISE EXCEPTION 'openItemCarryIn.numberInSeriesRange: %', next_value - 1; END IF; END IF;
+      next_value := coalesce(next_value,first_value);
+      IF series::bigint >= next_value THEN
+        RAISE EXCEPTION 'openItemCarryIn.numberInSeriesRange: %', (item#>>'{number,prefix}') || '-'
+          || lpad(next_value::text, greatest((item#>>'{number,minimumDigits}')::int, length(next_value::text)), '0'); END IF;
+      IF series::bigint >= first_value THEN RAISE EXCEPTION 'openItemCarryIn.legacyNumberTaken'; END IF; END IF; END IF;
   -- Dates: the original document date, before books start (I4a).
   day := north_star_internal.ledger_civil_date(cells->>(col->>(binding->>'documentDateFieldId')));
   IF binding ? 'dueDateFieldId' THEN due := north_star_internal.ledger_civil_date(cells->>(col->>(binding->>'dueDateFieldId'))); END IF;
@@ -591,6 +656,11 @@ DECLARE
         (t,e,company,account,leg.role_id) AND a.active) THEN RAISE EXCEPTION 'ledger.accountInactive'; END IF;
     legs := legs || jsonb_build_array(jsonb_build_object('accountId',account,'roleId',leg.role_id,'side',leg.side,
       'amount',minor_amount)); END LOOP;
+  -- One item, one carry-in: a second one refuses by name before the writer runs
+  -- (the unique indexes stay the concurrency backstop).
+  IF EXISTS (SELECT FROM platform.open_item_carry_ins c
+      WHERE (c.tenant_id,c.environment_id,c.entity_id,c.record_id)=(t,e,item->>'entityId',item_id)) THEN
+    RAISE EXCEPTION 'openItemCarryIn.alreadyCarried'; END IF;
   -- One item, one writer call, one entry (STOP item 3).
   entry := north_star_internal.ledger_write_entry(released,company,'opening',jsonb_build_object('civil',to_char(cutover,'YYYY-MM-DD')),
     currency,legs,jsonb_build_object('sourceTypeId',item->>'entityId','recordId',item_id,'sourceHeaderRevision',cells->'revision',
@@ -600,12 +670,12 @@ DECLARE
         document_date,due_date,currency_code,outstanding,legacy_gross,source_key,grant_id,entry_id)
       VALUES (t,e,company,item->>'entityId',item_id,mode,CASE WHEN payable THEN party ELSE '00000000-0000-0000-0000-000000000000'::uuid END,
         legacy,day,due,currency,minor_amount,CASE WHEN gross IS NULL THEN NULL ELSE north_star_internal.ledger_minor_units(gross,minor) END,
-        nullif(g.input#>>'{arguments,sourceKey}',''),grant_key,entry);
+        source,grant_key,entry);
   EXCEPTION WHEN unique_violation THEN
     IF EXISTS (SELECT FROM platform.open_item_carry_ins c WHERE (c.tenant_id,c.environment_id,c.entity_id,c.record_id)=(t,e,item->>'entityId',item_id)) THEN
       RAISE EXCEPTION 'openItemCarryIn.alreadyCarried'; END IF;
-    IF g.input#>>'{arguments,sourceKey}' IS NOT NULL AND EXISTS (SELECT FROM platform.open_item_carry_ins c
-        WHERE (c.tenant_id,c.environment_id,c.company_id,c.source_key)=(t,e,company,g.input#>>'{arguments,sourceKey}')) THEN
+    IF source IS NOT NULL AND EXISTS (SELECT FROM platform.open_item_carry_ins c
+        WHERE (c.tenant_id,c.environment_id,c.company_id,c.source_key)=(t,e,company,source) AND c.released_at IS NULL) THEN
       RAISE EXCEPTION 'openItemCarryIn.sourceKeyTaken'; END IF;
     RAISE EXCEPTION 'openItemCarryIn.legacyNumberTaken'; END;
   INSERT INTO platform.open_item_post_dispositions(tenant_id,environment_id,company_id,entity_id,record_id,reason_code,grant_id,entry_id,currency_code,not_posted)

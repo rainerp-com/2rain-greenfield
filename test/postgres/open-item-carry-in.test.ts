@@ -33,6 +33,7 @@ import {
   NOTE_ORIGINAL_GROSS,
   openItemApplication,
   RECEIPT,
+  SUPPLIER,
 } from '../helpers/open-item-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -60,6 +61,9 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
           posting: true,
           carryIn: 'originalGross',
           carryInReceipt: true,
+          // Fix round (finding 3a): the counterparty is company-owned, so the
+          // kernel's company wall on it runs.
+          ownedAccount: true,
         }),
         databaseUrl,
         tenantSlug,
@@ -93,6 +97,8 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
         const party = randomUUID();
         const supplier = randomUUID();
         const second = randomUUID();
+        /** The second company's own customer. */
+        const partyB = randomUUID();
         const ok = async (pending: ReturnType<typeof world.invoke>) => {
           const result = await pending.catch((error: unknown) => {
             throw new Error(
@@ -111,17 +117,6 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
                 : JSON.stringify(result),
             (error: unknown) => String(error),
           );
-        for (const [id, name] of [
-          [party, 'Customer'],
-          [supplier, 'Other customer'],
-        ] as const)
-          await ok(
-            world.invoke('custom_account_create', {
-              recordId: id,
-              values: { [`${ns}field.custom_account_name`]: name },
-              relations: {},
-            }),
-          );
         await ok(
           world.invoke('legal_entity_create', {
             recordId: second,
@@ -134,6 +129,19 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
             },
           }),
         );
+        for (const [id, name, company] of [
+          [party, 'Customer', COMPANY],
+          [supplier, 'Other customer', COMPANY],
+          [partyB, 'Second company customer', second],
+        ] as const)
+          await ok(
+            world.invoke('custom_supplier_create', {
+              recordId: id,
+              legalEntityId: company,
+              values: { [`${ns}field.custom_supplier_name`]: name },
+              relations: {},
+            }),
+          );
         const accounts = new Map<string, string>();
         for (const [company, start] of [
           [COMPANY, '2026-01-15'],
@@ -227,6 +235,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
             day?: string | undefined;
             amount?: string | undefined;
             counterparty?: string | undefined;
+            currency?: string | undefined;
           } = {},
         ) => {
           const recordId = randomUUID();
@@ -238,7 +247,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
               legalEntityId: options.company ?? COMPANY,
               values: {
                 [field('name')]: 'Old item',
-                [field('currency')]: 'CAD',
+                [field('currency')]: options.currency ?? 'CAD',
                 [field('document_date')]: options.day ?? '2025-11-20',
                 ...(kind === 'receipt' && {
                   [field('amount')]: options.amount ?? '0',
@@ -246,7 +255,8 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
               },
               relations: {
                 [`${ns}relation.custom_${kind}_account`]:
-                  options.counterparty ?? party,
+                  options.counterparty ??
+                  ((options.company ?? COMPANY) === second ? partyB : party),
               },
             }),
           );
@@ -263,8 +273,21 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
           day?: string;
           sourceKey?: string;
           counterparty?: string;
-          mode?: 'create' | 'adopt';
+          /** `create`, `adopt`, or any other text (modeInvalid). */
+          mode?: string;
           recordId?: string;
+          /** A create's stored applied figure (figuresInvalid); default 0. */
+          applied?: string;
+          currency?: string;
+          /** The draft gets one line first (linesRefused). */
+          withLine?: boolean;
+          /**
+           * The stored counterparty, written in the carry-in transaction past
+           * the storage foreign key (replica role): the module and that key
+           * both refuse a cross-company link, so the kernel's own wall is
+           * reached only by a row that names one anyway (company wall red).
+           */
+          relink?: string;
           /** The grant input's own extra keys (company wall red). */
           extra?: Record<string, unknown>;
           client?: PoolClient;
@@ -284,7 +307,23 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
               company: input.company,
               day: input.day,
               counterparty: input.counterparty,
+              currency: input.currency,
             }));
+          if (input.withLine)
+            await ok(
+              active.world.invoke('custom_fee_note_lines_create', {
+                recordId: randomUUID(),
+                legalEntityId: input.company ?? COMPANY,
+                values: {
+                  [`${ns}field.custom_fee_note_lines_line_number`]: '1',
+                  [`${ns}field.custom_fee_note_lines_amount`]: '10',
+                  [`${ns}field.custom_fee_note_lines_item`]: role('revenue'),
+                },
+                relations: {
+                  [`${ns}relation.custom_fee_note_lines_parent`]: recordId,
+                },
+              }),
+            );
           const { table, item, column } = layout(
             kinds[kind].entity,
             kinds[kind].operation,
@@ -297,11 +336,30 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
               "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
               [...active.scope, principal],
             );
+            if (input.relink) {
+              const relation = (
+                active.storage as unknown as {
+                  relations: {
+                    relationId: string;
+                    relationColumn: { physicalName: string };
+                  }[];
+                }
+              ).relations.find(
+                (r) => r.relationId === `${ns}relation.custom_${kind}_account`,
+              )!;
+              await client.query(
+                'SET LOCAL session_replication_role = replica',
+              );
+              await client.query(
+                `UPDATE north_star_module.${escapeIdentifier(table)} SET ${escapeIdentifier(relation.relationColumn.physicalName)}=$4 WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+                [...active.scope, recordId, input.relink],
+              );
+            }
             const revision = (
               await client.query<{ revision: string }>(
                 `UPDATE north_star_module.${escapeIdentifier(table)} SET revision=revision+1${
                   mode === 'create'
-                    ? `,${column(item.stateFieldId!)}=$4,${column(item.numberFieldId!)}=$5,${column(item.totalFieldId!)}=$6::numeric,${column(item.subtotalFieldId!)}=$6::numeric,${column(item.balanceFieldId!)}=$6::numeric,${column(item.appliedFieldId!)}=0${
+                    ? `,${column(item.stateFieldId!)}=$4,${column(item.numberFieldId!)}=$5,${column(item.totalFieldId!)}=$6::numeric,${column(item.subtotalFieldId!)}=$6::numeric,${column(item.balanceFieldId!)}=$6::numeric,${column(item.appliedFieldId!)}=${Number(input.applied ?? 0)}${
                         input.gross === undefined
                           ? ''
                           : `,${column(NOTE_ORIGINAL_GROSS)}=$7::numeric`
@@ -322,6 +380,11 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
                 ],
               )
             ).rows[0]!.revision;
+            // Back to the ordinary role before anything the kernel checks (the
+            // revision write re-checks a key this transaction changed, so it
+            // runs under the replica role too).
+            if (input.relink)
+              await client.query('SET LOCAL session_replication_role = origin');
             const grant = randomUUID();
             await client.query(
               `INSERT INTO platform.open_item_approval_grants(tenant_id,environment_id,grant_id,capability_id,principal_id,
@@ -531,6 +594,20 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
               (await lines(big, 'openItem.carryIn'))[0]!.amount,
               '9007199254740993',
             );
+            // Ruling (4): numbers are trimmed, then compared case-exactly.
+            const lower = await carry({ legacy: 'inv-71', amount: '1.00' });
+            const padded = await carry({ legacy: '  INV-72 ', amount: '1.00' });
+            assert.deepEqual(
+              (
+                await pool.query<{ legacy_number: string }>(
+                  'SELECT legacy_number FROM platform.open_item_carry_ins WHERE record_id = ANY($1) ORDER BY legacy_number',
+                  [[lower, padded]],
+                )
+              ).rows
+                .map((r) => r.legacy_number)
+                .sort(),
+              ['INV-72', 'inv-71'],
+            );
           },
         );
 
@@ -538,14 +615,41 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
           'refusals leave no record, entry or carry-in',
           async () => {
             const before = await entryCount();
+            await pool.query(
+              "INSERT INTO platform.ledger_currencies(currency_code,minor_unit) VALUES ('JPY',0) ON CONFLICT DO NOTHING",
+            );
             for (const [input, expected] of [
               [{ amount: '120.005' }, /openItemCarryIn\.amountMismatch/u],
               [{ amount: '0' }, /amountNotPositive/u],
               [{ amount: '160.00', gross: '150.00' }, /exceedsGross/u],
               [{ amount: '10.00', day: '2026-01-15' }, /dateNotBeforeStart/u],
               [{ amount: '10.00', confirmed: '10.01' }, /amountMismatch/u],
-              [{ legacy: 'inv-71', amount: '1.00' }, /legacyNumberTaken/u],
+              [{ legacy: 'INV-71', amount: '1.00' }, /legacyNumberTaken/u],
+              // Finding 4: a trailing space is the same old invoice.
+              [{ legacy: 'INV-71 ', amount: '1.00' }, /legacyNumberTaken/u],
               [{ amount: '1.00', sourceKey: 'old:INV-71' }, /sourceKeyTaken/u],
+              [{ amount: '1.00', sourceKey: ' old:INV-71' }, /sourceKeyTaken/u],
+              [
+                { legacy: 'L'.repeat(121), amount: '1.00' },
+                /openItemCarryIn\.numberTooLong/u,
+              ],
+              [
+                { amount: '1.00', sourceKey: 'k'.repeat(201) },
+                /openItemCarryIn\.sourceKeyTooLong/u,
+              ],
+              [
+                { amount: '1.00', mode: 'replace' },
+                /openItemCarryIn\.modeInvalid/u,
+              ],
+              // A create's total, subtotal and balance are the outstanding; applied is 0.
+              [
+                { amount: '10.00', applied: '1.00' },
+                /openItemCarryIn\.figuresInvalid/u,
+              ],
+              [
+                { amount: '10', withLine: true },
+                /openItemCarryIn\.linesRefused/u,
+              ],
             ] as const)
               assert.match(
                 await refused(input),
@@ -640,7 +744,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
             const issued = await draft('fee_note', { day: '2026-02-02' });
             assert.match(
               await refused({ legacy: 'fn-000001', amount: '5.00' }),
-              /openItemCarryIn\.numberInSeriesRange: 0/u,
+              /openItemCarryIn\.numberInSeriesRange: FN-000001/u,
               'a carry-in took a number the series will issue',
             );
             const { column, table, item } = layout(NOTE, CARRY_IN_NOTE);
@@ -693,6 +797,20 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
               await refused({ legacy: 'FN-000001', amount: '5.00' }),
               /openItemCarryIn\.legacyNumberTaken/u,
             );
+            assert.match(
+              await refused({ legacy: 'FN-000002 ', amount: '5.00' }),
+              /openItemCarryIn\.numberInSeriesRange: FN-000002/u,
+              'the series guard did not see the trimmed number',
+            );
+            // An issue that posted is never adopted.
+            assert.match(
+              await refused({
+                mode: 'adopt',
+                recordId: issued,
+                amount: '5.00',
+              }),
+              /openItemCarryIn\.alreadyPosted/u,
+            );
             // Not the series' own shape: carried.
             await carry({ legacy: 'FN-01', amount: '5.00' });
           },
@@ -702,7 +820,11 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
           'a pre-seal void mirrors the carry-in as an opening entry dated C, once',
           async () => {
             const kept = await carry({ legacy: 'INV-120', amount: '120.00' });
-            const wrong = await carry({ legacy: 'INV-80', amount: '80.00' });
+            const wrong = await carry({
+              legacy: 'INV-80',
+              amount: '80.00',
+              sourceKey: 'old:INV-80',
+            });
             const atC = BigInt(await balance(COMPANY, 'receivable', C));
             await ok(voidOf('fee_note', wrong));
             assert.deepEqual(
@@ -730,8 +852,99 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
             );
             assert.equal(await entryCount(), before, 'a second void posted');
             assert.ok(kept);
+            // Ruling (5): the pre-seal void released the number and the key, as a fact.
+            const released = (
+              await pool.query<{
+                legacy_number: string;
+                source_key: string;
+                reason: string;
+                kept: boolean;
+              }>(
+                `SELECT r.legacy_number,r.source_key,x.reason_code AS reason,c.released_at=r.released_at AS kept
+                   FROM platform.open_item_carry_in_releases r
+                   JOIN platform.open_item_carry_ins c USING (tenant_id,environment_id,entity_id,record_id)
+                   JOIN platform.ledger_entries x ON (x.tenant_id,x.environment_id,x.entry_id)=(r.tenant_id,r.environment_id,r.void_entry_id)
+                  WHERE r.record_id=$1`,
+                [wrong],
+              )
+            ).rows;
+            assert.deepEqual(
+              released,
+              [
+                {
+                  legacy_number: 'INV-80',
+                  source_key: 'old:INV-80',
+                  reason: 'openItem.carryInVoid',
+                  kept: true,
+                },
+              ],
+              'a pre-seal void recorded no release fact',
+            );
+            const corrected = await resultOf(
+              carry({
+                legacy: 'INV-80',
+                amount: '800.00',
+                sourceKey: 'old:INV-80',
+              }).then(() => undefined),
+            );
+            assert.equal(
+              corrected,
+              'succeeded',
+              'a pre-seal void did not release the legacy number and source key',
+            );
+            // Live again: the corrected carry-in holds both.
+            assert.match(
+              await refused({ legacy: 'INV-80', amount: '1.00' }),
+              /openItemCarryIn\.legacyNumberTaken/u,
+            );
+            assert.match(
+              await refused({ amount: '1.00', sourceKey: 'old:INV-80' }),
+              /openItemCarryIn\.sourceKeyTaken/u,
+            );
+            // The release fact and the carry-in row change no further.
+            assert.match(
+              await resultOf(
+                pool.query(
+                  'UPDATE platform.open_item_carry_ins SET released_at=NULL WHERE record_id=$1',
+                  [wrong],
+                ),
+              ),
+              /openItem\.numberImmutable/u,
+            );
           },
         );
+
+        await t.test('a carry-in needs a live counterparty', async () => {
+          const gone = randomUUID();
+          await ok(
+            world.invoke('custom_supplier_create', {
+              recordId: gone,
+              legalEntityId: COMPANY,
+              values: { [`${ns}field.custom_supplier_name`]: 'Closed' },
+              relations: {},
+            }),
+          );
+          const record = await draft('fee_note', { counterparty: gone });
+          // The module refuses to archive a referenced account; the old
+          // system's export can still name one (closed since), so by hand.
+          await pool.query(
+            `UPDATE north_star_module.${escapeIdentifier(storage.entities.find((e) => e.entityId === SUPPLIER)!.physicalTableName)} SET archived_at=clock_timestamp() WHERE record_id=$1`,
+            [gone],
+          );
+          const before = await entryCount();
+          assert.match(
+            await refused({ recordId: record, amount: '9.00' }),
+            /openItemCarryIn\.counterpartyUnavailable/u,
+            'a carry-in posted against an archived counterparty',
+          );
+          // The company wall (I7): the second company's customer, in this company.
+          assert.match(
+            await refused({ amount: '9.00', relink: partyB }),
+            /openItemCarryIn\.counterpartyUnavailable/u,
+            'a carry-in posted against a counterparty of another company',
+          );
+          assert.equal(await entryCount(), before);
+        });
 
         await t.test(
           'the stranded payment: an unposted end applies only to unposted ends until it is carried in',
@@ -831,8 +1044,21 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
                 amount: '100.00',
               }),
               /openItemCarryIn\.adoptMismatch/u,
+              'an adopt carried an amount other than the current balance',
             );
             await carry({ mode: 'adopt', recordId: invoice, amount: '60.00' });
+            // Finding 2: a second carry-in of one record refuses by name, nothing posts.
+            const once = await entryCount();
+            assert.match(
+              await refused({
+                mode: 'adopt',
+                recordId: invoice,
+                amount: '60.00',
+              }),
+              /openItemCarryIn\.alreadyCarried/u,
+              'a second carry-in of one record was not refused by name',
+            );
+            assert.equal(await entryCount(), once);
             assert.deepEqual(
               (await lines(invoice, 'openItem.carryIn')).map((l) => [
                 l.role,
@@ -1022,11 +1248,23 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
             );
             assert.deepEqual(await lines(carried, 'openItem.carryInVoid'), []);
             assert.equal(await balance(COMPANY, 'receivable', C), arAtC);
+            // Ruling (5): after the seal the number and key stay frozen.
+            assert.deepEqual(
+              (
+                await pool.query(
+                  `SELECT c.released_at, (SELECT count(*)::int FROM platform.open_item_carry_in_releases r WHERE r.record_id=c.record_id) AS facts
+                     FROM platform.open_item_carry_ins c WHERE c.record_id=$1`,
+                  [carried],
+                )
+              ).rows,
+              [{ released_at: null, facts: 0 }],
+              'a post-seal void released the carried number',
+            );
           },
         );
 
         await t.test(
-          'payable: a bill and a supplier credit carry with exact signs, a bill number per supplier',
+          'payable: a bill and a supplier credit carry with exact signs, a bill number per supplier; the company wall; a series starting at 1000',
           async () => {
             const slug = 'open-item-carry-in-payable';
             const payable = await createComposedApplicationRuntime({
@@ -1040,6 +1278,9 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
                 carryIn: true,
                 carryInReceipt: true,
                 payable: true,
+                // Fix round: suppliers belong to a company; the bill series starts at 1000.
+                ownedAccount: true,
+                numberStart: 1000,
               }),
               databaseUrl,
               tenantSlug: slug,
@@ -1073,6 +1314,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
               for (const [code, kind] of [
                 ['2000', 'payable'],
                 ['3900', 'opening_balance'],
+                ['5000', 'expense'],
               ] as const)
                 await pool.query(
                   'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,true,$4)',
@@ -1104,9 +1346,10 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
                 [supplier, 'Supplier B'],
               ] as const)
                 await ok(
-                  payableWorld.invoke('custom_account_create', {
+                  payableWorld.invoke('custom_supplier_create', {
                     recordId: id,
-                    values: { [`${ns}field.custom_account_name`]: name },
+                    legalEntityId: COMPANY,
+                    values: { [`${ns}field.custom_supplier_name`]: name },
                     relations: {},
                   }),
                 );
@@ -1154,6 +1397,72 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
               );
               assert.match(
                 await refused({ legacy: '1001', amount: '5.00' }),
+                /openItemCarryIn\.legacyNumberTaken/u,
+              );
+              // Finding 1: below the series' start nobody has the number; it carries.
+              assert.equal(
+                await resultOf(
+                  carry({ legacy: 'FN-000071', amount: '7.10' }).then(
+                    () => undefined,
+                  ),
+                ),
+                'succeeded',
+                'a legacy number below the series start was refused',
+              );
+              assert.match(
+                await refused({ legacy: 'FN-001000', amount: '1.00' }),
+                /openItemCarryIn\.numberInSeriesRange: FN-001000/u,
+                'a carry-in took the start the series will issue',
+              );
+              // The series then issues its start.
+              const issued = await draft('fee_note', { day: '2026-02-02' });
+              const line = randomUUID();
+              await ok(
+                payableWorld.invoke('custom_fee_note_lines_create', {
+                  recordId: line,
+                  legalEntityId: COMPANY,
+                  values: {
+                    [`${ns}field.custom_fee_note_lines_line_number`]: '1',
+                    [`${ns}field.custom_fee_note_lines_amount`]: '5',
+                    [`${ns}field.custom_fee_note_lines_item`]: role('expense'),
+                  },
+                  relations: {
+                    [`${ns}relation.custom_fee_note_lines_parent`]: issued,
+                  },
+                }),
+              );
+              await ok(
+                payableWorld.invoke('custom_fee_note_action_issue', {
+                  recordId: issued,
+                  expectedRevision: 1,
+                  arguments: {
+                    total: '5',
+                    postingDigest: (
+                      await previewPosting(
+                        pool,
+                        payableWorld,
+                        'custom_fee_note_action_issue',
+                        issued,
+                      )
+                    ).postingDigest,
+                    lineSetDigest: openItemLineSetDigest([
+                      { recordId: line, revision: 1 },
+                    ]),
+                  },
+                }),
+              );
+              const { column, table, item } = layout(NOTE, CARRY_IN_NOTE);
+              assert.equal(
+                (
+                  await pool.query<{ n: string }>(
+                    `SELECT ${column(item.numberFieldId!)} AS n FROM north_star_module.${escapeIdentifier(table)} WHERE record_id=$1`,
+                    [issued],
+                  )
+                ).rows[0]!.n,
+                'FN-001000',
+              );
+              assert.match(
+                await refused({ legacy: 'FN-001000', amount: '1.00' }),
                 /openItemCarryIn\.legacyNumberTaken/u,
               );
             } finally {

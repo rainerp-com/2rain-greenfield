@@ -15,7 +15,7 @@ import {
   prepareTaxCatalog,
   issueDraftFixture,
 } from '../helpers/issue-draft-fixture.js';
-import { NOTE } from '../helpers/open-item-fixture.js';
+import { CARRY_IN_NOTE, NOTE } from '../helpers/open-item-fixture.js';
 const GST = 'ca.gst',
   PST = 'ca-bc.pst';
 const role = (name: string) => 'northstar.ledger:role.' + name;
@@ -27,6 +27,7 @@ test('G12-S2 company map and output tax', { timeout: 1_800_000 }, async (t) => {
     {
       tax: 'receivable',
       posting: true,
+      carryIn: true,
       waiver: true,
       lines: [
         {
@@ -500,6 +501,177 @@ test('G12-S2 company map and output tax', { timeout: 1_800_000 }, async (t) => {
               assessments: 0,
             });
           }
+        },
+      );
+      await t.test(
+        'an adopted taxed invoice voided before the seal withdraws its tax assessment',
+        async () => {
+          // OO-1 design read amendment 8: issued while the company had no
+          // books start, adopted for its gross at C = 2026-01-14, then voided.
+          const third = randomUUID();
+          assert.equal(
+            await outcome(
+              world.invoke('legal_entity_create', {
+                recordId: third,
+                relations: {},
+                values: {
+                  'northstar.app:field.legal_entity_name': 'Adopting company',
+                  'northstar.app:field.legal_entity_code': 'GSTC',
+                  'northstar.app:field.legal_entity_is_default': false,
+                  'northstar.app:field.legal_entity_status':
+                    'northstar.app:option.legal_entity_status_active',
+                },
+              }),
+            ),
+            'succeeded',
+          );
+          await pool.query(
+            'INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES($1,$2,$3,NULL)',
+            [...scope, third],
+          );
+          await pool.query(
+            'INSERT INTO platform.ledger_entry_counters(tenant_id,environment_id,company_id) VALUES($1,$2,$3)',
+            [...scope, third],
+          );
+          for (const [code, kind] of [
+            ['1100', 'receivable'],
+            ['4000', 'revenue'],
+            ['2100', 'tax_payable'],
+            ['3900', 'opening_balance'],
+          ] as const)
+            await pool.query(
+              'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,label) VALUES($1,$2,$3,gen_random_uuid(),$4,$5,$4)',
+              [...scope, third, code, role(kind)],
+            );
+          const registration = randomUUID();
+          await pool.query(
+            `INSERT INTO platform.tax_catalog_receipts(tenant_id,environment_id,receipt_id,principal_id,action,digest,details)
+               VALUES ($1,$2,$3,gen_random_uuid(),'putRegistration',repeat('c',64),'{}')`,
+            [...scope, registration],
+          );
+          await pool.query(
+            `INSERT INTO platform.tax_registrations(tenant_id,environment_id,registration_id,company_id,jurisdiction_id,
+               registration_number,effective_from,receipt_id) VALUES ($1,$2,gen_random_uuid(),$3,'ca','RT-0003','2020-01-01',$4)`,
+            [...scope, third, registration],
+          );
+          const id = await manual('TEST-GST', undefined, third);
+          const { table } = w.physical(NOTE);
+          const revision = async () =>
+            Number(
+              (
+                await pool.query(
+                  `SELECT revision FROM ${table} WHERE record_id=$1`,
+                  [id],
+                )
+              ).rows[0].revision,
+            );
+          const { postingDigest } = await previewPosting(
+            pool,
+            world,
+            issue,
+            id,
+            third,
+          );
+          assert.equal(await w.issue(id, '220.50', postingDigest), 'succeeded');
+          assert.deepEqual(await numberOfEntries(id), {
+            entries: 0,
+            numbers: 1,
+            assessments: 1,
+          });
+          await pool.query(
+            "UPDATE platform.ledger_companies SET books_start='2026-01-15' WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)",
+            [...scope, third],
+          );
+          // The executor's adopt transaction, by hand (open-item-carry-in's
+          // `carry`), with the grant's receipt check off for this write only.
+          const release = (
+            await pool.query(
+              'SELECT release_id FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=($1,$2)',
+              scope,
+            )
+          ).rows[0].release_id;
+          const receiptTrigger = 'TRIGGER open_item_approval_grants_receipt';
+          await pool.query(
+            `ALTER TABLE platform.open_item_approval_grants DISABLE ${receiptTrigger}`,
+          );
+          const client = await pool.connect();
+          try {
+            await client.query('BEGIN');
+            const principal = randomUUID();
+            await client.query(
+              "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+              [...scope, principal],
+            );
+            const before = await revision();
+            await client.query(
+              `UPDATE ${table} SET revision=revision+1 WHERE (tenant_id,environment_id,record_id)=($1,$2,$3)`,
+              [...scope, id],
+            );
+            const grant = randomUUID();
+            await client.query(
+              `INSERT INTO platform.open_item_approval_grants(tenant_id,environment_id,grant_id,capability_id,principal_id,
+                   human_id,release_id,fence,operation_id,request_key,input,channel)
+                 VALUES ($1,$2,$3,'northstar.openitem:capability.open_item_carry_in',$4,$4,$5,1,$6,gen_random_uuid(),$7,'UI')`,
+              [
+                ...scope,
+                grant,
+                principal,
+                release,
+                CARRY_IN_NOTE,
+                JSON.stringify({
+                  recordId: id,
+                  expectedRevision: before,
+                  arguments: { mode: 'adopt', outstanding: '220.50' },
+                }),
+              ],
+            );
+            await client.query(
+              'UPDATE platform.open_item_approval_grants SET consumed_at=clock_timestamp(),invocation_id=gen_random_uuid(),consumed_xact=pg_current_xact_id() WHERE grant_id=$1',
+              [grant],
+            );
+            await client.query(
+              'SELECT platform.open_item_carry_in($1,$2,$3,$4)',
+              [grant, release, CARRY_IN_NOTE, id],
+            );
+            await client.query('COMMIT');
+          } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+          } finally {
+            client.release();
+            await pool.query(
+              `ALTER TABLE platform.open_item_approval_grants ENABLE ${receiptTrigger}`,
+            );
+          }
+          assert.deepEqual(await legs(id, 'openItem.carryIn'), [
+            ['1100', null, 'D', '22050'],
+            ['3900', null, 'C', '22050'],
+          ]);
+          assert.equal(
+            await outcome(
+              world.invoke('custom_fee_note_action_void', {
+                recordId: id,
+                expectedRevision: await revision(),
+                arguments: {},
+              }),
+            ),
+            'succeeded',
+          );
+          assert.deepEqual(await legs(id, 'openItem.carryInVoid'), [
+            ['1100', null, 'C', '22050'],
+            ['3900', null, 'D', '22050'],
+          ]);
+          const live = await pool.query(
+            `SELECT a.assessment_id FROM platform.document_tax_assessments a
+              WHERE a.record_id=$1 AND NOT EXISTS (SELECT FROM platform.document_tax_withdrawals x
+                WHERE (x.tenant_id,x.environment_id,x.assessment_id)=(a.tenant_id,a.environment_id,a.assessment_id))`,
+            [id],
+          );
+          assert.equal(
+            live.rowCount,
+            0,
+            'an adopted taxed invoice voided with its tax assessment still live',
+          );
         },
       );
     },

@@ -42,6 +42,10 @@ import {
   SemanticOperationGateway,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
+  assertAgentOperationsPlannable,
+  parseCompiledApplication,
+} from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
   CARRY_IN_NOTE,
   compileOpenItems,
   ISSUE_NOTE,
@@ -49,6 +53,7 @@ import {
   NOTE_ORIGINAL_GROSS,
   note,
   operation,
+  openItemApplication,
   openItemAuthored,
   openItemCustomized,
   type Authored,
@@ -576,5 +581,56 @@ test('the assistant is not offered the carry-in until it can execute (OO-2b)', a
       ({ operationId }) => operationId === CARRY_IN_NOTE,
     ),
     'the declared carry-in left the operation catalog',
+  );
+});
+
+test('OO-1 bridge: a release declaring a carry-in passes the plannable check; an unplannable ordinary operation still refuses', () => {
+  const release = parseCompiledApplication(
+    openItemApplication({ posting: true, carryIn: true }),
+  ).application;
+  // The carry-in is withheld from agent discovery (above) yet the release boots.
+  assert.doesNotThrow(
+    () => assertAgentOperationsPlannable(release),
+    'a release declaring a carry-in failed the plannable check',
+  );
+  // Withhold the ordinary issue from discovery too: the check still refuses it.
+  const { compiled } = release;
+  const family = compiled.bundle.releaseManifest.projections.find(
+    (p) => p.familyId === PROJECTION_FAMILY_IDS.agentDiscovery,
+  )!;
+  const manifest = compiled.bundle.artifacts.find(
+    (a) => a.contentHash === family.artifactRoot,
+  )!;
+  const chunks = new Set(
+    (
+      JSON.parse(new TextDecoder().decode(manifest.canonicalBytes)) as {
+        chunks: { contentHash: string }[];
+      }
+    ).chunks.map((c) => c.contentHash),
+  );
+  const artifacts = compiled.bundle.artifacts.map((artifact) => {
+    if (!chunks.has(artifact.contentHash)) return artifact;
+    const profile = JSON.parse(
+      new TextDecoder().decode(artifact.canonicalBytes),
+    ) as { operations?: { operationId: string }[] };
+    if (!profile.operations) return artifact;
+    profile.operations = profile.operations.filter(
+      (op) => op.operationId !== ISSUE_NOTE,
+    );
+    return {
+      ...artifact,
+      canonicalBytes: new TextEncoder().encode(JSON.stringify(profile)),
+    };
+  });
+  assert.throws(
+    () =>
+      assertAgentOperationsPlannable({
+        ...release,
+        compiled: { ...compiled, bundle: { ...compiled.bundle, artifacts } },
+      }),
+    new RegExp(
+      `cannot plan and read back declared operation ${ISSUE_NOTE}`,
+      'u',
+    ),
   );
 });
