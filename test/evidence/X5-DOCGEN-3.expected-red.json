@@ -48,7 +48,17 @@
       "kills": [
         {
           "file": "test/postgres/docgen-raise.test.ts",
+          "name": "P1: more presses than the runtime pool holds, on one inspection and on many, all finish; one repair order per inspection",
+          "expected": "docgen\\.alreadyRaised|one of the presses on the same inspection makes the repair order"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
           "name": "X5-DOCGEN-3a I1: two presses at once raise one set",
+          "expected": "the presses never reached the key"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a I2: a finding edited between the plan and the key refuses the press and commits nothing",
           "expected": "the presses never reached the key"
         }
       ]
