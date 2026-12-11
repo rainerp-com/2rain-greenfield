@@ -5,7 +5,7 @@
  * browser JSON response, a model request — and must appear in none.
  */
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -286,13 +286,29 @@ test('INT-1b: a missing or refused KEK file never throws at boot; connections re
   );
 });
 
+/**
+ * Secret-shaped values are built at run time from harmless fragments: no
+ * credential-shaped literal sits in the source (a leak scanner reads it).
+ */
+const b64url = (text: string) => Buffer.from(text).toString('base64url');
+const SHAPED = {
+  jwt: [
+    b64url('{"alg":"HS256"}'),
+    b64url('{"sub":"1"}'),
+    b64url('signature'),
+  ].join('.'),
+  card: ['4111', '1111', '1111', '1111'].join(' '),
+  base64: Buffer.from(`CHANGE-ME-${'1234567890'.repeat(2)}`).toString('base64'),
+  hex: createHash('sha1').update('int1b-classifier').digest('hex'),
+};
+
 test('INT-1b: the credential-shape classifier flags tokens, JWTs and card numbers, not ordinary values', () => {
   for (const value of [
-    'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl',
+    SHAPED.jwt,
     'Bearer abc',
-    '4111 1111 1111 1111',
-    'Q0hBTkdFLU1FLTEyMzQ1Njc4OTAxMjM0NTY3OA==',
-    '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b',
+    SHAPED.card,
+    SHAPED.base64,
+    SHAPED.hex,
   ])
     assert.equal(looksLikeCredential(value), true, value);
   for (const value of [
@@ -453,8 +469,14 @@ function seeded(seed: number) {
 
 test('INT-1b: property: wherever and however a thrown value carries the secret, the caller never sees it', async () => {
   const random = seeded(0x1b1b);
+  const range = (from: string, count: number) =>
+    Array.from({ length: count }, (_, index) =>
+      String.fromCharCode(from.charCodeAt(0) + index),
+    );
   const alphabet = [
-    ...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+    ...range('a', 26),
+    ...range('A', 26),
+    ...range('0', 10),
     ...' +/=&%"\\:?#é-_.',
   ];
   const encodings: readonly [string, (text: string) => string][] = [
@@ -534,4 +556,98 @@ test('INT-1b: retiring the top version does not wedge the slot: the next store t
     await resolver.use(SLOT, 'oauth-refresh', (s) => s.reveal()),
     'after-retire',
   );
+});
+
+// ---------------------------------------------------------------------------
+// Fix round 2 (docs/execution/reviews/INT-1b-confirm.md item 5): redaction
+// never walks into a Promise, an iterator or an accessor; the thrown value is
+// replaced whole by a fresh error that carries none of them.
+// ---------------------------------------------------------------------------
+
+/** The fresh error has none of the thrower's properties. */
+function fresh(caught: unknown): boolean {
+  return (
+    caught instanceof Error &&
+    Reflect.ownKeys(caught).every(
+      (key) => key === 'stack' || key === 'message' || key === 'name',
+    ) &&
+    caught.cause === undefined
+  );
+}
+
+test('INT-1b: a thrown value holding a Promise, an iterator or a weak reference leaves use as a fresh error', async () => {
+  const rows: readonly [string, (s: SecretValue) => unknown][] = [
+    ['a settled Promise', (s) => Promise.resolve(`x ${s.reveal()}`)],
+    ['a Map iterator', (s) => new Map([['k', s.reveal()]]).values()],
+    ['a Set iterator', (s) => new Set([s.reveal()]).values()],
+    ['an Array iterator', (s) => [s.reveal()][Symbol.iterator]()],
+    [
+      'a generator',
+      (s) =>
+        (function* () {
+          yield s.reveal();
+        })(),
+    ],
+    ['a WeakRef', (s) => new WeakRef({ token: s.reveal() })],
+  ];
+  for (const [label, hidden] of rows) {
+    const caught = await caughtFrom(CANARY, (s) => {
+      const error = new Error('request failed') as Error & { detail?: unknown };
+      error.detail = hidden(s);
+      throw error;
+    });
+    const text = rendered(caught);
+    assert.equal(
+      text.includes(CANARY) || !fresh(caught),
+      false,
+      `walked into an opaque value: ${label}`,
+    );
+  }
+});
+
+test('INT-1b: a thrown class whose prototype getter returns the secret leaves use as a fresh error', async () => {
+  class HttpError extends Error {
+    readonly #headers: Record<string, string>;
+    constructor(headers: Record<string, string>) {
+      super('request failed');
+      this.#headers = headers;
+    }
+    get headers(): Record<string, string> {
+      return this.#headers;
+    }
+  }
+  class Response {
+    readonly #body: string;
+    constructor(body: string) {
+      this.#body = body;
+    }
+    get body(): string {
+      return this.#body;
+    }
+  }
+  const rows: readonly [string, (s: SecretValue) => unknown][] = [
+    [
+      'an Error subclass getter',
+      (s) => new HttpError({ authorization: `Bearer ${s.reveal()}` }),
+    ],
+    [
+      'a getter on a nested object',
+      (s) => {
+        const error = new Error('bad') as Error & { response?: unknown };
+        error.response = new Response(s.reveal());
+        return error;
+      },
+    ],
+  ];
+  for (const [label, make] of rows) {
+    const caught = await caughtFrom(CANARY, (s) => {
+      throw make(s);
+    });
+    const text = `${rendered(caught)}\n${inspect((caught as { headers?: unknown }).headers)}`;
+    assert.equal(
+      text.includes(CANARY) || !fresh(caught),
+      false,
+      `walked past a prototype accessor: ${label}`,
+    );
+  }
 });

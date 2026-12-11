@@ -433,10 +433,66 @@ const WALK_DEPTH = 8;
 const WALK_NODES = 256;
 
 /**
+ * A value the walk cannot see into: what it would print is decided later, by
+ * code the walk never runs (a Promise's settled value, an iterator's or a
+ * generator's remaining items, a weak reference's target).
+ */
+function opaque(value: object): boolean {
+  return (
+    types.isPromise(value) ||
+    types.isMapIterator(value) ||
+    types.isSetIterator(value) ||
+    types.isGeneratorObject(value) ||
+    types.isWeakMap(value) ||
+    types.isWeakSet(value) ||
+    value instanceof WeakRef ||
+    Object.prototype.toString.call(value) === '[object Array Iterator]' ||
+    Object.prototype.toString.call(value) === '[object String Iterator]' ||
+    Object.prototype.toString.call(value) === '[object RegExp String Iterator]'
+  );
+}
+
+/** Prototypes whose accessors are the platform's own, not caller code. */
+const PLATFORM_PROTOTYPES = new Set<unknown>([
+  Object.prototype,
+  Function.prototype,
+  Array.prototype,
+  Map.prototype,
+  Set.prototype,
+  Error.prototype,
+  AggregateError.prototype,
+  EvalError.prototype,
+  RangeError.prototype,
+  ReferenceError.prototype,
+  SyntaxError.prototype,
+  TypeError.prototype,
+  URIError.prototype,
+]);
+
+/**
+ * An accessor on the value's own prototype chain (a class getter returning a
+ * `#private` field): reading it runs caller code, and inspect with getters,
+ * a logger or `err.headers` prints what it returns.
+ */
+function prototypeAccessor(value: object): boolean {
+  for (
+    let prototype: unknown = Object.getPrototypeOf(value);
+    prototype !== null && !PLATFORM_PROTOTYPES.has(prototype);
+    prototype = Object.getPrototypeOf(prototype)
+  )
+    for (const key of Reflect.ownKeys(prototype as object)) {
+      const descriptor = Object.getOwnPropertyDescriptor(prototype, key);
+      if (descriptor && (descriptor.get || descriptor.set)) return true;
+    }
+  return false;
+}
+
+/**
  * Walk everything a thrown value carries. Returns 'leak' when the plaintext or
  * an encoded form appears anywhere, or when the walk cannot vouch for the value
- * (its bounds are hit, a getter or a proxy would run caller code, a custom
- * serializer could print something the walk did not see).
+ * (its bounds are hit, a getter — own or on the prototype chain — or a proxy
+ * would run caller code, a custom serializer could print something the walk
+ * did not see, a Promise, an iterator or a weak reference hides its contents).
  */
 function inspectThrown(
   thrown: unknown,
@@ -463,6 +519,8 @@ function inspectThrown(
     nodes += 1;
     if (depth > WALK_DEPTH || nodes > WALK_NODES || types.isProxy(value))
       return true;
+    // Never walked into: replaced whole by a fresh error (see `redact`).
+    if (opaque(value) || prototypeAccessor(value)) return true;
     if (ArrayBuffer.isView(value))
       return carries(
         Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString(

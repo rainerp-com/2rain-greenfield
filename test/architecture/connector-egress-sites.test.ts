@@ -131,6 +131,22 @@ test('INT-1b: the egress scanner sees every form of call-out it claims to see', 
     ["import net = require('node:net');", 1],
     ['const g = globalThis; g.fetch(u);', 1],
     ['this.fetch(u);', 1],
+    // Confirm item 4: a default binding is the whole module.
+    ["import { default as h } from 'node:https';", 1],
+    ["export { default } from 'node:https';", 1],
+    // Confirm item 4: a receiver is exempt only when its one declaration is a
+    // const object literal with no spread.
+    [
+      'function u() { const g = {}; } const go = (x) => { const g = globalThis; return g.fetch(x); };',
+      1,
+    ],
+    ['const o = { ...globalThis }; o.fetch(u);', 1],
+    ['let o = { fetch: 1 }; o.fetch;', 1],
+    // Confirm item 4 (LOW): subpath specifiers and module.require.
+    ["import Anthropic from '@anthropic-ai/sdk/index.js';", 1],
+    ["import { Agent } from 'undici/lib/agent.js';", 1],
+    ["const c = await import('openai/client');", 1],
+    ["const h = module.require('https');", 1],
   ];
   for (const [source, count] of cases)
     assert.equal(egressSites('case.ts', source).length, count, source);

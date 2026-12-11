@@ -2,13 +2,15 @@
  * INT-1b egress scanner, used by `test/architecture/connector-egress-sites.test.ts`.
  * It finds every reference in one source text that can open an outbound
  * connection: a global `fetch`/`WebSocket`/`EventSource`/`XMLHttpRequest`
- * (bare, on any receiver that is not a local object literal, or by element
- * access), a declaration that takes one of those names (shadowing is not
- * resolved: the declaring file is listed), and an import, re-export,
- * `import x = require()`, dynamic `import()`, `require()` or
- * `getBuiltinModule()` of an egress module, with a string or a
- * no-substitution template specifier. Computed specifiers, `Reflect.get` and
- * child processes are outside the claim.
+ * (bare, on any receiver but a `const` declared once in the file as an object
+ * literal with no spread, or by element access), a declaration that takes one
+ * of those names (shadowing is not resolved: the declaring file is listed),
+ * and an import, re-export, `import x = require()`, dynamic `import()`,
+ * `require()`, `module.require()` or `getBuiltinModule()` of an egress module
+ * or one of its subpaths, with a string or a no-substitution template
+ * specifier. A `default` binding of an egress module is the whole module.
+ * Computed specifiers, `Reflect.get` and child processes are outside the
+ * claim.
  */
 import ts from 'typescript';
 
@@ -50,24 +52,60 @@ export const EGRESS_GLOBALS = new Set([
 export function egressSites(path: string, text: string): string[] {
   const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
   const found: string[] = [];
-  // Receivers that are a local object literal (`const o = { fetch }`): their
-  // `fetch` is a property, not the global.
+  // A receiver is exempt (`const o = { fetch: 1 }; o.fetch`) only when its ONE
+  // declaration in the whole file is a `const` object literal with no spread:
+  // a name declared twice, in any scope, is never exempt (shadowing).
+  const declarations = new Map<string, number>();
   const objectLiterals = new Set<string>();
   const collect = (node: ts.Node): void => {
+    const name = (node as { name?: ts.Node }).name;
     if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.initializer &&
-      ts.isObjectLiteralExpression(node.initializer)
-    )
-      objectLiterals.add(node.name.text);
+      name &&
+      ts.isIdentifier(name) &&
+      (ts.isVariableDeclaration(node) ||
+        ts.isParameter(node) ||
+        ts.isBindingElement(node) ||
+        ts.isFunctionDeclaration(node) ||
+        ts.isFunctionExpression(node) ||
+        ts.isClassDeclaration(node) ||
+        ts.isClassExpression(node) ||
+        ts.isEnumDeclaration(node) ||
+        ts.isModuleDeclaration(node) ||
+        ts.isImportClause(node) ||
+        ts.isImportSpecifier(node) ||
+        ts.isNamespaceImport(node) ||
+        ts.isImportEqualsDeclaration(node))
+    ) {
+      declarations.set(name.text, (declarations.get(name.text) ?? 0) + 1);
+      if (
+        ts.isVariableDeclaration(node) &&
+        ts.isVariableDeclarationList(node.parent) &&
+        (node.parent.flags & ts.NodeFlags.Const) !== 0 &&
+        node.initializer &&
+        ts.isObjectLiteralExpression(node.initializer) &&
+        !node.initializer.properties.some(ts.isSpreadAssignment)
+      )
+        objectLiterals.add(name.text);
+    }
     ts.forEachChild(node, collect);
   };
   collect(file);
-  const moduleRule = (specifier: ts.Node | undefined) =>
-    specifier && ts.isStringLiteralLike(specifier)
-      ? { name: specifier.text, rule: EGRESS_MODULES[specifier.text] }
-      : undefined;
+  const exemptReceiver = (name: string) =>
+    objectLiterals.has(name) && declarations.get(name) === 1;
+  /** The module's rule; a subpath (`undici/x`) takes its package's. */
+  const moduleRule = (specifier: ts.Node | undefined) => {
+    if (!specifier || !ts.isStringLiteralLike(specifier)) return undefined;
+    const name = specifier.text;
+    if (Object.hasOwn(EGRESS_MODULES, name))
+      return { name, rule: EGRESS_MODULES[name] };
+    const parent = Object.keys(EGRESS_MODULES).find((module) =>
+      name.startsWith(`${module}/`),
+    );
+    return parent ? { name, rule: 'all' as const } : undefined;
+  };
+  /** `default` of an egress module is the whole module. */
+  const matches = (rule: ReadonlySet<string> | 'all', binding: string) =>
+    rule === 'all' || binding === 'default' || rule.has(binding);
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node)) {
       const target = moduleRule(node.moduleSpecifier);
@@ -80,7 +118,7 @@ export function egressSites(path: string, text: string): string[] {
         if (bindings && ts.isNamedImports(bindings))
           for (const element of bindings.elements) {
             const imported = (element.propertyName ?? element.name).text;
-            if (!element.isTypeOnly && (rule === 'all' || rule.has(imported)))
+            if (!element.isTypeOnly && matches(rule, imported))
               found.push(`${name}:${imported}`);
           }
       }
@@ -95,7 +133,7 @@ export function egressSites(path: string, text: string): string[] {
         else
           for (const element of clause.elements) {
             const exported = (element.propertyName ?? element.name).text;
-            if (!element.isTypeOnly && (rule === 'all' || rule.has(exported)))
+            if (!element.isTypeOnly && matches(rule, exported))
               found.push(`export ${name}:${exported}`);
           }
       }
@@ -120,7 +158,8 @@ export function egressSites(path: string, text: string): string[] {
       ((ts.isIdentifier(node.expression) &&
         node.expression.text === 'require') ||
         (ts.isPropertyAccessExpression(node.expression) &&
-          node.expression.name.text === 'getBuiltinModule'))
+          (node.expression.name.text === 'getBuiltinModule' ||
+            node.expression.name.text === 'require')))
     ) {
       const target = moduleRule(node.arguments[0]);
       if (target?.rule) found.push(`require(${target.name})`);
@@ -145,8 +184,7 @@ export function egressSites(path: string, text: string): string[] {
       ts.isPropertyAccessExpression(node) &&
       EGRESS_GLOBALS.has(node.name.text) &&
       !(
-        ts.isIdentifier(node.expression) &&
-        objectLiterals.has(node.expression.text)
+        ts.isIdentifier(node.expression) && exemptReceiver(node.expression.text)
       )
     )
       found.push(`${node.expression.getText(file)}.${node.name.text}`);

@@ -119,14 +119,23 @@
       "original": "  if (ci !== undefined && ci !== '' && ci !== '0' && ci !== 'false')",
       "replacement": "  if (false)",
       "test": {
-        "files": ["test/unit/connector-transport.test.ts"],
-        "namePattern": "bind the recorded transport"
+        "files": ["test/unit/connector-transport.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/connector-transport.test.ts",
           "name": "INT-1b: CI and every non-demo process bind the recorded transport; a real host is unreachable through it",
           "expected": "\"CI\":\"true\",\"NORTH_STAR_CONNECTOR_DEMO\":\"1\""
+        },
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: the live send re-checks the demo rule itself: under CI or without the switch it refuses before any I/O",
+          "expected": "a live send reached the network outside the demo"
+        },
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: under the real CI, or without the real demo switch, the factory refuses live whatever environment the caller injects",
+          "expected": "an injected environment replaced the real one: \\{\"CI\":\"true\",\"NORTH_STAR_CONNECTOR_DEMO\":\"1\"\\}"
         }
       ]
     },
@@ -137,10 +146,14 @@
       "original": "      if (fixtureCarriesSecret(exchange))",
       "replacement": "      if (false)",
       "test": {
-        "files": ["test/unit/connector-transport.test.ts"],
-        "namePattern": "fixture that carries a credential"
+        "files": ["test/unit/connector-transport.test.ts"]
       },
       "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: a credential is found wherever a fixture can hide it",
+          "expected": "Missing expected exception: a response header value"
+        },
         {
           "file": "test/unit/connector-transport.test.ts",
           "name": "INT-1b: a fixture that carries a credential or an auth header is refused, and every committed fixture is clean",
@@ -252,7 +265,7 @@
       "name": "live-send-without-demo-switch",
       "claim": "Finding 2: the live send refuses itself under CI or without NORTH_STAR_CONNECTOR_DEMO=1, at every call, not only at selection. Without the check a live transport kept past an environment change (or reached another way) calls real providers.",
       "file": "packages/postgres-provider/src/connector-transport.ts",
-      "original": "      if (!realProviderCallsAllowed(options.environment()))",
+      "original": "      if (!realProviderCallsAllowed(options.environment(), options.localDemo))",
       "replacement": "      if (false)",
       "test": {
         "files": ["test/unit/connector-transport.test.ts"],
@@ -291,14 +304,18 @@
       "original": "            redirect: 'error',",
       "replacement": "            redirect: 'follow',",
       "test": {
-        "files": ["test/unit/connector-transport.test.ts"],
-        "namePattern": "^(?:INT\\-1b:\\ a\\ redirect\\ from\\ the\\ provider\\ is\\ refused\\ and\\ never\\ followed\\ to\\ another\\ host)$"
+        "files": ["test/unit/connector-transport.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/connector-transport.test.ts",
           "name": "INT-1b: a redirect from the provider is refused and never followed to another host",
           "expected": "the redirect was followed to another host"
+        },
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: the live transport refuses redirects, sets a deadline, applies the secret only as Authorization, and filters response headers",
+          "expected": "the live request does not refuse redirects"
         }
       ]
     },
@@ -345,8 +362,7 @@
       "original": "    if (allowed.has(lower)) picked[lower] = value;",
       "replacement": "    picked[lower] = value;",
       "test": {
-        "files": ["test/unit/connector-transport.test.ts"],
-        "namePattern": "^(?:INT\\-1b:\\ the\\ recorded\\ transport\\ answers\\ only\\ from\\ fixtures;\\ the\\ secret\\ resolves\\ but\\ is\\ never\\ part\\ of\\ the\\ recording)$"
+        "files": ["test/unit/connector-transport.test.ts"]
       },
       "kills": [
         {
@@ -363,14 +379,23 @@
       "original": "        if (!response)\n          throw new ConnectorTransportError(\n            'connector.unrecordedRequest',\n            request.correlationId,\n          );",
       "replacement": "        if (!response)\n          return Promise.resolve({ status: 200, headers: {}, body: '{}' });",
       "test": {
-        "files": ["test/unit/connector-transport.test.ts"],
-        "namePattern": "^(?:INT\\-1b:\\ the\\ recorded\\ transport\\ answers\\ only\\ from\\ fixtures;\\ the\\ secret\\ resolves\\ but\\ is\\ never\\ part\\ of\\ the\\ recording)$"
+        "files": ["test/unit/connector-transport.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: CI and every non-demo process bind the recorded transport; a real host is unreachable through it",
+          "expected": "an unrecorded request to a real host was answered"
+        },
+        {
+          "file": "test/unit/connector-transport.test.ts",
           "name": "INT-1b: the recorded transport answers only from fixtures; the secret resolves but is never part of the recording",
-          "expected": "Missing expected rejection"
+          "expected": "an unrecorded request was answered: c-12"
+        },
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: under the real CI, or without the real demo switch, the factory refuses live whatever environment the caller injects",
+          "expected": "an unrecorded request was answered under the real CI"
         }
       ]
     },
@@ -490,13 +515,18 @@
       "replacement": "  for (const piece of [] as string[])",
       "test": {
         "files": ["test/unit/connector-transport.test.ts"],
-        "namePattern": "^(?:INT\\-1b:\\ a\\ credential\\ is\\ found\\ wherever\\ a\\ fixture\\ can\\ hide\\ it)$"
+        "namePattern": "^(?:INT\\-1b:\\ a\\ credential\\ is\\ found\\ wherever\\ a\\ fixture\\ can\\ hide\\ it|INT\\-1b:\\ a\\ token\\ followed\\ by\\ a\\ full\\ stop,\\ or\\ inside\\ a\\ URL\\ path\\ in\\ a\\ body\\ or\\ a\\ header,\\ is\\ found\\ in\\ a\\ fixture)$"
       },
       "kills": [
         {
           "file": "test/unit/connector-transport.test.ts",
           "name": "INT-1b: a credential is found wherever a fixture can hide it",
           "expected": "missed: a sentence in a JSON leaf"
+        },
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: a token followed by a full stop, or inside a URL path in a body or a header, is found in a fixture",
+          "expected": "missed \\(full stop or URL path\\): a full stop"
         }
       ]
     },
@@ -540,8 +570,8 @@
       "name": "egress-scanner-template-specifier",
       "claim": "Finding 3b / claim 6: an import()/require() with a backtick specifier is seen. The first scanner only took string literals.",
       "file": "test/helpers/connector-egress-scanner.ts",
-      "original": "    specifier && ts.isStringLiteralLike(specifier)",
-      "replacement": "    specifier && ts.isStringLiteral(specifier)",
+      "original": "    if (!specifier || !ts.isStringLiteralLike(specifier)) return undefined;",
+      "replacement": "    if (!specifier || !ts.isStringLiteral(specifier)) return undefined;",
       "test": {
         "files": ["test/architecture/connector-egress-sites.test.ts"],
         "namePattern": "^(?:INT\\-1b:\\ the\\ egress\\ scanner\\ sees\\ every\\ form\\ of\\ call\\-out\\ it\\ claims\\ to\\ see)$"
@@ -594,8 +624,8 @@
       "name": "egress-scanner-aliased-receiver",
       "claim": "Finding 3e / claim 6: fetch on any receiver that is not a local object literal is a site. The first scanner only saw the literal receivers globalThis/window/self/global, so const g = globalThis; g.fetch() passed.",
       "file": "test/helpers/connector-egress-scanner.ts",
-      "original": "      !(\n        ts.isIdentifier(node.expression) &&\n        objectLiterals.has(node.expression.text)\n      )",
-      "replacement": "      ['globalThis', 'window', 'self', 'global'].includes(\n        node.expression.getText(file),\n      )",
+      "original": "        ts.isIdentifier(node.expression) && exemptReceiver(node.expression.text)",
+      "replacement": "        !['globalThis', 'window', 'self', 'global'].includes(\n          node.expression.getText(file),\n        )",
       "test": {
         "files": ["test/architecture/connector-egress-sites.test.ts"],
         "namePattern": "^(?:INT\\-1b:\\ the\\ egress\\ scanner\\ sees\\ every\\ form\\ of\\ call\\-out\\ it\\ claims\\ to\\ see)$"
@@ -605,6 +635,204 @@
           "file": "test/architecture/connector-egress-sites.test.ts",
           "name": "INT-1b: the egress scanner sees every form of call-out it claims to see",
           "expected": "const g = globalThis; g.fetch\\(u\\);"
+        }
+      ]
+    },
+    {
+      "name": "real-environment-replaced-by-injected",
+      "claim": "Confirm item 2 / claim 4: the real process.env is always read; an injected environment only narrows it. Without it a caller passing {NORTH_STAR_CONNECTOR_DEMO:\"1\"} gets the live transport (and the platform fetch) under the real CI.",
+      "file": "packages/postgres-provider/src/connector-transport.ts",
+      "original": "    environmentAllowsLive(process.env) &&",
+      "replacement": "    true &&",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ under\\ the\\ real\\ CI,\\ or\\ without\\ the\\ real\\ demo\\ switch,\\ the\\ factory\\ refuses\\ live\\ whatever\\ environment\\ the\\ caller\\ injects)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: under the real CI, or without the real demo switch, the factory refuses live whatever environment the caller injects",
+          "expected": "an injected environment replaced the real one"
+        }
+      ]
+    },
+    {
+      "name": "live-outside-local-demo-identity",
+      "claim": "Confirm item 3 / claim 4 (D11): live calls need local-demo identity mode (address-provider precedent). Without the leg a non-demo process with the switch set sends real calls.",
+      "file": "packages/postgres-provider/src/connector-transport.ts",
+      "original": "    localDemo === true &&",
+      "replacement": "    true &&",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ live\\ calls\\ need\\ local\\-demo\\ identity\\ mode:\\ outside\\ it\\ the\\ factory\\ binds\\ the\\ recorded\\ transport)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: live calls need local-demo identity mode: outside it the factory binds the recorded transport",
+          "expected": "live calls were allowed outside local-demo identity mode"
+        }
+      ]
+    },
+    {
+      "name": "own-auth-header-echoed",
+      "claim": "Confirm item 6 / claim 3: a response header that is the connection's own auth header is never returned, whatever responseHeaders lists. Without it a provider echoing x-api-key hands the secret to the caller.",
+      "file": "packages/postgres-provider/src/connector-transport.ts",
+      "original": "    if (ownAuth.has(lower)) continue;",
+      "replacement": "    void ownAuth;",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ the\\ connection's\\ own\\ auth\\ header\\ is\\ never\\ echoed\\ back\\ to\\ the\\ caller,\\ whatever\\ responseHeaders\\ lists)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: the connection's own auth header is never echoed back to the caller, whatever responseHeaders lists",
+          "expected": "the connection's own auth header was echoed to the caller \\(listObjects\\)"
+        }
+      ]
+    },
+    {
+      "name": "fixture-pieces-not-split-on-stop-and-slash",
+      "claim": "Confirm item 7 / claim 5: each piece is split again on full stops and slashes. Without it a token ending a sentence or inside a URL path in a body or header is committed in a fixture.",
+      "file": "packages/postgres-provider/src/connector-transport.ts",
+      "original": "    for (const part of piece.split(PIECE_SEPARATOR))",
+      "replacement": "    for (const part of [] as string[])",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ a\\ token\\ followed\\ by\\ a\\ full\\ stop,\\ or\\ inside\\ a\\ URL\\ path\\ in\\ a\\ body\\ or\\ a\\ header,\\ is\\ found\\ in\\ a\\ fixture)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: a token followed by a full stop, or inside a URL path in a body or a header, is found in a fixture",
+          "expected": "missed \\(full stop or URL path\\): a full stop"
+        }
+      ]
+    },
+    {
+      "name": "redaction-walks-into-opaque-values",
+      "claim": "Confirm item 5 / claim 1: a thrown value holding a Promise, an iterator, a generator or a weak reference is replaced whole. Without it inspect prints the settled value or the remaining items, secret included.",
+      "file": "packages/postgres-provider/src/connector-secrets.ts",
+      "original": "    if (opaque(value) || prototypeAccessor(value)) return true;",
+      "replacement": "    if (prototypeAccessor(value)) return true;",
+      "test": {
+        "files": ["test/unit/connector-secrets.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ a\\ thrown\\ value\\ holding\\ a\\ Promise,\\ an\\ iterator\\ or\\ a\\ weak\\ reference\\ leaves\\ use\\ as\\ a\\ fresh\\ error)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-secrets.test.ts",
+          "name": "INT-1b: a thrown value holding a Promise, an iterator or a weak reference leaves use as a fresh error",
+          "expected": "walked into an opaque value: a settled Promise"
+        }
+      ]
+    },
+    {
+      "name": "redaction-walks-past-prototype-accessors",
+      "claim": "Confirm item 5 / claim 1: an accessor on the prototype chain below the platform prototypes makes the thrown value leave as a fresh error. Without it a class getter returning a #private field carries the secret out (err.headers).",
+      "file": "packages/postgres-provider/src/connector-secrets.ts",
+      "original": "    if (opaque(value) || prototypeAccessor(value)) return true;",
+      "replacement": "    if (opaque(value)) return true;",
+      "test": {
+        "files": ["test/unit/connector-secrets.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ a\\ thrown\\ class\\ whose\\ prototype\\ getter\\ returns\\ the\\ secret\\ leaves\\ use\\ as\\ a\\ fresh\\ error)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-secrets.test.ts",
+          "name": "INT-1b: a thrown class whose prototype getter returns the secret leaves use as a fresh error",
+          "expected": "walked past a prototype accessor: an Error subclass getter"
+        }
+      ]
+    },
+    {
+      "name": "egress-scanner-default-binding",
+      "claim": "Confirm item 4a / claim 6: a default binding of an egress module (import { default as h }, export { default } from) is the whole module.",
+      "file": "test/helpers/connector-egress-scanner.ts",
+      "original": "    rule === 'all' || binding === 'default' || rule.has(binding);",
+      "replacement": "    rule === 'all' || rule.has(binding);",
+      "test": {
+        "files": ["test/architecture/connector-egress-sites.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ the\\ egress\\ scanner\\ sees\\ every\\ form\\ of\\ call\\-out\\ it\\ claims\\ to\\ see)$"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/connector-egress-sites.test.ts",
+          "name": "INT-1b: the egress scanner sees every form of call-out it claims to see",
+          "expected": "import \\{ default as h \\} from 'node:https';"
+        }
+      ]
+    },
+    {
+      "name": "egress-scanner-receiver-exempt-by-name",
+      "claim": "Confirm item 4b / claim 6: a receiver is exempt only when its one declaration in the file is a const object literal. Exempting by name let `const g = {}` in one function hide `const g = globalThis; g.fetch()` in another.",
+      "file": "test/helpers/connector-egress-scanner.ts",
+      "original": "    objectLiterals.has(name) && declarations.get(name) === 1;",
+      "replacement": "    objectLiterals.has(name);",
+      "test": {
+        "files": ["test/architecture/connector-egress-sites.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ the\\ egress\\ scanner\\ sees\\ every\\ form\\ of\\ call\\-out\\ it\\ claims\\ to\\ see)$"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/connector-egress-sites.test.ts",
+          "name": "INT-1b: the egress scanner sees every form of call-out it claims to see",
+          "expected": "function u\\(\\) \\{ const g = \\{\\}; \\}"
+        }
+      ]
+    },
+    {
+      "name": "egress-scanner-spread-receiver",
+      "claim": "Confirm item 4 (LOW) / claim 6: an object literal with a spread is not exempt: `const o = { ...globalThis }; o.fetch()` is a site.",
+      "file": "test/helpers/connector-egress-scanner.ts",
+      "original": "        !node.initializer.properties.some(ts.isSpreadAssignment)",
+      "replacement": "        true",
+      "test": {
+        "files": ["test/architecture/connector-egress-sites.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ the\\ egress\\ scanner\\ sees\\ every\\ form\\ of\\ call\\-out\\ it\\ claims\\ to\\ see)$"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/connector-egress-sites.test.ts",
+          "name": "INT-1b: the egress scanner sees every form of call-out it claims to see",
+          "expected": "const o = \\{ \\.\\.\\.globalThis \\}; o\\.fetch\\(u\\);"
+        }
+      ]
+    },
+    {
+      "name": "egress-scanner-subpath-specifier",
+      "claim": "Confirm item 4 (LOW) / claim 6: a subpath of an egress package (@anthropic-ai/sdk/index.js, undici/…, openai/…) is the package.",
+      "file": "test/helpers/connector-egress-scanner.ts",
+      "original": "    return parent ? { name, rule: 'all' as const } : undefined;",
+      "replacement": "    return parent ? undefined : undefined;",
+      "test": {
+        "files": ["test/architecture/connector-egress-sites.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ the\\ egress\\ scanner\\ sees\\ every\\ form\\ of\\ call\\-out\\ it\\ claims\\ to\\ see)$"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/connector-egress-sites.test.ts",
+          "name": "INT-1b: the egress scanner sees every form of call-out it claims to see",
+          "expected": "import Anthropic from '@anthropic-ai/sdk/index\\.js';"
+        }
+      ]
+    },
+    {
+      "name": "egress-scanner-module-require",
+      "claim": "Confirm item 4 (LOW) / claim 6: module.require() of an egress module is a site.",
+      "file": "test/helpers/connector-egress-scanner.ts",
+      "original": "            node.expression.name.text === 'require')))",
+      "replacement": "            false)))",
+      "test": {
+        "files": ["test/architecture/connector-egress-sites.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ the\\ egress\\ scanner\\ sees\\ every\\ form\\ of\\ call\\-out\\ it\\ claims\\ to\\ see)$"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/connector-egress-sites.test.ts",
+          "name": "INT-1b: the egress scanner sees every form of call-out it claims to see",
+          "expected": "const h = module\\.require\\('https'\\);"
         }
       ]
     }

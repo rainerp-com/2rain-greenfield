@@ -19,10 +19,12 @@
  *
  * The live transport is not exported. `selectConnectorTransport` binds
  * `RecordedTransport` (fixtures only, strict: an unrecorded request throws)
- * unless `NORTH_STAR_CONNECTOR_DEMO=1` is set outside CI, and the live send
- * re-checks that rule itself on every call (`connector.realProviderOutsideDemo`)
- * — real provider calls are demo-only (owner decision D11) until SIGNIN-1
- * slice 2b. webhook-out's person-supplied destination is NOT this file's job:
+ * unless the process runs in local-demo identity mode with
+ * `NORTH_STAR_CONNECTOR_DEMO=1` set outside CI, and the live send re-checks
+ * that rule itself on every call (`connector.realProviderOutsideDemo`) — real
+ * provider calls are demo-only (owner decision D11) until SIGNIN-1 slice 2b.
+ * The real `process.env` is always read: an injected environment can only
+ * narrow it, never replace it. webhook-out's person-supplied destination is NOT this file's job:
  * it gets its own transport file (design read amendment 6).
  *
  * `test/architecture/connector-egress-sites.test.ts` proves this file is the
@@ -294,7 +296,24 @@ export function buildConnectorRequest(
   return { operation, auth, url, contentType, body, liveBody };
 }
 
-/** The definition's allow-list, under the floor no definition lifts. */
+/** Every header name the definition sends a secret in (`auth.scheme: 'header'`). */
+function authHeaderNames(
+  definition: ConnectorTransportDefinition,
+): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (const auth of [
+    definition.auth,
+    ...Object.values(definition.operations).map((operation) => operation.auth),
+  ])
+    if (auth?.scheme === 'header') names.add(auth.header.toLowerCase());
+  return names;
+}
+
+/**
+ * The definition's allow-list, under the floor no definition lifts: cookies,
+ * credentials, and the connection's own auth header (a provider that echoes it
+ * would hand the secret to the caller).
+ */
 function pickHeaders(
   definition: ConnectorTransportDefinition,
   headers: Iterable<[string, string]>,
@@ -302,10 +321,12 @@ function pickHeaders(
   const allowed = new Set(
     definition.responseHeaders.map((name) => name.toLowerCase()),
   );
+  const ownAuth = authHeaderNames(definition);
   const picked: Record<string, string> = {};
   for (const [name, value] of headers) {
     const lower = name.toLowerCase();
     if (FORBIDDEN_RESPONSE_HEADERS.has(lower)) continue;
+    if (ownAuth.has(lower)) continue;
     if (allowed.has(lower)) picked[lower] = value;
   }
   return picked;
@@ -387,6 +408,7 @@ async function withConnectionSecrets<T>(
 
 interface LiveTransportOptions {
   readonly environment: () => Readonly<Record<string, string | undefined>>;
+  readonly localDemo: boolean;
   readonly resolver?: SecretResolver;
   /** Tests inject a spy; production uses the platform `fetch`. */
   readonly fetchImpl?: typeof fetch;
@@ -410,7 +432,7 @@ function liveConnectorTransport(
     async send(definition, request) {
       const refuse = (code: ConnectorTransportErrorCode) =>
         new ConnectorTransportError(code, request.correlationId);
-      if (!realProviderCallsAllowed(options.environment()))
+      if (!realProviderCallsAllowed(options.environment(), options.localDemo))
         throw refuse('connector.realProviderOutsideDemo');
       const built = buildConnectorRequest(definition, request);
       const exchange = async (
@@ -526,6 +548,8 @@ export function connectorRequestDigest(
 
 /** Pieces of a text a token can hide in: split on anything not token-ish. */
 const NOT_TOKEN = /[^A-Za-z0-9+/_=.-]+/u;
+/** A piece split again: a sentence's full stop, a URL path's slashes. */
+const PIECE_SEPARATOR = /[./]+/u;
 const NESTED_JSON_DEPTH = 4;
 
 function* stringLeaves(value: unknown): Generator<string> {
@@ -546,8 +570,12 @@ function* stringLeaves(value: unknown): Generator<string> {
  */
 function textCarriesSecret(text: string, depth = 0): boolean {
   if (looksLikeCredential(text)) return true;
-  for (const piece of text.split(NOT_TOKEN))
-    if (piece !== '' && looksLikeCredential(piece)) return true;
+  for (const piece of text.split(NOT_TOKEN)) {
+    if (piece === '') continue;
+    if (looksLikeCredential(piece)) return true;
+    for (const part of piece.split(PIECE_SEPARATOR))
+      if (part !== '' && looksLikeCredential(part)) return true;
+  }
   if (text.includes('=')) {
     try {
       for (const [name, value] of new URLSearchParams(text))
@@ -675,15 +703,23 @@ export class RecordedTransport implements ConnectorTransport {
 export const CONNECTOR_DEMO_VARIABLE = 'NORTH_STAR_CONNECTOR_DEMO';
 
 export interface ConnectorTransportSelection {
-  /** Read at selection and again at every live send; default `process.env`. */
+  /**
+   * Narrows the real `process.env` (which is always read too), at selection
+   * and again at every live send. It can refuse live, never allow it.
+   */
   readonly environment?: Readonly<Record<string, string | undefined>>;
+  /**
+   * The process runs in local-demo identity mode (`identityMode ===
+   * 'LOCAL_DEMO'`). Required: live calls are refused outside it (D11).
+   */
+  readonly localDemo: boolean;
   readonly exchanges: readonly RecordedExchange[];
   readonly resolver?: SecretResolver;
   readonly fetchImpl?: typeof fetch;
   readonly deadline?: (milliseconds: number) => AbortSignal;
 }
 
-export function realProviderCallsAllowed(
+function environmentAllowsLive(
   environment: Readonly<Record<string, string | undefined>>,
 ): boolean {
   const ci = environment.CI;
@@ -692,13 +728,30 @@ export function realProviderCallsAllowed(
   return environment[CONNECTOR_DEMO_VARIABLE] === '1';
 }
 
+/**
+ * Real provider calls are allowed only in local-demo identity mode, with the
+ * demo switch set and CI unset in the REAL process environment and in the
+ * injected one: an injected environment only narrows.
+ */
+export function realProviderCallsAllowed(
+  environment: Readonly<Record<string, string | undefined>>,
+  localDemo: boolean,
+): boolean {
+  return (
+    localDemo === true &&
+    environmentAllowsLive(process.env) &&
+    environmentAllowsLive(environment)
+  );
+}
+
 export function selectConnectorTransport(
   selection: ConnectorTransportSelection,
 ): ConnectorTransport {
   const environment = () => selection.environment ?? process.env;
-  return realProviderCallsAllowed(environment())
+  return realProviderCallsAllowed(environment(), selection.localDemo)
     ? liveConnectorTransport({
         environment,
+        localDemo: selection.localDemo,
         ...(selection.resolver ? { resolver: selection.resolver } : {}),
         ...(selection.fetchImpl ? { fetchImpl: selection.fetchImpl } : {}),
         ...(selection.deadline ? { deadline: selection.deadline } : {}),
