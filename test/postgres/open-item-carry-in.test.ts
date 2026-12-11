@@ -166,14 +166,18 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
           accounts.get(`${company}:${kind}`)!;
 
         // The storage and binding the kernel reads, read the same way.
-        const projection = async (family: string) =>
+        const projection = async (
+          family: string,
+          release = ctx.release,
+          tenant = scope,
+        ) =>
           (
             await pool.query<{ p: Record<string, unknown> }>(
               "SELECT set_config('north_star.tenant_id',$3,false),set_config('north_star.environment_id',$4,false),north_star_internal.ledger_release_projection($1,$2) AS p",
               [
-                ctx.release,
+                release,
                 `northstar.compiler:projection-family.${family}`,
-                ...scope,
+                ...tenant,
               ],
             )
           ).rows[0]!.p;
@@ -194,9 +198,13 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
             };
           }[];
         };
+        // The tenant the helpers below act in (the payable tenant swaps in once).
+        let active = { scope, release: ctx.release, world, storage, catalog };
         const layout = (entityId: string, operationId: string) => {
-          const entity = storage.entities.find((e) => e.entityId === entityId)!;
-          const item = catalog.operations.find(
+          const entity = active.storage.entities.find(
+            (e) => e.entityId === entityId,
+          )!;
+          const item = active.catalog.operations.find(
             (o) => o.operationId === operationId,
           )!.openItem!.item;
           const column = (fieldId: string) =>
@@ -218,13 +226,14 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
             company?: string | undefined;
             day?: string | undefined;
             amount?: string | undefined;
+            counterparty?: string | undefined;
           } = {},
         ) => {
           const recordId = randomUUID();
           const field = (suffix: string) =>
             `${ns}field.custom_${kind}_${suffix}`;
           await ok(
-            world.invoke(`custom_${kind}_create`, {
+            active.world.invoke(`custom_${kind}_create`, {
               recordId,
               legalEntityId: options.company ?? COMPANY,
               values: {
@@ -236,7 +245,8 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
                 }),
               },
               relations: {
-                [`${ns}relation.custom_${kind}_account`]: party,
+                [`${ns}relation.custom_${kind}_account`]:
+                  options.counterparty ?? party,
               },
             }),
           );
@@ -252,6 +262,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
           gross?: string;
           day?: string;
           sourceKey?: string;
+          counterparty?: string;
           mode?: 'create' | 'adopt';
           recordId?: string;
           /** The grant input's own extra keys (company wall red). */
@@ -272,6 +283,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
             (await draft(kind, {
               company: input.company,
               day: input.day,
+              counterparty: input.counterparty,
             }));
           const { table, item, column } = layout(
             kinds[kind].entity,
@@ -283,7 +295,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
             const principal = randomUUID();
             await client.query(
               "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
-              [...scope, principal],
+              [...active.scope, principal],
             );
             const revision = (
               await client.query<{ revision: string }>(
@@ -297,7 +309,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
                     : ''
                 } WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 RETURNING revision::text`,
                 [
-                  ...scope,
+                  ...active.scope,
                   recordId,
                   ...(mode === 'create'
                     ? [
@@ -316,11 +328,11 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
                    human_id,release_id,fence,operation_id,request_key,input,channel)
                  VALUES ($1,$2,$3,$4,$5,$5,$6,1,$7,gen_random_uuid(),$8,'UI')`,
               [
-                ...scope,
+                ...active.scope,
                 grant,
                 CARRY_IN_CAPABILITY,
                 principal,
-                ctx.release,
+                active.release,
                 kinds[kind].operation,
                 JSON.stringify({
                   recordId,
@@ -340,7 +352,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
             );
             await client.query(
               'SELECT platform.open_item_carry_in($1,$2,$3,$4)',
-              [grant, ctx.release, kinds[kind].operation, recordId],
+              [grant, active.release, kinds[kind].operation, recordId],
             );
             await input.beforeCommit?.(client);
             await client.query('COMMIT');
@@ -367,7 +379,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
               `SELECT l.role_id AS role,l.side,l.amount::text,x.accounting_date::text AS day,x.entry_kind AS kind,x.company_id AS company
                    FROM platform.ledger_entries x JOIN platform.ledger_lines l USING(tenant_id,environment_id,entry_id)
                   WHERE x.tenant_id=$1 AND x.environment_id=$2 AND x.record_id=$3 AND x.reason_code=$4 ORDER BY l.line_number`,
-              [...scope, recordId, reason],
+              [...active.scope, recordId, reason],
             )
           ).rows;
         /** Signed balance of the role's accounts in the company through a day, in minor units. */
@@ -381,14 +393,14 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
               `SELECT coalesce(sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END),0)::text AS b
                    FROM platform.ledger_lines l JOIN platform.ledger_entries x USING(tenant_id,environment_id,entry_id)
                   WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.company_id=$3 AND l.role_id=$4 AND x.accounting_date<=$5`,
-              [...scope, company, role(kind), through],
+              [...active.scope, company, role(kind), through],
             )
           ).rows[0]!.b;
         const entryCount = async () =>
           (
             await pool.query<{ n: string }>(
               'SELECT count(*)::text AS n FROM platform.ledger_entries WHERE tenant_id=$1 AND environment_id=$2',
-              scope,
+              active.scope,
             )
           ).rows[0]!.n;
         const revisionOf = async (kind: keyof typeof kinds, recordId: string) =>
@@ -401,7 +413,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
             ).rows[0]!.revision,
           );
         const voidOf = async (kind: keyof typeof kinds, recordId: string) =>
-          world.invoke(`custom_${kind}_action_void`, {
+          active.world.invoke(`custom_${kind}_action_void`, {
             recordId,
             expectedRevision: await revisionOf(kind, recordId),
             arguments: {},
@@ -629,6 +641,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
             assert.match(
               await refused({ legacy: 'fn-000001', amount: '5.00' }),
               /openItemCarryIn\.numberInSeriesRange: 0/u,
+              'a carry-in took a number the series will issue',
             );
             const { column, table, item } = layout(NOTE, CARRY_IN_NOTE);
             // The series still issues FN-000001 to the next ordinary issue.
@@ -793,8 +806,6 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
               );
             const invoice = await issue('fee_note', '2025-12-01', '100');
             const early = await issue('receipt', '2025-12-10', '40');
-            // Two unposted ends keep applying (amendment 7, one way).
-            assert.equal(await apply(early, invoice, '40.00'), 'succeeded');
             await pool.query(
               "UPDATE platform.ledger_companies SET books_start='2026-01-15' WHERE company_id=$1",
               [second],
@@ -805,6 +816,12 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
               await apply(later, invoice, '30.00'),
               /openItemPost\.carryInRequired/u,
               'a posted payment applied to an invoice that never posted',
+            );
+            // Two unposted ends keep applying (amendment 7, the other way).
+            assert.equal(
+              await apply(early, invoice, '40.00'),
+              'succeeded',
+              'two ends that never posted stopped applying',
             );
             // Adopt: the balance is 60.00; the full 100.00 refuses (red 7's kernel half).
             assert.match(
@@ -887,7 +904,11 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
               await new Promise((resolve) => setTimeout(resolve, 300));
               release();
               await a;
-              assert.match(await b, /openItemCarryIn\.sourceKeyTaken/u);
+              assert.match(
+                await b,
+                /openItemCarryIn\.sourceKeyTaken/u,
+                'two carry-ins took one source key',
+              );
             } finally {
               first.release();
               other.release();
@@ -916,6 +937,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
             assert.match(
               await refused({ company: second, legacy: 'X-2', amount: '1.00' }),
               /openItemCarryIn\.cutoverNotReached/u,
+              'a carry-in posted on a cut-over day still to come',
             );
             await pool.query(
               "UPDATE platform.ledger_companies SET books_start='2026-01-15' WHERE company_id=$1",
@@ -1000,6 +1022,144 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
             );
             assert.deepEqual(await lines(carried, 'openItem.carryInVoid'), []);
             assert.equal(await balance(COMPANY, 'receivable', C), arAtC);
+          },
+        );
+
+        await t.test(
+          'payable: a bill and a supplier credit carry with exact signs, a bill number per supplier',
+          async () => {
+            const slug = 'open-item-carry-in-payable';
+            const payable = await createComposedApplicationRuntime({
+              capabilityOperationExecutorFactories: [
+                INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
+                RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
+                ...OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES,
+              ],
+              compiledApplication: openItemApplication({
+                posting: true,
+                carryIn: true,
+                carryInReceipt: true,
+                payable: true,
+              }),
+              databaseUrl,
+              tenantSlug: slug,
+              migrationsDirectory,
+              inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
+              localDemoIdentity: true,
+              providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
+              writeInvariants: INVENTORY_WRITE_INVARIANTS,
+            });
+            const first = active;
+            try {
+              const other = (
+                await pool.query<{
+                  tenant: string;
+                  environment: string;
+                  release: string;
+                }>(
+                  'SELECT p.tenant_id AS tenant,p.environment_id AS environment,p.release_id AS release FROM platform.active_release_pointers p JOIN platform.tenants tn ON tn.id=p.tenant_id WHERE tn.slug=$1',
+                  [slug],
+                )
+              ).rows[0]!;
+              const tenant = [other.tenant, other.environment];
+              await pool.query(
+                "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,'2026-01-15')",
+                [...tenant, COMPANY],
+              );
+              await pool.query(
+                'INSERT INTO platform.ledger_entry_counters(tenant_id,environment_id,company_id) VALUES ($1,$2,$3)',
+                [...tenant, COMPANY],
+              );
+              for (const [code, kind] of [
+                ['2000', 'payable'],
+                ['3900', 'opening_balance'],
+              ] as const)
+                await pool.query(
+                  'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,true,$4)',
+                  [...tenant, COMPANY, code, role(kind)],
+                );
+              const payableWorld = worldOver(
+                payable,
+                String(connection.database),
+                databaseUrl,
+                slug,
+              );
+              active = {
+                scope: tenant,
+                release: other.release,
+                world: payableWorld,
+                storage: (await projection(
+                  'storage-target',
+                  other.release,
+                  tenant,
+                )) as typeof storage,
+                catalog: (await projection(
+                  'operation-catalog',
+                  other.release,
+                  tenant,
+                )) as typeof catalog,
+              };
+              for (const [id, name] of [
+                [party, 'Supplier A'],
+                [supplier, 'Supplier B'],
+              ] as const)
+                await ok(
+                  payableWorld.invoke('custom_account_create', {
+                    recordId: id,
+                    values: { [`${ns}field.custom_account_name`]: name },
+                    relations: {},
+                  }),
+                );
+              const bill = await carry({ legacy: '1001', amount: '70.00' });
+              assert.deepEqual(
+                (await lines(bill, 'openItem.carryIn')).map((l) => [
+                  l.role,
+                  l.side,
+                  l.amount,
+                  l.day,
+                ]),
+                [
+                  [role('opening_balance'), 'D', '7000', C],
+                  [role('payable'), 'C', '7000', C],
+                ],
+                'a carried bill did not credit payables against opening equity',
+              );
+              const credit = await carry({
+                kind: 'receipt',
+                legacy: 'VC-3',
+                amount: '25.00',
+              });
+              assert.deepEqual(
+                (await lines(credit, 'openItem.carryIn')).map((l) => [
+                  l.role,
+                  l.side,
+                  l.amount,
+                ]),
+                [
+                  [role('opening_balance'), 'C', '2500'],
+                  [role('payable'), 'D', '2500'],
+                ],
+                'a carried supplier credit did not debit payables',
+              );
+              assert.equal(await balance(COMPANY, 'payable', C), '-4500');
+              // Two suppliers may both have sent bill 1001 (amendment 6); one may not twice.
+              await carry({
+                legacy: '1001',
+                amount: '5.00',
+                counterparty: supplier,
+              }).catch((error: unknown) =>
+                assert.fail(
+                  `two suppliers could not both carry bill 1001: ${String(error)}`,
+                ),
+              );
+              assert.match(
+                await refused({ legacy: '1001', amount: '5.00' }),
+                /openItemCarryIn\.legacyNumberTaken/u,
+              );
+            } finally {
+              active = first;
+              await payable.close();
+            }
           },
         );
       } finally {

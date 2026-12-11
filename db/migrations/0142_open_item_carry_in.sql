@@ -557,7 +557,8 @@ DECLARE
   IF day IS NULL THEN RAISE EXCEPTION 'openItemPost.documentDateMissing'; END IF;
   PERFORM north_star_internal.ledger_provision_company(company);
   SELECT * INTO STRICT period FROM platform.ledger_companies p WHERE (p.tenant_id,p.environment_id,p.company_id)=(t,e,company) FOR SHARE;
-  IF period.books_start IS NULL THEN RAISE EXCEPTION 'ledger.booksNotStarted'; END IF;
+  IF period.books_start IS NULL THEN
+    RAISE EXCEPTION 'ledger.booksNotStarted'; END IF;
   IF period.cutover_sealed_at IS NOT NULL THEN RAISE EXCEPTION 'ledger.cutoverSealed'; END IF;
   cutover := period.books_start - 1;
   IF cutover > north_star_internal.ledger_business_day(company,clock_timestamp()) THEN
