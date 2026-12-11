@@ -136,13 +136,13 @@ Businesses: **F** fabrication, **R** rental + repair, **D** distribution, **L** 
 | I03 | a stock transfer request between warehouses: from, to, Lines (item, quantity), approved, then moved | accepted, compiles | yes |
 | I04 | moving the stock when the transfer request is Moved (a stock move from the request) | accepted, compiles | no |
 | I05 | low-stock alert: raise a purchase order when stock falls under the reorder point | unsupported | no |
-| K01 | receipt for a counter sale (a document template on the built-in sale order) | invalid | no |
+| K01 | receipt for a counter sale (a document template on the built-in sale order) | invalid | yes (DRAFTER-COVERAGE-S1) |
 | K02 | take a card payment through Stripe on a counter sale or an invoice | unsupported | no |
 | K03 | a Till session record (opening float, closing count, difference) | accepted, compiles | yes |
 | K04 | the till session totals the cash payments taken in it (a link on the built-in payment) | unsupported | yes |
 | K05 | a field on the built-in payment (card last four, terminal) | refused | yes |
 | N01 | tell the customer when an order ships, by message type (order confirmed, shipped, back ordered, invoice, statement) | unsupported | no |
-| N01b | agreement document template (what the customer sees) | accepted, compiles | no |
+| N01b | agreement document template (what the customer sees) | accepted, compiles | yes (DRAFTER-COVERAGE-S1) |
 | N02 | customer approve / decline link on an agreement | accepted, compiles | kind only |
 | N03 | customer view link (order / agreement status page) | accepted, compiles | yes |
 | L01 | an Active agreements list | accepted, compiles | yes |
