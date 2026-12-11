@@ -5,7 +5,7 @@ FINDINGS AND RULING ITEMS
 1. Finding 1 (claim 4 over-claimed): fixed by narrowing, as ruled. test/architecture/company-access-walk.test.ts:259-334 marks totals,
    approval reads, erp_plan, erp_verify and six read models "open", owner ME-2b; previewEligibility moved to policyScope; :548-575
    each control must now kill a named company case. Item 8 is the one piece dropped without a line.
-2. Finding 2 (migration comment): fixed. db/migrations/0141_company_may.sql:8-15 names the four compared definers and says no
+2. Finding 2 (migration comment): fixed. db/migrations/0145_company_may.sql:8-15 names the four compared definers and says no
    other was compared. Comment-only change; 0141 is not on main, so no applied checksum moves.
 3. Finding 3 (report path): fixed as ruled, one gap. packages/runtime/src/semantic-query-gateway.ts:216-226 refuses the company
    master as a report source; :825 calls it. The control mutates the function only: deleting the call at :825 reds nothing (the
@@ -14,7 +14,7 @@ FINDINGS AND RULING ITEMS
    me2a-operand-through-policy). Discovery timings are for this head only (record :37); before-timings were not measured though the
    ruling asked for them. Orchestrator accepts, or has steps 48/49/50 timed on the base. No compiler or Customize code changed.
 5. Finding 5 (walk hits): two fixed, three functions moved to ME-2b with a tracking line, inside the ruling.
-   db/migrations/0142_company_walk_fixes.sql:33 bounds review choices per company; :43-47 drops choices in a company the reviewer
+   db/migrations/0146_company_walk_fixes.sql:33 bounds review choices per company; :43-47 drops choices in a company the reviewer
    holds no live membership in before the list's 64; :72-75 withholds an open entry's company after the person left. Each re-created
    body compared with its latest earlier one (0092:63-68,248-266; 0117:362-369; 0133:372-389): only the bounds, the membership
    filter and the company CASE differ. Card authority needs the same membership (0117:148-155); retry authority not read to the end.

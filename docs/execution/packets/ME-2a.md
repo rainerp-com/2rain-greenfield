@@ -2,7 +2,7 @@
 
 Status: AMENDED (fix round done; full CI rides a train)
 CI tier: pending full
-Critical paths touched: `db/migrations/0141_company_may.sql` (functions only), `db/migrations/0142_company_walk_fixes.sql` (functions re-created, no table) · stops: none.
+Critical paths touched: `db/migrations/0145_company_may.sql` (functions only), `db/migrations/0146_company_walk_fixes.sql` (functions re-created, no table) · stops: none.
 Base `origin/packet/TRAIN-3` `5ea65f0f`. Design: note §3.1, §5, §7; design read amendments 1, 6, 7; review `docs/execution/reviews/ME-2a-review.md` (FIX) and its orchestrator ruling 2026-12-11.
 
 ## Claims
@@ -48,5 +48,5 @@ Base `origin/packet/TRAIN-3` `5ea65f0f`. Design: note §3.1, §5, §7; design re
 - Commit `adc2c111` (first) carries a wrong Claude-Session trailer; never rewritten (no force-push).
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"ME-2a","base":"5ea65f0fd7e49eeb23b5e5fc263450df9d069964","head":"754981c02a141c38b4a9a5b8a49ecec0758043fd","changedPaths":["db/migrations/0141_company_may.sql","db/migrations/0142_company_walk_fixes.sql","db/schema.snapshot.json","package.json","packages/runtime/src/semantic-query-gateway.ts","test/architecture/company-access-walk.test.ts","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/evidence/ME-2a.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/company-access-walk-records.test.ts","test/postgres/company-access-walk.test.ts","test/postgres/time-clock.test.ts","test/unit/company-access-walk-gateway.test.ts"],"symbols":[{"path":"packages/runtime/src/semantic-query-gateway.ts","name":"unscopedCompanyOperandAdmitted"},{"path":"packages/runtime/src/semantic-query-gateway.ts","name":"withoutCompanyOperands"},{"path":"packages/runtime/src/semantic-query-gateway.ts","name":"reportSourceAdmitted"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"ME-2a","base":"5ea65f0fd7e49eeb23b5e5fc263450df9d069964","head":"754981c02a141c38b4a9a5b8a49ecec0758043fd","changedPaths":["db/migrations/0145_company_may.sql","db/migrations/0146_company_walk_fixes.sql","db/schema.snapshot.json","package.json","packages/runtime/src/semantic-query-gateway.ts","test/architecture/company-access-walk.test.ts","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/evidence/ME-2a.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/company-access-walk-records.test.ts","test/postgres/company-access-walk.test.ts","test/postgres/time-clock.test.ts","test/unit/company-access-walk-gateway.test.ts"],"symbols":[{"path":"packages/runtime/src/semantic-query-gateway.ts","name":"unscopedCompanyOperandAdmitted"},{"path":"packages/runtime/src/semantic-query-gateway.ts","name":"withoutCompanyOperands"},{"path":"packages/runtime/src/semantic-query-gateway.ts","name":"reportSourceAdmitted"}]}
 ```
