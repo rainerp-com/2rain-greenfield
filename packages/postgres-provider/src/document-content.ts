@@ -9,6 +9,14 @@ import {
   DOCUMENT_DEMO_SCANNER_LABEL,
 } from '../../canonical-model/src/documents.js';
 import { DocumentRequestError } from '../../runtime/src/document-gateway.js';
+import {
+  checkFileSize,
+  detectSpreadsheet,
+  FILE_TABLE_LIMITS,
+  FileTableRefusal,
+  type FileTableLimits,
+  type FileTables,
+} from '../../runtime/src/file-table.mjs';
 
 export interface DocumentScanner {
   readonly mode: 'real' | 'demo';
@@ -280,6 +288,132 @@ async function validatePdf(bytes: Buffer, signal?: AbortSignal): Promise<void> {
       worker.stdin.end(bytes);
     });
     signal?.throwIfAborted();
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', stop);
+  }
+}
+
+/**
+ * FILL-FROM-FILE s2a: what a file to READ (not to attach) is. PDF, JPEG and
+ * PNG are checked exactly as every upload is; a CSV or XLSX file is parsed by
+ * the spreadsheet worker into its tables, and refused by name when a limit,
+ * its encoding, a macro or its structure says no. Attaching stays PDF, JPEG
+ * and PNG only (`validateDocumentContent`).
+ */
+export async function validateReadContent(
+  bytes: Buffer,
+  declared: string,
+  fileName: string,
+  signal?: AbortSignal,
+): Promise<{ contentType: string; tables: FileTables | null }> {
+  const documentLike =
+    bytes.subarray(0, 8).equals(pngSignature) ||
+    (bytes[0] === 255 && bytes[1] === 216) ||
+    bytes.subarray(0, 5).toString('ascii') === '%PDF-';
+  const format = documentLike
+    ? null
+    : detectSpreadsheet(bytes, declared, fileName);
+  if (format === null)
+    try {
+      return {
+        contentType: await validateDocumentContent(bytes, declared, signal),
+        tables: null,
+      };
+    } catch (error) {
+      if (error instanceof DocumentRequestError && error.status === 415)
+        throw new DocumentRequestError(
+          415,
+          'Choose a valid PDF, JPEG, PNG, CSV or Excel (.xlsx) file.',
+        );
+      throw error;
+    }
+  const tables = await readSpreadsheet(bytes, format, signal);
+  return { contentType: tables.contentType, tables };
+}
+
+const SHEET_OUTPUT_MAX = 64 * 1024 * 1024;
+
+/**
+ * Parses one spreadsheet in the no-network worker (E1's pattern): `prlimit`
+ * bounds its address space (1 GiB) and CPU (4 s), a 5 s clock kills it, its
+ * environment is empty and it has no file but stdin and stdout. A refusal
+ * comes back by name; running out of time or memory is refused as too
+ * complex. Nothing in the file is evaluated.
+ */
+export async function readSpreadsheet(
+  bytes: Buffer,
+  format: 'csv' | 'xlsx' | 'ole',
+  signal?: AbortSignal,
+  limits: FileTableLimits = FILE_TABLE_LIMITS,
+): Promise<FileTables> {
+  signal?.throwIfAborted();
+  checkFileSize(bytes.length, limits);
+  const workerSpecifier = '@north-star/postgres-provider/document-sheet-worker';
+  const workerPath =
+    typeof import.meta.resolve === 'function'
+      ? fileURLToPath(import.meta.resolve(workerSpecifier))
+      : createRequire(import.meta.url).resolve(workerSpecifier);
+  const worker = spawn(
+    'prlimit',
+    [
+      '--as=1073741824',
+      '--cpu=4',
+      '--core=0',
+      '--',
+      process.execPath,
+      '--jitless',
+      '--max-old-space-size=384',
+      workerPath,
+      format,
+      JSON.stringify(limits),
+    ],
+    { stdio: ['pipe', 'pipe', 'ignore'], env: {} },
+  );
+  const stop = () => {
+    worker.kill('SIGKILL');
+  };
+  const expires = performance.now() + 5000;
+  const timer = setTimeout(stop, 5000);
+  signal?.addEventListener('abort', stop, { once: true });
+  try {
+    const output = await new Promise<string | null>((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      worker.once('error', reject);
+      worker.stdout.on('data', (chunk: Buffer) => {
+        size += chunk.length;
+        if (size > SHEET_OUTPUT_MAX) stop();
+        else chunks.push(chunk);
+      });
+      worker.once('close', (code) => {
+        resolve(
+          code === 0 && performance.now() < expires && size <= SHEET_OUTPUT_MAX
+            ? Buffer.concat(chunks).toString('utf8')
+            : null,
+        );
+      });
+      worker.stdin.on('error', () => undefined);
+      worker.stdin.end(bytes);
+    });
+    signal?.throwIfAborted();
+    const answer = output
+      ? (JSON.parse(output) as {
+          tables?: FileTables;
+          refused?: { code: string; message: string };
+        })
+      : null;
+    if (answer?.refused)
+      throw new FileTableRefusal(
+        answer.refused.code as never,
+        answer.refused.message,
+      );
+    if (!answer?.tables)
+      throw new FileTableRefusal(
+        'tooComplex',
+        'This spreadsheet took too long or too much memory to read; it cannot be read. Remove what the form does not need, then try again.',
+      );
+    return answer.tables;
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', stop);

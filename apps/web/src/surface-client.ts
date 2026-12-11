@@ -1576,7 +1576,7 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       if (!element) return false;
       const wrap = element.closest('.form-field') || element.parentElement;
       const empty = taken === true || valueOf(element) === '' || (element.type === 'checkbox' && !element.checked);
-      const where = event.source.fileName + (event.source.page ? ', page ' + event.source.page : '');
+      const where = event.source.fileName + (event.source.page ? ', page ' + event.source.page : '') + (event.source.cell ? ', sheet ' + event.source.sheet + ', cell ' + event.source.cell : '');
       const check = event.confidence !== 'sure' || event.check === 'readByAi';
       clearMark(element);
       const button = document.createElement('button');
@@ -1587,7 +1587,7 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       source.className = 'form-fill__source';
       source.dataset.fillSource = '';
       source.hidden = true;
-      source.textContent = '“' + event.snippet + '” — ' + where + (event.check === 'readByAi' ? '. Read by the AI: check this number against the file.' : '');
+      source.textContent = '“' + event.snippet + '” — ' + where + (event.check === 'readByAi' ? '. Read by the AI: check this number against the file.' : '') + (event.reason === 'moreDecimalsThanField' ? '. The cell has more decimals than this field takes; it was not rounded. Change it before you save.' : '');
       if (!empty && !ours.has(event.fieldId)) {
         // Taking the file's value over the person's own marks the field
         // exactly as a fresh fill: "Check this" stays, the source words
@@ -1680,7 +1680,7 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
             if (!line) continue;
             const event = JSON.parse(line);
             if (event.type === 'field' && mark(event)) { filled++; if (event.confidence !== 'sure' || event.check) check++; say('Filled ' + filled + (filled === 1 ? ' field' : ' fields') + '…'); }
-            else if (event.type === 'notice') notice = event.message;
+            else if (event.type === 'notice') notice = notice ? notice + ' ' + event.message : event.message;
           }
         }
         say((notice ? notice + ' ' : '') + (filled ? 'Filled ' + filled + (filled === 1 ? ' field' : ' fields') + (check ? ', ' + check + ' to check' : '') + '. Nothing is saved until you press Save.' : 'The file did not say any of these fields.'));

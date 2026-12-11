@@ -29,6 +29,7 @@ import {
   fileReadParts,
   fillOutputSchema,
   fillSystemPrompt,
+  spreadsheetTexts,
   FileReadRefusal,
   FORM_FILL_RECOMMENDED,
   isFillableKind,
@@ -294,7 +295,7 @@ export function renderFillButton(
   ]
     .map(([name, value]) => ` ${name}="${escapeHtml(value!)}"`)
     .join('');
-  return `<div class="form-fill"${attributes}><button type="button" class="secondary-action" data-fill-pick>Fill from file</button><input type="file" accept="application/pdf,image/jpeg,image/png" multiple hidden data-fill-input><span class="form-fill__status" role="status" aria-live="polite" data-fill-status>PDF or photo. Nothing is saved until you press Save.</span><button type="button" class="link-action" data-fill-undo hidden>Undo fill</button><button type="button" class="link-action" data-fill-harder hidden>Try harder</button></div>`;
+  return `<div class="form-fill"${attributes}><button type="button" class="secondary-action" data-fill-pick>Fill from file</button><input type="file" accept="application/pdf,image/jpeg,image/png,text/csv,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xlsx" multiple hidden data-fill-input><span class="form-fill__status" role="status" aria-live="polite" data-fill-status>PDF, photo or spreadsheet. Nothing is saved until you press Save.</span><button type="button" class="link-action" data-fill-undo hidden>Undo fill</button><button type="button" class="link-action" data-fill-harder hidden>Try harder</button></div>`;
 }
 
 /** A pop-up's button, for the Task dialog's entry step. */
@@ -730,6 +731,14 @@ export function createFormFillEndpoint(
         emit(outcome.proposal as unknown as Record<string, unknown>);
       }
     };
+    // s2a: with a spreadsheet among the files the model names cells, and a
+    // sheet too long for one read says which rows were not shown.
+    const cells = files.some((file) => file.tables);
+    for (const sheet of spreadsheetTexts(files).cut)
+      emit({
+        type: 'notice',
+        message: `Sheet "${sheet}" is long; only its first rows were read.`,
+      });
     const controller = new AbortController();
     response.once('close', () => controller.abort());
     // Review 7: a read the provider received is counted even when it ends
@@ -738,9 +747,11 @@ export function createFormFillEndpoint(
     let outcome: 'filled' | 'empty' | 'failed' | 'stopped' = 'failed';
     try {
       const turn = await model.read({
-        system: fillSystemPrompt(target.formName, target.fields, null),
+        system: fillSystemPrompt(target.formName, target.fields, null, {
+          cells,
+        }),
         parts: fileReadParts(files),
-        schema: fillOutputSchema(target.fields),
+        schema: fillOutputSchema(target.fields, { cells }),
         signal: controller.signal,
         onText: (delta) => take(parser.push(delta)),
       });

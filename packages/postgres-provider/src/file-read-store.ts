@@ -24,13 +24,18 @@ import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import { FileTableRefusal } from '../../runtime/src/file-table.mjs';
 import {
-  validateDocumentContent,
+  readSpreadsheet,
+  validateReadContent,
   type DocumentScanner,
   type StagedDocumentScanner,
 } from './document-content.js';
 import { scanStage } from './document-scan-stage.js';
 import { withTrustedRequestTransaction } from './request-context.js';
+
+const XLSX =
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 const uuid =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
@@ -61,11 +66,16 @@ export class PostgresFileReadStore implements FileReadStore {
       );
     let contentType: FileReadContentType;
     try {
-      contentType = (await validateDocumentContent(
-        input.bytes,
-        input.declaredType,
-        signal,
-      )) as FileReadContentType;
+      // s2a: a CSV or XLSX file is parsed by the worker here already, so a
+      // refused spreadsheet is refused by name before it is staged.
+      contentType = (
+        await validateReadContent(
+          input.bytes,
+          input.declaredType,
+          fileName,
+          signal,
+        )
+      ).contentType as FileReadContentType;
     } catch (error) {
       throw refusal(error);
     }
@@ -138,7 +148,21 @@ export class PostgresFileReadStore implements FileReadStore {
     );
     const row = rows.rows[0];
     if (!row) throw gone();
+    // s2a: a spreadsheet reaches the fill as its tables, parsed again by the
+    // worker from the scanned bytes (never from anything the browser sent).
+    let tables = null;
+    if (row.content_type === 'text/csv' || row.content_type === XLSX)
+      try {
+        tables = await readSpreadsheet(
+          row.bytes,
+          row.content_type === 'text/csv' ? 'csv' : 'xlsx',
+          AbortSignal.timeout(10_000),
+        );
+      } catch (error) {
+        throw refusal(error);
+      }
     return {
+      tables,
       ref: stageId,
       digest: row.digest,
       contentType: row.content_type,
@@ -241,6 +265,16 @@ function gone() {
 /** Database and content refusals as one sentence and a status. */
 function refusal(error: unknown): Error {
   if (error instanceof FileReadRefusal) return error;
+  // s2a: a spreadsheet refused by name -- a limit is 413, the rest 415.
+  if (error instanceof FileTableRefusal)
+    return new FileReadRefusal(
+      /^(?:fileTooLarge|tooManySheets|tooManyRows|tooManyColumns|unpackedTooLarge|tooManyParts|tooComplex)$/u.test(
+        error.code,
+      )
+        ? 413
+        : 415,
+      error.message,
+    );
   if (error instanceof DocumentRequestError)
     return new FileReadRefusal(error.status, error.message);
   if (
@@ -253,7 +287,7 @@ function refusal(error: unknown): Error {
   if (error instanceof Error && /content|size|type/iu.test(error.message))
     return new FileReadRefusal(
       415,
-      'Use a PDF, JPEG or PNG file to fill a form from.',
+      'Use a PDF, JPEG, PNG, CSV or Excel (.xlsx) file to fill a form from.',
     );
   return error instanceof Error ? error : new Error(String(error));
 }

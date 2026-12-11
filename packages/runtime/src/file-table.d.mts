@@ -1,0 +1,128 @@
+// Types of file-table.mjs, the one spreadsheet parser of the file-reading core
+// (FILL-FROM-FILE s2a). The shape AIM-1b states in
+// packages/runtime/src/import-profile/file-table.ts is a subset of this one:
+// the same five cell kinds, the same `row` numbering, the same `headerRow`.
+
+export interface FileTableLimits {
+  /** Bytes of the file itself (2 MiB). */
+  readonly fileBytes: number;
+  /** Sheets in a workbook, hidden ones included (5). */
+  readonly sheets: number;
+  /** The highest row number that holds a value (500). */
+  readonly rows: number;
+  /** The highest column number that holds a value (64). */
+  readonly columns: number;
+  /** Sum of the declared unpacked sizes of every ZIP part (50 MiB). */
+  readonly unpackedBytes: number;
+  /** ZIP parts (1000). */
+  readonly zipEntries: number;
+}
+
+export declare const FILE_TABLE_LIMITS: FileTableLimits;
+export declare const CSV_CONTENT_TYPE: 'text/csv';
+export declare const XLSX_CONTENT_TYPE: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+export type FileTableCell =
+  | {
+      readonly kind: 'empty';
+      /**
+       * Why a cell that is present in the file holds no value: a formula
+       * whose file carries no cached result (it is never computed), a merged
+       * cell other than the top-left one, or a spreadsheet error (`text`).
+       */
+      readonly note?: 'formulaWithoutValue' | 'merged' | 'error';
+      readonly text?: string;
+    }
+  | { readonly kind: 'text'; readonly text: string }
+  /**
+   * XLSX: the stored IEEE double in shortest round-trip decimal form, never
+   * the display text and never in exponent form. CSV: the cell exactly as
+   * written ("12.50" stays "12.50"). `percent`: the cell is formatted as a
+   * percentage and `text` is the stored fraction (15 % is "0.15").
+   */
+  | { readonly kind: 'number'; readonly text: string; readonly percent?: true }
+  /** yyyy-mm-dd, or yyyy-mm-ddThh:mm:ss when the cell holds a time of day. */
+  | { readonly kind: 'date'; readonly iso: string }
+  | { readonly kind: 'boolean'; readonly value: boolean };
+
+export interface FileTableRow {
+  /** The source row number (1-based); hidden and empty rows are absent. */
+  readonly row: number;
+  /** Index 0 is column A. A hidden column's cell is always `empty`. */
+  readonly cells: readonly FileTableCell[];
+}
+
+/** One visible sheet (a CSV is one table named "Sheet1"). */
+export interface FileTable {
+  readonly sheet: string;
+  /** 1-based position of the sheet in the workbook. */
+  readonly sheetIndex: number;
+  /** The header row's `row` number, or null when there is none to see. */
+  readonly headerRow: number | null;
+  readonly columnCount: number;
+  readonly rows: readonly FileTableRow[];
+  /** Hidden rows that hold cells, skipped. */
+  readonly skippedRows: readonly number[];
+  /** Hidden columns that hold cells (letters), skipped. */
+  readonly skippedColumns: readonly string[];
+}
+
+export interface FileTables {
+  readonly format: 'csv' | 'xlsx';
+  readonly contentType:
+    | 'text/csv'
+    | 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  readonly tables: readonly FileTable[];
+  /** Sheets not read: hidden, or not a sheet of cells (a chart sheet). */
+  readonly skippedSheets: readonly {
+    readonly sheet: string;
+    readonly sheetIndex: number;
+    readonly reason: 'hidden' | 'notCells';
+  }[];
+}
+
+export type FileTableRefusalCode =
+  | 'empty'
+  | 'fileTooLarge'
+  | 'tooManySheets'
+  | 'tooManyRows'
+  | 'tooManyColumns'
+  | 'unpackedTooLarge'
+  | 'tooManyParts'
+  | 'macros'
+  | 'encrypted'
+  | 'legacyExcel'
+  | 'encoding'
+  | 'unsafeXml'
+  | 'damaged'
+  /** Set by the worker's caller: the parse ran out of time or memory. */
+  | 'tooComplex';
+
+export declare class FileTableRefusal extends Error {
+  constructor(code: FileTableRefusalCode, message: string);
+  readonly code: FileTableRefusalCode;
+}
+
+export declare function detectSpreadsheet(
+  bytes: Uint8Array,
+  declaredType: string | null | undefined,
+  fileName: string | null | undefined,
+): 'csv' | 'xlsx' | 'ole' | null;
+
+export declare function readFileTables(
+  bytes: Uint8Array,
+  format: 'csv' | 'xlsx' | 'ole',
+  limits?: FileTableLimits,
+): FileTables;
+
+export declare function checkFileSize(
+  length: number,
+  limits?: FileTableLimits,
+): void;
+
+export declare function columnName(index: number): string;
+export declare function plainDecimal(value: number): string | null;
+export declare function serialToIso(
+  serial: number,
+  date1904: boolean,
+): string | null;
