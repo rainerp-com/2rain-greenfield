@@ -112,6 +112,7 @@ export const reachabilityProducers = [
     'test/unit/query-catalog-memo.test.ts',
     'test/unit/reader-rung-registry.test.ts',
     'test/unit/record-import-csv.test.ts',
+    'test/unit/bank-statement-file.test.ts',
     'test/unit/record-import-task.test.ts',
     'test/unit/record-writer-request-key.test.ts',
     'test/unit/remerge-packet.test.ts',

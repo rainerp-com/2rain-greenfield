@@ -32,6 +32,7 @@ const suiteDefinitions = [
     expectedFiles: [
       'test/unit/address-connector.test.ts',
       'test/unit/apply-split-digests.test.ts',
+      'test/unit/bank-statement-file.test.ts',
       'test/unit/billing-binding-customize.test.ts',
       'test/unit/booking-slot-tracked.test.ts',
       'test/unit/booking-slot-ui.test.ts',
