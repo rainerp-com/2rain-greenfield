@@ -624,6 +624,7 @@ test('document tolerance settings', { timeout: 600_000 }, async (t) => {
           async () => {
             const total = (documentAbsoluteMinor: bigint) => ({
               ...off,
+              pricePercent: '1',
               documentAbsoluteMinor,
             });
             for (const [revision, limit] of [
