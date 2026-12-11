@@ -364,6 +364,7 @@ test('an old .xls file is refused by name', () => {
   assert.equal(
     detectSpreadsheet(ole, 'application/vnd.ms-excel', 'a.xls'),
     'ole',
+    'an .xls file was not refused by name',
   );
   const answer = refusal(() => readFileTables(ole, 'ole'));
   assert.equal(
@@ -825,7 +826,11 @@ test('cells reach fields of their own kind only', () => {
     const outcome = admitSheet({ key, cell: ref });
     return outcome.kind === 'proposal' ? outcome.proposal.value : null;
   };
-  assert.equal(take('f2', '1!A2'), 'PAY-7');
+  assert.equal(
+    take('f2', '1!A2'),
+    'PAY-7',
+    'a cell did not reach a field of its kind',
+  );
   assert.equal(take('f3', '1!C2'), '2024-12-31');
   assert.equal(take('f2', '1!B2'), '1234.5');
   assert.equal(take('f1', '1!A2'), null);

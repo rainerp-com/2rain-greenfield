@@ -378,6 +378,16 @@
           "file": "test/unit/form-fill-sheet.test.ts",
           "name": "a hidden row is skipped and listed as skipped",
           "expected": "a hidden row was read"
+        },
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "C7: without a cell the model’s spreadsheet value is dropped",
+          "expected": "a value without a readable cell was proposed \\(1!B4\\)"
+        },
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "the model reads a spreadsheet as text with cell references, never as bytes",
+          "expected": "a hidden cell reached the model"
         }
       ]
     },
@@ -412,6 +422,16 @@
           "file": "test/unit/form-fill-sheet.test.ts",
           "name": "C7: a spreadsheet value is copied from the cell the model names, never from the model",
           "expected": "the model’s number was used instead of the cell’s"
+        },
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a cell with more decimals than the field takes is flagged with its exact value, never rounded",
+          "expected": "a value with more decimals than the field was rounded or not flagged"
+        },
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "cells reach fields of their own kind only",
+          "expected": "a cell did not reach a field of its kind"
         }
       ]
     },
