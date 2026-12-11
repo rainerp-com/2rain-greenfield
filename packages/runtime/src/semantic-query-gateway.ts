@@ -744,15 +744,14 @@ export class SemanticQueryGateway {
       hidden: boolean;
     }[] = [];
     const body = report.revision.body;
-    const otherPaths: readonly (readonly string[])[] =
-      linkGroupsBody(body)
-        ? [
-            ...body.dimensions.filter((d) => d.kind !== 'link'),
-            ...reportColumnAxes(body),
-            ...body.filters,
-            ...effectiveMeasures(report).map((m) => m.operator),
-          ].flatMap((o) => ('via' in o && o.via ? [o.via] : []))
-        : [];
+    const otherPaths: readonly (readonly string[])[] = linkGroupsBody(body)
+      ? [
+          ...body.dimensions.filter((d) => d.kind !== 'link'),
+          ...reportColumnAxes(body),
+          ...body.filters,
+          ...effectiveMeasures(report).map((m) => m.operator),
+        ].flatMap((o) => ('via' in o && o.via ? [o.via] : []))
+      : [];
     for (const link of report.links ?? []) {
       const target = registeredQueryFromPinnedView(view, link.queryId);
       if (
