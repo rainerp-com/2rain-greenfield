@@ -16,6 +16,7 @@ import {
   scheduleRecurrenceFrom,
   SCHEDULES_NOT_RUNNING,
   type ScheduleKindHandler,
+  type ScheduleRecurrence,
   type ScheduleScope,
   type ScheduleWorkPort,
 } from '../../packages/runtime/src/schedule-work.js';
@@ -899,4 +900,73 @@ test("nothing at or before a schedule's arming is stored or claimed (claim 6)", 
     [],
     'armed: an occurrence at the arming instant was claimed',
   );
+});
+
+test('a refusal raised by schedule_advance itself is rolled back to its savepoint and stepped past; later schedules still run (claim 8)', async () => {
+  const w = await world();
+  const poison = await w.savedDue(60);
+  const later = await w.savedDue(30);
+  await w.admin.query(
+    'UPDATE platform.schedules SET recurrence=recurrence || \'{"repeat": true}\' WHERE schedule_id=$1',
+    [poison.id],
+  );
+  // A recurrence answer that does not move forward: TypeScript passes it on and
+  // schedule_advance raises the refusal (keys only increase, amendment 16).
+  const stuck: ScheduleRecurrence = (rule, calendar, after, through) =>
+    (rule as { repeat?: unknown }).repeat === true && after !== null
+      ? { key: after, dueAt: through }
+      : recurrence(rule, calendar, after, through);
+  const port: ScheduleWorkPort = {
+    scopes: async () => [w.scope],
+    claim: (s, at, decide) => w.port.claim(s, at, decide),
+    finish: (o, outcome) => w.port.finish(o, outcome),
+  };
+  const at = new Date(later.dueAt.getTime() + MINUTE);
+  for (let pass = 0; pass < 3; pass += 1)
+    await runSchedulePass(port, {
+      kinds: [testRecordKind(w.admin)],
+      recurrence: stuck,
+      clock: () => at,
+    }).catch(() => undefined);
+  assert.equal(
+    await w.effects(later.id),
+    1,
+    'savepoint: a refusal raised by schedule_advance blocked the schedules due after it',
+  );
+  const stepped = await w.row(poison.id);
+  assert.deepEqual(
+    [stepped.state, stepped.next_key],
+    ['suspended', poison.key],
+  );
+  assert.deepEqual(
+    (await w.occurrences(poison.id)).map((o) => [o.state, o.outcome]),
+    [
+      [
+        'failed',
+        { reason: 'schedule.advanceFailed', code: 'schedule.advanceRefused' },
+      ],
+    ],
+  );
+  assert.equal(await w.effects(poison.id), 0);
+});
+
+test('after a decision at T, a clock stepped back still reclaims a lease that expired by T (S2 floor, reclaim)', async () => {
+  const w = await world();
+  const { id, dueAt, key } = await w.savedDue(60);
+  const kind = testRecordKind(w.admin, new Set([id + '@' + key]));
+  await assert.rejects(w.pass(dueAt, [kind]), /Schedule pass failed/u);
+  // The lease runs to dueAt + 5 min; the schedule was last decided at T, after it.
+  const decided = new Date(dueAt.getTime() + 30 * MINUTE);
+  await w.admin.query(
+    'UPDATE platform.schedules SET due_floor=$2 WHERE schedule_id=$1',
+    [id, decided],
+  );
+  await w.pass(new Date(dueAt.getTime() + 2 * MINUTE), [kind]);
+  const [occurrence] = await w.occurrences(id);
+  assert.deepEqual(
+    [occurrence!.state, occurrence!.attempts],
+    ['done', 2],
+    'S2 floor: a clock stepped back held back a lease that expired by the decided instant',
+  );
+  assert.equal(await w.effects(id), 1);
 });

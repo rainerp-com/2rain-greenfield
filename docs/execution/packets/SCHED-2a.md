@@ -29,6 +29,7 @@ Design: `docs/design-notes/SCHEDULER-SHARED.md` §3, §5, design read (amendment
    failed (`schedule.advanceFailed` + code) and suspended `recurrence` in its own savepoint (`schedule_step_past`); later schedules
    still run. A raising finish fails only its occurrence. A handler races the remaining budget on a real timer; a hung one is cut
    off (`schedule.handlerDeadline`, reported), its occurrence reclaimed later; booking-due work keeps polling.
+   TRAIN-7: a refusal raised in SQL by `schedule_advance` is stepped past via its savepoint; the reclaim honours the floor.
 9. Amendment 23: `scheduledWorkBanner` ("Schedules are saved but won't run until scheduled work is switched on.") whenever the
    scheduler is off or schedule work is unregistered (always, in SCHED-2a).
 
@@ -46,15 +47,16 @@ Design: `docs/design-notes/SCHEDULER-SHARED.md` §3, §5, design read (amendment
 - Schema snapshot regenerated on a C-locale cluster (CI is C); fresh-tenant replay snapshot regenerated identical.
 - Adapter wording avoids SCHED-1's import guard text (`schedule-work.ts` names no SCHED-1 symbol; no SCHED-1 file edited).
 
-## Controls (`test/evidence/SCHED-2a.expected-red.json`, 22; local run 22/22 killed and restored)
+## Controls (`test/evidence/SCHED-2a.expected-red.json`, 24; local run 24/24 killed and restored)
 Round 1: `sched2a-c1-once` · `-c2-effect-key` · `-a13-token` · `-s2-due` · `-tenant-claim` · `-company-save` · `-company-list` ·
 `-tenant-list`. Fix round: `-access-membership` (F1) · `-occurrences-owner`, `-occurrences-company` (F2) · `-step-past`,
 `-finish-isolated` (F3) · `-s2-clamp`, `-s2-floor` (F4) · `-attempts` (F5) · `-save-clock` (F6, kills 2) · `-calendar-iso` (F7)
 · `-handler-deadline` (F8) · `-tenant-fresh` (F9) · `-armed-save`, `-armed-claim` (F10).
+TRAIN-7 (confirm 15): `-advance-savepoint` (ROLLBACK TO SAVEPOINT deleted) · `-s2-floor-reclaim` (reclaim line).
 
 ## Gates (local, Node 22.23.5, PostgreSQL 16 via the sandbox recipe)
 - typecheck, eslint, prettier: green. `test:unit` 1575/1575 (calendar-recurrence and schedule-work inside).
-- `test/postgres/schedule-store.test.ts` 19/19 in ~3 s locally; tag estimate 90 s unchanged (shard 64: 360 of 480).
+- `test/postgres/schedule-store.test.ts` 21/21 in ~6 s locally; tag estimate 90 s unchanged (shard 64: 360 of 480).
 - `node scripts/regen-shared.mjs` (CLASSIFIED 700 -> 709); expected-red validate OK; schema snapshot +1 function, +1 CHECK value.
 - Full CI: not run (rides a train). No PR.
 

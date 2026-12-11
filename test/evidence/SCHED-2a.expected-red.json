@@ -402,6 +402,42 @@
           "expected": "deadline: a hung schedule handler stalled booking-due work"
         }
       ]
+    },
+    {
+      "name": "sched2a-advance-savepoint",
+      "claim": "Claim 8: a refusal raised by schedule_advance is rolled back to its savepoint and stepped past; later schedules still run.",
+      "file": "packages/postgres-provider/src/schedules.ts",
+      "original": "              await client.query('ROLLBACK TO SAVEPOINT schedule_advance');\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/schedule-store.test.ts"],
+        "namePattern": "^(?:a\\ refusal\\ raised\\ by\\ schedule_advance\\ itself\\ is\\ rolled\\ back\\ to\\ its\\ savepoint\\ and\\ stepped\\ past\\;\\ later\\ schedules\\ still\\ run\\ \\(claim\\ 8\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-store.test.ts",
+          "name": "a refusal raised by schedule_advance itself is rolled back to its savepoint and stepped past; later schedules still run (claim 8)",
+          "expected": "savepoint: a refusal raised by schedule_advance blocked the schedules due after it"
+        }
+      ]
+    },
+    {
+      "name": "sched2a-s2-floor-reclaim",
+      "claim": "S2: the decided instant is a floor for reclaim too; a clock stepped back still reclaims a lease that expired by it.",
+      "file": "db/migrations/0143_schedule_store.sql",
+      "original": "      WHERE (o.tenant_id, o.environment_id) = (t, e) AND o.state = 'claimed' AND o.lease_until <= greatest(s.due_floor, now_)\n",
+      "replacement": "      WHERE (o.tenant_id, o.environment_id) = (t, e) AND o.state = 'claimed' AND o.lease_until <= now_\n",
+      "test": {
+        "files": ["test/postgres/schedule-store.test.ts"],
+        "namePattern": "^(?:after\\ a\\ decision\\ at\\ T\\,\\ a\\ clock\\ stepped\\ back\\ still\\ reclaims\\ a\\ lease\\ that\\ expired\\ by\\ T\\ \\(S2\\ floor\\,\\ reclaim\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-store.test.ts",
+          "name": "after a decision at T, a clock stepped back still reclaims a lease that expired by T (S2 floor, reclaim)",
+          "expected": "S2 floor: a clock stepped back held back a lease that expired by the decided instant"
+        }
+      ]
     }
   ]
 }
