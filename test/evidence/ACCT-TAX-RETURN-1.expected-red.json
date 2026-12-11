@@ -46,8 +46,8 @@
       "name": "tax-return-gl-tie",
       "claim": "The ledger side of the tie-out nets debits against credits on the tax accounts.",
       "file": "db/migrations/0138_ledger_tax_return.sql",
-      "original": "THEN l.amount ELSE -l.amount END) AS minor",
-      "replacement": "THEN l.amount ELSE l.amount END) AS minor",
+      "original": "(l.role_id='northstar.ledger:role.tax_payable') THEN l.amount ELSE -l.amount END)",
+      "replacement": "(l.role_id='northstar.ledger:role.tax_payable') THEN l.amount ELSE l.amount END)",
       "test": { "files": ["test/postgres/ledger-tax-return.test.ts"] },
       "kills": [
         {
