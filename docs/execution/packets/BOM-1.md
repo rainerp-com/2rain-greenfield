@@ -1,7 +1,7 @@
 # BOM-1 — "Fill lines from a linked record": a Customize member that copies a linked record's lines × a quantity
 
 Status: AMENDED (fix round done; full CI rides a train)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48755472356
 Base `origin/packet/TRAIN-3` `5ea65f0fd`. Design: `docs/design-notes/BOM-PLANNING.md` §3 and the design read (amendments 1-5, H7, H9)
 on `origin/packet/BOM-PLANNING-DESIGN` `eaeeffec`. No migration, no rung, no SQL, no Critical path. Stops: none.
 

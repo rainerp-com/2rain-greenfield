@@ -1,7 +1,7 @@
 # CCA-1 — Canadian capital cost allowance tracked apart from book depreciation (pure part, wave 1)
 
 Status: AMENDED (fix round done; full CI rides a train)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48755472356
 Branch `packet/CCA-1` from `origin/packet/TRAIN-3` `5ea65f0f`. No migration, writer call, ledger row or Critical path. Stops: none.
 Design, on `origin/packet/REVREC-ASSETS-DESIGN`: `docs/design-notes/REVREC-ASSETS.md` §6, §12 row 8 (`6e750e0b3`); charter =
 `docs/execution/reviews/REVREC-ASSETS-DESIGN-design-read.md` (`44137f83f`) amendment 20 l.102-104, ruling Q7 l.160, wave 1 l.163.
