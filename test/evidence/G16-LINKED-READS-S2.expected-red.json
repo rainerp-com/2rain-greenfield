@@ -317,7 +317,7 @@
     },
     {
       "name": "pinned-dependents-checked",
-      "claim": "Release integrity refuses catalog bytes whose header edit drops its dependents (the lines would go stale).",
+      "claim": "Release integrity compares each header edit's pinned headerDependents with the binder's, both ways, so catalog bytes that drop or alter the dependents are refused (the lines would go stale); without the comparison the check cannot see the key at all.",
       "file": "packages/postgres-provider/src/release-repository.ts",
       "original": "        dependentEntity\n          ? binding?.headerDependents?.get(dependentEntity)",
       "replacement": "        false && dependentEntity\n          ? binding?.headerDependents?.get(dependentEntity)",
@@ -328,7 +328,7 @@
         {
           "file": "test/unit/g16-linked-reads-s2.test.ts",
           "name": "G16-S2 compiler: the header edit carries its dependents, the line its header read and lock, and the release takes rung 109",
-          "expected": "catalog bytes without the header dependents were accepted"
+          "expected": "Expected values to be strictly equal"
         }
       ]
     }
