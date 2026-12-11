@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 
 import {
-  CARRY_IN_BINDING_VERSION,
+  type CARRY_IN_BINDING_VERSION,
   isOpenItemIssue,
   isOpenItemCarryIn,
   isOpenItemIssueApply,
