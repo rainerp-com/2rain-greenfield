@@ -192,7 +192,7 @@
       "claim": "A missing or stale rate refuses the entry: the writer never catches the lookup refusal and converts at 1.",
       "file": "db/migrations/0143_ledger_home_amounts.sql",
       "original": "    pinned := north_star_internal.dated_factor_on(company, 'currency', currency, home, entry_day, 'bankOfCanada');\n    rate := pinned.factor;",
-      "replacement": "    BEGIN pinned := north_star_internal.dated_factor_on(company, 'currency', currency, home, entry_day, 'bankOfCanada');\n    EXCEPTION WHEN raise_exception THEN pinned.factor := 1; pinned.source := 'bankOfCanada'; pinned.factor_date := entry_day; END;\n    rate := pinned.factor;",
+      "replacement": "    rate := 1; BEGIN pinned := north_star_internal.dated_factor_on(company, 'currency', currency, home, entry_day, 'bankOfCanada');\n    EXCEPTION WHEN raise_exception THEN pinned.factor := 1; pinned.source := 'bankOfCanada'; pinned.factor_date := entry_day; END;\n    rate := pinned.factor;",
       "test": {
         "files": ["test/postgres/ledger-home-amounts.test.ts"],
         "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
