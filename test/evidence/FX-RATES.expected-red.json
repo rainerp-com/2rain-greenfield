@@ -1,0 +1,165 @@
+{
+  "version": 1,
+  "packet": "FX-RATES",
+  "entries": [
+    {
+      "name": "fx-rates-stale-refused",
+      "claim": "A rate older than five days before the day is refused (ledger.rateStale), never returned to convert with (control 29).",
+      "file": "db/migrations/0141_dated_factors.sql",
+      "original": "  IF day - found_row.factor_date > 5 THEN RAISE EXCEPTION 'ledger.rateStale'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/dated-factors.test.ts"],
+        "namePattern": "^dated factors: lookup, refusals, frozen rows and boundaries$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "the lookup equals the TypeScript oracle on every day",
+          "expected": "SQL and oracle disagree"
+        },
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "a stale rate is refused, never converted",
+          "expected": "a six-day-old rate answered the lookup"
+        }
+      ]
+    },
+    {
+      "name": "fx-rates-no-future-rate",
+      "claim": "A day before any published rate is refused (ledger.rateMissing); a later rate never answers an earlier day (control 29).",
+      "file": "db/migrations/0141_dated_factors.sql",
+      "original": "      AND f.factor_date <= day\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/dated-factors.test.ts"],
+        "namePattern": "^dated factors: lookup, refusals, frozen rows and boundaries$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "the lookup equals the TypeScript oracle on every day",
+          "expected": "SQL and oracle disagree"
+        },
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "a missing rate is refused, never 1",
+          "expected": "a day before the first rate answered the lookup"
+        }
+      ]
+    },
+    {
+      "name": "fx-rates-missing-refused",
+      "claim": "No row is a refusal, never an empty answer a caller could treat as 1 (control 29).",
+      "file": "db/migrations/0141_dated_factors.sql",
+      "original": "  IF NOT FOUND THEN RAISE EXCEPTION 'ledger.rateMissing'; END IF;\n  IF day -",
+      "replacement": "  IF day -",
+      "test": {
+        "files": ["test/postgres/dated-factors.test.ts"],
+        "namePattern": "^dated factors: lookup, refusals, frozen rows and boundaries$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "the lookup equals the TypeScript oracle on every day",
+          "expected": "SQL and oracle disagree"
+        },
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "a missing rate is refused, never 1",
+          "expected": "a day before the first rate answered the lookup"
+        }
+      ]
+    },
+    {
+      "name": "fx-rates-latest-revision",
+      "claim": "A correction (next revision) answers the lookup instead of the corrected row.",
+      "file": "db/migrations/0141_dated_factors.sql",
+      "original": "f.revision DESC",
+      "replacement": "f.revision",
+      "test": {
+        "files": ["test/postgres/dated-factors.test.ts"],
+        "namePattern": "^dated factors: lookup, refusals, frozen rows and boundaries$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "a correction is a new revision and the pinned row never changes",
+          "expected": "the lookup kept answering the uncorrected rate"
+        }
+      ]
+    },
+    {
+      "name": "fx-rates-frozen-rows",
+      "claim": "A recorded factor is never updated or deleted, so a pinned row ID always reads the same factor (amendment 13).",
+      "file": "db/migrations/0141_dated_factors.sql",
+      "original": "CREATE TRIGGER dated_factors_append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.dated_factors\n  FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.ledger_append_only();\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/dated-factors.test.ts"],
+        "namePattern": "^dated factors: lookup, refusals, frozen rows and boundaries$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "a correction is a new revision and the pinned row never changes",
+          "expected": "a recorded factor changed"
+        }
+      ]
+    },
+    {
+      "name": "fx-rates-company-boundary",
+      "claim": "A company reads only its own rows and the environment-wide rows, never another company's.",
+      "file": "db/migrations/0141_dated_factors.sql",
+      "original": "      AND (f.company_id = company OR f.company_id IS NULL)\n",
+      "replacement": "      AND (f.company_id = company OR true)\n",
+      "test": {
+        "files": ["test/postgres/dated-factors.test.ts"],
+        "namePattern": "^dated factors: lookup, refusals, frozen rows and boundaries$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "a company never reads another company or environment",
+          "expected": "company B read company A's rate"
+        }
+      ]
+    },
+    {
+      "name": "fx-rates-environment-boundary",
+      "claim": "The lookup reads only the trusted tenant and environment.",
+      "file": "db/migrations/0141_dated_factors.sql",
+      "original": "    WHERE (f.tenant_id, f.environment_id) = (t, e)\n",
+      "replacement": "    WHERE f.tenant_id = t AND e IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/dated-factors.test.ts"],
+        "namePattern": "^dated factors: lookup, refusals, frozen rows and boundaries$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "a company never reads another company or environment",
+          "expected": "company B read company A's rate"
+        }
+      ]
+    },
+    {
+      "name": "fx-rates-record-exact",
+      "claim": "Recording refuses a factor finer than numeric(24,12) instead of silently rounding it.",
+      "file": "db/migrations/0141_dated_factors.sql",
+      "original": " OR value <> round(value, 12)",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/dated-factors.test.ts"],
+        "namePattern": "^dated factors: lookup, refusals, frozen rows and boundaries$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "recording refuses rather than rounds",
+          "expected": "recorded USD/CAD 1.3741000000001"
+        }
+      ]
+    }
+  ]
+}
