@@ -34,6 +34,7 @@ export const reachabilityProducers = [
     'test/unit/line-stock-customize.test.ts',
     'test/unit/booking-slot-tracked.test.ts',
     'test/unit/linked-step.test.ts',
+    'test/unit/linked-step-return.test.ts',
     'test/unit/booking-slot-ui.test.ts',
     'test/unit/time-clock-customize.test.ts',
     'test/unit/time-clock-web.test.ts',
@@ -239,6 +240,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-75', 'postgres', 'test:postgres:75'),
   // LINK-SET-LATER-S1: shard 76.
   postgresSuiteProducer('postgres-76', 'postgres', 'test:postgres:76'),
+  // LINKED-STEP-S2: shard 77.
+  postgresSuiteProducer('postgres-77', 'postgres', 'test:postgres:77'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

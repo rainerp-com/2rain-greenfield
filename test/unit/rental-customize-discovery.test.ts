@@ -415,8 +415,8 @@ const STEPS: readonly Step[] = [
   // LINKED-STEP-S1: completing the delivery also does Hand over on the rental order's tracked Unit booking.
   { id: 'S41 completing the delivery hands the unit over (addLinkedStep; hand-typed, no screen form, no drafter)', kind: 'addLinkedStep', drafter: false, expect: 'accepted', text: '',
     build: () => ({ kind: 'addLinkedStep', entity: ent('delivery_work_order'), action: 'Complete', link: rel('delivery_work_order_rental_order'), operation: `${NS}:operation.custom_rental_order_unit_start` }) },
-  // Check-in (return) as a second linked step is not offered: LINKED-STEP S2 owes Return.
-  { id: 'S42 unit checked in at the shop (return) as a linked step: applies, but the compile refuses it', kind: 'addLinkedStep', drafter: false, expect: 'accepted', text: '', keep: false,
+  // LINKED-STEP-S2 flips S42: check-in (Return) is the second linkable operation on the same member.
+  { id: 'S42 unit checked in at the shop (return) as a linked step (addLinkedStep; LINKED-STEP-S2)', kind: 'addLinkedStep', drafter: false, expect: 'accepted', text: '', keep: false,
     build: () => ({ kind: 'addLinkedStep', entity: ent('delivery_work_order'), action: 'Check in', link: rel('delivery_work_order_rental_order'), operation: `${NS}:operation.custom_rental_order_unit_return` }) },
 ];
 
@@ -531,6 +531,28 @@ test('the rental + repair walkthrough, built step by step through Customize', as
   );
 
   await t.test(
+    'LINKED-STEP-S2: the Return linked step (unit check-in) compiles beside the Hand over step',
+    async () => {
+      // A probe in its own compile, so the shared chain (and every other
+      // probe's compile) stays the size it was before slice 2.
+      const result = await compileInSandbox({
+        acknowledgement,
+        base,
+        chain: [...chain, probes.get('S42')!],
+        tip: serializeRelease(tip),
+      });
+      assert.equal(
+        result.status,
+        'compiled',
+        JSON.stringify(result.status === 'compiled' ? '' : result).slice(
+          0,
+          2000,
+        ),
+      );
+    },
+  );
+
+  await t.test(
     'BILLING-BINDINGS: the quote binding compiles; Generate charges onto the invoice made in an earlier change compiles, its Name relaxed in place',
     async () => {
       const compile = (probe: string) =>
@@ -557,23 +579,6 @@ test('the rental + repair walkthrough, built step by step through Customize', as
           0,
           2000,
         ),
-      );
-    },
-  );
-
-  await t.test(
-    'LINKED-STEP: a Return linked step (unit check-in) is refused at compile',
-    async () => {
-      const result = await compileInSandbox({
-        acknowledgement,
-        base,
-        chain: [...chain, probes.get('S42')!],
-        tip: serializeRelease(tip),
-      });
-      assert.equal(result.status, 'rejected');
-      assert.match(
-        JSON.stringify(result),
-        /A linked step does Hand over on a unit or pool booking of the linked record type\./u,
       );
     },
   );
