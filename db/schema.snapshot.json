@@ -98359,7 +98359,7 @@
       "language": "sql",
       "owner": "postgres",
       "result_type": "text",
-      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.connection_link_verdict(l platform.connection_links, incoming_rank numeric, incoming_digest text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  SELECT CASE WHEN l.connection_id IS NULL THEN 'new'\n    WHEN incoming_rank IS NULL OR incoming_digest IS NULL THEN 'unchanged'\n    WHEN incoming_rank < l.revision_rank THEN 'stale'\n    WHEN incoming_rank = l.revision_rank AND incoming_digest = l.source_digest THEN 'unchanged'\n    WHEN incoming_rank = l.revision_rank THEN 'conflict'\n    ELSE 'newer' END\n$function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.connection_link_verdict(l platform.connection_links, incoming_rank numeric, incoming_digest text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  SELECT CASE WHEN l.connection_id IS NULL THEN 'new'\n    -- No rank: nothing orders it against the link, so a linked object is held as\n    -- imported. A rank with no digest is still ordered (newer, stale or conflict).\n    WHEN incoming_rank IS NULL THEN 'unchanged'\n    WHEN incoming_rank < l.revision_rank THEN 'stale'\n    WHEN incoming_rank = l.revision_rank AND incoming_digest = l.source_digest THEN 'unchanged'\n    WHEN incoming_rank = l.revision_rank THEN 'conflict'\n    ELSE 'newer' END\n$function$\n",
       "security_definer": false,
       "leakproof": false,
       "strict": false,
