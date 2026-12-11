@@ -268,6 +268,11 @@
           "file": "test/postgres/docgen-raise.test.ts",
           "name": "X5-DOCGEN-3b permissions: without the purchase order's own create grant, or its line create grant, the press is refused",
           "expected": "without northstar.app:permission.purchase_order_create the press is refused"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3b permissions: purchase order create held only in another company is refused in the source company",
+          "expected": "current policy denied operation"
         }
       ]
     },
