@@ -31,7 +31,7 @@ Claims 1, 3-6 (7 entries) and 9-11 (3 entries) above. No mutant removes or rebin
 
 ## Gates
 - Defect found: none silent. Stepped and by-hand agreed in every scene.
-- LOCAL_RESULTS
+- Local at `931988e88` (Node 22.23.5; PostgreSQL 16 via scripts/dev/fake-docker.sh): typecheck, eslint, prettier clean; `test:unit` 1526/1526; `regen-shared --check` current; `linked-step-return` 12/12 (145 s), `linked-step-move-controls` 3/3 (130 s), unit `linked-step-move` 15/15. `expected-red.mjs run`: all 10 entries of this manifest killed as declared and restored, plus the three relabelled MOVE-S1 entries (`linked-move-company`, `-epoch-lock`, `-found-by-link`). `check-records.sh` (report-only in build mode): no LINKED-STEP finding.
 - Full CI: not dispatched (rides an integration train).
 
 ## Test it yourself
@@ -44,5 +44,5 @@ Claims 1, 3-6 (7 entries) and 9-11 (3 entries) above. No mutant removes or rebin
 - A step Return losing a race is refused (any `MODULE_LINKED_STEP_REFUSED` reason; the S2 review's wording item), pinned by code only.
 
 ```record-claim
-RECORD_CLAIM
+{"schemaVersion":"northstar.record-claim/v1","packet":"LINKED-STEP-TESTS-1","base":"f220854221471cc52807a5de74b7d80efb26932c","head":"931988e8854b31e55c6a5f41091893db826ed43e","changedPaths":["docs/execution/packets/LINKED-STEP-MOVE-S1.md","test/architecture/expected-red-live-target.test.ts","test/evidence/LINKED-STEP-MOVE-S1.expected-red.json","test/evidence/LINKED-STEP-TESTS-1.expected-red.json","test/helpers/linked-move-controls-fixture.ts","test/postgres/linked-step-move-controls.test.ts","test/postgres/linked-step-return.test.ts","test/unit/linked-step-move.test.ts"],"symbols":[]}
 ```
