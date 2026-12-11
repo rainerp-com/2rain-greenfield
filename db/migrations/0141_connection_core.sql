@@ -181,7 +181,7 @@ CREATE TABLE platform.webhook_subscriptions (
   entity_id text CHECK (length(entity_id) BETWEEN 1 AND 300),
   events text[] NOT NULL CHECK (cardinality(events) BETWEEN 1 AND 4
     AND events <@ ARRAY['created','updated','state_changed','archived']),
-  url text NOT NULL CHECK (url ~ '^https://[^/?#@\s]{1,253}(/[^\s#]{0,1800})?$'),
+  url text NOT NULL CHECK (length(url) <= 2048 AND url ~ '^https://[^/?#@\s]{1,253}(/[^\s#]*)?$'),
   secret_slot text NOT NULL CHECK (secret_slot ~ '^[a-z][a-z0-9_]{0,47}$'),
   owner_principal uuid NOT NULL,
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused','revoked')),
@@ -313,6 +313,23 @@ DECLARE c platform.connections; p uuid := north_star_internal.connection_princip
   VALUES (c.tenant_id,c.environment_id,scope_company,c.connection_id,c.revision+1,next_status,p);
   RETURN c.revision + 1; END $$;
 
+-- The principal the connection's writes run as (ADR-0080 "a service principal
+-- receives only its mapped queries and operations"). No product writer grants
+-- a role to an automation actor yet (X42 G7), so outside the demo it has none.
+CREATE FUNCTION platform.connection_set_service_principal(scope_company uuid, scope_connection uuid, acting uuid,
+  expected_revision bigint) RETURNS bigint
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE c platform.connections; BEGIN
+  PERFORM north_star_internal.connection_guard(scope_company,'manage');
+  c := north_star_internal.connection_row(scope_company,scope_connection,false);
+  IF c.revision <> expected_revision THEN RAISE EXCEPTION 'connection.staleRevision' USING ERRCODE='40001'; END IF;
+  IF c.status = 'revoked' THEN RAISE EXCEPTION 'connection.transitionRefused' USING ERRCODE='55000'; END IF;
+  UPDATE platform.connections sp SET service_principal = acting, revision = sp.revision + 1
+   WHERE (sp.tenant_id,sp.environment_id,sp.company_id,sp.connection_id) = (c.tenant_id,c.environment_id,scope_company,c.connection_id);
+  INSERT INTO platform.connections_history(tenant_id,environment_id,company_id,connection_id,revision,status,principal_id)
+  VALUES (c.tenant_id,c.environment_id,scope_company,c.connection_id,c.revision+1,c.status,north_star_internal.connection_principal());
+  RETURN c.revision + 1; END $$;
+
 CREATE FUNCTION platform.connection_list(scope_company uuid)
 RETURNS TABLE (connection_id uuid, connector_id text, contract_version integer, account_ref text, status text,
   revision bigint, created_at timestamptz)
@@ -401,18 +418,24 @@ DECLARE l platform.connection_links; BEGIN
           scope_connection,scope_kind,scope_external);
   RETURN QUERY SELECT north_star_internal.connection_link_verdict(l,incoming_rank,incoming_digest),l.entity_id,l.record_id; END $$;
 
--- Writes or advances a link. The worker passes the invocation whose change
--- document wrote the record in THIS transaction (checked at commit); a person
--- linking an existing record passes none and is recorded as linked_by.
+-- Writes or advances a link. The import path (the worker login, or the
+-- connection's service principal writing through the gateway) passes the
+-- invocation whose change document wrote the record in THIS transaction,
+-- checked at commit; a person linking an existing record passes none and is
+-- recorded as linked_by.
 CREATE FUNCTION platform.connection_link_apply(scope_company uuid, scope_connection uuid, scope_kind text,
   scope_external text, target_entity text, target_record uuid, incoming_rank numeric, incoming_digest text,
   used_mapping integer, write_invocation uuid) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE c platform.connections; l platform.connection_links; verdict text;
-  person uuid := CASE WHEN session_user = 'north_star_connector_worker' THEN NULL ELSE north_star_internal.connection_principal() END; BEGIN
-  PERFORM north_star_internal.connection_guard(scope_company,'work');
-  IF person IS NULL AND write_invocation IS NULL THEN RAISE EXCEPTION 'link.invocationRequired' USING ERRCODE='22023'; END IF;
+DECLARE c platform.connections; l platform.connection_links; verdict text; person uuid; BEGIN
+  IF north_star_internal.trusted_tenant_id() IS NULL OR north_star_internal.trusted_environment_id() IS NULL THEN
+    RAISE EXCEPTION 'connection.denied' USING ERRCODE='42501'; END IF;
   c := north_star_internal.connection_row(scope_company,scope_connection,true);
+  IF session_user <> 'north_star_connector_worker'
+     AND c.service_principal IS DISTINCT FROM north_star_internal.connection_principal() THEN
+    PERFORM north_star_internal.connection_guard(scope_company,'manage');
+    person := north_star_internal.connection_principal(); END IF;
+  IF person IS NULL AND write_invocation IS NULL THEN RAISE EXCEPTION 'link.invocationRequired' USING ERRCODE='22023'; END IF;
   SELECT * INTO l FROM platform.connection_links a
    WHERE (a.tenant_id,a.environment_id,a.company_id,a.connection_id,a.object_kind,a.external_id) =
          (c.tenant_id,c.environment_id,scope_company,c.connection_id,scope_kind,scope_external) FOR UPDATE;
@@ -718,6 +741,7 @@ DO $access$ DECLARE routine regprocedure; BEGIN
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', routine); END LOOP; END $access$;
 GRANT EXECUTE ON FUNCTION platform.connection_add(uuid,text,integer,text),
   platform.connection_set_status(uuid,uuid,text,bigint), platform.connection_list(uuid),
+  platform.connection_set_service_principal(uuid,uuid,uuid,bigint),
   platform.connection_secret_retire(uuid,uuid,text), platform.connection_links_for_record(uuid,text,uuid),
   platform.connection_item_attention(uuid), platform.connection_item_act(uuid,uuid,text,text,jsonb),
   platform.webhook_subscription_put(uuid,uuid,text,text[],text,text)
