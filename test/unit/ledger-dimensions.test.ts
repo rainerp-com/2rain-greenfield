@@ -132,6 +132,30 @@ test('unsorted, undeclared and mistargeted kinds are refused', () => {
     /CANON_SCHEMA_INVALID.*ledgerDimensions\[0\]\.dimensionId/u,
     'a second cost-object catalog compiled',
   );
+  // Two kinds sharing one dimension ID would let the writer check a tag
+  // against the other kind's type (ME-3a review, finding 1).
+  assert.match(
+    refusedFor((a) => {
+      a.ledgerDimensions = [
+        { dimensionId: 'class', entityId: UNIT },
+        { dimensionId: 'class', entityId: CLASS },
+        { dimensionId: 'department', entityId: DEPARTMENT },
+      ];
+    }),
+    /CANON_SCHEMA_INVALID.*\$\.ledgerDimensions/u,
+    'two kinds sharing one dimension ID compiled',
+  );
+  // A v3 binding without the catalog would refuse every review at runtime
+  // (finding 4): it is a compile refusal.
+  assert.match(
+    refusedFor((a) => {
+      delete a.ledgerDimensions;
+      const d = binding(a).dimensions as Json[];
+      binding(a).dimensions = d.filter((x) => x.dimensionId === 'costObject');
+    }),
+    /COMPILER_DOCUMENT_POSTING_INVALID/u,
+    'a v3 binding without ledgerDimensions compiled',
+  );
   assert.equal(
     refusedFor(() => {}),
     'compiled',

@@ -364,6 +364,9 @@ export function documentPostingDeclarationProblem(
     // cost object keeps X21's company-owned rule), each a stored to-one link
     // from the header or the line. The schema caps a release at four kinds.
     if ('dimensions' in b) {
+      // A v3 binding reads its sources from the ledgerDimensions catalog: a
+      // release without one is refused here, never on every review.
+      if (!pkg.ledgerDimensions) return refuse('dimensions');
       for (const [index, d] of b.dimensions.entries()) {
         const previous = b.dimensions[index - 1];
         const link = pkg.relations.find((r) => r.relationId === d.relationId);

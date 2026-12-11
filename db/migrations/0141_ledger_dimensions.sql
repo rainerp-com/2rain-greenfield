@@ -56,7 +56,9 @@ ALTER TABLE platform.ledger_dimension_sets ADD CONSTRAINT ledger_dimension_sets_
 -- type (amendment 10, a ruling change from X21's "refuse tenant-shared
 -- targets") is a separate branch: shared storage, a shared declaration, a
 -- live, unarchived row. The cost-object kind never reaches this function.
-CREATE FUNCTION north_star_internal.ledger_dimension_target_sql(catalog jsonb, storage jsonb, company uuid, dimension text)
+-- A kind is keyed on (dimension ID, entity): the check never depends on the
+-- compiler having refused two kinds that share one dimension ID.
+CREATE FUNCTION north_star_internal.ledger_dimension_target_sql(catalog jsonb, storage jsonb, company uuid, dimension text, entity text)
 RETURNS text LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE
     WHEN s#>>'{legalEntity,familyClassification}' = 'entityOwned' AND d->>'shared' = 'false' THEN
@@ -69,7 +71,7 @@ RETURNS text LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
         s#>>'{recordIdentity,column}',s#>>'{archive,archivedAtColumn}') END
     FROM jsonb_array_elements(catalog->'kinds') d JOIN jsonb_array_elements(storage->'entities') s
       ON s->>'entityId'=d->>'entityId'
-    WHERE d->>'dimensionId'=dimension AND dimension <> 'costObject'
+    WHERE d->>'dimensionId'=dimension AND d->>'entityId'=entity AND dimension <> 'costObject'
       AND north_star_internal.ledger_may(company,d#>>'{read,permissionId}',d#>>'{read,resourceId}')
 $$;
 
@@ -199,7 +201,7 @@ DECLARE
         IF NOT EXISTS (SELECT FROM jsonb_array_elements(dimension_catalog->'kinds') d
             WHERE d->>'dimensionId'=member->>'dimensionId' AND d->>'entityId'=member->>'entityId')
           THEN RAISE EXCEPTION 'ledger.dimensionKind'; END IF;
-        target_sql := north_star_internal.ledger_dimension_target_sql(dimension_catalog,storage,company,member->>'dimensionId');
+        target_sql := north_star_internal.ledger_dimension_target_sql(dimension_catalog,storage,company,member->>'dimensionId',member->>'entityId');
         IF target_sql IS NULL THEN RAISE EXCEPTION 'ledger.dimensionUnavailable'; END IF; END IF;
       EXECUTE 'SELECT EXISTS (' || target_sql || ')' INTO live USING t,e,company,(member->>'recordId')::uuid;
       IF NOT live THEN RAISE EXCEPTION '%', CASE WHEN member->>'dimensionId'='costObject' THEN 'ledger.costObjectUnavailable' ELSE 'ledger.dimensionUnavailable' END; END IF;
@@ -397,7 +399,8 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
             RAISE EXCEPTION '%', CASE WHEN dim->>'dimensionId' = 'costObject' THEN 'ledger.costObjectRole' ELSE 'ledger.dimensionRole' END; END IF;
           target_sql := CASE WHEN dim->>'dimensionId' = 'costObject'
             THEN north_star_internal.ledger_cost_target_sql(catalog,storage,company,cost_link->>'targetEntityId')
-            ELSE north_star_internal.ledger_dimension_target_sql(dimension_catalog,storage,company,dim->>'dimensionId') END;
+            ELSE north_star_internal.ledger_dimension_target_sql(dimension_catalog,storage,company,dim->>'dimensionId',
+              cost_link->>'targetEntityId') END;
           IF target_sql IS NULL THEN RAISE EXCEPTION '%', refusal; END IF;
           EXECUTE target_sql INTO label USING tenant,environment,company,target::uuid;
           IF label IS NULL THEN RAISE EXCEPTION '%', refusal; END IF; END IF; END IF;
@@ -476,4 +479,4 @@ REVOKE ALL ON FUNCTION north_star_internal.ledger_dimension_member_valid(jsonb),
   north_star_internal.ledger_dimension_list_valid(jsonb),
   north_star_internal.ledger_dimension_join(jsonb,jsonb),
   north_star_internal.ledger_dimension_split(jsonb),
-  north_star_internal.ledger_dimension_target_sql(jsonb,jsonb,uuid,text) FROM PUBLIC;
+  north_star_internal.ledger_dimension_target_sql(jsonb,jsonb,uuid,text,text) FROM PUBLIC;

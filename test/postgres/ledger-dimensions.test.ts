@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import type { PoolClient } from 'pg';
+import { escapeIdentifier, type PoolClient } from 'pg';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { outcome } from '../helpers/billing-drafts-world.js';
@@ -166,20 +166,70 @@ test(
             ),
             'succeeded',
           );
+          type DraftLine = readonly [
+            number,
+            string,
+            string,
+            string,
+            Readonly<Record<string, string>>,
+          ];
+          /** A ready manual draft; returns its ID and its line record IDs. */
+          const readyDraft = async (draftLines: readonly DraftLine[]) => {
+            const id = randomUUID();
+            await world.create(
+              'bookkeeping_draft',
+              {
+                kind: 'northstar.app:option.bookkeeping_draft_kind_manual',
+                currency: 'CAD',
+                date: '2026-03-01',
+                memo: 'Split',
+              },
+              {},
+              id,
+            );
+            const lineIds: string[] = [];
+            for (const [i, account, side, amount, links] of draftLines) {
+              const lineId = randomUUID();
+              lineIds.push(lineId);
+              assert.equal(
+                await outcome(
+                  world.invoke('bookkeeping_draft_line_create', {
+                    recordId: lineId,
+                    legalEntityId: COMPANY,
+                    relations: {
+                      'northstar.app:relation.bookkeeping_draft_line_draft': id,
+                      ...links,
+                    },
+                    values: {
+                      'northstar.app:field.bookkeeping_draft_line_number':
+                        String(i),
+                      'northstar.app:field.bookkeeping_draft_line_account_code':
+                        account,
+                      'northstar.app:field.bookkeeping_draft_line_side':
+                        'northstar.app:option.bookkeeping_draft_line_side_' +
+                        side,
+                      'northstar.app:field.bookkeeping_draft_line_amount':
+                        amount,
+                    },
+                  }),
+                ),
+                'succeeded',
+              );
+            }
+            assert.equal(
+              await outcome(
+                world.invoke('bookkeeping_draft_ready', {
+                  recordId: id,
+                  expectedRevision: (await world.read('bookkeeping_draft', id))
+                    .revision,
+                }),
+              ),
+              'succeeded',
+            );
+            return { id, lineIds };
+          };
           // O2: 300.00 split 100.00 Retail / Unit 17 / Sales and 200.00 Ops.
-          const draft = randomUUID();
-          await world.create(
-            'bookkeeping_draft',
-            {
-              kind: 'northstar.app:option.bookkeeping_draft_kind_manual',
-              currency: 'CAD',
-              date: '2026-03-01',
-              memo: 'Split',
-            },
-            {},
-            draft,
-          );
-          for (const [i, account, side, amount, links] of [
+          const { id: draft } = await readyDraft([
             [
               1,
               '6000',
@@ -193,42 +243,7 @@ test(
             ],
             [2, '6000', 'debit', '200', { [DEPARTMENT_LINK]: ops }],
             [3, '1000', 'credit', '300', {}],
-          ] as const) {
-            assert.equal(
-              await outcome(
-                world.invoke('bookkeeping_draft_line_create', {
-                  recordId: randomUUID(),
-                  legalEntityId: COMPANY,
-                  relations: {
-                    'northstar.app:relation.bookkeeping_draft_line_draft':
-                      draft,
-                    ...links,
-                  },
-                  values: {
-                    'northstar.app:field.bookkeeping_draft_line_number':
-                      String(i),
-                    'northstar.app:field.bookkeeping_draft_line_account_code':
-                      account,
-                    'northstar.app:field.bookkeeping_draft_line_side':
-                      'northstar.app:option.bookkeeping_draft_line_side_' +
-                      side,
-                    'northstar.app:field.bookkeeping_draft_line_amount': amount,
-                  },
-                }),
-              ),
-              'succeeded',
-            );
-          }
-          assert.equal(
-            await outcome(
-              world.invoke('bookkeeping_draft_ready', {
-                recordId: draft,
-                expectedRevision: (await world.read('bookkeeping_draft', draft))
-                  .revision,
-              }),
-            ),
-            'succeeded',
-          );
+          ]);
           await app.runtime.entry.run(
             { headers: { cookie: 'northstar-demo-actor=manager' } },
             async (view) => {
@@ -477,26 +492,22 @@ test(
             'voiding a three-kind line returns every bucket to zero',
             async () => {
               // Target access is gone: the mirror copies, it never re-reads.
+              const voidProvenance = {
+                reasonCode: 'openItem.void',
+                sourceTypeId: 'northstar.test:entity.reversal',
+                recordId: randomUUID(),
+                sourceHeaderRevision: 1,
+                sourceLineSetVersion: 0,
+                ruleId: 'northstar.test:rule.mirror',
+                ruleVersion: 1,
+              };
               await context(client, observer);
               let mirror: string;
               try {
                 mirror = (
                   await client.query<{ id: string }>(
                     `SELECT north_star_internal.ledger_write_entry($1,$2,'posting','{"civil":"2026-03-02"}','CAD',NULL,$3,$4) AS id`,
-                    [
-                      released,
-                      COMPANY,
-                      {
-                        reasonCode: 'openItem.void',
-                        sourceTypeId: 'northstar.test:entity.reversal',
-                        recordId: randomUUID(),
-                        sourceHeaderRevision: 1,
-                        sourceLineSetVersion: 0,
-                        ruleId: 'northstar.test:rule.mirror',
-                        ruleVersion: 1,
-                      },
-                      entry,
-                    ],
+                    [released, COMPANY, voidProvenance, entry],
                   )
                 ).rows[0]!.id;
               } finally {
@@ -522,6 +533,63 @@ test(
                 buckets.filter((b) => b.net !== '0'),
                 [],
                 'void left a dimension bucket open',
+              );
+              // Amendment 9: the mirror's legs and digest carry every member.
+              // The expected legs are built here from the members this test
+              // posted, never from the writer's own split.
+              const legs = (
+                await client.query<{
+                  account_id: string;
+                  role_id: string;
+                  qualifier: string | null;
+                  side: string;
+                  amount: string;
+                }>(
+                  'SELECT account_id,role_id,qualifier,side,amount::text FROM platform.ledger_lines WHERE entry_id=$1 ORDER BY line_number',
+                  [entry],
+                )
+              ).rows.map((l, i) => ({
+                n: i + 1,
+                accountId: l.account_id,
+                roleId: l.role_id,
+                qualifier: l.qualifier,
+                side: l.side === 'D' ? 'C' : 'D',
+                amount: Number(l.amount),
+              }));
+              const tags: readonly Record<string, unknown>[] = [
+                {
+                  costObject: member('costObject', UNIT, unit),
+                  dimensions: [
+                    member('class', CLASS, retail),
+                    member('department', DEPARTMENT, sales),
+                  ],
+                },
+                { dimensions: [member('department', DEPARTMENT, ops)] },
+                {},
+              ];
+              const digestOf = async (lines: readonly unknown[]) =>
+                (
+                  await client.query<{ d: string }>(
+                    `SELECT encode(sha256(convert_to(jsonb_build_object('company',$1::uuid,'kind','posting','currency','CAD',
+                       'accountingDate','2026-03-02','lines',$2::jsonb,'provenance',$3::jsonb)::text,'UTF8')),'hex') AS d`,
+                    [COMPANY, JSON.stringify(lines), voidProvenance],
+                  )
+                ).rows[0]!.d;
+              const signed = (
+                await client.query<{ inputs_digest: string }>(
+                  'SELECT inputs_digest FROM platform.ledger_entries WHERE entry_id=$1',
+                  [mirror],
+                )
+              ).rows[0]!.inputs_digest;
+              assert.notEqual(
+                signed,
+                await digestOf(legs),
+                'the void digest left out every member',
+              );
+              assert.equal(
+                signed,
+                await digestOf(legs.map((l, i) => ({ ...l, ...tags[i] }))),
+                'the void digest lost a dimension member',
               );
             },
           );
@@ -625,6 +693,10 @@ test(
                 ],
                 [[member('costObject', UNIT, unit)], 'cost object in the list'],
                 [[member('location', DEPARTMENT, sales)], 'undeclared kind'],
+                [
+                  [member('class', DEPARTMENT, sales)],
+                  'class bound to the department type',
+                ],
                 [[], 'empty list'],
               ] as const)
                 assert.equal(
@@ -647,6 +719,7 @@ test(
                   )
                 ).status,
                 'ledger.dimensionRole',
+                'a cash line carried a dimension',
               );
               // Storage refuses an unsorted or five-member set on its own.
               for (const members of [
@@ -665,9 +738,202 @@ test(
                     [tenantId, environmentId, COMPANY, JSON.stringify(members)],
                   ),
                   /ledger_dimension_sets_members/u,
+                  'storage admitted an unsorted or five-member set',
                 );
             },
           );
+
+          const storageOf = async (entityId: string) =>
+            (
+              await client.query<{ name: string; archived: string }>(
+                `SELECT format('north_star_module.%I',s->>'physicalTableName') AS name, s#>>'{archive,archivedAtColumn}' AS archived
+                   FROM jsonb_array_elements(north_star_internal.ledger_release_projection($1,
+                     'northstar.compiler:projection-family.storage-target')->'entities') s WHERE s->>'entityId'=$2`,
+                [released, entityId],
+              )
+            ).rows[0]!;
+          await t.test(
+            'archived class and department targets are refused',
+            async () => {
+              const closedClass = randomUUID(),
+                closedDepartment = randomUUID();
+              await world.create(
+                'custom_class',
+                { name: 'Closed' },
+                {},
+                closedClass,
+              );
+              assert.equal(
+                await outcome(
+                  world.invoke('custom_department_create', {
+                    recordId: closedDepartment,
+                    relations: {},
+                    values: {
+                      'northstar.app:field.custom_department_name': 'Closed',
+                    },
+                  }),
+                ),
+                'succeeded',
+              );
+              for (const [entityId, id] of [
+                [CLASS, closedClass],
+                [DEPARTMENT, closedDepartment],
+              ] as const) {
+                const table = await storageOf(entityId);
+                await client.query(
+                  `UPDATE ${table.name} SET ${escapeIdentifier(table.archived)}=clock_timestamp() WHERE record_id=$1`,
+                  [id],
+                );
+              }
+              assert.equal(
+                (
+                  await write(
+                    client,
+                    'ledger_write_entry',
+                    tagged([member('class', CLASS, closedClass)]),
+                  )
+                ).status,
+                'ledger.dimensionUnavailable',
+                'an archived class was admitted',
+              );
+              assert.equal(
+                (
+                  await write(
+                    client,
+                    'ledger_write_entry',
+                    tagged([
+                      member('department', DEPARTMENT, closedDepartment),
+                    ]),
+                  )
+                ).status,
+                'ledger.dimensionUnavailable',
+                'an archived department was admitted',
+              );
+            },
+          );
+
+          await t.test(
+            'a kind is checked against its own type, never a namesake',
+            async () => {
+              // The compiler refuses two kinds sharing one dimension ID; the
+              // kernel does not depend on it. Both orders of a catalog where
+              // "class" names Unit and Class read only the Class table.
+              const projected = (
+                await client.query<{
+                  dimensions: { kinds: Record<string, unknown>[] };
+                  costs: { types: { entityId: string; read: unknown }[] };
+                }>(
+                  `SELECT c->'ledgerDimensions' AS dimensions, c->'ledgerCostObjects' AS costs FROM
+                     north_star_internal.ledger_release_projection($1,'northstar.compiler:projection-family.query-catalog') c`,
+                  [released],
+                )
+              ).rows[0]!;
+              const classKind = projected.dimensions.kinds.find(
+                (k) => k.dimensionId === 'class',
+              )!;
+              const namesake = {
+                ...classKind,
+                entityId: UNIT,
+                shared: false,
+                read: projected.costs.types.find((k) => k.entityId === UNIT)!
+                  .read,
+              };
+              for (const kinds of [
+                [namesake, classKind],
+                [classKind, namesake],
+              ]) {
+                const sql = (
+                  await client.query<{ sql: string | null }>(
+                    `SELECT north_star_internal.ledger_dimension_target_sql(jsonb_build_object('kinds',$1::jsonb),
+                       north_star_internal.ledger_release_projection($2,'northstar.compiler:projection-family.storage-target'),
+                       $3,'class',$4) AS sql`,
+                    [JSON.stringify(kinds), released, COMPANY, CLASS],
+                  )
+                ).rows[0]!.sql;
+                assert.ok(sql, 'the class kind lost its target read');
+                const label = async (id: string) =>
+                  (
+                    await client.query<Record<string, string>>(sql, [
+                      tenantId,
+                      environmentId,
+                      COMPANY,
+                      id,
+                    ])
+                  ).rows.map((r) => Object.values(r)[0]);
+                assert.deepEqual(
+                  [await label(retail), await label(unit)],
+                  [['Retail'], []],
+                  'a class tag was checked against a namesake kind',
+                );
+              }
+            },
+          );
+
+          await t.test('the posting digest covers every member', async () => {
+            const { id: changed, lineIds } = await readyDraft([
+              [1, '6000', 'debit', '50', { [DEPARTMENT_LINK]: ops }],
+              [2, '1000', 'credit', '50', {}],
+            ]);
+            const link = (
+              await client.query<{ name: string; col: string }>(
+                `SELECT format('north_star_module.%I',s->>'physicalTableName') AS name, r#>>'{relationColumn,physicalName}' AS col
+                     FROM jsonb_array_elements(north_star_internal.ledger_release_projection($1,
+                       'northstar.compiler:projection-family.storage-target')->'relations') r
+                     JOIN jsonb_array_elements(north_star_internal.ledger_release_projection($1,
+                       'northstar.compiler:projection-family.storage-target')->'entities') s ON s->>'entityId'=r->>'sourceEntityId'
+                     WHERE r->>'relationId'=$2`,
+                [released, DEPARTMENT_LINK],
+              )
+            ).rows[0]!;
+            await app.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              async (view) => {
+                const operationId =
+                  'northstar.app:operation.bookkeeping_draft_post';
+                const { grant, review } =
+                  await app.runtime.operationGateway.prepareIssueConfirmation(
+                    view,
+                    operationId,
+                    changed,
+                    COMPANY,
+                  );
+                assert.deepEqual(review.rows[0], [
+                  '6000',
+                  '50.00',
+                  '',
+                  'Unassigned',
+                  'Unassigned',
+                  'Ops',
+                ]);
+                // Ops becomes Sales after the review: only the posting
+                // digest sees it (the header revision does not move).
+                await client.query(
+                  `UPDATE ${link.name} SET ${escapeIdentifier(link.col)}=$1 WHERE record_id=$2`,
+                  [sales, lineIds[0]],
+                );
+                assert.match(
+                  await outcome(
+                    app.runtime.operationGateway.invoke(
+                      view,
+                      {
+                        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                        operationId,
+                        input: review.input,
+                        idempotencyKey: randomUUID(),
+                        confirmationGrant: grant,
+                      },
+                      app.runtime.operationMediation.issueInvocation(
+                        view,
+                        'UI',
+                      ),
+                    ),
+                  ),
+                  /previewChanged/u,
+                  'a changed department kept the reviewed digest',
+                );
+              },
+            );
+          });
 
           const departments = (
             await client.query<{ name: string }>(
@@ -741,20 +1007,88 @@ test(
                 line(second),
                 { accountId: cash, side: 'C', amount: 200 },
               ];
-              const other = await pool.connect();
+              // The race is forced: the first writer stops right after it
+              // interns its first new set (a test trigger waits on an
+              // advisory lock the gate holds) until the second writer is
+              // seen blocked on that set; then both run on. Interning in
+              // line order instead of member order deadlocks here.
+              await client.query(`CREATE FUNCTION north_star_internal.me3a_hold() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+                IF current_setting('me3a.hold', true) = 'on' THEN
+                  PERFORM set_config('me3a.hold', 'off', false);
+                  PERFORM pg_advisory_xact_lock_shared(3141); END IF;
+                RETURN NULL; END $$`);
+              await client.query(
+                'CREATE TRIGGER me3a_hold AFTER INSERT ON platform.ledger_dimension_sets FOR EACH ROW EXECUTE FUNCTION north_star_internal.me3a_hold()',
+              );
+              const other = await pool.connect(),
+                gate = await pool.connect();
+              const pidOf = async (on: PoolClient) =>
+                (
+                  await on.query<{ pid: number }>(
+                    'SELECT pg_backend_pid() AS pid',
+                  )
+                ).rows[0]!.pid;
+              const waitFor = async (
+                pid: number,
+                events: readonly string[],
+              ) => {
+                for (let attempt = 0; attempt < 400; attempt += 1) {
+                  const event = (
+                    await gate.query<{ wait_event: string | null }>(
+                      'SELECT wait_event FROM pg_stat_activity WHERE pid=$1',
+                      [pid],
+                    )
+                  ).rows[0]?.wait_event;
+                  if (event && events.includes(event)) return;
+                  await new Promise((resolve) => setTimeout(resolve, 25));
+                }
+                assert.fail(
+                  `backend ${pid} never waited on ${events.join('/')}`,
+                );
+              };
               try {
                 await context(other, principalId);
-                const [a, b] = await Promise.all([
-                  write(client, 'ledger_write_entry', lines(one, two), true),
-                  write(other, 'ledger_write_entry', lines(two, one), true),
-                ]);
-                assert.equal(a.status, 'admitted');
-                assert.equal(b.status, 'admitted');
+                const clientPid = await pidOf(client),
+                  otherPid = await pidOf(other);
+                await gate.query('SELECT pg_advisory_lock(3141)');
+                await client.query("SELECT set_config('me3a.hold','on',false)");
+                const first = write(
+                  client,
+                  'ledger_write_entry',
+                  lines(one, two),
+                  true,
+                );
+                await waitFor(clientPid, ['advisory']);
+                const second = write(
+                  other,
+                  'ledger_write_entry',
+                  lines(two, one),
+                  true,
+                );
+                await waitFor(otherPid, ['transactionid', 'speculative token']);
+                await gate.query('SELECT pg_advisory_unlock(3141)');
+                const [a, b] = await Promise.all([first, second]);
+                assert.deepEqual(
+                  [a.status, b.status],
+                  ['admitted', 'admitted'],
+                  'interning deadlocked',
+                );
                 assert.deepEqual(
                   a.sets?.slice(0, 2),
                   b.sets?.slice(0, 2).reverse(),
                 );
               } finally {
+                await gate.query('SELECT pg_advisory_unlock_all()');
+                await client.query(
+                  "SELECT set_config('me3a.hold','off',false)",
+                );
+                await client.query(
+                  'DROP TRIGGER me3a_hold ON platform.ledger_dimension_sets',
+                );
+                await client.query(
+                  'DROP FUNCTION north_star_internal.me3a_hold()',
+                );
+                gate.release();
                 other.release();
               }
             },

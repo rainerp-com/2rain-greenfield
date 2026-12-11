@@ -3385,6 +3385,11 @@ const ledgerDimensions = z
   )
   .min(1)
   .max(3)
+  // Two kinds never share one dimension ID (the writer keys a kind on both).
+  .refine(
+    (kinds) => new Set(kinds.map((k) => k.dimensionId)).size === kinds.length,
+    { message: 'ledgerDimensions: one kind per dimension ID' },
+  )
   .optional();
 const openItems = openItemSchemas(CanonicalIdSchema);
 // TAX-2: document tax on a type with an issuing role.
