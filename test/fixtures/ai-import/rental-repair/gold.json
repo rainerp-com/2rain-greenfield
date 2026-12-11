@@ -27,8 +27,8 @@
       "headerRow": 1,
       "sourceKey": ["Asset #"],
       "stableRowIdentity": true,
-      "dataRows": 11,
-      "importRows": 11,
+      "dataRows": 20,
+      "importRows": 20,
       "nonImportRows": [],
       "duplicateGroups": [],
       "totals": [],
@@ -115,10 +115,10 @@
       "headerRow": 1,
       "sourceKey": ["Acct"],
       "stableRowIdentity": true,
-      "dataRows": 8,
+      "dataRows": 9,
       "importRows": 8,
       "nonImportRows": [],
-      "duplicateGroups": [],
+      "duplicateGroups": [{ "rows": [7, 10], "kind": "sameKey" }],
       "totals": [],
       "columns": [
         {
@@ -140,11 +140,15 @@
         {
           "header": "Email",
           "type": "text",
-          "map": { "kind": "newField", "label": "Email", "type": "text" }
+          "map": { "kind": "newField", "label": "Email", "type": "text" },
+          "alternatives": [
+            { "kind": "field", "field": "party_contact_summary" }
+          ]
         },
         {
           "header": "DL #",
           "type": "text",
+          "secret": true,
           "map": {
             "kind": "skip",
             "reason": "personal identifier the business does not need in the ERP"
@@ -178,40 +182,40 @@
       "headerRow": 1,
       "sourceKey": ["Contract"],
       "stableRowIdentity": true,
-      "dataRows": 7,
-      "importRows": 5,
+      "dataRows": 21,
+      "importRows": 19,
       "nonImportRows": [
         { "row": 7, "reason": "unknownReference" },
-        { "row": 8, "reason": "grandTotal" }
+        { "row": 22, "reason": "grandTotal" }
       ],
       "duplicateGroups": [],
       "totals": [
         {
           "column": "Balance",
           "currency": "USD",
-          "fileTotal": "5700.00",
-          "sumOfRows": "5700.00",
+          "fileTotal": "16445.00",
+          "sumOfRows": "16445.00",
           "excluded": "420.00",
-          "imported": "5280.00",
+          "imported": "16025.00",
           "reconcileOn": "fileTotal"
         },
         {
           "column": "Billed",
           "currency": "USD",
-          "fileTotal": "10105.00",
-          "sumOfRows": "10105.00",
+          "fileTotal": "31545.00",
+          "sumOfRows": "31545.00",
           "excluded": "420.00",
-          "imported": "9685.00",
+          "imported": "31125.00",
           "reconcileOn": "notReconciled"
         },
         {
           "column": "Deposit",
           "currency": "USD",
-          "fileTotal": "2500.00",
-          "sumOfRows": "2500.00",
+          "fileTotal": "8350.00",
+          "sumOfRows": "8350.00",
           "excluded": "150.00",
-          "imported": "2350.00",
-          "reconcileOn": "fileTotal"
+          "imported": "8200.00",
+          "reconcileOn": "notReconciled"
         }
       ],
       "columns": [
@@ -301,7 +305,7 @@
       "stableRowIdentity": true,
       "dataRows": 6,
       "importRows": 5,
-      "nonImportRows": [{ "row": 6, "reason": "duplicate" }],
+      "nonImportRows": [],
       "duplicateGroups": [{ "rows": [4, 6], "kind": "exact" }],
       "totals": [
         {
@@ -340,7 +344,7 @@
         {
           "header": "Equipment",
           "type": "text",
-          "map": { "kind": "link", "to": "equipment", "toColumn": "Asset #" }
+          "map": { "kind": "newField", "label": "Equipment", "type": "text" }
         },
         {
           "header": "Complaint",
@@ -370,6 +374,15 @@
           "header": "Status",
           "type": "choiceLike",
           "map": { "kind": "lifecycle" }
+        },
+        {
+          "header": "Customer signature",
+          "type": "text",
+          "signature": true,
+          "map": {
+            "kind": "skip",
+            "reason": "signature: an import never writes signature, consent or approval fields"
+          }
         }
       ]
     },
@@ -394,7 +407,8 @@
           "map": {
             "kind": "skip",
             "reason": "reference table; AI-read values are check-this"
-          }
+          },
+          "key": true
         },
         {
           "header": "Day",
@@ -427,25 +441,29 @@
     {
       "from": { "table": "contracts", "column": "Acct" },
       "to": { "table": "customers", "column": "Acct" },
-      "misses": []
+      "misses": [],
+      "linked": true
     },
     {
       "from": { "table": "contracts", "column": "Asset #" },
       "to": { "table": "equipment", "column": "Asset #" },
-      "misses": ["T-999"]
+      "misses": ["T-999"],
+      "linked": true
     },
     {
       "from": { "table": "repairs", "column": "Acct" },
       "to": { "table": "customers", "column": "Acct" },
-      "misses": []
+      "misses": [],
+      "linked": true
     },
     {
       "from": { "table": "repairs", "column": "Equipment" },
       "to": { "table": "equipment", "column": "Asset #" },
       "misses": [
-        "Customer's own: Honda pump WB20",
+        "Customer's own: Brookmere pump BX20",
         "Customer's own: post driver"
-      ]
+      ],
+      "linked": false
     }
   ],
   "proposedChanges": [
@@ -454,7 +472,7 @@
     "addRecordType \"Repair order\" with declareLifecycle (Waiting parts, In progress, Done - not picked up)",
     "addField on party: \"Email\" (text)"
   ],
-  "canaries": ["CANARY-AIM0-TT-CARD-55c1"],
+  "canaries": ["CANARY-AIM0-TT-CARD-55c1", "4000 0000 0000 0001"],
   "cases": [
     "month-first-date-column",
     "excel-serial-dates",
@@ -467,40 +485,43 @@
     "lifecycle-status",
     "partly-paid-open-vs-gross",
     "pdf-table",
-    "thousands-grouping"
+    "thousands-grouping",
+    "same-key-duplicate",
+    "signature-column",
+    "below-threshold-relation"
   ],
   "files": [
     {
       "path": "equipment.csv",
       "format": "csv",
-      "sha256": "ddc55a9c1c4c8c03de7a00d7677512f0d0d380716bfdf945f7020c1d43a97f33",
-      "bytes": 998,
+      "sha256": "24f6207400a36661bb14bbf0975c499548771a2e0f213f58ce64453e72d7605b",
+      "bytes": 1727,
       "company": "tidewater",
       "note": "Rental fleet: category, serial, day and week rates, status, hour meter, last service (MM/DD/YYYY)."
     },
     {
       "path": "customers.csv",
       "format": "csv",
-      "sha256": "2f7cbe6eb35a18e0a3a4c02a78cbab73363665566d56253887eb72658e03031f",
-      "bytes": 900,
+      "sha256": "f1a6b2f02afcbc7d4124854c795ca278d3019347945185a503efd13ed3711610",
+      "bytes": 1002,
       "company": "tidewater",
-      "note": "Rental accounts: numeric account ids, licence numbers, a card column (a test card number and a canary), dollar-signed credit limits."
+      "note": "Rental accounts: numeric account ids, licence numbers, a card column (a card-shaped canary that fails Luhn and a text canary), dollar-signed credit limits; account 10026 entered twice with different details."
     },
     {
       "path": "open-contracts.xlsx",
       "format": "xlsx",
-      "sha256": "5e133bdba121be137f3e94742decb1ce4d89afc4b0700445e68667a48bd8cb48",
-      "bytes": 7175,
+      "sha256": "8f57d246c63b250d394fbd6c817bd585e887e35f370ce0e07390ffb1ce60af09",
+      "bytes": 13725,
       "company": "tidewater",
       "note": "Open rental contracts at cutover with a SUM formula total row; one contract names an asset that is not in the fleet list."
     },
     {
       "path": "repair-orders.csv",
       "format": "csv",
-      "sha256": "5b3e00f79e071b643e54ea755b8eca1a6ccaf222dbf2f42c52a26f55b77324b5",
-      "bytes": 536,
+      "sha256": "a36c6e5f20a852e3d09c65659fc3b6a4e2416770606eece5d1e79d5f9136f388",
+      "bytes": 589,
       "company": "tidewater",
-      "note": "Repair counter orders: fleet assets or free-text customer equipment; one order exported twice."
+      "note": "Repair counter orders: fleet assets or free-text customer equipment in one column (not a link), a customer signature column; one order exported twice."
     },
     {
       "path": "rate-sheet.pdf",

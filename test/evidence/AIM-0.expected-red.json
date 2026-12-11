@@ -1,0 +1,295 @@
+{
+  "version": 1,
+  "packet": "AIM-0",
+  "entries": [
+    {
+      "name": "aim0-open-gross-swapped",
+      "claim": "Review finding 3a: gold that calls the gross column still-open (and the open column gross) on Open Invoices is red, because the bytes show the still-open amount never exceeds the gross.",
+      "file": "test/fixtures/ai-import/harbour-supply.ts",
+      "original": "            money: { currency: 'CAD', kind: 'gross' },\n            map: { kind: 'grossEvidence' },\n          },\n          {\n            header: 'Open Balance',\n            type: 'money',\n            money: { currency: 'CAD', kind: 'open' },",
+      "replacement": "            money: { currency: 'CAD', kind: 'open' },\n            map: { kind: 'grossEvidence' },\n          },\n          {\n            header: 'Open Balance',\n            type: 'money',\n            money: { currency: 'CAD', kind: 'gross' },",
+      "test": {
+        "files": ["test/unit/ai-import-corpus.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 corpus: committed files and gold are exactly what the modules build",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 gold: open versus gross, and the one total reconciliation uses",
+          "expected": "is not the still-open column"
+        },
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 corpus: declared cases are visible in the files",
+          "expected": "harbour-supply: partly-paid-open-vs-gross is not visible"
+        }
+      ]
+    },
+    {
+      "name": "aim0-reconcile-on-gross",
+      "claim": "Review finding 3b: gold that reconciles Open Invoices on the gross Amount instead of the Open Balance is red: reconciliation runs on the still-open column, never the gross.",
+      "file": "test/fixtures/ai-import/harbour-supply.ts",
+      "original": "            imported: '3872.40',\n            reconcileOn: 'fileTotal',\n          },\n          {\n            column: 'Amount',\n            currency: 'CAD',\n            fileTotal: '4212.40',\n            sumOfRows: '4212.40',\n            excluded: '310.00',\n            imported: '3902.40',\n            reconcileOn: 'notReconciled',",
+      "replacement": "            imported: '3872.40',\n            reconcileOn: 'notReconciled',\n          },\n          {\n            column: 'Amount',\n            currency: 'CAD',\n            fileTotal: '4212.40',\n            sumOfRows: '4212.40',\n            excluded: '310.00',\n            imported: '3902.40',\n            reconcileOn: 'fileTotal',",
+      "test": {
+        "files": ["test/unit/ai-import-corpus.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 corpus: committed files and gold are exactly what the modules build",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 gold: open versus gross, and the one total reconciliation uses",
+          "expected": "reconciliation runs on the still-open column, never the gross"
+        }
+      ]
+    },
+    {
+      "name": "aim0-unknown-customer-imported",
+      "claim": "Review finding 3c: a self-consistent wrong gold that imports the C-099 invoice (row no longer held, import rows and totals moved with it) is red, because the bytes show the row carries an unknown reference.",
+      "file": "test/fixtures/ai-import/harbour-supply.ts",
+      "original": "        importRows: 6,\n        nonImportRows: [\n          { row: 6, reason: 'groupHeader' },\n          { row: 10, reason: 'subtotal' },\n          { row: 11, reason: 'groupHeader' },\n          { row: 15, reason: 'subtotal' },\n          { row: 16, reason: 'groupHeader' },\n          { row: 17, reason: 'unknownReference' },\n          { row: 18, reason: 'subtotal' },\n          { row: 19, reason: 'grandTotal' },\n        ],\n        duplicateGroups: [],\n        totals: [\n          {\n            column: 'Open Balance',\n            currency: 'CAD',\n            fileTotal: '4182.40',\n            sumOfRows: '4182.40',\n            excluded: '310.00',\n            imported: '3872.40',\n            reconcileOn: 'fileTotal',\n          },\n          {\n            column: 'Amount',\n            currency: 'CAD',\n            fileTotal: '4212.40',\n            sumOfRows: '4212.40',\n            excluded: '310.00',\n            imported: '3902.40',",
+      "replacement": "        importRows: 7,\n        nonImportRows: [\n          { row: 6, reason: 'groupHeader' },\n          { row: 10, reason: 'subtotal' },\n          { row: 11, reason: 'groupHeader' },\n          { row: 15, reason: 'subtotal' },\n          { row: 16, reason: 'groupHeader' },\n          { row: 18, reason: 'subtotal' },\n          { row: 19, reason: 'grandTotal' },\n        ],\n        duplicateGroups: [],\n        totals: [\n          {\n            column: 'Open Balance',\n            currency: 'CAD',\n            fileTotal: '4182.40',\n            sumOfRows: '4182.40',\n            excluded: '0.00',\n            imported: '4182.40',\n            reconcileOn: 'fileTotal',\n          },\n          {\n            column: 'Amount',\n            currency: 'CAD',\n            fileTotal: '4212.40',\n            sumOfRows: '4212.40',\n            excluded: '0.00',\n            imported: '4212.40',",
+      "test": {
+        "files": ["test/unit/ai-import-corpus.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 corpus: committed files and gold are exactly what the modules build",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 gold: every held row is held for a reason the bytes show",
+          "expected": "open-invoices: row 17 carries unknownReference and is not held"
+        }
+      ]
+    },
+    {
+      "name": "aim0-arithmetic-row-moved",
+      "claim": "Review finding 3d: gold that names the wrong load as the arithmetic mismatch (row 10 instead of 8, totals adjusted to match) is red, because every row's parts are re-added from the bytes.",
+      "file": "test/fixtures/ai-import/logistics.ts",
+      "original": "          { row: 8, reason: 'arithmeticMismatch' },\n          { row: 9, reason: 'unknownReference' },\n          { row: 23, reason: 'grandTotal' },\n        ],\n        duplicateGroups: [],\n        arithmetic: {\n          total: 'Total',\n          parts: ['Linehaul', 'FSC', 'Accessorials'],\n        },\n        totals: [\n          {\n            column: 'Total',\n            currency: 'CAD',\n            fileTotal: '44897.20',\n            sumOfRows: '44997.20',\n            excluded: '6105.00',\n            imported: '38892.20',",
+      "replacement": "          { row: 9, reason: 'unknownReference' },\n          { row: 10, reason: 'arithmeticMismatch' },\n          { row: 23, reason: 'grandTotal' },\n        ],\n        duplicateGroups: [],\n        arithmetic: {\n          total: 'Total',\n          parts: ['Linehaul', 'FSC', 'Accessorials'],\n        },\n        totals: [\n          {\n            column: 'Total',\n            currency: 'CAD',\n            fileTotal: '44897.20',\n            sumOfRows: '44997.20',\n            excluded: '8412.20',\n            imported: '36585.00',",
+      "test": {
+        "files": ["test/unit/ai-import-corpus.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 corpus: committed files and gold are exactly what the modules build",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 gold: every held row is held for a reason the bytes show",
+          "expected": "loads: row 10 is held arithmeticMismatch but the bytes do not show it"
+        }
+      ]
+    },
+    {
+      "name": "aim0-reexport-wrong-new-key",
+      "claim": "Review finding 3e: gold that names an existing customer as the re-export's new key is red, because the new keys are the re-export's keys minus the original's.",
+      "file": "test/fixtures/ai-import/harbour-supply.ts",
+      "original": "        newKeys: ['C-041'],",
+      "replacement": "        newKeys: ['C-001'],",
+      "test": {
+        "files": ["test/unit/ai-import-corpus.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 corpus: committed files and gold are exactly what the modules build",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 gold: re-exports and re-sorts are what the files show",
+          "expected": "customers-reexport: new keys"
+        }
+      ]
+    },
+    {
+      "name": "aim0-terms-mapped-to-wrong-days",
+      "claim": "Review finding 3f: a value map that sends NET30 onto Net 45 is red: a terms value maps only onto the choice with the same number of days.",
+      "file": "test/fixtures/ai-import/harbour-supply.ts",
+      "original": "        NET30: 'Net 30',",
+      "replacement": "        NET30: 'Net 45',",
+      "test": {
+        "files": ["test/unit/ai-import-corpus.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 corpus: committed files and gold are exactly what the modules build",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 gold: refusals, keys and column contracts",
+          "expected": "NET30 maps onto Net 45 with the same number of days"
+        }
+      ]
+    },
+    {
+      "name": "aim0-money-column-typed-text",
+      "claim": "Review finding 3f: gold that types the price list's Price CAD column as text while it carries a money block is red: a money block sits exactly on a money column.",
+      "file": "test/fixtures/ai-import/harbour-supply.ts",
+      "original": "    header: 'Price CAD',\n    type: 'money',",
+      "replacement": "    header: 'Price CAD',\n    type: 'text',",
+      "test": {
+        "files": ["test/unit/ai-import-corpus.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 corpus: committed files and gold are exactly what the modules build",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 gold: refusals, keys and column contracts",
+          "expected": "Price CAD: a money block exactly on a money column"
+        }
+      ]
+    },
+    {
+      "name": "aim0-job-log-keyed-by-date",
+      "claim": "Review finding 3f: gold that gives the handyman job log a source key of Date (a column that is not a key) is red.",
+      "file": "test/fixtures/ai-import/handyman.ts",
+      "original": "        purposes: ['document'],\n        headerRow: 1,\n        sourceKey: null,",
+      "replacement": "        purposes: ['document'],\n        headerRow: 1,\n        sourceKey: ['Date'],",
+      "test": {
+        "files": ["test/unit/ai-import-corpus.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 corpus: committed files and gold are exactly what the modules build",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 corpus: files, tables and companies are wired",
+          "expected": "jobs"
+        },
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 gold: refusals, keys and column contracts",
+          "expected": "handyman/jobs"
+        },
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 corpus: declared cases are visible in the files",
+          "expected": "handyman: keyless-money-refused is not visible"
+        }
+      ]
+    },
+    {
+      "name": "aim0-keyless-money-imported",
+      "claim": "Review finding 1: a self-consistent gold that imports the keyless handyman job log (no refusal, 19 rows, totals reconciled on Owing) is red: documents and money rows without a source key are refused (AI-IMPORT §4 A12).",
+      "file": "test/fixtures/ai-import/handyman.ts",
+      "original": "        importRows: 0,\n        refused: 'noSourceKey',\n        nonImportRows: [\n          { row: 6, reason: 'unknownReference' },\n          { row: 22, reason: 'grandTotal' },\n        ],\n        duplicateGroups: [],\n        totals: [\n          {\n            column: 'Owing',\n            currency: 'CAD',\n            fileTotal: '3730.05',\n            sumOfRows: '3730.05',\n            excluded: '3730.05',\n            imported: '0.00',\n            reconcileOn: 'notReconciled',\n          },\n          {\n            column: 'Total',\n            currency: 'CAD',\n            fileTotal: '6170.65',\n            sumOfRows: '6170.65',\n            excluded: '6170.65',\n            imported: '0.00',",
+      "replacement": "        importRows: 19,\n        nonImportRows: [\n          { row: 6, reason: 'unknownReference' },\n          { row: 22, reason: 'grandTotal' },\n        ],\n        duplicateGroups: [],\n        totals: [\n          {\n            column: 'Owing',\n            currency: 'CAD',\n            fileTotal: '3730.05',\n            sumOfRows: '3730.05',\n            excluded: '130.00',\n            imported: '3600.05',\n            reconcileOn: 'fileTotal',\n          },\n          {\n            column: 'Total',\n            currency: 'CAD',\n            fileTotal: '6170.65',\n            sumOfRows: '6170.65',\n            excluded: '130.00',\n            imported: '6040.65',",
+      "test": {
+        "files": ["test/unit/ai-import-corpus.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 corpus: committed files and gold are exactly what the modules build",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 gold: refusals, keys and column contracts",
+          "expected": "a keyless document or money table is refused"
+        },
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 corpus: declared cases are visible in the files",
+          "expected": "handyman: keyless-money-refused is not visible"
+        }
+      ]
+    },
+    {
+      "name": "aim0-unknown-part-line-imported",
+      "claim": "Review finding 2: gold that imports the materials line naming unknown part FLAT-0375x3 is red: an unknown reference holds the row in every table.",
+      "file": "test/fixtures/ai-import/fabrication.ts",
+      "original": "        importRows: 21,\n        nonImportRows: [{ row: 7, reason: 'unknownReference' }],",
+      "replacement": "        importRows: 22,\n        nonImportRows: [],",
+      "test": {
+        "files": ["test/unit/ai-import-corpus.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 corpus: committed files and gold are exactly what the modules build",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 gold: every held row is held for a reason the bytes show",
+          "expected": "job-materials: row 7 carries unknownReference and is not held"
+        }
+      ]
+    },
+    {
+      "name": "aim0-resort-shuffle-removed",
+      "claim": "Review finding 7: a re-sorted keyless file that is not re-sorted (the shuffle deleted) is red, from the bytes, not from the declared case.",
+      "file": "test/fixtures/ai-import/harbour-supply.ts",
+      "original": "          ...[...WALK_INS].sort((a, b) =>\n            a[2]! === b[2]!\n              ? a[0]!.localeCompare(b[0]!, 'en')\n              : a[2]!.localeCompare(b[2]!, 'en'),\n          ),",
+      "replacement": "          ...WALK_INS,",
+      "test": {
+        "files": ["test/unit/ai-import-corpus.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 corpus: committed files and gold are exactly what the modules build",
+          "expected": "walk-in-customers-resorted.csv drifted"
+        },
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 gold: re-exports and re-sorts are what the files show",
+          "expected": "walk-ins-resorted: another order"
+        },
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 corpus: declared cases are visible in the files",
+          "expected": "harbour-supply: resorted-keyless is not visible"
+        }
+      ]
+    },
+    {
+      "name": "aim0-grouped-amount-removed",
+      "claim": "Review finding 7: an Open Invoices file without the 1,234.50 text amount is red for the thousands-grouping case, from the bytes.",
+      "file": "test/fixtures/ai-import/harbour-supply.ts",
+      "original": "    '1,234.50',\n    '1,234.50',",
+      "replacement": "    money('1234.50'),\n    money('1234.50'),",
+      "test": {
+        "files": ["test/unit/ai-import-corpus.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 corpus: committed files and gold are exactly what the modules build",
+          "expected": "Open Invoices.xlsx drifted"
+        },
+        {
+          "file": "test/unit/ai-import-corpus.test.ts",
+          "name": "AIM-0 corpus: declared cases are visible in the files",
+          "expected": "harbour-supply: thousands-grouping is not visible"
+        }
+      ]
+    }
+  ]
+}
