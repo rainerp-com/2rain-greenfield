@@ -31,6 +31,7 @@ function calendar(
 ): CalendarVersion[] {
   return [
     {
+      calendarId: 'default',
       version: 1,
       effectiveFrom: null,
       timeZone,
@@ -41,6 +42,21 @@ function calendar(
   ];
 }
 const TORONTO = calendar('America/Toronto');
+
+/**
+ * Finding 1: 0073 numbers versions per calendar, so the tenant default's v1 and
+ * a company override's v1 arrive in one list. The override takes effect in
+ * March 2027 in Vancouver, with a Sunday week start.
+ */
+const OVERRIDE_V1: CalendarVersion = {
+  calendarId: 'override',
+  version: 1,
+  effectiveFrom: '2027-03-01T08:00:00Z',
+  timeZone: 'America/Vancouver',
+  businessDayBoundary: '00:00',
+  weekStart: 7,
+};
+const DEFAULT_AND_OVERRIDE: CalendarVersion[] = [...TORONTO, OVERRIDE_V1];
 const EVERY_DAY = [1, 2, 3, 4, 5, 6, 7];
 
 function daily(at: string, start: string): CalendarRecurrenceRule {
@@ -116,7 +132,12 @@ test('C8: the 2027-11-07 fold fires once, keyed by its civil date, at the earlie
       400,
     );
     if ('refused' in result) {
-      fired.push({ key: result.refused, dueAt: '', calendarVersion: 0 });
+      fired.push({
+        key: result.refused,
+        dueAt: '',
+        calendarId: '',
+        calendarVersion: 0,
+      });
       break;
     }
     for (const occurrence of result.occurrences) {
@@ -214,6 +235,29 @@ test('everyWeeks counts weeks from the start in the calendar week_start (amendme
   assert.deepEqual(
     sunday.map((occurrence) => occurrence.key),
     ['2027-01-02', '2027-01-10', '2027-01-16', '2027-01-24'],
+  );
+  // Finding 1: a company override saved for March, numbered v1 like the
+  // default, must not move January's weeks. Parity is the default's
+  // (Monday weeks, governing the start), with or without the override.
+  const sundays = {
+    pattern: { kind: 'weekly', weekdays: [7], everyWeeks: 2 },
+    at: '09:00',
+    start: '2027-01-02',
+  };
+  const alone = all(sundays, TORONTO, '2027-02-05T00:00:00Z');
+  const withOverride = all(
+    sundays,
+    DEFAULT_AND_OVERRIDE,
+    '2027-02-05T00:00:00Z',
+  );
+  assert.deepEqual(
+    alone.map((occurrence) => occurrence.key),
+    ['2027-01-03', '2027-01-17', '2027-01-31'],
+  );
+  assert.deepEqual(
+    withOverride.map((occurrence) => occurrence.key),
+    ['2027-01-03', '2027-01-17', '2027-01-31'],
+    'a future override numbered v1 never shifts the running parity',
   );
 });
 
@@ -313,6 +357,7 @@ test('a calendar version change mid-range moves the zone from that version on, a
   const versions: CalendarVersion[] = [
     ...TORONTO,
     {
+      calendarId: 'default',
       version: 2,
       effectiveFrom: '2027-06-02T00:00:00Z',
       timeZone: 'America/Vancouver',
@@ -333,16 +378,19 @@ test('a calendar version change mid-range moves the zone from that version on, a
     {
       key: '2027-06-01',
       dueAt: '2027-06-01T12:00:00.000Z',
+      calendarId: 'default',
       calendarVersion: 1,
     },
     {
       key: '2027-06-02',
       dueAt: '2027-06-02T15:00:00.000Z',
+      calendarId: 'default',
       calendarVersion: 2,
     },
     {
       key: '2027-06-03',
       dueAt: '2027-06-03T15:00:00.000Z',
+      calendarId: 'default',
       calendarVersion: 2,
     },
   ]);
@@ -356,6 +404,208 @@ test('a calendar version change mid-range moves the zone from that version on, a
     ),
   ).occurrences;
   assert.equal(start[0]!.dueAt, '2027-06-03T13:00:00.000Z', '06:00 PDT');
+  // Finding 1 (c): default v1 and override v1 are told apart by calendarId.
+  const across = ok(
+    calendarRecurrence(
+      daily('08:00', '2027-02-28'),
+      DEFAULT_AND_OVERRIDE,
+      null,
+      '2027-03-02T23:00:00Z',
+      400,
+    ),
+  ).occurrences;
+  assert.deepEqual(
+    across.map((occurrence) => [
+      occurrence.key,
+      wall(
+        occurrence.dueAt,
+        occurrence.calendarId === 'override'
+          ? 'America/Vancouver'
+          : 'America/Toronto',
+      ),
+      occurrence.calendarId,
+      occurrence.calendarVersion,
+    ]),
+    [
+      ['2027-02-28', '2027-02-28 08:00', 'default', 1],
+      ['2027-03-01', '2027-03-01 08:00', 'override', 1],
+      ['2027-03-02', '2027-03-02 08:00', 'override', 1],
+    ],
+    'each occurrence names its governing (calendarId, version)',
+  );
+});
+
+test('F1: a repeated (calendarId, version) is refused; the same number in two calendars is not', () => {
+  const rule = daily('08:00', '2027-01-01');
+  assert.deepEqual(
+    calendarRecurrence(
+      rule,
+      [...TORONTO, { ...OVERRIDE_V1, calendarId: 'default' }],
+      null,
+      '2027-01-02T00:00:00Z',
+      10,
+    ),
+    { refused: 'calendar.invalid' },
+    'a calendar version is identified by (calendarId, version)',
+  );
+  assert.ok(
+    !(
+      'refused' in
+      calendarRecurrence(
+        rule,
+        DEFAULT_AND_OVERRIDE,
+        null,
+        '2027-01-02T00:00:00Z',
+        10,
+      )
+    ),
+  );
+});
+
+test('F3: calendar rows read from PostgreSQL are accepted; a malformed row is calendar.invalid, never calendar.undeclared', () => {
+  const rule = daily('businessDayStart', '2027-01-04');
+  const through = '2027-01-05T00:00:00Z';
+  const fractional = calendarRecurrence(
+    rule,
+    calendar('Etc/UTC', { businessDayBoundary: '06:00:00.5' }),
+    null,
+    through,
+    10,
+  );
+  assert.equal(
+    'refused' in fractional
+      ? fractional.refused
+      : fractional.occurrences[0]?.dueAt,
+    '2027-01-04T06:00:00.500Z',
+    'a fractional time boundary (0073 column type time) is accepted',
+  );
+  assert.equal(
+    ok(
+      calendarRecurrence(
+        rule,
+        calendar('Etc/UTC', { businessDayBoundary: '06:00:00.123456' }),
+        null,
+        through,
+        10,
+      ),
+    ).occurrences[0]?.dueAt,
+    '2027-01-04T06:00:00.123Z',
+  );
+  for (const malformed of [
+    { effectiveFrom: '2027-01-01 00:00:00+00' },
+    { effectiveFrom: '2027-02-30T00:00:00Z' },
+    { effectiveFrom: new Date('2026-01-01T00:00:00Z') as unknown as string },
+    { businessDayBoundary: '24:00' },
+    { weekStart: 0 },
+    { version: 0 },
+    { calendarId: '' },
+  ])
+    assert.deepEqual(
+      calendarRecurrence(
+        rule,
+        calendar('Etc/UTC', malformed),
+        null,
+        through,
+        10,
+      ),
+      { refused: 'calendar.invalid' },
+      `a malformed calendar row is calendar.invalid: ${JSON.stringify(malformed)}`,
+    );
+  assert.deepEqual(
+    calendarRecurrence(rule, [], null, through, 10),
+    { refused: 'calendar.undeclared' },
+    'no calendar at all is still undeclared',
+  );
+});
+
+test('F7: the caller cuts the tenant default at the override (0073 business_calendar_at); the list is taken as given', () => {
+  // Default v2 (2027-01-01, Toronto) after the override's first version
+  // (2026-06-01, Vancouver): 0073 gives February 2027 to the override.
+  const defaultV2: CalendarVersion = {
+    ...TORONTO[0]!,
+    version: 2,
+    effectiveFrom: '2027-01-01T05:00:00Z',
+  };
+  const override: CalendarVersion = {
+    ...OVERRIDE_V1,
+    effectiveFrom: '2026-06-01T07:00:00Z',
+  };
+  const rule = daily('08:00', '2027-02-10');
+  const through = '2027-02-10T23:00:00Z';
+  // Cut as 0073 does: the default's versions before the override's first.
+  const cut = ok(
+    calendarRecurrence(rule, [TORONTO[0]!, override], null, through, 10),
+  ).occurrences[0]!;
+  assert.deepEqual(
+    [cut.calendarId, wall(cut.dueAt, 'America/Vancouver')],
+    ['override', '2027-02-10 08:00'],
+    'the cut list resolves February 2027 as 0073 does: the override, 08:00 Vancouver',
+  );
+  // Uncut, the default's later version governs: the function does no cut.
+  const uncut = ok(
+    calendarRecurrence(
+      rule,
+      [TORONTO[0]!, defaultV2, override],
+      null,
+      through,
+      10,
+    ),
+  ).occurrences[0]!;
+  assert.deepEqual([uncut.calendarId, uncut.calendarVersion], ['default', 2]);
+  const source = readFileSync(
+    'packages/canonical-model/src/calendar-recurrence.ts',
+    'utf8',
+  );
+  assert.match(
+    source,
+    /THE CALLER CUTS THE LIST \(0073 `business_calendar_at`\)/u,
+    'the CalendarVersion contract states the caller’s cut',
+  );
+});
+
+test('F5: monthly rules read years 0001-0099 as themselves, never as 1900-1999', () => {
+  const keys = ok(
+    calendarRecurrence(
+      {
+        pattern: { kind: 'monthly', day: 1, everyMonths: 1 },
+        at: '08:00',
+        start: '0050-01-01',
+      },
+      calendar('Etc/UTC'),
+      null,
+      '0050-03-02T00:00:00Z',
+      10,
+    ),
+  ).occurrences.map((occurrence) => occurrence.key);
+  assert.deepEqual(
+    keys,
+    ['0050-01-01', '0050-02-01', '0050-03-01'],
+    'a monthly rule in year 50 stays in year 50',
+  );
+});
+
+test('F6: an impossible through instant is refused', () => {
+  assert.deepEqual(
+    calendarRecurrence(
+      daily('08:00', '2027-01-01'),
+      TORONTO,
+      null,
+      '2027-02-30T00:00:00Z',
+      10,
+    ),
+    { refused: 'recurrence.invalid' },
+    'through 2027-02-30 is not rolled into March',
+  );
+  assert.deepEqual(
+    calendarRecurrence(
+      daily('08:00', '2027-01-01'),
+      TORONTO,
+      null,
+      '2027-01-02T24:00:00Z',
+      10,
+    ),
+    { refused: 'recurrence.invalid' },
+  );
 });
 
 test('refusals: a bad rule, cursor, instant or limit; no calendar; an unknown zone', () => {
@@ -583,6 +833,25 @@ test('words: the rule in a line, the preview and the refusal sentences', () => {
     calendarRecurrencePreview(weekly, [], '2026-12-11T04:04:00Z'),
     "Set your company's time zone before scheduling.",
   );
+  // Finding 1 (b): default v1 and override v1 together; before March the
+  // preview shows the default's 08:00 Toronto, the hour the worker fires.
+  assert.equal(
+    calendarRecurrencePreview(
+      daily('08:00', '2027-01-01'),
+      DEFAULT_AND_OVERRIDE,
+      '2027-02-25T20:00:00Z',
+    ),
+    'Next: Fri 26 Feb 08:00, Sat 27 Feb 08:00, Sun 28 Feb 08:00',
+    'the preview shows the governing version’s wall time',
+  );
+  assert.equal(
+    calendarRecurrencePreview(
+      weekly,
+      [{ ...TORONTO[0]!, weekStart: 9 }],
+      '2026-12-11T04:04:00Z',
+    ),
+    "Check your company's calendar settings before scheduling.",
+  );
   assert.equal(
     describeCalendarRecurrence({
       pattern: { kind: 'monthly', day: 31, everyMonths: 3 },
@@ -619,21 +888,115 @@ test('words: the rule in a line, the preview and the refusal sentences', () => {
   );
 });
 
+test('F4: the preview refuses exactly when calendarRecurrence would: a day before every version', () => {
+  const versions = calendar('America/Vancouver', {
+    effectiveFrom: '2026-06-01T00:00:00Z',
+  });
+  const rule = daily('08:00', '2026-05-30');
+  assert.deepEqual(
+    calendarRecurrence(rule, versions, null, '2026-06-10T00:00:00Z', 10),
+    { refused: 'calendar.undeclared' },
+  );
+  for (const now of ['2026-05-29T12:00:00Z', '2026-06-05T12:00:00Z'])
+    assert.equal(
+      calendarRecurrencePreview(rule, versions, now),
+      "Set your company's time zone before scheduling.",
+      `the preview promises no runs the worker refuses (now ${now})`,
+    );
+  // From the first declared day on, both agree on the runs.
+  assert.equal(
+    calendarRecurrencePreview(
+      daily('08:00', '2026-06-01'),
+      versions,
+      '2026-06-05T12:00:00Z',
+    ),
+    'Next: Fri 5 Jun 08:00, Sat 6 Jun 08:00, Sun 7 Jun 08:00',
+  );
+});
+
+test('F6: the preview count is clamped to 1-10', () => {
+  const rule = daily('08:00', '2027-01-01');
+  const preview = (count: number) =>
+    calendarRecurrencePreview(rule, TORONTO, '2027-01-01T00:00:00Z', count);
+  assert.equal(
+    preview(0),
+    'Next: Fri 1 Jan 2027 08:00',
+    'count 0 shows one run, never "No more runs."',
+  );
+  assert.equal(preview(-5), 'Next: Fri 1 Jan 2027 08:00');
+  assert.equal(preview(50).split(', ').length, 10, 'count above 10 shows ten');
+  assert.equal(preview(Number.NaN).split(', ').length, 3);
+});
+
 test('nothing running reads the rule yet: no production source outside canonical-model imports it', () => {
   // SCHED-1 adds a pure function only. Existing companies see no change
   // because no runtime, provider, API or web source calls it; SCHED-2a is
   // the first caller, and scheduled work stays off outside the local demo.
-  const names = [
-    'calendar-recurrence',
-    'calendarRecurrence',
-    'CalendarRecurrenceRuleSchema',
-  ];
+  // Finding 2: an import is matched, not text, so SCHED-2a's parameter named
+  // calendarRecurrence and its comments do not red this.
+  assert.equal(
+    importsCalendarRecurrence(
+      [
+        '/** TypeScript computes keys through `calendarRecurrence` (SCHED-1). */',
+        'export function scheduleRecurrenceFrom<Instant>(',
+        '  calendarRecurrence: CalendarRecurrenceSignature<Instant>,',
+        ') { return calendarRecurrence; }',
+      ].join('\n'),
+    ),
+    false,
+    'a parameter named calendarRecurrence is not an import',
+  );
+  for (const importing of [
+    "import { calendarRecurrence } from '@north-star/canonical-model';",
+    "import {\n  type CalendarVersion,\n  calendarRecurrencePreview as preview,\n} from '@north-star/canonical-model';",
+    "import { parseCalendarRecurrence } from '../../canonical-model/src/calendar-recurrence.js';",
+    "export * from '@north-star/canonical-model/src/calendar-recurrence';",
+    "const m = await import('../calendar-recurrence.js');",
+  ])
+    assert.equal(importsCalendarRecurrence(importing), true, importing);
   const offenders = globSync('{packages,apps}/*/src/**/*.{ts,tsx,mts,mjs,js}')
     .filter((path) => !path.startsWith('packages/canonical-model/src/'))
-    .filter((path) => {
-      const text = readFileSync(path, 'utf8');
-      return names.some((name) => text.includes(name));
-    });
+    .filter((path) => importsCalendarRecurrence(readFileSync(path, 'utf8')));
   assert.deepEqual(offenders, []);
   assert.equal(typeof canonicalModel.calendarRecurrence, 'function');
 });
+
+/** The calendar-recurrence module's exported names (value and type). */
+const MODULE_NAMES = new Set(
+  Array.from(
+    readFileSync(
+      'packages/canonical-model/src/calendar-recurrence.ts',
+      'utf8',
+    ).matchAll(/^export (?:const|function|type|interface) (\w+)/gmu),
+    (match) => match[1]!,
+  ),
+);
+
+/**
+ * Whether a source imports the calendar-recurrence module: a static or
+ * dynamic import of its path, or a named import of one of its exports from
+ * the canonical-model package. Text that merely mentions a name is not one.
+ */
+function importsCalendarRecurrence(text: string): boolean {
+  const STATEMENT =
+    /\b(?:import|export)\s+(?:type\s+)?(?:\*(?:\s+as\s+\w+)?|\{([^}]*)\}|\w+)\s+from\s+['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/gu;
+  for (const match of text.matchAll(STATEMENT)) {
+    const specifier = match[2] ?? match[3]!;
+    if (/(?:^|\/)calendar-recurrence(?:\.[cm]?[jt]s)?$/u.test(specifier))
+      return true;
+    if (specifier !== '@north-star/canonical-model' || match[1] === undefined)
+      continue;
+    const imported = match[1]
+      .split(',')
+      .map(
+        (part) =>
+          part
+            .trim()
+            .replace(/^type\s+/u, '')
+            .split(/\s+as\s+/u)[0]!,
+      )
+      .filter((name) => name !== '');
+    if (imported.some((name) => MODULE_NAMES.has(name))) return true;
+  }
+  return false;
+}
