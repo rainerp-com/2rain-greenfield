@@ -1,6 +1,6 @@
 # DIST-AUDIT-1 — what a distributor can and cannot build through Customize
 
-Status: AMENDED (on TRAIN-3; full CI rides an integration train)
+Status: AMENDED (on TRAIN-6; full CI rides an integration train)
 CI tier: full (pending)
 Packet: test and audit doc only. No product code, no migration. Base `origin/main` `1875077fb`; branch `packet/DIST-AUDIT-1`.
 
@@ -40,3 +40,12 @@ drop `6c671606b` reverted back; `package.json` and the hygiene inventory by `nod
 - S08, I04 (drafter coverage, CUSTOMIZE-FORMS-1): FORMS-1 is not on this base; owed by the train that carries both.
 - Gates (local): typecheck, eslint, prettier, regen-shared --check; test:unit 1615/1615; `dist-discovery` 73/73;
   rental-customize-discovery 52/52, slowest step 41.8 s (limit 90 s). No PostgreSQL file owned.
+
+## Train-drop fix (TRAIN-6)
+- Train-drop fix: merged `origin/packet/TRAIN-6` `2b57ee4fd` and reverted its drop `ddaebeb99` (registration by `regen-shared`).
+  Re-recorded only the drafter-coverage pins CUSTOMIZE-FORMS-1/2 changed (`declareLineStock`, `declareDocumentGeneration`
+  now in the drafter): I04 `drafter: true`; S08, S09, S10, S11, P08 `registered: true` (kind drafted, variant not: the
+  catalog lists only company-owned types apply accepts). K01, N01b were already re-recorded on TRAIN-3; N02, N03 compile
+  green unchanged (their `$.documentFields` refusal was N01b's cascade), so no fixture change. Audit rows follow; no controls.
+  Gates (local, committed tree): typecheck, eslint, prettier, check:language-coverage, regen-shared --check green;
+  test:unit 1738/1738; dist-discovery 73/73. No PostgreSQL file owned.
