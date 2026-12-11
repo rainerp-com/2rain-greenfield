@@ -613,14 +613,12 @@ test(
                   'another company’s undated payment withheld this table',
                 );
               } finally {
-                await pool.query(
+                const restored = await pool.query(
                   `UPDATE ${rel} SET ${day}='2026-11-15' WHERE legal_entity_id=$1 AND record_id=$2`,
                   [COMPANY, paid],
                 );
+                assert.equal(restored.rowCount, 1);
               }
-              assert.deepEqual(await paymentsIn('2026-11-01', '2026-12-01'), [
-                ['Maple Supply', 'CAD', '50.00', 1],
-              ]);
             },
           );
 

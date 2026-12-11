@@ -86,6 +86,11 @@
           "file": "test/postgres/payable-account-balances.test.ts",
           "name": "payments made to each supplier in a period count issued, unvoided payments by payment date",
           "expected": "the voided and draft Birch payments must not count"
+        },
+        {
+          "file": "test/postgres/payable-account-balances.test.ts",
+          "name": "one company’s payments never reach another company’s period table",
+          "expected": "another company’s payments reached this company"
         }
       ]
     },
