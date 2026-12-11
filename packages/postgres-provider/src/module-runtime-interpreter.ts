@@ -123,6 +123,7 @@ import {
 } from './grouped-report.js';
 import { readGroupedSnapshotV2 } from './grouped-report-v2.js';
 import { joinOrOpenReadSnapshot, withReadSnapshot } from './request-context.js';
+import { withReportReadSnapshot } from './report-read-snapshot.js';
 import { linkGroupKeySql, linkGroupRoutePredicate } from './link-group.js';
 import {
   withRecordRead,
@@ -828,126 +829,121 @@ export class PostgresModuleRuntimeInterpreter
       facts: Math.min(this.#reportLimits.facts, request.maximumFacts),
     };
     if (input.pageSize > limits.page) return { kind: 'narrow' };
-    const snapshot = await withReadSnapshot(
+    const snapshot = await withReportReadSnapshot(
       this.pool,
-      () =>
-        withTrustedRequestRead(this.pool, context, async (client, held) => {
-          if (!held) throw new Error('Report snapshot unavailable');
-          await client.query(
-            "SELECT pg_catalog.set_config('statement_timeout',$1,true)",
-            [String(Math.min(limits.statementMs, remaining()))],
-          );
-          const storage = await this.#loadPinnedStorageTarget(client, {
-            view,
-            context,
-          });
-          const entity = requiredEntity(
-            storage,
-            report.revision.body.source.entityId,
-          );
-          const horizon = await reportHorizon(
-            client,
-            view.tenantId,
-            this.#reportClock?.(),
-          );
-          return withModuleRuntimeRole(client, async () => {
-            if (
-              !(await activeReportCompany(
-                client,
-                storage.entities,
-                view.tenantId,
-                view.environmentId,
-                input.company,
-              ))
-            )
+      context,
+      async (client) => {
+        await client.query(
+          "SELECT pg_catalog.set_config('statement_timeout',$1,true)",
+          [String(Math.min(limits.statementMs, remaining()))],
+        );
+        const storage = await this.#loadPinnedStorageTarget(client, {
+          view,
+          context,
+        });
+        const entity = requiredEntity(
+          storage,
+          report.revision.body.source.entityId,
+        );
+        const horizon = await reportHorizon(
+          client,
+          view.tenantId,
+          this.#reportClock?.(),
+        );
+        return withModuleRuntimeRole(client, async () => {
+          if (
+            !(await activeReportCompany(
+              client,
+              storage.entities,
+              view.tenantId,
+              view.environmentId,
+              input.company,
+            ))
+          )
+            return { kind: 'unavailable' } as const;
+          const scoped = (scope: typeof report.legalEntityScope) =>
+            scope ? { [scope.operand.parameterId]: input.company } : {};
+          if (report.revision.body.version !== 'grouped-report/v1') {
+            const links = report.links ?? [];
+            // Every join carries its own issued narrowing, or none runs.
+            if ((request.linkFilterPlans?.length ?? 0) !== links.length)
               return { kind: 'unavailable' } as const;
-            const scoped = (scope: typeof report.legalEntityScope) =>
-              scope ? { [scope.operand.parameterId]: input.company } : {};
-            if (report.revision.body.version !== 'grouped-report/v1') {
-              const links = report.links ?? [];
-              // Every join carries its own issued narrowing, or none runs.
-              if ((request.linkFilterPlans?.length ?? 0) !== links.length)
-                return { kind: 'unavailable' } as const;
-              const linkEntities = links.map((l) =>
-                requiredEntity(storage, l.entityId),
-              );
-              return readGroupedSnapshotV2(
-                client,
-                entity,
-                linkEntities,
-                request,
-                horizon,
-                {
-                  grain: (alias, values, predicates) =>
-                    appendQueryFilterPredicates(
-                      entity,
-                      request.filterPlans,
-                      values,
-                      predicates,
-                      alias,
-                      scoped(report.legalEntityScope),
-                    ),
-                  link: (i, alias, values, predicates) => {
-                    const plans = request.linkFilterPlans?.[i];
-                    if (!plans) {
-                      predicates.push('FALSE');
-                      return;
-                    }
-                    // The company master is tenant-shared physically. A
-                    // link group resolves it only inside the working company.
-                    if (
-                      report.revision.body.version === 'grouped-report/v3' &&
-                      linkEntities[i]!.legalEntityMaster
-                    ) {
-                      predicates.push(
-                        qualified(
-                          alias,
-                          linkEntities[i]!.recordIdentity.column,
-                        ) +
-                          ' = ' +
-                          parameter(values, input.company) +
-                          '::uuid',
-                      );
-                    }
-                    appendQueryFilterPredicates(
-                      linkEntities[i]!,
-                      plans,
-                      values,
-                      predicates,
-                      alias,
-                      scoped(links[i]!.legalEntityScope),
-                    );
-                  },
-                },
-                limits,
-                (table, index, keys) =>
-                  reportIndexReady(client, table, index, keys),
-              );
-            }
-            return readGroupedSnapshot(
+            const linkEntities = links.map((l) =>
+              requiredEntity(storage, l.entityId),
+            );
+            return readGroupedSnapshotV2(
               client,
               entity,
+              linkEntities,
               request,
               horizon,
-              (values, predicates) =>
-                appendQueryFilterPredicates(
-                  entity,
-                  request.filterPlans,
-                  values,
-                  predicates,
-                  undefined,
-                  report.legalEntityScope
-                    ? {
-                        [report.legalEntityScope.operand.parameterId]:
-                          input.company,
-                      }
-                    : {},
-                ),
+              {
+                grain: (alias, values, predicates) =>
+                  appendQueryFilterPredicates(
+                    entity,
+                    request.filterPlans,
+                    values,
+                    predicates,
+                    alias,
+                    scoped(report.legalEntityScope),
+                  ),
+                link: (i, alias, values, predicates) => {
+                  const plans = request.linkFilterPlans?.[i];
+                  if (!plans) {
+                    predicates.push('FALSE');
+                    return;
+                  }
+                  // The company master is tenant-shared physically. A
+                  // link group resolves it only inside the working company.
+                  if (
+                    report.revision.body.version === 'grouped-report/v3' &&
+                    linkEntities[i]!.legalEntityMaster
+                  ) {
+                    predicates.push(
+                      qualified(alias, linkEntities[i]!.recordIdentity.column) +
+                        ' = ' +
+                        parameter(values, input.company) +
+                        '::uuid',
+                    );
+                  }
+                  appendQueryFilterPredicates(
+                    linkEntities[i]!,
+                    plans,
+                    values,
+                    predicates,
+                    alias,
+                    scoped(links[i]!.legalEntityScope),
+                  );
+                },
+              },
               limits,
+              (table, index, keys) =>
+                reportIndexReady(client, table, index, keys),
             );
-          });
-        }),
-      { retry: false },
+          }
+          return readGroupedSnapshot(
+            client,
+            entity,
+            request,
+            horizon,
+            (values, predicates) =>
+              appendQueryFilterPredicates(
+                entity,
+                request.filterPlans,
+                values,
+                predicates,
+                undefined,
+                report.legalEntityScope
+                  ? {
+                      [report.legalEntityScope.operand.parameterId]:
+                        input.company,
+                    }
+                  : {},
+              ),
+            limits,
+          );
+        });
+      },
     );
     remaining();
     if ('kind' in snapshot) return snapshot;
