@@ -991,7 +991,7 @@ export async function setTrustedIdentity(
   // ADR-0015 keeps legal entity as explicit business scope. Only tenancy,
   // environment, and request identity are ambient database context axes.
   // AI-EMPLOYEE-S1: an AI employee's transaction also names its issuance, so
-  // SQL can record the asking person where a person of record is owed (0141).
+  // SQL can record the asking person where a person of record is owed (0152).
   const agent = agentDelegationOf(context);
   await client.query(
     `SELECT set_config('north_star.tenant_id', $1, true),

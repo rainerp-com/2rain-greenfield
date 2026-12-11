@@ -947,7 +947,7 @@ function humanActorIssuer(): TrustedActorEnvelopeIssuer {
       // AI-EMPLOYEE-S1: an AI employee acting for the person who asked is
       // recorded as itself (AGENT), with that person as initiating human and
       // delegator and the issuance as the delegation; SQL re-checks all of it
-      // and the off switch at the write (0141 ai_attribution_guard).
+      // and the off switch at the write (0152 ai_attribution_guard).
       const agent = agentDelegationOf(context);
       if (agent)
         return {
