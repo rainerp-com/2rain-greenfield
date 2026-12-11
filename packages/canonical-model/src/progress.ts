@@ -7,8 +7,9 @@ export { ProgressOperation } from './progress-schema.js';
 export const PROGRESS_OPERATION_READER = 35;
 
 /**
- * P2P-2 PROGRESS-CHAIN (`docs/design-notes/PROCURE-TO-PAY.md` §3.1, design
- * read amendment 8): a cap that is other links' net (`cap.kind = 'link'`) and
+ * P2P-2 PROGRESS-CHAIN (`docs/design-notes/PROCURE-TO-PAY.md` §3.1 and design
+ * read amendment 8, both on `packet/PROCURE-TO-PAY-DESIGN` until it merges): a
+ * cap that is other links' net (`cap.kind = 'link'`) and
  * a `reduce` link. Operation family; next above the base's top, renumbered at
  * merge. A runtime below this rung reads neither shape (its schema admits only
  * a stored-field cap and a consuming link), so a release declaring one asks

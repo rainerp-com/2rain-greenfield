@@ -6,7 +6,7 @@
       "name": "p2p2-reduce-links-lower-the-cap",
       "claim": "I4: a chained cap subtracts its reduceLinkIds' net, so a returned unit is never billable.",
       "file": "db/migrations/0141_progress_chain.sql",
-      "original": "cap := base_after - north_star_internal.progress_chain_net(t,e,company,touched.id,measure#>'{cap,reduceLinkIds}',NULL);",
+      "original": "cap := base_after - north_star_internal.progress_chain_net(t,e,company,touched.id,\n        north_star_internal.progress_chain_links(ops,measure#>'{cap,reduceLinkIds}'),NULL);",
       "replacement": "cap := base_after;",
       "test": {
         "files": ["test/postgres/progress-chain.test.ts"]
@@ -26,7 +26,7 @@
     },
     {
       "name": "p2p2-floor-below-consumed",
-      "claim": "I9: lowering a chained cap's linkIds net below live consumption is refused (PROGRESS_FLOOR_BELOW_CONSUMED).",
+      "claim": "I9: lowering a chained cap's linkIds net (a receipt undone or reversed) below live consumption is refused (PROGRESS_FLOOR_BELOW_CONSUMED).",
       "file": "db/migrations/0141_progress_chain.sql",
       "original": "IF base_after < base_before AND used > cap THEN RAISE EXCEPTION 'PROGRESS_FLOOR_BELOW_CONSUMED'; END IF;",
       "replacement": "NULL;",
@@ -41,8 +41,18 @@
         },
         {
           "file": "test/postgres/progress-chain.test.ts",
+          "name": "a reversed receipt is netted with the receipts: never billable, never under a bill / sales chain",
+          "expected": "a reversal left billed above received"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
           "name": "a receipt correction never takes received below billed (I9) / fabricator chain",
           "expected": "a correction left billed above received"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a reversed receipt is netted with the receipts: never billable, never under a bill / fabricator chain",
+          "expected": "a reversal left billed above received"
         }
       ]
     },
@@ -83,6 +93,11 @@
         },
         {
           "file": "test/postgres/progress-chain.test.ts",
+          "name": "a reversed receipt is netted with the receipts: never billable, never under a bill / sales chain",
+          "expected": "a reversed unit was billed"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
           "name": "billable is received less returned (I4) / fabricator chain",
           "expected": "a returned unit was billed"
         },
@@ -105,6 +120,11 @@
           "file": "test/postgres/progress-chain.test.ts",
           "name": "two bills for the last units: exactly one issues / fabricator chain",
           "expected": "two bills spent the same units"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a reversed receipt is netted with the receipts: never billable, never under a bill / fabricator chain",
+          "expected": "a reversed unit was billed"
         }
       ]
     },
@@ -112,7 +132,7 @@
       "name": "p2p2-reader-subtracts-returns",
       "claim": "The staging reader shows the same chained cap the allocation check enforces.",
       "file": "db/migrations/0141_progress_chain.sql",
-      "original": "IF measure#>'{cap,reduceLinkIds}' ? posted.link_id THEN cap := cap - posted.quantity; END IF;",
+      "original": "IF given ? posted.link_id THEN cap := cap - posted.quantity; END IF;",
       "replacement": "NULL;",
       "test": {
         "files": ["test/postgres/progress-chain.test.ts"]
@@ -130,6 +150,11 @@
         },
         {
           "file": "test/postgres/progress-chain.test.ts",
+          "name": "a chained reader withholds the row when a named link type is unreadable / sales chain",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
           "name": "billable is received less returned (I4) / fabricator chain",
           "expected": "strictly deep-equal"
         },
@@ -137,6 +162,312 @@
           "file": "test/postgres/progress-chain.test.ts",
           "name": "a return after billing is admitted and shows billed above billable / fabricator chain",
           "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a chained reader withholds the row when a named link type is unreadable / fabricator chain",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-reduce-on-fed-measure",
+      "claim": "Finding 1: a reduce link on a measure a cap names (design 3.4's return shape, a reversal on received) is netted in the cap, the floor and the reader; a reversed unit is never billable.",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "SELECT coalesce(link_ids,'[]') || coalesce(jsonb_agg(DISTINCT r#>'{link,id}'),'[]')",
+      "replacement": "SELECT coalesce(link_ids,'[]') || coalesce(jsonb_agg(DISTINCT r#>'{link,id}') FILTER (WHERE false),'[]')",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a reversed receipt is netted with the receipts: never billable, never under a bill / sales chain",
+          "expected": "a reversal left billed above received"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a chained reader withholds the row when a named link type is unreadable / sales chain",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a reversed receipt is netted with the receipts: never billable, never under a bill / fabricator chain",
+          "expected": "a reversal left billed above received"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a chained reader withholds the row when a named link type is unreadable / fabricator chain",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-stored-cap",
+      "claim": "Finding 2: on a chain release a stored cap still refuses consumption above it (receiving more than ordered).",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "(measure#>>'{cap,kind}'='storedField' AND delta > 0 AND used + delta > cap)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "receiving more than ordered is refused / sales chain",
+          "expected": "more was received than ordered"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "receiving more than ordered is refused / fabricator chain",
+          "expected": "more was received than ordered"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-never-below-zero",
+      "claim": "Finding 2: net consumption never goes below zero: an excess credit and an undone bill under a live credit are refused.",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "IF used + delta < 0 OR",
+      "replacement": "IF false OR",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a credit gives billed back and never below zero / sales chain",
+          "expected": "a credit took billed below zero"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a bill under a live credit cannot be undone / sales chain",
+          "expected": "an undone bill took billed below zero"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a credit gives billed back and never below zero / fabricator chain",
+          "expected": "a credit took billed below zero"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a bill under a live credit cannot be undone / fabricator chain",
+          "expected": "an undone bill took billed below zero"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-source-line-lock",
+      "claim": "Finding 3: the chain path takes the X31 source line lock, so two bills for the last units serialize.",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "ORDER BY level,type_id,id LOOP",
+      "replacement": "WHERE level<>2 ORDER BY level,type_id,id LOOP",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "two bills for the last units: exactly one issues / sales chain",
+          "expected": "the bill did not hold its source line lock"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "two bills for the last units: exactly one issues / fabricator chain",
+          "expected": "the bill did not hold its source line lock"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-company",
+      "claim": "Finding 3: the chain path's company predicate (shared progress_company) makes a foreign source refuse exactly as an unknown one.",
+      "file": "db/migrations/0114_progress_allocations.sql",
+      "original": "SELECT actual = required",
+      "replacement": "SELECT actual IS NOT NULL AND required IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a foreign source and an unknown source refuse alike / sales chain",
+          "expected": "a foreign source was distinguishable from unknown"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a foreign source and an unknown source refuse alike / fabricator chain",
+          "expected": "a foreign source was distinguishable from unknown"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-unit-check",
+      "claim": "Finding 3: the chain path refuses consumption in a unit other than the source line's (PROGRESS_UNIT_MISMATCH).",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "EXISTS (SELECT FROM unnest(proposed.units) u WHERE u IS DISTINCT FROM unit)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a bill in another unit is refused / sales chain",
+          "expected": "a bill in another unit consumed the order line"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a bill in another unit is refused / fabricator chain",
+          "expected": "a bill in another unit consumed the order line"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-source-floor",
+      "claim": "Finding 3: a source line edit never lowers a stored cap below live consumption on a chain release.",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "(cap IS NULL OR cap<used)",
+      "replacement": "(cap IS NULL OR cap<0)",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "source edits keep chained consumption coherent / sales chain",
+          "expected": "PROGRESS_SOURCE_FLOOR"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "source edits keep chained consumption coherent / fabricator chain",
+          "expected": "PROGRESS_SOURCE_FLOOR"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-parent-archive-floor",
+      "claim": "Finding 3: archiving a source parent with live allocations is refused on a chain release.",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "HAVING sum(a.quantity) FILTER (WHERE NOT a.reduces)>0 OR sum(a.quantity) FILTER (WHERE a.reduces)<0)",
+      "replacement": "HAVING false)",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "archiving an order with live receipts is refused / sales chain",
+          "expected": "an archive stranded a received order line"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "archiving an order with live receipts is refused / fabricator chain",
+          "expected": "an archive stranded a received order line"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-reader-named-type-grant",
+      "claim": "Finding 3 / claim 5: the chained reader withholds the row when a type read only through the cap's named links is unreadable.",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "THEN RETURN NULL; END IF; END LOOP;",
+      "replacement": "THEN RETURN '{}'::jsonb; END IF; END LOOP;",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a chained reader withholds the row when a named link type is unreadable / sales chain",
+          "expected": "an unreadable named link type produced a staging row"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a chained reader withholds the row when a named link type is unreadable / fabricator chain",
+          "expected": "an unreadable named link type produced a staging row"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-reader-company",
+      "claim": "Finding 3 / claim 5: the chained reader is scoped to the requested and stored company.",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "AND s.legal_entity_id=$4",
+      "replacement": "AND $4::uuid IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a chained reader is scoped to the requested and stored company / sales chain",
+          "expected": "a different company returned a chained progress row"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a chained reader is scoped to the requested and stored company / fabricator chain",
+          "expected": "a different company returned a chained progress row"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-reader-unknown-contributor",
+      "claim": "Finding 3 / claim 5: a live allocation under a link that is not one of the reader's current bindings withholds the row.",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "THEN RETURN NULL; END IF;\n    IF posted.measure_id=measure->>'id'",
+      "replacement": "THEN NULL; END IF;\n    IF posted.measure_id=measure->>'id'",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a contributor unknown to the reader bindings withholds the row / sales chain",
+          "expected": "an unknown contributor produced a staging row"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a contributor unknown to the reader bindings withholds the row / fabricator chain",
+          "expected": "an unknown contributor produced a staging row"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-dispatch-decided-once",
+      "claim": "Finding 5: an activated release's chain dispatch is decided once, from its catalog, and kept by key.",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "IF ops IS NOT NULL THEN\n    INSERT INTO platform.progress_chain_releases",
+      "replacement": "IF false THEN\n    INSERT INTO platform.progress_chain_releases",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "the release dispatch is decided once, at activation / sales chain",
+          "expected": "the activated chain release was not decided once"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "the release dispatch is decided once, at activation / fabricator chain",
+          "expected": "the activated chain release was not decided once"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-binder-same-line-and-unit",
+      "claim": "Finding 4 / claim 6: a chained cap naming a link whose measure is on another source line or reads another unit field is refused by name.",
+      "file": "packages/canonical-model/src/progress.ts",
+      "original": "        fed.measureId === measure.id ||\n        fedMeasure.sourceLineType !== measure.sourceLineType ||\n        fedMeasure.sourceParentRelation !== measure.sourceParentRelation ||\n        fedMeasure.unitField !== measure.unitField\n      )",
+      "replacement": "        fed.measureId === measure.id\n      )",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "a chained cap refuses a link of another source line or unit by name",
+          "expected": "another source line"
         }
       ]
     }

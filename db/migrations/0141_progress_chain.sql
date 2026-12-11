@@ -1,5 +1,6 @@
 -- P2P-2 PROGRESS-CHAIN (docs/design-notes/PROCURE-TO-PAY.md §3.1, §4.3; design
--- read amendment 8). Two declared shapes on X31 progress:
+-- read amendment 8; both on packet/PROCURE-TO-PAY-DESIGN until it merges). Two
+-- declared shapes on X31 progress:
 --   * cap.kind='link': a measure's cap is the net live quantity of OTHER links
 --     on the same source line, linkIds minus reduceLinkIds (billable =
 --     received - returned). Raising consumption above it is refused; lowering
@@ -8,8 +9,12 @@
 --   * a 'reduce' link: its originals are negative (a credit gives billed back),
 --     its compensations positive; net consumption never goes below zero.
 -- A release that declares neither runs the X31 bodies of 0114/0115 unchanged:
--- the three runtime entry points below dispatch on the release, and the X31
--- functions are kept by name, not copied.
+-- the four runtime entry points below dispatch on the release and call the X31
+-- functions by name. A chain release runs the progress_chain_* bodies, which
+-- generalise X31's (stored and chained measures) and re-state its guards: the
+-- source-line lock, company predicate, header proof, unit check, original
+-- lookup, source and parent-archive floors and reader refusals. Each of those
+-- copies has its own control in test/evidence/P2P-2.expected-red.json.
 
 ALTER TABLE platform.progress_allocations ADD COLUMN reduces boolean NOT NULL DEFAULT false;
 ALTER TABLE platform.progress_allocations DROP CONSTRAINT progress_allocations_check;
@@ -17,15 +22,78 @@ ALTER TABLE platform.progress_allocations DROP CONSTRAINT progress_allocations_c
 ALTER TABLE platform.progress_allocations ADD CONSTRAINT progress_allocations_sign
   CHECK (quantity <> 0 AND (quantity > 0) = ((compensates IS NULL) <> reduces));
 
-CREATE FUNCTION north_star_internal.progress_chain_release(released uuid) RETURNS boolean
-LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(
-      released,'northstar.compiler:projection-family.operation-catalog')->'operations') op
+-- Does a release declare a chained cap or a reduce link? Decided once per
+-- release: its operation catalog (immutable, content-addressed) is parsed when
+-- a pointer first activates it and the answer is kept here, so the X31 path
+-- pays a key lookup per call, not a second catalog parse. A release without a
+-- row (activated before this migration) is decided from its catalog per call.
+CREATE TABLE platform.progress_chain_releases (
+  tenant_id uuid NOT NULL,
+  environment_id uuid NOT NULL,
+  release_id uuid NOT NULL,
+  chained boolean NOT NULL,
+  PRIMARY KEY (tenant_id, environment_id, release_id),
+  FOREIGN KEY (tenant_id, environment_id, release_id) REFERENCES platform.tenant_releases(tenant_id,environment_id,release_id)
+);
+ALTER TABLE platform.progress_chain_releases ENABLE ROW LEVEL SECURITY;
+ALTER TABLE platform.progress_chain_releases FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON platform.progress_chain_releases FROM PUBLIC, north_star_runtime;
+CREATE TRIGGER progress_chain_releases_immutable BEFORE UPDATE OR DELETE ON platform.progress_chain_releases
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.progress_immutable();
+CREATE TRIGGER progress_chain_releases_no_truncate BEFORE TRUNCATE ON platform.progress_chain_releases
+  FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.progress_immutable();
+
+CREATE FUNCTION north_star_internal.progress_chain_declared(ops jsonb) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM jsonb_array_elements(coalesce(ops->'operations','[]')) op
     WHERE op->>'lifecycle'='active' AND (
       EXISTS (SELECT FROM jsonb_array_elements(coalesce(op#>'{progress,links}','[]')) b
         WHERE b#>>'{measure,cap,kind}'='link' OR b#>>'{link,kind}'='reduce')
       OR EXISTS (SELECT FROM jsonb_array_elements(coalesce(op#>'{progress,measures}','[]')) m
         WHERE m#>>'{cap,kind}'='link')))
+$$;
+
+CREATE FUNCTION north_star_internal.progress_chain_activation() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE ops jsonb; BEGIN
+  IF EXISTS (SELECT FROM platform.progress_chain_releases r
+    WHERE (r.tenant_id,r.environment_id,r.release_id)=(NEW.tenant_id,NEW.environment_id,NEW.release_id)) THEN RETURN NULL; END IF;
+  SELECT convert_from(blob.canonical_bytes,'UTF8')::jsonb INTO ops
+    FROM platform.tenant_release_projection_links projection
+    JOIN platform.tenant_release_chunk_links chunk USING (tenant_id, environment_id, release_id, projection_instance_id)
+    JOIN platform.release_artifact_blobs blob ON blob.content_hash = chunk.chunk_hash AND blob.artifact_kind = 'projectionChunk'
+    WHERE (projection.tenant_id,projection.environment_id,projection.release_id)=(NEW.tenant_id,NEW.environment_id,NEW.release_id)
+      AND projection.projection_family_id = 'northstar.compiler:projection-family.operation-catalog';
+  IF ops IS NOT NULL THEN
+    INSERT INTO platform.progress_chain_releases(tenant_id,environment_id,release_id,chained)
+      VALUES (NEW.tenant_id,NEW.environment_id,NEW.release_id,north_star_internal.progress_chain_declared(ops)); END IF;
+  RETURN NULL; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.progress_chain_activation() FROM PUBLIC;
+CREATE TRIGGER progress_chain_activation AFTER INSERT OR UPDATE OF release_id ON platform.active_release_pointers
+  FOR EACH ROW WHEN (NEW.release_id IS NOT NULL) EXECUTE FUNCTION north_star_internal.progress_chain_activation();
+
+CREATE FUNCTION north_star_internal.progress_chain_release(released uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce((SELECT r.chained FROM platform.progress_chain_releases r
+      WHERE (r.tenant_id,r.environment_id,r.release_id) =
+        (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),released)),
+    north_star_internal.progress_chain_declared(north_star_internal.ledger_release_projection(
+      released,'northstar.compiler:projection-family.operation-catalog')))
+$$;
+
+-- A cap's named links plus every reduce link of a measure they consume: a
+-- reversal posted as a reduce on the received measure (design note 3.4's
+-- return shape) is netted with the receipts it reverses, in the cap and in the
+-- floor, exactly as a return posted as a consuming link of its own measure.
+CREATE FUNCTION north_star_internal.progress_chain_links(ops jsonb, link_ids jsonb) RETURNS jsonb
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(link_ids,'[]') || coalesce(jsonb_agg(DISTINCT r#>'{link,id}'),'[]')
+  FROM jsonb_array_elements(ops->'operations') op
+  CROSS JOIN LATERAL jsonb_array_elements(coalesce(op#>'{progress,links}','[]')) r
+  WHERE op->>'lifecycle'='active' AND r#>>'{link,kind}'='reduce' AND r#>>'{measure,id}' IN (
+    SELECT b#>>'{measure,id}' FROM jsonb_array_elements(ops->'operations') fed
+      CROSS JOIN LATERAL jsonb_array_elements(coalesce(fed#>'{progress,links}','[]')) b
+      WHERE fed->>'lifecycle'='active' AND coalesce(link_ids,'[]') ? (b#>>'{link,id}'))
 $$;
 
 -- Net live quantity of the named links on one source line. Every original and
@@ -46,7 +114,7 @@ DECLARE
   auth record; storage jsonb; header jsonb; company uuid; binding jsonb; link jsonb; measure jsonb;
   source jsonb; child jsonb; parent jsonb; rows_for_link jsonb; batch jsonb := '[]'; endpoint record;
   present uuid; proposed record; cap numeric; unit text; source_parent uuid; used numeric; delta numeric;
-  leg jsonb; original platform.progress_allocations; chained jsonb; touched record;
+  leg jsonb; original platform.progress_allocations; chained jsonb; touched record; ops jsonb; fed jsonb;
   base_before numeric; base_after numeric; used_before numeric; BEGIN
   SELECT * INTO auth FROM north_star_internal.progress_operation(released,operation,request_key,target,action);
   storage := north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.storage-target');
@@ -133,16 +201,18 @@ DECLARE
   -- Every chained measure of the release on every touched source line, under
   -- the source line locks taken above (every writer of a link on that line
   -- takes the same lock). Before = without this invocation's legs.
-  SELECT coalesce(jsonb_agg(DISTINCT m),'[]') INTO chained FROM jsonb_array_elements(north_star_internal.ledger_release_projection(
-      released,'northstar.compiler:projection-family.operation-catalog')->'operations') op
+  ops := north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.operation-catalog');
+  SELECT coalesce(jsonb_agg(DISTINCT m),'[]') INTO chained FROM jsonb_array_elements(ops->'operations') op
     CROSS JOIN LATERAL (SELECT b->'measure' FROM jsonb_array_elements(coalesce(op#>'{progress,links}','[]')) b
       UNION ALL SELECT value FROM jsonb_array_elements(coalesce(op#>'{progress,measures}','[]'))) found(m)
     WHERE op->>'lifecycle'='active' AND m#>>'{cap,kind}'='link';
   FOR touched IN SELECT DISTINCT (x->>'source')::uuid AS id, x->>'sourceType' AS type_id FROM jsonb_array_elements(batch) x LOOP
     FOR measure IN SELECT value FROM jsonb_array_elements(chained) WHERE value->>'sourceLineType'=touched.type_id LOOP
-      base_after := north_star_internal.progress_chain_net(t,e,company,touched.id,measure#>'{cap,linkIds}',NULL);
-      base_before := north_star_internal.progress_chain_net(t,e,company,touched.id,measure#>'{cap,linkIds}',auth.invocation);
-      cap := base_after - north_star_internal.progress_chain_net(t,e,company,touched.id,measure#>'{cap,reduceLinkIds}',NULL);
+      fed := north_star_internal.progress_chain_links(ops,measure#>'{cap,linkIds}');
+      base_after := north_star_internal.progress_chain_net(t,e,company,touched.id,fed,NULL);
+      base_before := north_star_internal.progress_chain_net(t,e,company,touched.id,fed,auth.invocation);
+      cap := base_after - north_star_internal.progress_chain_net(t,e,company,touched.id,
+        north_star_internal.progress_chain_links(ops,measure#>'{cap,reduceLinkIds}'),NULL);
       SELECT coalesce(sum(a.quantity),0), coalesce(sum(a.quantity) FILTER (WHERE a.invocation_id IS DISTINCT FROM auth.invocation),0)
         INTO used,used_before FROM platform.progress_allocations a
         WHERE (a.tenant_id,a.environment_id,a.company_id,a.measure_id,a.source_line_id)=(t,e,company,measure->>'id',touched.id);
@@ -232,6 +302,7 @@ DECLARE
   e uuid := north_star_internal.trusted_environment_id();
   actor uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid;
   catalog jsonb; ops jsonb; storage jsonb; q jsonb; measure jsonb; rel jsonb; named jsonb := '[]';
+  fed jsonb := '[]'; given jsonb := '[]';
   source jsonb; parent jsonb; dep jsonb; required_type text; current_bindings jsonb;
   declared_release uuid; declared_catalog jsonb; release_ops jsonb; read_permissions text[]; posted record;
   parent_id uuid; cap numeric; unit text; consumed numeric := 0; BEGIN
@@ -252,7 +323,9 @@ DECLARE
       UNION ALL SELECT value FROM jsonb_array_elements(coalesce(op#>'{progress,measures}','[]'))) found(m)
     WHERE op->>'lifecycle'='active' AND m->>'id'=q#>>'{readModel,binding}' AND m->>'sourceLineType'=q->>'sourceEntityId';
   IF measure#>>'{cap,kind}'='link' THEN
-    named := measure#>'{cap,linkIds}' || coalesce(measure#>'{cap,reduceLinkIds}','[]'); END IF;
+    fed := north_star_internal.progress_chain_links(ops,measure#>'{cap,linkIds}');
+    given := north_star_internal.progress_chain_links(ops,measure#>'{cap,reduceLinkIds}');
+    named := fed || given; END IF;
   storage := north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.storage-target');
   source := north_star_internal.progress_entity(storage,measure->>'sourceLineType');
   rel := north_star_internal.progress_relation(storage,measure->>'sourceParentRelation');
@@ -334,8 +407,8 @@ DECLARE
         AND b#>>'{link,id}'=posted.link_id AND b IN (SELECT value FROM jsonb_array_elements(current_bindings)))
       THEN RETURN NULL; END IF;
     IF posted.measure_id=measure->>'id' THEN consumed := consumed + posted.quantity; END IF;
-    IF measure#>'{cap,linkIds}' ? posted.link_id THEN cap := cap + posted.quantity; END IF;
-    IF measure#>'{cap,reduceLinkIds}' ? posted.link_id THEN cap := cap - posted.quantity; END IF; END LOOP;
+    IF fed ? posted.link_id THEN cap := cap + posted.quantity; END IF;
+    IF given ? posted.link_id THEN cap := cap - posted.quantity; END IF; END LOOP;
   RETURN jsonb_build_object('measureId',measure->>'id','sourceLineId',source_id,'sourceParentId',parent_id,
     'unit',unit,'cap',trim_scale(cap)::text,'consumed',trim_scale(consumed)::text,'remaining',trim_scale(cap-consumed)::text);
 EXCEPTION WHEN no_data_found OR too_many_rows THEN RETURN NULL; END $$;
@@ -347,6 +420,8 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_cata
   RETURN north_star_internal.progress_remaining_stored(released,fence_number,query_id,acting_company,source_id,source_revision); END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.progress_chain_release(uuid), north_star_internal.progress_chain_net(uuid,uuid,uuid,uuid,jsonb,uuid),
+  north_star_internal.progress_chain_declared(jsonb),
+  north_star_internal.progress_chain_links(jsonb,jsonb),
   north_star_internal.progress_chain_change(uuid,text,uuid,uuid,text), north_star_internal.progress_chain_floor(uuid,text,uuid[]),
   north_star_internal.progress_chain_remaining(uuid,bigint,text,uuid,uuid,bigint),
   platform.progress_floor(uuid,text,uuid[]), platform.progress_remaining(uuid,bigint,text,uuid,uuid,bigint) FROM PUBLIC;

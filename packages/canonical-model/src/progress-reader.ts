@@ -38,13 +38,23 @@ export function progressReaderProblem(revision: Revision): string | undefined {
     const parent = revision.relations.find(
       (r) => r.relationId === measure?.sourceParentRelation,
     );
-    // P2P-2: a chained cap reads the named links' lines as well.
+    // P2P-2: a chained cap reads the named links' lines as well, and those of
+    // every reduce link on a measure a named link consumes (a reversal is
+    // netted with the receipts it reverses).
     const named =
       measure?.cap.kind === 'link'
         ? [...measure.cap.linkIds, ...(measure.cap.reduceLinkIds ?? [])]
         : [];
+    const fedMeasures = new Set(
+      revision.progressLinks
+        ?.filter((l) => named.includes(l.id))
+        .map((l) => l.measureId),
+    );
     const links = revision.progressLinks?.filter(
-      (l) => l.measureId === model.binding || named.includes(l.id),
+      (l) =>
+        l.measureId === model.binding ||
+        named.includes(l.id) ||
+        (l.kind === 'reduce' && fedMeasures.has(l.measureId)),
     );
     if (
       !measure ||
