@@ -158,10 +158,10 @@
     },
     {
       "name": "fill-c5-route-writes-nothing",
-      "claim": "C5: the fill route writes no business record; a route that invoked the form's operation with the filled values is caught by the unchanged-counts assertion.",
+      "claim": "C5: the fill route writes no business record; a route that saved the fill (the form's operation invoked with the filled values, the record number the form would assign supplied) is caught by the unchanged-counts assertion.",
       "file": "apps/web/src/form-fill.ts",
       "original": "      usage = turn.usage;",
-      "replacement": "      usage = turn.usage; await options.operationGateway.invoke(view as never, { schemaVersion: 'northstar.semantic-operation-request/v1', operationId: target.operationId, idempotencyKey: row.fillId, input: { recordId: randomUUID(), values: Object.fromEntries(filled) } }, options.operationMediation!.issueInvocation(view as never, 'UI'));",
+      "replacement": "      usage = turn.usage; await options.operationGateway.invoke(view as never, { confirmationGrant: null, schemaVersion: 'northstar.semantic-operation-request/v1', operationId: target.operationId, idempotencyKey: row.fillId, input: { recordId: randomUUID(), values: { 'northstar.app:field.party_number': row.fillId.slice(0, 8), ...Object.fromEntries(filled) } } }, options.operationMediation!.issueInvocation(view as never, 'UI'));",
       "test": {
         "files": ["test/postgres/form-fill.test.ts"],
         "namePattern": "^a file fills only the fields this person may edit, into an unsaved form, and writes no record$"

@@ -68,6 +68,13 @@ function png(seed: number): Buffer {
   ]);
 }
 
+/** Every text field key the system prompt names ("- f3: Name | text..."). */
+function textKeys(system: string): string[] {
+  return system
+    .split('\n')
+    .flatMap((l) => /^- (f\d+): [^|]+\| text/u.exec(l)?.[1] ?? []);
+}
+
 /** The first text field key the system prompt names ("- f3: Name | text..."). */
 function textKey(system: string): string {
   const line = system.split('\n').find((l) => /^- f\d+: [^|]+\| text/u.test(l));
@@ -465,24 +472,23 @@ test(FORM_FILL_TEST, { timeout: 1_200_000 }, async (t) => {
             ).rows[0]!;
           const before = await counts();
           const staged = await stage(7);
+          // Every text field the form offers is filled, so a route that
+          // saved the fill would have a whole record to save.
           replies.push((system) =>
             JSON.stringify({
-              fields: [
-                {
-                  key: textKey(system),
-                  value: 'Beta Tools GmbH',
-                  snippet: 'Beta Tools GmbH',
-                  confidence: 'unsure',
-                  file: 1,
-                  page: 0,
-                },
-              ],
+              fields: textKeys(system).map((key) => ({
+                key,
+                value: 'Beta Tools GmbH',
+                snippet: 'Beta Tools GmbH',
+                confidence: 'unsure',
+                file: 1,
+                page: 0,
+              })),
             }),
           );
           const run = await start([staged.body.stageId!]);
-          assert.equal(
-            run.events.filter((e) => e.type === 'field').length,
-            1,
+          assert.ok(
+            run.events.some((e) => e.type === 'field'),
             run.text,
           );
           assert.deepEqual(
