@@ -309,13 +309,12 @@ test(
           row.recordId,
         );
         assert.equal(
-          list.action(row.recordId)?.label ?? null,
+          list.action(row.recordId)?.label,
           row.state === 'released' && row.covered > 0n
             ? 'Post shipment'
             : row.state === 'released' && row.open > 0n
               ? 'Fulfill'
-              : // UI-POLISH-1: a View repeating the title link is dropped.
-                null,
+              : 'View',
           row.recordId,
         );
       }

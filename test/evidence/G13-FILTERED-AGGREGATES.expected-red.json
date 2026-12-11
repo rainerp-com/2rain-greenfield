@@ -60,8 +60,8 @@
       "name": "g13-archived-excluded",
       "claim": "An archived child is never counted, over a link as over lines.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "          AND ${qualified(line, plan.lines.archive.archivedAtColumn)} IS NULL${sameCompanySql(line, plan.lines, ROLLUP_RECORD_ALIAS, record)}${scope}${conditions.map((condition) => `\\n          AND ${condition}`).join('')})`;",
-      "replacement": "          AND (${qualified(line, plan.lines.archive.archivedAtColumn)} IS NULL OR true)${sameCompanySql(line, plan.lines, ROLLUP_RECORD_ALIAS, record)}${scope}${conditions.map((condition) => `\\n          AND ${condition}`).join('')})`;",
+      "original": "          AND ${qualified(line, plan.lines.archive.archivedAtColumn)} IS NULL${sameCompanySql(line, plan.lines, recordAlias, record)}${scope}${conditions.map((condition) => `\\n          AND ${condition}`).join('')})`;",
+      "replacement": "          AND (${qualified(line, plan.lines.archive.archivedAtColumn)} IS NULL OR true)${sameCompanySql(line, plan.lines, recordAlias, record)}${scope}${conditions.map((condition) => `\\n          AND ${condition}`).join('')})`;",
       "test": {
         "files": ["test/postgres/filtered-aggregates.test.ts"],
         "namePattern": "^G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order$"

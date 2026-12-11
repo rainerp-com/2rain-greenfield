@@ -166,7 +166,8 @@ const STEPS: readonly Step[] = [
   // FAB-GAPS-2 (row 11): an optional link on the lines of a published line table the owner built.
   { id: 'A03 a link added to the phase line table later (owner forgot "Assigned to")', kind: 'addLink', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => ({ kind: 'addLink', entity: ent('job_lines'), label: 'Foreman', target: PARTY, required: false }) },
-  { id: 'A04 materials as a line table ON a phase line (a line table on a line table)', kind: 'addLineTable', drafter: true, expect: 'accepted', text: '', compile: 'CANON_RELATION_PARENT_TOPOLOGY_INVALID', keep: false,
+  // ROLLUPS-S1 (row 1): refused at apply in the owner's words instead of at compile (CANON_RELATION_PARENT_TOPOLOGY_INVALID).
+  { id: 'A04 materials as a line table ON a phase line (a line table on a line table)', kind: 'addLineTable', drafter: true, expect: 'unsupported', text: 'A line table cannot have its own line table: make it a record type that links here, and add its lines there.', keep: false,
     build: () => ({ kind: 'addLineTable', entity: ent('job_lines'), label: 'Materials', fields: [{ label: 'Part', type: 'text' }, dec('Qty'), dec('Unit cost'), decOpt('Line cost')] }) },
   { id: 'A05 Job total of the phases planned hours (sum over its lines)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => total(ent('job'), { kind: 'total', label: 'Planned hours', relationId: rel('job_lines_parent'), operator: 'sum', aggregandFieldId: fld('job_lines_planned_hours') }) },
@@ -307,7 +308,7 @@ const STEPS: readonly Step[] = [
   { id: 'B29 Project total of only the APPROVED change orders (where the lifecycle state is Approved)', kind: 'addDerivedValue (total with where)', drafter: true, expect: 'refused', text: 'CUSTOMIZE_TARGET_NOT_FOUND: No field northstar.app:derived_state_field.machine.custom_change_order to filter on.',
     build: (a) => total(ent('project'), { kind: 'total', label: 'Approved changes', relationId: rel('change_order_project'), operator: 'sum', aggregandFieldId: fld('change_order_price_change'), where: [{ fieldId: stateFieldOf(a, 'change_order'), operator: 'equal', value: 'Approved' }] }) },
   // ---- the customer approves the quote and signs ----
-  { id: 'B30 quote document template for the project', kind: 'addDocumentTemplateRevision', drafter: false, expect: 'accepted', text: '',
+  { id: 'B30 quote document template for the project', kind: 'addDocumentTemplateRevision', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'addDocumentTemplateRevision', schemaVersion: 'northstar.document-template-revision/v1', templateId, revisionId, previousRevisionId: null, entityId: ent('project'), label: 'Project quote', documentKind: 'quote', headerQueryId: `${NS}:query.custom_project_get`, identityFieldId: fld('project_name'), currencyFieldId: null, format: { locale: 'en-CA', timeZone: 'America/Edmonton', currency: 'CAD', dateStyle: 'medium', numberGrouping: true, pageSize: 'LETTER' }, layout: [{ kind: 'heading', text: 'Quote' }, { kind: 'field', label: 'Name', fieldId: fld('project_name') }], pageNumbers: true }) },
   { id: 'B31 customer DECIDE link: approve / decline the quote from a link (the Project has no line table)', kind: 'declareCustomerLink (decide)', drafter: false, registered: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => ({ ...linkBase, definitionId: `${NS}:customer_link.custom_project_quote_decide`, purpose: { kind: 'decide', ...linkPurpose, approveOperationId: `${NS}:operation.custom_project_action_accept`, declineOperationId: `${NS}:operation.custom_project_action_decline` } }) },

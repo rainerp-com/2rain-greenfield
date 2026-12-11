@@ -1666,8 +1666,8 @@ export class SemanticOperationGateway {
         );
       }
       // LINK-SET-LATER S1 (A3): a set addresses its record in the company
-      // the entry names, when it names one (pinned, digested); otherwise the
-      // owner read is the update's (review N3: requiring it is owed to S4).
+      // the entry names (pinned, digested). On a company-owned type the
+      // writer refuses a set whose entry names none (S2, review N3).
       const recordCompanyId =
         (definition.effect.kind === 'transitionStateEffect' &&
           definition.effect.approval) ||

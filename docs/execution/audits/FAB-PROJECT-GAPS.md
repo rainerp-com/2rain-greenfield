@@ -43,7 +43,7 @@ Two shapes of "phases" were walked: **(a)** phases as a line table on the record
 
 | # | The owner asks for | What happens now (exact) | Generic block that closes it | Size | Critical? |
 |---|---|---|---|---|---|
-| 1 | **Materials inside each phase line** (shape a: a line table on a phase line) | Apply accepts it; the **compile refuses**: `CANON_RELATION_PARENT_TOPOLOGY_INVALID` — "a v0 parent-scoped child has one distinct top-level parent in the same module" (A04). Workaround: shape (b) or the flat second table. | Nested line tables (a child line owning lines), or just the owner-facing refusal at apply instead of at compile | L (canonical model + runtime) | No: shape (b) covers it |
+| 1 | **Materials inside each phase line** (shape a: a line table on a phase line) | Refused at apply (ROLLUPS-S1; was a compile refusal, `CANON_RELATION_PARENT_TOPOLOGY_INVALID`): "A line table cannot have its own line table: make it a record type that links here, and add its lines there." (A04). Workaround: shape (b) or the flat second table. | Nested line tables (a child line owning lines); the owner-facing refusal at apply is done (ROLLUPS-S1) | L (canonical model + runtime) | No: shape (b) covers it |
 | 2 | **Project totals that roll up phase hours AND parts cost AND time clock in the same release** | The compiler refuses any total over a record that hosts a capability. With time entries and a work log on Phase, both "Phase material cost" and "Project earned hours" are refused: `COMPILER_TYPE_INVALID` — "A total cannot count records the server writes itself (postings, receipts, settlements, open items): it could not hold their line maximum." (B14b, B14c). Likewise a Project total of change orders once the Project carries "Raise progress invoice" or "Raise work order" (B28). Each total compiles when no capability is on the host (B07, B08, B28 in isolation). Source: `directlyWrittenEntityIds`, `packages/canonical-model/src/filtered-aggregates.ts`. | A narrower rule: refuse a total only when the *counted* record type is itself server-inserted, not when it merely relates to a host that a capability writes. | M | **Critical for the fab project** (this is the "project totals" step) |
 | 3 | **Project material cost summed over its phases' material cost** (a total of a total) | Accepts, compile refuses: "A total sums a derived value or a required stored decimal of its lines." (B09) | Allow a total whose aggregand is another total, or a derived stored field on the host | M | Yes (totals) |
 | 4 | **Project material cost straight over phase materials lines** (project → phase → line, two hops) | Accepts, compile refuses: "A total reads the lines of one parent-scoped relation of its record type, or the records that link to it through one declared link." (B10) Parent path only (CUSTOMIZE-6 slice 2 / ADR-0094): one relation, no path. | A two-hop total (path of relations), or solution 3 | M | Yes |
@@ -70,7 +70,7 @@ Step IDs are the test's. "Drafter" = `isDrafterKind` for the step's kind (`packa
 | A01 | Job + customer + Phases lines + assigned person, created together | accepted | yes |
 | A02 | A line table added later to a published Job | accepted | yes |
 | A03 | A link on that line table later | accepted, compiles (FAB-GAPS-2) | yes |
-| A04 | Materials as a line table on a phase line | accepted, **compile refuses** (row 1) | yes |
+| A04 | Materials as a line table on a phase line | **refused at apply** in words (row 1; ROLLUPS-S1) | yes |
 | A05 | Job total of phase planned hours | accepted, compiles | yes |
 | A07-A08 | Flat second line table of materials; line cost; Job material cost | accepted, compiles | yes |
 | B01-B05 | Project, lifecycle, approval, quote/milestone Lines (B03b, kept out of the chain since FAB-GAPS-2), Phase with its Materials lines, Phase lifecycle | accepted | yes |
@@ -88,7 +88,7 @@ Step IDs are the test's. "Drafter" = `isDrafterKind` for the step's kind (`packa
 | B23, B24, B25 | Invoice record; bill project; raise draft invoice | accepted; refused (row 8); accepted (JSON-only) | no |
 | B26 | Time and materials rate plan | invalid (row 9) | no |
 | B27-B29 | Change orders; total of all; total of approved | accepted; compile refuses with a host capability (row 2); refused (row 10) | yes |
-| B30-B34 | Quote template; decide link; signature slot; sign link; view link | accepted | template/decide/sign no; view yes |
+| B30-B34 | Quote template; decide link; signature slot; sign link; view link | accepted | template yes (DRAFTER-COVERAGE-S1); decide/sign no; view yes |
 
 ## Order the owner would hit them in
 
