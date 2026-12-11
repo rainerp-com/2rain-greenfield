@@ -20,7 +20,7 @@ CREATE FUNCTION platform.ledger_statement_page(company uuid, released uuid, pinn
   shape text, since_day date, as_of date, unit text)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  cal record; fiscal date; whole_from date; whole_until date; books date; closed date; counter bigint;
+  cal record; fiscal date; next_month date; whole_from date; whole_until date; books date; closed date; counter bigint;
   unposted bigint; meta jsonb; answer jsonb; BEGIN
   IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE THEN RETURN NULL; END IF;
   SELECT c.books_start, c.closed_through, n.last_number INTO books, closed, counter
@@ -37,10 +37,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   ELSIF since_day IS NOT NULL THEN RETURN NULL; END IF;
   IF shape='profitLoss' AND (NOT isfinite(since_day) OR since_day>as_of) THEN RETURN NULL; END IF;
   -- A month is whole when it starts on or after since_day and ends on or before as_of.
+  next_month := since_day-extract(day FROM since_day)::integer+32;
   whole_from := CASE WHEN since_day IS NULL THEN date '-infinity'
     WHEN extract(day FROM since_day)=1 THEN since_day
-    ELSE (date_trunc('month',since_day)+interval '1 month')::date END;
-  whole_until := date_trunc('month',as_of+1)::date;
+    ELSE next_month-(extract(day FROM next_month)::integer-1) END;
+  whole_until := as_of+1-(extract(day FROM as_of+1)::integer-1);
   SELECT count(*) INTO unposted FROM (SELECT FROM platform.open_item_post_dispositions d
     JOIN platform.open_item_approval_grants g USING (tenant_id,environment_id,grant_id)
     WHERE (d.tenant_id,d.environment_id,d.company_id)=(t,e,company) AND d.reason_code='openItem.issue'
@@ -95,8 +96,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   )
   SELECT CASE WHEN NOT budget.ok OR (SELECT count(*) FROM grouped)>500 THEN '{"kind":"narrow"}'::jsonb ELSE
     jsonb_build_object('kind','page','meta',meta,'rows',coalesce((SELECT jsonb_agg(to_jsonb(g)
-      ORDER BY currency_code COLLATE "C",account_id IS NULL,code COLLATE "C",role COLLATE "C",account_id) FROM grouped g),'[]'))
-    END INTO answer FROM budget;
+      ORDER BY currency_code COLLATE "C",account_id IS NULL,code COLLATE "C",role COLLATE "C",account_id) FROM grouped g),'[]')) END
+    INTO answer FROM budget;
   IF octet_length(answer::text)>2097152 THEN RETURN '{"kind":"narrow"}'::jsonb; END IF;
   RETURN answer; END $$;
 

@@ -288,9 +288,11 @@ test('the released company get offers both company-scoped journal inquiries on t
         q.readModel?.binding ===
         'northstar.ledger:read_model.journal_inquiry_v1',
     );
-  assert.equal(reports.length, 2);
+  assert.equal(reports.length, 4);
   assert.deepEqual(reports.map((q: { queryId: string }) => q.queryId).sort(), [
+    'northstar.app:query.bookkeeping_balance_sheet',
     'northstar.app:query.bookkeeping_gl_detail',
+    'northstar.app:query.bookkeeping_profit_loss',
     'northstar.app:query.bookkeeping_trial_balance',
   ]);
   for (const q of reports) {
