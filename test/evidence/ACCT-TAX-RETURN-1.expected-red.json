@@ -106,7 +106,7 @@
         {
           "file": "test/postgres/ledger-tax-return.test.ts",
           "name": "exempt base, non-recoverable GST, MB RST, a second currency and an unposted void",
-          "expected": "the September tie-out differs"
+          "expected": "a void with no entry was not dated on its withdrawal day"
         }
       ]
     },

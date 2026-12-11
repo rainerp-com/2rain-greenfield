@@ -1018,6 +1018,7 @@ test('GST and PST return summary', { timeout: 1_200_000 }, async (t) => {
                   .filter((d) => d.event === 'withdrawal')
                   .map((d) => [d.day, d.entryDay, d.entryNumber, d.tax]),
                 [['2026-09-20', null, null, '-0.40']],
+                'a void with no entry was not dated on its withdrawal day',
               );
               assert.equal(page.documents.length, 7);
               assert.equal(taxReturnTies(page), false);
