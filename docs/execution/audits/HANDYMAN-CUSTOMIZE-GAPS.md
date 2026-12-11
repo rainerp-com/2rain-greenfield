@@ -34,11 +34,11 @@ Gap discovery, 2026-12-10, from `origin/main` `1875077fb`. **No product code cha
 6. **Parts from the van with a staff approval (H25, H25b, H28b).**
    - Tries: take parts off the van's stock when the Job has "staff approve before sending the estimate".
    - Refusal: `CUSTOMIZE_LINE_STOCK_INVALID: Job's lifecycle is also moved by an approval, so stock cannot be kept in step with it. Remove that, or choose another record type.` The counter sale (no approval) takes stock fine (H28). Cost of the part on the job: `Stock with cost is coming soon; choose quantity only for now.` Price from the item when it is picked: `This version does not support patch kind "addPriceFromItem".`
-   - Closes: let a line-stock record also have an approval move (PARTS-FROM-STOCK follow-up, M); costed stock (PARTS-FROM-STOCK slice 3, L); price from item (G15-PRICE-SELECTION is the design on main, M). The screen form and drafter for line stock is **CUSTOMIZE-FORMS-1** (PR #254); today it is JSON only.
+   - Closes: let a line-stock record also have an approval move (PARTS-FROM-STOCK follow-up, M); costed stock (PARTS-FROM-STOCK slice 3, L); price from item (G15-PRICE-SELECTION is the design on main, M). The screen form and drafter for line stock is **CUSTOMIZE-FORMS-1** (PR #254); re-recorded on TRAIN-6: drafted, quantity only.
    - Also: rental+repair, fabrication, distribution.
 7. **Bill the job: parts and clocked labour (H37, H38).**
    - Tries: "Invoice job" putting the parts and the clocked hours at a rate onto the invoice.
-   - Refusal: `CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Billing lines onto an invoice is not available yet; a later version adds it.` Hours at a rate: `roles.start: ... | source.kind: Invalid discriminator value. Expected 'agreedInterval' | 'bookingPossession'`. A draft invoice *record* can be raised (H37b, JSON only); it does not tax or bill.
+   - Refusal: `CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Billing lines onto an invoice is not available yet; a later version adds it.` Hours at a rate: `roles.start: ... | source.kind: Invalid discriminator value. Expected 'agreedInterval' | 'bookingPossession'`. A draft invoice *record* can be raised (H37b, drafted since CUSTOMIZE-FORMS-2); it does not tax or bill.
    - Closes: **X5-DOCGEN-2** "Bill" (PR #234), plus a time-entries source for the rate plan. Size L. Critical.
    - Also: fabrication (rows 8, 9 of FAB-PROJECT-GAPS), rental+repair, logistics.
 8. **Warranty and callback jobs at no charge (H30, H31).**
@@ -76,15 +76,14 @@ Gap discovery, 2026-12-10, from `origin/main` `1875077fb`. **No product code cha
 
 ### JSON-ONLY (accepted and compiled, but no screen form and no drafter entry; the owner cannot do it)
 
-- Parts from stock (`declareLineStock`, H25-H28): **CUSTOMIZE-FORMS-1** (PR #254).
-- Raise a record from a record (`declareDocumentGeneration`, H26, H29b, H37b): **CUSTOMIZE-FORMS-2** (PR #249).
+- Parts from stock and raise a record (H26, H28, H29b, H37b): moved to YES on TRAIN-6; CUSTOMIZE-FORMS-1/2 draft them.
 - Signature slot and sign link (H33, H34): **SIGN-SLOT-CUSTOMIZE-S3** (PR #253).
 - Estimate template and customer decide link (H22, H23): the decide link has a screen form (X14-S3); the template form exists.
 - Time clock and work log (H16, H17): screen forms (TIME-CLOCK-1, WORK-LOG-1), not in the drafter.
 
 ### YES: the owner can build it (screen form or AI drafter)
 
-Customer fields (H01); **Appliance** record with make, model, serial, purchase date, warranty end, a unique serial and an address (H02, H03); **Job** with problem, priority, type, warranty flag, no-charge flag, skill and area, service address, scheduled start and end, links to customer, appliance, original job, technician and the van's stock location, and a Parts line table with an Item link (H04); a ten-state **lifecycle** (H05); **Technician and Van** with diaries booked by the Job (H08-H09); skill match (H10); **dispatch rows** (H11); **booking set** technician + van together (H12); **route map** (H13); **clock in/out** and **work log** (H16, H17); **Before / After photo** categories (H18); **staff approval** of the estimate (H21); **estimate template** and **customer approve/decline link** (H22, H23); **status link** for the customer (H24); **Parts order** and **Return visit** records raised by a button (H26, H29b); **Counter sale** record that takes stock (H28); **signature and sign link** (H33, H34); **Invoice** as a receivable that posts to the ledger (H35, H36); **cash payment** applied to the invoice (H40); **Maintenance plan** record (H41).
+Customer fields (H01); **Appliance** record with make, model, serial, purchase date, warranty end, a unique serial and an address (H02, H03); **Job** with problem, priority, type, warranty flag, no-charge flag, skill and area, service address, scheduled start and end, links to customer, appliance, original job, technician and the van's stock location, and a Parts line table with an Item link (H04); a ten-state **lifecycle** (H05); **Technician and Van** with diaries booked by the Job (H08-H09); skill match (H10); **dispatch rows** (H11); **booking set** technician + van together (H12); **route map** (H13); **clock in/out** and **work log** (H16, H17); **Before / After photo** categories (H18); **staff approval** of the estimate (H21); **estimate template** and **customer approve/decline link** (H22, H23); **status link** for the customer (H24); **Parts order** and **Return visit** records raised by a button (H26, H29b, H37b); **Counter sale** record that takes stock (H28); **signature and sign link** (H33, H34); **Invoice** as a receivable that posts to the ledger (H35, H36); **cash payment** applied to the invoice (H40); **Maintenance plan** record (H41).
 
 ## What this says in plain language (for the owner)
 
@@ -122,16 +121,16 @@ Each of these is one *general* building block that the other businesses need too
 | H19 | Photos required before Finish | unsupported (smaller blocks) | no | F H R |
 | H20 | Estimate line total and Job parts total | accepted, **compile refuses** (item 5) | yes | F R L H |
 | H21-H24 | Staff approval; template; decide link; status link | accepted (H23 compile) | approval, status, template (DRAFTER-COVERAGE-S1): yes; decide: no | all |
-| H25, H25b | Parts off the van; with cost | refused (item 6) | no | R F D H |
-| H26 | Order a part: a Parts order record raised from the Job | accepted, compile | no | all |
-| H27 | Real purchase order from the Job | refused (smaller blocks) | no | D F H |
-| H28, H28b | Counter sale takes stock; price from item | accepted, compile; unsupported (item 6) | no | D R H |
-| H29, H29b | Return visit: Job raises a Job; as its own record | refused (item 12); accepted, compile | no | R F L H |
+| H25, H25b | Parts off the van; with cost | refused (item 6) | kind yes (CUSTOMIZE-FORMS-1); these variants not drafted | R F D H |
+| H26 | Order a part: a Parts order record raised from the Job | accepted, compile | yes (CUSTOMIZE-FORMS-2) | all |
+| H27 | Real purchase order from the Job | refused (smaller blocks) | kind yes; variant not drafted | D F H |
+| H28, H28b | Counter sale takes stock; price from item | accepted, compile; unsupported (item 6) | H28 yes (CUSTOMIZE-FORMS-1); H28b no | D R H |
+| H29, H29b | Return visit: Job raises a Job; as its own record | refused (item 12); accepted, compile | H29 not drafted; H29b yes (CUSTOMIZE-FORMS-2) | R F L H |
 | H30, H31 | No-charge rule; zero amount if flagged | unsupported; invalid (item 8) | no | R F D H |
 | H33, H34 | Signature slot; customer signs on the phone | accepted | no | all |
 | H35, H36 | Invoice; receivable open item; ledger posting | accepted, compile | yes | all |
-| H37, H37b | Bill the job; raise a draft invoice record | refused (item 7); accepted, compile | no | F R L H |
-| H38 | Labour billed from clocked hours | invalid (item 7) | no | F R L H |
+| H37, H37b | Bill the job; raise a draft invoice record | refused (item 7); accepted, compile | H37 not drafted; H37b yes (CUSTOMIZE-FORMS-2) | F R L H |
+| H38 | Labour billed from clocked hours | invalid (item 7) | kind yes (CUSTOMIZE-FORMS-1); time entries not drafted | F R L H |
 | H39 | Card payment on site | unsupported (item 9) | no | all |
 | H40 | Cash payment applied to the invoice | accepted, compile | yes | all |
 | H41, H42 | Maintenance plan; repeats by itself | accepted; unsupported (item 10) | plan: yes | all |
