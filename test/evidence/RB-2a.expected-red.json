@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "RB-2a",
+  "entries": [
+    {
+      "name": "xlsx-text-never-formula",
+      "claim": "XLSX text is never a formula cell (C1): text from a record cannot run in the reader's spreadsheet.",
+      "file": "packages/runtime/src/xlsx-writer.ts",
+      "original": "  return `<c r=\"${ref}\"${quoted ? ` s=\"${STYLE_QUOTED}\"` : ''} t=\"inlineStr\"><is><t xml:space=\"preserve\">${escapeText(text)}</t></is></c>`;\n",
+      "replacement": "  if (quoted) return `<c r=\"${ref}\"><f>${escapeText(text.slice(1))}</f></c>`;\n  return `<c r=\"${ref}\"${quoted ? ` s=\"${STYLE_QUOTED}\"` : ''} t=\"inlineStr\"><is><t xml:space=\"preserve\">${escapeText(text)}</t></is></c>`;\n",
+      "test": {
+        "files": ["test/unit/xlsx-writer.test.ts"],
+        "namePattern": "^text\\ that\\ a\\ spreadsheet\\ would\\ read\\ as\\ a\\ formula\\ stays\\ text\\ \\(C1\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/xlsx-writer.test.ts",
+          "name": "text that a spreadsheet would read as a formula stays text (C1)",
+          "expected": "became a formula"
+        }
+      ]
+    },
+    {
+      "name": "xlsx-formula-quote-prefix",
+      "claim": "Text with a formula lead (= + - @ tab CR) carries the quote prefix, so editing the cell keeps it text.",
+      "file": "packages/runtime/src/xlsx-writer.ts",
+      "original": "const FORMULA_LEAD = /^[=+\\-@\\t\\r]/u;",
+      "replacement": "const FORMULA_LEAD = /^(?!)/u;",
+      "test": {
+        "files": ["test/unit/xlsx-writer.test.ts"],
+        "namePattern": "^text\\ that\\ a\\ spreadsheet\\ would\\ read\\ as\\ a\\ formula\\ stays\\ text\\ \\(C1\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/xlsx-writer.test.ts",
+          "name": "text that a spreadsheet would read as a formula stays text (C1)",
+          "expected": "lacks the quote prefix"
+        }
+      ]
+    },
+    {
+      "name": "xlsx-money-exact",
+      "claim": "A decimal an IEEE double cannot carry exactly (more than 15 significant digits) is written as exact text, never as a drifting number (amendment 2).",
+      "file": "packages/runtime/src/xlsx-writer.ts",
+      "original": "const MAX_SIGNIFICANT = 15;",
+      "replacement": "const MAX_SIGNIFICANT = 17;",
+      "test": {
+        "files": ["test/unit/xlsx-writer.test.ts"],
+        "namePattern": "^a\\ decimal\\ a\\ double\\ cannot\\ carry\\ exactly\\ is\\ text\\ with\\ its\\ exact\\ digits\\ \\(amendment\\ 2\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/xlsx-writer.test.ts",
+          "name": "a decimal a double cannot carry exactly is text with its exact digits (amendment 2)",
+          "expected": "a 17-digit sum was written as a float number cell"
+        }
+      ]
+    },
+    {
+      "name": "xlsx-date-serial",
+      "claim": "A date is written as its exact Excel serial (no off-by-one day).",
+      "file": "packages/runtime/src/xlsx-writer.ts",
+      "original": "const EXCEL_EPOCH = Date.UTC(1899, 11, 30);",
+      "replacement": "const EXCEL_EPOCH = Date.UTC(1899, 11, 31);",
+      "test": {
+        "files": ["test/unit/xlsx-writer.test.ts"],
+        "namePattern": "^a\\ date\\ is\\ a\\ date\\ serial\\ with\\ a\\ date\\ format\\;\\ before\\ 1900\\-03\\-01\\ it\\ stays\\ ISO\\ text$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/xlsx-writer.test.ts",
+          "name": "a date is a date serial with a date format; before 1900-03-01 it stays ISO text",
+          "expected": "Excel serial of 2026-12-11 is 46367"
+        }
+      ]
+    },
+    {
+      "name": "receipt-bundle-flat-names",
+      "claim": "The signature receipt bundle reader still refuses a nested entry name; the XLSX rule does not widen it (amendment 1).",
+      "file": "packages/postgres-provider/src/stored-zip.ts",
+      "original": "const NAME = /^[A-Za-z0-9._-]{1,64}$/u;",
+      "replacement": "const NAME = /^[A-Za-z0-9._/-]{1,64}$/u;",
+      "test": {
+        "files": ["test/unit/xlsx-writer.test.ts"],
+        "namePattern": "^the\\ receipt\\ bundle\\ keeps\\ its\\ flat\\ entry\\ names\\ \\(amendment\\ 1\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/xlsx-writer.test.ts",
+          "name": "the receipt bundle keeps its flat entry names (amendment 1)",
+          "expected": "the receipt bundle reader admitted a nested entry name"
+        }
+      ]
+    }
+  ]
+}

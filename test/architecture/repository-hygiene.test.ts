@@ -156,6 +156,7 @@ const suiteDefinitions = [
       'test/unit/x3-guarded-moves.test.ts',
       'test/unit/x30-approval-block.test.ts',
       'test/unit/x30-capability-moves.test.ts',
+      'test/unit/xlsx-writer.test.ts',
     ],
     script: 'test:unit',
   },
