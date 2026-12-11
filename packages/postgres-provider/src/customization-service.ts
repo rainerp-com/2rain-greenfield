@@ -1276,7 +1276,7 @@ export class PostgresCustomizationService {
       (client) => readGuideAudience(client, actor),
     );
     const release = await this.#loadRelease(context, releaseId);
-    const parsed = parseCompiledApplication(this.options.compiledApplication);
+    const parsed = this.#checkedIn();
     const index = parsed.applications.findIndex(
       (entry) => entry.compiled.releaseRoot === release.compiled.releaseRoot,
     );
@@ -3116,12 +3116,25 @@ export class PostgresCustomizationService {
   }
 
   /** Read the immutable package and artifacts for an exact, scoped release. */
+  /**
+   * The checked-in lineage, parsed once per service (LEARN-1 S2 review item
+   * 8): the same release objects every request, so the guide's definition
+   * cache (keyed by the definition bytes) hits instead of re-parsing.
+   */
+  #checkedInLineage: ReturnType<typeof parseCompiledApplication> | undefined;
+  #checkedIn(): ReturnType<typeof parseCompiledApplication> {
+    this.#checkedInLineage ??= parseCompiledApplication(
+      this.options.compiledApplication,
+    );
+    return this.#checkedInLineage;
+  }
+
   async #loadRelease(
     context: TrustedRequestContext,
     releaseId: MintedUuid,
   ): Promise<ParsedRelease> {
     const root = await this.#root(context, releaseId);
-    const parsed = parseCompiledApplication(this.options.compiledApplication);
+    const parsed = this.#checkedIn();
     const checkedIn = [parsed.bootstrap, ...parsed.applications].find(
       (release) => release.compiled.releaseRoot === root,
     );

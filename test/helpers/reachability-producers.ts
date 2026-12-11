@@ -163,6 +163,7 @@ export const reachabilityProducers = [
     'test/unit/structure.test.ts',
     'test/unit/acct-doc-baseline.test.ts',
     'test/unit/learn-guide.test.ts',
+    'test/unit/learn-tour.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',

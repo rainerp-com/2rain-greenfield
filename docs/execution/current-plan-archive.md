@@ -85,6 +85,9 @@ carries the detail. No packet is chartered from this table without a user ruling
 | LEARN-1-S1 | 2026-12-11 | The guide lists no workflows or documents the role triggers or receives (LEARN.md §2 content item 5); tasks come from operations only, so a composition-action button is not in the guide either. | [LEARN-1-S1](packets/LEARN-1-S1.md) |
 | LEARN-1-S1 | 2026-12-11 | The guide does not quote a field's declared help text (LEARN.md §1 row "Field help", §2 item 3); fields carry label, required and classified only. | [LEARN-1-S1](packets/LEARN-1-S1.md) |
 | LEARN-1-S1 | 2026-12-11 | The "already holds its access" rule of who may open a guide ignores per-role narrowing, so a person narrowed out of an action can read, as a label, that a smaller role lists it. | [LEARN-1-S1](packets/LEARN-1-S1.md) |
+| LEARN-1-S2 | 2026-12-11 | Data-changing buttons without a tour anchor (task-stage, document editor, board, Clock out, Generate PDF/Attach, approval decisions and others) are listed in the conformance inventory and owed `data-action-id`. | [LEARN-1-S2](packets/LEARN-1-S2.md) |
+| LEARN-1-S2 | 2026-12-11 | Tours do not reach the button of the 52 Admin tasks a composition action runs: the button carries the action id and sits on the composition's screen. | [LEARN-1-S2](packets/LEARN-1-S2.md) |
+| LEARN-1-S2 | 2026-12-11 | LEARN.md §6 (on `packet/LEARN-1-DESIGN`) still says tour state lives in the link; the build keeps it in a cookie. | [LEARN-1-S2](packets/LEARN-1-S2.md) |
 
 ## TRIAGE — 2026-08-13. Read this before the queue.
 
