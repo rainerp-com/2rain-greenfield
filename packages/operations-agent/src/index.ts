@@ -19,11 +19,7 @@ export {
 export {
   lastToolResult,
   scriptedModel,
-  scriptedReader,
   type ConversationEntry,
-  type FileReadPart,
-  type FileReadRequest,
-  type FileReadTurn,
   type ModelAdapter,
   type ModelTurn,
   type ModelUsage,
@@ -59,8 +55,6 @@ export {
   assistantRoute,
   SONNET_MODEL,
   SONNET_PRICES,
-  HAIKU_MODEL,
-  HAIKU_PRICES,
   DEFAULT_ANTHROPIC_MODEL,
   type AnthropicModelOptions,
 } from './anthropic-model.js';
