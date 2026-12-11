@@ -11,17 +11,24 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { DOCGEN_CAPABILITY } from '../../packages/canonical-model/src/document-generation.js';
+import {
+  DOCGEN_BILL_SURFACE_READER,
+  DOCGEN_CAPABILITY,
+  DOCGEN_PER_LINE_SURFACE_READER,
+} from '../../packages/canonical-model/src/document-generation.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { compileOpenItems } from '../helpers/open-item-fixture.js';
 import {
   DOCGEN,
   DOCGEN_JOB,
+  DOCGEN_TICKET,
   docgenJobTypes,
+  docgenTicketTypes,
   docgenTypes,
   raiseJob,
   raiseRepairOrder,
+  raiseTicketPerFinding,
 } from '../helpers/docgen-fixture.js';
 
 type Json = Record<string, unknown>;
@@ -417,5 +424,132 @@ test('CUSTOMIZE-LINK-LATER: the back link added to a published repair order type
     compiled.status,
     'compiled',
     JSON.stringify(compiled.status === 'compiled' ? null : compiled),
+  );
+});
+
+// X5-DOCGEN-3a (docs/design-notes/X5-DOCGEN-3-DESIGN.md §Stored shape, §Cap):
+// one record per source line.
+const ticketTypes = (() => {
+  const outcome = apply(docgenTicketTypes());
+  assert.ok(outcome.status === 'applied', JSON.stringify(outcome));
+  return outcome.authored as Json;
+})();
+const perLine = (target: Json) =>
+  raiseTicketPerFinding({
+    target: { ...(raiseTicketPerFinding().target as Json), ...target },
+  });
+
+test('X5-DOCGEN-3a: a per-line Raise applies, compiles under the per-line reader rung, and records its line table', () => {
+  const outcome = apply(raiseTicketPerFinding(), ticketTypes);
+  assert.ok(outcome.status === 'applied', JSON.stringify(outcome));
+  const generation = (outcome.authored.documentGenerations as Json[]).find(
+    (g) => g.operationId === DOCGEN_TICKET.operation,
+  )!;
+  assert.deepEqual((generation.target as Json).perLine, {
+    relationId: DOCGEN.findingsParent,
+  });
+  const compiled = compileOpenItems(
+    outcome.authored as never,
+    outcome.permissionBindings,
+  ) as unknown as {
+    status: string;
+    bundle: {
+      releaseManifest: {
+        projections: {
+          familyId: string;
+          requiredRuntimeCapability: { minimumVersion: number };
+        }[];
+      };
+    };
+  };
+  assert.equal(compiled.status, 'compiled', JSON.stringify(compiled.status));
+  assert.ok(DOCGEN_PER_LINE_SURFACE_READER > DOCGEN_BILL_SURFACE_READER);
+  assert.ok(
+    compiled.bundle.releaseManifest.projections.some(
+      (p) =>
+        p.familyId ===
+          'northstar.compiler:projection-family.surface-manifest' &&
+        p.requiredRuntimeCapability.minimumVersion >=
+          DOCGEN_PER_LINE_SURFACE_READER,
+    ),
+    'a runtime that cannot parse perLine refuses the release',
+  );
+});
+
+test('X5-DOCGEN-3a: each per-line refusal in its plain sentence', () => {
+  const code = 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID';
+  const cases: [string, Json, string][] = [
+    [
+      'perLine beside lines',
+      perLine({
+        lines: (raiseRepairOrder().target as Json).lines,
+      }),
+      `${code}: Raise work tickets raises one record per line and copies line values into it; it cannot also copy lines into a line table.`,
+    ],
+    [
+      'perLine on every press',
+      perLine({ repeat: 'eachPress' }),
+      `${code}: Raise work tickets raises one record per line once; a line is never raised twice.`,
+    ],
+    [
+      'perLine naming a line table of another record type',
+      perLine({ perLine: { relation: DOCGEN.repairLinesParent } }),
+      `${code}: Choose a line table of Inspection to raise one record per line from.`,
+    ],
+    [
+      'a header map reading a line field without perLine',
+      perLine({ perLine: undefined }),
+      `${code}: Choose a field or link of Inspection to copy from.`,
+    ],
+    [
+      "a header map reading another table's line field",
+      perLine({
+        header: [
+          { from: f('repair_order_lines_part'), to: f('work_ticket_name') },
+        ],
+      }),
+      `${code}: Choose a field or link of Inspection to copy from.`,
+    ],
+  ];
+  for (const [name, member, expected] of cases)
+    assert.equal(refusal(member, ticketTypes), expected, name);
+});
+
+test('X5-DOCGEN-3a: a per-line Raise replays verbatim (recorded IDs and perLine)', () => {
+  const recorded = customization.preparePatchForRecording(
+    customization.CustomizationPatchSchema.parse(raiseTicketPerFinding()),
+  ) as Json;
+  const first = customization.applyCustomizationPatches(ticketTypes, [
+    customization.CustomizationPatchSchema.parse(recorded),
+  ]);
+  const replayed = customization.applyCustomizationPatches(ticketTypes, [
+    customization.CustomizationPatchSchema.parse(
+      JSON.parse(JSON.stringify(recorded)),
+    ),
+  ]);
+  assert.ok(first.status === 'applied' && replayed.status === 'applied');
+  assert.deepEqual(
+    replayed.authored.documentGenerations,
+    first.authored.documentGenerations,
+  );
+  assert.deepEqual((recorded.target as Json).perLine, {
+    relation: DOCGEN.findingsParent,
+  });
+});
+
+test('X5-DOCGEN-3a preview: one record per line, the cap, and pressing again', () => {
+  const outcome = apply(raiseTicketPerFinding(), ticketTypes);
+  assert.ok(outcome.status === 'applied');
+  const text = customization.renderReleaseDiff({
+    diff: { changes: [] } as never,
+    from: normalizeApplicationPackage(ticketTypes) as never,
+    to: normalizeApplicationPackage(outcome.authored as Json) as never,
+    storage: [],
+  }).text;
+  assert.ok(
+    text.includes(
+      '“Raise work tickets” on “Inspection”: creates one “Work ticket” for each line of “Findings”, linked back to it, copying “Part”, “Hours” and “Name”. A press raises up to 25 lines in line order, all or none; pressing again raises only lines not raised yet and says how many are left. A line is raised once while its “Work ticket” is live.',
+    ),
+    text,
   );
 });

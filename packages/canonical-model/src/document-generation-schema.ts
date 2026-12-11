@@ -90,6 +90,11 @@ export interface DocumentGenerationCreateTarget {
         readonly map: readonly DocumentGenerationMapping[];
       }
     | undefined;
+  /**
+   * X5-DOCGEN-3a: one target record per live line of this source line table
+   * (line -> source); the header map may read the line's fields and links.
+   */
+  readonly perLine?: { readonly relationId: string } | undefined;
   readonly repeat: 'once' | 'eachPress';
 }
 
@@ -116,6 +121,7 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
             map: map.min(1),
           })
           .optional(),
+        perLine: z.strictObject({ relationId: canonicalId }).optional(),
         repeat: z.enum(['once', 'eachPress']),
       }),
       z.strictObject({

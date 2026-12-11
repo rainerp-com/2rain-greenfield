@@ -1,0 +1,142 @@
+{
+  "version": 1,
+  "packet": "X5-DOCGEN-3",
+  "entries": [
+    {
+      "name": "docgen3-store-key-by-operation",
+      "claim": "I1, am. 2 (repeated record): the once-store is keyed by what was raised from what (company, source, line, target type), never by the button; keyed by the operation too, a button retired and declared again raises the same finding twice.",
+      "file": "db/migrations/0142_docgen_raised_records.sql",
+      "original": "   coalesce(source_line_id, '00000000-0000-0000-0000-000000000000'::uuid), target_entity_id)\n",
+      "replacement": "   coalesce(source_line_id, '00000000-0000-0000-0000-000000000000'::uuid), target_entity_id, operation_id)\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3 store: keyed by what was raised from what (never the button), and a live raised record is never released",
+          "expected": "retired and declared again, a button raises nothing new"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    },
+    {
+      "name": "docgen3-release-live",
+      "claim": "I1 (repeated record): a raised record frees its line only once it is archived; the store releases nothing the definer does not itself read as archived.",
+      "file": "db/migrations/0142_docgen_raised_records.sql",
+      "original": "  IF archived <> (SELECT count(DISTINCT x) FROM unnest(ids) x) THEN RAISE EXCEPTION 'docgen.releaseRefused'; END IF;\n",
+      "replacement": "  IF archived < 0 THEN RAISE EXCEPTION 'docgen.releaseRefused'; END IF;\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3 store: keyed by what was raised from what (never the button), and a live raised record is never released",
+          "expected": "a live raised ticket is never released"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    },
+    {
+      "name": "docgen3-lock-check-dropped",
+      "claim": "I1 (repeated record): under the per-source key a press re-reads the store and refuses by name the lines another press raised meanwhile; without it two presses at once both create (the store index then fails one with a raw error).",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "          const taken = read.planned.filter((x) => raisedLines.has(x.id));\n",
+      "replacement": "          const taken = read.planned.filter((x) => !x && raisedLines.size < 0);\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a I1: two presses at once raise one set",
+          "expected": "the second press is refused by name"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    },
+    {
+      "name": "docgen3-line-reread-skipped",
+      "claim": "I2 (lost or stale line): under the key each planned line is re-read live at its planned revision; without it a finding archived after the plan is still raised.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "            if (read.planned.some((x) => at.get(x.id) !== x.revision))\n",
+      "replacement": "            if (read.planned.some((x) => !at && x.revision === ''))\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a I2: a finding archived between the plan and the key refuses the press and commits nothing",
+          "expected": "a finding archived after the plan refuses the press"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    },
+    {
+      "name": "docgen3-cap-dropped",
+      "claim": "Cap (am. 5): a press raises at most 25 lines in line order and names how many are left; without the cap the 26th is raised in the same press.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "          const planned = open.slice(0, DOCGEN_PER_LINE_CAP);\n",
+      "replacement": "          const planned = open.slice(0, DOCGEN_PER_LINE_CAP + 1);\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a cap: 26 findings raise 25, then the 26th on the next press",
+          "expected": "a press raises the first 25 findings and says one is left"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    },
+    {
+      "name": "docgen3-further-audit-dropped",
+      "claim": "Batch, am. 3 (missing audit row): each further record of a press is persisted as its own accepted command with its change document; without it only the first raised record has one.",
+      "file": "packages/postgres-provider/src/trust/postgres-trust-service.ts",
+      "original": "      for (const further of attempted.furtherCommands ?? []) {\n",
+      "replacement": "      for (const further of (attempted.furtherCommands ?? []).slice(0, 0)) {\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a I1: one work ticket per finding; a second press raises nothing new; a new finding raises only itself; an archived ticket frees its line",
+          "expected": "each raised ticket has its own change document"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    },
+    {
+      "name": "docgen3-company-from-scope",
+      "claim": "I4 (crossed company): each per-line record is created in the source's STORED company; taking the request's default company refuses company B's press at the create's relation fence, so no wrong-company ticket is written.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "        return { recordId, legalEntityId: company, values, relations };\n",
+      "replacement": "        return { recordId, legalEntityId: '74000000-0000-4000-8000-000000000001', values, relations };\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a I4: an inspection stored in company B raises its tickets in company B",
+          "expected": "PLACEHOLDER"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    },
+    {
+      "name": "docgen3-source-read-skipped",
+      "claim": "Permissions (wider grant): a per-line press needs the source read grant through the read-back; without that gateway check a role holding only the button grant raises from a record it cannot read.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "          readBackDefinition.permissionId,\n",
+      "replacement": "          QUERY_BOUNDARY_PERMISSION_ID,\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a permissions: the ticket button's grant without the inspection read grant is refused",
+          "expected": "without the inspection read grant the ticket button is refused"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    }
+  ]
+}

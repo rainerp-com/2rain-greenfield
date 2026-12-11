@@ -585,3 +585,66 @@ export function billServiceCall(): Record<string, unknown> {
     },
   };
 }
+
+/**
+ * X5-DOCGEN-3a (per-line Raise, rule 17: a test case only): an inspection
+ * raises one work ticket per finding, copying the finding's Part into the
+ * ticket's Name, its Hours, and the inspection's name into Notes.
+ */
+export const DOCGEN_TICKET = {
+  ticket: `${NS}entity.custom_work_ticket`,
+  backLink: `${NS}relation.custom_work_ticket_inspection`,
+  operation: `${NS}operation.custom_inspection_work_ticket_generate`,
+  permission: `${NS}permission.custom_inspection_work_ticket_generate`,
+} as const;
+
+export function docgenTicketTypes() {
+  return {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Work ticket',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Notes', type: 'text' },
+          { label: 'Hours', type: 'decimal', scale: 2 },
+        ],
+      },
+      {
+        kind: 'addLink',
+        entity: DOCGEN_TICKET.ticket,
+        label: 'Inspection',
+        target: DOCGEN.inspection,
+        required: false,
+      },
+    ],
+  };
+}
+
+/** "Raise work tickets": one work ticket per live finding of an inspection. */
+export function raiseTicketPerFinding(
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const f = DOCGEN.field;
+  return {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Raise work tickets',
+    source: DOCGEN.inspection,
+    target: {
+      kind: 'create',
+      entity: DOCGEN_TICKET.ticket,
+      backLink: DOCGEN_TICKET.backLink,
+      header: [
+        { from: f('inspection_lines_part'), to: f('work_ticket_name') },
+        { from: f('inspection_lines_hours'), to: f('work_ticket_hours') },
+        { from: f('inspection_name'), to: f('work_ticket_notes') },
+      ],
+      perLine: { relation: DOCGEN.findingsParent },
+      repeat: 'once',
+    },
+    ...overrides,
+  };
+}

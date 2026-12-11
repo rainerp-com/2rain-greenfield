@@ -1,0 +1,9 @@
+{
+  "packet": "X5-DOCGEN-3",
+  "rationale": {
+    "unobserved": "X5-DOCGEN-3a adds perLine to the create target of documentGenerations (one target record per live line of a source line table). No first-party sample declares one; the Customize member, the shared binder (test/unit/docgen-customize.test.ts) and the docgen Raise PostgreSQL file (test/postgres/docgen-raise.test.ts) exercise it on a tenant-built inspection and work ticket."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].target.perLine.$presence"
+  ]
+}

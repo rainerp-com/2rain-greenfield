@@ -1,4 +1,4 @@
-// postgres-suite: postgres-61 (estimate 360 s)
+// postgres-suite: postgres-61 (estimate 380 s)
 /**
  * X5-DOCGEN slice 1, Raise, on PostgreSQL through the Customize service a
  * person uses (`docs/design-notes/X5-DOCGEN.md` §3 "Record target", N1):
@@ -35,10 +35,13 @@ import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
   DOCGEN,
   DOCGEN_JOB,
+  DOCGEN_TICKET,
   docgenJobTypes,
+  docgenTicketTypes,
   docgenTypes,
   raiseJob,
   raiseRepairOrder,
+  raiseTicketPerFinding,
 } from '../helpers/docgen-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -97,8 +100,18 @@ test(
             },
           );
           await ship(raiseRepairOrder());
-          await ship(docgenJobTypes());
-          await ship(raiseJob());
+          // X5-DOCGEN-3a's work ticket rides the same two activations.
+          await ship({
+            kind: 'changeSet',
+            patches: [
+              ...docgenJobTypes().patches,
+              ...docgenTicketTypes().patches,
+            ],
+          });
+          await ship({
+            kind: 'changeSet',
+            patches: [raiseJob(), raiseTicketPerFinding()],
+          });
 
           const world = worldOver(app.runtime, String(connection.database));
           const succeeded = (result: {
@@ -165,22 +178,26 @@ test(
             );
 
           // Storage, read as the test owner (never through the runtime).
-          const plan = (
-            await pool.query<{
-              plan: {
-                entities: {
-                  entityId: string;
-                  physicalTableName: string;
-                  legalEntity?: { column: string };
-                  columns: { canonicalFieldId: string; physicalName: string }[];
-                }[];
-                relations: {
-                  relationId: string;
-                  relationColumn: { physicalName: string };
-                }[];
-              };
-            }>(
-              `SELECT convert_from(blob.canonical_bytes, 'UTF8')::jsonb AS plan
+          const readPlan = async () =>
+            (
+              await pool.query<{
+                plan: {
+                  entities: {
+                    entityId: string;
+                    physicalTableName: string;
+                    legalEntity?: { column: string };
+                    columns: {
+                      canonicalFieldId: string;
+                      physicalName: string;
+                    }[];
+                  }[];
+                  relations: {
+                    relationId: string;
+                    relationColumn: { physicalName: string };
+                  }[];
+                };
+              }>(
+                `SELECT convert_from(blob.canonical_bytes, 'UTF8')::jsonb AS plan
                  FROM platform.active_release_pointers p
                  JOIN platform.tenant_release_projection_links projection USING (tenant_id, environment_id, release_id)
                  JOIN platform.tenant_release_chunk_links chunk USING (tenant_id, environment_id, release_id, projection_instance_id)
@@ -188,9 +205,10 @@ test(
                   AND blob.artifact_kind = 'projectionChunk'
                 WHERE p.tenant_id = $1
                   AND projection.projection_family_id = 'northstar.compiler:projection-family.storage-target'`,
-              [app.runtime.identity.tenantId],
-            )
-          ).rows[0]!.plan;
+                [app.runtime.identity.tenantId],
+              )
+            ).rows[0]!.plan;
+          const plan = await readPlan();
           const table = (entityId: string) =>
             plan.entities.find((e) => e.entityId === entityId)!;
           const tableName = (entityId: string) =>
@@ -614,6 +632,430 @@ test(
                   'the line link is copied',
                 );
               }
+            },
+          );
+
+          // X5-DOCGEN-3a (docs/design-notes/X5-DOCGEN-3-DESIGN.md): one work
+          // ticket per finding, through the work ticket's own create.
+          const T = DOCGEN_TICKET;
+          const pressTickets = (
+            head: { recordId: string; revision: number },
+            actor: 'manager' | 'buyer' = 'manager',
+            idempotencyKey: string = randomUUID(),
+          ) => press(head, actor, idempotencyKey, T.operation);
+          const tickets = async (inspectionId: string) =>
+            (
+              await pool.query<{
+                record_id: string;
+                name: string;
+                hours: string | null;
+                notes: string | null;
+                company: string;
+              }>(
+                `SELECT record_id::text, ${col(T.ticket, f('work_ticket_name'))} AS name,
+                        ${col(T.ticket, f('work_ticket_hours'))}::text AS hours,
+                        ${col(T.ticket, f('work_ticket_notes'))} AS notes,
+                        ${escapeIdentifier(table(T.ticket).legalEntity!.column)}::text AS company
+                   FROM ${tableName(T.ticket)}
+                  WHERE tenant_id = $1 AND ${rel(T.backLink)} = $2 AND archived_at IS NULL
+                  ORDER BY ${col(T.ticket, f('work_ticket_name'))}, record_id`,
+                [app.runtime.identity.tenantId, inspectionId],
+              )
+            ).rows;
+          const findings = async (inspectionId: string) =>
+            (
+              await pool.query<{ record_id: string; revision: string }>(
+                `SELECT record_id::text, revision::text FROM ${tableName(DOCGEN.findings)}
+                  WHERE tenant_id = $1 AND ${rel(DOCGEN.findingsParent)} = $2 AND archived_at IS NULL
+                  ORDER BY ${col(DOCGEN.findings, f('inspection_lines_line_number'))}`,
+                [app.runtime.identity.tenantId, inspectionId],
+              )
+            ).rows;
+          /** A succeeded per-line press: what it raised and what is left. */
+          const raisedBy = (outcome: unknown) => {
+            succeeded(outcome as { outcome: string });
+            return (
+              outcome as {
+                capabilityResult: {
+                  raised: string[];
+                  left: number;
+                  notes: string[];
+                };
+              }
+            ).capabilityResult;
+          };
+          // Holds the press key of one source (am. 2: per source record) on
+          // a test connection, until `release` is called.
+          const holdKey = async (company: string, sourceId: string) => {
+            const scope = await policyScope();
+            const holder = await pool.connect();
+            const key = JSON.stringify([
+              scope.tenant,
+              scope.environment,
+              company,
+              sourceId,
+            ]);
+            await holder.query(
+              "SELECT pg_advisory_lock(hashtextextended('northstar.docgen:' || $1, 0))",
+              [key],
+            );
+            return {
+              waiting: async (n: number) => {
+                for (let i = 0; i < 600; i += 1) {
+                  const waiting = await pool.query<{ n: string }>(
+                    "SELECT count(*)::text AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted",
+                  );
+                  if (Number(waiting.rows[0]!.n) >= n) return;
+                  await new Promise((done) => setTimeout(done, 100));
+                }
+                throw new Error('the presses never reached the key');
+              },
+              release: async () => {
+                await holder.query(
+                  "SELECT pg_advisory_unlock(hashtextextended('northstar.docgen:' || $1, 0))",
+                  [key],
+                );
+                holder.release();
+              },
+            };
+          };
+
+          await t.test(
+            'X5-DOCGEN-3a I1: one work ticket per finding; a second press raises nothing new; a new finding raises only itself; an archived ticket frees its line',
+            async () => {
+              const ins = await inspection('INS-30 crane', COMPANY, [
+                ['Hose', '1.5', '90'],
+                ['Clamp', '1', '10.25'],
+                ['Belt', '2', '40'],
+              ]);
+              const first = raisedBy(await pressTickets(ins));
+              assert.deepEqual(
+                {
+                  raised: first.raised.length,
+                  left: first.left,
+                  notes: first.notes,
+                },
+                { raised: 3, left: 0, notes: ['Raised 3.'] },
+              );
+              const made = await tickets(ins.recordId);
+              assert.deepEqual(
+                made.map((x) => [x.name, x.hours, x.notes, x.company]),
+                [
+                  ['Belt', '2.00', 'INS-30 crane', COMPANY],
+                  ['Clamp', '1.00', 'INS-30 crane', COMPANY],
+                  ['Hose', '1.50', 'INS-30 crane', COMPANY],
+                ],
+                "each ticket copies its finding's Part and Hours and the inspection's name",
+              );
+              // Every raised record has its own change document (am. 3).
+              const audited = await pool.query<{ n: string }>(
+                `SELECT count(DISTINCT record_id)::text AS n FROM platform.trust_business_change_documents
+                  WHERE tenant_id = $1 AND record_id = ANY($2::text[])`,
+                [app.runtime.identity.tenantId, made.map((x) => x.record_id)],
+              );
+              assert.equal(
+                audited.rows[0]!.n,
+                '3',
+                'each raised ticket has its own change document',
+              );
+              await assert.rejects(
+                pressTickets(ins),
+                /Raise work tickets: nothing new to raise on this record\./u,
+                'a second press raises nothing new',
+              );
+              assert.equal((await tickets(ins.recordId)).length, 3);
+              succeeded(
+                await world.invoke('custom_inspection_lines_create', {
+                  recordId: randomUUID(),
+                  legalEntityId: COMPANY,
+                  values: {
+                    [f('inspection_lines_line_number')]: '4',
+                    [f('inspection_lines_part')]: 'Valve',
+                    [f('inspection_lines_hours')]: '0.5',
+                  },
+                  relations: { [DOCGEN.findingsParent]: ins.recordId },
+                }),
+              );
+              const second = raisedBy(await pressTickets(ins));
+              assert.equal(second.raised.length, 1, 'only the new finding');
+              assert.deepEqual(
+                (await tickets(ins.recordId)).map((x) => x.name),
+                ['Belt', 'Clamp', 'Hose', 'Valve'],
+              );
+              // An archived ticket frees its finding for the next press.
+              const belt = made[0]!;
+              succeeded(
+                await world.invoke('custom_work_ticket_archive', {
+                  recordId: belt.record_id,
+                  expectedRevision: Number(
+                    (
+                      await pool.query<{ revision: string }>(
+                        `SELECT revision::text FROM ${tableName(T.ticket)} WHERE tenant_id = $1 AND record_id = $2`,
+                        [app.runtime.identity.tenantId, belt.record_id],
+                      )
+                    ).rows[0]!.revision,
+                  ),
+                }),
+              );
+              const third = raisedBy(await pressTickets(ins));
+              assert.equal(third.raised.length, 1, 'the freed finding only');
+              assert.deepEqual(
+                (await tickets(ins.recordId)).map((x) => x.name),
+                ['Belt', 'Clamp', 'Hose', 'Valve'],
+              );
+            },
+          );
+
+          await t.test(
+            'X5-DOCGEN-3a I2: one finding whose ticket refuses commits no ticket',
+            async () => {
+              // The second finding has no Part, so its ticket has no Name.
+              const ins = await inspection('INS-31 lift', COMPANY, [
+                ['Hose', '1', '90'],
+              ]);
+              succeeded(
+                await world.invoke('custom_inspection_lines_create', {
+                  recordId: randomUUID(),
+                  legalEntityId: COMPANY,
+                  values: {
+                    [f('inspection_lines_line_number')]: '2',
+                    [f('inspection_lines_hours')]: '1',
+                  },
+                  relations: { [DOCGEN.findingsParent]: ins.recordId },
+                }),
+              );
+              succeeded(
+                await world.invoke('custom_inspection_lines_create', {
+                  recordId: randomUUID(),
+                  legalEntityId: COMPANY,
+                  values: {
+                    [f('inspection_lines_line_number')]: '3',
+                    [f('inspection_lines_part')]: 'Belt',
+                  },
+                  relations: { [DOCGEN.findingsParent]: ins.recordId },
+                }),
+              );
+              await assert.rejects(pressTickets(ins));
+              assert.deepEqual(
+                await tickets(ins.recordId),
+                [],
+                'all or none: no ticket is made when one refuses',
+              );
+            },
+          );
+
+          await t.test(
+            'X5-DOCGEN-3a I2: a finding archived between the plan and the key refuses the press and commits nothing',
+            async () => {
+              const ins = await inspection('INS-32 hoist', COMPANY, [
+                ['Hose', '1', '90'],
+                ['Clamp', '1', '10'],
+              ]);
+              const lines = await findings(ins.recordId);
+              const key = await holdKey(COMPANY, ins.recordId);
+              const pending = pressTickets(ins);
+              pending.catch(() => undefined);
+              await key.waiting(1);
+              succeeded(
+                await world.invoke('custom_inspection_lines_archive', {
+                  recordId: lines[1]!.record_id,
+                  expectedRevision: Number(lines[1]!.revision),
+                }),
+              );
+              await key.release();
+              await assert.rejects(
+                pending,
+                /Something changed on this record/u,
+                'a finding archived after the plan refuses the press',
+              );
+              assert.deepEqual(await tickets(ins.recordId), []);
+            },
+          );
+
+          await t.test(
+            'X5-DOCGEN-3a I1: two presses at once raise one set',
+            async () => {
+              const ins = await inspection('INS-33 winch', COMPANY, [
+                ['Hose', '1', '90'],
+                ['Clamp', '1', '10'],
+                ['Belt', '1', '40'],
+              ]);
+              const key = await holdKey(COMPANY, ins.recordId);
+              const presses = [pressTickets(ins), pressTickets(ins)];
+              for (const p of presses) p.catch(() => undefined);
+              await key.waiting(2);
+              await key.release();
+              const settled = await Promise.allSettled(presses);
+              assert.deepEqual(settled.map((x) => x.status).sort(), [
+                'fulfilled',
+                'rejected',
+              ]);
+              const refusedPress = settled.find(
+                (x) => x.status === 'rejected',
+              ) as PromiseRejectedResult;
+              assert.match(
+                String(refusedPress.reason),
+                /nothing new to raise on this record/u,
+                'the second press is refused by name',
+              );
+              assert.equal(
+                (await tickets(ins.recordId)).length,
+                3,
+                'one ticket per finding, never two',
+              );
+            },
+          );
+
+          await t.test(
+            'X5-DOCGEN-3a cap: 26 findings raise 25, then the 26th on the next press',
+            async () => {
+              const ins = await inspection(
+                'INS-34 fleet',
+                COMPANY,
+                Array.from(
+                  { length: 26 },
+                  (_, k) =>
+                    [`Part ${String(k + 1).padStart(2, '0')}`, '1', '1'] as [
+                      string,
+                      string,
+                      string,
+                    ],
+                ),
+              );
+              const first = raisedBy(await pressTickets(ins));
+              assert.deepEqual(
+                {
+                  raised: first.raised.length,
+                  left: first.left,
+                  notes: first.notes,
+                },
+                {
+                  raised: 25,
+                  left: 1,
+                  notes: ['Raised 25; 1 line is left, press again.'],
+                },
+                'a press raises the first 25 findings and says one is left',
+              );
+              const names = (await tickets(ins.recordId)).map((x) => x.name);
+              assert.equal(names.length, 25);
+              assert.ok(
+                !names.includes('Part 26'),
+                'the first 25 in line order',
+              );
+              const second = raisedBy(await pressTickets(ins));
+              assert.deepEqual(
+                { raised: second.raised.length, left: second.left },
+                { raised: 1, left: 0 },
+              );
+              assert.equal((await tickets(ins.recordId)).length, 26);
+            },
+          );
+
+          await t.test(
+            'X5-DOCGEN-3a I4: an inspection stored in company B raises its tickets in company B',
+            async () => {
+              const ins = await inspection('INS-35 loader', companyB, [
+                ['Filter', '0.5', '80'],
+                ['Seal', '1', '30'],
+              ]);
+              raisedBy(await pressTickets(ins));
+              assert.deepEqual(
+                (await tickets(ins.recordId)).map((x) => x.company),
+                [companyB, companyB],
+                "each ticket's company is the inspection's stored company",
+              );
+            },
+          );
+
+          await t.test(
+            "X5-DOCGEN-3a permissions: the ticket button's grant without the inspection read grant is refused",
+            async () => {
+              await grant(`${NS}permission.custom_inspection_read`, true);
+              try {
+                const ins = await inspection('INS-36 pump', COMPANY, [
+                  ['Seal', '1', '30'],
+                ]);
+                await assert.rejects(
+                  pressTickets(ins, 'buyer'),
+                  (error: unknown) =>
+                    /denied|policy/iu.test(
+                      `${String((error as { code?: unknown }).code)} ${String(error)}`,
+                    ),
+                  'without the inspection read grant the ticket button is refused',
+                );
+                assert.deepEqual(await tickets(ins.recordId), []);
+              } finally {
+                await grant(`${NS}permission.custom_inspection_read`, false);
+              }
+            },
+          );
+
+          await t.test(
+            'X5-DOCGEN-3 store: keyed by what was raised from what (never the button), and a live raised record is never released',
+            async () => {
+              const ins = await inspection('INS-37 drill', COMPANY, [
+                ['Bit', '1', '5'],
+              ]);
+              raisedBy(await pressTickets(ins));
+              const [raisedTicket] = await tickets(ins.recordId);
+              const [line] = await findings(ins.recordId);
+              const hand = randomUUID();
+              succeeded(
+                await world.invoke('custom_work_ticket_create', {
+                  recordId: hand,
+                  legalEntityId: COMPANY,
+                  values: { [f('work_ticket_name')]: 'By hand' },
+                  relations: {},
+                }),
+              );
+              const scope = await policyScope();
+              const inTrustedScope = async (sql: string, values: unknown[]) => {
+                const client = await pool.connect();
+                try {
+                  await client.query('BEGIN');
+                  await client.query(
+                    "SELECT set_config('north_star.tenant_id', $1, true), set_config('north_star.environment_id', $2, true)",
+                    [scope.tenant, scope.environment],
+                  );
+                  await client.query(sql, values);
+                } finally {
+                  await client.query('ROLLBACK');
+                  client.release();
+                }
+              };
+              // A second button (another operation) raising the same finding
+              // into the same record type is refused by the store's key.
+              await assert.rejects(
+                inTrustedScope('SELECT platform.docgen_record_raised($1, $2)', [
+                  table(T.ticket).physicalTableName,
+                  JSON.stringify([
+                    {
+                      legalEntityId: COMPANY,
+                      sourceEntityId: DOCGEN.inspection,
+                      sourceRecordId: ins.recordId,
+                      sourceLineId: line!.record_id,
+                      targetEntityId: T.ticket,
+                      targetRecordId: hand,
+                      operationId: `${NS}operation.custom_inspection_work_ticket_again_generate`,
+                      requestKey: randomUUID(),
+                    },
+                  ]),
+                ]),
+                /docgen\.alreadyRaised/u,
+                'retired and declared again, a button raises nothing new',
+              );
+              await assert.rejects(
+                inTrustedScope(
+                  'SELECT platform.docgen_release_raised($1, $2, $3::uuid[])',
+                  [
+                    table(T.ticket).physicalTableName,
+                    T.ticket,
+                    [raisedTicket!.record_id],
+                  ],
+                ),
+                /docgen\.releaseRefused/u,
+                'a live raised ticket is never released',
+              );
             },
           );
         } finally {

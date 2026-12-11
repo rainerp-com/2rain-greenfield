@@ -26,10 +26,10 @@
     },
     {
       "name": "docgen1-once-dropped",
-      "claim": "D1 (repeated record): repeat once refuses while a live target links back; without the check a second press creates a second repair order.",
+      "claim": "D1 (repeated record): repeat once refuses by name while a live raised record stands (X5-DOCGEN-3: read from the once-store, or the back link for a record raised before it); without the check a second press is not refused by name (the store's index then fails it).",
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
-      "original": "          if (found.rows.length > 0)\n",
-      "replacement": "          if (found.rows.length > 1)\n",
+      "original": "        if (found.length > 0)\n",
+      "replacement": "        if (found.length > 1)\n",
       "test": {
         "files": ["test/postgres/docgen-raise.test.ts"]
       },
@@ -50,8 +50,8 @@
       "name": "docgen1-company-from-scope",
       "claim": "D2 (crossed company): the target is created in the source's STORED company. Taking the request's default company instead makes company B's press fail: the back link to a company B inspection is refused in company A by the create's own relation fence, so no wrong-company repair order is written (D2 then cannot pass).",
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
-      "original": "        legalEntityId: company,\n",
-      "replacement": "        legalEntityId: '74000000-0000-4000-8000-000000000001',\n",
+      "original": "        return { recordId, legalEntityId: company, values, relations };\n",
+      "replacement": "        return { recordId, legalEntityId: '74000000-0000-4000-8000-000000000001', values, relations };\n",
       "test": {
         "files": ["test/postgres/docgen-raise.test.ts"]
       },
@@ -228,8 +228,8 @@
       "name": "docgen1-each-press-as-once",
       "claim": "C3 (refused press): repeat eachPress raises a record on every press; checking \"already raised\" for it refuses the second.",
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
-      "original": "          if (target.repeat !== 'once') return;\n",
-      "replacement": "          if (target.repeat === ('never' as string)) return;\n",
+      "original": "        if (!once) return;\n",
+      "replacement": "        if (String(once) === 'never') return;\n",
       "test": {
         "files": ["test/postgres/docgen-raise.test.ts"]
       },
@@ -262,8 +262,8 @@
       "name": "docgen1-retry-not-replayed",
       "claim": "P5: the raised record ID is derived from the press request key, so a retry replays the create receipt; a fresh ID per attempt makes the retry fail.",
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
-      "original": "      const recordId = pressRecordId(\n",
-      "replacement": "      const recordId = globalThis.crypto.randomUUID() || pressRecordId(\n",
+      "original": "              line: undefined,\n              recordId: pressRecordId(\n",
+      "replacement": "              line: undefined,\n              recordId: globalThis.crypto.randomUUID() || pressRecordId(\n",
       "test": {
         "files": ["test/postgres/docgen-raise.test.ts"]
       },

@@ -74,6 +74,11 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
       backLink: id,
       header: map,
       lines: z.strictObject({ from: id, to: id, map: map.min(1) }).optional(),
+      /**
+       * X5-DOCGEN-3a: one record per live line of this source line table;
+       * the header map may then copy the line's fields and links.
+       */
+      perLine: z.strictObject({ relation: id }).optional(),
       repeat: z.enum(['once', 'eachPress']).default('once'),
     }),
     z.strictObject({

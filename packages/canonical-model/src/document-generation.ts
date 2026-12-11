@@ -47,6 +47,13 @@ export const DOCGEN_LINE_CAP = 100;
  * parse it, so it is refused below this rung.
  */
 export const DOCGEN_BILL_SURFACE_READER = 107;
+/**
+ * Surface manifest reader rung of a release declaring a per-line Raise
+ * (X5-DOCGEN-3a, `perLine`): a runtime that cannot parse it refuses it.
+ */
+export const DOCGEN_PER_LINE_SURFACE_READER = 109;
+/** Most records one per-line press raises (design note §Cap, am. 5). */
+export const DOCGEN_PER_LINE_CAP = 25;
 /** Most header cells one supplied row may be fenced on (0141 header_fence). */
 export const DOCGEN_HEADER_FENCE_CAP = 12;
 
@@ -214,20 +221,33 @@ function amountProblem(
 function mappingProblem(
   def: Def,
   map: readonly DocumentGenerationMapping[],
-  from: Holder,
+  fromHolders: Holder | readonly Holder[],
   to: Holder,
   skip: ReadonlySet<string>,
   copied: ReadonlyMap<string, string>,
 ): string | null {
+  // X5-DOCGEN-3a: a per-line header map reads the source header or its line.
+  const froms = Array.isArray(fromHolders)
+    ? (fromHolders as readonly Holder[])
+    : [fromHolders as Holder];
+  const from = froms[0]!;
+  const fromIds = new Set(froms.map((h) => h.entityId));
   const fieldOf = (entityId: string, id: string) =>
     def.fields.find(
-      (f) => f.fieldId === id && f.entity.targetId === entityId && isActive(f),
+      (f) =>
+        f.fieldId === id &&
+        (entityId === from.entityId
+          ? fromIds.has(f.entity.targetId)
+          : f.entity.targetId === entityId) &&
+        isActive(f),
     );
   const linkOf = (entityId: string, id: string) =>
     def.relations.find(
       (r) =>
         r.relationId === id &&
-        r.sourceEntity.targetId === entityId &&
+        (entityId === from.entityId
+          ? fromIds.has(r.sourceEntity.targetId)
+          : r.sourceEntity.targetId === entityId) &&
         r.ownership === 'reference' &&
         isActive(r),
     );
@@ -376,6 +396,17 @@ export function documentGenerationProblem(
     if (decl.gateStateIds.some((s) => !states.has(s)))
       return `Choose states of ${source.label} for when the button can be used.`;
   }
+  // X5-DOCGEN-3a (design note §Stored shape): one record per source line.
+  let perLine: Holder | undefined;
+  if (create.perLine) {
+    if (create.lines)
+      return `${decl.label} raises one record per line and copies line values into it; it cannot also copy lines into a line table.`;
+    if (create.repeat !== 'once')
+      return `${decl.label} raises one record per line once; a line is never raised twice.`;
+    perLine = lineTable(v6, source.entityId, create.perLine.relationId);
+    if (!perLine)
+      return `Choose a line table of ${source.label} to raise one record per line from.`;
+  }
   // Every copy of the button, target to source (header and line IDs differ).
   const copied = new Map(
     [...create.header, ...(create.lines?.map ?? [])].map(
@@ -385,7 +416,7 @@ export function documentGenerationProblem(
   const headerProblem = mappingProblem(
     v6,
     create.header,
-    source,
+    perLine ? [source, perLine] : source,
     target,
     new Set([back.relationId]),
     copied,

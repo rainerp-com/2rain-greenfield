@@ -9,6 +9,7 @@ import {
 import {
   DOCGEN_CAPABILITY,
   DOCGEN_LINE_CAP,
+  DOCGEN_PER_LINE_CAP,
   docgenLineNumberFieldId,
   documentGenerationSchemas,
   type DocumentGenerationDeclaration,
@@ -269,18 +270,72 @@ function docgenExecutor(
       if (target.lines && (!lineSource || !lineTarget)) throw unbound();
       const sourceLines = lineSource && entityOf(lineSource.sourceEntityId);
       const targetLines = lineTarget && entityOf(lineTarget.sourceEntityId);
+      // X5-DOCGEN-3a: one record per live line of `perLine` (line -> source).
+      const perLineRelation =
+        target.perLine &&
+        storage.relations.find(
+          (x) => x.relationId === target.perLine!.relationId,
+        );
+      if (target.perLine && !perLineRelation) throw unbound();
+      const perLine =
+        perLineRelation && entityOf(perLineRelation.sourceEntityId);
+      // A header map `from` names a field or link of the source header or,
+      // per line, of the line (canonical IDs name their own record type).
+      const onLine = (id: string) =>
+        !!perLine &&
+        (perLine.columns.some((c) => c.canonicalFieldId === id) ||
+          storage.relations.some(
+            (x) => x.relationId === id && x.sourceEntityId === perLine.entityId,
+          ));
+      // Once-store (design note §Store): what was raised from what.
+      const once = target.repeat === 'once' || !!perLine;
 
       // The source at the reviewed revision, in its stored company, and its
       // lines, on one connection that is released before the create starts.
       const sourceTable = fulfillmentTable(source);
       const companyColumn = identifier(source.legalEntity!.column);
+      const createdTable = fulfillmentTable(created);
+      const liveTargets = async (
+        client: PoolClient,
+        ids: readonly string[],
+      ): Promise<Set<string>> =>
+        ids.length === 0
+          ? new Set()
+          : new Set(
+              (
+                await withModuleRuntimeRole(client, () =>
+                  client.query<{ record_id: string }>(
+                    `SELECT record_id::text FROM ${createdTable}
+                      WHERE tenant_id=$1 AND environment_id=$2
+                        AND record_id = ANY($3::uuid[]) AND archived_at IS NULL`,
+                    [...scope, ids],
+                  ),
+                )
+              ).rows.map((x) => x.record_id),
+            );
+      /** The store's live rows for this source and target type. */
+      const raisedRows = async (client: PoolClient) =>
+        (
+          await client.query<{
+            source_line_id: string | null;
+            target_entity_id: string;
+            target_record_id: string;
+          }>(
+            'SELECT source_line_id::text, target_entity_id, target_record_id::text FROM platform.docgen_raised_for($1,$2)',
+            [company, sourceId],
+          )
+        ).rows.filter((x) => x.target_entity_id === target.entityId);
       const read = await withTrustedRequestTransaction(
         ctx.pool,
         r.context,
-        (client) =>
-          withModuleRuntimeRole(client, async () => {
+        async (client) => {
+          const plan = await withModuleRuntimeRole(client, async () => {
             const headerColumns = target.header.map(({ from }) =>
-              isRelation(from) ? relationColumn(from) : column(source, from),
+              onLine(from)
+                ? 'NULL'
+                : isRelation(from)
+                  ? relationColumn(from)
+                  : column(source, from),
             );
             // The lifecycle state is the column its moves write (a
             // Customize lifecycle stores it as a plain field).
@@ -343,35 +398,91 @@ function docgenExecutor(
                 )
               ).rows.map((x) => x.values);
             }
-            return { values: row.values, lines };
-          }),
+            // X5-DOCGEN-3a: every live line of the per-line table, in line
+            // order, with its revision (re-read under the key) and the
+            // header map's line cells.
+            let each: {
+              id: string;
+              revision: string;
+              values: (string | null)[];
+            }[] = [];
+            if (perLine && perLineRelation) {
+              const cells = target.header.map(({ from }) =>
+                !onLine(from)
+                  ? 'NULL'
+                  : isRelation(from)
+                    ? relationColumn(from)
+                    : column(perLine, from),
+              );
+              const numberField = docgenLineNumberFieldId(perLine.entityId);
+              const order = perLine.columns.some(
+                (c) => c.canonicalFieldId === numberField,
+              )
+                ? `${column(perLine, numberField)}, record_id`
+                : 'record_id';
+              each = (
+                await client.query<{
+                  id: string;
+                  revision: string;
+                  values: (string | null)[];
+                }>(
+                  `SELECT record_id::text AS id, revision::text AS revision,
+                          ARRAY[${cells.map((c) => `${c}::text`).join(',') || 'NULL'}]::text[] AS values
+                     FROM ${fulfillmentTable(perLine)}
+                    WHERE tenant_id=$1 AND environment_id=$2
+                      AND ${identifier(perLineRelation.relationColumn.physicalName)}=$3
+                      AND archived_at IS NULL
+                    ORDER BY ${order}`,
+                  [...scope, sourceId],
+                )
+              ).rows;
+            }
+            return { values: row.values, lines, each };
+          });
+          if (!perLine) return { ...plan, planned: [], left: 0 };
+          // The plan: lines with no live raised record, in line order.
+          const rows = await raisedRows(client);
+          const live = await liveTargets(
+            client,
+            rows.map((x) => x.target_record_id),
+          );
+          const raisedLines = new Set(
+            rows
+              .filter((x) => live.has(x.target_record_id))
+              .map((x) => x.source_line_id),
+          );
+          const open = plan.each.filter((line) => !raisedLines.has(line.id));
+          if (open.length === 0)
+            refused(
+              `${generation.label}: nothing new to raise on this record.`,
+            );
+          const planned = open.slice(0, DOCGEN_PER_LINE_CAP);
+          return { ...plan, planned, left: open.length - planned.length };
+        },
       );
       if (read.lines.length > DOCGEN_LINE_CAP)
         refused(
           `This record has more than ${String(DOCGEN_LINE_CAP)} lines; ${generation.label} copies up to ${String(DOCGEN_LINE_CAP)}.`,
         );
-      const values: Record<string, ImmutableJsonValue> = {};
-      const relations: Record<string, string> = {
-        [target.backLinkRelationId]: sourceId,
-      };
-      target.header.forEach(({ to }, k) => {
-        const raw = read.values[k] ?? null;
-        if (raw === null) return;
-        if (isRelation(to)) relations[to] = raw;
-        else {
-          const value = inputValue(created, to, raw);
-          if (value !== undefined) values[to] = value;
-        }
-      });
-      const recordId = pressRecordId(
-        r.definition.operationId,
-        r.idempotencyKey,
-      );
-      const input = {
-        recordId,
-        legalEntityId: company,
-        values,
-        relations,
+      /** The create input of one target record (per line: that line's). */
+      const inputFor = (
+        recordId: string,
+        lineValues: readonly (string | null)[] | undefined,
+      ) => {
+        const values: Record<string, ImmutableJsonValue> = {};
+        const relations: Record<string, string> = {
+          [target.backLinkRelationId]: sourceId,
+        };
+        target.header.forEach(({ from, to }, k) => {
+          const raw = (onLine(from) ? lineValues?.[k] : read.values[k]) ?? null;
+          if (raw === null) return;
+          if (isRelation(to)) relations[to] = raw;
+          else {
+            const value = inputValue(created, to, raw);
+            if (value !== undefined) values[to] = value;
+          }
+        });
+        return { recordId, legalEntityId: company, values, relations };
       };
       // Fix round 1 (P2): a line link is copied into the line's own create
       // input, where the line create's relation checks apply as for a person.
@@ -401,30 +512,64 @@ function docgenExecutor(
         )
           ? docgenLineNumberFieldId(targetLines.entityId)
           : undefined;
-      const request: SemanticOperationExecutionRequest = Object.freeze({
-        channel: r.channel,
-        context: r.context,
-        definition: createOp as RegisteredRecordOperationDefinition,
-        idempotencyKey: r.idempotencyKey,
-        input,
-        inputDigest: digestOperationInput(input),
-        parentGuards: parentGuardsFromCatalog(catalog),
-        policyVersion: r.policyVersion,
-        readBackDefinition: createRead,
-        view: r.view,
-      });
-      // The generation key (tenant, environment, company, generation,
-      // source) is a TRANSACTION lock on the create's own connection, taken
-      // after its write fence on a receipt miss; "already raised" and the
-      // revision are read under it. A retry of a made press replays the
-      // create's receipt before this runs (P5); the key ends with the
-      // create's transaction, so no lost session can release it early (P4).
-      const key = JSON.stringify([
-        ...scope,
-        company,
-        generation.operationId,
-        sourceId,
-      ]);
+      const requestFor = (
+        input: ReturnType<typeof inputFor>,
+        idempotencyKey: string,
+      ): SemanticOperationExecutionRequest =>
+        Object.freeze({
+          channel: r.channel,
+          context: r.context,
+          definition: createOp as RegisteredRecordOperationDefinition,
+          idempotencyKey,
+          input,
+          inputDigest: digestOperationInput(input),
+          parentGuards: parentGuardsFromCatalog(catalog),
+          policyVersion: r.policyVersion,
+          readBackDefinition: createRead,
+          view: r.view,
+        });
+      // Batch (design note §Batch): record IDs from (operation, request key,
+      // line); the first record is the receipt's, the others ride with it.
+      const made = perLine
+        ? read.planned.map((line) => ({
+            line,
+            recordId: pressRecordId(
+              r.definition.operationId,
+              `${r.idempotencyKey}\u0000${line.id}`,
+            ),
+          }))
+        : [
+            {
+              line: undefined,
+              recordId: pressRecordId(
+                r.definition.operationId,
+                r.idempotencyKey,
+              ),
+            },
+          ];
+      const [first, ...others] = made;
+      const request = requestFor(
+        inputFor(first!.recordId, first!.line?.values),
+        r.idempotencyKey,
+      );
+      const further = others.map(({ line, recordId }) => ({
+        request: requestFor(
+          inputFor(recordId, line?.values),
+          pressRecordId(
+            `${r.definition.operationId}:request`,
+            `${r.idempotencyKey}\u0000${line!.id}`,
+          ),
+        ),
+        rows: [],
+      }));
+      // The generation key (tenant, environment, company, source) is a
+      // TRANSACTION lock on the create's own connection, taken after its
+      // write fence on a receipt miss; the revision, the planned lines and
+      // the once-store are read under it (am. 2: per source record, never
+      // per generation or line, so every button on one source serializes).
+      // A retry of a made press replays the create's receipt before this
+      // runs (P5); the key ends with the create's transaction (P4).
+      const key = JSON.stringify([...scope, company, sourceId]);
       const serialize = async (client: PoolClient) => {
         await client.query(
           "SELECT pg_advisory_xact_lock(hashtextextended('northstar.docgen:' || $1, 0))",
@@ -439,21 +584,91 @@ function docgenExecutor(
           );
           if (Number(current.rows[0]?.revision) !== expectedRevision)
             refused(STALE);
-          // Q: once means once, while a live target links back.
-          if (target.repeat !== 'once') return;
-          const found = await client.query<{ record_id: string }>(
-            `SELECT record_id::text FROM ${fulfillmentTable(created)}
-              WHERE tenant_id=$1 AND environment_id=$2
-                AND ${relationColumn(target.backLinkRelationId)}=$3 AND archived_at IS NULL
-              LIMIT 1`,
-            [...scope, sourceId],
-          );
-          if (found.rows.length > 0)
-            refused(
-              `${generation.label}: this record already raised one; open it from the link on that record.`,
+          // I2 (am. 3): each planned line still live at its planned revision.
+          if (perLine && perLineRelation) {
+            const now = await client.query<{ id: string; revision: string }>(
+              `SELECT record_id::text AS id, revision::text AS revision
+                 FROM ${fulfillmentTable(perLine)}
+                WHERE tenant_id=$1 AND environment_id=$2
+                  AND ${identifier(perLineRelation.relationColumn.physicalName)}=$3
+                  AND record_id = ANY($4::uuid[]) AND archived_at IS NULL`,
+              [...scope, sourceId, read.planned.map((x) => x.id)],
             );
+            const at = new Map(now.rows.map((x) => [x.id, x.revision]));
+            if (read.planned.some((x) => at.get(x.id) !== x.revision))
+              refused(STALE);
+          }
         });
+        if (!once) return;
+        // I1: the once-store. A raised record archived since its raise
+        // releases its row (the definer re-checks that it is archived).
+        const stored = await raisedRows(client);
+        const live = await liveTargets(
+          client,
+          stored.map((x) => x.target_record_id),
+        );
+        const archived = stored
+          .filter((x) => !live.has(x.target_record_id))
+          .map((x) => x.target_record_id);
+        if (archived.length > 0)
+          await client.query(
+            'SELECT platform.docgen_release_raised($1,$2,$3::uuid[])',
+            [created.physicalTableName, target.entityId, archived],
+          );
+        const raisedLines = new Set(
+          stored
+            .filter((x) => live.has(x.target_record_id))
+            .map((x) => x.source_line_id),
+        );
+        if (perLine) {
+          const taken = read.planned.filter((x) => raisedLines.has(x.id));
+          if (taken.length === read.planned.length)
+            refused(
+              `${generation.label}: nothing new to raise on this record.`,
+            );
+          if (taken.length > 0) refused(STALE);
+          return;
+        }
+        // Q: once means once, while a live raised record stands (the store)
+        // or, for a record raised before the store, links back.
+        const found = raisedLines.has(null)
+          ? [true]
+          : (
+              await withModuleRuntimeRole(client, () =>
+                client.query<{ record_id: string }>(
+                  `SELECT record_id::text FROM ${createdTable}
+                    WHERE tenant_id=$1 AND environment_id=$2
+                      AND ${relationColumn(target.backLinkRelationId)}=$3 AND archived_at IS NULL
+                    LIMIT 1`,
+                  [...scope, sourceId],
+                ),
+              )
+            ).rows;
+        if (found.length > 0)
+          refused(
+            `${generation.label}: this record already raised one; open it from the link on that record.`,
+          );
       };
+      // The store rows, written after every record of the press is made.
+      const afterCreates = once
+        ? async (client: PoolClient) => {
+            await client.query('SELECT platform.docgen_record_raised($1,$2)', [
+              created.physicalTableName,
+              JSON.stringify(
+                made.map(({ line, recordId }) => ({
+                  legalEntityId: company,
+                  sourceEntityId: source.entityId,
+                  sourceRecordId: sourceId,
+                  sourceLineId: line?.id ?? null,
+                  targetEntityId: target.entityId,
+                  targetRecordId: recordId,
+                  operationId: r.definition.operationId,
+                  requestKey: r.idempotencyKey,
+                })),
+              ),
+            ]);
+          }
+        : undefined;
       const result = await raisedCreate(request, {
         lines:
           targetLines && lineTarget
@@ -465,6 +680,8 @@ function docgenExecutor(
             : undefined,
         rows,
         serialize,
+        further,
+        afterCreates,
       });
       // n3: a refused press answers as the button, not the inner create.
       if (result.outcome !== 'succeeded')
@@ -480,6 +697,17 @@ function docgenExecutor(
         operationId: r.definition.operationId,
         readBack:
           readBack.outcome === 'exact' ? (readBack.records[0] ?? null) : null,
+        ...(perLine && {
+          capabilityResult: {
+            raised: made.map((x) => x.recordId),
+            left: read.left,
+            notes: [
+              read.left > 0
+                ? `Raised ${String(made.length)}; ${String(read.left)} ${read.left === 1 ? 'line is' : 'lines are'} left, press again.`
+                : `Raised ${String(made.length)}.`,
+            ],
+          },
+        }),
       };
     },
   };

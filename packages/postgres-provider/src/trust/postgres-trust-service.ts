@@ -66,6 +66,13 @@ export type IdempotentBusinessMutation<TMutationResult> = (
   readonly command: AcceptedMutationCommand;
   readonly mutationResult: TMutationResult;
   readonly afterReceipt?: BusinessMutation<void>;
+  /**
+   * X5-DOCGEN-3 (per-line Raise): further accepted commands of the same
+   * action made in this one transaction (one record each). Each is persisted
+   * as its own invocation, change document, event and outbox row; the
+   * receipt names the first command only.
+   */
+  readonly furtherCommands?: readonly AcceptedMutationCommand[];
 }>;
 
 export class TrustEvidenceError extends Error {
@@ -289,6 +296,21 @@ export class PostgresTrustService {
         eventPayload,
         attempted.mutationResult,
       );
+      for (const further of attempted.furtherCommands ?? []) {
+        assertCommandMatchesIdempotencyBinding(further, binding);
+        const preparedFurther = prepareInvocation(further, 'SUCCEEDED');
+        validateAcceptedMutation(further);
+        await persistAcceptedEvidence(
+          client,
+          context,
+          actorEnvelope,
+          further,
+          preparedFurther,
+          redactBusinessChanges(further.change.changes),
+          redactEvidenceMetadata(further.event.payload),
+          null,
+        );
+      }
       await insertIdempotencyReceipt(client, context, binding, receipt);
       await attempted.afterReceipt?.(client);
       return receipt;

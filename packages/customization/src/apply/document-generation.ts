@@ -181,6 +181,9 @@ export function declareDocumentGeneration(
             map: target.lines.map,
           },
         }),
+        ...(target.perLine && {
+          perLine: { relationId: target.perLine.relation },
+        }),
         repeat: target.repeat,
       },
     };
