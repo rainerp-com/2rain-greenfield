@@ -4,9 +4,9 @@ Status: BUILT (Critical review owed; full CI rides a train)
 CI tier: full (pending)
 
 Tier Critical (money; posting kernel; `db/migrations/**`). Critical path touched: `db/migrations/0142_open_item_carry_in.sql`
-(one migration; take the next free number at the train). Built on `packet/OO-2a` **`701cb30b`**, with `packet/ACCT-DOC-CORE`
-**`73d63f62`** merged in (CORE moved one commit after OO-2a was cut; merged, not rebased). Merges only after ACCT-DOC-CORE lands,
-in the global writer order. Charter: OPENING-OPEN-ITEMS design read amendments 1-10 and 19 (OO-1, All); ruling D1 (opening
+(one migration; next free number at the train). Cut from `packet/OO-2a` **`701cb30b`**; both bases moved and were merged in,
+never rebased: ACCT-DOC-CORE **`73d63f62`**, then OO-2a **`c0fafdb2`** (fix round) and ACCT-DOC-CORE **`5f59e9bb`**. Merges
+only after ACCT-DOC-CORE lands, in the global writer order. Charter: OPENING-OPEN-ITEMS design read amendments 1-10 and 19 (OO-1, All); ruling D1 (opening
 entries dated books start - 1) built as recommended. Stops: none.
 
 **For a shop owner:** nothing to click yet (OO-2b adds "Carry in"). Underneath, an old unpaid invoice or bill posts once,
@@ -41,10 +41,11 @@ dated the day before books start, never after the seal; a later payment cannot l
    above); the allocator is unchanged, so the series keeps issuing. No carry-in before C has come (`cutoverNotReached`).
 
 ## Decisions (one line each)
-- `voidBeforeBooks` keeps its name (a void of a never-carried `booksNotStarted` item); only the apply check is renamed.
 - Create's confirmed amount differing from the stored balance refuses `openItemCarryIn.amountMismatch` (adopt: `adoptMismatch`).
 - Adopt admits an open or partially settled item (a pre-start payment may already have applied).
 - Tests write the executor's transaction by hand (OO-2b's); only the grant-receipt trigger is off, in that test database.
+- Bridge (`composed-application-runtime.ts`): OO-2a's fix withholds the carry-in from discovery, so boot and Customize
+  activation refused every release declaring one; the plannable check now skips exactly carry-in bindings (red without it).
 - 30 inherited controls on text 0142 redefines now mutate 0142's copy (as CORE did); `7b323c82` (after head) is one of them.
 - `stock-ledger-gates` dates its `opening` origin-claim probe C (rule 2b would refuse it first otherwise).
 - Amendment 8 (adopted void withdraws its tax): the void executor's `open_item_withdraw_tax` already does; no kernel change.
@@ -61,9 +62,9 @@ dated the day before books start, never after the seal; a later payment cannot l
 - PostgreSQL (sandbox recipe): `open-item-carry-in` 10/10 in 81 s (tag postgres-57, estimate 170 s; shard 470 of 480);
   re-run green: open-item-posting, open-item-issue-apply, open-items, open-item-taxed-posting, open-item-payable-posting,
   ledger-journal-core, ledger-document-post, ledger-books-by-hand, ledger-cost-objects, stock-ledger-gates.
-- `test:unit`: 1453/1475; the 22 red are 18 `git show <old sha>` reads this shallow clone cannot serve, their 3 file
-  rollups, and `workflow-triggers` "nine bound moves" (also red with OO-2a's fixture; OO-1 changes no TypeScript outside
-  test/). rental-customize-discovery green, sandbox compiles 23-29 s under the unchanged 90 s limit.
+- `test:unit` on the merged tip: 1561 tests, 1560 pass; the red (`record-import-task` import controls) was my own
+  uncommitted record edit tripping its frozen-tree check; re-run alone after commit: see `RIT`. rental-customize-discovery
+  green, sandbox compiles 23-29 s under the unchanged 90 s limit. OO-1 controls measured on `7b323c82`, before the last merges.
 - Architecture: test-reachability, tenant-completeness, expected-red-live-target green; repository-hygiene "matrix lock"
   needs `docker ps` (red on the OO-2a base the same way). Full CI: pending (rides a train; no PR from this lane).
 ## Test it yourself
