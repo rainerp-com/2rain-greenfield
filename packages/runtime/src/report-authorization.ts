@@ -71,9 +71,7 @@ export function reportBodyFields(report: RegisteredReport): FieldPath[] {
         fieldId: f.fieldId,
         ...(f.via && { via: [...f.via] }),
       });
-  return [...seen.values()].sort((a, b) =>
-    pathKey(a) < pathKey(b) ? -1 : 1,
-  );
+  return [...seen.values()].sort((a, b) => (pathKey(a) < pathKey(b) ? -1 : 1));
 }
 
 export interface ReportDependencies {
