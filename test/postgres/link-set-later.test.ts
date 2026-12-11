@@ -1,4 +1,4 @@
-// postgres-suite: postgres-76 (estimate 300 s)
+// postgres-suite: postgres-76 (estimate 360 s)
 /**
  * LINK-SET-LATER S1 (docs/design-notes/LINK-SET-LATER.md §2, §3, §6; ADR-0052
  * §4 amended 2026-12-06; confirm2 B1-B4): a link is set, changed or cleared
@@ -6,9 +6,26 @@
  * operation, always confirmed by a person. C-numbers are the note's controls.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test, { after, before } from 'node:test';
 import pg from 'pg';
+
+import { declaredViewerFilters } from '../../apps/web/src/list-declaration.js';
+import {
+  CONTEXT_OPERAND_IDS,
+  normalizeApplicationPackage,
+  type SurfaceList,
+} from '../../packages/canonical-model/src/index.js';
+import { customPermissionBindings } from '../../packages/customization/src/apply.js';
+import {
+  applyCustomizationPatches,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
+import { customizationTargets } from '../../packages/customization/src/targets.js';
+import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 
 import { auditFieldId } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
@@ -583,5 +600,234 @@ test('a person who cannot read Accounts gets the same refusal as for an unknown 
     assert.equal(await own.revision(site), 1);
   } finally {
     await own.close();
+  }
+});
+
+// ---- SDG-S3a: "mine" without a column ----
+// A Customize-built, company-owned Job whose list does NOT show its Technician
+// link, and a saved "My jobs" view that filters on that link. The release
+// activates (the release repository and the compiler agree on the reader
+// floor), and the person looking sees only the jobs linked to them, in the
+// company they read.
+const jobLocal = 'custom_job';
+const technicianLink = `${NS}:relation.custom_job_technician`;
+const jobSurface = `${NS}:surface.custom_job_list`;
+function mineWithoutColumnRelease() {
+  const base = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Record<string, unknown>;
+  const setup = [
+    {
+      kind: 'addRecordType',
+      label: 'Job',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    {
+      kind: 'addLink',
+      entity: `${NS}:entity.${jobLocal}`,
+      label: 'Technician',
+      target: `${NS}:entity.party`,
+      required: false,
+    },
+    { kind: 'arrangeLayout', surface: jobSurface, hide: [technicianLink] },
+  ] as unknown as CustomizationPatch[];
+  const before = applyCustomizationPatches(base, setup);
+  assert.equal(before.status, 'applied', JSON.stringify(before).slice(0, 800));
+  const columns = customizationTargets(
+    (before as unknown as { authored: never }).authored,
+  )
+    .lists.find((list) => list.surfaceId === jobSurface)!
+    .savedView!.columns.map((column) => column.columnId);
+  const applied = applyCustomizationPatches(base, [
+    ...setup,
+    {
+      kind: 'saveListView',
+      surface: jobSurface,
+      label: 'My jobs',
+      columns,
+      sort: [],
+      filters: [{ field: technicianLink, viewer: 'linkedRecord' }],
+    } as unknown as CustomizationPatch,
+  ]);
+  assert.equal(
+    applied.status,
+    'applied',
+    JSON.stringify(applied).slice(0, 800),
+  );
+  const authored = (applied as unknown as { authored: Record<string, unknown> })
+    .authored;
+  authored.package = base.package;
+  const list = (
+    normalizeApplicationPackage(authored as never) as unknown as {
+      surfaces: { surfaceId: string; list?: SurfaceList }[];
+    }
+  ).surfaces.find((surface) => surface.surfaceId === jobSurface)!.list!;
+  return {
+    list,
+    release: nextPlatformRelease(
+      JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+      authored,
+      customPermissionBindings(authored),
+    ),
+  };
+}
+
+test('SDG-S3a: with the Technician column hidden, "My jobs" lists only the jobs linked to the person looking, in their company', async () => {
+  const { list, release: compiled } = mineWithoutColumnRelease();
+  assert.ok(
+    !list.columns.some((column) => column.field === technicianLink),
+    'the Technician link is still a column of the Job list',
+  );
+  const myJobs = list.views.find((view) => view.label === 'My jobs')!;
+  const viewerFilters = declaredViewerFilters(myJobs);
+  assert.deepEqual(viewerFilters, [
+    { fieldId: technicianLink, operand: CONTEXT_OPERAND_IDS.currentRecord },
+  ]);
+  const world = (await worlds.fresh('mine-without-column', compiled)) as World;
+  const admin = new pg.Pool({ connectionString: world.databaseUrl });
+  admin.on('error', () => undefined);
+  try {
+    const [tenant, environment, principal] = await world.runtime.entry.run(
+      MANAGER,
+      async (view) => [view.tenantId, view.environmentId, view.principalId],
+    );
+    await admin.query(
+      `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
+       VALUES($1,$2,$3,$4,'Ana Ruiz','attended','active') ON CONFLICT DO NOTHING`,
+      [tenant, environment, principal, randomBytes(32)],
+    );
+    const worker = async (name: string) => {
+      const recordId = randomUUID();
+      const made = await world.invoke('party_create', {
+        recordId,
+        values: {
+          [`${NS}:field.party_name`]: name,
+          [`${NS}:field.party_number`]: `W-${recordId.slice(0, 8)}`,
+        },
+        relations: {},
+      });
+      assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+      // Only a party with a Worker role can be linked to a person.
+      const role = await world.invoke('party_role_create', {
+        recordId: randomUUID(),
+        values: {
+          [`${NS}:field.party_role_kind`]: `${NS}:option.worker`,
+          [`${NS}:field.party_role_status`]: `${NS}:option.active`,
+        },
+        relations: { [`${NS}:relation.party_role_party`]: recordId },
+      });
+      assert.equal(role.outcome, 'succeeded', JSON.stringify(role));
+      return recordId;
+    };
+    const technicianA = await worker('Technician A');
+    const technicianB = await worker('Technician B');
+    const linkTo = async (record: string) => {
+      await admin.query(
+        `UPDATE platform.staff_record_links SET unlinked_at=clock_timestamp(), unlinked_by=$3
+          WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND unlinked_at IS NULL`,
+        [tenant, environment, principal],
+      );
+      await admin.query(
+        `INSERT INTO platform.staff_record_links(tenant_id,environment_id,principal_id,entity_id,record_id,linked_by)
+         VALUES($1,$2,$3,$4,$5,$3)`,
+        [tenant, environment, principal, `${NS}:entity.party`, record],
+      );
+    };
+    const secondCompany = randomUUID();
+    const company = await world.invoke('legal_entity_create', {
+      recordId: secondCompany,
+      values: {
+        [`${NS}:field.legal_entity_code`]: `S3A-${secondCompany.slice(0, 4)}`,
+        [`${NS}:field.legal_entity_name`]: 'Second company',
+        [`${NS}:field.legal_entity_is_default`]: false,
+        [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
+      },
+    });
+    assert.equal(company.outcome, 'succeeded', JSON.stringify(company));
+    const job = async (
+      name: string,
+      technician: string | null,
+      legalEntity: string = COMPANY,
+    ) =>
+      (
+        await worldOver(
+          world.runtime,
+          world.databaseName,
+          world.databaseUrl,
+          world.tenantSlug,
+          legalEntity,
+        ).create(jobLocal, { name }, technician ? { technician } : {})
+      ).recordId;
+    const ofA = [
+      await job('A one', technicianA),
+      await job('A two', technicianA),
+    ];
+    const ofB = await job('B one', technicianB);
+    const nobody = await job('Unassigned', null);
+    const otherCompanyOfA = await job(
+      'A elsewhere',
+      technicianA,
+      secondCompany,
+    );
+    const read = (
+      extra: Record<string, unknown>,
+      legalEntity: string = COMPANY,
+    ) =>
+      world.runtime.entry.run(MANAGER, async (view) =>
+        (
+          await world.runtime.queryGateway.invoke(view, {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: `${NS}:query.${jobLocal}_list`,
+            arguments: {
+              includeArchived: false,
+              [`${NS}:parameter.${jobLocal}_list_legal_entity_scope`]:
+                legalEntity,
+              list: {
+                cursor: null,
+                matchMode: 'substring',
+                pageSize: 50,
+                // The list shows no Technician column, so no label is read.
+                relationLabels: [],
+                schemaVersion: SHARED_LIST_QUERY_VERSION,
+                search: '',
+                sort: [],
+                ...extra,
+              },
+            },
+          })
+        ).records
+          .map((row) => row.recordId)
+          .sort(),
+      );
+    await linkTo(technicianA);
+    const all = await read({});
+    assert.ok(
+      [...ofA, ofB, nobody].every((id) => all.includes(id)),
+      'the list without the view lost rows',
+    );
+    assert.deepEqual(
+      await read({ viewerFilters }),
+      [...ofA].sort(),
+      'S3a-C3: "My jobs" with the Technician column hidden showed a job of another technician or company',
+    );
+    assert.ok(!all.includes(otherCompanyOfA));
+    // The same person, linked to technician B, sees B's job and nothing of A's.
+    await linkTo(technicianB);
+    assert.deepEqual(
+      await read({ viewerFilters }),
+      [ofB],
+      'S3a-C3: "My jobs" did not follow the person looking',
+    );
+    // In the second company, the view shows that company's rows only.
+    await linkTo(technicianA);
+    assert.deepEqual(
+      await read({ viewerFilters }, secondCompany),
+      [otherCompanyOfA],
+      'S3a-C3: "My jobs" crossed the company boundary',
+    );
+  } finally {
+    await admin.end();
+    await world.close();
   }
 });
