@@ -34,7 +34,7 @@
         {
           "file": "test/unit/learn-tour.test.ts",
           "name": "LEARN-1 S2: a tour only returns to a same-origin shell page",
-          "expected": "//evil.example/?x"
+          "expected": "evil.example"
         }
       ]
     },
