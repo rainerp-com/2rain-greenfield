@@ -35,8 +35,8 @@ Ordered by what the owner hits first, walking: set up items, set up contracts, t
    - Block: **EXTEND A BUILT-IN LIFECYCLE** (states and moves on a first-party machine) plus a **remaining list** (ordered minus shipped, from the progress record). Size M. **Critical** (the daily back-order list). Needed by R (order Out), F, L, H.
 7. **Raise one record from another, and move stock from a record the owner built.**
    - Tries: a sale order line raises a purchase order, drop ship (S10); a special order raises one (S11); a supplier release raises one (P08); a return raises a customer credit (S09); receiving a return puts stock back (S08); a warehouse transfer moves stock (I04); low stock raises a purchase order (I05).
-   - Refusals (all JSON-only, none has a form or drafter entry): `CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a company-owned record type you built as the record to raise from.` (S10; the record to *create* is also refused when it is a first-party PO or credit: S09, S11, P08, "...as the record to create."); `CUSTOMIZE_LINE_STOCK_INVALID: Customer return's lifecycle is also moved by an approval, so stock cannot be kept in step with it. Remove that, or choose another record type.` (S08; a return with staff approval, the normal shape, is refused); I05 `This version does not support patch kind "addReorderTrigger".` I04 is accepted and compiles but only *takes* from the From warehouse: nothing adds to the To warehouse.
-   - Block: **GENERATE AND MOVE** with first-party targets: X5-DOCGEN `create` allowed to target a first-party document, a stock move in both directions (take and put in at a second location), and approval allowed beside a stock move. Open: X5-DOCGEN-2 (PR #234, Bill), LINKED-STEP-S2 (#237, rental return), LINKED-STEP-MOVE (#235/#242, move the linked record's lifecycle), CUSTOMIZE-FORMS-1 (#254, forms and drafter for line stock). None names first-party targets. Size L. **Critical** (returns, drop ship, special orders and transfers are daily; these are the parked RETURNS and SPECIAL-ORDER + DROP-SHIP). Needed by all five.
+   - Refusals (the kinds have a form and drafter entry since CUSTOMIZE-FORMS-1/2, but these variants are refused): `CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a company-owned record type you built as the record to raise from.` (S10; the record to *create* is also refused when it is a first-party PO or credit: S09, S11, P08, "...as the record to create."); `CUSTOMIZE_LINE_STOCK_INVALID: Customer return's lifecycle is also moved by an approval, so stock cannot be kept in step with it. Remove that, or choose another record type.` (S08; a return with staff approval, the normal shape, is refused); I05 `This version does not support patch kind "addReorderTrigger".` I04 is accepted and compiles but only *takes* from the From warehouse: nothing adds to the To warehouse.
+   - Block: **GENERATE AND MOVE** with first-party targets: X5-DOCGEN `create` allowed to target a first-party document, a stock move in both directions (take and put in at a second location), and approval allowed beside a stock move. Open: X5-DOCGEN-2 (PR #234, Bill), LINKED-STEP-S2 (#237, rental return), LINKED-STEP-MOVE (#235/#242, move the linked record's lifecycle), CUSTOMIZE-FORMS-1/2 (forms and drafter for line stock and raise; on TRAIN-6, own-type targets only). None names first-party targets. Size L. **Critical** (returns, drop ship, special orders and transfers are daily; these are the parked RETURNS and SPECIAL-ORDER + DROP-SHIP). Needed by all five.
 8. **Counter sale: receipt and card.**
    - Tries: a receipt for a counter sale (K01); card payment through Stripe (K02); cash drawer total (K03/K04); card last four (K05). The counter sale screen, "Counter sale" flag, cash / card / cheque payment method, invoice, payment and credit posting exist first-party (F01, F05).
    - Refusal: `documentKind: Invalid option: expected one of "quote"|"purchaseOrder"|"invoice"|"workOrder"|"contract"|"customerStatement"` (K01: no receipt kind). `This version does not support patch kind "declareCardCollection".` (K02; X15-CARD-PAYMENTS design is on `main`, not built). K04, K05 are item 4 and item 2.
@@ -119,10 +119,10 @@ Businesses: **F** fabrication, **R** rental + repair, **D** distribution, **L** 
 | S05 | an order cannot be confirmed when the customer is over the credit limit or on hold (a rule that reads the customer) | accepted, **compile refuses** | kind only |
 | S06 | an open-orders list (Released); there is no back-order state or quantity to filter on | accepted, compiles | yes |
 | S07 | a customer return (RMA) record: customer, original order, reason, lines, Requested -> Approved -> Received -> Credited | accepted, compiles | yes |
-| S08 | receiving the returned goods puts them back in stock (a stock move from the return) | refused | no |
-| S09 | the return raises a customer credit (a credit note from the return) | refused | no |
-| S10 | drop ship: a sale order line raises a purchase order to the supplier | refused | no |
-| S11 | special order: a custom Special order record raises a purchase order | refused | no |
+| S08 | receiving the returned goods puts them back in stock (a stock move from the return) | refused | kind only (CUSTOMIZE-FORMS-1) |
+| S09 | the return raises a customer credit (a credit note from the return) | refused | kind only (CUSTOMIZE-FORMS-2) |
+| S10 | drop ship: a sale order line raises a purchase order to the supplier | refused | kind only (CUSTOMIZE-FORMS-2) |
+| S11 | special order: a custom Special order record raises a purchase order | refused | kind only (CUSTOMIZE-FORMS-2) |
 | P01 | purchase order: ship via, confirmed ETA, supplier acknowledged | accepted, compiles | yes |
 | P02 | staff approve a purchase order before it is released | accepted, compiles | yes |
 | P03 | Supplier agreement (blanket purchase order) with Lines and a Release record linked to the purchase order | accepted, compiles | yes |
@@ -130,11 +130,11 @@ Businesses: **F** fabrication, **R** rental + repair, **D** distribution, **L** 
 | P05 | the purchase order cost comes from the supplier agreement price | unsupported | no |
 | P06 | receiving: carrier, condition of the load, packing slip photo (fields on the goods receipt) | refused | yes |
 | P07 | receiving exception: short, damaged, wrong item (a record linked to the goods receipt) | accepted, compiles | yes |
-| P08 | a supplier release raises the purchase order (Supplier release -> purchase order) | refused | no |
+| P08 | a supplier release raises the purchase order (Supplier release -> purchase order) | refused | kind only (CUSTOMIZE-FORMS-2) |
 | I01 | a field on the stock count (counter name, area) | refused | yes |
 | I02 | a Count schedule record: warehouse, how often, next due | accepted, compiles | yes |
 | I03 | a stock transfer request between warehouses: from, to, Lines (item, quantity), approved, then moved | accepted, compiles | yes |
-| I04 | moving the stock when the transfer request is Moved (a stock move from the request) | accepted, compiles | no |
+| I04 | moving the stock when the transfer request is Moved (a stock move from the request) | accepted, compiles | yes (CUSTOMIZE-FORMS-1) |
 | I05 | low-stock alert: raise a purchase order when stock falls under the reorder point | unsupported | no |
 | K01 | receipt for a counter sale (a document template on the built-in sale order) | invalid | yes (DRAFTER-COVERAGE-S1) |
 | K02 | take a card payment through Stripe on a counter sale or an invoice | unsupported | no |
