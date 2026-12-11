@@ -23,6 +23,7 @@ import {
   type FileReaderModel,
   type FormFillSettings,
 } from '../../packages/runtime/src/file-read.js';
+import { worldOver } from '../agent/agent-world.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
 export const FORM_FILL_TEST =
@@ -326,7 +327,11 @@ test(FORM_FILL_TEST, { timeout: 1_200_000 }, async (t) => {
             fields.every((e) => offered.includes(e.fieldId as string)),
             'a proposal named a field outside the form',
           );
-          assert.equal(fields[0]!.value, 'Acme Supplies Ltd');
+          assert.equal(
+            fields[0]!.value,
+            'Acme Supplies Ltd',
+            'a value the field refuses was proposed in place of the one it admits',
+          );
           assert.equal(fields[0]!.confidence, 'sure');
           assert.equal(run.events.at(-1)?.dropped, 2);
         },
@@ -703,6 +708,49 @@ test(FORM_FILL_TEST, { timeout: 1_200_000 }, async (t) => {
             '0',
             'a discarded read stage stayed live',
           );
+          // TRAIN-10 (confirm ruling 7): a discard and a start retire read
+          // stages only; this person's own form stage named there stays live.
+          await retireAllReads();
+          assert.equal(await sqlStage(T.principalId, 512), 'ok');
+          const formStage = (
+            await pool.query<{ upload_id: string }>(
+              `INSERT INTO platform.document_upload_staging (tenant_id,environment_id,upload_id,principal_id,
+                 owner_scope,entity_id,record_id,field_id,category_id,file_name,content_type,digest,bytes,
+                 authority_fence,authority_policy_version,stage_kind,expires_at)
+               SELECT tenant_id,environment_id,gen_random_uuid(),principal_id,owner_scope,entity_id,gen_random_uuid(),
+                 'northstar.app:field.form_pool_probe',NULL,'f.png','image/png',encode(sha256($1),'hex'),$1,
+                 authority_fence,authority_policy_version,'formEdit',clock_timestamp() + interval '1 hour'
+               FROM platform.document_upload_staging
+               WHERE stage_kind = 'read' AND principal_id = $2 AND retired_at IS NULL
+               ORDER BY expires_at DESC LIMIT 1
+               RETURNING upload_id`,
+              [Buffer.alloc(64, 3), T.principalId],
+            )
+          ).rows[0]!.upload_id;
+          try {
+            const named = await fill(app.baseUrl, '/?formFill=discard', {
+              body: JSON.stringify({ stages: [formStage] }),
+              headers: { 'content-type': 'application/json' },
+            });
+            assert.equal(named.status, 200);
+            assert.equal(
+              await live([formStage]),
+              '1',
+              'a discard retired a form stage',
+            );
+            await start([formStage]);
+            assert.equal(
+              await live([formStage]),
+              '1',
+              'a fill retired a form stage',
+            );
+          } finally {
+            await pool.query(
+              'UPDATE platform.document_upload_staging SET bytes = NULL, retired_at = clock_timestamp() WHERE upload_id = $1',
+              [formStage],
+            );
+            await retireAllReads();
+          }
           // Stages a closed page left behind free themselves on the next try.
           await retireAllReads();
           const left = [1, 2, 3, 4, 5].map(() => sqlStage(T.principalId, 512));
@@ -870,6 +918,109 @@ test(FORM_FILL_TEST, { timeout: 1_200_000 }, async (t) => {
       );
 
       await t.test(
+        'a real company and a real record this person cannot fill from are refused (TRAIN-10)',
+        async () => {
+          // Confirm ruling 6: real records, not random IDs. The buyer's
+          // membership is tenant-wide, so a company the person cannot select
+          // is a real archived one (the page offers active companies only).
+          const world = worldOver(
+            app.runtime,
+            'form-fill',
+            databaseUrl,
+            'form-fill',
+          );
+          const company = async (code: string, status: string) => {
+            const recordId = randomUUID();
+            const made = await world.invoke('legal_entity_create', {
+              recordId,
+              relations: {},
+              values: {
+                'northstar.app:field.legal_entity_code': code,
+                'northstar.app:field.legal_entity_name': code,
+                'northstar.app:field.legal_entity_is_default': false,
+                'northstar.app:field.legal_entity_status': `northstar.app:option.legal_entity_status_${status}`,
+              },
+            });
+            assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+            return recordId;
+          };
+          const shell = await (
+            await fetch(
+              `${app.baseUrl}/?surface=${encodeURIComponent(PAY_SURFACE)}`,
+              { headers: { cookie: BUYER } },
+            )
+          ).text();
+          const own = /data-legal-entity-id="([^"]+)"/u.exec(shell)?.[1];
+          assert.ok(own, 'the person has no company to fill in');
+          const other = await company('FILL-OTHER', 'active');
+          const archived = await company('FILL-ARCHIVED', 'archived');
+          assert.notEqual(own, other);
+          const page = new URL('/', app.baseUrl);
+          page.searchParams.set('surface', PAY_SURFACE);
+          page.searchParams.set(PAY_SCOPE, own);
+          const target = {
+            surface: PAY_SURFACE,
+            operation: PAY_CREATE,
+            mode: 'create',
+            page: page.search,
+          };
+          // A real company the request names beside the page's is ignored.
+          const named = await stage(64, app.baseUrl, {
+            ...target,
+            company: other,
+          });
+          assert.equal(named.status, 201, JSON.stringify(named.body));
+          const scope = await pool.query<{ owner_scope: string }>(
+            'SELECT owner_scope FROM platform.document_upload_staging WHERE upload_id = $1',
+            [named.body.stageId],
+          );
+          assert.equal(
+            scope.rows[0]?.owner_scope,
+            own,
+            'the fill took a real company the request named instead of the page’s',
+          );
+          // A page naming a real company the person cannot select is refused
+          // before anything is staged or read.
+          const before = readerCalls();
+          const closed = new URL(page);
+          closed.searchParams.set(PAY_SCOPE, archived);
+          const refused = await stage(65, app.baseUrl, {
+            ...target,
+            page: closed.search,
+          });
+          assert.equal(
+            refused.status,
+            404,
+            'a page naming a company this person cannot select was filled',
+          );
+          // A real record that is not a record of the form's type is not
+          // read for edit: no fill, no model call.
+          const item = app.seededRecords.find((r) =>
+            r.operationId.endsWith(':operation.item_create'),
+          )!.recordId;
+          const editClaim = {
+            surface: SURFACE,
+            operation: 'northstar.app:operation.party_update',
+            mode: 'edit',
+            record: item,
+          };
+          const mine = await stage(66);
+          const notMine = await start(
+            [mine.body.stageId!],
+            app.baseUrl,
+            editClaim,
+          );
+          assert.equal(
+            notMine.status,
+            404,
+            'a real record this person cannot edit on the form was filled',
+          );
+          assert.equal(readerCalls(), before);
+          await retireAllReads();
+        },
+      );
+
+      await t.test(
         'a pop-up offers only what the person types, and only while it is offered',
         async () => {
           const opened = await openCustomizeService({
@@ -948,6 +1099,30 @@ test(FORM_FILL_TEST, { timeout: 1_200_000 }, async (t) => {
             [ITEM_DESCRIPTION],
             'a pop-up offered an input the person does not type',
           );
+          // TRAIN-10 (confirm ruling 5): an input on the never-fill list is
+          // not offered from a pop-up either.
+          settings = {
+            ...FORM_FILL_RECOMMENDED,
+            neverFill: [ITEM_DESCRIPTION],
+          };
+          try {
+            const never = await stage(73, app.baseUrl, target);
+            const neverRun =
+              never.status === 201
+                ? await start([never.body.stageId!], app.baseUrl, target)
+                : null;
+            const neverOffered =
+              neverRun?.status === 200
+                ? ((neverRun.events[0]?.fieldIds as string[] | undefined) ?? [])
+                : [];
+            assert.ok(
+              !neverOffered.includes(ITEM_DESCRIPTION),
+              'a pop-up offered a never-fill input to the AI',
+            );
+          } finally {
+            settings = FORM_FILL_RECOMMENDED;
+            await retireAllReads();
+          }
           // Retired, the pop-up is no longer offered: no fill, no model call.
           await activate(
             popupCommand(await options(), {

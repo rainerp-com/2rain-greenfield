@@ -1,4 +1,4 @@
-// postgres-suite: postgres-57 (estimate 180 s)
+// postgres-suite: postgres-87 (estimate 180 s)
 /**
  * OO-1 CARRYIN-KERNEL (OPENING-OPEN-ITEMS note §3-§6, design read amendments
  * 1-10): the SQL kernel of the carry-in, on the tenant-declared fee note and

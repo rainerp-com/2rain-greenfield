@@ -1,4 +1,4 @@
-// postgres-suite: postgres-64 (estimate 190 s)
+// postgres-suite: postgres-86 (estimate 190 s)
 /**
  * ACCT-DOC-CORE: the posting kernel's issue-with-application, zero-total void
  * and stock-bill guard, on the tenant-named fixture (fee notes and receipts;

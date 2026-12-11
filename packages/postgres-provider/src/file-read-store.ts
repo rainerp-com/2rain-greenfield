@@ -154,9 +154,7 @@ export class PostgresFileReadStore implements FileReadStore {
       if (!uuid.test(stageId)) continue;
       try {
         await this.#run(view, (client) =>
-          client.query('SELECT platform.unstage_document_upload($1)', [
-            stageId,
-          ]),
+          client.query('SELECT platform.retire_read_stage($1)', [stageId]),
         );
       } catch {
         // Already retired, expired or busy: it expires within the hour.

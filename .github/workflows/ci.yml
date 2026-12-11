@@ -617,6 +617,9 @@ jobs:
         # BOOKING-SLOT-UI-3: booking-slot-ui-states (state limits), shard 83 (92 at its pin).
         # BOOKING-SLOT-UI-3: booking-slot-ui-states-set, shard 84 (93 at its pin).
         # FILL-FROM-FILE-1-S1: form-fill (two Customize activations), shard 85 (77 at its pin; TRAIN-10).
+        # TRAIN-10 split postgres-64 (928 s) and postgres-57 (750 s): g16-linked-reads-s2 and
+        # open-item-issue-apply to shard 86, open-item-carry-in and its Customize test to
+        # shard 87, ai-employee to shard 81.
         shard:
           [
             1,
@@ -700,6 +703,8 @@ jobs:
             83,
             84,
             85,
+            86,
+            87,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -969,6 +974,12 @@ jobs:
       - name: Run PostgreSQL shard 85
         if: matrix.shard == 85
         run: corepack pnpm test:postgres:85
+      - name: Run PostgreSQL shard 86
+        if: matrix.shard == 86
+        run: corepack pnpm test:postgres:86
+      - name: Run PostgreSQL shard 87
+        if: matrix.shard == 87
+        run: corepack pnpm test:postgres:87
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale

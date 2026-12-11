@@ -283,6 +283,9 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-84', 'postgres', 'test:postgres:84'),
   // FILL-FROM-FILE-1-S1: shard 85 (77 at its pin, held by LINK-SET-LATER-S2; TRAIN-10).
   postgresSuiteProducer('postgres-85', 'postgres', 'test:postgres:85'),
+  // TRAIN-10: postgres-64 and postgres-57 split under the 480 s budget.
+  postgresSuiteProducer('postgres-86', 'postgres', 'test:postgres:86'),
+  postgresSuiteProducer('postgres-87', 'postgres', 'test:postgres:87'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

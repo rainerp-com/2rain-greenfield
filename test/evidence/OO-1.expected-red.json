@@ -356,6 +356,40 @@
           "expected": "cannot plan and read back declared operation northstar\\.app:operation\\.custom_fee_note_action_carry_in"
         }
       ]
+    },
+    {
+      "name": "train10-writer-reversal-obligation",
+      "claim": "TRAIN-10 writer order: the last writer (0151) keeps REVERSE-1's rule that only a scheduled obligation for the exact day authorizes a reversal.",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
+      "original": "  IF kind = 'reversal' AND NOT EXISTS (SELECT FROM platform.ledger_scheduled_reversals r",
+      "replacement": "  IF false AND NOT EXISTS (SELECT FROM platform.ledger_scheduled_reversals r",
+      "test": {
+        "files": ["test/postgres/ledger-dimensions.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-dimensions.test.ts",
+          "name": "TRAIN-10: the merged writer keeps ME-3a, INV-BOOKS-RECEIVE, REVERSE-1 and OO-1",
+          "expected": "the merged writer posted a reversal no obligation names"
+        }
+      ]
+    },
+    {
+      "name": "train10-writer-opening-date",
+      "claim": "TRAIN-10 writer order: the last writer (0151) keeps OO-1's rule that an opening entry is dated the cut-over day C = books start - 1.",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
+      "original": "  IF kind = 'opening' AND entry_day IS DISTINCT FROM period.books_start - 1 THEN",
+      "replacement": "  IF false AND entry_day IS DISTINCT FROM period.books_start - 1 THEN",
+      "test": {
+        "files": ["test/postgres/ledger-dimensions.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-dimensions.test.ts",
+          "name": "TRAIN-10: the merged writer keeps ME-3a, INV-BOOKS-RECEIVE, REVERSE-1 and OO-1",
+          "expected": "the merged writer lost the opening cut-over date"
+        }
+      ]
     }
   ]
 }

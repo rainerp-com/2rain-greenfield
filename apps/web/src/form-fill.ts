@@ -623,7 +623,7 @@ export function createFormFillEndpoint(
   /**
    * Review 4: the browser stages files one by one; when one is refused it
    * discards the ones already staged. Only the caller's own read stages are
-   * retired (unstage_document_upload binds the uploader).
+   * retired (retire_read_stage refuses any other kind and binds the uploader).
    */
   async function discard(
     view: View,

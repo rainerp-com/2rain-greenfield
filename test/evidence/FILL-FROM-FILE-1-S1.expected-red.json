@@ -140,10 +140,10 @@
     },
     {
       "name": "fill-c3-refused-value-dropped",
-      "claim": "C3: a value the field's own type refuses is dropped, never passed to the form.",
+      "claim": "C3: a value the field's own type refuses is dropped, never passed to the form (TRAIN-10, confirm ruling 1: the mutation lets admitValue admit an over-long value, so the refused value itself reaches the form).",
       "file": "packages/runtime/src/file-read.ts",
-      "original": "  if (value === null || !file)",
-      "replacement": "  if (!file)",
+      "original": "  const value = raw.trim();\n  if (!value || value.length > 4000) return null;",
+      "replacement": "  const value = raw.trim();\n  if (value.length > 4000) return value;\n  if (!value || value.length > 4000) return null;",
       "test": {
         "files": ["test/postgres/form-fill.test.ts"],
         "namePattern": "^a file fills only the fields this person may edit, into an unsaved form, and writes no record$"
@@ -152,7 +152,7 @@
         {
           "file": "test/postgres/form-fill.test.ts",
           "name": "a returned key outside the form or a value the field refuses is dropped",
-          "expected": "a value the field refuses or a key outside the form was proposed"
+          "expected": "a value the field refuses was proposed in place of the one it admits"
         }
       ]
     },
@@ -261,6 +261,42 @@
           "file": "test/postgres/form-fill.test.ts",
           "name": "a pop-up offers only what the person types, and only while it is offered",
           "expected": "a pop-up offered an input the person does not type"
+        }
+      ]
+    },
+    {
+      "name": "fill-popup-never-fill",
+      "claim": "Never fill holds in pop-ups too: an input on the never-fill list is not offered from a pop-up (TRAIN-10, confirm ruling 5).",
+      "file": "apps/web/src/form-fill.ts",
+      "original": "        !isNeverFilled(input.binding, settings) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills only the fields this person may edit, into an unsaved form, and writes no record$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a pop-up offers only what the person types, and only while it is offered",
+          "expected": "a pop-up offered a never-fill input to the AI"
+        }
+      ]
+    },
+    {
+      "name": "fill-retire-read-stages-only",
+      "claim": "A discard and every exit of a fill retire only the caller's own read stages; a form stage named there stays live (TRAIN-10, confirm ruling 7).",
+      "file": "db/migrations/0153_form_fill_read_stage.sql",
+      "original": "(i.tenant_id,i.environment_id,i.principal_id,upload)\n        AND x.stage_kind = 'read') THEN",
+      "replacement": "(i.tenant_id,i.environment_id,i.principal_id,upload)) THEN",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills only the fields this person may edit, into an unsaved form, and writes no record$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "no attempt leaves read stages behind or locks the person out",
+          "expected": "a discard retired a form stage"
         }
       ]
     }

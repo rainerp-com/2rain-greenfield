@@ -496,6 +496,130 @@ test(
           );
 
           await t.test(
+            'TRAIN-10: the merged writer keeps ME-3a, INV-BOOKS-RECEIVE, REVERSE-1 and OO-1',
+            async () => {
+              // Writer order ME-3a (0145) -> INV-BOOKS-RECEIVE (0146) ->
+              // REVERSE-1 (0150) -> OO-1 (0151): each re-cut from the one
+              // before. One transaction through the live writer exercises all
+              // four: a scheduled reversal mirrors the three-kind journal with
+              // its stored dimension sets (ME-3a) and a digest from
+              // ledger_entry_digest (INV-BOOKS-RECEIVE); a reversal without
+              // its obligation is refused (REVERSE-1); an opening entry off
+              // the cut-over day is refused (OO-1).
+              await client.query('BEGIN');
+              try {
+                await client.query(
+                  `INSERT INTO platform.ledger_scheduled_reversals
+                     (tenant_id,environment_id,company_id,original_entry_id,currency_code,reverse_on,state)
+                   VALUES ($1,$2,$3,$4,'CAD','2026-03-05','due')`,
+                  [tenantId, environmentId, COMPANY, entry],
+                );
+                const reverse = (day: string) =>
+                  client.query<{ id: string }>(
+                    `SELECT north_star_internal.ledger_write_entry($1,$2,'reversal',$3,'CAD',NULL,$4,$5) AS id`,
+                    [
+                      released,
+                      COMPANY,
+                      { civil: day },
+                      { reversesEntryId: entry },
+                      entry,
+                    ],
+                  );
+                await client.query('SAVEPOINT unscheduled');
+                await assert.rejects(
+                  reverse('2026-03-06'),
+                  /ledger\.reversalUnscheduled/u,
+                  'the merged writer posted a reversal no obligation names',
+                );
+                await client.query('ROLLBACK TO SAVEPOINT unscheduled');
+                await client.query(
+                  "SELECT set_config('north_star.ledger_entry_written','',true)",
+                );
+                const id = (await reverse('2026-03-05')).rows[0]!.id;
+                const mirror = await client.query<{
+                  reverses_entry_id: string;
+                  entry_kind: string;
+                  inputs_digest: string;
+                  entry_date: string;
+                }>(
+                  "SELECT reverses_entry_id, entry_kind, inputs_digest, to_char(accounting_date,'YYYY-MM-DD') AS entry_date FROM platform.ledger_entries WHERE entry_id=$1",
+                  [id],
+                );
+                assert.equal(mirror.rows[0]?.reverses_entry_id, entry);
+                assert.equal(mirror.rows[0]?.entry_kind, 'reversal');
+                assert.deepEqual(
+                  (await stored(id)).map((l) => l.set_id),
+                  original.map((l) => l.set_id),
+                  'the reversal lost the original dimension sets (ME-3a)',
+                );
+                const sides = await client.query<{ side: string }>(
+                  'SELECT side FROM platform.ledger_lines WHERE entry_id=$1 ORDER BY line_number',
+                  [id],
+                );
+                const originalSides = await client.query<{ side: string }>(
+                  'SELECT side FROM platform.ledger_lines WHERE entry_id=$1 ORDER BY line_number',
+                  [entry],
+                );
+                assert.deepEqual(
+                  sides.rows.map((r) => r.side),
+                  originalSides.rows.map((r) => (r.side === 'D' ? 'C' : 'D')),
+                  'the reversal did not swap every side',
+                );
+                const lines = (
+                  await client.query<{ lines: unknown }>(
+                    `SELECT jsonb_agg(jsonb_build_object('accountId',l.account_id,'roleId',l.role_id,'qualifier',l.qualifier,
+                        'side',CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END,'amount',l.amount) ||
+                        CASE WHEN s.set_id IS NULL THEN '{}'::jsonb ELSE north_star_internal.ledger_dimension_split(s.members) END
+                        ORDER BY l.line_number) AS lines
+                       FROM platform.ledger_lines l LEFT JOIN platform.ledger_dimension_sets s
+                         ON (s.tenant_id,s.environment_id,s.company_id,s.set_id)=(l.tenant_id,l.environment_id,l.company_id,l.dimension_set_id)
+                      WHERE l.entry_id=$1`,
+                    [entry],
+                  )
+                ).rows[0]!.lines;
+                const digest = (
+                  await client.query<{ d: string }>(
+                    `SELECT north_star_internal.ledger_entry_digest($1,'reversal','CAD','2026-03-05',$2::jsonb,$3::jsonb) AS d`,
+                    [
+                      COMPANY,
+                      JSON.stringify(lines),
+                      { reversesEntryId: entry },
+                    ],
+                  )
+                ).rows[0]!.d;
+                assert.equal(
+                  mirror.rows[0]?.inputs_digest,
+                  digest,
+                  'the reversal was signed without ledger_entry_digest (INV-BOOKS-RECEIVE)',
+                );
+              } finally {
+                await client.query('ROLLBACK');
+              }
+              await client.query('BEGIN');
+              try {
+                await assert.rejects(
+                  client.query(
+                    `SELECT north_star_internal.ledger_write_entry($1,$2,'opening','{"civil":"2026-03-01"}','CAD',$3,$4,NULL)`,
+                    [
+                      released,
+                      COMPANY,
+                      JSON.stringify([
+                        { accountId: expense, side: 'D', amount: 100 },
+                        { accountId: cash, side: 'C', amount: 100 },
+                      ]),
+                      { operationReceiptId: randomUUID(), entryOrdinal: 1 },
+                    ],
+                  ),
+                  /ledger\.openingDateRefused: 2025-12-31/u,
+                  'the merged writer lost the opening cut-over date (OO-1)',
+                );
+              } finally {
+                await client.query('ROLLBACK');
+              }
+            },
+          );
+
+          await t.test(
             'untagged and cost-object-only postings keep the X21 bytes',
             async () => {
               await client.query(x21Writer());

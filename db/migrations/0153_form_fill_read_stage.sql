@@ -294,10 +294,24 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ DE
     WHERE (x.tenant_id,x.environment_id,x.upload_id) = (s.tenant_id,s.environment_id,s.upload_id);
   RETURN QUERY SELECT s.bytes, s.content_type, s.digest, s.file_name, s.entity_id, s.owner_scope; END $$;
 
+-- Retiring a read stage (TRAIN-10, confirm ruling 7): a discard and every exit of a fill
+-- retire only the caller's own READ stages. A form or attach stage named here is refused and
+-- left as it is; the retirement itself is unstage_document_upload's (0136).
+CREATE FUNCTION platform.retire_read_stage(upload uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ DECLARE
+  i record; BEGIN
+  SELECT * INTO i FROM platform.document_identity();
+  IF NOT EXISTS (SELECT FROM platform.document_upload_staging x
+      WHERE (x.tenant_id,x.environment_id,x.principal_id,x.upload_id) = (i.tenant_id,i.environment_id,i.principal_id,upload)
+        AND x.stage_kind = 'read') THEN
+    RAISE EXCEPTION 'One of your files is no longer available to read. Add it again.'
+      USING ERRCODE = 'D0404', HINT = 'FILL_STAGE_GONE'; END IF;
+  PERFORM platform.unstage_document_upload(upload); END $$;
+
 REVOKE ALL ON FUNCTION platform.stage_read_upload(text,text,uuid,text,text,bytea),
-  platform.read_read_stage(uuid,text) FROM PUBLIC;
+  platform.read_read_stage(uuid,text), platform.retire_read_stage(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.stage_read_upload(text,text,uuid,text,text,bytea),
-  platform.read_read_stage(uuid,text) TO north_star_runtime;
+  platform.read_read_stage(uuid,text), platform.retire_read_stage(uuid) TO north_star_runtime;
 -- Retiring a read stage at the end of its fill, or when the browser discards a batch it
 -- could not finish staging, is unstage_document_upload (0136), which already admits every
 -- kind but 'attach' for its own uploader. Sweep rule: an expired stage is never read; its
