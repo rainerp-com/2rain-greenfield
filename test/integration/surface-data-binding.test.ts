@@ -1512,7 +1512,7 @@ test('hasMore refuses a relation picker while truncation alone does not', async 
   );
   assert.match(
     complete.html,
-    /<div class="command-bar" aria-label="Record commands"><button type="submit" form="surface-record-form" class="primary-action" data-record-form-save(?: data-action-id="[^"]+")?>Save<\/button>(?:<a class="secondary-action" data-form-cancel href="[^"]+">Cancel<\/a>)?<span class="command-bar__status" role="status" data-form-status><\/span><\/div>/u,
+    /<div class="command-bar" aria-label="Record commands"><button type="submit" form="surface-record-form" class="primary-action" data-record-form-save>Save<\/button>(?:<a class="secondary-action" data-form-cancel href="[^"]+">Cancel<\/a>)?<span class="command-bar__status" role="status" data-form-status><\/span><\/div>/u,
   );
 
   const incomplete = await renderWithCoverage(true, false);
@@ -3693,7 +3693,7 @@ test('the merged command bar renders both halves on the same two transition form
   // on the binding: the two controls must be separately pressable, not merely
   // separately addressable.
   const labels = forms.map(
-    (form) => /<button type="submit"[^>]*>([^<]+)<\/button>/.exec(form)?.[1],
+    (form) => /<button type="submit">([^<]+)<\/button>/.exec(form)?.[1],
   );
   assert.deepEqual(labels, ['Release', 'Cancel']);
 });
@@ -9757,7 +9757,7 @@ test('PURCHASING-PARITY: Expected receipts sums, counts and marks late orders in
   ] as const) {
     const marked = [
       ...page.matchAll(
-        /<a href="\/\?surface=northstar\.app%3Asurface\.([a-z_]+)[^"]*" aria-current="page"(?: data-nav-id="[^"]+")?>/gu,
+        /<a href="\/\?surface=northstar\.app%3Asurface\.([a-z_]+)[^"]*" aria-current="page">/gu,
       ),
     ].map((match) => match[1]);
     assert.deepEqual(marked, [current]);
@@ -15358,7 +15358,7 @@ test('WAREHOUSE-MODE: the period lock page closes the period through a UTC insta
   assert.match(
     open.html,
     new RegExp(
-      `<input type="hidden" name="compositionAction" value="${command('close')}"><button type="submit" data-action-id="${command('close')}">Close period through</button>`,
+      `<input type="hidden" name="compositionAction" value="${command('close')}"><button type="submit">Close period through</button>`,
       'u',
     ),
   );

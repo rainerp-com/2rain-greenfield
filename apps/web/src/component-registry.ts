@@ -1786,9 +1786,7 @@ function renderCommandBar(context: SurfaceComponentContext): string {
     const admission = resolveFormAdmission(context, record);
     return slotPanel(
       context,
-      admission.status === 'admitted'
-        ? renderFormActions(context, record, admission.operation.operationId)
-        : '',
+      admission.status === 'admitted' ? renderFormActions(context, record) : '',
       'command-bar-slot',
     );
   }
@@ -1989,7 +1987,7 @@ function renderCapabilityCommand(
   // for the first time on a tree where transitions actually bind.
   // The button says what it does; no developer sentence beside it (LOOP-1).
   const explanation = '';
-  return `<form class="capability-command" method="post" action="${escapeHtml(surfaceHref(context.surface, record.recordId, record.archived, context))}" data-capability-id="${escapeHtml(operation.capabilityId ?? '')}" data-operation-id="${escapeHtml(operation.operationId)}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(record.recordId)}"><input type="hidden" name="expectedRevision" value="${record.revision}">${explanation}<button type="submit" data-action-id="${escapeHtml(operation.operationId)}"${next ? ` aria-label="${escapeHtml(next.name)}"` : ''}>${escapeHtml(operation.label)}</button></form>`;
+  return `<form class="capability-command" method="post" action="${escapeHtml(surfaceHref(context.surface, record.recordId, record.archived, context))}" data-capability-id="${escapeHtml(operation.capabilityId ?? '')}" data-operation-id="${escapeHtml(operation.operationId)}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(record.recordId)}"><input type="hidden" name="expectedRevision" value="${record.revision}">${explanation}<button type="submit"${next ? ` aria-label="${escapeHtml(next.name)}"` : ''}>${escapeHtml(operation.label)}</button></form>`;
 }
 
 function renderKeyFacts(context: SurfaceComponentContext): string {
@@ -2655,7 +2653,7 @@ function renderLifecycleForm(
     (binding) => binding.intent === intent,
   );
   return operation
-    ? `<form class="lifecycle-action" method="post" action="${escapeHtml(surfaceHref(context.surface, record.recordId, record.archived, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(record.recordId)}"><input type="hidden" name="expectedRevision" value="${record.revision}"><button class="secondary-action" type="submit" data-action-id="${escapeHtml(operation.operationId)}">${escapeHtml(operation.label)}</button></form>`
+    ? `<form class="lifecycle-action" method="post" action="${escapeHtml(surfaceHref(context.surface, record.recordId, record.archived, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(record.recordId)}"><input type="hidden" name="expectedRevision" value="${record.revision}"><button class="secondary-action" type="submit">${escapeHtml(operation.label)}</button></form>`
     : '';
 }
 
@@ -3091,8 +3089,6 @@ export const FORM_EMPTY_INTENT_PREFIX = 'empty:';
 function renderFormActions(
   context: SurfaceComponentContext,
   record: SemanticRecordDto | null,
-  /** LEARN-1 S2: the form's operation, the tour anchor of its Save. */
-  operationId?: string,
 ): string {
   const detail = record ? relatedSurface(context, 'record') : undefined;
   const list = relatedSurface(context, 'list');
@@ -3101,7 +3097,7 @@ function renderFormActions(
     : list
       ? surfaceHref(list, undefined, false, context)
       : undefined;
-  return `<div class="command-bar" aria-label="Record commands"><button type="submit" form="surface-record-form" class="primary-action" data-record-form-save${operationId ? ` data-action-id="${escapeHtml(operationId)}"` : ''}>Save</button>${cancel ? `<a class="secondary-action" data-form-cancel href="${escapeHtml(cancel)}">Cancel</a>` : ''}<span class="command-bar__status" role="status" data-form-status></span></div>`;
+  return `<div class="command-bar" aria-label="Record commands"><button type="submit" form="surface-record-form" class="primary-action" data-record-form-save>Save</button>${cancel ? `<a class="secondary-action" data-form-cancel href="${escapeHtml(cancel)}">Cancel</a>` : ''}<span class="command-bar__status" role="status" data-form-status></span></div>`;
 }
 
 interface RenderedFormFields {

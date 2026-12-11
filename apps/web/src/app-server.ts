@@ -22,30 +22,15 @@ import {
 import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import { withTimeClockIndicator } from './surface-runtime.js';
-import type {
-  AuthenticatedRequestRuntimeEntryAdapter,
-  RequestRuntimeView,
-} from '@north-star/runtime/request-runtime-view';
+import type { AuthenticatedRequestRuntimeEntryAdapter } from '@north-star/runtime/request-runtime-view';
 import { SURFACE_CLIENT_CSP_HASH } from './surface-client.js';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import type { CompiledCustomization } from '../../../packages/customization/src/candidate.js';
 import {
   openRoleGuide,
   type GuideAudience,
-  type GuideTask,
 } from '../../../packages/customization/src/learn-guide.js';
-import { renderRoleGuidePage, ROLE_GUIDE_HREF } from './role-guide.js';
-import {
-  GUIDE_TOUR_CSP_HASH,
-  GUIDE_TOUR_PARAMETER,
-  guideTourCookie,
-  guideTourDestination,
-  parseGuideTourCookie,
-  parseGuideTourValue,
-  renderGuideTourBanner,
-  safeReturnPath,
-  withGuideTourBanner,
-} from './guide-tour.js';
+import { renderRoleGuidePage } from './role-guide.js';
 import {
   ASSISTANT_PANEL_CSP_HASH,
   withAssistantPanel,
@@ -135,88 +120,6 @@ export type RoleGuideSource = (
   readonly audience: GuideAudience;
 }>;
 
-/**
- * LEARN-1 S2 review item 8: the tour route's own C2 decisions, by (tenant,
- * environment, principal, release, role, task). Written only after
- * `openRoleGuide` let that principal read that role's guide on that release,
- * so a toured page finds its task here with no database work of its own. A
- * cookie naming anything else finds nothing and takes the full path below.
- */
-export interface GuideTourMemory {
-  readonly tasks: Map<string, GuideTask>;
-}
-
-const GUIDE_TOUR_MEMORY_LIMIT = 512;
-
-function tourMemoryKey(
-  view: RequestRuntimeView,
-  state: { readonly roleKey: string; readonly taskId: string },
-): string {
-  const context = trustedContextForRequestRuntimeView(view);
-  return [
-    context.tenantId,
-    context.environmentId,
-    context.principalId,
-    view.release.releaseId,
-    state.roleKey,
-    state.taskId,
-  ].join('\u0000');
-}
-
-function rememberTourTask(
-  memory: GuideTourMemory,
-  key: string,
-  task: GuideTask,
-): void {
-  memory.tasks.delete(key);
-  memory.tasks.set(key, task);
-  while (memory.tasks.size > GUIDE_TOUR_MEMORY_LIMIT)
-    memory.tasks.delete(memory.tasks.keys().next().value!);
-}
-
-/**
- * LEARN-1 S2: the page with the current tour step's banner, when the person
- * has a tour on and may still read that role's guide; otherwise unchanged.
- * `view` is the page's own request view: the remembered decision for it
- * costs nothing; only without one is the guide decided again (C2).
- */
-async function withTourOnPage<T extends SurfaceRuntimeResponse>(
-  entry: AuthenticatedRequestRuntimeEntryAdapter,
-  request: IncomingMessage,
-  roleGuide: RoleGuideSource,
-  page: T,
-  memory: GuideTourMemory,
-  view: RequestRuntimeView | undefined,
-): Promise<T> {
-  const state = parseGuideTourCookie(request.headers.cookie);
-  if (!state) return page;
-  const remembered = view && memory.tasks.get(tourMemoryKey(view, state));
-  const task =
-    remembered ??
-    (await entry.run({ headers: request.headers }, async (fresh) => {
-      const outcome = openRoleGuide({
-        ...(await roleGuide(
-          trustedContextForRequestRuntimeView(fresh),
-          fresh.release.releaseId,
-        )),
-        roleKey: state.roleKey,
-      });
-      const found =
-        outcome.kind === 'guide'
-          ? outcome.guide.document.tasks.find(
-              (candidate) => candidate.taskId === state.taskId,
-            )
-          : undefined;
-      if (found) rememberTourTask(memory, tourMemoryKey(fresh, state), found);
-      return found;
-    }));
-  if (!task || state.step >= task.steps.length) return page;
-  return withGuideTourBanner(
-    page,
-    renderGuideTourBanner(task, state, request.url ?? '/'),
-  );
-}
-
 /** Each measured response's `Server-Timing` value, read as it is written. */
 const serverTimings = new WeakMap<ServerResponse, () => string>();
 
@@ -229,7 +132,6 @@ export function createSurfaceRuntimeServer(
   customize?: () => Promise<CustomizeScreenService>,
   options: SurfaceRuntimeServerOptions = {},
 ): Server {
-  const tourMemory: GuideTourMemory = { tasks: new Map() };
   const documents =
     options.documents &&
     mountDocumentHttp(
@@ -330,7 +232,6 @@ export function createSurfaceRuntimeServer(
         origins,
         frames,
         options.roleGuide,
-        tourMemory,
       );
     };
     const probe = options.requestWork;
@@ -358,14 +259,13 @@ async function handleRequest(
   origins?: ReturnType<typeof mapDisplayOrigins>,
   frames: Readonly<Record<string, MapFrameDocument>> = {},
   roleGuide?: RoleGuideSource,
-  tourMemory: GuideTourMemory = { tasks: new Map() },
 ): Promise<void> {
   response.setHeader('cache-control', 'no-store');
   response.setHeader(
     'content-security-policy',
     // `connect-src 'self'` admits only the owned script's same-origin fragment
     // POSTs (ADR-0036 behaviour 7); script, style and form rules are unchanged.
-    `default-src 'none'; script-src '${SURFACE_CLIENT_CSP_HASH}'${assistant ? ` '${ASSISTANT_PANEL_CSP_HASH}'` : ''}${roleGuide ? ` '${GUIDE_TOUR_CSP_HASH}'` : ''}; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src ${gateways ? "'self'" : "'none'"}; base-uri 'none'; form-action ${gateways ? "'self'" : "'none'"}; frame-ancestors 'none'`,
+    `default-src 'none'; script-src '${SURFACE_CLIENT_CSP_HASH}'${assistant ? ` '${ASSISTANT_PANEL_CSP_HASH}'` : ''}; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src ${gateways ? "'self'" : "'none'"}; base-uri 'none'; form-action ${gateways ? "'self'" : "'none'"}; frame-ancestors 'none'`,
   );
   response.setHeader('x-content-type-options', 'nosniff');
 
@@ -777,72 +677,6 @@ async function handleRequest(
       );
       return;
     }
-    // LEARN-1 S2: start, move or end a tour. Only a cookie changes; the
-    // guide decides (C2) whether this person may tour this role's task.
-    if (
-      roleGuide &&
-      request.method === 'GET' &&
-      url.searchParams.has(GUIDE_TOUR_PARAMETER)
-    ) {
-      const role = url.searchParams.get('role') ?? '';
-      const wanted = url.searchParams.get(GUIDE_TOUR_PARAMETER) ?? '';
-      if (wanted === 'end') {
-        response.appendHeader('set-cookie', guideTourCookie(null));
-        writeHtml(response, {
-          statusCode: 303,
-          html: '',
-          location: /^[a-z][a-z0-9-]{0,63}$/u.test(role)
-            ? `${ROLE_GUIDE_HREF}=${role}`
-            : ROLE_GUIDE_HREF,
-        });
-        return;
-      }
-      const state = parseGuideTourValue(
-        `${role}|${wanted}|${url.searchParams.get('step') ?? ''}`,
-      );
-      const result = await entry.run(
-        { headers: request.headers },
-        async (view) => {
-          const inputs = await roleGuide(
-            trustedContextForRequestRuntimeView(view),
-            view.release.releaseId,
-          );
-          const outcome = openRoleGuide({
-            ...inputs,
-            roleKey: state?.roleKey ?? role,
-          });
-          const task =
-            outcome.kind === 'guide' && state
-              ? outcome.guide.document.tasks.find(
-                  (candidate) => candidate.taskId === state.taskId,
-                )
-              : undefined;
-          if (!state || !task || state.step >= task.steps.length)
-            return {
-              ...renderRoleGuidePage(
-                outcome.kind === 'guide'
-                  ? { kind: 'refused', roles: outcome.roles }
-                  : outcome,
-                SURFACE_STYLESHEET.href,
-              ),
-              statusCode: outcome.kind === 'guide' ? 404 : 403,
-            };
-          rememberTourTask(tourMemory, tourMemoryKey(view, state), task);
-          response.appendHeader('set-cookie', guideTourCookie(state));
-          return {
-            statusCode: 303,
-            html: '',
-            location: guideTourDestination(
-              task,
-              state.step,
-              safeReturnPath(url.searchParams.get('return')),
-            ),
-          };
-        },
-      );
-      writeHtml(response, result);
-      return;
-    }
     // LEARN-1 S1: the read-only role guide. The audience is the request's
     // own principal; the role is a filter the guide decides on (C2).
     if (
@@ -851,11 +685,9 @@ async function handleRequest(
       url.searchParams.has('guide')
     ) {
       const roleKey = url.searchParams.get('guide') || null;
-      let guideView: RequestRuntimeView | undefined;
       const result = await entry.run(
         { headers: request.headers },
         async (view) => {
-          guideView = view;
           const inputs = await roleGuide(
             trustedContextForRequestRuntimeView(view),
             view.release.releaseId,
@@ -869,15 +701,7 @@ async function handleRequest(
       writeHtml(
         response,
         withLocalDemoIdentity(
-          // A tour in progress shows here too, so it can be resumed.
-          await withTourOnPage(
-            entry,
-            request,
-            roleGuide,
-            result,
-            tourMemory,
-            guideView,
-          ),
+          result,
           demoActors,
           (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
             'buyer',
@@ -1003,8 +827,6 @@ async function handleRequest(
         request.headers['sec-fetch-user'] === '?1' &&
         request.headers['sec-fetch-dest'] === 'document',
     };
-    // LEARN-1 S2 review item 8: the page's own view, for its tour banner.
-    let pageView: RequestRuntimeView | undefined;
     const result = pageGateways
       ? submission
         ? taskStep(submission)
@@ -1023,7 +845,7 @@ async function handleRequest(
           ? await readSnapshot((finishReads) =>
               entry.run({ headers: request.headers }, (view) =>
                 renderSurfaceRuntimeWithData(
-                  (pageView = view),
+                  view,
                   url.href,
                   pageGateways,
                   null,
@@ -1034,14 +856,10 @@ async function handleRequest(
               ),
             )
           : await entry.run({ headers: request.headers }, (view) =>
-              renderSurfaceRuntimeWithData(
-                (pageView = view),
-                url.href,
-                pageGateways,
-              ),
+              renderSurfaceRuntimeWithData(view, url.href, pageGateways),
             )
       : await entry.run({ headers: request.headers }, (view) =>
-          renderSurfaceRuntime((pageView = view), url.href),
+          renderSurfaceRuntime(view, url.href),
         );
     const page = withLocalDemoIdentity(
       gateways?.timeClock && request.method === 'GET'
@@ -1065,25 +883,11 @@ async function handleRequest(
           origins.maps.origin,
       );
     }
-    const toured =
-      roleGuide && request.method === 'GET' && page.statusCode === 200
-        ? await withTourOnPage(
-            entry,
-            request,
-            roleGuide,
-            page,
-            tourMemory,
-            pageView,
-          )
-        : page;
     writeHtml(
       response,
       assistant
-        ? withAssistantPanel(
-            toured,
-            workflowApprovals && WORKFLOW_APPROVALS_HREF,
-          )
-        : toured,
+        ? withAssistantPanel(page, workflowApprovals && WORKFLOW_APPROVALS_HREF)
+        : page,
     );
   } catch (error) {
     if (error instanceof AuthenticationRequiredError) {

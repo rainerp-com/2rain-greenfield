@@ -11,7 +11,6 @@ import type {
   GuideDocument,
   RoleGuideOutcome,
 } from '../../../packages/customization/src/learn-guide.js';
-import { guideTourHref } from './guide-tour.js';
 import { escapeHtml } from './html.js';
 import { FONT_STYLESHEET_HREF } from './surface-assets.js';
 
@@ -144,7 +143,7 @@ function tasks(document: GuideDocument): string {
     document.tasks
       .map(
         (task) =>
-          `<article id="${escapeHtml(anchorOf(task.taskId))}" data-guide-task="${escapeHtml(task.taskId)}"><h3>${escapeHtml(task.title)}</h3><p><a class="secondary-action" data-guide-show-me href="${escapeHtml(guideTourHref({ roleKey: document.role.roleKey, taskId: task.taskId, step: 0 }))}">Show me</a></p><ol>${task.steps
+          `<article id="${escapeHtml(anchorOf(task.taskId))}" data-guide-task="${escapeHtml(task.taskId)}"><h3>${escapeHtml(task.title)}</h3><ol>${task.steps
             .map(
               (step) =>
                 `<li data-guide-step="${escapeHtml(step.stepId)}">${escapeHtml(step.text)}</li>`,
