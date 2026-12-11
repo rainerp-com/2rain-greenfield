@@ -1,7 +1,7 @@
 # INT-1a — The connection block's storage: one company's connections, links, work items, inbox, runs and subscriptions behind a tenant and company wall
 
 Status: AMENDED (fix round done; full CI rides a train)
-CI tier: full (rides a train; no full run on this tip yet, so not queue-eligible alone)
+CI tier: pending full
 
 Tier Critical (`db/migrations/**`, RLS and grants). Branch `packet/INT-1a` from `origin/packet/TRAIN-3` `5ea65f0f`. Design: `docs/design-notes/INTEGRATIONS.md` §3, §5, §6 and its design read (`docs/execution/reviews/INTEGRATIONS-DESIGN-design-read.md`, amendments 1-7 and the orchestrator ruling) on `origin/packet/INTEGRATIONS-DESIGN`. Migrations **0141** (connection core) and **0142** (mapping storage, D2/D3, its own file so it can be withheld). PostgreSQL shard **postgres-77**, new file `test/postgres/connection-core.test.ts` (estimate 40 s; 5 s locally, two servers). No reader rung. No stop. Fix round: `docs/execution/reviews/INT-1a-review.md` (ten findings, orchestrator ruling 2026-12-11).
 
