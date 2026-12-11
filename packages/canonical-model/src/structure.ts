@@ -247,6 +247,8 @@ export interface StructureRow {
   readonly level: number;
   /** The record IDs from S down to this line's own list. */
   readonly path: readonly string[];
+  /** The line IDs from S's own line down to this one (a leaf's identity). */
+  readonly linePath: readonly string[];
   readonly lineId: string;
   /** The list this line belongs to. */
   readonly listId: string;
