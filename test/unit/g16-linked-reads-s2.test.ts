@@ -717,6 +717,7 @@ test('G16-S2 I4: a header value never reads its lines, so no line -> header -> l
       derived(CONTRACT, PLANNED, times(f(QUANTITY), headerPath(QUANTITY_PER))),
     ),
     "Show Quantity per as a column instead; a stored value can only read this record's own header.",
+    'a header value read its own lines',
   );
 });
 

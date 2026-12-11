@@ -233,7 +233,7 @@
         {
           "file": "test/unit/g16-linked-reads-s2.test.ts",
           "name": "G16-S2 amendment 4: a header total, money or restricted field is never read through the hop",
-          "expected": "Expected values to be strictly equal"
+          "expected": "a header total was read through the hop"
         },
         {
           "file": "test/unit/g16-linked-reads-s2.test.ts",
@@ -244,6 +244,21 @@
           "file": "test/unit/g16-linked-reads-s2.test.ts",
           "name": "G16-S2 amendment 6: a role that reads the lines but not the header refuses the stored copy",
           "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 2: a sum of the value is never a read (a stored value is optional); a filter on it is a read",
+          "expected": "a role filtering on the value, without the header read, was admitted"
+        },
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 2: a total of the value on any record but its header, over its own lines, is refused",
+          "expected": "a header read was accepted under a total that shows it elsewhere"
+        },
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 I4: a header value never reads its lines, so no line -> header -> line circle can form",
+          "expected": "a header value read its own lines"
         }
       ]
     },
@@ -266,7 +281,7 @@
     },
     {
       "name": "classification-not-laundered",
-      "claim": "A stored copy is classified no lower than the header field it reads (I6, C5).",
+      "claim": "A stored copy is classified no lower than the header field it shows, directly or through another stored value of its row (I6, C5; fix round 1).",
       "file": "packages/canonical-model/src/line-totals.ts",
       "original": "      source.classification === 'internal' &&",
       "replacement": "      false &&",
@@ -278,6 +293,11 @@
           "file": "test/unit/g16-linked-reads-s2.test.ts",
           "name": "G16-S2 C5: a header field classified above the stored value is refused (I6)",
           "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 1: a public value copying a header-reading value is refused (I6 through the row)",
+          "expected": "the compile admitted a public copy of a header-reading value"
         }
       ]
     },
@@ -317,7 +337,7 @@
     },
     {
       "name": "line-readers-read-the-header",
-      "claim": "Every role that reads the stored copy reads the header field it copies (amendment 6).",
+      "claim": "Every role that reads the stored copy (by selection or filter, directly or through a copy) reads the header field it shows (amendment 6; fix round 1, 2).",
       "file": "packages/canonical-model/src/line-totals.ts",
       "original": "    if (!holds || !headerReadPermissions.size)",
       "replacement": "    if (false)",
@@ -329,6 +349,16 @@
           "file": "test/unit/g16-linked-reads-s2.test.ts",
           "name": "G16-S2 amendment 6: a role that reads the lines but not the header refuses the stored copy",
           "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 1: a role reading only the copy of a header-reading value must read the header",
+          "expected": "the compile admitted a reader of the copy without the header read"
+        },
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 2: a sum of the value is never a read (a stored value is optional); a filter on it is a read",
+          "expected": "the compile admitted a role filtering on the value without the header read"
         }
       ]
     },
@@ -368,6 +398,11 @@
           "file": "test/unit/g16-linked-reads-s2.test.ts",
           "name": "G16-S2 fix round 1: a role reading only the copy of a header-reading value must read the header",
           "expected": "the compile admitted a reader of the copy without the header read"
+        },
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 2: a total of the value on any record but its header, over its own lines, is refused",
+          "expected": "the compile admitted a total that shows the header elsewhere"
         }
       ]
     },
@@ -432,6 +467,21 @@
         "files": ["test/unit/g16-linked-reads-s2.test.ts"]
       },
       "kills": [
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 1: a public value copying a header-reading value is refused (I6 through the row)",
+          "expected": "a public value copying the header through another line value was accepted"
+        },
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 1: a role reading only the copy of a header-reading value must read the header",
+          "expected": "a reader of the copy, without the header read, was admitted"
+        },
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 2: a total of the value on any record but its header, over its own lines, is refused",
+          "expected": "a total over another link showed the header's number to that record's readers"
+        },
         {
           "file": "test/unit/g16-linked-reads-s2.test.ts",
           "name": "G16-S2 fix round 6: a later change that breaks a bound header read is refused at save",
