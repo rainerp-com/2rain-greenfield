@@ -237,7 +237,7 @@
       "claim": "A caller that passes no grant, null or an empty grant is refused by name (ReportGrantMissingError), never authorized.",
       "file": "packages/runtime/src/report-authorization.ts",
       "original": "    throw new ReportGrantMissingError(report.queryId);\n",
-      "replacement": "",
+      "replacement": "    void ReportGrantMissingError;\n",
       "test": {
         "files": ["test/unit/report-authorization.test.ts"],
         "namePattern": "^RB-3a"
