@@ -407,3 +407,64 @@ test('the screen form offers "Rule on an action" and drafts with its preview', a
   });
   assert.deepEqual(drafts, [guard], response.html.slice(0, 400));
 });
+
+test('review FIX 1: a refused move shows the guard sentence as text, with the code as reference', async () => {
+  const { moveRefusalOf } =
+    await import('../../apps/web/src/validation-refusal.js');
+  const { moveRefusalHtml } =
+    await import('../../apps/web/src/component-registry.js');
+  const { ModuleRuntimeInterpreterError } =
+    await import('../../packages/postgres-provider/src/module-runtime-interpreter.js');
+  const sentence = 'A-1 cannot start yet: Fabrication F-1 is Open, not Done.';
+  const refusal = moveRefusalOf(
+    new ModuleRuntimeInterpreterError(
+      'MODULE_TRANSITION_GUARD_REFUSED',
+      sentence,
+    ),
+  );
+  assert.deepEqual(refusal, {
+    code: 'MODULE_TRANSITION_GUARD_REFUSED',
+    message: sentence,
+  });
+  const html = moveRefusalHtml({ refusal: refusal! });
+  assert.ok(html.includes(`<p data-move-refusal-sentence>${sentence}</p>`));
+  assert.match(
+    html,
+    /Reference: <code>MODULE_TRANSITION_GUARD_REFUSED<\/code>/u,
+  );
+  // Other refusals keep their catalog page (the sentence is the guard's only).
+  assert.equal(
+    moveRefusalOf(
+      new ModuleRuntimeInterpreterError('MODULE_VALIDATION_REFUSED', 'x'),
+    ),
+    undefined,
+  );
+  assert.equal(
+    moveRefusalOf(new Error('MODULE_TRANSITION_GUARD_REFUSED')),
+    undefined,
+  );
+});
+
+test('review FIX 1: a blocking title that contains HTML is escaped, never markup', async () => {
+  const { moveRefusalOf } =
+    await import('../../apps/web/src/validation-refusal.js');
+  const { moveRefusalHtml } =
+    await import('../../apps/web/src/component-registry.js');
+  const { ModuleRuntimeInterpreterError } =
+    await import('../../packages/postgres-provider/src/module-runtime-interpreter.js');
+  const html = moveRefusalHtml({
+    refusal: moveRefusalOf(
+      new ModuleRuntimeInterpreterError(
+        'MODULE_TRANSITION_GUARD_REFUSED',
+        'A-1 cannot start yet: Fabrication <img src=x onerror="alert(1)"> & co is Open, not Done.',
+      ),
+    )!,
+  });
+  assert.ok(!html.includes('<img'), html);
+  assert.ok(
+    html.includes(
+      'Fabrication &lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; co is Open',
+    ),
+    html,
+  );
+});

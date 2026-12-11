@@ -21,6 +21,10 @@ import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
+import {
+  renderSurfaceRuntimeWithData,
+  submitSurfaceRuntimeIntent,
+} from '../../apps/web/src/surface-runtime.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -285,6 +289,87 @@ test(
                 await move('assembly', 'start', empty),
                 unnamed('A-3'),
                 'A9 empty link: A-3 started with no Fabrication linked',
+              );
+            },
+          );
+
+          await t.test(
+            'review FIX 1: pressing Start on the record page shows the sentence, escaped, with the code as reference',
+            async () => {
+              const f5 = await createFabrication(COMPANY, '<b>F-5</b>');
+              const a5 = await createAssembly(COMPANY, 'A-5', f5.recordId);
+              const pageUrl =
+                '/?' +
+                new URLSearchParams({
+                  surface: `${NS}:surface.custom_assembly_detail`,
+                  record: a5.recordId,
+                  [`${NS}:parameter.custom_assembly_get_legal_entity_scope`]:
+                    COMPANY,
+                });
+              const gateways = {
+                queryGateway: app.runtime.queryGateway,
+                operationGateway: app.runtime.operationGateway,
+                operationMediation: app.runtime.operationMediation,
+              };
+              const manager = {
+                headers: { cookie: 'northstar-demo-actor=manager' },
+              };
+              const page = await app.runtime.entry.run(manager, (view) =>
+                renderSurfaceRuntimeWithData(view, pageUrl, gateways),
+              );
+              assert.equal(page.statusCode, 200);
+              // The record page's own Start control, as a person presses it.
+              const start = Array.from(
+                page.html.matchAll(/<form\b[^>]*>([\s\S]*?)<\/form>/gu),
+                (m) => m[1]!,
+              ).find((form) => />\s*Start\s*<\/button>/u.test(form));
+              assert.ok(start, 'the record page offers Start');
+              const fields: Record<string, string> = Object.fromEntries(
+                Array.from(
+                  start.matchAll(
+                    /<input type="hidden" name="([^"]+)" value="([^"]*)">/gu,
+                  ),
+                  (m) => [m[1]!, m[2]!.replaceAll('&quot;', '"')],
+                ),
+              );
+              const button =
+                /<button[^>]*\bname="([^"]+)"[^>]*\bvalue="([^"]*)"[^>]*>\s*Start\s*<\/button>/u.exec(
+                  start,
+                );
+              if (button) fields[button[1]!] = button[2]!;
+              const press = (input: Record<string, string>) =>
+                app.runtime.entry.run(manager, (view) =>
+                  submitSurfaceRuntimeIntent(view, pageUrl, input, gateways),
+                );
+              let refusedPage = await press(fields);
+              // A move a person confirms: confirm, as the page asks.
+              if (refusedPage.statusCode === 200)
+                refusedPage = await press(
+                  Object.fromEntries(
+                    Array.from(
+                      refusedPage.html.matchAll(
+                        /<input type="hidden" name="([^"]+)" value="([^"]*)">/gu,
+                      ),
+                      (m) => [m[1]!, m[2]!.replaceAll('&quot;', '"')],
+                    ),
+                  ),
+                );
+              assert.equal(refusedPage.statusCode, 422, refusedPage.html);
+              assert.ok(
+                refusedPage.html.includes(
+                  '<p data-move-refusal-sentence>A-5 cannot start yet: Fabrication &lt;b&gt;F-5&lt;/b&gt; is Open, not Done.</p>',
+                ),
+                refusedPage.html,
+              );
+              assert.ok(!refusedPage.html.includes('<b>F-5</b>'));
+              assert.match(
+                refusedPage.html,
+                /Reference: <code>MODULE_TRANSITION_GUARD_REFUSED<\/code>/u,
+              );
+              assert.ok(
+                !refusedPage.html.includes(
+                  'cannot yet present in plain language',
+                ),
               );
             },
           );
