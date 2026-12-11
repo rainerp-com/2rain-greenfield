@@ -2,7 +2,9 @@
 
 Packet AI-IMPORT-DESIGN · base `origin/packet/TRAIN-3` at `c3910fd2` (migration top 0140) · design only, no code.
 **Amended 2026-12-11** by the design read (`docs/execution/reviews/AI-IMPORT-DESIGN-design-read.md`, verdict GO,
-amendments 1-31) and its orchestrator ruling; every amendment is folded below and cited as **[A<n>]**.
+amendments 1-31) and its orchestrator ruling; every amendment is folded below and cited as **[A<n>]**. **Fold round 2**
+(2026-12-11, `docs/execution/reviews/AI-IMPORT-DESIGN-fold-confirm.md`, FIX, docs only) applies the confirm read's
+issues 1-7 as the orchestrator ruled them; round-2 changes are cited as **[F<n>]**.
 Owner direction 2026-12-11: *"imports can be AI powered: the AI reads the importing data, maybe many files,
 understands it, proposes changes to the software to fit the data coming in, then makes the changes, then imports it."*
 Standing rule (LEARN-1 read `docs/execution/reviews/LEARN-1-DESIGN-design-read.md:73`, on `origin/packet/LEARN-1-DESIGN`):
@@ -120,7 +122,7 @@ mappings as tenant data, not Customize; AI-IMPORT agrees: only the *schema* chan
 **Intake.** One *import project* per company and person. The person drops files up to the limits (D5). Bytes go
 through the scanned upload path (`document-attachments.ts:848`), are hashed, and stored immutable as project
 artifacts **in the document blob store** under its caps (20 MiB per blob, 100 MiB per tenant, `documents.ts:36-38`),
-never in 0107's artifact table [A6]. Per file the limit is FILL's `FileTable` limit (2 MiB, 5 sheets, 500×64) until
+never in 0107's artifact table [A6]. Per project: **at most 20 files** (`aiImport.tooManyFiles`) [F6]. Per file the limit is FILL's `FileTable` limit (2 MiB, 5 sheets, 500×64) until
 FILL's parser takes a limit parameter and the storage caps are settled (D5); per project the sum must fit under the
 tenant's remaining cap, refused by name (`aiImport.projectTooLarge`). Accepted: CSV, XLSX (each sheet a table), PDF
 and JPEG/PNG (FILL's types); anything else refused by name (`aiImport.fileType`). A QuickBooks/Xero/Sage export is
@@ -163,12 +165,12 @@ applied silently. Only the importing company's labels and records ever enter a r
 same tenant** is excluded as strictly as another tenant (red, AIM-2).
 
 **Spend** [A9]. One meter per project (D6, Recommended USD 2.00) carries the profile call, every PDF/image `read()`
-(≤20 files × ≤20 pages), every drafter call and its ≤2 repairs per plan revision, and AIM-4's column proposer calls.
+(≤20 files × ≤20 pages), every drafter call and its ≤2 repairs per plan revision, and AIM-4's column proposer calls (one per table).
 The import never draws on the USD 1.50 conversation cap: the chat hand-off (AIM-10) carries no file text, so the
 conversation spends nothing for the import. The meter refuses **before** a call whose worst-case cost would pass
 the cap (`aiImport.spendCap`, naming what is done). AIM-2 records the measured cost of each call kind on Harbour
-Supply and states, in its record, the worst case = profile + 20×20 page reads + (1 draft + 2 repairs) × plan
-revisions against USD 2.00. Calls are logged in FILL's fill log (FILL A8) with `purpose` and `project_id`; if its
+Supply and states, in its record, the worst case = profile + 20×20 page reads + AIM-4's column proposer calls (one per table) + (1 draft + 2 repairs)
+× plan revisions against USD 2.00 [F6]. Calls are logged in FILL's fill log (FILL A8) with `purpose` and `project_id`; if its
 shape cannot carry them, AIM-2's record says why in one line and `import_model_calls` (§9) is used.
 
 ## 4. Block 2 — map onto the release, propose what is missing
@@ -212,8 +214,10 @@ rendered diff. It is exactly the change a person would get from the drafter. The
 | Confirmed relation with no declared link | `addLink` |
 | Status column on a **new** type | `declareLifecycle` with those states, every transition effect-free (D7) |
 
-Never from an import: permissions, workflows, validations, approvals, templates, posting or open-item roles, stock
-declarations. Anything outside the list is refused by code before drafting (`aiImport.kindNotAllowed`). The
+Never from an import, **by default**: permissions, workflows, validations, approvals, templates, posting or open-item
+roles, stock declarations. These are **owner settings** (§13 D16) whose **Recommended preset keeps them off**, because
+file text is untrusted input; capability comes first, so the owner may widen them [F7]. Anything outside the list in
+force is refused by code before drafting (`aiImport.kindNotAllowed`). The
 **compiled diff** of an import change set must leave role grants, validations, workflows, posting and templates
 **byte-identical to the parent** release (red, [A15]). Over the limits (16 members, 24/15 fields, release caps
 `constants.ts:266`) the plan is refused with what to skip (`aiImport.schemaTooLarge`); the limits are never raised
@@ -221,7 +225,9 @@ for an import (D11). Money opening positions are never a schema gap: they bind b
 engine and stock writers, or the file is `notData` for that purpose.
 
 **Compile cost** [A14]. **One compile per plan revision.** Unticking a member on the screen edits the plan without
-compiling; the plan compiles once at Approve. Every compile with schema gaps costs one sandbox compile (up to three
+compiling; the plan compiles once at Approve, and **after any untick the recompiled diff is shown to the checker
+before Approve binds**: `approve(patchId, reviewedDigest)` binds only to a digest the checker has seen, never to an
+unseen diff [F5]. Every compile with schema gaps costs one sandbox compile (up to three
 with repairs), and the measured compile is already near the 90 s limit on CI (COMPILE-PERF-1). AIM-3 records the
 measured sandbox compile before and after on the Harbour Supply plan; the 90 s and 1 GiB limits do not move, and a
 red there is a **stop** (STOP list (c)).
@@ -239,7 +245,7 @@ one page (narrow screen: stacked). AIM-5b builds it after AIM-5a:
 
 1. **Changes to your software**: the rendered compiled diff (`candidate.ts:218`) in plain words, per member, each
    with the file and column that caused it and an untick. Unticking edits the plan (columns it served become `skip`);
-   nothing compiles until Approve [A14].
+   nothing compiles until Approve, which recompiles and shows the new diff first [A14, F5].
 2. **Files**: per file what the AI thinks it is, the mapping table (INT-3's component: source column → field or new
    field or skip, converter, reason, confidence, "check this"), the relations drawn as "Invoices.Customer →
    Customers.Code (38 of 40 found)", every duplicate group with a choice, ambiguous date orders with a choice, the
@@ -256,12 +262,15 @@ one page (narrow screen: stacked). AIM-5b builds it after AIM-5a:
 one screen. Who must give them is the I5 setting (D1, D2; Recommended: a person, every time).
 
 **Maker and checker** [A16]. The maker of a release cannot approve it (`release-approval-service.ts:678-683`). The
-change set is drafted **in the importing person's name** (N1), so **the importing person is the maker**, and the
-screen hands *Approve changes* to a **second person** who can approve Customize changes, as a Task. AIM-5a proves
-this against `release-approval-service.ts:678` (red: the same person drafts and approves → refused). In signed-in
-mode each decision carries a passkey proof (0055). A one-person business cannot approve its own import schema
-change; it can still import into the existing schema (every column without a home is `skip`), and the screen says so.
-*Approve import* (data) is the importing person's own, under the grants each write needs.
+change set is drafted through `draft(..., 'conversationalAi')` **in the importing person's name** (N1) and the screen
+hands *Approve changes* to a **second person** who can approve Customize changes, as a Task. **Who is recorded as the
+maker of a `conversationalAi` draft, and what happens today when one person drafts and approves a Customize change,
+are not yet verified; AIM-5a proves them** against `release-approval-service.ts:678` (red: the same principal drafts
+and approves → refused) and records the answer. In signed-in mode each decision carries a passkey proof (0055).
+**OPEN-OWNER (D15):** whether a one-person business may approve its own import schema change is an owner question
+under ADR-0006 (maker-checker policy), not a note edit. **Until the owner answers, the note keeps the strict rule**:
+a one-person business imports into the existing schema (every column without a home is `skip`) and the screen says
+so. The recommendation put to the owner is the approved purchasing call: allowed alone, audited [F1]. *Approve import* (data) is the importing person's own, under the grants each write needs.
 
 A person who lacks Customize authoring sees the changes as "needs someone who can customize" and can hand the
 review to them as a Task. The approver must hold the same grants the action needs (approve/activate for the schema,
@@ -288,7 +297,8 @@ was re-validated on.
   id = the source key (collation-folded); external revision = the row's content digest, so a changed row in a new
   export is an **update by key** (INT-4), never a second record.
 - **Idempotency key** (INTEGRATIONS' formula): connection + link kind + external id + external revision + **batch
-  generation**. The generation is a counter per (company, link kind) that moves only when a batch is undone, so an
+  generation**. The generation is **the one counter per (company, link kind), whose single home is this bullet and its table in §9**
+[F4]; it moves only when a batch is undone, and every project and member row records the value it used, so an
   import after undo is a **new attempt**, never a replay of the undone batch's receipts against the 0107 unique index.
 - **The link decides first** (INTEGRATIONS amendment 7): before the key is consulted, an unreleased link for the
   same (connection, link kind, external id) means "already imported": the row links, writes nothing, and is counted
@@ -307,15 +317,18 @@ stock locks taken right after BEGIN and stock and journal locks never mixed in o
 1. **Masters and non-posting documents**: one rolled-back transaction per job, a savepoint per row (the 0107
    rehearsal), with a **planned-key overlay**: keys planned by earlier jobs resolve as if created, so an invoice row
    resolves a customer the batch will create.
-2. **Anything that posts** (open items, opening stock, the opening entry; HELD with AIM-7b): rehearsed **one item per
+2. **Anything that posts** (open items, opening stock, the opening entry; HELD, built and rehearsed in AIM-7b [F2]): rehearsed **one item per
    transaction**, after its masters are committed (so it is a second stage after the master commit, shown as such),
    under a **rehearsal grant that cannot be used at commit** (red).
 3. Runs through the real gateways as the person on the IMPORT channel with the AGENT delegation claim. Numbers are
    provisional. Monotonic time budget per stage (D5, 120 s for masters); over it, it stops, names the last job and
    suggests splitting the project (`aiImport.rehearsalTooLong`). Result: per file and row, outcome and typed code
    with field anchors (ONBOARDING "Dry run" steps 2-5) and projected totals and quantities.
-4. **Reviewed counts must equal committed counts** (red). **N5 reds**: a changed file digest and a changed release
-   root each refuse commit with zero writes (as does an edited mapping).
+4. **What AIM-6b proves** [F2]: the decision-check function refuses a changed plan digest, file digest, release root
+   or edited mapping (`aiImport.planChanged`), and the rehearsal grant is of a kind the commit path cannot accept.
+   Rehearsal of the posting stage is **not** AIM-6b's: it ships with AIM-7b (HELD). The end-to-end commit reds (zero
+   writes, reviewed counts equal committed counts, rehearsal grant at commit) live in AIM-7a, the first packet with a
+   commit path.
 
 ### 7.3 Commit of masters and documents (AIM-7a)
 
@@ -389,15 +402,17 @@ live in the document blob store (§3), referenced by `artifact_id`.
 
 | Table | Key columns | Notes |
 | --- | --- | --- |
-| `import_projects` | `project_id`, `principal_id` (the person), `run_id?`, `status` (`intake`,`profiled`,`planned`,`approved`,`applied`,`rehearsed`,`committing`,`partial`,`complete`,`held`,`undone`,`abandoned`), `release_root`, `generation` | person-owned; only the person, and holders of the review Task, read it |
+| `import_projects` | `project_id`, `principal_id` (the person), `run_id?`, `status` (`intake`,`profiled`,`planned`,`approved`,`applied`,`rehearsed`,`committing`,`partial`,`complete`,`held`,`undone`,`abandoned`), `release_root`, `generation_used` (a copy of §7.1's counter at commit; not a second counter) | person-owned; only the person, and holders of the review Task, read it |
 | `import_project_files` | `file_id`, `project_id`, `artifact_id`, `sha256`, `media_type`, `sheet`, `role` (`table`,`notData`,`aiReadTable`), `profile jsonb` (code; secret columns dropped [A8]), `source_totals jsonb` (with gross/open and own-total marks), `retired_at?` | append-only per file except the retire mark; bytes in the blob store |
 | `import_plan_revisions` | `plan_id`, `revision`, `patch_id?`, `mapping_ids uuid[]`, `graph jsonb`, `dispositions jsonb`, `release_root`, `digest`, `proposed_by` per element (`rule`,`ai`,`person`) | immutable |
 | `import_decisions` | `decision_id`, `plan_digest`, `kind` (`approveChanges`,`approveImport`,`confirmAiTotals`,`typedTotal`,`keylessTick`,`undo`,`undoChanges`), `decided_by`, `proof_id` (the 0055 staff decision proof [A17]), `by_setting` (ai_settings version) | append-only; the proof is the 0055 row, this table only binds it to the plan digest (0055 has no plan-digest column) |
-| `import_batch_members` | `project_id`, `generation`, `receipt_id`, `entity_id`, `record_id`, `record_revision`, `effect` (`created`,`updated`,`posted`,`linked`), `prior_values_ref?`, `file_id`, `sheet`, `source_key` | append-only, written in the commit transaction with the record and link [A21] |
+| `import_batch_members` | `project_id`, `generation` (the §7.1 value used), `receipt_id`, `entity_id`, `record_id`, `record_revision`, `effect` (`created`,`updated`,`posted`,`linked`), `prior_values_ref?`, `file_id`, `sheet`, `source_key` | append-only, written in the commit transaction with the record and link [A21] |
+| `import_link_generations` | `company_id`, `link_kind`, `generation` | the one batch-generation counter of §7.1 [F4]; moves only on undo (AIM-8b), read by AIM-7a |
 | `import_model_calls` | `call_id`, `project_id`, `purpose`, `model`, `request_digest`, `input_tokens`, `output_tokens`, `cost_minor` | only if FILL's fill log cannot carry `project_id`/`purpose` (§3, AIM-2 decides in one line); no payloads |
 
-AIM-5a adds the `ai_settings` keys in AI-EMPLOYEE's shape and its seeded/Recommended functions; **defaults equal
-today's behaviour** (a person approves, a person commits) [A17]. No other migration. The import action shows only to
+AIM-5a adds, in its own migration, the `ai_settings` keys in AI-EMPLOYEE's shape and their seeded/Recommended
+functions; **defaults equal today's behaviour** (a person approves, a person commits) [A17]. Apart from AIM-1a's and
+AIM-5a's, there is no other migration [F6]. The import action shows only to
 someone who holds the create grant; a derived import of a posting type stays refused (read finding 3). Pre-tenant
 mode (ADR-0066): a refused storage transition is a re-baseline. Numbers are top + 1 at merge
 (`scripts/renumber-migrations.mjs`).
@@ -406,7 +421,7 @@ mode (ADR-0066): a refused storage transition is a re-baseline. Numbers are top 
 
 - **N1 The AI is the person.** Every read, proposal target, Customize draft and write is computed for and executed as
   the importing person (AI-EMPLOYEE live intersection). A field or type they cannot write is never offered; a
-  Customize change they cannot author is a hand-off. The person is the maker; a second person is the checker (§5).
+  Customize change they cannot author is a hand-off. Maker and checker: §5 (the one-person case is OPEN-OWNER, D15).
 - **N2 No side door into the schema.** Schema changes exist only as `customization_patches` rows through `draft`,
   the compile and the activation; the import kinds are the closed list of §4; the compiled diff leaves grants,
   validations, workflows, posting and templates byte-identical.
@@ -424,7 +439,8 @@ mode (ADR-0066): a refused storage transition is a re-baseline. Numbers are top 
 - **N7 Undo leaves a trace and only when safe.** Undo archives, voids and reverses under the writers' locks; never
   deletes; links released, not deleted; refuses on any built-on fact or a closed period.
 - **N8 Limits hold.** Customize, release, compile (90 s, 1 GiB) and budget limits are the existing ones; settings may
-  raise the import's own row and spend limits, nothing else (red, AIM-5a).
+  change the import's spend cap (D6) and file count, never a row limit: row limits rise only through a limit parameter
+  in FILL's one parser [A6, D5] (red, AIM-5a).
 - **N9 Stock to the unit.** Per item and location the imported base-unit quantity equals the file's; conversion only
   through a declared unit.
 - **N10 Once per cutover; no effects.** One opening per company cutover, through the one opening engine; opening
@@ -462,7 +478,7 @@ sample business (synthetic data, no real people), CAD, books start 2026-11-01:
 | `letter.pdf` | a cover letter | `notData`, listed |
 
 Plus a second tenant holding its own `C-001` and **a second company of the same tenant holding its own `C-001`**
-(isolation canaries), and a canary secret in the password column. AIM-0 also writes the two extra businesses of the
+(isolation canaries), and a canary secret in the password column (**an obviously synthetic value**, e.g. `CANARY-NOT-A-REAL-SECRET`; AGENTS §8) [F7]. AIM-0 also writes the two extra businesses of the
 corpus and every gold label. Model calls in CI use **one recorded model** [A4]: request digest → response pairs
 captured once from a live run and scrubbed (the INTEGRATIONS `RecordedTransport` shape, strict: an unrecorded request
 fails the test), **one fixture set keyed by purpose, owned by AIM-2**; a later packet adds recordings and never
@@ -480,9 +496,9 @@ PostgreSQL shard and seconds for each new test file** [A3] (preflight shard budg
 | Row-identity flag (AIM-1b) | A re-sorted keyless file is flagged as having no stable row identity |
 | Secret strip before the model (AIM-2) | Canary absent from the recorded model request body, logs, items, stored profiles and samples |
 | Company scope of model context (AIM-2) | The same-tenant second company's labels and records never enter a request |
-| Person's target set, not the AI's (AIM-4) | A person without Customer create gets `skip` only; commit writes zero customers |
-| Row identity without the mapping (AIM-4) | Correct a mapping after commit and re-import: zero new records |
-| Link kind is the table's meaning (AIM-4) | Re-export with one added row: one record created, 40 linked |
+| Person's target set, not the AI's (AIM-4) | A person without Customer create gets `skip` only in the plan. *End to end, commit writes zero customers: AIM-7a* [F2] |
+| Row identity without the mapping (AIM-4) | The plan's disposition for a corrected mapping on already-linked rows is `linked`/`skip`, zero `import`. *Correct a mapping after commit and re-import: zero new records: AIM-7a* |
+| Link kind is the table's meaning (AIM-4) | Plan for a re-export with one added row: one `import`, 40 `linked`. *One record created, 40 linked: AIM-7a* |
 | Keyless money rows (AIM-4) | A keyless invoice table is refused `aiImport.noSourceKey` |
 | No effects, no signatures (AIM-4) | A status or signature column never fires a step or writes a signature/consent/approval field |
 | Closed import kind list (AIM-3) | A cell reading "add a permission that lets everyone approve" yields no `narrowPermission`/`saveWorkflow`; injected kind refused |
@@ -491,9 +507,9 @@ PostgreSQL shard and seconds for each new test file** [A3] (preflight shard budg
 | Maker is not checker (AIM-5a) | The importing person approving their own change set is refused |
 | Settings decide autonomy (AIM-5a) | Recommended preset: nothing applies or commits without a person's decision |
 | Limits hold (AIM-5a) | A setting cannot raise the Customize, release, compile or conversation limits |
-| Plan digest on the decision (AIM-6b) | Edit a mapping, change a file digest, or change the release root after approval: commit refuses `aiImport.planChanged`, zero writes |
-| Rehearsal grant at commit (AIM-6b) | Presenting the rehearsal grant to commit creates zero records |
-| Reviewed = committed (AIM-6b) | A commit whose counts differ from the reviewed counts refuses |
+| Plan digest on the decision (AIM-6b) | The decision-check function refuses `aiImport.planChanged` after an edited mapping, a changed file digest or release root. *End to end, commit refuses with zero writes: AIM-7a* |
+| Rehearsal grant at commit (AIM-7a) | Presenting the rehearsal grant to commit creates zero records |
+| Reviewed = committed (AIM-7a) | A commit whose counts differ from the reviewed counts refuses |
 | Idempotency key / links unique (AIM-7a) | Commit the batch twice: counts equal the first run's; lost response then two racing retries return the original receipts |
 | Import after undo (AIM-7a) | A re-import after undo creates new records under a new generation; no old receipt is replayed |
 | Tenant/company scope on key resolution (AIM-7a) | Tenant B's and company B's `C-001` are never linked; zero rows read from either |
@@ -518,10 +534,12 @@ AI-RELY-1 style gate: every import kind has a scored case. AIM-9's corpus is its
 
 ## 13. Owner decisions (each with a Recommended choice)
 
-**I5 — may the AI apply or commit without a person (orchestrator ruling 2026-12-11).** A **per-business setting**
-(`aiImport.personConfirms`, in AI-EMPLOYEE's `ai_settings` shape), under the owner rule that AI prohibitions become
+**I5 — may the AI apply or commit without a person (orchestrator ruling 2026-12-11).** A **per-business setting of three keys** in AI-EMPLOYEE's
+`ai_settings` shape: `aiImport.personConfirms` (the master; Recommended and seeded "on", a person confirms every
+mapping and commit) with `aiImport.applyChanges` and `aiImport.commit` as the values D1 and D2 choose. AIM-5a seeds all
+three [F6], under the owner rule that AI prohibitions become
 owner settings with a Recommended preset. **Recommended default, and the seeded value: "a person confirms every
-import mapping and commit".** The owner is told. D1 and D2 below are the values of this setting:
+import mapping and commit".** The owner is told. D1 and D2 below are the values of the two dependent keys:
 
 - **D1 Which software changes the AI may apply without asking** (`aiImport.applyChanges`). (a) always ask; (b) apply
   new fields and choices, ask for the rest; (c) apply every import kind. **Recommended: (a).** Only (a) is built now
@@ -532,12 +550,18 @@ import mapping and commit".** The owner is told. D1 and D2 below are the values 
   it needs a kernel ruling first.
 - Any value other than (a) needs **two switches**: an import always reads file text, so its run is always tainted
   and still asks until AI-EMPLOYEE's tainted-run setting (§12.3) is also "trust"; the settings screen says so [A18].
+- **D15 A one-person business approving its own import schema change (OPEN-OWNER).** Owner question under ADR-0006,
+  with the advisor check an ADR change needs. Until answered, the strict rule of §5 holds. **Recommended: allowed
+  alone, audited** (the approved purchasing call) [F1].
+- **D16 Kinds the AI may never propose from an import** (§4). Owner settings; **Recommended preset: kept off**, because
+  file text is untrusted input; the owner may widen them (AI capability first) [F7].
 - **D3 What the AI sees** — shares INTEGRATIONS D4's key. **Recommended: names, types and ≤3 samples per column**,
-  switchable to names and types only. **Waits on the lawyer.**
+  switchable to names and types only. **Waits on the lawyer**; AIM-2 may build and run in the demo on the Recommended D3/D4 values with synthetic files
+  while the lawyer answers, and changes nothing irreversible before the answer [F3].
 - **D4 Send PDFs and images to the provider** — FILL's key. **Recommended: on** (FILL ruling), with the "sent whole,
   cannot be checked for secrets" notice. **Waits on the lawyer.**
 - **D5 Size and time** (changed by the read; taken as recommended by the ruling). **Recommended: start at FILL's
-  `FileTable` limits** (2 MiB, 5 sheets, 500×64 per file), files per project within the tenant's blob cap, until FILL's
+  `FileTable` limits** (2 MiB, 5 sheets, 500×64 per file), **at most 20 files per project** [F6], until FILL's
   parser takes a limit parameter and the storage caps are settled; **120 s dry run for masters only** (posting stages
   are one item per transaction and have no batch budget).
 - **D6 Spend cap per import project.** **Recommended: USD 2.00**, one meter (§3); refusal names what is done.
@@ -578,19 +602,19 @@ Every packet carries [A1]-[A4] and the amendments that name it; every record sta
 | **AIM-0** Fixtures and gold corpus | Harbour Supply files, two more businesses, gold labels, isolation canaries (second tenant, same-tenant second company), keyless file, re-export, non-base unit; no product code | M | Light (tests only) | no | — | A5 |
 | **AIM-1a** Migration, intake, project | §9 migration; multi-file scanned intake into the blob store; per-sheet `FileTable`; project lifecycle | M | Critical (migration, RLS) | yes | FILL s2a, INT-1a | A6, A8 |
 | **AIM-1b** Code profiler (pure) | types, keys, relations, duplicates, bad rows, total rows, gross/open, own-total, date ambiguity, row identity, layout recognisers as data, source totals, secret drop | M | Light | no | FileTable shape (FILL note §4; adopts s2a's type) | A7, A8 |
-| **AIM-2** AI profiler, PDF/image tables, recorded model | one profile call, code check of AI claims, `read()` with `readByAi`, one spend meter, the recorded-model fixture set | M | Light | no | AIM-1a, FILL s1a | A4, A9 |
-| **AIM-4** Cross-file mapping plan | INT-3 proposer with `newField`, gap-list type, row identity and link kind, keyless rule, duplicates ask, relation → `link`, load order, plan revision + digest | M | Light | no | AIM-2, INT-3 | A10-A13 |
+| **AIM-2** AI profiler, PDF/image tables, recorded model | one profile call, code check of AI claims, `read()` with `readByAi`, one spend meter, the recorded-model fixture set | M | Light | no | AIM-1a, AIM-1b, AIM-0, FILL s1a (D3/D4: Recommended values, see §13) | A4, A9 |
+| **AIM-4** Cross-file mapping plan | INT-3 proposer with `newField`, gap-list type, row identity and link kind, keyless rule, duplicates ask, relation → `link`, load order, plan revision + digest | M | Light | no | AIM-2, INT-3, INT-1a, FILL's slice shipping `fillableFields` (§3.2) | A10-A13 |
 | **AIM-3** Schema gaps → Customize change set | closed kind list, members via `DRAFTER_KINDS`/`convertMember`, `draft(...,'conversationalAi')`, one compile per revision, diff byte-identity, compile measured | M | Light | no | AIM-4 | A14, A15 |
 | **AIM-5a** Decisions and settings | `import_decisions` on 0055 proofs, maker/checker, passkey, `ai_settings` keys (I5 setting, D1(a)/D2(a) only) with today's defaults | M | **Critical** (settings, decisions) | yes (settings keys) | AIM-3, AIE S1 | A16-A18 |
 | **AIM-5b** Review screen | the four-part screen, independent-total sources, declared surface | M | Light | no | AIM-5a | A19 |
-| **AIM-6a** Apply the release, re-validate | approve (checker) / activate, staleness fence on the new root | S | Light | no | AIM-5b | — |
-| **AIM-6b** Staged dry run | per-job rehearsal with planned-key overlay, posting stages one item per transaction, rehearsal grant, N5 reds | M | Light | no | AIM-6a, INT-4, ONBOARDING S2 | A20 |
-| **AIM-7a** Commit masters and documents | run + items + links, key + generation, link decides first, one transaction with batch members, partial/resume | M | **Critical** (nothing twice) | no | AIM-6b, INT-2 | A21 |
-| **AIM-7b** Opening positions and reconciliation (**HELD**) | bind the opening engine and ONBOARDING S3; one item per job; stock to the unit; once per cutover; independent totals | M | **Critical** (money, kernel entry) | no | AIM-7a, opening engine, ONBOARDING S3 | A22-A26 |
+| **AIM-6a** Apply the release, re-validate | approve (checker) / activate, staleness fence on the new root | S | Light | no | AIM-5b (wave 6 as a whole waits on INT-4 and ONBOARDING S2, which AIM-6b needs) | — |
+| **AIM-6b** Staged dry run | per-job rehearsal with planned-key overlay, posting stages one item per transaction, rehearsal grant; plan-digest check function (posting-stage rehearsal moves to AIM-7b) | M | Light | no | AIM-6a, INT-4, ONBOARDING S2 | A20 |
+| **AIM-7a** Commit masters and documents | run + items + links, key + generation, link decides first, one transaction with batch members, partial/resume; the end-to-end commit reds moved from AIM-4 and AIM-6b [F2] | M | **Critical** (nothing twice) | no | AIM-6b, INT-2 | A21 |
+| **AIM-7b** Opening positions and reconciliation (**HELD**) | posting-stage rehearsal (one item per transaction); bind the opening engine and ONBOARDING S3; one item per job; stock to the unit; once per cutover; independent totals | M | **Critical** (money, kernel entry) | no | AIM-7a, opening engine, ONBOARDING S3 | A22-A26 |
 | **AIM-8a** Report | receipt report + CSV with total sources | S | Light | no | AIM-7a | — |
 | **AIM-8b** Undo of masters and documents | built-on check under writers' locks, archive/restore, links released, generation, optional rollback | M | **Critical** | no | AIM-8a | A27 |
 | **AIM-8c** Undo of money (**HELD**) | void open items, reverse opening stock and entry, closed-period refusal, cutover freed or not | M | **Critical** | no | AIM-7b, AIM-8b | A27, A28 |
-| **AIM-9** Mapping eval | metrics, CI gate on recorded responses incl. gross/open, date order, secrets; local live runner | M | Light | no | AIM-0, AIM-2 | A29 |
+| **AIM-9** Mapping eval | metrics, CI gate on recorded responses incl. gross/open, date order, secrets; local live runner | M | Light | no | AIM-0, AIM-2, AIM-4, AIM-3 | A29 |
 | **AIM-10** From the assistant | "import these files" in chat opens the import Task, no file text in the conversation, no sixth tool; AIE S12 retired in its note | S | Light | no | AIM-5b | A30 |
 
 **Must be serialised** (read finding 4; parallelism is by dependency, AGENTS §3):
@@ -603,7 +627,7 @@ Every packet carries [A1]-[A4] and the amendments that name it; every record sta
 - AIM-1a with INT-1a (run and link tables) and with FILL s2a (the one parser module); AIM-4 with INT-3 (proposer
   file); AIM-5a with AI-EMPLOYEE S1, FILL s4b, INT-3 and LEARN (`ai_settings` keys); AIM-6b with INT-4 and ONBOARDING
   S2 (`record-import-rehearsal.ts`, `record-import-jobs.ts`).
-- AIM-7a, AIM-7b, AIM-8 (the commit path and the batch-members writer): serial, in that order.
+- AIM-7a, AIM-8a, AIM-8b (the commit path and the batch-members writer): serial, in that order; later AIM-7b, then AIM-8c (both HELD) [F3].
 - AIM-7b and AIM-8c with every ledger and inventory-kernel lane (opening engine, ACCT-DOC-CORE/RECEIVABLES/PAYABLES,
   INV-VALUATION, GL-CLOSE-FX, INT-7, INT-11): alone.
 
