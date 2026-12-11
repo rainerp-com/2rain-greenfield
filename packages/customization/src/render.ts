@@ -2236,12 +2236,21 @@ function structureSentences(from: DiffDefinition, to: DiffDefinition) {
     const before = (from.operations ?? []).find(
       (o) => o.operationId === operation.operationId,
     );
-    if (before?.structure) continue;
     const record = label(to.entities, 'entityId', binding.entity);
     const quantity = label(to.fields, 'fieldId', binding.quantity);
+    const stored = `Lines of "${record}" already entered are checked when this is activated: if some of them already make a ${record} contain itself, activation is refused, naming them.`;
+    if (before?.structure) {
+      if (JSON.stringify(before.structure) !== JSON.stringify(binding))
+        out.push(
+          `What a line of "${record}" can contain changes; "${quantity}" says how many.`,
+          stored,
+        );
+      continue;
+    }
     out.push(
       `A line of "${record}" may name another ${record}; "${quantity}" says how many. A ${record} can never contain itself, directly or through others: such a line is refused, naming the path.`,
       `Opening a ${record} lists every level below it (at most ${String(8)} levels) with quantities multiplied through each level${binding.batch ? ` and divided by "${label(to.fields, 'fieldId', binding.batch)}"` : ''}.`,
+      stored,
     );
   }
   return out;

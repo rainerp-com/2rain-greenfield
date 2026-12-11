@@ -4,7 +4,7 @@
  *
  * - The member puts the `structure/v1` binding on the lines' create and
  *   compiles; the release check and the gateway refuse a malformed or moved
- *   binding; a release that declares one asks for operation rung 109.
+ *   binding; a release that declares one asks for operation rung 110.
  * - Apply refusals in plain words; the roll-up waits for BOM-3b.
  * - Pure TypeScript O1 on 200 random graphs: the runtime's exact carry and
  *   single rounding equal the oracle's reduced fractions.
@@ -110,6 +110,7 @@ test('the member puts the binding on the lines create, and nowhere else', () => 
   assert.deepEqual(
     postingOperationReaderFloors(a).at(-1),
     STRUCTURE_OPERATION_READER,
+    'a release declaring a structure does not ask for its reader rung',
   );
   const sentences = renderReleaseDiff({
     diff: { changes: [] } as never,
@@ -173,10 +174,39 @@ test('apply refuses in plain words', () => {
       code + sentence,
       JSON.stringify(overrides),
     );
+});
+
+test('declared again, the member replaces the structure on the same create (fix round, finding 2)', () => {
+  const first = applied([
+    listChange(),
+    structureMember({ item: undefined, makes: undefined }),
+  ]);
+  const before = operations(first).find((o) => o.structure !== undefined)!;
   assert.equal(
-    refusal([listChange(), structureMember(), structureMember()]),
-    code + STRUCTURE_APPLY_SENTENCES.duplicate,
+    (before.structure as Row).makes,
+    undefined,
+    'first: no "makes" link',
   );
+  const twice = applyChain([
+    listChange(),
+    structureMember({ item: undefined, makes: undefined }),
+    structureMember(),
+  ]) as { status: string; authored?: Authored };
+  assert.equal(
+    twice.status,
+    'applied',
+    'declared again, the member was refused',
+  );
+  const after = twice.authored!;
+  const bound = operations(after).filter((o) => o.structure !== undefined);
+  assert.equal(bound.length, 1, 'one structure on the lines create');
+  assert.equal(bound[0]!.operationId, LINE_CREATE);
+  assert.equal(
+    (bound[0]!.structure as Row).makes,
+    rel('parts_list_makes_item'),
+    'redeclare did not replace the binding',
+  );
+  assert.equal(structureDeclarationProblem(after), null);
 });
 
 test('the release check refuses a binding that is malformed, moved or names the wrong owners', () => {
@@ -293,6 +323,11 @@ test('the Customize screen offers the form, and the form drafts a member that ap
     offered.map((t) => [t.entityId, t.children, t.quantities.map((q) => q.id)]),
     [[LIST, [{ id: CHILD, label: 'Sub list' }], [QTY]]],
   );
+  assert.deepEqual(
+    offered[0]!.makes,
+    [{ id: rel('parts_list_makes_item'), label: 'Makes item' }],
+    'the form offers what the list makes',
+  );
   const service = {
     targets: () =>
       Promise.resolve({
@@ -309,6 +344,8 @@ test('the Customize screen offers the form, and the form drafts a member that ap
   );
   assert.match(page.html, /data-customize-form="structure"/u);
   assert.match(page.html, /The line names another Parts list in/u);
+  assert.match(page.html, /<select name="makes">/u);
+  assert.match(page.html, /<select name="explode">/u);
   const member = patchFromForm({
     action: 'draft',
     kind: 'declareStructure',
@@ -317,12 +354,38 @@ test('the Customize screen offers the form, and the form drafts a member that ap
     child: CHILD,
     quantity: QTY,
     batch: fld('parts_list_makes'),
-    item: '',
+    item: rel('parts_list_lines_item'),
+    makes: rel('parts_list_makes_item'),
+    explode: '',
   } as never);
   const after = applied([listChange(), member]);
+  const bound = operations(after).filter((o) => o.structure !== undefined);
+  assert.equal(bound.length, 1);
   assert.equal(
-    operations(after).filter((o) => o.structure !== undefined).length,
-    1,
+    (bound[0]!.structure as Row).makes,
+    rel('parts_list_makes_item'),
+    'the form-built structure has no "makes" link',
   );
-  assert.deepEqual(structureTargets(after), [], 'declared: offered no more');
+  assert.equal((bound[0]!.structure as Row).item, rel('parts_list_lines_item'));
+  // Declared: still offered, starting from what is in force, so it can change.
+  const again = structureTargets(after);
+  assert.equal(again[0]!.current?.makes, rel('parts_list_makes_item'));
+  const page2 = await renderCustomizeScreen(
+    {
+      targets: () =>
+        Promise.resolve({
+          choiceFields: [],
+          lists: [],
+          recordTypes: [],
+          structures: again,
+        }),
+    } as never,
+    `http://local/?customize&structure=${encodeURIComponent(LIST)}`,
+    null,
+  );
+  assert.match(page2.html, /Drafting here replaces what they say/u);
+  assert.match(
+    page2.html,
+    /<option value="[^"]*parts_list_makes_item" selected>/u,
+  );
 });

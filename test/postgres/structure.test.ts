@@ -1,18 +1,18 @@
-// postgres-suite: postgres-64 (estimate 200 s)
+// postgres-suite: postgres-68 (estimate 180 s)
 /**
  * BOM-3a on PostgreSQL (`docs/design-notes/BOM-PLANNING.md` §4; design read
  * amendments 8-10): a parts list built through Customize, its lines able to
- * name another parts list.
+ * name another parts list. This file: the writes (the reads are
+ * `structure-read.test.ts`).
  *
  * - A list never contains itself (I4): a self line, two lists that would
  *   name each other, a longer loop, on every channel that creates a line, a
  *   restored line and a restored list, each refused by name with the path.
  * - Two people adding A→B and B→A at the same moment: exactly one commits
  *   (the structure type's advisory key serializes the check).
- * - The explosion multiplies exactly down every level and rounds once (I2),
- *   stays in the list's company (I3), and refuses (never loops, skips or
- *   truncates) a stored cycle, an archived sub-list, more than eight levels
- *   (I5, I6). Random graphs equal the O1 oracle; random edge writes equal O2.
+ * - Random edge writes equal O2.
+ * - Lines that already loop when the structure is declared refuse its
+ *   activation by name (fix round, finding 4).
  *
  * A parts list is a test case only (rule 17).
  */
@@ -20,20 +20,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import {
-  StructureRefusal,
-  type StructureRow,
-} from '../../packages/canonical-model/src/structure.js';
-import {
-  explodeStructure,
-  structureComponents,
-} from '../../packages/postgres-provider/src/structure-read.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
-  Fraction,
-  oracleExplode,
   oracleReaches,
-  randomDag,
   seeded,
   type OracleList,
 } from '../helpers/bom-oracle.js';
@@ -42,48 +31,23 @@ import {
   CHILD,
   LINES,
   LIST,
-  PARENT,
-  QTY,
   fld,
+  rel,
+  structureMember,
 } from '../helpers/structure-fixture.js';
 import {
   prepareStructureWorld,
   refusalOf,
 } from '../helpers/structure-world.js';
 
-type World = Awaited<ReturnType<typeof prepareStructureWorld>>;
-
-const explode = (
-  w: World,
-  recordId: string,
-  quantity = '1',
-  company = COMPANY,
-) =>
-  w.asRuntime((client) =>
-    explodeStructure(client, w.storage, w.binding, {
-      recordId,
-      company,
-      quantity,
-    }),
-  );
-const refusedRead = async (promise: Promise<unknown>) => {
-  try {
-    await promise;
-    return 'read';
-  } catch (error) {
-    assert.ok(error instanceof StructureRefusal, String(error));
-    return `${error.code}: ${error.message}`;
-  }
-};
-const shape = (rows: readonly StructureRow[]) =>
-  rows.map((r) => [r.level, r.listId, r.childId, r.extended]);
-
 test(
   'BOM-3a: lines can contain another list, and a list never contains itself',
   { timeout: 1_200_000 },
   async (t) => {
     await withEphemeralPostgres('structure', async ({ connection, pool }) => {
-      const w = await prepareStructureWorld(connection, pool, 'structure');
+      const w = await prepareStructureWorld(connection, pool, 'structure', {
+        plainTypes: ['Kit'],
+      });
       try {
         // Frame = 2 Sub-frame + 4 (plain); Sub-frame (makes 3) = 3 (plain) + 1 Bracket;
         // Bracket = 2 (plain).
@@ -148,50 +112,11 @@ test(
             assert.equal(
               await refusalOf(w.addLine(subList, '1', { item: frameItem })),
               'STRUCTURE_CYCLE: Sub-frame build cannot contain Frame build: Frame build already contains Sub-frame build (Frame build → Sub-frame build).',
+              'the item loop was not refused',
             );
             // An item no list makes names nothing.
             const plain = await w.item('BOM-BOLT', 'Bolt');
             await w.line(subList, '4', { item: plain });
-          },
-        );
-
-        await t.test(
-          'the explosion multiplies down every level and rounds once',
-          async () => {
-            const rows = await explode(w, frame, '5');
-            // Sub-frame makes 3: its lines are per 3. 5 × 2 ÷ 3 × 3 = 10 exactly.
-            assert.deepEqual(
-              shape(rows).sort(),
-              [
-                [1, frame, null, '20'],
-                [1, frame, sub, '10'],
-                [2, sub, null, '10'],
-                [2, sub, bracket, '3.3333333'],
-                [3, bracket, null, '6.6666667'],
-              ].sort(),
-            );
-            const leaf = rows.find((r) => r.listId === bracket)!;
-            assert.deepEqual(
-              new Fraction(
-                BigInt(leaf.exact.numerator),
-                BigInt(leaf.exact.denominator),
-              ),
-              new Fraction(20n, 3n),
-              'carried exact, never rounded per level',
-            );
-            const one = await w.asRuntime((client) =>
-              structureComponents(client, w.storage, w.binding, {
-                recordId: frame,
-                company: COMPANY,
-              }),
-            );
-            assert.deepEqual(
-              shape(one).sort(),
-              [
-                [1, frame, null, '4'],
-                [1, frame, sub, '2'],
-              ].sort(),
-            );
           },
         );
 
@@ -218,6 +143,7 @@ test(
                 }),
               ),
               'STRUCTURE_CYCLE: P cannot contain Q: Q already contains P (Q → P).',
+              'the restored line closing a loop was not refused',
             );
           },
         );
@@ -243,6 +169,7 @@ test(
                 }),
               ),
               'STRUCTURE_CYCLE: Y cannot contain Z: Z already contains Y (Z → X → Y).',
+              'the restored list closing a loop was not refused',
             );
           },
         );
@@ -309,91 +236,16 @@ test(
               assert.equal(waiting, 2, 'both writes reached the barrier');
               await holder.query('COMMIT');
               const results = await Promise.all([ab, ba]);
-              assert.deepEqual([...results].sort(), [
-                'STRUCTURE_CYCLE',
-                'succeeded',
-              ]);
+              assert.deepEqual(
+                [...results].sort(),
+                ['STRUCTURE_CYCLE', 'succeeded'],
+                'both racing edge writes committed',
+              );
             } finally {
               holder.release();
             }
           },
         );
-
-        await t.test(
-          "the explosion stays in the list's company: another company's list with the same ID is never counted",
-          async () => {
-            const other = randomUUID();
-            w.succeeded(
-              await w.invoke('legal_entity_create', {
-                recordId: other,
-                values: {
-                  'northstar.app:field.legal_entity_code': 'BOM-B',
-                  'northstar.app:field.legal_entity_name': 'Second company',
-                  'northstar.app:field.legal_entity_is_default': false,
-                  'northstar.app:field.legal_entity_status':
-                    'northstar.app:option.legal_entity_status_active',
-                },
-              }),
-            );
-            // Company B keeps its own Sub-frame under the same record ID,
-            // with lines of its own.
-            await w.list('B sub-frame', '1', { company: other, recordId: sub });
-            await w.line(sub, '7', { company: other });
-            await w.line(sub, '9', { company: other });
-            const rows = await explode(w, frame, '5');
-            assert.equal(rows.length, 5, JSON.stringify(shape(rows)));
-            assert.ok(rows.every((r) => !['35', '45'].includes(r.extended)));
-          },
-        );
-
-        await t.test(
-          'an archived sub-list met on the way refuses by name, never skipped',
-          async () => {
-            const top = await w.list('Top');
-            const mid = await w.list('Mid');
-            await w.line(top, '1', { child: mid });
-            await w.line(mid, '2');
-            await w.archiveRow(LIST, mid);
-            assert.equal(
-              await refusedRead(explode(w, top)),
-              'STRUCTURE_UNAVAILABLE: A line of Top names a list that is archived or not available.',
-            );
-          },
-        );
-
-        await t.test(
-          'a loop that reached storage is refused by name on read, never looped',
-          async () => {
-            const c1 = await w.list('C1');
-            const c2 = await w.list('C2');
-            await w.line(c1, '1', { child: c2 });
-            const back = await w.line(c2, '1');
-            // Bypass the guard: repoint the plain line at C1 in storage.
-            await pool.query(
-              `UPDATE ${w.table(LINES)} SET ${w.relation(CHILD)} = $1
-                WHERE record_id = $2`,
-              [c1, back],
-            );
-            assert.equal(
-              await refusedRead(explode(w, c1)),
-              'STRUCTURE_CYCLE: C1 contains itself through C1 → C2 → C1; remove one of those lines.',
-            );
-          },
-        );
-
-        await t.test('eight levels open; a ninth refuses by name', async () => {
-          const chain: string[] = [];
-          for (let i = 0; i < 9; i += 1) chain.push(await w.list(`D${i}`));
-          for (let i = 0; i < 8; i += 1)
-            await w.line(chain[i]!, '1', { child: chain[i + 1]! });
-          await w.line(chain[8]!, '1');
-          const eight = await explode(w, chain[1]!);
-          assert.equal(Math.max(...eight.map((r) => r.level)), 8);
-          assert.equal(
-            await refusedRead(explode(w, chain[0]!)),
-            'STRUCTURE_TOO_DEEP: D0 has more than 8 levels of lists inside lists.',
-          );
-        });
 
         await t.test(
           'O2: random edge writes are refused exactly when the oracle says they close a loop',
@@ -429,135 +281,79 @@ test(
         );
 
         await t.test(
-          'O1: random graphs, bulk-seeded, explode exactly as the oracle',
+          'lines that already loop when the structure is declared refuse its activation, naming them; once one is removed it activates',
           async () => {
-            const random = seeded(11);
-            // Templates to copy every other column from.
-            const tList = await w.list('template', '1');
-            const tLine = await w.line(tList, '1');
-            const columns = async (table: string) =>
-              (
-                await pool.query<{ name: string }>(
-                  `SELECT a.attname AS name FROM pg_attribute a
-                    WHERE a.attrelid = $1::regclass AND a.attnum > 0
-                      AND NOT a.attisdropped AND a.attgenerated = ''
-                    ORDER BY a.attnum`,
-                  [table],
-                )
-              ).rows.map((r) => `"${r.name}"`);
-            const listColumns = await columns(w.table(LIST));
-            const lineColumns = await columns(w.table(LINES));
-            const name = w.column(LIST, w.binding.title);
-            const makes = w.column(LIST, w.binding.batch!);
-            const qty = w.column(LINES, QTY);
-            const parent = w.relation(PARENT);
-            const child = w.relation(CHILD);
-            const number = w.column(LINES, fld('parts_list_lines_line_number'));
-            let n = 1000;
-            const copy = (
-              table: string,
-              cols: readonly string[],
-              set: Record<string, string>,
-              from: string,
-            ) =>
-              `INSERT INTO ${table} (${cols.join(', ')})
-               SELECT ${cols.map((c) => set[c] ?? c).join(', ')}
-                 FROM ${table} WHERE record_id = '${from}'`;
-            for (let g = 0; g < 40; g += 1) {
-              const uuids = new Map<number, string>();
-              const id = (i: number) => {
-                if (!uuids.has(i)) uuids.set(i, randomUUID());
-                return uuids.get(i)!;
-              };
-              const { graph, root } = randomDag(random, {
-                nodes: 12,
-                depth: 8,
-                id,
-              });
-              const statements: string[] = [];
-              for (const list of graph.values()) {
-                statements.push(
-                  copy(
-                    w.table(LIST),
-                    listColumns,
-                    {
-                      '"record_id"': `'${list.id}'::uuid`,
-                      [name]: `'G${g}'`,
-                      [makes]: list.batch ? `${list.batch}::numeric` : 'NULL',
-                    },
-                    tList,
-                  ),
-                );
-              }
-              const lineIds = new Map<string, string>();
-              for (const list of graph.values())
-                for (const line of list.lines) {
-                  const lineId = randomUUID();
-                  lineIds.set(lineId, line.id);
-                  statements.push(
-                    copy(
-                      w.table(LINES),
-                      lineColumns,
-                      {
-                        '"record_id"': `'${lineId}'::uuid`,
-                        [qty]: `${line.qty}::numeric`,
-                        [number]: `${String((n += 1))}`,
-                        [parent]: `'${list.id}'::uuid`,
-                        [child]: line.child ? `'${line.child}'::uuid` : 'NULL',
-                      },
-                      tLine,
-                    ),
-                  );
-                }
-              await pool.query(statements.join(';\n'));
-              const quantity = String(1 + Math.floor(random() * 20));
-              const expected = oracleExplode(graph, root, quantity);
-              if (expected.length > 5000) {
-                assert.match(
-                  await refusedRead(explode(w, root, quantity)),
-                  /^STRUCTURE_TOO_LARGE/u,
-                );
-                continue;
-              }
-              const actual = await explode(w, root, quantity);
-              const key = (r: {
-                level: number;
-                path: readonly string[];
-                childId: string | null;
-              }) => `${r.level}|${r.path.join('/')}|${r.childId ?? ''}`;
-              assert.deepEqual(
-                actual
-                  .map((r) => [
-                    key(r),
-                    lineIds.get(r.lineId),
-                    new Fraction(
-                      BigInt(r.exact.numerator),
-                      BigInt(r.exact.denominator),
-                    ),
-                    r.extended,
-                  ])
-                  .map((row) =>
-                    JSON.stringify(row, (_, v: unknown) =>
-                      typeof v === 'bigint' ? v.toString() : v,
-                    ),
-                  )
-                  .sort(),
-                expected
-                  .map((r) => [
-                    key(r),
-                    r.lineId,
-                    r.extended,
-                    r.extended.round(7),
-                  ])
-                  .map((row) =>
-                    JSON.stringify(row, (_, v: unknown) =>
-                      typeof v === 'bigint' ? v.toString() : v,
-                    ),
-                  )
-                  .sort(),
-                `graph ${g}`,
+            // A second record type, Kit, with lines and the Sub list link
+            // but no structure yet (shipped with the world): nothing checks
+            // its lines.
+            const kit = async (name: string) =>
+              w.succeeded(
+                await w.invoke('custom_kit_create', {
+                  recordId: randomUUID(),
+                  legalEntityId: COMPANY,
+                  values: { [fld('kit_name')]: name },
+                  relations: {},
+                }),
+              ).recordId;
+            let number = 0;
+            const kitLine = async (parent: string, child: string) =>
+              w.succeeded(
+                await w.invoke('custom_kit_lines_create', {
+                  recordId: randomUUID(),
+                  legalEntityId: COMPANY,
+                  values: {
+                    [fld('kit_lines_line_number')]: String((number += 1)),
+                    [fld('kit_lines_qty')]: '1',
+                  },
+                  relations: {
+                    [rel('kit_lines_parent')]: parent,
+                    [rel('kit_lines_sub_list')]: child,
+                  },
+                }),
               );
-            }
+            const k1 = await kit('K1');
+            const k2 = await kit('K2');
+            await kitLine(k1, k2);
+            const back = await kitLine(k2, k1);
+            assert.ok(back, 'the line back');
+            const drafted = await w.opened.service.draft(
+              structureMember({}, { label: 'Kit' }),
+              'visualBuilder',
+            );
+            assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+            await w.opened.service.approve(drafted.patchId);
+            assert.match(
+              await refusalOf(w.opened.service.activate(drafted.patchId)),
+              /^CUSTOMIZE_STRUCTURE_CYCLE_STORED: (K1 contains itself through K1 → K2 → K1|K2 contains itself through K2 → K1 → K2); remove one of those lines\.$/u,
+              'lines stored in a loop did not refuse the activation',
+            );
+            // Remove one of those lines: the activation goes through, and
+            // the loop can no longer be entered.
+            w.succeeded(
+              await w.invoke('custom_kit_lines_archive', {
+                recordId: back.recordId,
+                expectedRevision: back.revision,
+              }),
+            );
+            const activated = await w.opened.service.activate(drafted.patchId);
+            assert.equal(activated.status, 'activated');
+            assert.match(
+              await refusalOf(
+                w.invoke('custom_kit_lines_create', {
+                  recordId: randomUUID(),
+                  legalEntityId: COMPANY,
+                  values: {
+                    [fld('kit_lines_line_number')]: String((number += 1)),
+                    [fld('kit_lines_qty')]: '1',
+                  },
+                  relations: {
+                    [rel('kit_lines_parent')]: k2,
+                    [rel('kit_lines_sub_list')]: k1,
+                  },
+                }),
+              ),
+              /^STRUCTURE_CYCLE: K2 cannot contain K1/u,
+            );
           },
         );
       } finally {

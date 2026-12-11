@@ -71,6 +71,8 @@ export async function prepareStructureWorld(
   },
   pool: Pool,
   slug: string,
+  /** More record types with lines, shipped with no structure (Kit). */
+  options: { readonly plainTypes?: readonly string[] } = {},
 ) {
   const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
   const app: Started = await startComposedApplication({
@@ -86,8 +88,18 @@ export async function prepareStructureWorld(
     const activated = await opened.service.activate(drafted.patchId);
     assert.equal(activated.status, 'activated', JSON.stringify(activated));
   };
-  await ship(listChange());
-  await ship(structureMember());
+  // One change, as one activation: the parts list, its structure, and any
+  // plain record types a test declares a structure on later.
+  await ship({
+    kind: 'changeSet',
+    patches: [
+      ...listChange().patches,
+      ...(options.plainTypes ?? []).flatMap(
+        (label) => listChange({ label }).patches,
+      ),
+      structureMember(),
+    ],
+  });
   const world = worldOver(
     app.runtime,
     String(connection.database),

@@ -79,10 +79,17 @@ import {
   compilerAttestationFromManifest,
   type ReleaseManifestEnvelope,
   type ContentAddressedArtifact,
+  type StorageTargetPayloadV1,
 } from '@north-star/compiler';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import { workflowScheduleFieldTargets } from '../../canonical-model/src/workflow-schedule.js';
 import { workflowConditionFieldTargets } from '../../canonical-model/src/workflow-condition.js';
+import {
+  STRUCTURE_SENTENCES,
+  structureBindings,
+} from '../../canonical-model/src/structure.js';
+import { storedStructureCycle } from './structure-read.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import pg from 'pg';
 
@@ -188,7 +195,52 @@ export type CustomizationRefusalCode =
   // OPEN-ITEM-1 s3 fix F1: a release that drops or changes a declared role.
   | 'CUSTOMIZE_OPEN_ITEM_ROLE_KEPT'
   // SIGN-SLOT-CUSTOMIZE S1: an edge that would break a signature lineage rule.
-  | 'CUSTOMIZE_SIGNATURE_SLOT_KEPT';
+  | 'CUSTOMIZE_SIGNATURE_SLOT_KEPT'
+  // BOM-3a fix round: lines stored before the structure was declared loop.
+  | 'CUSTOMIZE_STRUCTURE_CYCLE_STORED';
+
+/**
+ * BOM-3a fix round (finding 4): a structure declared, or changed, over lines
+ * that already loop is refused at activation, naming the loop. Lines entered
+ * before the member was active were never checked by the write guard. Read
+ * with the live storage: a table or link the candidate adds holds no rows.
+ */
+async function assertNoStoredStructureCycle(
+  pool: pg.Pool,
+  context: TrustedRequestContext,
+  live: Pick<ParsedRelease, 'compiled'>,
+  candidate: Pick<ParsedRelease, 'compiled'>,
+): Promise<void> {
+  const catalog = (release: Pick<ParsedRelease, 'compiled'>) =>
+    projectionBinding(release.compiled, PROJECTION_FAMILY_IDS.operationCatalog)
+      .payload;
+  const before = new Set(
+    structureBindings(catalog(live)).map(({ binding }) =>
+      JSON.stringify(binding),
+    ),
+  );
+  const changed = structureBindings(catalog(candidate)).filter(
+    ({ binding }) => !before.has(JSON.stringify(binding)),
+  );
+  if (!changed.length) return;
+  const storage = projectionBinding(
+    live.compiled,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  ).payload as StorageTargetPayloadV1;
+  for (const { binding } of changed) {
+    // The runtime login, then the module role, as the interpreter reads.
+    const loop = await withTrustedRequestTransaction(pool, context, (client) =>
+      withModuleRuntimeRole(client, () =>
+        storedStructureCycle(client, storage, binding),
+      ),
+    );
+    if (loop)
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_STRUCTURE_CYCLE_STORED',
+        STRUCTURE_SENTENCES.readCycle(loop),
+      );
+  }
+}
 
 /**
  * OPEN-ITEM-1 s3 fix F1: a declared open-item role is one-way. Its issued
@@ -2520,6 +2572,12 @@ export class PostgresCustomizationService {
       assertAgentOperationsPlannable(candidate);
       const live = await this.#loadRelease(context, active.releaseId);
       assertActivationLineageKept(live, candidate);
+      await assertNoStoredStructureCycle(
+        this.connection.runtimePool,
+        context,
+        live,
+        candidate,
+      );
       if (approved.transition_plan_digest !== null) {
         const generation = await admin.query<{
           generation_id: string;

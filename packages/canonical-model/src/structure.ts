@@ -15,11 +15,11 @@ import { z } from 'zod';
 export const STRUCTURE_BINDING_VERSION = 'structure/v1' as const;
 
 /**
- * Reader rung 109 (operation family). A runtime that cannot read the binding
+ * Reader rung 110 (operation family). A runtime that cannot read the binding
  * would skip the acyclic check on every edge write, so a release declaring
  * one is refused below it. Renumbered at merge (`renumber-rungs`).
  */
-export const STRUCTURE_OPERATION_READER = 109;
+export const STRUCTURE_OPERATION_READER = 110;
 
 /** Bounds (design D7, invariant I5): each refused by name, never truncated. */
 export const STRUCTURE_MAXIMUM_DEPTH = 8;
@@ -293,6 +293,8 @@ export const STRUCTURE_SENTENCES = Object.freeze({
     `${list} has more than ${String(STRUCTURE_MAXIMUM_ROWS)} lines when every level is opened.`,
   unavailable: (list: string) =>
     `A line of ${list} names a list that is archived or not available.`,
+  root: (list: string) =>
+    `${list} is archived or not available in this company, so it cannot be opened.`,
   batch: (list: string) => `${list}'s "makes" quantity must be more than zero.`,
   quantity: (list: string) => `A line of ${list} has no quantity.`,
 });

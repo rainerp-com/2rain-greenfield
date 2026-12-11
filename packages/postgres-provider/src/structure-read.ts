@@ -220,6 +220,35 @@ interface WalkRow {
   explode: boolean | null;
 }
 
+/**
+ * The list being opened must be exactly one live list of `company` (I6): an
+ * archived, other-company or missing list refuses by name. Without this, the
+ * walk's first hop finds no row and the answer looks like an empty list.
+ */
+async function requireLiveRoot(
+  client: PoolClient,
+  storage: StructureStorage,
+  company: string,
+  recordId: string,
+): Promise<void> {
+  const { list, binding } = storage;
+  const found = await client.query<{ live: boolean; name: string | null }>(
+    `SELECT s.${storage.archived(list)} IS NULL AS live,
+            s.${storage.column(list, binding.title)}::text AS name
+       FROM ${storage.table(list)} s
+      WHERE ${pinned('s')}
+        AND s.${storage.company(list)} = $1::uuid
+        AND s.${storage.id(list)}::text = $2::text`,
+    [company, recordId],
+  );
+  const root = found.rows[0];
+  if (found.rows.length === 1 && root!.live) return;
+  throw new StructureRefusal(
+    'STRUCTURE_UNAVAILABLE',
+    STRUCTURE_SENTENCES.root(root?.name?.trim() || 'This list'),
+  );
+}
+
 /** The walk below one list (or one level of it), bounded and unordered. */
 async function walk(
   client: PoolClient,
@@ -417,8 +446,8 @@ async function rowsOf(
 
 /**
  * Every level below list `recordId` in `company` (design §4.3), in indented
- * order. `quantity` (default 1) multiplies every row. Refused by name: a
- * cycle, an archived or unavailable sub-list, more than eight levels, more
+ * order. `quantity` (default 1) multiplies every row. Refused by name: the
+ * list itself archived, in another company or missing, a cycle, an archived or unavailable sub-list, more than eight levels, more
  * than 5 000 rows, a "makes" quantity of zero or less, a line without a
  * quantity.
  */
@@ -429,6 +458,7 @@ export async function explodeStructure(
   input: { recordId: string; company: string; quantity?: string },
 ): Promise<readonly StructureRow[]> {
   const storage = new StructureStorage(target, binding);
+  await requireLiveRoot(client, storage, input.company, input.recordId);
   const raw = await walk(
     client,
     storage,
@@ -459,6 +489,7 @@ export async function structureComponents(
   input: { recordId: string; company: string; quantity?: string },
 ): Promise<readonly StructureRow[]> {
   const storage = new StructureStorage(target, binding);
+  await requireLiveRoot(client, storage, input.company, input.recordId);
   const raw = await walk(client, storage, input.company, input.recordId, 1);
   return rowsOf(
     client,
@@ -469,4 +500,123 @@ export async function structureComponents(
     input.quantity ?? '1',
     true,
   );
+}
+
+/**
+ * A loop already stored when a structure is declared or changed (design read
+ * finding 4): lines entered before the member was activated were never
+ * checked. Returns the loop as list names (`[A, B, A]`), or null. Read under
+ * the storage the rows were written with: a link or table that does not exist
+ * there yet holds no rows, so it adds no edge. Every company is read.
+ */
+export async function storedStructureCycle(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  binding: StructureBinding,
+): Promise<readonly string[] | null> {
+  const has = (entityId: string) =>
+    target.entities.some((e) => e.entityId === entityId && e.legalEntity);
+  const linked = (relationId: string | undefined, source: string) =>
+    relationId !== undefined &&
+    target.relations.some(
+      (r) => r.relationId === relationId && r.sourceEntityId === source,
+    );
+  if (
+    !has(binding.entity) ||
+    !has(binding.lineEntity) ||
+    !linked(binding.lines, binding.lineEntity) ||
+    !linked(binding.child, binding.lineEntity) ||
+    !target.entities
+      .find((e) => e.entityId === binding.entity)!
+      .columns.some((c) => c.canonicalFieldId === binding.title)
+  )
+    return null;
+  const itemHop =
+    linked(binding.item, binding.lineEntity) &&
+    linked(binding.makes, binding.entity);
+  const reading = (
+    itemHop
+      ? binding
+      : Object.fromEntries(
+          Object.entries(binding).filter(
+            ([key]) => key !== 'item' && key !== 'makes',
+          ),
+        )
+  ) as StructureBinding;
+  const storage = new StructureStorage(target, reading);
+  const { list, lines } = storage;
+  // Every live list that lies on a loop: it reaches itself through live
+  // lines and live lists of its own company (set semantics: terminates).
+  const edges = `
+       SELECT l.${storage.company(lines)} AS company,
+              l.${storage.relation(lines, reading.lines)} AS parent,
+              n.next
+         FROM ${storage.table(lines)} l
+        CROSS JOIN LATERAL (
+          SELECT l.${storage.relation(lines, reading.child)} AS next
+           WHERE l.${storage.relation(lines, reading.child)} IS NOT NULL${
+             itemHop
+               ? `
+          UNION ALL
+          SELECT m.${storage.id(list)}
+            FROM ${storage.table(list)} m
+           WHERE ${pinned('m')}
+             AND m.${storage.company(list)} = l.${storage.company(lines)}
+             AND m.${storage.archived(list)} IS NULL
+             AND m.${storage.relation(list, reading.makes!)} =
+                 l.${storage.relation(lines, reading.item!)}`
+               : ''
+           }
+        ) n
+         JOIN ${storage.table(list)} p
+           ON p.${storage.id(list)} = l.${storage.relation(lines, reading.lines)}
+          AND ${pinned('p')}
+          AND p.${storage.company(list)} = l.${storage.company(lines)}
+          AND p.${storage.archived(list)} IS NULL
+         JOIN ${storage.table(list)} c
+           ON c.${storage.id(list)} = n.next
+          AND ${pinned('c')}
+          AND c.${storage.company(list)} = l.${storage.company(lines)}
+          AND c.${storage.archived(list)} IS NULL
+        WHERE ${pinned('l')}
+          AND l.${storage.archived(lines)} IS NULL`;
+  const found = await client.query<{ company: string; start: string }>(
+    `WITH RECURSIVE e AS (${edges}),
+     reach(company, start, node) AS (
+       SELECT company, parent, next FROM e
+       UNION
+       SELECT r.company, r.start, e.next
+         FROM reach r
+         JOIN e ON e.company = r.company AND e.parent = r.node
+     )
+     SELECT company::text AS company, start::text AS start
+       FROM reach WHERE start = node
+      ORDER BY 1, 2
+      LIMIT 1`,
+  );
+  const loop = found.rows[0];
+  if (!loop) return null;
+  // Name it: the shortest way from one of its own lines back to itself.
+  const firstHops = await client.query<{ next: string }>(
+    `WITH e AS (${edges})
+     SELECT next::text AS next FROM e
+      WHERE company = $1::uuid AND parent = $2::uuid
+      ORDER BY 1`,
+    [loop.company, loop.start],
+  );
+  let best: readonly string[] | null = null;
+  for (const { next } of firstHops.rows) {
+    const path = await structurePath(
+      client,
+      storage,
+      loop.company,
+      next,
+      loop.start,
+    );
+    if (path && (best === null || path.length + 1 < best.length))
+      best = [loop.start, ...path];
+  }
+  const ids = best ?? [loop.start, loop.start];
+  const names = await structureNames(client, storage, loop.company, ids);
+  return ids.map((id) => names.get(id) ?? 'A list');
 }

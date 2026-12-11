@@ -1324,8 +1324,10 @@ function structureForm(
   );
   if (!found)
     return `<p class="refusal" role="alert">This record type cannot contain another list. Add an optional link on its lines to the same record type first.</p>${backLink()}`;
+  const current = found.current;
   const options = (
     choices: readonly { id: string; label: string }[],
+    selected: string | undefined,
     none?: string,
   ) =>
     (none === undefined
@@ -1334,10 +1336,18 @@ function structureForm(
     choices
       .map(
         (choice) =>
-          `<option value="${escapeHtml(choice.id)}">${escapeHtml(choice.label)}</option>`,
+          `<option value="${escapeHtml(choice.id)}"${choice.id === selected ? ' selected' : ''}>${escapeHtml(choice.label)}</option>`,
       )
       .join('');
-  return `${pageHeading('Lines can contain another list on ' + found.label)}<form class="panel" method="post" data-customize-form="structure"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareStructure"><input type="hidden" name="entity" value="${escapeHtml(found.entityId)}"><input type="hidden" name="lines" value="${escapeHtml(found.lines)}"><label>The line names another ${escapeHtml(found.label)} in <select name="child" required>${options(found.children)}</select></label><label>How many <select name="quantity" required>${options(found.quantities)}</select></label><label>One ${escapeHtml(found.label)} makes <select name="batch">${options(found.batches, 'One')}</select></label><label>Item on the line <select name="item">${options(found.items, 'None')}</select></label><p>Quantities multiply through every level (at most 8) and are rounded once. A line that would make a list contain itself is refused, naming the path.</p><p><button class="primary-action">Draft</button></p></form>${backLink()}`;
+  const label = escapeHtml(found.label);
+  const optional = (
+    name: string,
+    text: string,
+    choices: readonly { id: string; label: string }[],
+    none: string,
+  ) =>
+    `<label>${text} <select name="${name}">${options(choices, current?.[name as keyof typeof current], none)}</select></label>`;
+  return `${pageHeading('Lines can contain another list on ' + found.label)}${current ? `<p>${label} lines can already contain another list. Drafting here replaces what they say.</p>` : ''}<form class="panel" method="post" data-customize-form="structure"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareStructure"><input type="hidden" name="entity" value="${escapeHtml(found.entityId)}"><input type="hidden" name="lines" value="${escapeHtml(found.lines)}"><label>The line names another ${label} in <select name="child" required>${options(found.children, current?.child)}</select></label><label>How many <select name="quantity" required>${options(found.quantities, current?.quantity)}</select></label>${optional('batch', `One ${label} makes`, found.batches, 'One')}${optional('item', 'Item on the line', found.items, 'None')}${optional('makes', `This ${label} makes (item)`, found.makes, 'None')}${optional('explode', 'Build inside', found.explodes, 'Always')}${optional('isDefault', 'Default list for this item', found.defaults, 'None')}<p>Quantities multiply through every level (at most 8) and are rounded once. A line that would make a list contain itself is refused, naming the path; with an item on the line and an item the list makes, two items whose lists name each other are refused too. Lines already entered are checked when this is activated.</p><p><button class="primary-action">Draft</button></p></form>${backLink()}`;
 }
 
 /** FAB-GAPS-2 (row 5): a record type with at least two numbers to divide. */
@@ -1791,6 +1801,9 @@ export function patchFromForm(
         quantity: String(form.quantity ?? ''),
         ...(form.batch ? { batch: String(form.batch) } : {}),
         ...(form.item ? { item: String(form.item) } : {}),
+        ...(form.makes ? { makes: String(form.makes) } : {}),
+        ...(form.explode ? { explode: String(form.explode) } : {}),
+        ...(form.isDefault ? { isDefault: String(form.isDefault) } : {}),
       };
     case 'addLink':
       return {

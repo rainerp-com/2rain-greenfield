@@ -95,22 +95,52 @@ export interface StructureTarget {
   readonly batches: readonly StructureChoice[];
   /** Links on the lines to an Item. */
   readonly items: readonly StructureChoice[];
+  /** Links on the record to an Item ("This list makes"). */
+  readonly makes: readonly StructureChoice[];
+  /** Yes/no fields on the lines ("Build inside"). */
+  readonly explodes: readonly StructureChoice[];
+  /** Yes/no fields on the record ("Default list for this item"). */
+  readonly defaults: readonly StructureChoice[];
+  /**
+   * The structure in force, when the type has one: the form starts from it
+   * and a new draft replaces it (BOM-3a fix round, finding 2).
+   */
+  readonly current?: {
+    readonly child: string;
+    readonly quantity: string;
+    readonly batch?: string;
+    readonly item?: string;
+    readonly makes?: string;
+    readonly isDefault?: string;
+    readonly explode?: string;
+  };
 }
 
 /**
  * The record types a person can declare a structure on, from the definition:
  * a company-owned record type you built whose lines carry an optional link
- * back to it and a number field, and that has no structure yet.
+ * back to it and a number field. A type that has one already is offered with
+ * it (`current`), so what it says can be changed.
  */
 export function structureTargets(definition: unknown): StructureTarget[] {
   const entities = rowsOf(definition, 'entities');
   const relations = rowsOf(definition, 'relations').filter(liveRow);
   const fields = rowsOf(definition, 'fields').filter(liveRow);
-  const declared = new Set(
+  const declared = new Map(
     rowsOf(definition, 'operations').flatMap((o) =>
-      o.structure ? [String((o.structure as Json).entity)] : [],
+      o.structure && liveRow(o)
+        ? [[String((o.structure as Json).entity), o.structure as Json] as const]
+        : [],
     ),
   );
+  const yesNoFields = (owner: string) =>
+    fields
+      .filter(
+        (f) =>
+          targetOf(f.entity) === owner &&
+          (f.fieldType as Json | undefined)?.kind === 'booleanFieldType',
+      )
+      .map((f) => ({ id: String(f.fieldId), label: String(f.label) }));
   const numbers = new Set([
     'integerFieldType',
     'exactDecimalFieldType',
@@ -141,8 +171,7 @@ export function structureTargets(definition: unknown): StructureTarget[] {
     if (
       !liveRow(entity) ||
       entity.companyOwnership !== 'entityOwned' ||
-      !(entityId.split(':')[1] ?? '').startsWith('entity.custom_') ||
-      declared.has(entityId)
+      !(entityId.split(':')[1] ?? '').startsWith('entity.custom_')
     )
       return [];
     const parent = relations.find(
@@ -164,6 +193,33 @@ export function structureTargets(definition: unknown): StructureTarget[] {
       }));
     const quantities = numberFields(lineEntity);
     if (!children.length || !quantities.length) return [];
+    const itemLinks = (source: string, own: string) =>
+      relations
+        .filter(
+          (r) =>
+            r.ownership === 'reference' &&
+            targetOf(r.sourceEntity) === source &&
+            String(targetOf(r.targetEntity)).endsWith(':entity.item'),
+        )
+        .map((r) => ({ id: String(r.relationId), label: linkLabel(r, own) }));
+    const binding = declared.get(entityId);
+    const current = binding
+      ? Object.fromEntries(
+          (
+            [
+              'child',
+              'quantity',
+              'batch',
+              'item',
+              'makes',
+              'isDefault',
+              'explode',
+            ] as const
+          ).flatMap((key) =>
+            typeof binding[key] === 'string' ? [[key, binding[key]]] : [],
+          ),
+        )
+      : undefined;
     return [
       {
         entityId,
@@ -172,14 +228,17 @@ export function structureTargets(definition: unknown): StructureTarget[] {
         children,
         quantities,
         batches: numberFields(entityId),
-        items: links
-          .filter((r) =>
-            String(targetOf(r.targetEntity)).endsWith(':entity.item'),
-          )
-          .map((r) => ({
-            id: String(r.relationId),
-            label: linkLabel(r, lineEntity),
-          })),
+        items: itemLinks(lineEntity, lineEntity),
+        makes: itemLinks(entityId, entityId),
+        explodes: yesNoFields(lineEntity),
+        defaults: yesNoFields(entityId),
+        ...(current
+          ? {
+              current: current as unknown as NonNullable<
+                StructureTarget['current']
+              >,
+            }
+          : {}),
       },
     ];
   });

@@ -4,7 +4,8 @@
  *
  * The member names an existing optional link on the lines to the same record
  * type and puts the compiled `structure/v1` binding on the lines' create
- * operation, the one writer that adds an edge. Nothing is minted. Apply says
+ * operation, the one writer that adds an edge; declared again, it replaces
+ * the binding there. Nothing is minted. Apply says
  * in a sentence what the release check (`structureDeclarationProblem`) would
  * refuse; that check stays the authority.
  */
@@ -55,8 +56,6 @@ export const STRUCTURE_APPLY_SENTENCES = Object.freeze({
   makes: 'Choose a link on the record to an Item, or leave it out.',
   isDefault: 'Choose a yes/no field on the record, or leave it out.',
   explode: 'Choose a yes/no field on these lines, or leave it out.',
-  duplicate:
-    'These lines can already contain another list. Change that setting instead of adding another.',
   writer: (record: string) =>
     `The lines of ${record} have no single way to add a line, so a list inside a list cannot be checked.`,
   title: (record: string) => `${record} has no name field to show in refusals.`,
@@ -162,8 +161,9 @@ export function declareStructure(
   if (creates.length !== 1)
     return invalid(STRUCTURE_APPLY_SENTENCES.writer(recordLabel));
   const create = creates[0]!;
-  if (create.structure !== undefined)
-    return invalid(STRUCTURE_APPLY_SENTENCES.duplicate);
+  // A record type with a structure already: this member replaces it (the
+  // lines have one parent, so the binding in force is this type's). A
+  // structure is changed the way it was made (fix round, finding 2).
   // The record's first field names it (addRecordType makes it required).
   const title = fields
     .filter((f) => active(f) && targetOf(f.entity) === patch.recordType)
