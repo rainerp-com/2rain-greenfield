@@ -1317,6 +1317,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
                   assert.match(
                     await refused({ legacy: 'FN-001000', amount: '1.00' }),
                     /openItemCarryIn\.numberInSeriesRange: 1000/u,
+                    'a carry-in took a number the series will issue',
                   );
                   // Claim 8: a counterparty of another company, or archived, is refused.
                   const elsewhere = randomUUID();

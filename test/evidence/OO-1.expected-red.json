@@ -179,6 +179,11 @@
           "file": "test/postgres/open-item-carry-in.test.ts",
           "name": "the series keeps issuing after a refused colliding carry-in",
           "expected": "a carry-in took a number the series will issue"
+        },
+        {
+          "file": "test/postgres/open-item-carry-in.test.ts",
+          "name": "payable: a bill and a supplier credit carry with exact signs, a bill number per supplier",
+          "expected": "a carry-in took a number the series will issue"
         }
       ]
     },
