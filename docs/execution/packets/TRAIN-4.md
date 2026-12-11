@@ -1,0 +1,105 @@
+# TRAIN-4 - integration train: 7 packets (2 migrations, 2 rungs), stacked on TRAIN-3 (#272)
+
+Status: CI RUNNING
+CI tier: pending full
+
+Branch `packet/TRAIN-4` cut from `origin/packet/TRAIN-3` `c3910fd26` (its own full run
+[48690968127](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48690968127) was still
+queued; not waited for, owner direction "as fast as possible"). Each packet a two-parent
+`git merge --no-ff` at its pin (pin = branch tip at train time); shared files resolved mechanically
+(AGENTS.md §5). No packet semantics changed. Owner ruling 2026-12-11: database changes may ride one
+train. Seven packets chartered; none dropped.
+
+## Packets
+| Order | Packet | PR | Pinned SHA (tip) | Packet record line-4 run | Train merge |
+|---|---|---|---|---|---|
+| 1 | CROSS-RECORD-RULES-S1 | #260 | `b4cdb5e87a0f4fb5db8b0185ec8ad720b0880f14` | [48681589256](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48681589256) failure on `ea708ad2a` (sandbox time, see its record); fix round after | `6037853aa` |
+| 2 | UI-POLISH-1 | #257 | `4764b00a71cc026de899dcd4cf318b8849119358` | [48597731674](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48597731674) success on `2bcb37460` | `280b739b2` |
+| 3 | TIMELINE-VIEW-S1 | #245 | `b018c71cb5588ea1e5b8348bcd1a1535ae43030d` | [48660654884](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48660654884) success on `373b33fc7` | `986551527` |
+| 4 | SIGN-SLOT-CUSTOMIZE-S3 | #253 | `b47bd1a46482edf3a5ac3baa76c083a72edad643` | [48653951248](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48653951248) cancelled on `ba3721536` | `969dabc45` |
+| 5 | SHIFTS-S1 | #246 | `5dbf32855a0b0c800581c1b1b26bef6220f10733` | [48549870092](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48549870092) success on `2caebab40` | `b91247798` + renumber `44f62d13e` |
+| 6 | BOOKING-SLOT-UI-3 | #248 | `bb5a23094e8c783012ac613a402a6ccdcc9c974b` | [48565521802](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48565521802) cancelled on `8f5367445` | `1badd6587` + renumber `33b737d11` |
+| 7 | LOGISTICS-AUDIT-1 | #267 | `eecdad041f1fabaa6c7d310baed02bb3054ba870` | [48617412114](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48617412114) success on `f75a3907c` | `62228b6d3` + re-record `6c7d41d44` |
+
+Train fixes (mechanical): `e8ba9d8b9` (shard chain de-duplicated; guard-move PostgreSQL file 73 -> 81),
+`a1618189f` (SHIFTS-S1's two pinned unclassified expected-red entries restored).
+
+Reviews: SIGN-SLOT-CUSTOMIZE-S3 (`SIGN-SLOT-CUSTOMIZE-S3-confirm2.md` MERGE), SHIFTS-S1
+(`SHIFTS-S1-confirm3.md` LAND), BOOKING-SLOT-UI-3 (`BOOKING-SLOT-UI-3-confirm.md` MERGE) carry a ruling
+file. CROSS-RECORD-RULES-S1 (`CROSS-RECORD-RULES-S1-review.md` FIX + ruling; fix round done),
+UI-POLISH-1 and TIMELINE-VIEW-S1 (lighter tier) record their fix rounds in their packet records; no
+review file under `docs/execution/reviews/` exists on those two branches. LOGISTICS-AUDIT-1 has no
+review file on its branch (test and audit doc only; pre-tenant, nothing waits for a read: review-tiers).
+
+## Migrations and rungs
+- TRAIN-3 ends at `0140_link_set_open_customer_links.sql`.
+- SHIFTS-S1 `0138_work_schedules.sql` -> `0141_work_schedules.sql`; `SCHEDULE_OPERATION_READER` 106 -> 109
+  (`renumber-migrations.mjs` / `renumber-rungs.mjs --base 969dabc45`; expected-red paths, record, the
+  canonical-model comment and the posting-engine comment follow).
+- BOOKING-SLOT-UI-3 `0140_booking_state_limit.sql` -> `0142_booking_state_limit.sql`;
+  `BOOKING_STATE_LIMIT_OPERATION_READER` 109 -> 110 (`--base 44f62d13e`; its expected-red paths and those
+  of BOOKING-1, G19-CLASS-RESERVATION, X17-DISPATCH-S3, X20-RESOURCE-BLOCKED follow; code comments naming
+  the migration follow). Both rungs registered in `reader-rungs.ts` (operation maximum 110).
+- No shared SQL object: 0141 creates `schedule_*`/`work_schedule_*` and `require_schedule_person_free`;
+  0142 replaces `booking_apply`, `booking_apply_kit` and adds `booking_owner_state_allowed` (written on
+  top of 0139/0140, which touch neither). Stream 0001..0142 contiguous.
+- `db/schema.snapshot.json`: the merged file equals a local regeneration (PostgreSQL 16, 142 migrations)
+  except the two `attest_booking_approval` overloads, whose order follows the local collation (as TRAIN-2
+  and TRAIN-3); kept as merged. Fresh-tenant replay snapshot: regenerated locally, identical.
+
+## PostgreSQL shards
+- Reserved gaps stay 55, 67, 78. New shards appended after TRAIN-3's 80, each packet's own number
+  renamed by its file's first line: TIMELINE-VIEW-S1 76 -> 81; SHIFTS-S1 88 -> 82; BOOKING-SLOT-UI-3
+  92 -> 83 (`booking-slot-ui-states`) and 93 -> 84 (`booking-slot-ui-states-set`). `ci.yml` matrix and
+  steps, `run-matrix.sh`, `package.json` (`test`, `test:postgres`, `test:postgres:<n>`), producers,
+  `test-lock-observability` and `repository-hygiene` follow. SHIFTS-S1's widened reserved set (70,
+  76-87) and BOOKING-SLOT-UI-3's (81-91) are not taken: those numbers are now real shards.
+- `postgres-73` was 580 s against the 480 s budget once CROSS-RECORD-RULES-S1's `guard-move` (200 s) met
+  TRAIN-3's `rollups-nested` move; `guard-move` moved to 81 by its first line (81: 300 s).
+
+## Conflicts and resolution (mechanical only)
+- `package.json` test lists, `repository-hygiene` inventory, `reachability-producers`, `CLASSIFIED`:
+  `node scripts/regen-shared.mjs`.
+- Union, train side first: `customize-screen.ts` (imports, overview forms, targets type, submission
+  handlers), `surface-runtime.ts` (sidebar/enhance with My shifts marker; imports), `targets.ts`
+  (imports, offers, offer functions), `apply/shared.ts` (refusal code union), `authoring-rules.ts`,
+  `customization/src/index.ts`, `patch.ts`, `render.ts`, `module-runtime-interpreter.ts` imports,
+  `customization-service.ts` refusal list, `customization-ai-draft-gates.test.ts` coverage map,
+  `expected-red-live-target.test.ts` `PINNED_UNCLASSIFIED`.
+- `ai-draft-kinds.ts` pending list: the train had removed `retireDocumentTemplate`
+  (DRAFTER-COVERAGE-S1), SIGN-SLOT-CUSTOMIZE-S3 removed `amendSignatureConsent`; both removals kept.
+- Audit re-records (LOGISTICS-AUDIT-1, `6c7d41d44`), each flip caused by a train packet, attributed by
+  running `logistics-discovery` on each TRAIN-3 packet tip (ROLLUPS-S1 85/85, DRAFTER-COVERAGE-S1 69/85
+  with exactly the steps below, LINK-SET-LATER-S2 alone 81/85 with L46 L56 L69, none of which red on the
+  train) and on the TRAIN-4 merge:
+  - L16 - DRAFTER-COVERAGE-S1 (TRAIN-3): `addDocumentTemplateRevision` is drafter-covered now
+    (`drafter: true`). Its throw came before the template was kept, so L13 L13b L22b L25b L40 L40c L42c
+    L42d L44 L45 L46 L52b L56 and "everything kept compiles together" refused the customer link
+    (`COMPILER_TYPE_INVALID` `$.documentFields`); they pass again with no change to their expectation.
+  - L31 - TIMELINE-VIEW-S1: `addTimelineViewRevision` exists and is drafted; the placeholder probe is now
+    `invalid` with the schema's text (kind and drafter coverage follow).
+
+## Dropped
+- None.
+
+## Gates (local)
+- typecheck, eslint, prettier green on `6c7d41d44`; `regen-shared --check` green; `renumber-migrations
+  --base c3910fd26 --check` nothing to rename (0001..0142).
+- `check-expected-red` (validate): OK, 1950 entries in 155 manifests.
+- At each merge (worktree at the merge SHA): typecheck plus the unit/architecture files that packet
+  touched. Green except: repository-hygiene "matrix lock" and test-lock-observability "cannot record
+  its lease" (2), which red identically on `c3910fd26` here (root sandbox, no Docker); at `986551527`
+  test-lock-observability (shard chain duplicated by the train's own insertion) and test-reachability
+  (`postgres-73` 580 s; it first appears with CROSS-RECORD-RULES-S1's guard-move), both fixed in
+  `e8ba9d8b9`; at `44f62d13e` expected-red-live-target (two SHIFTS-S1 pins lost in the resolution), fixed in
+  `a1618189f`. `rental-customize-discovery` 54/54 at `969dabc45` and 55/55 at `33b737d11`;
+  `logistics-discovery` 85/85 on the train after the re-record.
+- PostgreSQL (apt 16, fake-docker) on the train: `work-schedule` 18/18, `booking-slot-ui-states` 6/6,
+  `booking-slot-ui-states-set` 1/1, `declared-list` 2/2 (UI-POLISH-1's TRAIN-2 red),
+  `signature-slot-consent-floor` 12/12.
+- Expected-red controls of SHIFTS-S1 (24), BOOKING-SLOT-UI-3 (3), SIGN-SLOT-CUSTOMIZE-S3 (5): running
+  (`expected-red.mjs run --manifest`, one worktree each); results recorded below when done.
+
+## Decisions
+- Drops after the first push: `revert -m 1` (no force push), tail first.
+- On merge of this PR, #260 #257 #245 #253 #246 #248 #267 close; it contains TRAIN-3, TRAIN-2 and TRAIN-1.
