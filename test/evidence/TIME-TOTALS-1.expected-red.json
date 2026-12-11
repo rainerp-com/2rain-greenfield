@@ -238,10 +238,10 @@
     },
     {
       "name": "time-totals-query-floor",
-      "claim": "Finding 4 / claim 7: a release with a time total compiles to query floor 20, which a reader of rung 19 refuses.",
-      "file": "packages/compiler/src/compiler.ts",
-      "original": "                  timeAggregates ? TIME_TOTAL_QUERY_READER : 0,",
-      "replacement": "                  0,",
+      "claim": "Finding 4 / claim 7: a release with a time total compiles to query floor 20 (the binder's time flag), which a reader of rung 19 refuses.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "      timeAggregates = true;",
+      "replacement": "      timeAggregates = false;",
       "test": {
         "files": ["test/unit/time-totals.test.ts"],
         "namePattern": "^TIME\\-TOTALS\\-1: the compiled release’s query floor is the time\\-total rung, below it without a time total, and a reader one rung older refuses it$"
