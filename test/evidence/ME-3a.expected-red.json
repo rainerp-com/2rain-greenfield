@@ -55,6 +55,11 @@
           "file": "test/postgres/ledger-dimensions.test.ts",
           "name": "voiding a three-kind line returns every bucket to zero",
           "expected": "ledger.costObjectUnavailable"
+        },
+        {
+          "file": "test/postgres/ledger-dimensions.test.ts",
+          "name": "TRAIN-10: the merged writer keeps ME-3a, INV-BOOKS-RECEIVE, REVERSE-1 and OO-1",
+          "expected": "ledger.costObjectUnavailable"
         }
       ]
     },
