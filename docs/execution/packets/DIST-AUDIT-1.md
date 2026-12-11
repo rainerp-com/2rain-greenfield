@@ -1,7 +1,7 @@
 # DIST-AUDIT-1 — what a distributor can and cannot build through Customize
 
-Status: AMENDED (integrates on TRAIN-2; full CI rides TRAIN-3)
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48603537325 (green on a9db6f5; main merged after at 0e84a611, package.json list conflict only)
+Status: AMENDED (on TRAIN-3; full CI rides an integration train)
+CI tier: full (pending)
 Packet: test and audit doc only. No product code, no migration. Base `origin/main` `1875077fb`; branch `packet/DIST-AUDIT-1`.
 
 ## Claims
@@ -28,3 +28,15 @@ Merged `origin/packet/TRAIN-2` (two-parent; shared registration files by union, 
   record types are not supported yet` (FAB-GAPS-2 extended link-later to line tables). Outcome and drafter pins unchanged.
 - `DIST-CUSTOMIZE-GAPS.md` blocker 1 refusal quote updated to the same text; the C05/P04/K04 rows (unsupported) stay true.
 - K01 and every other pin still match; no other change.
+
+## Integration onto TRAIN-3
+
+Before: full CI 48603537325 green on `a9db6f5`. Merged `origin/packet/TRAIN-3` `c3910fd26` (two parents); the train's
+drop `6c671606b` reverted back; `package.json` and the hygiene inventory by `node scripts/regen-shared.mjs`.
+- K01, N01b: drafter coverage of `addDocumentTemplateRevision` false -> true. Cause: DRAFTER-COVERAGE-S1 (TRAIN-3).
+  `DIST-CUSTOMIZE-GAPS.md` rows follow.
+- N02, N03 (`COMPILER_TYPE_INVALID` `$.documentFields`): not re-recorded and no fixture change. They were a cascade:
+  N01b's failed assertion kept its template out of the chain, so the links had no active publication. Green with N01b.
+- S08, I04 (drafter coverage, CUSTOMIZE-FORMS-1): FORMS-1 is not on this base; owed by the train that carries both.
+- Gates (local): typecheck, eslint, prettier, regen-shared --check; test:unit 1615/1615; `dist-discovery` 73/73;
+  rental-customize-discovery 52/52, slowest step 41.8 s (limit 90 s). No PostgreSQL file owned.
