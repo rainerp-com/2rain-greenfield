@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "packet": "SDG-S19",
+  "entries": [
+    {
+      "name": "sdg-s19-decider-bound",
+      "claim": "An approval decider the chain mints on a built-in move (first-party local name, not a tenant id) is handed to the compiler with its evaluator binding; without it the compile refuses COMPILER_PERMISSION_EVALUATOR_UNBOUND (dist S04 / purchase order Cancel).",
+      "file": "packages/customization/src/apply.ts",
+      "original": "          (base !== undefined &&\n            isApprovalDeciderPermission(authored, permission) &&\n",
+      "replacement": "          (base === undefined &&\n            isApprovalDeciderPermission(authored, permission) &&\n",
+      "test": {
+        "files": ["test/unit/x30-approval-block.test.ts"],
+        "namePattern": "^(?:an\\ approval\\ on\\ a\\ built-in\\ move\\ binds\\ its\\ decider\\ to\\ that\\ record\\ type\\ \\(SDG-S19\\)|the\\ sale\\ order\\ Confirm\\ approval\\ is\\ bound,\\ and\\ refused\\ as\\ a\\ capability\\ move\\ \\(SDG-S19\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/x30-approval-block.test.ts",
+          "name": "an approval on a built-in move binds its decider to that record type (SDG-S19)",
+          "expected": "SDG-S19: the built-in decider is bound to exactly its transition permission on the purchase order"
+        },
+        {
+          "file": "test/unit/x30-approval-block.test.ts",
+          "name": "the sale order Confirm approval is bound, and refused as a capability move (SDG-S19)",
+          "expected": "SDG-S19: the sale order Confirm decider is bound to its own transition permission"
+        }
+      ]
+    },
+    {
+      "name": "sdg-s19-decider-resource",
+      "claim": "Silent harm: the decider's binding names exactly the declaration's record type, so the current-policy evaluator decides the approval on that record type and no other.",
+      "file": "packages/customization/src/apply.ts",
+      "original": "          resource: String((permission.resource as Json).targetId),\n",
+      "replacement": "          resource: String((authored.package as Json).packageId),\n",
+      "test": {
+        "files": ["test/unit/x30-approval-block.test.ts"],
+        "namePattern": "^(?:an\\ approval\\ on\\ a\\ built-in\\ move\\ binds\\ its\\ decider\\ to\\ that\\ record\\ type\\ \\(SDG-S19\\)|the\\ sale\\ order\\ Confirm\\ approval\\ is\\ bound,\\ and\\ refused\\ as\\ a\\ capability\\ move\\ \\(SDG-S19\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/x30-approval-block.test.ts",
+          "name": "an approval on a built-in move binds its decider to that record type (SDG-S19)",
+          "expected": "SDG-S19: the built-in decider is bound to exactly its transition permission on the purchase order"
+        },
+        {
+          "file": "test/unit/x30-approval-block.test.ts",
+          "name": "the sale order Confirm approval is bound, and refused as a capability move (SDG-S19)",
+          "expected": "SDG-S19: the sale order Confirm decider is bound to its own transition permission"
+        }
+      ]
+    },
+    {
+      "name": "sdg-s19-base-decider-once",
+      "claim": "A decider the base release already declares (purchase order Release) keeps its one binding from the release registry and is not bound a second time by the chain.",
+      "file": "packages/customization/src/apply.ts",
+      "original": "            !declaredByBase.has(String(permission.permissionId))),\n",
+      "replacement": "            declaredByBase.size >= 0),\n",
+      "test": {
+        "files": ["test/unit/x30-approval-block.test.ts"],
+        "namePattern": "^(?:a\\ decider\\ the\\ base\\ release\\ declares\\ keeps\\ its\\ one\\ binding\\ \\(SDG-S19\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/x30-approval-block.test.ts",
+          "name": "a decider the base release declares keeps its one binding (SDG-S19)",
+          "expected": "SDG-S19: a decider the base release declares is not bound a second time"
+        }
+      ]
+    }
+  ]
+}
