@@ -32,10 +32,19 @@ Leave and come back later: the tour is still there on every screen until you end
 
 ## Controls (`test/evidence/LEARN-1-S2.expected-red.json`, 4)
 `learn-tour-script-clicks` · `learn-tour-open-redirect` · `learn-tour-end-keeps-cookie` · `learn-tour-command-button-unanchored`.
-EXPECTED_RED_RESULT
+All four reproduced red and restored locally (`expected-red: OK`).
 
 ## Gates
-GATES_RESULT
+- Local (Node 22.23.5; pinned 22.22.2): typecheck, eslint and prettier clean on the changed files; `learn-tour.test.ts` 6/6;
+  `test/postgres/learn-guide.test.ts` 1/1 with the tour scene (81 s, sandbox recipe): Show me 303 + cookie, banner on the real
+  list with its `data-nav-id`/`data-surface-id`, Save carries the create's `data-action-id`, resume on `/?guide`, 403/404 set no
+  cookie, End tour clears it.
+- `test:unit` 1421/1427 on `b53c99174`; the 6 reds were the web colour-literal ratchet (`#d97706` in the tour script), fixed in
+  `9cb937c36` (system `Highlight`) and that file re-run 6/6; `rental-customize-discovery` passed (unchanged 90 s limit).
+- `test:integration` 445/448: the 3 reds (`billing-booking-possession` service-use digest, `billing-rules` s3a-ii-b/-c digests)
+  fail identically on `origin/main` here — digests measured under Node 22.22.2 zone data; environmental.
+- Renderer pins updated deliberately: section-blocks goldens regenerated (only the new anchor attributes differ, checked line by
+  line), three `surface-data-binding` regexes accept the new attribute.
 - Full CI: not dispatched (instruction); rides an integration train after S1.
 
 ## Test it yourself
@@ -50,5 +59,5 @@ GATES_RESULT
 - "Show me" opens in Practice once S3 lands; tours for the signed-in pilot route with S1's.
 
 ```record-claim
-RECORD_CLAIM
+{"schemaVersion":"northstar.record-claim/v1","packet":"LEARN-1-S2","base":"c4367243b4d1a6db3d214994de7e8a32c1636e16","head":"9cb937c363ce3bff7230666a4c2cb135c813390a","changedPaths":["apps/web/src/app-server.ts","apps/web/src/component-registry.ts","apps/web/src/guide-tour.ts","apps/web/src/role-guide.ts","apps/web/src/surface-composition.ts","apps/web/src/surface-runtime.ts","package.json","test/architecture/repository-hygiene.test.ts","test/evidence/LEARN-1-S2.expected-red.json","test/fixtures/section-blocks-s1/golden-renders.json","test/helpers/reachability-producers.ts","test/integration/surface-data-binding.test.ts","test/postgres/learn-guide.test.ts","test/unit/learn-tour.test.ts"],"symbols":[{"path":"apps/web/src/guide-tour.ts","name":"renderGuideTourBanner"},{"path":"apps/web/src/guide-tour.ts","name":"withGuideTourBanner"},{"path":"apps/web/src/guide-tour.ts","name":"parseGuideTourValue"},{"path":"apps/web/src/guide-tour.ts","name":"safeReturnPath"},{"path":"apps/web/src/guide-tour.ts","name":"GUIDE_TOUR_SCRIPT"},{"path":"apps/web/src/app-server.ts","name":"withTourOnPage"}]}
 ```
