@@ -43,6 +43,7 @@ export {
 
 import {
   CANONICALIZATION_PROFILE_VERSION,
+  CARRY_IN_BINDING_VERSION,
   CONTENT_HASH_ALGORITHM,
   canonicalize,
   canonicalizeAndHash,
@@ -1925,6 +1926,11 @@ export function assertAgentOperationsPlannable(release: ParsedRelease): void {
   const readBacks = new Map(gets.map((q) => [q.queryId, q.sourceEntityId]));
   const readableEntities = new Set(readBacks.values());
   for (const action of actions) {
+    // OO-1 bridge: OO-2a withholds a declared carry-in from agent discovery until
+    // its executor exists (OO-2b), so the plannable check skips exactly those.
+    const bound = operations.get(action.operationId) as
+      { readonly openItem?: { readonly bindingVersion?: string } } | undefined;
+    if (bound?.openItem?.bindingVersion === CARRY_IN_BINDING_VERSION) continue;
     const op = operations.get(action.operationId);
     const query = action.readBack.targetId;
     const entity = readBacks.get(query);
