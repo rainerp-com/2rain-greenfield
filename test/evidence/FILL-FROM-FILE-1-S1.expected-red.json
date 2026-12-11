@@ -23,7 +23,7 @@
     {
       "name": "fill-c5-no-record-write-claim",
       "claim": "C5 (nothing saves without the person): the record writers' staging entry point refuses the read kind outright, so a read stage is never created or claimed by a record write.",
-      "file": "db/migrations/0138_form_fill_read_stage.sql",
+      "file": "db/migrations/0153_form_fill_read_stage.sql",
       "original": "  IF kind IS NULL OR kind NOT IN ('attach','formCreate','formEdit')",
       "replacement": "  IF kind IS NULL OR kind NOT IN ('attach','formCreate','formEdit','read')",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "fill-c4-unscanned-refused",
       "claim": "C4: a read stage without a clean verdict for the current scanner policy is never read.",
-      "file": "db/migrations/0138_form_fill_read_stage.sql",
+      "file": "db/migrations/0153_form_fill_read_stage.sql",
       "original": "      AND x.scan_clean IS TRUE AND x.scan_policy = policy AND policy IS NOT NULL AND policy <> ''",
       "replacement": "      AND policy IS NOT NULL AND policy <> ''",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "fill-c4-own-stage-only",
       "claim": "C4: another person cannot read my read stage (the stage read binds the caller's principal).",
-      "file": "db/migrations/0138_form_fill_read_stage.sql",
+      "file": "db/migrations/0153_form_fill_read_stage.sql",
       "original": "    WHERE (x.tenant_id,x.environment_id,x.principal_id,x.upload_id) = (i.tenant_id,i.environment_id,i.principal_id,upload)",
       "replacement": "    WHERE (x.tenant_id,x.environment_id,x.upload_id) = (i.tenant_id,i.environment_id,upload)",
       "test": {
