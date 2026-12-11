@@ -63,3 +63,4 @@ export * from './line-stock.js';
 export * from './time-clock.js';
 export * from './work-log.js';
 export * from './document-generation.js';
+export * from './learn-guide.js';
