@@ -75,8 +75,8 @@
       "name": "ap-payments-unvoided",
       "claim": "Payments in a period count issued, unvoided payments only.",
       "file": "packages/postgres-provider/src/open-item-detail.ts",
-      "original": "[item.states.open, item.states.partiallySettled, item.states.settled],",
-      "replacement": "[item.states.open, item.states.partiallySettled, item.states.settled, item.states.void],",
+      "original": "      item.states.settled,\n    ];",
+      "replacement": "      item.states.settled,\n      item.states.void,\n    ];",
       "test": {
         "files": ["test/postgres/payable-account-balances.test.ts"],
         "namePattern": "ACCT-AP-AGING-1 supplier balances reconcile to the payables control account"
@@ -127,6 +127,106 @@
           "file": "test/unit/account-balances.test.ts",
           "name": "a supplier credit and payment reduce what the business owes, in the right band",
           "expected": "a supplier credit or payment must reduce what is owed"
+        }
+      ]
+    },
+    {
+      "name": "ap-payments-company",
+      "claim": "A company's payments-in-a-period table counts only its own payments.",
+      "file": "packages/postgres-provider/src/open-item-detail.ts",
+      "original": "i.environment_id=$2 AND i.legal_entity_id=$3::uuid",
+      "replacement": "i.environment_id=$2 AND $3::uuid IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/payable-account-balances.test.ts"],
+        "namePattern": "ACCT-AP-AGING-1 supplier balances reconcile to the payables control account"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payable-account-balances.test.ts",
+          "name": "payments made to each supplier in a period count issued, unvoided payments by payment date",
+          "expected": "the voided and draft Birch payments must not count"
+        },
+        {
+          "file": "test/postgres/payable-account-balances.test.ts",
+          "name": "one company’s payments never reach another company’s period table",
+          "expected": "another company’s payments reached this company"
+        }
+      ]
+    },
+    {
+      "name": "ap-payments-undated",
+      "claim": "An issued payment with no document date is counted visibly, never silently left out of the period table.",
+      "file": "packages/postgres-provider/src/open-item-detail.ts",
+      "original": "  if (undated > 0) return { kind: 'undated', documents: undated };\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/payable-account-balances.test.ts"],
+        "namePattern": "ACCT-AP-AGING-1 supplier balances reconcile to the payables control account"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payable-account-balances.test.ts",
+          "name": "an issued payment with no document date is counted, never silently left out",
+          "expected": "an issued payment with no date was silently left out"
+        }
+      ]
+    },
+    {
+      "name": "ap-payments-from-inclusive",
+      "claim": "A payment dated on the period's From day counts.",
+      "file": "packages/postgres-provider/src/open-item-detail.ts",
+      "original": ">=$5::date",
+      "replacement": ">$5::date",
+      "test": {
+        "files": ["test/postgres/payable-account-balances.test.ts"],
+        "namePattern": "ACCT-AP-AGING-1 supplier balances reconcile to the payables control account"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payable-account-balances.test.ts",
+          "name": "payments made to each supplier in a period count issued, unvoided payments by payment date",
+          "expected": "a payment dated on the From day must count"
+        }
+      ]
+    },
+    {
+      "name": "ap-payments-until-exclusive",
+      "claim": "A payment dated on the period's Up to day does not count.",
+      "file": "packages/postgres-provider/src/open-item-detail.ts",
+      "original": "<$6::date",
+      "replacement": "<=$6::date",
+      "test": {
+        "files": ["test/postgres/payable-account-balances.test.ts"],
+        "namePattern": "ACCT-AP-AGING-1 supplier balances reconcile to the payables control account"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payable-account-balances.test.ts",
+          "name": "payments made to each supplier in a period count issued, unvoided payments by payment date",
+          "expected": "a payment dated on the Up to day must not count"
+        }
+      ]
+    },
+    {
+      "name": "ap-balances-unvoided",
+      "claim": "A voided supplier document never enters what the business owes.",
+      "file": "packages/postgres-provider/src/open-item-detail.ts",
+      "original": "[item.states.open, item.states.partiallySettled],",
+      "replacement": "[item.states.open, item.states.partiallySettled, item.states.void],",
+      "test": {
+        "files": ["test/postgres/payable-account-balances.test.ts"],
+        "namePattern": "ACCT-AP-AGING-1 supplier balances reconcile to the payables control account"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payable-account-balances.test.ts",
+          "name": "what the business owes each supplier, by aging band, without writing",
+          "expected": "the supplier balances or their bands are wrong"
+        },
+        {
+          "file": "test/postgres/payable-account-balances.test.ts",
+          "name": "the supplier balances reconcile to the payables control account",
+          "expected": "supplier balances differ from the payables control account"
         }
       ]
     }
