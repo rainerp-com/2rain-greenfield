@@ -317,6 +317,11 @@
           "file": "test/unit/g16-linked-reads-s2.test.ts",
           "name": "G16-S2 fix round 6: a later change that breaks a bound header read is refused at save",
           "expected": "a work log on a header its lines read was accepted at save"
+        },
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 2, item 1: a change set is judged whole; a set that breaks a bound read is refused as the last change",
+          "expected": "a work log saved after another change was accepted"
         }
       ]
     },
