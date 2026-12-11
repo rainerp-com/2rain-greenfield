@@ -71,7 +71,8 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
     z.strictObject({
       kind: z.literal('create'),
       entity: id,
-      backLink: id,
+      /** Required on a tenant target; X5-DOCGEN-3b: optional on a built-in one. */
+      backLink: id.optional(),
       header: map,
       lines: z.strictObject({ from: id, to: id, map: map.min(1) }).optional(),
       /**

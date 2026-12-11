@@ -257,6 +257,31 @@ function docgenExecutor(
       )
         throw unbound();
       const scope = [r.context.tenantId, r.context.environmentId] as const;
+      // X5-DOCGEN-3b: a built-in target (admitted by its module at apply).
+      const builtIn = !/:entity\.custom_/u.test(target.entityId);
+      const lineCreateOp =
+        target.lines &&
+        catalog.find(
+          (op) =>
+            op.lifecycle === 'active' &&
+            op.effect.kind === 'createRecordEffect' &&
+            op.effect.entity.targetId ===
+              storage.relations.find(
+                (x) => x.relationId === target.lines!.toRelationId,
+              )?.sourceEntityId,
+        );
+      if (builtIn && target.lines && !lineCreateOp) throw unbound();
+      const targetGrants: (readonly [string, string])[] = [
+        [createOp.permissionId, target.entityId],
+        ...(lineCreateOp && lineCreateOp.effect.kind === 'createRecordEffect'
+          ? [
+              [
+                lineCreateOp.permissionId,
+                lineCreateOp.effect.entity.targetId,
+              ] as const,
+            ]
+          : []),
+      ];
       const lineSource =
         target.lines &&
         storage.relations.find(
@@ -464,15 +489,20 @@ function docgenExecutor(
         refused(
           `This record has more than ${String(DOCGEN_LINE_CAP)} lines; ${generation.label} copies up to ${String(DOCGEN_LINE_CAP)}.`,
         );
+      const pressInstant = ctx.currentInstant();
       /** The create input of one target record (per line: that line's). */
       const inputFor = (
         recordId: string,
         lineValues: readonly (string | null)[] | undefined,
       ) => {
         const values: Record<string, ImmutableJsonValue> = {};
-        const relations: Record<string, string> = {
-          [target.backLinkRelationId]: sourceId,
-        };
+        const relations: Record<string, string> = target.backLinkRelationId
+          ? { [target.backLinkRelationId]: sourceId }
+          : {};
+        // X5-DOCGEN-3b: the fields a built-in target's module stamps with
+        // the press instant (the server's, never the request's).
+        for (const fieldId of target.stampFieldIds ?? [])
+          values[fieldId] = pressInstant;
         target.header.forEach(({ from, to }, k) => {
           const raw = (onLine(from) ? lineValues?.[k] : read.values[k]) ?? null;
           if (raw === null) return;
@@ -599,6 +629,21 @@ function docgenExecutor(
               refused(STALE);
           }
         });
+        // X5-DOCGEN-3b (am. 7): into a built-in record type the person must
+        // also hold its own create grant (and its line create grant when
+        // lines are written) in the source's company, read from the CURRENT
+        // policy at the press, never from the copy minted at apply.
+        if (builtIn)
+          for (const [permissionId, resource] of targetGrants) {
+            const allowed = await client.query<{ allowed: boolean }>(
+              'SELECT platform.docgen_target_permitted($1,$2,$3) AS allowed',
+              [company, permissionId, resource],
+            );
+            if (allowed.rows[0]?.allowed !== true)
+              refused(
+                `${generation.label}: you need permission to create this record in this company.`,
+              );
+          }
         if (!once) return;
         // I1: the once-store. A raised record archived since its raise
         // releases its row (the definer re-checks that it is archived).
@@ -631,22 +676,27 @@ function docgenExecutor(
         }
         // Q: once means once, while a live raised record stands (the store)
         // or, for a record raised before the store, links back.
+        const backLink = target.backLinkRelationId;
         const found = raisedLines.has(null)
           ? [true]
-          : (
-              await withModuleRuntimeRole(client, () =>
-                client.query<{ record_id: string }>(
-                  `SELECT record_id::text FROM ${createdTable}
+          : !backLink
+            ? []
+            : (
+                await withModuleRuntimeRole(client, () =>
+                  client.query<{ record_id: string }>(
+                    `SELECT record_id::text FROM ${createdTable}
                     WHERE tenant_id=$1 AND environment_id=$2
-                      AND ${relationColumn(target.backLinkRelationId)}=$3 AND archived_at IS NULL
+                      AND ${relationColumn(backLink)}=$3 AND archived_at IS NULL
                     LIMIT 1`,
-                  [...scope, sourceId],
-                ),
-              )
-            ).rows;
+                    [...scope, sourceId],
+                  ),
+                )
+              ).rows;
         if (found.length > 0)
           refused(
-            `${generation.label}: this record already raised one; open it from the link on that record.`,
+            backLink
+              ? `${generation.label}: this record already raised one; open it from the link on that record.`
+              : `${generation.label}: this record already raised one.`,
           );
       };
       // The store rows, written after every record of the press is made.
@@ -683,6 +733,16 @@ function docgenExecutor(
         further,
         afterCreates,
       });
+      // X5-DOCGEN-3b: "Raised PO-000123": the number the target's own
+      // create assigned (its first assigned field), read from its read-back.
+      const numberFieldId =
+        createOp.inputContract?.assignedFields?.[0]?.fieldId;
+      const raisedNumber = (record: unknown) => {
+        const values = (record as { values?: Record<string, unknown> } | null)
+          ?.values;
+        const number = numberFieldId ? values?.[numberFieldId] : undefined;
+        return typeof number === 'string' ? number : 'one';
+      };
       // n3: a refused press answers as the button, not the inner create.
       if (result.outcome !== 'succeeded')
         return { ...result, operationId: r.definition.operationId };
@@ -697,6 +757,14 @@ function docgenExecutor(
         operationId: r.definition.operationId,
         readBack:
           readBack.outcome === 'exact' ? (readBack.records[0] ?? null) : null,
+        ...(!perLine &&
+          builtIn && {
+            capabilityResult: {
+              raised: made.map((x) => x.recordId),
+              left: 0,
+              notes: [`Raised ${raisedNumber(result.readBack)}.`],
+            },
+          }),
         ...(perLine && {
           capabilityResult: {
             raised: made.map((x) => x.recordId),

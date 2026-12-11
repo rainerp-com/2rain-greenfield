@@ -13,6 +13,7 @@ import test from 'node:test';
 
 import {
   DOCGEN_BILL_SURFACE_READER,
+  DOCGEN_BUILT_IN_SURFACE_READER,
   DOCGEN_CAPABILITY,
   DOCGEN_PER_LINE_SURFACE_READER,
 } from '../../packages/canonical-model/src/document-generation.js';
@@ -22,11 +23,14 @@ import { compileOpenItems } from '../helpers/open-item-fixture.js';
 import {
   DOCGEN,
   DOCGEN_JOB,
+  DOCGEN_PO,
   DOCGEN_TICKET,
   docgenJobTypes,
+  docgenPoTypes,
   docgenTicketTypes,
   docgenTypes,
   raiseJob,
+  raisePurchaseOrder,
   raiseRepairOrder,
   raiseTicketPerFinding,
 } from '../helpers/docgen-fixture.js';
@@ -552,4 +556,150 @@ test('X5-DOCGEN-3a preview: one record per line, the cap, and pressing again', (
     ),
     text,
   );
+});
+
+// X5-DOCGEN-3b (docs/design-notes/X5-DOCGEN-3-DESIGN.md §3b): the built-in
+// purchase order, admitted by its module's `generationTarget`.
+const poTypes = (() => {
+  const outcome = apply(docgenPoTypes());
+  assert.ok(outcome.status === 'applied', JSON.stringify(outcome));
+  return outcome.authored as Json;
+})();
+
+test('X5-DOCGEN-3b: a Raise into the built-in purchase order applies without a back link, is confirmed by a person, stamps the order date, and compiles under the built-in rung', () => {
+  const outcome = apply(raisePurchaseOrder(), poTypes);
+  assert.ok(outcome.status === 'applied', JSON.stringify(outcome));
+  const generation = (outcome.authored.documentGenerations as Json[]).find(
+    (g) => g.operationId === DOCGEN_PO.operation,
+  )!;
+  const target = generation.target as Json;
+  assert.equal(target.backLinkRelationId, undefined);
+  assert.deepEqual(target.stampFieldIds, [
+    DOCGEN_PO.field('purchase_order_order_date'),
+  ]);
+  const action = rows(outcome.authored as Json, 'operations').find(
+    (o) => o.operationId === DOCGEN_PO.operation,
+  )!;
+  assert.equal(action.confirmation, 'humanRequired');
+  const grant = rows(outcome.authored as Json, 'permissions').find(
+    (p) => p.permissionId === DOCGEN_PO.permission,
+  )!;
+  assert.equal(
+    (grant.resource as Json).targetId,
+    DOCGEN_PO.order,
+    "the button's grant is a copy of the purchase order's create grant",
+  );
+  const compiled = compileOpenItems(
+    outcome.authored as never,
+    outcome.permissionBindings,
+  ) as unknown as {
+    status: string;
+    bundle: {
+      releaseManifest: {
+        projections: {
+          familyId: string;
+          requiredRuntimeCapability: { minimumVersion: number };
+        }[];
+      };
+    };
+  };
+  assert.equal(compiled.status, 'compiled', JSON.stringify(compiled.status));
+  assert.ok(
+    compiled.bundle.releaseManifest.projections.some(
+      (p) =>
+        p.familyId ===
+          'northstar.compiler:projection-family.surface-manifest' &&
+        p.requiredRuntimeCapability.minimumVersion >=
+          DOCGEN_BUILT_IN_SURFACE_READER,
+    ),
+  );
+});
+
+test('X5-DOCGEN-3b: each built-in target refusal in its plain sentence', () => {
+  const code = 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID';
+  const p = DOCGEN_PO.field;
+  const f2 = DOCGEN.field;
+  const withCost = raisePurchaseOrder({
+    lines: {
+      ...((raisePurchaseOrder().target as Json).lines as Json),
+      map: [
+        ...(((raisePurchaseOrder().target as Json).lines as Json)
+          .map as Json[]),
+        {
+          from: f2('material_request_lines_cost'),
+          to: p('purchase_order_line_unit_price'),
+        },
+      ],
+    },
+  });
+  // A tenant type whose create carries the admission (a patch cannot write
+  // it; the binder refuses it wherever it comes from).
+  const forged = structuredClone(ticketTypes);
+  const ticketCreate = rows(forged, 'operations').find(
+    (o) =>
+      o.operationId === 'northstar.app:operation.custom_work_ticket_create',
+  )!;
+  ticketCreate.generationTarget = {
+    fields: [f2('work_ticket_name')],
+  };
+  const cases: [string, Json, string, Json][] = [
+    [
+      'a cost field outside the allow-list',
+      withCost,
+      `${code}: Unit price cannot be filled by a button on Purchase order.`,
+      poTypes,
+    ],
+    [
+      'a header field outside the allow-list',
+      raisePurchaseOrder({
+        header: [
+          ...((raisePurchaseOrder().target as Json).header as Json[]),
+          {
+            from: f2('material_request_name'),
+            to: p('purchase_order_payment_terms'),
+          },
+        ],
+      }),
+      `${code}: Payment terms cannot be filled by a button on Purchase order.`,
+      poTypes,
+    ],
+    [
+      'the stamped order date mapped',
+      raisePurchaseOrder({
+        header: [
+          ...((raisePurchaseOrder().target as Json).header as Json[]),
+          {
+            from: f2('material_request_name'),
+            to: p('purchase_order_order_date'),
+          },
+        ],
+      }),
+      `${code}: Purchase order: that field is filled by the button itself.`,
+      poTypes,
+    ],
+    [
+      'a built-in target on every press',
+      raisePurchaseOrder({ repeat: 'eachPress' }),
+      `${code}: Raise purchase order raises a Purchase order once per record; it cannot raise one on every press.`,
+      poTypes,
+    ],
+    [
+      'a built-in type its module does not admit',
+      raisePurchaseOrder({
+        entity: 'northstar.app:entity.sales_order',
+        header: [],
+        lines: undefined,
+      }),
+      `${code}: Choose a company-owned record type you built as the record to create.`,
+      poTypes,
+    ],
+    [
+      'a tenant type carrying the admission',
+      perLine({}),
+      `${code}: Only a built-in record type's own module can offer it to a button.`,
+      forged,
+    ],
+  ];
+  for (const [name, member, expected, on] of cases)
+    assert.equal(refusal(member, on), expected, name);
 });

@@ -78,8 +78,14 @@ export interface DocumentGenerationBillTarget {
 export interface DocumentGenerationCreateTarget {
   readonly kind: 'create';
   readonly entityId: string;
-  /** A link on the target to the source, written with the source's ID. */
-  readonly backLinkRelationId: string;
+  /**
+   * A link on the target to the source, written with the source's ID.
+   * X5-DOCGEN-3b: absent only on a built-in target (provenance is the
+   * once-store's row until the target can carry a tenant link).
+   */
+  readonly backLinkRelationId?: string | undefined;
+  /** X5-DOCGEN-3b: built-in target fields the press stamps with its instant. */
+  readonly stampFieldIds?: readonly string[] | undefined;
   readonly header: readonly DocumentGenerationMapping[];
   readonly lines?:
     | {
@@ -112,7 +118,8 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
       z.strictObject({
         kind: z.literal('create'),
         entityId: canonicalId,
-        backLinkRelationId: canonicalId,
+        backLinkRelationId: canonicalId.optional(),
+        stampFieldIds: z.array(canonicalId).min(1).max(4).optional(),
         header: map,
         lines: z
           .strictObject({

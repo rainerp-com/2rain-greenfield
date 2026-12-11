@@ -52,6 +52,11 @@ export const DOCGEN_BILL_SURFACE_READER = 107;
  * (X5-DOCGEN-3a, `perLine`): a runtime that cannot parse it refuses it.
  */
 export const DOCGEN_PER_LINE_SURFACE_READER = 109;
+/**
+ * Surface manifest reader rung of a release declaring a Raise into a
+ * built-in record type (X5-DOCGEN-3b: no back link, stamped fields).
+ */
+export const DOCGEN_BUILT_IN_SURFACE_READER = 110;
 /** Most records one per-line press raises (design note §Cap, am. 5). */
 export const DOCGEN_PER_LINE_CAP = 25;
 /** Most header cells one supplied row may be fenced on (0141 header_fence). */
@@ -225,6 +230,9 @@ function mappingProblem(
   to: Holder,
   skip: ReadonlySet<string>,
   copied: ReadonlyMap<string, string>,
+  // X5-DOCGEN-3b: a built-in target's create refuses an over-long text by
+  // name at the press (its own check), so a longer text may be copied in.
+  builtInTarget = false,
 ): string | null {
   // X5-DOCGEN-3a: a per-line header map reads the source header or its line.
   const froms = Array.isArray(fromHolders)
@@ -273,8 +281,12 @@ function mappingProblem(
     if (targetField && written.has(targetField.fieldId))
       return `${targetField.label} is calculated or assigned on ${to.label}; it cannot be copied.`;
     if (sourceField && targetField) {
+      const shorterText =
+        builtInTarget &&
+        sourceField.fieldType.kind === 'textFieldType' &&
+        targetField.fieldType.kind === 'textFieldType';
       const problem =
-        copyProblem(sourceField, targetField) ??
+        (shorterText ? null : copyProblem(sourceField, targetField)) ??
         amountProblem(def, sourceField, targetField, copied);
       if (problem) return problem;
     } else if (sourceLink && targetLink) {
@@ -333,6 +345,34 @@ function lineTable(
     : undefined;
 }
 
+/**
+ * X5-DOCGEN-3b: the admission a module declares on a record type's own
+ * create (`generationTarget`): the fields a button may fill, and the ones the
+ * press stamps with its instant. Undefined: the type is not admitted.
+ */
+export function generationTargetOf(
+  def: VersionedNormalizedApplicationPackage,
+  entityId: string,
+):
+  | {
+      readonly fields: readonly string[];
+      readonly lines?:
+        | { readonly relation: string; readonly fields: readonly string[] }
+        | undefined;
+      readonly stamp?: readonly string[] | undefined;
+    }
+  | undefined {
+  if (def.languageVersion !== 'v6') return undefined;
+  const op = (def as Def).operations.find(
+    (o) =>
+      o.operationId ===
+        entityId.replace(':entity.', ':operation.') + '_create' &&
+      isActive(o) &&
+      o.effect.kind === 'createRecordEffect',
+  );
+  return op && 'generationTarget' in op ? op.generationTarget : undefined;
+}
+
 /** The line-number field Customize gives every line table, if present. */
 export function docgenLineNumberFieldId(lineEntityId: string): string {
   return `${lineEntityId.replace(':entity.', ':field.')}_line_number`;
@@ -348,7 +388,7 @@ export function documentGenerationProblem(
 ): string | null {
   if (def.languageVersion !== 'v6') return 'Choose a v6 release.';
   const v6 = def as Def;
-  const header = (entityId: string, role: string) => {
+  const header = (entityId: string, role: string, admitted = false) => {
     const entity = v6.entities.find((e) => e.entityId === entityId);
     const isLine = v6.relations.some(
       (r) =>
@@ -359,9 +399,12 @@ export function documentGenerationProblem(
     if (
       !entity ||
       !isActive(entity) ||
-      !/:entity\.custom_/u.test(entityId) ||
-      (entity as { companyOwnership?: string }).companyOwnership !==
-        'entityOwned' ||
+      // X5-DOCGEN-3b: an admitted built-in target's company ownership is
+      // pinned by the compiler (generationTargetProblems), not declared here.
+      (!admitted &&
+        (!/:entity\.custom_/u.test(entityId) ||
+          (entity as { companyOwnership?: string }).companyOwnership !==
+            'entityOwned')) ||
       isLine
     )
       return `Choose a company-owned record type you built as the ${role}.`;
@@ -374,20 +417,61 @@ export function documentGenerationProblem(
     return problem ?? operationProblem(def, decl, source);
   }
   const create = decl.target;
-  const target = header(create.entityId, 'record to create');
+  // X5-DOCGEN-3b (design note §3b): a built-in record type is a target only
+  // when its own module admits its create (`generationTarget`), never by name.
+  const builtIn = !/:entity\.custom_/u.test(create.entityId);
+  const admission = generationTargetOf(v6, create.entityId);
+  if (!builtIn && admission)
+    return "Only a built-in record type's own module can offer it to a button.";
+  const target = header(
+    create.entityId,
+    'record to create',
+    builtIn && !!admission,
+  );
   if (typeof target === 'string') return target;
   if (source.entityId === target.entityId)
     return `Choose another record type to create; ${source.label} cannot raise itself.`;
-  const back = v6.relations.find(
-    (r) =>
-      r.relationId === create.backLinkRelationId &&
-      r.ownership === 'reference' &&
-      r.sourceEntity.targetId === target.entityId &&
-      r.targetEntity.targetId === source.entityId &&
-      isActive(r),
-  );
-  if (!back)
+  const back =
+    create.backLinkRelationId === undefined
+      ? undefined
+      : v6.relations.find(
+          (r) =>
+            r.relationId === create.backLinkRelationId &&
+            r.ownership === 'reference' &&
+            r.sourceEntity.targetId === target.entityId &&
+            r.targetEntity.targetId === source.entityId &&
+            isActive(r),
+        );
+  // D2(b): a built-in target may go without a back link (the once-store
+  // keeps what was raised from what); a tenant target never does.
+  if (!back && (!builtIn || create.backLinkRelationId !== undefined))
     return `Choose a link on ${target.label} to ${source.label}, so the new record points back.`;
+  const stamp = new Set(admission?.stamp ?? []);
+  if (builtIn) {
+    if (create.repeat !== 'once')
+      return `${decl.label} raises a ${target.label} once per record; it cannot raise one on every press.`;
+    if (
+      canonicalize([...(create.stampFieldIds ?? [])].sort()) !==
+      canonicalize([...stamp].sort())
+    )
+      return `${decl.label} must stamp the fields ${target.label} declares.`;
+    const allowed = new Set(admission!.fields);
+    const lineAllowed = new Set(admission!.lines?.fields ?? []);
+    const labelOf = (id: string) =>
+      v6.fields.find((f) => f.fieldId === id)?.label ?? id;
+    const outside = create.header.find(
+      (p) => !allowed.has(p.to) && !stamp.has(p.to),
+    );
+    if (outside)
+      return `${labelOf(outside.to)} cannot be filled by a button on ${target.label}.`;
+    if (create.lines) {
+      if (admission!.lines?.relation !== create.lines.toRelationId)
+        return `${target.label} lines cannot be filled by a button.`;
+      const lineOutside = create.lines.map.find((p) => !lineAllowed.has(p.to));
+      if (lineOutside)
+        return `${labelOf(lineOutside.to)} cannot be filled by a button on ${target.label}.`;
+    }
+  }
   if (decl.gateStateIds) {
     const machine = v6.stateMachines.find(
       (m) => m.entity.targetId === source.entityId && isActive(m),
@@ -418,8 +502,9 @@ export function documentGenerationProblem(
     create.header,
     perLine ? [source, perLine] : source,
     target,
-    new Set([back.relationId]),
+    new Set([...(back ? [back.relationId] : []), ...stamp]),
     copied,
+    builtIn,
   );
   if (headerProblem) return headerProblem;
   const lines = create.lines;
@@ -438,6 +523,7 @@ export function documentGenerationProblem(
         docgenLineNumberFieldId(toLines.entityId),
       ]),
       copied,
+      builtIn,
     );
     if (problem) return problem;
   }

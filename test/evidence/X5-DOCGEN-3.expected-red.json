@@ -106,7 +106,7 @@
     },
     {
       "name": "docgen3-company-from-scope",
-      "claim": "I4 (crossed company): each per-line record is created in the source's STORED company; taking the request's default company refuses company B's press at the create's relation fence, so no wrong-company ticket is written.",
+      "claim": "I4 (crossed company): each raised record (per line, and the purchase order) is created in the source's STORED company; taking the request's default company refuses company B's press at the create's relation fence or writes it in company A.",
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
       "original": "        return { recordId, legalEntityId: company, values, relations };\n",
       "replacement": "        return { recordId, legalEntityId: '74000000-0000-4000-8000-000000000001', values, relations };\n",
@@ -114,6 +114,11 @@
         {
           "file": "test/postgres/docgen-raise.test.ts",
           "name": "X5-DOCGEN-3a I4: an inspection stored in company B raises its tickets in company B",
+          "expected": "PLACEHOLDER"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3b I4: a request stored in company B raises its purchase order in company B",
           "expected": "PLACEHOLDER"
         }
       ],
@@ -137,6 +142,91 @@
       "test": {
         "files": ["test/postgres/docgen-raise.test.ts"]
       }
+    },
+    {
+      "name": "docgen3b-target-grant-skipped",
+      "claim": "Permissions, am. 7 (wider grant): a press into a built-in record type also needs that type's own create grant and its line create grant, read from the current policy at the press; without the check the button's minted grant alone raises a purchase order.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "        if (builtIn)\n",
+      "replacement": "        if (!builtIn)\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3b permissions: without the purchase order's own create grant, or its line create grant, the press is refused",
+          "expected": "without northstar.app:permission.purchase_order_create the press is refused"
+        }
+      ]
+    },
+    {
+      "name": "docgen3b-grant-any-company",
+      "claim": "Company wall, am. 6 (crossed company): the target create grant counts only in the source's company; counting a membership scoped to another company lets a person who may create purchase orders only in company A raise one in company B.",
+      "file": "db/migrations/0142_docgen_raised_records.sql",
+      "original": "      AND (m.legal_entity_id IS NULL OR m.legal_entity_id = company)\n",
+      "replacement": "      AND (m.legal_entity_id IS NULL OR m.legal_entity_id = company OR company IS NOT NULL)\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3b permissions: purchase order create held only in another company is refused in the source company",
+          "expected": "purchase order create held only in company A is refused in company B"
+        }
+      ]
+    },
+    {
+      "name": "docgen3b-header-allow-list-dropped",
+      "claim": "3b admission, am. 9 (wrong field written): a button fills only the header fields the purchasing module lists; without the allow-list check a mapping into payment terms (or any unlisted field) applies.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "    if (outside)\n",
+      "replacement": "    if (outside && !outside)\n",
+      "test": {
+        "files": ["test/unit/docgen-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-customize.test.ts",
+          "name": "X5-DOCGEN-3b: each built-in target refusal in its plain sentence",
+          "expected": "a header field outside the allow-list"
+        }
+      ]
+    },
+    {
+      "name": "docgen3b-line-allow-list-dropped",
+      "claim": "3b admission, am. 9 (cost written): a button fills only the line fields the purchasing module lists, so unit price (cost) is never mapped before the owner's ruling; without the check it applies.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "      if (lineOutside)\n",
+      "replacement": "      if (lineOutside && !lineOutside)\n",
+      "test": {
+        "files": ["test/unit/docgen-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-customize.test.ts",
+          "name": "X5-DOCGEN-3b: each built-in target refusal in its plain sentence",
+          "expected": "a cost field outside the allow-list"
+        }
+      ]
+    },
+    {
+      "name": "docgen3b-tenant-admission",
+      "claim": "3b admission, am. 9 (side door): only a built-in type's own module admits a target; a tenant type whose create carries generationTarget is refused by the binder.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "  if (!builtIn && admission)\n",
+      "replacement": "  if (!builtIn && admission && !admission)\n",
+      "test": {
+        "files": ["test/unit/docgen-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-customize.test.ts",
+          "name": "X5-DOCGEN-3b: each built-in target refusal in its plain sentence",
+          "expected": "a tenant type carrying the admission"
+        }
+      ]
     }
   ]
 }

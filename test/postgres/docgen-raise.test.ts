@@ -35,11 +35,14 @@ import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
   DOCGEN,
   DOCGEN_JOB,
+  DOCGEN_PO,
   DOCGEN_TICKET,
   docgenJobTypes,
+  docgenPoTypes,
   docgenTicketTypes,
   docgenTypes,
   raiseJob,
+  raisePurchaseOrder,
   raiseRepairOrder,
   raiseTicketPerFinding,
 } from '../helpers/docgen-fixture.js';
@@ -106,11 +109,16 @@ test(
             patches: [
               ...docgenJobTypes().patches,
               ...docgenTicketTypes().patches,
+              ...docgenPoTypes().patches,
             ],
           });
           await ship({
             kind: 'changeSet',
-            patches: [raiseJob(), raiseTicketPerFinding()],
+            patches: [
+              raiseJob(),
+              raiseTicketPerFinding(),
+              raisePurchaseOrder(),
+            ],
           });
 
           const world = worldOver(app.runtime, String(connection.database));
@@ -1056,6 +1064,240 @@ test(
                 /docgen\.releaseRefused/u,
                 'a live raised ticket is never released',
               );
+            },
+          );
+
+          // X5-DOCGEN-3b (docs/design-notes/X5-DOCGEN-3-DESIGN.md §3b): a
+          // material request raises a draft purchase order through the
+          // purchase order's own create (its module admits the target).
+          const P = DOCGEN_PO;
+          const request = async (
+            name: string,
+            company: string,
+            lines: readonly [string, string][],
+          ) => {
+            const head = succeeded(
+              await world.invoke('custom_material_request_create', {
+                recordId: randomUUID(),
+                legalEntityId: company,
+                values: {
+                  [f('material_request_name')]: name,
+                  [f('material_request_supplier_id')]: 'SUP-1',
+                  [f('material_request_currency_code')]: 'CAD',
+                },
+                relations: {},
+              }),
+            );
+            let n = 0;
+            for (const [item, qty] of lines)
+              succeeded(
+                await world.invoke('custom_material_request_lines_create', {
+                  recordId: randomUUID(),
+                  legalEntityId: company,
+                  values: {
+                    [f('material_request_lines_line_number')]: String(++n),
+                    [f('material_request_lines_item')]: item,
+                    [f('material_request_lines_qty')]: qty,
+                  },
+                  relations: { [P.requestLinesParent]: head.recordId },
+                }),
+              );
+            return head;
+          };
+          const pressPo = (
+            head: { recordId: string; revision: number },
+            actor: 'manager' | 'buyer' = 'manager',
+          ) => press(head, actor, randomUUID(), P.operation);
+          const raisedOrders = async (recordIds: readonly string[]) => {
+            const order = table(P.order) as unknown as {
+              legalEntity: { column: string };
+              derivedStateFields: { physicalName: string }[];
+            };
+            const heads = await pool.query<{
+              record_id: string;
+              number: string;
+              state: string;
+              supplier: string;
+              currency: string;
+              notes: string | null;
+              dated: boolean;
+              company: string;
+            }>(
+              `SELECT record_id::text, ${col(P.order, P.field('purchase_order_number'))} AS number,
+                      ${escapeIdentifier(order.derivedStateFields[0]!.physicalName)} AS state,
+                      ${col(P.order, P.field('purchase_order_supplier_party_id'))} AS supplier,
+                      ${col(P.order, P.field('purchase_order_currency'))} AS currency,
+                      ${col(P.order, P.field('purchase_order_notes'))} AS notes,
+                      ${col(P.order, P.field('purchase_order_order_date'))} IS NOT NULL AS dated,
+                      ${escapeIdentifier(order.legalEntity.column)}::text AS company
+                 FROM ${tableName(P.order)}
+                WHERE tenant_id = $1 AND record_id = ANY($2::uuid[]) AND archived_at IS NULL`,
+              [app.runtime.identity.tenantId, recordIds],
+            );
+            const lines = await pool.query<{
+              number: string;
+              item: string;
+              qty: string;
+            }>(
+              `SELECT ${col(P.orderLines, P.field('purchase_order_line_line_number'))}::text AS number,
+                      ${col(P.orderLines, P.field('purchase_order_line_item_id'))} AS item,
+                      ${col(P.orderLines, P.field('purchase_order_line_ordered_quantity'))}::text AS qty
+                 FROM ${tableName(P.orderLines)}
+                WHERE tenant_id = $1 AND ${rel(P.orderLinesParent)} = ANY($2::uuid[]) AND archived_at IS NULL
+                ORDER BY 1`,
+              [app.runtime.identity.tenantId, recordIds],
+            );
+            return { heads: heads.rows, lines: lines.rows };
+          };
+          const raisedPo = (outcome: unknown) => {
+            succeeded(outcome as { outcome: string });
+            return (
+              outcome as {
+                capabilityResult: { raised: string[]; notes: string[] };
+              }
+            ).capabilityResult;
+          };
+
+          await t.test(
+            'X5-DOCGEN-3b: a material request raises one draft purchase order through its own create, numbered from its own sequence, order date stamped; a second press raises nothing',
+            async () => {
+              const mr = await request('MR-1 workshop', COMPANY, [
+                ['BOLT-10', '5'],
+                ['NUT-10', '10'],
+              ]);
+              const result = raisedPo(await pressPo(mr));
+              assert.match(result.notes[0]!, /^Raised PO-\d+\.$/u);
+              const made = await raisedOrders(result.raised);
+              assert.deepEqual(
+                made.heads.map((h) => [
+                  h.number === result.notes[0]!.slice(7, -1),
+                  h.state.endsWith('purchase_order_draft'),
+                  h.supplier,
+                  h.currency,
+                  h.notes,
+                  h.dated,
+                  h.company,
+                ]),
+                [[true, true, 'SUP-1', 'CAD', 'MR-1 workshop', true, COMPANY]],
+                'the purchase order lands in Draft with its own number, in the request company',
+              );
+              assert.deepEqual(
+                made.lines.map((l) => [l.number, l.item, Number(l.qty)]),
+                [
+                  ['1', 'BOLT-10', 5],
+                  ['2', 'NUT-10', 10],
+                ],
+              );
+              await assert.rejects(
+                pressPo(mr),
+                /Raise purchase order: this record already raised one\./u,
+                'a second press raises no second purchase order',
+              );
+            },
+          );
+
+          await t.test(
+            "X5-DOCGEN-3b permissions: without the purchase order's own create grant, or its line create grant, the press is refused",
+            async () => {
+              for (const permission of [
+                P.createPermission,
+                P.lineCreatePermission,
+              ]) {
+                await grant(permission, true);
+                try {
+                  const mr = await request('MR-2 depot', COMPANY, [
+                    ['BOLT-10', '1'],
+                  ]);
+                  await assert.rejects(
+                    pressPo(mr, 'buyer'),
+                    /you need permission to create this record in this company/u,
+                    `without ${permission} the press is refused`,
+                  );
+                } finally {
+                  await grant(permission, false);
+                }
+              }
+            },
+          );
+
+          await t.test(
+            'X5-DOCGEN-3b I4: a request stored in company B raises its purchase order in company B',
+            async () => {
+              const mr = await request('MR-3 yard', companyB, [
+                ['BOLT-10', '2'],
+              ]);
+              const result = raisedPo(await pressPo(mr));
+              assert.deepEqual(
+                (await raisedOrders(result.raised)).heads.map((h) => h.company),
+                [companyB],
+                "the purchase order's company is the request's stored company",
+              );
+            },
+          );
+
+          await t.test(
+            'X5-DOCGEN-3b permissions: purchase order create held only in another company is refused in the source company',
+            async () => {
+              const scope = await policyScope();
+              const buyers = await pool.query<{ principal_id: string }>(
+                `SELECT DISTINCT m.principal_id::text FROM platform.current_policy_memberships m
+                   JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
+                  WHERE r.role_key = 'local-demo-full-release' AND m.revoked_at IS NULL
+                    AND m.tenant_id = $1 AND m.environment_id = $2`,
+                [scope.tenant, scope.environment],
+              );
+              const role = randomUUID();
+              await pool.query(
+                `INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key)
+                 VALUES ($1, $2, $3, 'docgen-po-company-a')`,
+                [scope.tenant, scope.environment, role],
+              );
+              await pool.query(
+                `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
+                 VALUES ($1, $2, $3, $4, $5)`,
+                [
+                  scope.tenant,
+                  scope.environment,
+                  role,
+                  P.createPermission,
+                  P.order,
+                ],
+              );
+              for (const buyer of buyers.rows)
+                await pool.query(
+                  `INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
+                   VALUES ($1, $2, $3, $4, $5, $6)`,
+                  [
+                    scope.tenant,
+                    scope.environment,
+                    randomUUID(),
+                    buyer.principal_id,
+                    role,
+                    COMPANY,
+                  ],
+                );
+              await grant(P.createPermission, true);
+              try {
+                const inB = await request('MR-4 site B', companyB, [
+                  ['BOLT-10', '1'],
+                ]);
+                await assert.rejects(
+                  pressPo(inB, 'buyer'),
+                  /you need permission to create this record in this company/u,
+                  'purchase order create held only in company A is refused in company B',
+                );
+                const inA = await request('MR-5 site A', COMPANY, [
+                  ['BOLT-10', '1'],
+                ]);
+                raisedPo(await pressPo(inA, 'buyer'));
+              } finally {
+                await grant(P.createPermission, false);
+                await pool.query(
+                  `UPDATE platform.current_policy_roles SET revoked_at = transaction_timestamp()
+                    WHERE tenant_id = $1 AND environment_id = $2 AND role_id = $3`,
+                  [scope.tenant, scope.environment, role],
+                );
+              }
             },
           );
         } finally {

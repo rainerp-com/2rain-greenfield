@@ -6,7 +6,8 @@
 -- new. A row is live until the raised record is archived and a press releases it.
 --
 -- No policy and no table grant: three SECURITY DEFINER functions are the only
--- access, tenant and environment from the trusted request context.
+-- access, tenant and environment from the trusted request context (a fourth,
+-- docgen_target_permitted, reads the current policy for a built-in target).
 --  1. platform.docgen_record_raised: insert-only, in the target create's
 --     transaction, after the creates; each named target must be a live row of the
 --     named module table. A second live row for one key is refused
@@ -102,10 +103,26 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   GET DIAGNOSTICS changed = ROW_COUNT;
   IF changed = 0 THEN RAISE EXCEPTION 'docgen.releaseRefused'; END IF; END $$;
 
+-- X5-DOCGEN-3b (am. 7): whether the request's principal holds, in the CURRENT policy, a
+-- grant (permission, resource) in this company: a press into a built-in record type also
+-- needs that type's own create grant (and its line create grant), read at the press.
+CREATE FUNCTION platform.docgen_target_permitted(company uuid, permission text, resource text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM platform.current_policy_memberships m
+    JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
+    JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
+    WHERE (m.tenant_id, m.environment_id, m.principal_id) = (north_star_internal.trusted_tenant_id(),
+        north_star_internal.trusted_environment_id(), nullif(current_setting('north_star.principal_id', true), '')::uuid)
+      AND (m.legal_entity_id IS NULL OR m.legal_entity_id = company)
+      AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+      AND (g.permission_id, g.resource_id) = (permission, resource))
+$$;
+
 DO $access$ DECLARE routine text; BEGIN
   FOREACH routine IN ARRAY ARRAY[
       'platform.docgen_record_raised(text,jsonb)',
       'platform.docgen_raised_for(uuid,uuid)',
-      'platform.docgen_release_raised(text,text,uuid[])'] LOOP
+      'platform.docgen_release_raised(text,text,uuid[])',
+      'platform.docgen_target_permitted(uuid,text,text)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', routine);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO north_star_runtime', routine); END LOOP; END $access$;
