@@ -1,0 +1,45 @@
+/**
+ * CUSTOMIZE-FORMS-1: the label a person gave each link, read from the
+ * release's own pages (a link's label lives on the list column and form
+ * field that show it, not on the relation). A link no page shows falls back
+ * to its target record type's label.
+ */
+type Row = Record<string, unknown>;
+
+export function relationLabels(
+  source: unknown,
+): (relationId: string) => string {
+  const root = (source ?? {}) as Row;
+  const relations = Array.isArray(root.relations)
+    ? (root.relations as Row[])
+    : [];
+  const entities = Array.isArray(root.entities) ? (root.entities as Row[]) : [];
+  const ids = new Set(relations.map((r) => String(r.relationId)));
+  const found = new Map<string, string>();
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item);
+      return;
+    }
+    if (!node || typeof node !== 'object') return;
+    const row = node as Row;
+    if (
+      typeof row.field === 'string' &&
+      typeof row.label === 'string' &&
+      ids.has(row.field) &&
+      !found.has(row.field)
+    )
+      found.set(row.field, row.label);
+    for (const value of Object.values(row)) walk(value);
+  };
+  walk(root.surfaces);
+  return (relationId) => {
+    const known = found.get(relationId);
+    if (known) return known;
+    const relation = relations.find((r) => r.relationId === relationId);
+    const target = (relation?.targetEntity as Row | undefined)?.targetId;
+    return String(
+      entities.find((e) => e.entityId === target)?.label ?? relationId,
+    );
+  };
+}
