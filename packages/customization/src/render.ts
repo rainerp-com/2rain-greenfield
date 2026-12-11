@@ -2238,10 +2238,9 @@ function structureSentences(from: DiffDefinition, to: DiffDefinition) {
     );
     if (before?.structure) continue;
     const record = label(to.entities, 'entityId', binding.entity);
-    const child = label(to.relations, 'relationId', binding.child);
     const quantity = label(to.fields, 'fieldId', binding.quantity);
     out.push(
-      `A line of "${record}" may name another ${record} in "${child}"; "${quantity}" says how many. A ${record} can never contain itself, directly or through others: such a line is refused, naming the path.`,
+      `A line of "${record}" may name another ${record}; "${quantity}" says how many. A ${record} can never contain itself, directly or through others: such a line is refused, naming the path.`,
       `Opening a ${record} lists every level below it (at most ${String(8)} levels) with quantities multiplied through each level${binding.batch ? ` and divided by "${label(to.fields, 'fieldId', binding.batch)}"` : ''}.`,
     );
   }

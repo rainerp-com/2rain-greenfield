@@ -96,7 +96,7 @@ test(
   async (t) => {
     await withEphemeralPostgres(
       'structure-writers',
-      async ({ connection, pool }) => {
+      async ({ connection }) => {
         const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
         const runtime = await startRuntime(databaseUrl, 'structure-writers', {
           compiledApplication: application(),
