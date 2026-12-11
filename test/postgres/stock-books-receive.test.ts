@@ -397,7 +397,7 @@ test(
                   less('entitlement_minor'),
                   less('clearing_minor'),
                 ],
-                [8100n, 8100n, 8100n, 8100n],
+                Array(4).fill(BigInt(source!.known_minor)),
                 'the reversal did not restore the original cents',
               );
             },
