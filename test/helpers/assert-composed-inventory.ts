@@ -401,6 +401,7 @@ function assertCompanyBooksComposition(
             ['arguments.expectedPrior', 'input'],
             ['arguments.span', 'literal'],
             ['arguments.acknowledged', 'input'],
+            ['arguments.acknowledgedChecks', 'input'],
           ],
         ],
       ],
@@ -414,6 +415,7 @@ function assertCompanyBooksComposition(
             ['arguments.expectedPrior', 'input'],
             ['arguments.span', 'literal'],
             ['arguments.acknowledged', 'input'],
+            ['arguments.acknowledgedChecks', 'input'],
           ],
         ],
       ],
@@ -429,8 +431,24 @@ function assertCompanyBooksComposition(
           ],
         ],
       ],
+      [
+        [
+          id('operation', 'bookkeeping_close_item_put'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.through', 'input'],
+            ['arguments.label', 'input'],
+            ['arguments.done', 'input'],
+            ['arguments.note', 'input'],
+            ['arguments.item', 'input'],
+            ['arguments.expectedVersion', 'input'],
+            ['arguments.withdrawn', 'input'],
+          ],
+        ],
+      ],
     ],
-    "the company page's only commands are Books' books start, account put, chart setup, close (period and year) and reopen",
+    "the company page's only commands are Books' books start, account put, chart setup, close (period and year), reopen and the close checklist item",
   );
   const original = source.slots as Value[];
   const slotId = `${String(source.surfaceId).replace(':surface.', ':slot.')}`;

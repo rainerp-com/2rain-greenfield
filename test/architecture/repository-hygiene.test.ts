@@ -49,6 +49,7 @@ const suiteDefinitions = [
       'test/unit/catalog-definition.test.ts',
       'test/unit/catalog-extras.test.ts',
       'test/unit/close-fixture-app.test.ts',
+      'test/unit/close-prepare.test.ts',
       'test/unit/commercial-amounts.test.ts',
       'test/unit/contract-signing-http.test.ts',
       'test/unit/custody.test.ts',
