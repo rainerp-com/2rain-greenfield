@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "AIM-1b",
+  "entries": [
+    {
+      "name": "aim1b-amount-read-as-number",
+      "claim": "Amounts are read as exact decimals, never through a JavaScript Number: 90071992547409.93 CAD is 9007199254740993 minor units.",
+      "file": "packages/runtime/src/import-profile/exact-decimal.ts",
+      "original": "const units = BigInt(integerDigits + fractionDigits);",
+      "replacement": "const units = BigInt(Math.round(Number(`${integerDigits}.${fractionDigits || '0'}`) * 10 ** fractionDigits.length));",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^amounts\\ are\\ exact\\ decimals:\\ 90071992547409\\.93\\ CAD\\ is\\ 9007199254740993\\ minor\\ units$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "amounts are exact decimals: 90071992547409.93 CAD is 9007199254740993 minor units",
+          "expected": "minorUnits: '9007199254864444'"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-total-label-guard-removed",
+      "claim": "Subtotal and grand-total rows of a report layout are never data rows, so totals are not doubled.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "const TOTAL_LABEL = /^(?:grand\\s+)?total\\b|\\btotal$/iu;",
+      "replacement": "const TOTAL_LABEL = /(?!)/u;",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^report\\ title\\ rows,\\ group\\ headers,\\ subtotal\\ and\\ grand\\-total\\ rows\\ are\\ not\\ data$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "report title rows, group headers, subtotal and grand-total rows are not data",
+          "expected": "\\+   18,"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-own-total-agreement",
+      "claim": "A file total that disagrees with the sum of its rows is reported as disagreeing, never as agreeing.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "agrees: equal(ownValue, rowsSum),",
+      "replacement": "agrees: true,",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^a\\ file\\ total\\ that\\ disagrees\\ with\\ its\\ rows\\ is\\ flagged\\ and\\ is\\ not\\ data$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "a file total that disagrees with its rows is flagged and is not data",
+          "expected": "\\+   agrees: true,"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-open-read-as-gross",
+      "claim": "A still-open money column is reported open, never gross.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "        ? 'open'\n",
+      "replacement": "        ? 'gross'\n",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^each\\ money\\ column\\ says\\ gross,\\ open\\ or\\ unknown$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "each money column says gross, open or unknown",
+          "expected": "'gross' !== 'open'"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-date-order-guessed",
+      "claim": "A date column readable day-first and month-first is ambiguous, never guessed.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "  if (monthFirst && !dayFirst) return 'monthFirst';\n  return 'ambiguous';",
+      "replacement": "  if (monthFirst && !dayFirst) return 'monthFirst';\n  return 'monthFirst';",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^a\\ date\\ that\\ could\\ be\\ day\\-first\\ or\\ month\\-first\\ is\\ ambiguous,\\ never\\ guessed$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "a date that could be day-first or month-first is ambiguous, never guessed",
+          "expected": "\\+ 'monthFirst'"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-keyless-row-identity",
+      "claim": "A table with no source key is flagged as having no stable row identity (a re-sorted file would otherwise duplicate).",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "      ? { stable: false, reason: 'noSourceKey' }",
+      "replacement": "      ? { stable: true, key: [] }",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^a\\ keyless\\ table\\ has\\ no\\ stable\\ row\\ identity,\\ re\\-sorted\\ or\\ not$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "a keyless table has no stable row identity, re-sorted or not",
+          "expected": "\\+   stable: true"
+        }
+      ]
+    },
+    {
+      "name": "aim1b-secret-column-kept",
+      "claim": "A secret-shaped column is dropped from the profile and its samples: the canary never appears.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "    if (\n      isSecretShapedName(name) ||\n      texts.some((text) => isSecretShapedValue(text))\n    ) {",
+      "replacement": "    if (false) {",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^a\\ secret\\-shaped\\ column\\ keeps\\ only\\ its\\ index\\ and\\ name$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "a secret-shaped column keeps only its index and name",
+          "expected": "\\+     'pw-1',"
+        }
+      ]
+    }
+  ]
+}

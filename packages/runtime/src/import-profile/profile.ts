@@ -417,7 +417,8 @@ function isHeaderShaped(line: Line): boolean {
 function findHeader(lines: readonly Line[], declared: number | null): number {
   if (declared !== null) {
     const index = lines.findIndex((line) => line.row === declared);
-    if (index < 0) throw new RangeError(`header row ${declared} is not in the table`);
+    if (index < 0)
+      throw new RangeError(`header row ${declared} is not in the table`);
     return index;
   }
   for (let index = 0; index < lines.length; index += 1) {
@@ -475,7 +476,8 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
 
   const candidates: Line[] = [];
   for (const line of header === null ? [] : lines.slice(headerIndex + 1)) {
-    if (nonEmptyCount(line) === 0) excluded.push({ row: line.row, kind: 'blank' });
+    if (nonEmptyCount(line) === 0)
+      excluded.push({ row: line.row, kind: 'blank' });
     else candidates.push(line);
   }
 
@@ -496,7 +498,8 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
 
   // Total rows: a "Total" label as the first filled cell, every other filled
   // cell a number, and the numbers equal a sum of the rows above.
-  const labelIndex = (line: Line) => line.texts.findIndex((text) => text !== '');
+  const labelIndex = (line: Line) =>
+    line.texts.findIndex((text) => text !== '');
   const totalShaped = candidates.map((line) => {
     const label = labelIndex(line);
     if (!TOTAL_LABEL.test(line.texts[label] ?? '')) return false;
@@ -567,7 +570,8 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
     else excluded.push({ row: line.row, kind });
   });
   excluded.sort((left, right) => left.row - right.row);
-  const grandLine = grandIndex === undefined ? undefined : candidates[grandIndex];
+  const grandLine =
+    grandIndex === undefined ? undefined : candidates[grandIndex];
   if (grandIndex !== undefined && totalAgrees.get(grandIndex) === false) {
     flags.add('ownTotalDisagrees');
   }
@@ -603,7 +607,10 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
       secret: false as const,
       filled: filled.length,
       distinct: exactDistinct.length,
-      maxLength: texts.reduce((max, text) => Math.max(max, [...text].length), 0),
+      maxLength: texts.reduce(
+        (max, text) => Math.max(max, [...text].length),
+        0,
+      ),
       samples: exactDistinct
         .slice(0, MAX_SAMPLES)
         .map((text) => [...text].slice(0, MAX_SAMPLE_LENGTH).join('')),
@@ -710,7 +717,9 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
           currencyColumn >= 0 ? (line.texts[currencyColumn] ?? '') : '';
         return (
           amount.currency ??
-          (/^[A-Za-z]{3}$/u.test(fromColumn) ? fromColumn.toUpperCase() : null) ??
+          (/^[A-Za-z]{3}$/u.test(fromColumn)
+            ? fromColumn.toUpperCase()
+            : null) ??
           options.companyCurrency
         );
       });
@@ -775,17 +784,23 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
     }
 
     const type: ColumnType =
-      exactDistinct.length <= MAX_CHOICES && exactDistinct.length < filled.length
+      exactDistinct.length <= MAX_CHOICES &&
+      exactDistinct.length < filled.length
         ? 'choiceLike'
         : 'text';
     return { ...base, ...plain, type };
   });
 
   // Keys: single columns, then pairs when no single column is a key.
+  // An integer column is a key only when its name says so: a unique count or
+  // price in a short file is a coincidence, not an identity.
   const keyEligible = (types: readonly ColumnType[]) =>
     columns.filter(
       (column): column is DataColumnProfile =>
-        !column.secret && column.filled >= 2 && types.includes(column.type),
+        !column.secret &&
+        column.filled >= 2 &&
+        types.includes(column.type) &&
+        (column.type !== 'integer' || KEY_WORDS.test(column.name)),
     );
   const keyOf = (line: Line, keyColumns: readonly number[]) =>
     keyColumns.map((column) => fold(line.texts[column] ?? '')).join('\u0000');
@@ -795,7 +810,9 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
     );
     const present = data.filter((line) => !blanks.includes(line));
     let duplicateRows = 0;
-    for (const group of groupBy(present, (line) => keyOf(line, keyColumns)).values()) {
+    for (const group of groupBy(present, (line) =>
+      keyOf(line, keyColumns),
+    ).values()) {
       duplicateRows += group.length - 1;
     }
     return {
@@ -817,9 +834,6 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
       (left, right) =>
         Number(KEY_WORDS.test(right.column.name)) -
           Number(KEY_WORDS.test(left.column.name)) ||
-        left.key.blanks +
-          left.key.duplicateRows -
-          (right.key.blanks + right.key.duplicateRows) ||
         left.column.index - right.column.index,
     )
     .map(({ key }) => key);
@@ -863,13 +877,24 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
   if (primary?.columns.length === 1) {
     const column = primary.columns[0] as number;
     const keyed = data.filter((line) => (line.texts[column] ?? '') !== '');
-    for (const [value, group] of groupBy(keyed, (line) => line.texts[column] ?? '')) {
-      if (group.length > 1) sameKey.push({ value, rows: group.map((l) => l.row) });
+    for (const [value, group] of groupBy(
+      keyed,
+      (line) => line.texts[column] ?? '',
+    )) {
+      if (group.length > 1)
+        sameKey.push({ value, rows: group.map((l) => l.row) });
     }
-    for (const group of groupBy(keyed, (line) => fold(line.texts[column] ?? '')).values()) {
-      const spellings = [...new Set(group.map((line) => line.texts[column] ?? ''))];
+    for (const group of groupBy(keyed, (line) =>
+      fold(line.texts[column] ?? ''),
+    ).values()) {
+      const spellings = [
+        ...new Set(group.map((line) => line.texts[column] ?? '')),
+      ];
       if (spellings.length > 1) {
-        sameKeyFolded.push({ values: spellings, rows: group.map((l) => l.row) });
+        sameKeyFolded.push({
+          values: spellings,
+          rows: group.map((l) => l.row),
+        });
       }
     }
   }
