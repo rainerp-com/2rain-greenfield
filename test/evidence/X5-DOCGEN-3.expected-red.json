@@ -37,16 +37,16 @@
       }
     },
     {
-      "name": "docgen3-lock-check-dropped",
-      "claim": "I1 (repeated record): under the per-source key a press re-reads the store and refuses by name the lines another press raised meanwhile; without it two presses at once both create (the store index then fails one with a raw error).",
+      "name": "docgen3-press-key-dropped",
+      "claim": "I1 (repeated record): two presses on one source serialize on the per-source transaction key, taken in the create transaction before the store is re-read; without the key the presses never wait on it and race (the store index is then the only floor).",
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
-      "original": "          const taken = read.planned.filter((x) => raisedLines.has(x.id));\n",
-      "replacement": "          const taken = read.planned.filter((x) => !x && raisedLines.size < 0);\n",
+      "original": "          \"SELECT pg_advisory_xact_lock(hashtextextended('northstar.docgen:' || $1, 0))\",\n",
+      "replacement": "          \"SELECT hashtextextended('northstar.docgen:' || $1, 0)\",\n",
       "kills": [
         {
           "file": "test/postgres/docgen-raise.test.ts",
           "name": "X5-DOCGEN-3a I1: two presses at once raise one set",
-          "expected": "the second press is refused by name"
+          "expected": "the presses never reached the key"
         }
       ],
       "test": {
@@ -114,12 +114,12 @@
         {
           "file": "test/postgres/docgen-raise.test.ts",
           "name": "X5-DOCGEN-3a I4: an inspection stored in company B raises its tickets in company B",
-          "expected": "PLACEHOLDER"
+          "expected": "the company B press raises its tickets|each ticket's company is the inspection's stored company"
         },
         {
           "file": "test/postgres/docgen-raise.test.ts",
           "name": "X5-DOCGEN-3b I4: a request stored in company B raises its purchase order in company B",
-          "expected": "PLACEHOLDER"
+          "expected": "the purchase order's company is the request's stored company"
         }
       ],
       "test": {

@@ -966,7 +966,14 @@ test(
                 ['Filter', '0.5', '80'],
                 ['Seal', '1', '30'],
               ]);
-              raisedBy(await pressTickets(ins));
+              const outcome = await pressTickets(ins).catch(
+                (error: unknown) => ({ outcome: String(error) }),
+              );
+              assert.equal(
+                outcome.outcome,
+                'succeeded',
+                'the company B press raises its tickets',
+              );
               assert.deepEqual(
                 (await tickets(ins.recordId)).map((x) => x.company),
                 [companyB, companyB],
@@ -1111,7 +1118,6 @@ test(
           const raisedOrders = async (recordIds: readonly string[]) => {
             const order = table(P.order) as unknown as {
               legalEntity: { column: string };
-              derivedStateFields: { physicalName: string }[];
             };
             const heads = await pool.query<{
               record_id: string;
@@ -1124,7 +1130,7 @@ test(
               company: string;
             }>(
               `SELECT record_id::text, ${col(P.order, P.field('purchase_order_number'))} AS number,
-                      ${escapeIdentifier(order.derivedStateFields[0]!.physicalName)} AS state,
+                      ${col(P.order, `${NS}derived_state_field.machine.purchase_order_lifecycle`)} AS state,
                       ${col(P.order, P.field('purchase_order_supplier_party_id'))} AS supplier,
                       ${col(P.order, P.field('purchase_order_currency'))} AS currency,
                       ${col(P.order, P.field('purchase_order_notes'))} AS notes,
