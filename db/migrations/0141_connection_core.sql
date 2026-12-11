@@ -368,13 +368,13 @@ DECLARE c platform.connections; p uuid := north_star_internal.connection_princip
 CREATE FUNCTION north_star_internal.connection_staff_authority(t uuid,e uuid,p uuid,c uuid,kind text,answer text,ids uuid[]) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT t IS NOT NULL AND e IS NOT NULL AND p IS NOT NULL AND c IS NOT NULL AND EXISTS (
-    SELECT FROM platform.current_policy_memberships m
-    JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
-    JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
-    WHERE (m.tenant_id,m.environment_id,m.principal_id) = (t,e,p)
-      AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
-      AND (m.legal_entity_id IS NULL OR m.legal_entity_id = c)
-      AND (g.permission_id,g.resource_id) = ('northstar.runtime:permission.connector_configure','northstar.runtime:connector.connections'))
+    SELECT FROM platform.current_policy_memberships dm
+    JOIN platform.current_policy_roles dr USING (tenant_id,environment_id,role_id)
+    JOIN platform.current_policy_permission_grants dg USING (tenant_id,environment_id,role_id)
+    WHERE (dm.tenant_id,dm.environment_id,dm.principal_id) = (t,e,p)
+      AND dm.revoked_at IS NULL AND dr.revoked_at IS NULL AND dg.revoked_at IS NULL
+      AND (dm.legal_entity_id IS NULL OR dm.legal_entity_id = c)
+      AND (dg.permission_id,dg.resource_id) = ('northstar.runtime:permission.connector_configure','northstar.runtime:connector.connections'))
 $$;
 CREATE FUNCTION north_star_internal.connection_staff_terms(t uuid,e uuid,p uuid,c uuid,kind text,answer text,target uuid) RETURNS jsonb
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
