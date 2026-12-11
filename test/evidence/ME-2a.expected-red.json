@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "packet": "ME-2a",
+  "entries": [
+    {
+      "name": "me2a-company-may-scope",
+      "claim": "company_may permits a company-scoped membership in its own company only.",
+      "file": "db/migrations/0141_company_may.sql",
+      "original": "      AND (m.legal_entity_id IS NULL OR m.legal_entity_id = company)\n",
+      "replacement": "      AND (m.legal_entity_id IS NULL OR m.legal_entity_id IS NOT NULL)\n",
+      "test": {
+        "files": ["test/postgres/company-access-walk.test.ts"],
+        "namePattern": "^company_may equals every hand-written company predicate$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-access-walk.test.ts",
+          "name": "company_may answers the hand-written oracle for every principal",
+          "expected": "company_may oracle: pa in B"
+        },
+        {
+          "file": "test/postgres/company-access-walk.test.ts",
+          "name": "every hand-written predicate equals company_may for a named company",
+          "expected": "company_may equivalence: ledger_may differs from company_may for pa"
+        }
+      ]
+    },
+    {
+      "name": "me2a-company-may-revoked-membership",
+      "claim": "company_may never permits through a revoked membership.",
+      "file": "db/migrations/0141_company_may.sql",
+      "original": "      AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL\n",
+      "replacement": "      AND r.revoked_at IS NULL AND g.revoked_at IS NULL\n",
+      "test": {
+        "files": ["test/postgres/company-access-walk.test.ts"],
+        "namePattern": "^company_may equals every hand-written company predicate$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-access-walk.test.ts",
+          "name": "company_may answers the hand-written oracle for every principal",
+          "expected": "company_may oracle: revokedMembership in A"
+        },
+        {
+          "file": "test/postgres/company-access-walk.test.ts",
+          "name": "every hand-written predicate equals company_may for a named company",
+          "expected": "company_may equivalence: ledger_may differs from company_may for revokedMembership"
+        }
+      ]
+    },
+    {
+      "name": "me2a-record-read-company-predicate",
+      "claim": "MR-1: the generic entity-owned read returns rows of the issued companies only, on every surface the walk reads.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    `${column} = ANY(${parameter(values, [...readScope.legalEntityIds])}::uuid[])`,",
+      "replacement": "    `(${column} = ANY(${parameter(values, [...readScope.legalEntityIds])}::uuid[]) OR true)`,",
+      "test": {
+        "files": ["test/postgres/company-access-walk-records.test.ts"],
+        "namePattern": "^company access walk over the generic record path$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-access-walk-records.test.ts",
+          "name": "get reads the row in its stored company only",
+          "expected": "company walk get: pa told company B's id apart from an unknown id"
+        },
+        {
+          "file": "test/postgres/company-access-walk-records.test.ts",
+          "name": "list answers its own company only",
+          "expected": "company walk list: pa read company A wrongly"
+        },
+        {
+          "file": "test/postgres/company-access-walk-records.test.ts",
+          "name": "list search finds its own company only",
+          "expected": "company walk list search: pa read company A wrongly"
+        },
+        {
+          "file": "test/postgres/company-access-walk-records.test.ts",
+          "name": "search and resolve find their own company only",
+          "expected": "company walk search: pa read company A wrongly"
+        },
+        {
+          "file": "test/postgres/company-access-walk-records.test.ts",
+          "name": "the assistant tools read their own company only",
+          "expected": "company walk assistant: pa read company A wrongly"
+        }
+      ]
+    },
+    {
+      "name": "me2a-unscoped-company-operand",
+      "claim": "A query without a declared company scope refuses a company operand, so a grant in company A never reads company B's master record.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "    if (!unscopedCompanyOperandAdmitted(definition, request.arguments)) {",
+      "replacement": "    if (!unscopedCompanyOperandAdmitted(definition, request.arguments) && false) {",
+      "test": {
+        "files": ["test/postgres/company-access-walk-records.test.ts"],
+        "namePattern": "^company access walk over the generic record path$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-access-walk-records.test.ts",
+          "name": "an unscoped query takes no company operand but its own company",
+          "expected": "company walk operand: pa read company B through a company A operand"
+        }
+      ]
+    }
+  ]
+}
