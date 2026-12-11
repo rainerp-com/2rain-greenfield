@@ -6,7 +6,7 @@ import { DocumentRequestError } from '../../runtime/src/document-gateway.js';
 export interface DocumentPdfInput {
   readonly name: string;
   readonly identity: string | null;
-  readonly paper: 'A4' | 'LETTER';
+  readonly paper: 'A4' | 'LETTER' | 'ROLL_80MM';
   readonly ink: string;
   readonly accent: string;
   readonly logoDataUri: string | null;

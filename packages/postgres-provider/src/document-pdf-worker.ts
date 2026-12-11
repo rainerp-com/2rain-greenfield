@@ -94,8 +94,11 @@ function renderSource(input: DocumentPdfInput, outputLimit: number): string {
   return `
     (() => {
       const input = JSON.parse(${JSON.stringify(JSON.stringify(input))});
+      // Till roll: 80 mm wide (226.77 pt) cut at A4 length, with a narrow margin.
+      const narrow = input.paper === 'ROLL_80MM';
+      const margin = narrow ? 12 : 46;
       const pdf = new PDFDocument({
-        size: input.paper, margin: 46, bufferPages: true, autoFirstPage: false,
+        size: narrow ? [226.77, 841.89] : input.paper, margin, bufferPages: true, autoFirstPage: false,
         // Platform PDFs must pass the upload scan whatever their bytes are: compressed
         // streams can contain a banned name by chance, and a literal title would too.
         compress: false,
@@ -118,10 +121,10 @@ function renderSource(input: DocumentPdfInput, outputLimit: number): string {
       });
       function page() {
         pdf.addPage();
-        y = 46;
+        y = margin;
       }
       page();
-      const width = pdf.page.width - 92;
+      const width = pdf.page.width - 2 * margin;
       const bottom = pdf.page.height - 60;
       function font(size, bold, color) {
         pdf.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(size).fillColor(color);
@@ -129,13 +132,13 @@ function renderSource(input: DocumentPdfInput, outputLimit: number): string {
       function text(value, size, bold, color) {
         font(size, bold, color);
         const height = pdf.heightOfString(value, { width });
-        if (height > bottom - 46) throw new Error('Text exceeds a full page');
+        if (height > bottom - margin) throw new Error('Text exceeds a full page');
         if (y + height > bottom) page();
-        pdf.text(value, 46, y, { width });
+        pdf.text(value, margin, y, { width });
         y += height + 8;
       }
       if (input.logoDataUri) {
-        pdf.image(input.logoDataUri, 46, y, { fit: [140, 48] });
+        pdf.image(input.logoDataUri, margin, y, { fit: [140, 48] });
         y += 54;
       }
       text(input.name, 20, true, input.ink);
@@ -150,7 +153,7 @@ function renderSource(input: DocumentPdfInput, outputLimit: number): string {
         function cells(values, height, bold) {
           font(10, bold, bold ? input.accent : input.ink);
           values.forEach((value, index) => {
-            pdf.text(value, 46 + index * (column + gap), y, { width: column });
+            pdf.text(value, margin + index * (column + gap), y, { width: column });
           });
           y += height + 6;
         }
@@ -162,7 +165,7 @@ function renderSource(input: DocumentPdfInput, outputLimit: number): string {
         for (const row of block.rows) {
           font(10, false, input.ink);
           const rowHeight = height(row);
-          if (rowHeight + headerHeight + 12 > bottom - 46) throw new Error('Table row exceeds a page');
+          if (rowHeight + headerHeight + 12 > bottom - margin) throw new Error('Table row exceeds a page');
           if (y + rowHeight > bottom) {
             page();
             cells(block.columns, headerHeight, true);
@@ -179,7 +182,7 @@ function renderSource(input: DocumentPdfInput, outputLimit: number): string {
         for (let index = 0; index < pages; index++) {
           pdf.switchToPage(index);
           font(9, false, input.ink);
-          pdf.text(String(index + 1) + ' / ' + String(pages), 46, pdf.page.height - 58,
+          pdf.text(String(index + 1) + ' / ' + String(pages), margin, pdf.page.height - 58,
             { width, align: 'right', lineBreak: false });
         }
       }

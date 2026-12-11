@@ -544,3 +544,52 @@ test('the template form preserves representable labels and refuses layouts it ca
     );
   }
 });
+
+test('SDG-S14: the template form offers Receipt and till-roll paper', async () => {
+  const entityId = 'northstar.app:entity.custom_counter_sale';
+  const queryId = 'northstar.app:query.custom_counter_sale_get';
+  const fieldId = 'northstar.app:field.custom_counter_sale_name';
+  const target = {
+    entityId,
+    label: 'Counter sale',
+    queries: [
+      { queryId, fields: [{ fieldId, label: 'Name', kind: 'textFieldType' }] },
+    ],
+    tables: [],
+    templates: [],
+  };
+  const service = fakeService([]);
+  const base = service.targets;
+  service.targets = async () => ({
+    ...(await base()),
+    documentTemplateTargets: [target],
+  });
+  const response = await renderCustomizeScreen(
+    service,
+    'http://local/?customize=1&documentTemplate=' +
+      encodeURIComponent(entityId),
+    null,
+  );
+  assert.match(response.html, /<option value="receipt">Receipt<\/option>/u);
+  assert.match(
+    response.html,
+    /<option value="ROLL_80MM">Till roll \(80 mm, receipts\)<\/option>/u,
+  );
+  const patch = templatePatchFromForm(
+    {
+      previousRevisionId: '',
+      label: 'Counter receipt',
+      documentKind: 'receipt',
+      identity: queryId + '/' + fieldId,
+      heading: 'Receipt',
+      body: '',
+      locale: 'en-CA',
+      timeZone: 'UTC',
+      currency: 'CAD',
+      dateStyle: 'short',
+      pageSize: 'ROLL_80MM',
+    },
+    target,
+  );
+  assert.equal(parseCustomizationPatch(patch).status, 'parsed');
+});

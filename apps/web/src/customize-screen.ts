@@ -2538,6 +2538,12 @@ const kinds = [
   ['invoice', 'Invoice'],
   ['workOrder', 'Work order'],
   ['contract', 'Contract'],
+  ['receipt', 'Receipt'],
+] as const;
+const paper = [
+  ['LETTER', 'LETTER'],
+  ['A4', 'A4'],
+  ['ROLL_80MM', 'Till roll (80 mm, receipts)'],
 ] as const;
 const locale = [
   ['en-CA', 'English (Canada)'],
@@ -2673,7 +2679,7 @@ function documentTemplateForm(
     <label>Time zone <input name="timeZone" required maxlength="64" value="${escapeHtml(current?.format.timeZone ?? 'UTC')}"></label>
     <label>Currency <select name="currency">${plainOptions(['CAD', 'USD', 'EUR', 'GBP'], current?.format.currency)}</select></label>
     <label>Date format <select name="dateStyle">${plainOptions(['short', 'medium', 'long'], current?.format.dateStyle)}</select></label>
-    <label>Page size <select name="pageSize">${plainOptions(['LETTER', 'A4'], current?.format.pageSize)}</select></label>
+    <label>Page size <select name="pageSize">${options(paper, current?.format.pageSize)}</select></label>
     <label><input type="checkbox" name="numberGrouping"${current?.format.numberGrouping !== false ? ' checked' : ''}> Group digits</label>
     <label><input type="checkbox" name="pageNumbers"${current?.pageNumbers !== false ? ' checked' : ''}> Page numbers</label>
     <button class="primary-action">Draft template revision</button></fieldset></form><a href="/?customize">Back to Customize</a>`;

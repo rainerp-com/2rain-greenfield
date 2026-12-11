@@ -22,6 +22,7 @@ export const DocumentTemplateRevisionSchema = z.strictObject({
     'workOrder',
     'contract',
     'customerStatement',
+    'receipt',
   ]),
   statementSource: z
     .strictObject({
@@ -60,7 +61,7 @@ export const DocumentTemplateRevisionSchema = z.strictObject({
     currency: z.enum(['CAD', 'USD', 'EUR', 'GBP']),
     dateStyle: z.enum(['short', 'medium', 'long']),
     numberGrouping: z.boolean(),
-    pageSize: z.enum(['A4', 'LETTER']),
+    pageSize: z.enum(['A4', 'LETTER', 'ROLL_80MM']),
   }),
   layout: z
     .array(

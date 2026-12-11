@@ -16,6 +16,11 @@ import {
   type DocumentPdfInput,
 } from '../../packages/postgres-provider/src/document-pdf.js';
 import { validateDocumentContent } from '../../packages/postgres-provider/src/document-content.js';
+import {
+  CustomizationPatchSchema,
+  applyCustomizationPatches,
+  parseCustomizationPatch,
+} from '../../packages/customization/src/index.js';
 
 test('PDFKit emits deterministic admissible PDF bytes inside the document isolate', async () => {
   const input: DocumentPdfInput = {
@@ -212,4 +217,140 @@ test('a platform PDF passes the upload scan whatever its record IDs and company 
       'application/pdf',
     );
   }
+});
+
+test('SDG-S14: a receipt prints from a record type you built, on till-roll paper', async () => {
+  const ns = 'northstar.app:';
+  let authored = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Record<string, unknown>;
+  const apply = (change: unknown) => {
+    const result = applyCustomizationPatches(authored, [
+      CustomizationPatchSchema.parse(change),
+    ]);
+    assert.equal(result.status, 'applied', JSON.stringify(result));
+    authored = (result as { authored: Record<string, unknown> }).authored;
+  };
+  apply({
+    kind: 'addRecordType',
+    label: 'Counter sale',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+  });
+  const patch = {
+    kind: 'addDocumentTemplateRevision',
+    schemaVersion: 'northstar.document-template-revision/v1',
+    templateId: ns + 'template.custom_counter_receipt',
+    revisionId: ns + 'revision.custom_counter_receipt_1',
+    previousRevisionId: null,
+    entityId: ns + 'entity.custom_counter_sale',
+    label: 'Counter receipt',
+    documentKind: 'receipt',
+    headerQueryId: ns + 'query.custom_counter_sale_get',
+    identityFieldId: ns + 'field.custom_counter_sale_name',
+    currencyFieldId: null,
+    format: {
+      locale: 'en-CA',
+      timeZone: 'America/Edmonton',
+      currency: 'CAD',
+      dateStyle: 'short',
+      numberGrouping: true,
+      pageSize: 'ROLL_80MM',
+    } satisfies DocumentTemplateRevision['format'],
+    layout: [{ kind: 'heading', text: 'Receipt' }],
+    pageNumbers: false,
+  };
+  assert.equal(
+    parseCustomizationPatch(patch).status,
+    'parsed',
+    'the receipt document kind was not admitted',
+  );
+  assert.deepEqual(
+    parseCustomizationPatch({ ...patch, documentKind: 'till' }),
+    {
+      status: 'invalid',
+      issues: [
+        'documentKind: Invalid option: expected one of "quote"|"purchaseOrder"|"invoice"|"workOrder"|"contract"|"customerStatement"|"receipt"',
+      ],
+    },
+  );
+  apply(patch);
+  const parsed = parseVersionedAuthoredApplicationPackageJson(
+    JSON.stringify(authored),
+  );
+  assert.ok(parsed.languageVersion === 'v6');
+  const definition = normalizeApplicationPackage(parsed);
+  assert.ok(definition.languageVersion === 'v6');
+  const compiled = compileDocumentTemplates(definition);
+  assert.equal(compiled.message, undefined, 'the receipt did not compile');
+  assert.equal(
+    compiled.templates?.revisions.find((r) => r.revisionId === patch.revisionId)
+      ?.documentKind,
+    'receipt',
+  );
+  const builtInPayment = {
+    entityId: ns + 'entity.customer_payment',
+    headerQueryId: ns + 'query.customer_payment_get',
+    identityFieldId: ns + 'field.customer_payment_number',
+  };
+  const swap = (change: Partial<DocumentTemplateRevision>) =>
+    compileDocumentTemplates({
+      ...definition,
+      documentTemplateRevisions: definition.documentTemplateRevisions!.map(
+        (r) => (r.revisionId === patch.revisionId ? { ...r, ...change } : r),
+      ),
+    }).message;
+  assert.equal(
+    swap(builtInPayment),
+    'A receipt prints from a record type you built; receipts for built-in records are not available yet.',
+    'a built-in payment printed a receipt before S8b',
+  );
+  // The same built-in payment template compiles as any other kind on full paper,
+  // so the receipt rule alone refuses it.
+  assert.equal(
+    swap({
+      ...builtInPayment,
+      documentKind: 'invoice',
+      format: { ...patch.format, pageSize: 'LETTER' },
+    }),
+    undefined,
+  );
+  assert.equal(
+    swap({ documentKind: 'workOrder' }),
+    'Till-roll paper (80 mm) is for receipts; choose Letter or A4 for this document kind.',
+    'a full-page document kind took till-roll paper',
+  );
+
+  const bytes = await renderDocumentPdf(
+    {
+      name: 'Counter receipt',
+      identity: 'R-0001',
+      paper: 'ROLL_80MM',
+      ink: '#131a24',
+      accent: '#1d4165',
+      logoDataUri: null,
+      pageNumbers: false,
+      blocks: [
+        { kind: 'heading', text: 'Receipt' },
+        {
+          kind: 'table',
+          title: 'Lines',
+          columns: ['Item', 'Amount'],
+          rows: [['Coffee beans', '18.00']],
+        },
+      ],
+    },
+    new AbortController().signal,
+  );
+  const raw = bytes.toString('latin1');
+  assert.match(
+    raw,
+    /\/MediaBox \[0 0 226\.77 841\.89\]/u,
+    'a receipt did not print at till-roll width',
+  );
+  assert.match(documentPdfText(bytes), /Coffee beans/u);
+  assert.equal(
+    await validateDocumentContent(bytes, 'application/pdf'),
+    'application/pdf',
+  );
 });

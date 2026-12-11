@@ -82,6 +82,14 @@ export function compileDocumentTemplates(
     firstByTemplate.set(templateId, revision);
     // Immutable historical revisions survive retirement and remain usable as evidence.
     if (pointersById.get(templateId) !== revisionId) continue;
+    if (
+      revision.format.pageSize === 'ROLL_80MM' &&
+      revision.documentKind !== 'receipt'
+    )
+      return refusal(
+        revisionId,
+        'Till-roll paper (80 mm) is for receipts; choose Letter or A4 for this document kind.',
+      );
     if (revision.documentKind === 'customerStatement') {
       if (!statementTemplateIsBound(definition, revision))
         return refusal(
@@ -94,6 +102,16 @@ export function compileDocumentTemplates(
       return refusal(
         revisionId,
         'The frozen statement reader requires the customer statement document kind.',
+      );
+    // A receipt is a printed copy only: no issue, posting or signing branches on it.
+    // A built-in payment's receipt waits for that record type to open (S8b).
+    if (
+      revision.documentKind === 'receipt' &&
+      !(entityId.split(':')[1] ?? '').startsWith('entity.custom_')
+    )
+      return refusal(
+        revisionId,
+        'A receipt prints from a record type you built; receipts for built-in records are not available yet.',
       );
     const header = sourceQuery(definition, headerQueryId, 'get');
     if (header?.sourceEntity.targetId !== entityId)
