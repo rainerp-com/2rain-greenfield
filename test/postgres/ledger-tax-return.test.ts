@@ -499,6 +499,7 @@ test('GST and PST return summary', { timeout: 1_200_000 }, async (t) => {
               assert.deepEqual(
                 december.tieOut.map((r) => r.difference),
                 ['0.00'],
+                'the December reversal does not tie',
               );
               assert.deepEqual(
                 december.documents.map((d) => [d.event, d.day, d.tax]),
@@ -529,7 +530,11 @@ test('GST and PST return summary', { timeout: 1_200_000 }, async (t) => {
                 ],
               );
               const page = await october();
-              assert.equal(page.coverage.documentsWithoutEntry, 1);
+              assert.equal(
+                page.coverage.documentsWithoutEntry,
+                1,
+                'coverage miscounted unposted documents',
+              );
               assert.equal(
                 page.tieOut.find(
                   (r) => r.componentId === GST && r.roleId.endsWith('payable'),

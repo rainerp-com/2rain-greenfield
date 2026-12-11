@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "packet": "ACCT-TAX-RETURN-1",
+  "entries": [
+    {
+      "name": "tax-return-permission",
+      "claim": "The tax return opens only with the released bookkeeping report permission, not with journal read alone.",
+      "file": "db/migrations/0138_ledger_tax_return.sql",
+      "original": "OR NOT north_star_internal.ledger_may(company,report_permission,master)",
+      "replacement": "OR master IS NULL",
+      "test": { "files": ["test/postgres/ledger-tax-return.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "the report permission and the company grant are both required",
+          "expected": "journal read alone opened the tax return"
+        }
+      ]
+    },
+    {
+      "name": "tax-return-company",
+      "claim": "Another company's tax evidence never enters a company's return, even with the same account IDs.",
+      "file": "db/migrations/0138_ledger_tax_return.sql",
+      "original": "WHERE a.company_id=company AND",
+      "replacement": "WHERE company IS NOT NULL AND",
+      "test": { "files": ["test/postgres/ledger-tax-return.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "October GST return lines and PST summary, to the cent",
+          "expected": "GST return lines include another company"
+        },
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "taxed postings reconcile to the ledger tax accounts",
+          "expected": "the summary does not tie to the ledger tax accounts"
+        },
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "an unposted document and a manual tax entry are flagged",
+          "expected": "coverage miscounted unposted documents"
+        }
+      ]
+    },
+    {
+      "name": "tax-return-gl-tie",
+      "claim": "The ledger side of the tie-out nets debits against credits on the tax accounts.",
+      "file": "db/migrations/0138_ledger_tax_return.sql",
+      "original": "THEN l.amount ELSE -l.amount END) AS minor",
+      "replacement": "THEN l.amount ELSE l.amount END) AS minor",
+      "test": { "files": ["test/postgres/ledger-tax-return.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "taxed postings reconcile to the ledger tax accounts",
+          "expected": "the summary does not tie to the ledger tax accounts"
+        },
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "a December void leaves October and reverses in December",
+          "expected": "the December reversal does not tie"
+        },
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "an unposted document and a manual tax entry are flagged",
+          "expected": "an unposted document hid in the tie-out"
+        }
+      ]
+    },
+    {
+      "name": "tax-return-void-period",
+      "claim": "A void counts in the period of its reversing entry; a later void never rewrites a past period.",
+      "file": "db/migrations/0138_ledger_tax_return.sql",
+      "original": "(SELECT coalesce(x.void_day,",
+      "replacement": "(SELECT coalesce(x.tax_point,",
+      "test": { "files": ["test/postgres/ledger-tax-return.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "a December void leaves October and reverses in December",
+          "expected": "a later void rewrote October"
+        },
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "an unposted document and a manual tax entry are flagged",
+          "expected": "an unposted document hid in the tie-out"
+        }
+      ]
+    }
+  ]
+}
