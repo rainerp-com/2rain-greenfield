@@ -1,0 +1,273 @@
+{
+  "schemaVersion": 1,
+  "business": "handyman",
+  "name": "Fernbank Home Repairs (synthetic)",
+  "shape": "handyman",
+  "currency": "CAD",
+  "booksStart": "2026-11-01",
+  "companies": [
+    {
+      "id": "fernbank",
+      "label": "Fernbank Home Repairs (synthetic)",
+      "tenant": "primary"
+    }
+  ],
+  "assumedExisting": [],
+  "tables": [
+    {
+      "id": "clients",
+      "file": "clients.csv",
+      "company": "fernbank",
+      "kind": "existingType",
+      "type": "party",
+      "purposes": ["master"],
+      "headerRow": 1,
+      "sourceKey": null,
+      "stableRowIdentity": false,
+      "dataRows": 8,
+      "importRows": 7,
+      "nonImportRows": [],
+      "duplicateGroups": [{ "rows": [3, 7], "kind": "exact" }],
+      "totals": [],
+      "columns": [
+        {
+          "header": "Name",
+          "type": "text",
+          "map": { "kind": "field", "field": "party_name" }
+        },
+        {
+          "header": "Address",
+          "type": "text",
+          "map": { "kind": "newField", "label": "Address", "type": "text" }
+        },
+        {
+          "header": "Phone",
+          "type": "text",
+          "map": { "kind": "field", "field": "party_contact_summary" }
+        },
+        {
+          "header": "Email",
+          "type": "text",
+          "map": { "kind": "newField", "label": "Email", "type": "text" }
+        },
+        {
+          "header": "Lockbox",
+          "type": "text",
+          "secret": true,
+          "map": {
+            "kind": "skip",
+            "reason": "access code: never sent to the model, never imported"
+          }
+        },
+        {
+          "header": "Notes",
+          "type": "text",
+          "map": { "kind": "newField", "label": "Notes", "type": "longText" }
+        }
+      ]
+    },
+    {
+      "id": "jobs",
+      "file": "jobs-log.xlsx",
+      "sheet": "2026",
+      "company": "fernbank",
+      "kind": "newRecordType",
+      "newType": { "label": "Job" },
+      "purposes": ["document"],
+      "headerRow": 1,
+      "sourceKey": null,
+      "stableRowIdentity": false,
+      "dataRows": 9,
+      "importRows": 7,
+      "nonImportRows": [
+        { "row": 6, "reason": "unknownReference" },
+        { "row": 10, "reason": "grandTotal" }
+      ],
+      "duplicateGroups": [],
+      "totals": [
+        {
+          "column": "Owing",
+          "currency": "CAD",
+          "fileTotal": "2039.85",
+          "sumOfRows": "2039.85",
+          "excluded": "130.00",
+          "imported": "1909.85",
+          "reconcileOn": "fileTotal"
+        },
+        {
+          "column": "Total",
+          "currency": "CAD",
+          "fileTotal": "3072.45",
+          "sumOfRows": "3072.45",
+          "excluded": "130.00",
+          "imported": "2942.45",
+          "reconcileOn": "notReconciled"
+        }
+      ],
+      "columns": [
+        {
+          "header": "Date",
+          "type": "date",
+          "dateOrder": "dayFirst",
+          "dateEvidenceRow": 4,
+          "map": { "kind": "newField", "label": "Date", "type": "date" }
+        },
+        {
+          "header": "Client",
+          "type": "text",
+          "map": { "kind": "link", "to": "clients", "toColumn": "Name" }
+        },
+        {
+          "header": "Job",
+          "type": "text",
+          "map": { "kind": "newField", "label": "Description", "type": "text" }
+        },
+        {
+          "header": "Hours",
+          "type": "decimal",
+          "map": { "kind": "newField", "label": "Hours", "type": "decimal" }
+        },
+        {
+          "header": "Rate",
+          "type": "money",
+          "money": { "currency": "CAD", "kind": "price" },
+          "map": { "kind": "newField", "label": "Hourly rate", "type": "money" }
+        },
+        {
+          "header": "Materials",
+          "type": "money",
+          "money": { "currency": "CAD", "kind": "other" },
+          "map": { "kind": "newField", "label": "Materials", "type": "money" }
+        },
+        {
+          "header": "Total",
+          "type": "money",
+          "money": { "currency": "CAD", "kind": "gross" },
+          "map": { "kind": "newField", "label": "Job total", "type": "money" }
+        },
+        {
+          "header": "Paid",
+          "type": "choiceLike",
+          "map": {
+            "kind": "newField",
+            "label": "Paid",
+            "type": "choice",
+            "choices": ["Y", "N", "part"]
+          }
+        },
+        {
+          "header": "Owing",
+          "type": "money",
+          "money": { "currency": "CAD", "kind": "open" },
+          "map": {
+            "kind": "newField",
+            "label": "Amount owing",
+            "type": "money"
+          }
+        }
+      ]
+    },
+    {
+      "id": "receipts",
+      "file": "materials-receipts.pdf",
+      "company": "fernbank",
+      "kind": "aiReadTable",
+      "purposes": ["reference"],
+      "headerRow": 1,
+      "sourceKey": null,
+      "stableRowIdentity": false,
+      "dataRows": 7,
+      "importRows": 0,
+      "nonImportRows": [],
+      "duplicateGroups": [],
+      "totals": [],
+      "columns": [
+        {
+          "header": "Date",
+          "type": "date",
+          "dateOrder": "dayFirst",
+          "dateEvidenceRow": 4,
+          "map": {
+            "kind": "skip",
+            "reason": "reference table; AI-read values are check-this"
+          }
+        },
+        {
+          "header": "Store",
+          "type": "text",
+          "map": {
+            "kind": "skip",
+            "reason": "reference table; AI-read values are check-this"
+          }
+        },
+        {
+          "header": "Job",
+          "type": "text",
+          "map": {
+            "kind": "skip",
+            "reason": "reference table; AI-read values are check-this"
+          }
+        },
+        {
+          "header": "Amount",
+          "type": "money",
+          "money": { "currency": "CAD", "kind": "cost" },
+          "map": {
+            "kind": "skip",
+            "reason": "reference table; AI-read values are check-this"
+          }
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "from": { "table": "jobs", "column": "Client" },
+      "to": { "table": "clients", "column": "Name" },
+      "misses": ["Mrs Okonkwo"]
+    }
+  ],
+  "proposedChanges": [
+    "addField on party: \"Address\" (text), \"Email\" (text), \"Notes\" (long text)",
+    "addRecordType \"Job\" with a link to party, money fields and a Paid choice (Y, N, part)"
+  ],
+  "canaries": ["CANARY-AIM0-FB-LOCKBOX-0912"],
+  "cases": [
+    "day-first-date-column",
+    "link-by-name",
+    "no-key-column",
+    "exact-duplicate-row",
+    "formula-total-row",
+    "secret-column",
+    "secret-canary",
+    "new-record-type",
+    "partly-paid-open-vs-gross",
+    "pdf-table"
+  ],
+  "files": [
+    {
+      "path": "clients.csv",
+      "format": "csv",
+      "sha256": "9201fcca4c99e2fb628fb60a8c71e73368dcf928fbd908518b0ba90dbd878e6b",
+      "bytes": 950,
+      "company": "fernbank",
+      "note": "Clients kept by name only (no key column), addresses with commas, a lockbox column, one row entered twice."
+    },
+    {
+      "path": "jobs-log.xlsx",
+      "format": "xlsx",
+      "sha256": "22f988f0f5b94b071967ba9ca5425e924d89e4b99a1d26ace72698c7981374e7",
+      "bytes": 8018,
+      "company": "fernbank",
+      "note": "The 2026 job log: DD/MM/YYYY dates, clients typed by hand (one as \"Mrs Okonkwo\"), paid Y/N/part, SUM total row."
+    },
+    {
+      "path": "materials-receipts.pdf",
+      "format": "pdf",
+      "sha256": "ca92ea1881c0fe96ede425fecd00b56e9f180a73638c9d2d6546385f381ffcc1",
+      "bytes": 2187,
+      "company": "fernbank",
+      "note": "A scanned summary of hardware store receipts for September and October."
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+Pro #,Pickup date,Account,Shipper,Consignee,Origin,Dest,Pcs,Weight,Wt unit,Linehaul,FSC,Accessorials,Total,Tractor,Status
+P-24101,2026-10-01,LF-001,Greyloch Building Supply,Cairnfield Grocers DC,Brackenford,Ostley,12,8400,kg,1850.00,296.00,0.00,2146.00,101,Invoiced
+P-24102,2026-10-02,LF-002,Cairnfield Grocers,Rookery Beverage Co.,Ostley,Wexham,22,15200,lb,980.00,156.80,75.00,1211.80,102,Invoiced
+P-24103,2026-10-06,LF-004,Wolds Paper Converting,Amberline Plastics,Wexham,Brackenford,30,18000,kg,2240.00,358.40,120.00,2718.40,103,Delivered
+P-24104,2026-10-09,LF-006,Saltire Steel Distributors,Ketterby Auto Parts,Tarnmouth,Ostley,4,21500,kg,3100.00,496.00,250.00,3846.00,101,Delivered
+P-24105,2026-10-13,LF-003,Amberline Plastics,Greyloch Building Supply,Brackenford,Tarnmouth,18,9800,lb,1420.00,227.20,0.00,1647.20,104,Invoiced
+P-24106,2026-10-16,LF-009,Quenby Lumber,Greyloch Building Supply,Holloway Cross,Brackenford,26,19900,kg,2675.00,428.00,0.00,3103.00,107,Delivered
+P-24107,2026-10-20,LF-005,Rookery Beverage Co.,Cairnfield Grocers DC,Wexham,Ostley,24,14600,lb,1060.00,169.60,0.00,1329.60,102,In transit
+P-24108,2026-10-23,LF-008,Ketterby Auto Parts,Saltire Steel Distributors,Ostley,Tarnmouth,9,3200,kg,1390.00,222.40,60.00,1672.40,109,Delivered
+P-24109,2026-10-27,LF-001,Greyloch Building Supply,Fallowmere Farms,Brackenford,Holloway Cross,40,22000,kg,2980.00,476.80,180.00,3636.80,103,In transit
+P-24110,2026-10-30,LF-007,Fallowmere Farms,Rookery Beverage Co.,Holloway Cross,Wexham,15,11000,lb,1240.00,198.40,0.00,1438.40,104,Cancelled
+TOTAL,,,,,,,,,,,,,22649.60,,

@@ -156,6 +156,7 @@ export const reachabilityProducers = [
     'test/unit/regen-shared.test.ts',
     'test/unit/ai-coverage-reachability.test.ts',
     'test/unit/import-profile.test.ts',
+    'test/unit/ai-import-corpus.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',

@@ -1,0 +1,554 @@
+{
+  "schemaVersion": 1,
+  "business": "logistics",
+  "name": "Lowmoor Freight Lines (synthetic)",
+  "shape": "logistics",
+  "currency": "CAD",
+  "booksStart": "2026-11-01",
+  "companies": [
+    {
+      "id": "lowmoor",
+      "label": "Lowmoor Freight Lines (synthetic)",
+      "tenant": "primary"
+    }
+  ],
+  "assumedExisting": [],
+  "tables": [
+    {
+      "id": "customers",
+      "file": "customers-billto.csv",
+      "company": "lowmoor",
+      "kind": "existingType",
+      "type": "party",
+      "purposes": ["master"],
+      "headerRow": 1,
+      "sourceKey": ["Account"],
+      "stableRowIdentity": true,
+      "dataRows": 8,
+      "importRows": 8,
+      "nonImportRows": [],
+      "duplicateGroups": [],
+      "totals": [],
+      "columns": [
+        {
+          "header": "Account",
+          "type": "text",
+          "key": true,
+          "map": { "kind": "field", "field": "party_number" }
+        },
+        {
+          "header": "Company",
+          "type": "text",
+          "map": { "kind": "field", "field": "party_name" }
+        },
+        {
+          "header": "Billing email",
+          "type": "text",
+          "map": { "kind": "field", "field": "party_contact_summary" }
+        },
+        {
+          "header": "Terms",
+          "type": "choiceLike",
+          "map": {
+            "kind": "field",
+            "field": "party_payment_terms",
+            "valueMap": {
+              "NET30": "Net 30",
+              "N30": "Net 30",
+              "Net 30 days": "Net 30",
+              "net30": "Net 30"
+            }
+          }
+        },
+        {
+          "header": "Credit limit",
+          "type": "money",
+          "money": { "currency": "CAD", "kind": "other" },
+          "map": { "kind": "field", "field": "party_credit_limit" }
+        }
+      ]
+    },
+    {
+      "id": "tractors",
+      "file": "fleet.xlsx",
+      "sheet": "Tractors",
+      "company": "lowmoor",
+      "kind": "newRecordType",
+      "newType": {
+        "label": "Tractor",
+        "lifecycle": ["Active", "In shop", "Out of service"]
+      },
+      "purposes": ["master"],
+      "headerRow": 1,
+      "sourceKey": ["Unit"],
+      "stableRowIdentity": true,
+      "dataRows": 5,
+      "importRows": 5,
+      "nonImportRows": [],
+      "duplicateGroups": [],
+      "totals": [],
+      "columns": [
+        {
+          "header": "Unit",
+          "type": "integer",
+          "key": true,
+          "map": { "kind": "newField", "label": "Unit number", "type": "text" }
+        },
+        {
+          "header": "Plate",
+          "type": "text",
+          "map": { "kind": "newField", "label": "Plate", "type": "text" }
+        },
+        {
+          "header": "VIN",
+          "type": "text",
+          "map": { "kind": "newField", "label": "VIN", "type": "text" }
+        },
+        {
+          "header": "Make",
+          "type": "choiceLike",
+          "map": {
+            "kind": "newField",
+            "label": "Make",
+            "type": "choice",
+            "choices": ["Hartline", "Corvane"]
+          }
+        },
+        {
+          "header": "Year",
+          "type": "integer",
+          "map": { "kind": "newField", "label": "Year", "type": "number" }
+        },
+        {
+          "header": "Odometer (km)",
+          "type": "integer",
+          "map": {
+            "kind": "newField",
+            "label": "Odometer (km)",
+            "type": "quantity"
+          }
+        },
+        {
+          "header": "Next safety",
+          "type": "date",
+          "dateOrder": "excelSerial",
+          "map": {
+            "kind": "newField",
+            "label": "Next safety inspection",
+            "type": "date"
+          }
+        },
+        {
+          "header": "Status",
+          "type": "choiceLike",
+          "map": { "kind": "lifecycle" }
+        }
+      ]
+    },
+    {
+      "id": "trailers",
+      "file": "fleet.xlsx",
+      "sheet": "Trailers",
+      "company": "lowmoor",
+      "kind": "newRecordType",
+      "newType": {
+        "label": "Trailer",
+        "lifecycle": ["Active", "Out of service"]
+      },
+      "purposes": ["master"],
+      "headerRow": 1,
+      "sourceKey": ["Unit"],
+      "stableRowIdentity": true,
+      "dataRows": 4,
+      "importRows": 4,
+      "nonImportRows": [],
+      "duplicateGroups": [],
+      "totals": [],
+      "columns": [
+        {
+          "header": "Unit",
+          "type": "text",
+          "key": true,
+          "map": { "kind": "newField", "label": "Unit number", "type": "text" }
+        },
+        {
+          "header": "Plate",
+          "type": "text",
+          "map": { "kind": "newField", "label": "Plate", "type": "text" }
+        },
+        {
+          "header": "Type",
+          "type": "choiceLike",
+          "map": {
+            "kind": "newField",
+            "label": "Trailer type",
+            "type": "choice",
+            "choices": ["Dry van", "Reefer", "Flatdeck"]
+          }
+        },
+        {
+          "header": "Length ft",
+          "type": "integer",
+          "map": {
+            "kind": "newField",
+            "label": "Length (ft)",
+            "type": "number"
+          }
+        },
+        {
+          "header": "Year",
+          "type": "integer",
+          "map": { "kind": "newField", "label": "Year", "type": "number" }
+        },
+        {
+          "header": "Status",
+          "type": "choiceLike",
+          "map": { "kind": "lifecycle" }
+        }
+      ]
+    },
+    {
+      "id": "loads",
+      "file": "loads-october.csv",
+      "company": "lowmoor",
+      "kind": "newRecordType",
+      "newType": {
+        "label": "Load",
+        "lifecycle": ["Invoiced", "Delivered", "In transit", "Cancelled"]
+      },
+      "purposes": ["document"],
+      "headerRow": 1,
+      "sourceKey": ["Pro #"],
+      "stableRowIdentity": true,
+      "dataRows": 11,
+      "importRows": 7,
+      "nonImportRows": [
+        { "row": 7, "reason": "unknownReference" },
+        { "row": 8, "reason": "arithmeticMismatch" },
+        { "row": 9, "reason": "unknownReference" },
+        { "row": 12, "reason": "grandTotal" }
+      ],
+      "duplicateGroups": [],
+      "totals": [
+        {
+          "column": "Total",
+          "currency": "CAD",
+          "fileTotal": "22649.60",
+          "sumOfRows": "22749.60",
+          "excluded": "6105.00",
+          "imported": "16644.60",
+          "reconcileOn": "personResolves"
+        }
+      ],
+      "columns": [
+        {
+          "header": "Pro #",
+          "type": "text",
+          "key": true,
+          "map": { "kind": "newField", "label": "Pro number", "type": "text" }
+        },
+        {
+          "header": "Pickup date",
+          "type": "date",
+          "dateOrder": "iso",
+          "map": { "kind": "newField", "label": "Pickup date", "type": "date" }
+        },
+        {
+          "header": "Account",
+          "type": "text",
+          "map": { "kind": "link", "to": "customers", "toColumn": "Account" }
+        },
+        {
+          "header": "Shipper",
+          "type": "text",
+          "map": { "kind": "newField", "label": "Shipper", "type": "text" }
+        },
+        {
+          "header": "Consignee",
+          "type": "text",
+          "map": { "kind": "newField", "label": "Consignee", "type": "text" }
+        },
+        {
+          "header": "Origin",
+          "type": "choiceLike",
+          "map": { "kind": "newField", "label": "Origin", "type": "text" }
+        },
+        {
+          "header": "Dest",
+          "type": "choiceLike",
+          "map": { "kind": "newField", "label": "Destination", "type": "text" }
+        },
+        {
+          "header": "Pcs",
+          "type": "integer",
+          "map": { "kind": "newField", "label": "Pieces", "type": "number" }
+        },
+        {
+          "header": "Weight",
+          "type": "integer",
+          "map": { "kind": "newField", "label": "Weight", "type": "quantity" }
+        },
+        {
+          "header": "Wt unit",
+          "type": "choiceLike",
+          "map": {
+            "kind": "newField",
+            "label": "Weight unit",
+            "type": "choice",
+            "choices": ["kg", "lb"]
+          }
+        },
+        {
+          "header": "Linehaul",
+          "type": "money",
+          "money": { "currency": "CAD", "kind": "other" },
+          "map": { "kind": "newField", "label": "Linehaul", "type": "money" }
+        },
+        {
+          "header": "FSC",
+          "type": "money",
+          "money": { "currency": "CAD", "kind": "other" },
+          "map": {
+            "kind": "newField",
+            "label": "Fuel surcharge",
+            "type": "money"
+          }
+        },
+        {
+          "header": "Accessorials",
+          "type": "money",
+          "money": { "currency": "CAD", "kind": "other" },
+          "map": {
+            "kind": "newField",
+            "label": "Accessorials",
+            "type": "money"
+          }
+        },
+        {
+          "header": "Total",
+          "type": "money",
+          "money": { "currency": "CAD", "kind": "gross" },
+          "map": { "kind": "newField", "label": "Total", "type": "money" }
+        },
+        {
+          "header": "Tractor",
+          "type": "integer",
+          "map": { "kind": "link", "to": "tractors", "toColumn": "Unit" }
+        },
+        {
+          "header": "Status",
+          "type": "choiceLike",
+          "map": { "kind": "lifecycle" }
+        }
+      ]
+    },
+    {
+      "id": "lane-rates",
+      "file": "lane-rates.csv",
+      "company": "lowmoor",
+      "kind": "newRecordType",
+      "newType": { "label": "Lane rate" },
+      "purposes": ["master"],
+      "headerRow": 1,
+      "sourceKey": ["Origin", "Destination", "Equipment"],
+      "stableRowIdentity": true,
+      "dataRows": 6,
+      "importRows": 6,
+      "nonImportRows": [],
+      "duplicateGroups": [],
+      "totals": [
+        {
+          "column": "Minimum",
+          "currency": "CAD",
+          "fileTotal": null,
+          "sumOfRows": "4400.00",
+          "excluded": "0.00",
+          "imported": "4400.00",
+          "reconcileOn": "notReconciled"
+        }
+      ],
+      "columns": [
+        {
+          "header": "Origin",
+          "type": "choiceLike",
+          "key": true,
+          "map": { "kind": "newField", "label": "Origin", "type": "text" }
+        },
+        {
+          "header": "Destination",
+          "type": "choiceLike",
+          "key": true,
+          "map": { "kind": "newField", "label": "Destination", "type": "text" }
+        },
+        {
+          "header": "Equipment",
+          "type": "choiceLike",
+          "key": true,
+          "map": {
+            "kind": "newField",
+            "label": "Equipment",
+            "type": "choice",
+            "choices": ["Dry van", "Reefer", "Flatdeck"]
+          }
+        },
+        {
+          "header": "Rate per km",
+          "type": "decimal",
+          "decimalSeparator": ",",
+          "money": { "currency": "CAD", "kind": "price" },
+          "map": { "kind": "newField", "label": "Rate per km", "type": "money" }
+        },
+        {
+          "header": "Minimum",
+          "type": "money",
+          "decimalSeparator": ",",
+          "money": { "currency": "CAD", "kind": "price" },
+          "map": {
+            "kind": "newField",
+            "label": "Minimum charge",
+            "type": "money"
+          }
+        }
+      ]
+    },
+    {
+      "id": "fuel-statement",
+      "file": "fuel-card-statement.pdf",
+      "company": "lowmoor",
+      "kind": "aiReadTable",
+      "purposes": ["reference"],
+      "headerRow": 1,
+      "sourceKey": null,
+      "stableRowIdentity": false,
+      "dataRows": 6,
+      "importRows": 0,
+      "nonImportRows": [],
+      "duplicateGroups": [],
+      "totals": [],
+      "columns": [
+        {
+          "header": "Date",
+          "type": "date",
+          "map": {
+            "kind": "skip",
+            "reason": "reference table; AI-read values are check-this"
+          }
+        },
+        {
+          "header": "Card",
+          "type": "text",
+          "map": {
+            "kind": "skip",
+            "reason": "reference table; AI-read values are check-this"
+          }
+        },
+        {
+          "header": "Unit",
+          "type": "integer",
+          "map": {
+            "kind": "skip",
+            "reason": "reference table; AI-read values are check-this"
+          }
+        },
+        {
+          "header": "Site",
+          "type": "text",
+          "map": {
+            "kind": "skip",
+            "reason": "reference table; AI-read values are check-this"
+          }
+        },
+        {
+          "header": "Litres",
+          "type": "decimal",
+          "map": {
+            "kind": "skip",
+            "reason": "reference table; AI-read values are check-this"
+          }
+        },
+        {
+          "header": "Amount",
+          "type": "money",
+          "map": {
+            "kind": "skip",
+            "reason": "reference table; AI-read values are check-this"
+          }
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "from": { "table": "loads", "column": "Account" },
+      "to": { "table": "customers", "column": "Account" },
+      "misses": ["LF-009"]
+    },
+    {
+      "from": { "table": "loads", "column": "Tractor" },
+      "to": { "table": "tractors", "column": "Unit" },
+      "misses": ["109"]
+    }
+  ],
+  "proposedChanges": [
+    "addRecordType \"Tractor\" and \"Trailer\", each with declareLifecycle",
+    "addRecordType \"Load\" with links to party and Tractor, Weight (quantity) and Weight unit (choice: kg, lb), declareLifecycle",
+    "addRecordType \"Lane rate\" keyed by origin, destination and equipment"
+  ],
+  "canaries": [],
+  "cases": [
+    "value-map-onto-choice",
+    "semicolon-decimal-comma",
+    "mixed-units-column",
+    "arithmetic-mismatch-row",
+    "file-total-disagrees",
+    "grand-total-row",
+    "excel-serial-dates",
+    "unknown-reference",
+    "new-record-type",
+    "lifecycle-status",
+    "pdf-table",
+    "thousands-grouping"
+  ],
+  "files": [
+    {
+      "path": "customers-billto.csv",
+      "format": "csv",
+      "sha256": "0dbfba1a191780e50183f5b21a7edccb12a0c9c4845193a1d3f63326defc38cb",
+      "bytes": 661,
+      "company": "lowmoor",
+      "note": "Bill-to accounts: terms typed five ways, credit limits with a dollar sign and grouping."
+    },
+    {
+      "path": "fleet.xlsx",
+      "format": "xlsx",
+      "sha256": "9aecf6fc07b65bb06d945dd9f003b1f2048968aec84677176353c1960d871e49",
+      "bytes": 8723,
+      "company": "lowmoor",
+      "note": "Fleet workbook: a Tractors sheet (numeric unit ids, Excel date serials) and a Trailers sheet."
+    },
+    {
+      "path": "loads-october.csv",
+      "format": "csv",
+      "sha256": "9263a3debfe7b16a1199daf72f8ee7e6e76e2b4907aeaf46dcd9a4578f6ac5b7",
+      "bytes": 1579,
+      "company": "lowmoor",
+      "note": "October loads: weight in kg or lb by row, one total that is not linehaul+FSC+accessorials, an unknown account, an unknown tractor, and a typed TOTAL row that disagrees with the rows."
+    },
+    {
+      "path": "lane-rates.csv",
+      "format": "csv",
+      "sha256": "870cf351fb65ba7c8ff271efed4a4bc51b5f7825b2d9a05a4c20bf4d1969732e",
+      "bytes": 294,
+      "company": "lowmoor",
+      "note": "The dispatcher's lane sheet saved from a European-locale spreadsheet: semicolons and decimal commas."
+    },
+    {
+      "path": "fuel-card-statement.pdf",
+      "format": "pdf",
+      "sha256": "49beed14cb425297b8fe0b93644ff6368d56098877ab11492cb1b247415a8382",
+      "bytes": 2464,
+      "company": "lowmoor",
+      "note": "A fuel card statement for October (a table with a statement total line)."
+    }
+  ]
+}
