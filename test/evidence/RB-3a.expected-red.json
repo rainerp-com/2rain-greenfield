@@ -140,6 +140,11 @@
           "file": "test/unit/report-field-bindings.test.ts",
           "name": "RB-3a D3: every offered field has a report permission; released fields keep theirs; nothing unoffered is bound",
           "expected": "no report permission for"
+        },
+        {
+          "file": "test/unit/report-field-bindings.test.ts",
+          "name": "RB-3a D3 roles: each already-bound field keeps its exact role set; a newly bound field goes only to its list readers",
+          "expected": "the fixture binds new fields"
         }
       ]
     },
