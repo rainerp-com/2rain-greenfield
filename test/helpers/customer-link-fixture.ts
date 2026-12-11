@@ -128,7 +128,10 @@ export async function withCustomerLink<T>(
         await rm(temp, { recursive: true, force: true });
       }
     },
-    LINEAGE_INSTALL_VOLUME,
+    // TRAIN-9: signature-slot-consent-floor peaks at 1062 MB on the train's
+    // five-entry lineage (measured); the 1 GB preset ran out (connection lost
+    // at its ninth subtest, CI run 48884383799). Room, not a bound.
+    { ...LINEAGE_INSTALL_VOLUME, dataSizeMegabytes: 2048 },
   );
 }
 
