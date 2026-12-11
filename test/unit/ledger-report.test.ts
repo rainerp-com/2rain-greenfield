@@ -108,12 +108,18 @@ test('the books-start form preselects no home currency, so left untouched it sen
     .find((input) => input.label === 'Home currency');
   assert.ok(home?.presentation?.kind === 'choice');
   assert.equal(home.required, false);
-  // As the Task renders it on first open: no stored value, no default.
-  const select = renderChoice(home.presentation, '', '', {
-    required: home.required,
-    keepCurrent: false,
-    label: home.label,
-  });
+  // As the Task renders it on first open: nothing submitted yet, so its
+  // declared default (surface-composition choiceDefault).
+  const select = renderChoice(
+    home.presentation,
+    '',
+    home.presentation.defaultValue ?? '',
+    {
+      required: home.required,
+      keepCurrent: false,
+      label: home.label,
+    },
+  );
   assert.equal(
     [...select.matchAll(/<option value="([^"]*)"[^>]* selected>/gu)]
       .map((match) => match[1])
