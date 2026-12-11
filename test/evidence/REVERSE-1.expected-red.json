@@ -194,7 +194,7 @@
       "claim": "A failed attempt waits its backoff, so a failing obligation never starves the others.",
       "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
       "original": "        ELSE statement_timestamp() + least(interval '1 minute' * power(2, least(attempts, 9)), interval '6 hours') END",
-      "replacement": "        ELSE NULL END",
+      "replacement": "        ELSE statement_timestamp() END",
       "test": {
         "files": ["test/postgres/ledger-document-post.test.ts"]
       },
@@ -208,6 +208,11 @@
           "file": "test/postgres/ledger-document-post.test.ts",
           "name": "a named refusal holds with its reason, is reported once, shown on the read, and posts once its cause is fixed",
           "expected": "a held obligation was retried before its backoff"
+        },
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "a due obligation another worker holds is skipped, never waited on",
+          "expected": "a locked obligation blocked the others \\(posted,posted\\)"
         }
       ]
     },
