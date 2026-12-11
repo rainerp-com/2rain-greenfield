@@ -131,6 +131,11 @@
           "file": "test/postgres/g16-linked-reads-s2.test.ts",
           "name": "amendment 5: a line reading a header derived value gets the new one",
           "expected": "a line read the header derived value before the header re-derived it"
+        },
+        {
+          "file": "test/postgres/g16-linked-reads-s2.test.ts",
+          "name": "fix round 2, item 4: an approved change of the header, applied, re-derives every live line in the same commit",
+          "expected": "an approved change of the header left its lines stale"
         }
       ]
     },
