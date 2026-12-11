@@ -242,6 +242,23 @@
           "expected": "a tenant type carrying the admission"
         }
       ]
+    },
+    {
+      "name": "docgen3b-store-write-dropped",
+      "claim": "I1 (repeated record): a raise into a built-in record type has no back link, so once rests on the store row written in the create transaction; without the row a second press raises a second purchase order.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "      const afterCreates = once\n",
+      "replacement": "      const afterCreates = once && perLine\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3b: a material request raises one draft purchase order through its own create, numbered from its own sequence, order date stamped; a second press raises nothing",
+          "expected": "a second press raises no second purchase order"
+        }
+      ]
     }
   ]
 }

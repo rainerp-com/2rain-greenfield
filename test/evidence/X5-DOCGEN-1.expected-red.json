@@ -25,33 +25,6 @@
       ]
     },
     {
-      "name": "docgen1-once-dropped",
-      "claim": "D1 (repeated record): repeat once refuses by name while a live raised record stands (X5-DOCGEN-3: read from the once-store, or the back link for a record raised before it); without the check a second press is not refused by name (the store's index then fails it).",
-      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
-      "original": "        if (found.length > 0)\n",
-      "replacement": "        if (found.length > 1)\n",
-      "test": {
-        "files": ["test/postgres/docgen-raise.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/docgen-raise.test.ts",
-          "name": "D1: a second press names the repair order it made and creates nothing",
-          "expected": "a second press must refuse while the repair order links back"
-        },
-        {
-          "file": "test/postgres/docgen-raise.test.ts",
-          "name": "P1: more presses than the runtime pool holds, on one inspection and on many, all finish; one repair order per inspection",
-          "expected": "one of the presses on the same inspection makes the repair order"
-        },
-        {
-          "file": "test/postgres/docgen-raise.test.ts",
-          "name": "X5-DOCGEN-3b: a material request raises one draft purchase order through its own create, numbered from its own sequence, order date stamped; a second press raises nothing",
-          "expected": "a second press raises no second purchase order"
-        }
-      ]
-    },
-    {
       "name": "docgen1-company-from-scope",
       "claim": "D2 (crossed company): the target is created in the source's STORED company. Taking the request's default company instead makes company B's press fail: the back link to a company B inspection is refused in company A by the create's own relation fence, so no wrong-company repair order is written (D2 then cannot pass).",
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
