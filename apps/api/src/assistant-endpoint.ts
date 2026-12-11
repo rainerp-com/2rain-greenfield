@@ -114,6 +114,13 @@ export interface AssistantEndpointOptions {
    * acting as themself. Absent, the panel offers none.
    */
   readonly aiEmployees?: AiEmployeeDirectory;
+  /**
+   * Where a dropped AI-employee conversation reports an issuance it could not
+   * end (the person's session lapsed, the database was away). Default: one
+   * line on stderr. Ending stale issuances on restart is S2's (runs replace
+   * issuances); every use of a live one re-authenticates the person.
+   */
+  readonly issuanceEndFailed?: (issuanceId: string, error: unknown) => void;
 }
 
 /** The one call the panel makes into the customization lane. */
@@ -185,6 +192,11 @@ export function createAssistantEndpoint(
   const capUsd = options.capUsd ?? ASSISTANT_CONVERSATION_CAP_USD;
   const now = options.now ?? Date.now;
   const limits = ASSISTANT_CONVERSATION_LIMITS;
+  const issuanceEndFailed =
+    options.issuanceEndFailed ??
+    ((issuanceId: string) => {
+      process.stderr.write(`AI_EMPLOYEE_ISSUANCE_END_FAILED ${issuanceId}\n`);
+    });
   const working = (conversation: Conversation) =>
     conversation.running !== null || conversation.pending !== null;
 
@@ -193,14 +205,12 @@ export function createAssistantEndpoint(
     const conversation = conversations.get(id);
     conversations.delete(id);
     // A dropped AI-employee conversation ends its issuance: nothing more is
-    // written under it (SQL refuses).
-    // A failed end (the person's session lapsed) is logged; ending stale
-    // issuances on restart is S2's (runs replace issuances).
-    void conversation?.employee?.end().catch((error: unknown) => {
-      console.warn(
-        `assistant: the AI-employee issuance ${conversation.employee?.issuanceId ?? ''} was not ended: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    });
+    // written under it (SQL refuses). A failed end is reported, never hidden.
+    const employee = conversation?.employee;
+    if (employee)
+      void employee.end().catch((error: unknown) => {
+        issuanceEndFailed(employee.issuanceId, error);
+      });
   };
   const sweep = () => {
     const cutoff = now() - limits.idleMs;
