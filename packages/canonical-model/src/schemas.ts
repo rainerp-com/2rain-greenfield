@@ -69,6 +69,7 @@ import {
 import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
+import { documentMatchSchemas } from './document-match-schema.js';
 import { documentGenerationSchemas } from './document-generation-schema.js';
 import { LEGAL_ENTITY_SCOPE_CONTRACT_V1 } from './legal-entity-scope-kernel.js';
 
@@ -3374,6 +3375,8 @@ const costObjects = z
 const openItems = openItemSchemas(CanonicalIdSchema);
 // TAX-2: document tax on a type with an issuing role.
 const documentTaxes = documentTaxSchemas(CanonicalIdSchema);
+// P2P-1: how an issued document's lines match its order and delivery lines.
+const documentMatches = documentMatchSchemas(CanonicalIdSchema);
 // X5-DOCGEN: one record raises another (declared generations).
 const documentGenerations = documentGenerationSchemas(CanonicalIdSchema);
 
@@ -3837,6 +3840,7 @@ const v6NormalizedShape = {
   ...progressDeclarations,
   costObjects,
   ...documentTaxes,
+  ...documentMatches,
   ...documentGenerations,
   operationRoleNarrowings,
   staffRoles,
@@ -4017,6 +4021,7 @@ const v6AuthoredShape = {
   ...progressDeclarations,
   costObjects,
   ...documentTaxes,
+  ...documentMatches,
   ...documentGenerations,
   operationRoleNarrowings,
   staffRoles,
