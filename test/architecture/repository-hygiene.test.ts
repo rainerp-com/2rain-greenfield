@@ -81,6 +81,7 @@ const suiteDefinitions = [
       'test/unit/docgen-customize.test.ts',
       'test/unit/document-tax-customize.test.ts',
       'test/unit/fab-gaps-2.test.ts',
+      'test/unit/fab-gaps-3-s1.test.ts',
       'test/unit/fab-project-discovery.test.ts',
       'test/unit/field-validation.test.ts',
       'test/unit/files-fields.test.ts',

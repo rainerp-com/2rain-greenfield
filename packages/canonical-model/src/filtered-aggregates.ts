@@ -538,7 +538,9 @@ export function aggregateStageField(
   );
   return Object.freeze({
     fieldId: machine.stateField.fieldId,
-    typeLabel: String((entity as { label?: string } | undefined)?.label ?? childEntityId),
+    typeLabel: String(
+      (entity as { label?: string } | undefined)?.label ?? childEntityId,
+    ),
     totalLabel,
     stateIds: new Set(machine.states.map((state) => state.stateId)),
     ...(mover && mover.effect.kind === 'registeredCapabilityEffect'

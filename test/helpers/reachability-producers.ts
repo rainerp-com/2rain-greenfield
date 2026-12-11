@@ -153,6 +153,7 @@ export const reachabilityProducers = [
     'test/unit/search-key.test.ts',
     'test/unit/regen-shared.test.ts',
     'test/unit/ai-coverage-reachability.test.ts',
+    'test/unit/fab-gaps-3-s1.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',

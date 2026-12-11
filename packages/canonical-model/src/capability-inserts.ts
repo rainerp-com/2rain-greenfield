@@ -44,22 +44,20 @@ type Revision = Pick<
  * - `unknown`: today's module-wide rule, stated explicitly.
  */
 export type CapabilityInsertRule =
-  | 'none'
-  | 'generatedTarget'
-  | 'readBackAndLines'
-  | 'unknown';
+  'none' | 'generatedTarget' | 'readBackAndLines' | 'unknown';
 
 export interface CapabilityInsertRow {
   readonly variants: Readonly<Record<string, CapabilityInsertRule>>;
   readonly why: string;
 }
 
-const one = (
-  rule: CapabilityInsertRule,
-  why: string,
-): CapabilityInsertRow => ({ variants: { '*': rule }, why });
+const one = (rule: CapabilityInsertRule, why: string): CapabilityInsertRow => ({
+  variants: { '*': rule },
+  why,
+});
 
-const MODULE_WIDE = 'first-party writer: today’s module-wide rule (fail closed)';
+const MODULE_WIDE =
+  'first-party writer: today’s module-wide rule (fail closed)';
 const NOT_A_WRITER =
   'a read model or platform projection, not an insert writer: kept module-wide (fail closed)';
 
@@ -110,14 +108,29 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
     'northstar.ledger:capability.books': one('unknown', MODULE_WIDE),
     'northstar.ledger:capability.general_ledger': one('unknown', MODULE_WIDE),
     'northstar.ledger:capability.journal': one('unknown', MODULE_WIDE),
-    'northstar.ledger:capability.ledger_account_put': one('unknown', MODULE_WIDE),
-    'northstar.ledger:capability.ledger_books_start': one('unknown', MODULE_WIDE),
-    'northstar.ledger:capability.ledger_chart_setup': one('unknown', MODULE_WIDE),
+    'northstar.ledger:capability.ledger_account_put': one(
+      'unknown',
+      MODULE_WIDE,
+    ),
+    'northstar.ledger:capability.ledger_books_start': one(
+      'unknown',
+      MODULE_WIDE,
+    ),
+    'northstar.ledger:capability.ledger_chart_setup': one(
+      'unknown',
+      MODULE_WIDE,
+    ),
     'northstar.ledger:capability.ledger_map_put': one('unknown', MODULE_WIDE),
     'northstar.inventory:capability.posting': one('unknown', MODULE_WIDE),
     'northstar.inventory:capability.valuation': one('unknown', MODULE_WIDE),
-    'northstar.openitem:capability.open_item_issue': one('unknown', MODULE_WIDE),
-    'northstar.openitem:capability.open_item_apply': one('unknown', MODULE_WIDE),
+    'northstar.openitem:capability.open_item_issue': one(
+      'unknown',
+      MODULE_WIDE,
+    ),
+    'northstar.openitem:capability.open_item_apply': one(
+      'unknown',
+      MODULE_WIDE,
+    ),
     'northstar.openitem:capability.open_item_void': one('unknown', MODULE_WIDE),
     'northstar.openitem:capability.open_item_unapply': one(
       'unknown',
@@ -140,13 +153,19 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
     'northstar.worklog:capability.entries-read': one('unknown', NOT_A_WRITER),
     'northstar.booking:capability.availability': one('unknown', NOT_A_WRITER),
     'northstar.booking:capability.owner_usage': one('unknown', NOT_A_WRITER),
-    'northstar.booking:capability.resource_window': one('unknown', NOT_A_WRITER),
+    'northstar.booking:capability.resource_window': one(
+      'unknown',
+      NOT_A_WRITER,
+    ),
     'northstar.progress:capability.remaining': one('unknown', NOT_A_WRITER),
     'northstar.ledger:capability.ledger_report_read': one(
       'unknown',
       NOT_A_WRITER,
     ),
-    'northstar.runtime:capability.agent-discovery': one('unknown', NOT_A_WRITER),
+    'northstar.runtime:capability.agent-discovery': one(
+      'unknown',
+      NOT_A_WRITER,
+    ),
     'northstar.runtime:capability.connector': one('unknown', NOT_A_WRITER),
     'northstar.runtime:capability.documents': one('unknown', NOT_A_WRITER),
     'northstar.runtime:capability.operation-catalog': one(
