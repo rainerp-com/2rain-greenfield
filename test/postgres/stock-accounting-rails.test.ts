@@ -242,6 +242,12 @@ test(
             r: Awaited<ReturnType<typeof confirm>>,
             key = randomUUID(),
           ) => post(r, key, r.grant, op);
+          // An enrolled company keeps negative stock refused (INV-BOOKS-RECEIVE): stock the source by a receipt.
+          const stocked = await stockReceipts(
+            stockWorld,
+            await master('party'),
+          ).receive([{ quantity: '100', unitCost: '1' }], COMPANY);
+          assert.equal(stocked.result.outcome, 'succeeded');
           const { command, addLine } = stockDrafts(world, ns, item, location);
           await t.test(
             'an enrolled company refuses a valued adjustment before append',
@@ -249,20 +255,20 @@ test(
               const reviewed = await confirm(
                 await command('adjustment', location),
               );
-              await assert.rejects(
-                submit(reviewed),
-                /INVENTORY_STOCK_ACCOUNTING_REFUSED/u,
-                'a valued adjustment reached the write path',
-              );
-              assert.equal(
+              const movementCount = async () =>
                 (
                   await db.query(
                     `SELECT FROM ${table(ns + 'entity.inventory_movement')} WHERE legal_entity_id=$1`,
                     [COMPANY],
                   )
-                ).rowCount,
-                0,
+                ).rowCount;
+              const before = await movementCount();
+              await assert.rejects(
+                submit(reviewed),
+                /INVENTORY_STOCK_ACCOUNTING_REFUSED/u,
+                'a valued adjustment reached the write path',
               );
+              assert.equal(await movementCount(), before);
             },
           );
           const second = composedApplicationSeed('distributor').find(
@@ -280,12 +286,6 @@ test(
             ).outcome,
             'succeeded',
           );
-          // An enrolled company keeps negative stock refused (INV-BOOKS-RECEIVE): stock the source by a receipt.
-          const stocked = await stockReceipts(
-            stockWorld,
-            await master('party'),
-          ).receive([{ quantity: '100', unitCost: '1' }], COMPANY);
-          assert.equal(stocked.result.outcome, 'succeeded');
 
           await t.test(
             'a transfer with two facts and no outcome rolls back',
@@ -306,7 +306,8 @@ test(
                   'a transfer committed without its outcome',
                 );
                 const result = await db.query(
-                  'SELECT (SELECT count(*) FROM platform.inventory_legacy_posts) AS posts,(SELECT count(*) FROM platform.stock_accounting_obligations) AS obligations',
+                  'SELECT (SELECT count(*) FROM platform.inventory_legacy_posts WHERE transaction_id=$1) AS posts,(SELECT count(*) FROM platform.stock_accounting_obligations WHERE transaction_id=$1) AS obligations',
+                  [reviewed.review.input.recordId],
                 );
                 assert.deepEqual(result.rows, [
                   { posts: '0', obligations: '0' },
