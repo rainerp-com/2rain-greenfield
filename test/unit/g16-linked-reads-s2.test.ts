@@ -161,6 +161,22 @@ test('G16-S2 C4: a path through any link but the parent is refused at apply with
   );
 });
 
+test('G16-S2 fix round 2, item 1: one member applied alone (the upgrade replay) refuses a header read with the compile sentence', () => {
+  // The upgrade replay applies members one by one through applyOne, with no
+  // save re-check after them, so the member keeps its own check.
+  const { authored, relationId } = withReferenceLink();
+  const member = customization.CustomizationPatchSchema.parse(
+    required(times(f(QUANTITY_PER), headerPath(QUANTITY, relationId))),
+  );
+  assert.ok(member.kind === 'addDerivedValue');
+  const outcome = customization.applyOne(structuredClone(authored), member, []);
+  assert.equal(
+    outcome && 'message' in outcome ? outcome.message : null,
+    "Show Quantity as a column instead; a stored value can only read this record's own header.",
+    'a header read applied alone was accepted without the compile sentence',
+  );
+});
+
 test('G16-S2 C5: a header field classified above the stored value is refused (I6)', () => {
   // Custom fields are internal; the stored copy is made public.
   const authored = linkedReadsPatched();

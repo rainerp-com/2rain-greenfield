@@ -222,7 +222,7 @@
     },
     {
       "name": "apply-refuses-as-compile",
-      "claim": "A header read the compile refuses is refused at save with the compile's exact sentence, never accepted first (C4; the MFG read's accepted-then-fails bug, for this operand).",
+      "claim": "A header read the compile refuses is refused by its own member with the compile's exact sentence, also where members apply one by one with no save re-check after them (the upgrade replay); at save the once-per-save re-check refuses it too (C4; round 2, item 1).",
       "file": "packages/customization/src/apply/derived-value.ts",
       "original": "      const before = readsHeader(value.expression)\n        ? bindStatus(authored)\n        : null;",
       "replacement": "      const before = false\n        ? bindStatus(authored)\n        : null;",
@@ -232,43 +232,8 @@
       "kills": [
         {
           "file": "test/unit/g16-linked-reads-s2.test.ts",
-          "name": "G16-S2 C4: a path through any link but the parent is refused at apply with the compile sentence",
-          "expected": "a header read through a non-parent link was accepted at save"
-        },
-        {
-          "file": "test/unit/g16-linked-reads-s2.test.ts",
-          "name": "G16-S2 C5: a header field classified above the stored value is refused (I6)",
-          "expected": "a public value copying an internal header field was accepted"
-        },
-        {
-          "file": "test/unit/g16-linked-reads-s2.test.ts",
-          "name": "G16-S2 amendment 4: a header total, money or restricted field is never read through the hop",
-          "expected": "a header total was read through the hop"
-        },
-        {
-          "file": "test/unit/g16-linked-reads-s2.test.ts",
-          "name": "G16-S2 amendment 3: a header the server writes itself (a work log) refuses the header read",
-          "expected": "a header the server writes directly was admitted as a header read"
-        },
-        {
-          "file": "test/unit/g16-linked-reads-s2.test.ts",
-          "name": "G16-S2 amendment 6: a role that reads the lines but not the header refuses the stored copy",
-          "expected": "Expected values to be strictly equal"
-        },
-        {
-          "file": "test/unit/g16-linked-reads-s2.test.ts",
-          "name": "G16-S2 fix round 2: a sum of the value is never a read (a stored value is optional); a filter on it is a read",
-          "expected": "a role filtering on the value, without the header read, was admitted"
-        },
-        {
-          "file": "test/unit/g16-linked-reads-s2.test.ts",
-          "name": "G16-S2 fix round 2: a total of the value on any record but its header, over its own lines, is refused",
-          "expected": "a header read was accepted under a total that shows it elsewhere"
-        },
-        {
-          "file": "test/unit/g16-linked-reads-s2.test.ts",
-          "name": "G16-S2 I4: a header value never reads its lines, so no line -> header -> line circle can form",
-          "expected": "a header value read its own lines"
+          "name": "G16-S2 fix round 2, item 1: one member applied alone (the upgrade replay) refuses a header read with the compile sentence",
+          "expected": "a header read applied alone was accepted without the compile sentence"
         }
       ]
     },
