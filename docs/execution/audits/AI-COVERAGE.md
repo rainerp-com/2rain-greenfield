@@ -53,6 +53,16 @@ Execution: a single reversible update runs at once with Undo; everything else wa
 | bookkeeping_account_put | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_books_start_set | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_chart_setup | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_budget_approve | transitionState | o0/none | yes | yes | yes | yes |  |
+| bookkeeping_budget_archive | archiveRecord | o0/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_budget_create | createRecord | o0/none | yes | yes | yes | yes |  |
+| bookkeeping_budget_line_archive | archiveRecord | o0/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_budget_line_create | createRecord | o0/none | yes | yes | yes | yes |  |
+| bookkeeping_budget_line_restore | restoreRecord | o0/none | yes | yes | yes | yes |  |
+| bookkeeping_budget_line_update | updateRecord | o0/none | yes | yes | yes | yes |  |
+| bookkeeping_budget_restore | restoreRecord | o0/none | yes | yes | yes | yes |  |
+| bookkeeping_budget_supersede | transitionState | o0/none | yes | yes | yes | yes |  |
+| bookkeeping_budget_update | updateRecord | o0/none | yes | yes | yes | yes |  |
 | bookkeeping_draft_archive | archiveRecord | o0/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_draft_create | createRecord | o0/none | yes | yes | yes | yes |  |
 | bookkeeping_draft_line_archive | archiveRecord | o0/humanRequired | yes | yes | yes | yes |  |
@@ -234,6 +244,14 @@ exists (`session.ts:1170`). **Gap G-REPORT (see G):** pinned report measures and
 | query | type | discover | plan | execute | verify |
 |---|---|---|---|---|---|
 | bill_comparison_get | get | yes | n/a | n/a | n/a |
+| bookkeeping_budget_get | get | yes | n/a | n/a | n/a |
+| bookkeeping_budget_line_get | get | yes | n/a | n/a | n/a |
+| bookkeeping_budget_line_list | list | yes | n/a | n/a | n/a |
+| bookkeeping_budget_line_resolve | resolve | yes | n/a | n/a | n/a |
+| bookkeeping_budget_line_search | search | yes | n/a | n/a | n/a |
+| bookkeeping_budget_list | list | yes | n/a | n/a | n/a |
+| bookkeeping_budget_resolve | resolve | yes | n/a | n/a | n/a |
+| bookkeeping_budget_search | search | yes | n/a | n/a | n/a |
 | bookkeeping_draft_get | get | yes | n/a | n/a | n/a |
 | bookkeeping_draft_line_get | get | yes | n/a | n/a | n/a |
 | bookkeeping_draft_line_list | list | yes | n/a | n/a | n/a |
