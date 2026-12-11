@@ -348,8 +348,12 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
           );
           deciders.set(tenant, { principal, handle });
         }
-        const activate = async (scope: Scope, company: string, id: string) => {
-          const decider = deciders.get(scope.t)!;
+        const activate = async (
+          scope: Scope,
+          company: string,
+          id: string,
+          decider = deciders.get(scope.t)!,
+        ) => {
           const realm = {
             tenantId: scope.t,
             environmentId: scope.e,
@@ -1712,6 +1716,91 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
               await may(wide, null),
               false,
               'a connection decision with no company was authorized',
+            );
+          },
+        );
+
+        await t.test(
+          'TRAIN-8: configure on another resource does not authorize a connection decision',
+          async () => {
+            // A member of company A whose role grants connector_configure on a
+            // resource other than the connections (INT-1a confirm 2, item 8).
+            const elsewhere = randomUUID();
+            const role = randomUUID();
+            await admin.query(
+              "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,'r'||$4)",
+              [t1, env, role, role.slice(0, 8)],
+            );
+            await admin.query(
+              'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)',
+              [t1, env, elsewhere, role, companyA],
+            );
+            await admin.query(
+              'INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES ($1,$2,$3,$4,$5)',
+              [t1, env, role, CONFIGURE, 'northstar.runtime:connector.other'],
+            );
+            const may = async (principal: string) =>
+              (
+                await admin.query<{ v: boolean }>(
+                  "SELECT north_star_internal.connection_staff_authority($1,$2,$3,$4,'connectionActivate','activate',ARRAY[]::uuid[]) AS v",
+                  [t1, env, principal, companyA],
+                )
+              ).rows[0]!.v;
+            assert.equal(await may(manager), true);
+            assert.equal(
+              await may(elsewhere),
+              false,
+              'configure on another resource authorized a connection decision',
+            );
+          },
+        );
+
+        await t.test(
+          'TRAIN-8: a signed-in decider without authority over the company is refused through the proof flow',
+          async () => {
+            // Company B's manager signs in as a staff decider in T1 and tries
+            // to activate a draft connection of company A (INT-1a confirm 2,
+            // item 8: no test drove an unauthorized decider through the flow).
+            const handle = secret();
+            await admin.query(
+              "INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status) VALUES($1,$2,$3,$4,'Decider B','attended','active')",
+              [t1, env, managerB, randomBytes(32)],
+            );
+            await admin.query(
+              `INSERT INTO platform.staff_sessions(tenant_id,environment_id,principal_id,family_id,method,assurance,authenticated_at,last_activity,absolute_deadline,identity_digest,application_digest,handoff_deadline,browser_binding)
+              VALUES($1,$2,$3,gen_random_uuid(),'webauthn','user-verified-passkey',now(),now(),now()+interval '12 hours',$4,$5,now(),$6)`,
+              [
+                t1,
+                env,
+                managerB,
+                digest(handle),
+                digest(secret()),
+                randomBytes(32),
+              ],
+            );
+            const draft = await add(A, companyA, 'fake-books', 'realm-train8');
+            const outcome = await activate(A, companyA, draft, {
+              principal: managerB,
+              handle,
+            }).then(
+              () => 'activated',
+              (error: Error) => error.message,
+            );
+            assert.notEqual(
+              outcome,
+              'activated',
+              "company B's manager activated company A's connection through the proof flow",
+            );
+            const row = (
+              await admin.query<{ status: string; enabled_by: string | null }>(
+                'SELECT status, enabled_by FROM platform.connections WHERE connection_id=$1',
+                [draft],
+              )
+            ).rows[0]!;
+            assert.deepEqual(
+              { status: row.status, enabled_by: row.enabled_by },
+              { status: 'draft', enabled_by: null },
+              'a refused decision still moved the connection',
             );
           },
         );

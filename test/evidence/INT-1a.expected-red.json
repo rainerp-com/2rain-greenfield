@@ -964,6 +964,29 @@
           "file": "test/postgres/connection-core.test.ts",
           "name": "fix round 2: only a manager of the company in its tenant may decide a connection",
           "expected": "a member without the configure permission may decide a connection"
+        },
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "TRAIN-8: configure on another resource does not authorize a connection decision",
+          "expected": "configure on another resource authorized a connection decision"
+        }
+      ]
+    },
+    {
+      "name": "int1a-authority-resource",
+      "claim": "Only connector_configure on the connections resource itself authorizes a connection decision; configure on another resource does not (INT-1a confirm 2 item 8, TRAIN-8).",
+      "file": "db/migrations/0150_connection_core.sql",
+      "original": "      AND (dg.permission_id,dg.resource_id) = ('northstar.runtime:permission.connector_configure','northstar.runtime:connector.connections'))",
+      "replacement": "      AND dg.permission_id = 'northstar.runtime:permission.connector_configure')",
+      "test": {
+        "files": ["test/postgres/connection-core.test.ts"],
+        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "TRAIN-8: configure on another resource does not authorize a connection decision",
+          "expected": "configure on another resource authorized a connection decision"
         }
       ]
     },
@@ -982,6 +1005,11 @@
           "file": "test/postgres/connection-core.test.ts",
           "name": "fix round 2: only a manager of the company in its tenant may decide a connection",
           "expected": "company B's manager may decide company A's connection"
+        },
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "TRAIN-8: a signed-in decider without authority over the company is refused through the proof flow",
+          "expected": "company B's manager activated company A's connection through the proof flow"
         }
       ]
     },
