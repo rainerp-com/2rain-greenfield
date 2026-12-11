@@ -17,7 +17,7 @@ sources (results quoted in P1, R1 and G4). A second reviewer read my draft and a
 against the compiled catalog and the link rules, and for four statements to be corrected; both are done below.
 I = packages/postgres-provider/src/module-runtime-interpreter.ts
 D = packages/postgres-provider/src/document-attachments.ts
-M = db/migrations/0138_link_set_open_customer_links.sql
+M = db/migrations/0140_link_set_open_customer_links.sql
 R = packages/canonical-model/src/link-set-dependents.ts
 Line numbers are the branch tip.
 

@@ -1,7 +1,7 @@
 // postgres-suite: postgres-77 (estimate 300 s)
 /**
  * LINK-SET-LATER S2 (docs/design-notes/LINK-SET-LATER.md §3.5, §4, P5, A1b;
- * migration 0138): the count of open customer links a set would stop. It is
+ * migration 0140): the count of open customer links a set would stop. It is
  * keyed on the record and the link being set, independent of the issue
  * permission (C13), counts a decide or sign link on every set (C19), takes no
  * lock, and runs only for the runtime.

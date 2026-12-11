@@ -149,7 +149,7 @@
     {
       "name": "lsl2-c13-issue",
       "claim": "C13: the count a set discloses does not depend on the customer-link issue permission.",
-      "file": "db/migrations/0138_link_set_open_customer_links.sql",
+      "file": "db/migrations/0140_link_set_open_customer_links.sql",
       "original": "      AND platform.contact_link_stops_on_set(link.d,relation)\n",
       "replacement": "      AND platform.contact_link_stops_on_set(link.d,relation)\n      AND platform.document_granted(co::text,'northstar.contacts:permission.issue','northstar.contacts:resource.links')\n",
       "test": {
@@ -167,7 +167,7 @@
     {
       "name": "lsl2-c19-decide",
       "claim": "C19: an open decide link is counted for a set of ANY link of the record (decide re-checks the revision).",
-      "file": "db/migrations/0138_link_set_open_customer_links.sql",
+      "file": "db/migrations/0140_link_set_open_customer_links.sql",
       "original": "NOT IN ('view','submitFiles')\n",
       "replacement": "NOT IN ('view','submitFiles','decide')\n",
       "test": {
@@ -239,7 +239,7 @@
     {
       "name": "lsl2-g3-company",
       "claim": "G3: a member of another company cannot read the open-link count of this company's record.",
-      "file": "db/migrations/0138_link_set_open_customer_links.sql",
+      "file": "db/migrations/0140_link_set_open_customer_links.sql",
       "original": "        AND m.revoked_at IS NULL AND (m.legal_entity_id IS NULL OR m.legal_entity_id=co))\n",
       "replacement": "        AND m.revoked_at IS NULL)\n",
       "test": {
@@ -257,7 +257,7 @@
     {
       "name": "lsl2-g3-expired",
       "claim": "G3: an expired customer link is not counted as open.",
-      "file": "db/migrations/0138_link_set_open_customer_links.sql",
+      "file": "db/migrations/0140_link_set_open_customer_links.sql",
       "original": "      AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp()\n",
       "replacement": "      AND g.revoked_at IS NULL AND true\n",
       "test": {
@@ -275,7 +275,7 @@
     {
       "name": "lsl2-g6-lock",
       "claim": "G6: the count takes no lock, not even the staff clock advisory lock.",
-      "file": "db/migrations/0138_link_set_open_customer_links.sql",
+      "file": "db/migrations/0140_link_set_open_customer_links.sql",
       "original": "      AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp()\n",
       "replacement": "      AND g.revoked_at IS NULL AND g.expires_at>platform.staff_observed_time()\n",
       "test": {
