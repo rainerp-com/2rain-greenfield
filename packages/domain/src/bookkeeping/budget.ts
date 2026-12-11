@@ -370,15 +370,7 @@ export function bookkeepingBudgetDeclarations(
       entity('bookkeeping_budget_line', 'Budget line', line, 40),
     ],
     fields: [
-      field(
-        budget,
-        ids.fieldIds.name,
-        'Name',
-        10,
-        textType(120),
-        false,
-        true,
-      ),
+      field(budget, ids.fieldIds.name, 'Name', 10, textType(120), false, true),
       // The calendar year in which the fiscal year starts; the company's
       // fiscal_year_start_month places period 1.
       field(budget, ids.fieldIds.fiscalYear, 'Fiscal year', 20, {

@@ -89,6 +89,66 @@
       },
       {
         "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_budget_approve",
+        "resource": "northstar.app:entity.bookkeeping_budget"
+      },
+      {
+        "action": "archive",
+        "permissionId": "northstar.app:permission.bookkeeping_budget_archive",
+        "resource": "northstar.app:entity.bookkeeping_budget"
+      },
+      {
+        "action": "create",
+        "permissionId": "northstar.app:permission.bookkeeping_budget_create",
+        "resource": "northstar.app:entity.bookkeeping_budget"
+      },
+      {
+        "action": "archive",
+        "permissionId": "northstar.app:permission.bookkeeping_budget_line_archive",
+        "resource": "northstar.app:entity.bookkeeping_budget_line"
+      },
+      {
+        "action": "create",
+        "permissionId": "northstar.app:permission.bookkeeping_budget_line_create",
+        "resource": "northstar.app:entity.bookkeeping_budget_line"
+      },
+      {
+        "action": "read",
+        "permissionId": "northstar.app:permission.bookkeeping_budget_line_read",
+        "resource": "northstar.app:entity.bookkeeping_budget_line"
+      },
+      {
+        "action": "restore",
+        "permissionId": "northstar.app:permission.bookkeeping_budget_line_restore",
+        "resource": "northstar.app:entity.bookkeeping_budget_line"
+      },
+      {
+        "action": "update",
+        "permissionId": "northstar.app:permission.bookkeeping_budget_line_update",
+        "resource": "northstar.app:entity.bookkeeping_budget_line"
+      },
+      {
+        "action": "read",
+        "permissionId": "northstar.app:permission.bookkeeping_budget_read",
+        "resource": "northstar.app:entity.bookkeeping_budget"
+      },
+      {
+        "action": "restore",
+        "permissionId": "northstar.app:permission.bookkeeping_budget_restore",
+        "resource": "northstar.app:entity.bookkeeping_budget"
+      },
+      {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_budget_supersede",
+        "resource": "northstar.app:entity.bookkeeping_budget"
+      },
+      {
+        "action": "update",
+        "permissionId": "northstar.app:permission.bookkeeping_budget_update",
+        "resource": "northstar.app:entity.bookkeeping_budget"
+      },
+      {
+        "action": "transition",
         "permissionId": "northstar.app:permission.purchase_order_approve_line_changes",
         "resource": "northstar.app:entity.purchase_order"
       },

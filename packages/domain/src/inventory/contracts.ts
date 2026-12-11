@@ -206,6 +206,9 @@ export const LEGAL_ENTITY_FAMILY_MAP_V1 = Object.freeze([
   // declared company-ownership key for first-party entities is queued).
   { classification: 'entityOwned', familyId: 'bookkeeping_draft' },
   { classification: 'entityOwned', familyId: 'bookkeeping_draft_line' },
+  // BUDGET-1: a budget and its lines, owned by one company.
+  { classification: 'entityOwned', familyId: 'bookkeeping_budget' },
+  { classification: 'entityOwned', familyId: 'bookkeeping_budget_line' },
 ] as const satisfies readonly LegalEntityFamilyRuleV1[]);
 
 export const LEGAL_ENTITY_RELATION_SEMANTICS_V1 = Object.freeze([
@@ -418,6 +421,12 @@ export const LEGAL_ENTITY_RELATION_SEMANTICS_V1 = Object.freeze([
     semantics: 'sameEntity',
     sourceFamilyId: 'bookkeeping_draft_line',
     targetFamilyId: 'bookkeeping_draft',
+  },
+  // BUDGET-1: a budget line belongs to its budget's company.
+  {
+    semantics: 'sameEntity',
+    sourceFamilyId: 'bookkeeping_budget_line',
+    targetFamilyId: 'bookkeeping_budget',
   },
 ] as const satisfies readonly LegalEntityRelationRuleV1[]);
 

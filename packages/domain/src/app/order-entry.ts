@@ -1034,6 +1034,8 @@ export function orderEntrySurfaces(
     stock_count_line: 'stock_count',
     // A journal's lines belong to its draft (DOCUMENT-POSTING).
     bookkeeping_draft_line: 'bookkeeping_draft',
+    // A budget's lines belong to its budget (BUDGET-1).
+    bookkeeping_budget_line: 'bookkeeping_budget',
     // An invoice's lines, payments and credits belong to its workspace.
     customer_invoice_line: 'customer_invoice',
     customer_payment: 'customer_invoice',
@@ -1108,7 +1110,8 @@ export function orderEntrySurfaces(
               local === 'posted_stock_balance' ||
               local === 'inventory_value' ||
               local === 'customer_invoice' ||
-              local === 'vendor_bill'
+              local === 'vendor_bill' ||
+              local === 'bookkeeping_budget'
               ? 'operational'
               : owner || master
                 ? 'contextual'
@@ -1185,6 +1188,9 @@ export function orderEntrySurfaces(
         ? { label: 'Invoices' }
         : {}),
       ...(local === 'vendor_bill' && role === 'list' ? { label: 'Bills' } : {}),
+      ...(local === 'bookkeeping_budget' && role === 'list'
+        ? { label: 'Budgets' }
+        : {}),
     };
   });
 }

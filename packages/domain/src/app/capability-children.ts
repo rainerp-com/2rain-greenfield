@@ -27,6 +27,10 @@ const journalLines = child(
   'bookkeeping_draft_line',
   'bookkeeping_draft_line_draft',
 );
+const budgetLines = child(
+  'bookkeeping_budget_line',
+  'bookkeeping_budget_line_budget',
+);
 const reads: Record<string, readonly ChildRead[]> = {
   goods_receipt_post: [
     child('goods_receipt_line', 'goods_receipt_line_receipt'),
@@ -73,6 +77,9 @@ const reads: Record<string, readonly ChildRead[]> = {
   bookkeeping_draft_post: [journalLines],
   bookkeeping_draft_ready: [journalLines],
   bookkeeping_draft_reopen: [journalLines],
+  // A budget's moves read its lines; budgets never post (BUDGET-1).
+  bookkeeping_budget_approve: [budgetLines],
+  bookkeeping_budget_supersede: [budgetLines],
 };
 export function capabilityChildren(operation: string): readonly ChildRead[] {
   const declared = reads[operation];
