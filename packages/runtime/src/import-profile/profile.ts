@@ -264,8 +264,19 @@ const SECRET_STEMS = [
   'cardnumber',
   'cardno',
   'lockbox',
+  'driverlicen',
+  'driverslicen',
 ];
-const SECRET_TOKENS = new Set(['sin', 'ssn', 'card', 'pin', 'cvv', 'cvc']);
+// `dl` is a driver's licence number (AIM-0 gold: rental-repair "DL #").
+const SECRET_TOKENS = new Set([
+  'sin',
+  'ssn',
+  'card',
+  'pin',
+  'cvv',
+  'cvc',
+  'dl',
+]);
 
 const MAX_SAMPLES = 3;
 const MAX_SAMPLE_LENGTH = 64;

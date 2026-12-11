@@ -613,6 +613,24 @@
           "expected": "F15: title row taken as header"
         }
       ]
+    },
+    {
+      "name": "aim1b-dl-licence-secret",
+      "claim": "A driver's-licence column (AIM-0 gold: rental-repair \"DL #\") is secret: only its index and name are published, never its values.",
+      "file": "packages/runtime/src/import-profile/profile.ts",
+      "original": "  'cvc',\n  'dl',\n]);",
+      "replacement": "  'cvc',\n]);",
+      "test": {
+        "files": ["test/unit/import-profile.test.ts"],
+        "namePattern": "^the\\ AIM\\-0\\ corpus:\\ the\\ profiler\\ never\\ silently\\ contradicts\\ the\\ gold\\ answers$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/import-profile.test.ts",
+          "name": "the AIM-0 corpus: the profiler never silently contradicts the gold answers",
+          "expected": "rental-repair/customers: DL # not secret"
+        }
+      ]
     }
   ]
 }
