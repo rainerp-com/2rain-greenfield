@@ -1,7 +1,7 @@
 # BOM-1 — "Fill lines from a linked record": a Customize member that copies a linked record's lines × a quantity
 
 Status: AMENDED (fix round done; full CI rides a train)
-CI tier: full (pending)
+CI tier: pending full
 Base `origin/packet/TRAIN-3` `5ea65f0fd`. Design: `docs/design-notes/BOM-PLANNING.md` §3 and the design read (amendments 1-5, H7, H9)
 on `origin/packet/BOM-PLANNING-DESIGN` `eaeeffec`. No migration, no rung, no SQL, no Critical path. Stops: none.
 
@@ -61,7 +61,8 @@ line-fill-member and line-fill (X29, fixture refactored) green. regen-shared run
 ## Fix round (review `docs/execution/reviews/BOM-1-review.md`, findings 1-7)
 1 line number copy-only, apply refuses multiplying it, form-defaults test; 2 links by name, two-links test; 3 control above;
 4 option b above; 5 binder sets in offer and apply, line-total test; 6 shared source refused and not offered (design §3.4), test;
-7 replay resolves the link's type, retired-Pattern test. Gates: typecheck, eslint, prettier, test:unit, line-fill-member (pg),
+7 replay resolves the link's type, retired-Pattern test. Gates: typecheck, eslint, prettier; test:unit 1451/1472, the 21 the
+shallow-clone history commits (7900ebd04, 9853af4f7), green after fetching them (265/265 in those 18 files); line-fill-member (pg),
 rental-customize-discovery 52/52 (93 s file wall, 90 s per-compile limit unchanged), regen-shared (nothing to regenerate).
 
 ## Filed
