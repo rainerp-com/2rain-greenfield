@@ -91,7 +91,7 @@
       "name": "reverse-on-after-date",
       "claim": "A reverse-on date on or before the journal date is refused at post on the carded (reviewed) path, the only path that can schedule a reversal.",
       "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
-      "original": "  IF doc.reverse_on IS NOT NULL AND doc.reverse_on::date <= doc.civil::date THEN",
+      "original": "  IF doc.reverse_on IS NOT NULL AND north_star_internal.ledger_civil_date(doc.reverse_on) <= north_star_internal.ledger_civil_date(doc.civil) THEN",
       "replacement": "  IF false THEN",
       "test": {
         "files": ["test/postgres/ledger-cost-objects.test.ts"]
@@ -125,7 +125,7 @@
       "name": "reverse-not-before-date",
       "claim": "The worker never attempts, locks, holds or posts a reversal before its date in the company business day.",
       "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
-      "original": "      AND r.reverse_on <= (days->>(r.company_id::text))::date",
+      "original": "      AND r.reverse_on <= north_star_internal.ledger_civil_date(days->>(r.company_id::text))",
       "replacement": "      AND true",
       "test": {
         "files": ["test/postgres/ledger-document-post.test.ts"]
@@ -254,7 +254,7 @@
       "name": "reverse-closed-released",
       "claim": "A closed-period hold is retried once the closed date moves back below its reverse-on date.",
       "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
-      "original": "        OR r.reverse_on > coalesce(c.closed_through, '-infinity'::date))))",
+      "original": "        OR c.closed_through IS NULL OR r.reverse_on > c.closed_through)))",
       "replacement": "        OR false)))",
       "test": {
         "files": ["test/postgres/ledger-document-post.test.ts"]

@@ -385,7 +385,7 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
     RAISE EXCEPTION 'ledger.staleRevision'; END IF;
   IF doc.kind = b.binding#>>'{options,opening}' THEN RAISE EXCEPTION 'ledger.openingNotYet'; END IF;
   IF doc.kind IS DISTINCT FROM b.binding#>>'{options,manual}' THEN RAISE EXCEPTION 'ledger.invalidEntry'; END IF;
-  IF doc.reverse_on IS NOT NULL AND doc.reverse_on::date <= doc.civil::date THEN RAISE EXCEPTION 'ledger.reverseOnNotAfter'; END IF;
+  IF doc.reverse_on IS NOT NULL AND north_star_internal.ledger_civil_date(doc.reverse_on) <= north_star_internal.ledger_civil_date(doc.civil) THEN RAISE EXCEPTION 'ledger.reverseOnNotAfter'; END IF;
   -- Never silently: a reverse-on date posts only through a review card that names it
   -- (a cost-object or dimension binding has one; its digest covers the date).
   IF doc.reverse_on IS NOT NULL AND cost_link IS NULL THEN RAISE EXCEPTION 'ledger.reverseOnNeedsReview'; END IF;
@@ -507,7 +507,7 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
   IF doc.reverse_on IS NOT NULL THEN
     INSERT INTO platform.ledger_scheduled_reversals (tenant_id, environment_id, company_id, original_entry_id,
         currency_code, reverse_on, state)
-      VALUES (tenant, environment, company, entry, doc.currency, doc.reverse_on::date, 'due'); END IF;
+      VALUES (tenant, environment, company, entry, doc.currency, north_star_internal.ledger_civil_date(doc.reverse_on), 'due'); END IF;
   -- The state flip: exactly one row, pinned by record, company, revision,
   -- state and liveness.
   EXECUTE format('UPDATE north_star_module.%I SET %I = $5, %I = %I + 1 WHERE tenant_id = $1 AND environment_id = $2'
@@ -568,7 +568,6 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF released IS NULL THEN RETURN NULL; END IF;
   FOR co IN SELECT DISTINCT r.company_id FROM platform.ledger_scheduled_reversals r
       WHERE (r.tenant_id, r.environment_id) = (t, e) AND r.state <> 'posted'
-        AND r.reverse_on <= (now_ AT TIME ZONE 'UTC')::date + 2
       ORDER BY r.company_id LOOP
     <<business_day>> BEGIN
       days := days || jsonb_build_object(co::text, north_star_internal.ledger_business_day(co, now_));
@@ -578,10 +577,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   SELECT r.* INTO due FROM platform.ledger_scheduled_reversals r
       JOIN platform.ledger_companies c USING (tenant_id, environment_id, company_id)
     WHERE (r.tenant_id, r.environment_id) = (t, e)
-      AND r.reverse_on <= (days->>(r.company_id::text))::date
+      AND r.reverse_on <= north_star_internal.ledger_civil_date(days->>(r.company_id::text))
       AND (r.retry_after IS NULL OR r.retry_after <= now_)
       AND (r.state = 'due' OR (r.state = 'held' AND (r.held_reason NOT LIKE 'ledger.closedBooks%'
-        OR r.reverse_on > coalesce(c.closed_through, '-infinity'::date))))
+        OR c.closed_through IS NULL OR r.reverse_on > c.closed_through)))
     ORDER BY r.state = 'held', r.reverse_on, r.company_id, r.original_entry_id
     LIMIT 1 FOR UPDATE OF r SKIP LOCKED;
   IF NOT FOUND THEN RETURN day_fault; END IF;
