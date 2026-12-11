@@ -543,6 +543,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | addMeasureRevision | yes (choice) | yes | - |
 | saveListView | yes (schema) | yes | - |
 | addValidation | yes (choice) | no | - |
+| guardMove | yes (choice) | no | - |
 | addCalculatedDisplayField | yes (choice) | no | - |
 | addDerivedValue | yes (schema) | yes | - |
 | addMetricCard | yes (schema) | yes | - |
