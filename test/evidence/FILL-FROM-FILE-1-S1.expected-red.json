@@ -34,7 +34,7 @@
         {
           "file": "test/postgres/form-fill.test.ts",
           "name": "a fill writes no business record and a read stage is never claimable by a record write",
-          "expected": "The \"validate\" validation function is expected to return \"true\". Received false"
+          "expected": "The validation function is expected to return \"true\". Received false"
         }
       ]
     },
