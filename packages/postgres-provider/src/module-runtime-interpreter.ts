@@ -1,5 +1,6 @@
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import { requireNothingWaiting } from './line-stock-guard.js';
+import { requireAcyclicStructure } from './structure-guard.js';
 import {
   buildSearchKeyPredicate,
   keyReads,
@@ -4363,6 +4364,29 @@ async function prepareMutationOnClient(
   authorizeAggregate?: AggregateReadAuthorizer,
 ): Promise<MutationPreparation> {
   const kind = request.definition.effect.kind;
+  // BOM-3a: a list never contains itself. Every edge write (a line created
+  // or restored with its Sub-list set, a Sub-list set later, a list
+  // restored) is checked here, in this write's transaction, under the
+  // structure type's advisory key, before anything is written.
+  await requireAcyclicStructure(
+    client,
+    storage,
+    request.view.projections.operation.payload,
+    {
+      effectKind: kind,
+      entityId: entity.entityId,
+      recordId: input.recordId,
+      relations: input.relations,
+      linkSet: input.linkSet,
+      company: async () =>
+        input.editCompany ??
+        writerCompany(entity, input) ??
+        (entity.legalEntity && kind !== 'createRecordEffect'
+          ? await readRecordCompany(client, entity, input.recordId)
+          : null),
+    },
+    (code, message) => failure(code, message, request.definition.operationId),
+  );
   if (kind === 'setRelationEffect')
     return prepareLinkSet(
       client,

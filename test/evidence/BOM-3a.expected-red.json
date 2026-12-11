@@ -1,0 +1,304 @@
+{
+  "version": 1,
+  "packet": "BOM-3a",
+  "entries": [
+    {
+      "name": "bom3a-lock-removed",
+      "claim": "Claim 4 (I4, D7): two concurrent edge writes A→B and B→A cannot both commit; the structure type's advisory key serializes the check.",
+      "file": "packages/postgres-provider/src/structure-guard.ts",
+      "original": "      `SELECT pg_advisory_xact_lock(hashtextextended(",
+      "replacement": "      `SELECT pg_typeof(hashtextextended(",
+      "test": {
+        "files": ["test/postgres/structure.test.ts"],
+        "namePattern": "^BOM-3a: lines can contain another list, and a list never contains itself$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/structure.test.ts",
+          "name": "two people adding A→B and B→A at the same moment (a new line and a restored one): exactly one commits",
+          "expected": "^both racing edge writes committed"
+        }
+      ]
+    },
+    {
+      "name": "bom3a-line-restore-unchecked",
+      "claim": "Claim 3 (I4): restoring an archived line whose Sub-list link would close a loop is refused.",
+      "file": "packages/postgres-provider/src/structure-guard.ts",
+      "original": "          : storedValue;",
+      "replacement": "          : null;",
+      "test": {
+        "files": ["test/postgres/structure.test.ts"],
+        "namePattern": "^BOM-3a: lines can contain another list, and a list never contains itself$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/structure.test.ts",
+          "name": "a restored line that would close a loop is refused",
+          "expected": "^the restored line closing a loop was not refused"
+        }
+      ]
+    },
+    {
+      "name": "bom3a-list-restore-unchecked",
+      "claim": "Claim 3 (I4): restoring an archived list that would close a loop through it is refused.",
+      "file": "packages/postgres-provider/src/structure-guard.ts",
+      "original": "  if (\n    write.entityId === binding.entity &&\n    write.effectKind === 'restoreRecordEffect'\n  ) {",
+      "replacement": "  if (\n    false &&\n    write.effectKind === 'restoreRecordEffect'\n  ) {",
+      "test": {
+        "files": ["test/postgres/structure.test.ts"],
+        "namePattern": "^BOM-3a: lines can contain another list, and a list never contains itself$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/structure.test.ts",
+          "name": "a restored list that would close a loop is refused",
+          "expected": "^the restored list closing a loop was not refused"
+        }
+      ]
+    },
+    {
+      "name": "bom3a-item-loop-unchecked",
+      "claim": "Claim 3 (design read H1): two items whose lists name each other (an item line names the lists that make its item) are refused by name, as a Sub-list loop is.",
+      "file": "packages/postgres-provider/src/structure-read.ts",
+      "original": "             AND m.${storage.relation(list, binding.makes)} =\n                 l.${storage.relation(lines, binding.item)}`",
+      "replacement": "             AND false`",
+      "test": {
+        "files": ["test/postgres/structure.test.ts"],
+        "namePattern": "^BOM-3a: lines can contain another list, and a list never contains itself$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/structure.test.ts",
+          "name": "two items whose lists name each other are refused by name",
+          "expected": "^the item loop was not refused"
+        }
+      ]
+    },
+    {
+      "name": "bom3a-hop-company",
+      "claim": "Claim 6 (I3): every hop of the explosion stays in the list's stored company; another company's list under the same record ID is never counted.",
+      "file": "packages/postgres-provider/src/structure-read.ts",
+      "original": "          AND s.${storage.company(list)} = $1::uuid\n          AND s.${storage.archived(list)} IS NULL",
+      "replacement": "          AND (s.${storage.company(list)} = $1::uuid OR $1::uuid IS NOT NULL)\n          AND s.${storage.archived(list)} IS NULL",
+      "test": {
+        "files": ["test/postgres/structure-read.test.ts"],
+        "namePattern": "^BOM-3a: a list opens to every level, multiplied exactly, and refuses by name"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/structure-read.test.ts",
+          "name": "the explosion stays in the list's company: another company's list with the same ID is never counted",
+          "expected": "^another company's list was counted under this list"
+        }
+      ]
+    },
+    {
+      "name": "bom3a-hop-archived",
+      "claim": "Claim 7 (I6, D5): an archived sub-list met on the way refuses the read by name; it is never skipped.",
+      "file": "packages/postgres-provider/src/structure-read.ts",
+      "original": "          AND c.${storage.archived(list)} IS NULL`;",
+      "replacement": "`;",
+      "test": {
+        "files": ["test/postgres/structure-read.test.ts"],
+        "namePattern": "^BOM-3a: a list opens to every level, multiplied exactly, and refuses by name"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/structure-read.test.ts",
+          "name": "an archived sub-list met on the way refuses by name, never skipped",
+          "expected": "^the archived sub-list was not refused"
+        }
+      ]
+    },
+    {
+      "name": "bom3a-non-person-writer-unguarded",
+      "claim": "Claim 3 (amendment 9): a writer that is not a person typing a line (a line fill into the list type) is held to the check on the single line-write path.",
+      "file": "packages/postgres-provider/src/structure-guard.ts",
+      "original": "      const child = write.relations[binding.child];",
+      "replacement": "      const child = undefined as unknown;",
+      "test": {
+        "files": ["test/postgres/structure-writers.test.ts"],
+        "namePattern": "^BOM-3a: a line fill into the list type is held to the acyclic check$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/structure-writers.test.ts",
+          "name": "a fill that would make the target contain itself is refused, and stores nothing",
+          "expected": "^a fill making the target contain itself was not refused"
+        },
+        {
+          "file": "test/postgres/structure-writers.test.ts",
+          "name": "a fill that would close a longer loop is refused, naming the path",
+          "expected": "^a fill closing a longer loop was not refused"
+        }
+      ]
+    },
+    {
+      "name": "bom3a-rung-not-raised",
+      "claim": "Claim 2: a release that declares a structure asks for operation rung 110, so an older runtime that would skip the check refuses it.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "  if (declaresStructure(revision)) declared.push(STRUCTURE_OPERATION_READER);",
+      "replacement": "  if (declaresStructure(revision)) declared.push(0);",
+      "test": {
+        "files": ["test/unit/structure.test.ts"],
+        "namePattern": "^the member puts the binding on the lines create, and nowhere else$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/structure.test.ts",
+          "name": "the member puts the binding on the lines create, and nowhere else",
+          "expected": "^a release declaring a structure does not ask for its reader rung"
+        }
+      ]
+    },
+    {
+      "name": "bom3a-root-unchecked",
+      "claim": "Claim 7 (I6; fix round, finding 1): opening a list that is archived, in another company or missing refuses by name; it never answers 'no lines'.",
+      "file": "packages/postgres-provider/src/structure-read.ts",
+      "original": "  if (found.rows.length === 1 && root!.live) return;",
+      "replacement": "  if (found.rows.length >= 0) return;",
+      "test": {
+        "files": ["test/postgres/structure-read.test.ts"],
+        "namePattern": "^BOM-3a: a list opens to every level, multiplied exactly, and refuses by name"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/structure-read.test.ts",
+          "name": "the list opened must be live and in the company: archived, another company or missing refuses by name, never \"no lines\"",
+          "expected": "^the archived root list was not refused"
+        }
+      ]
+    },
+    {
+      "name": "bom3a-too-large-unchecked",
+      "claim": "Claim 7 (I5; fix round, finding 5): a read of more than 5 000 rows refuses by name; it is never truncated.",
+      "file": "packages/postgres-provider/src/structure-read.ts",
+      "original": "  if (raw.length > STRUCTURE_MAXIMUM_ROWS)",
+      "replacement": "  if (raw.length > STRUCTURE_MAXIMUM_ROWS * 2)",
+      "test": {
+        "files": ["test/postgres/structure-read.test.ts"],
+        "namePattern": "^BOM-3a: a list opens to every level, multiplied exactly, and refuses by name"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/structure-read.test.ts",
+          "name": "more than 5 000 rows refuses by name, never truncated",
+          "expected": "^a read over 5 000 rows was not refused by name"
+        }
+      ]
+    },
+    {
+      "name": "bom3a-batch-unchecked",
+      "claim": "Claim 7 (fix round, finding 5): a \"makes\" of zero or less refuses by name.",
+      "file": "packages/postgres-provider/src/structure-read.ts",
+      "original": "  if (unmade)\n",
+      "replacement": "  if (unmade && false)\n",
+      "test": {
+        "files": ["test/postgres/structure-read.test.ts"],
+        "namePattern": "^BOM-3a: a list opens to every level, multiplied exactly, and refuses by name"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/structure-read.test.ts",
+          "name": "a \"makes\" of zero refuses by name",
+          "expected": "^a zero \"makes\" was not refused by name"
+        }
+      ]
+    },
+    {
+      "name": "bom3a-quantity-unchecked",
+      "claim": "Claim 7 (fix round, finding 5): a line without a quantity refuses by name.",
+      "file": "packages/postgres-provider/src/structure-read.ts",
+      "original": "  if (empty)\n",
+      "replacement": "  if (empty && false)\n",
+      "test": {
+        "files": ["test/postgres/structure-read.test.ts"],
+        "namePattern": "^BOM-3a: a list opens to every level, multiplied exactly, and refuses by name"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/structure-read.test.ts",
+          "name": "a line without a quantity refuses by name",
+          "expected": "^a line without a quantity was not refused by name"
+        }
+      ]
+    },
+    {
+      "name": "bom3a-makes-set-later-unchecked",
+      "claim": "Claim 3 (fix round, finding 3): setting \"Makes item\" later on a list, which makes every live line naming that item name the list, is checked; a set that closes a loop is refused by name.",
+      "file": "packages/postgres-provider/src/structure-guard.ts",
+      "original": "    write.linkSet?.relationId === itemLinks.makes &&",
+      "replacement": "    write.linkSet?.relationId === binding.child &&",
+      "test": {
+        "files": ["test/postgres/structure-writers.test.ts"],
+        "namePattern": "^BOM-3a: a line fill into the list type is held to the acyclic check$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/structure-writers.test.ts",
+          "name": "setting \"Makes item\" later on a list that names that item is refused: it cannot contain itself",
+          "expected": "^makes-set-later self loop was not refused"
+        },
+        {
+          "file": "test/postgres/structure-writers.test.ts",
+          "name": "setting \"Makes item\" later that closes a loop through two items is refused, naming the path",
+          "expected": "^makes-set-later loop was not refused"
+        }
+      ]
+    },
+    {
+      "name": "bom3a-stored-cycle-unchecked",
+      "claim": "Claim 3 (I4; fix round, finding 4): lines that already loop when a structure is declared or changed refuse its activation, naming the loop.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "    if (loop)\n      throw new CustomizationServiceRefusal(",
+      "replacement": "    if (loop && false)\n      throw new CustomizationServiceRefusal(",
+      "test": {
+        "files": ["test/postgres/structure.test.ts"],
+        "namePattern": "^BOM-3a: lines can contain another list, and a list never contains itself$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/structure.test.ts",
+          "name": "lines that already loop when the structure is declared refuse its activation, naming them; once one is removed it activates",
+          "expected": "^lines stored in a loop did not refuse the activation"
+        }
+      ]
+    },
+    {
+      "name": "bom3a-form-makes-dropped",
+      "claim": "Claim 8 (fix round, finding 2): the Customize form can say which item a list makes, so a form-built structure carries the item-loop guard.",
+      "file": "apps/web/src/customize-screen.ts",
+      "original": "        ...(form.makes ? { makes: String(form.makes) } : {}),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/structure.test.ts"],
+        "namePattern": "^the Customize screen offers the form, and the form drafts a member that applies$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/structure.test.ts",
+          "name": "the Customize screen offers the form, and the form drafts a member that applies",
+          "expected": "^the form-built structure has no \"makes\" link"
+        }
+      ]
+    },
+    {
+      "name": "bom3a-redeclare-refused",
+      "claim": "Claim 8 (fix round, finding 2): a declared structure can change: declared again, the member replaces the binding on the same create.",
+      "file": "packages/customization/src/apply/structure.ts",
+      "original": "  const create = creates[0]!;\n",
+      "replacement": "  const create = creates[0]!;\n  if (create.structure !== undefined) return invalid('already declared');\n",
+      "test": {
+        "files": ["test/unit/structure.test.ts"],
+        "namePattern": "^declared again, the member replaces the structure on the same create \\(fix round, finding 2\\)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/structure.test.ts",
+          "name": "declared again, the member replaces the structure on the same create (fix round, finding 2)",
+          "expected": "^declared again, the member was refused"
+        }
+      ]
+    }
+  ]
+}

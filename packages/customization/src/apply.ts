@@ -65,6 +65,7 @@ import { addRatePlanVersion } from './apply/rate-plan.js';
 import { bindRatePlan } from './apply/billing-binding.js';
 import { declareLineStock } from './apply/line-stock.js';
 import { declareLineFill } from './apply/line-fill.js';
+import { declareStructure } from './apply/structure.js';
 import { addTimeEntries, setTimeClockRules } from './apply/time-clock.js';
 import { addWorkLog } from './apply/work-log.js';
 import { declareDocumentGeneration } from './apply/document-generation.js';
@@ -298,6 +299,8 @@ export function applyOne(
       return declareLineStock(authored, patch, previous);
     case 'declareLineFill':
       return declareLineFill(authored, patch);
+    case 'declareStructure':
+      return declareStructure(authored, patch);
     case 'addTimeEntries':
       return addTimeEntries(authored, patch, previous);
     case 'setTimeClockRules':
