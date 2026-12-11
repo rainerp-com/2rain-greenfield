@@ -72,6 +72,14 @@ import {
   type CustomerUploadTarget,
 } from '../../../packages/customization/src/customer-link.js';
 import type { DocumentTemplateTarget } from '../../../packages/customization/src/targets.js';
+import {
+  lineFillSentences,
+  type LineFillOffer,
+} from '../../../packages/customization/src/line-fill.js';
+import {
+  parseCustomizationPatch,
+  type CustomizationPatch,
+} from '../../../packages/customization/src/patch.js';
 import { slug } from '../../../packages/customization/src/apply.js';
 import {
   RATIO_MAXIMUM_PLACES,
@@ -131,6 +139,7 @@ interface CustomizationStatus {
   readonly patches: readonly ScreenPatch[];
 }
 interface CustomizationTargets {
+  readonly lineFills?: ServiceTargets['lineFills'];
   readonly workLogs?: ServiceTargets['workLogs'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
   readonly timeClockRules?: ServiceTargets['timeClockRules'];
@@ -471,6 +480,18 @@ export async function renderCustomizeScreen(
           'Add validation',
           validationForm(await loadTargets(), validation),
         );
+      const fillOffer = url.searchParams.get('lineFill');
+      if (fillOffer !== null) {
+        const offer = (await loadTargets()).lineFills?.find(
+          (o) => o.key === fillOffer,
+        );
+        return offer
+          ? page('Fill lines from a linked record', lineFillEditor(offer))
+          : page(
+              'Not drafted',
+              `${pageHeading('This change cannot be drafted')}<p>This fill is no longer offered.</p>${backLink()}`,
+            );
+      }
       const ratio = url.searchParams.get('ratio');
       if (ratio)
         return page(
@@ -501,6 +522,27 @@ export async function renderCustomizeScreen(
           return drafted(
             await service.draft(offer.change, 'visualBuilder'),
             `<section class="panel" aria-label="Time entries preview"><ul>${words.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul></section>`,
+          );
+        }
+        // BOM-1: a fill of a record's lines from a linked record, from the
+        // owner's answers over one listed offer (the server records its ID).
+        if (submission.kind === 'declareLineFill') {
+          const offer = ((await loadTargets()).lineFills ?? []).find(
+            (o) => o.key === submission.offer,
+          );
+          const fill = offer
+            ? lineFillSubmission(offer, submission)
+            : 'This fill is no longer offered.';
+          if (typeof fill === 'string')
+            return page(
+              'Not drafted',
+              `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(fill)}</p>${backLink()}`,
+            );
+          return drafted(
+            await service.draft(fill.member, 'visualBuilder'),
+            `<section class="panel" aria-label="Fill preview"><ul>${fill.sentences
+              .map((w) => `<li>${escapeHtml(w)}</li>`)
+              .join('')}</ul></section>`,
           );
         }
         // WORK-LOG §5.3: the block, from the owner's answers. Ids are derived
@@ -911,6 +953,7 @@ function overviewGroups(
         laterLinkForm(targets) +
         timeEntriesForm(targets) +
         workLogForm(targets) +
+        lineFillForm(targets) +
         fieldForm(targets) +
         addressFieldForms(targets) +
         choiceForm(targets),
@@ -1986,6 +2029,8 @@ function describe(patch: PatchSummary): string {
       return 'Rate plan binding (prices and Generate charges)';
     case 'declareLineStock':
       return 'Lines take stock';
+    case 'declareLineFill':
+      return 'Fill lines from a linked record';
     case 'declareDocumentGeneration':
       return `Button that creates one record from another “${label}”`;
     case 'addRecordType':
@@ -3083,4 +3128,98 @@ function workLogForm(targets: CustomizationTargets): string {
   if (!open.length) return '';
   const suggested = SUGGESTED_WORK_LOG_CHOICES.categories.labels.join(', ');
   return `<form method="post"><fieldset class="panel"><legend>Work log</legend><p>Let people keep a work log on a record type you built: each entry records who wrote it and when, and is never edited or deleted. Customers never see it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addWorkLog"><label>Record type <select name="entityId">${open.map((t) => `<option value="${escapeHtml(t.entityId)}">${escapeHtml(t.label)}</option>`).join('')}</select></label><label>What is the section called? <input name="label" maxlength="40" value="Work log"></label><label>Do entries need a kind? <select name="kinds"><option value="none">No</option><option value="optional" selected>Optional</option><option value="required">Required</option></select></label><label>Kinds (up to 8, separated by commas) <input name="kindNames" value="${escapeHtml(suggested)}"></label><label>Who can add entries? <select name="writers"><option value="permitted" selected>Anyone given permission</option><option value="permittedLinkedWorkers">Only people linked to a worker</option></select></label><button>Add Work log</button></fieldset></form>`;
+}
+
+/** BOM-1: "Fill lines from a linked record", one link per listed offer. */
+function lineFillForm(targets: CustomizationTargets): string {
+  const offers = targets.lineFills ?? [];
+  if (!offers.length) return '';
+  return `<fieldset class="panel"><legend>Fill lines from a linked record</legend><p>Let a record you built fill its lines from the lines of the record one of its links names, multiplied by a quantity: a work order from its parts list, a quote from a kit.</p><ul>${offers
+    .map(
+      (o) =>
+        `<li><a href="/?customize&amp;lineFill=${encodeURIComponent(o.key)}">${escapeHtml(`${o.recordLabel}: fill from its ${o.sourceLabel}`)}</a></li>`,
+    )
+    .join('')}</ul></fieldset>`;
+}
+
+/** BOM-1: the questions for one offer (design §3.1). */
+export function lineFillEditor(offer: LineFillOffer): string {
+  const options = (choices: readonly { id: string; label: string }[]) =>
+    choices
+      .map(
+        (c) =>
+          `<option value="${escapeHtml(c.id)}">${escapeHtml(c.label)}</option>`,
+      )
+      .join('');
+  const pairs = offer.pairs
+    .map(
+      (p, i) =>
+        `<label>${escapeHtml(p.label)} <select name="pair${String(i)}"><option value="copy"${p.number ? '' : ' selected'}>Copy</option>${p.number ? '<option value="multiply" selected>Multiply</option>' : ''}<option value="skip">Leave out</option></select></label>`,
+    )
+    .join('');
+  const states = offer.states
+    .map(
+      (s, i) =>
+        `<label><input type="checkbox" name="state${String(i)}" value="${escapeHtml(s.id)}"${i === 0 ? ' checked' : ''}> ${escapeHtml(s.label)}</label>`,
+    )
+    .join(' ');
+  return `<form method="post"><fieldset class="panel"><legend>${escapeHtml(`${offer.recordLabel}: fill lines from its ${offer.sourceLabel}`)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineFill"><input type="hidden" name="offer" value="${escapeHtml(offer.key)}"><label>How many to make <select name="quantity">${options(offer.quantities)}</select></label><label>How many one ${escapeHtml(offer.sourceLabel)} makes <select name="batch"><option value="">One</option>${options(offer.batches)}</select></label>${pairs}<p>Offer the button while the ${escapeHtml(offer.recordLabel)} is</p>${states}<button class="primary-action">Review fill</button></fieldset></form>${backLink()}`;
+}
+
+/** BOM-1: the member and its preview from the answers, or a sentence. */
+export function lineFillSubmission(
+  offer: LineFillOffer,
+  form: Readonly<Record<string, string>>,
+):
+  | {
+      readonly member: CustomizationPatch;
+      readonly sentences: readonly string[];
+    }
+  | string {
+  const quantity = offer.quantities.find((c) => c.id === form.quantity);
+  const batch = form.batch
+    ? offer.batches.find((c) => c.id === form.batch)
+    : undefined;
+  if (!quantity || (form.batch && !batch))
+    return 'Choose a listed quantity and batch.';
+  const chosen = offer.pairs.flatMap((p, i) => {
+    const answer = form['pair' + String(i)] ?? 'skip';
+    return answer === 'skip'
+      ? []
+      : [{ pair: p, scaled: answer === 'multiply' && p.number }];
+  });
+  const states = offer.states.filter(
+    (s, i) => form['state' + String(i)] === s.id,
+  );
+  if (!chosen.length) return 'Choose at least one field to copy.';
+  if (!states.length) return 'Choose at least one state.';
+  const member = parseCustomizationPatch({
+    kind: 'declareLineFill',
+    schemaVersion: 'v6',
+    recordType: offer.recordType,
+    lines: offer.lines,
+    sourceLink: offer.sourceLink,
+    sourceLines: offer.sourceLines,
+    quantity: quantity.id,
+    ...(batch ? { batch: batch.id } : {}),
+    map: chosen.map(({ pair, scaled }) => ({
+      from: pair.from,
+      to: pair.id,
+      scaled,
+    })),
+    states: states.map((s) => s.id),
+  });
+  if (member.status !== 'parsed') return 'This fill cannot be drafted.';
+  return {
+    member: member.patch,
+    sentences: lineFillSentences({
+      recordLabel: offer.recordLabel,
+      sourceLabel: offer.sourceLabel,
+      quantityLabel: quantity.label,
+      batchLabel: batch?.label ?? null,
+      multiplied: chosen.filter((c) => c.scaled).map((c) => c.pair.label),
+      copied: chosen.filter((c) => !c.scaled).map((c) => c.pair.label),
+      stateLabels: states.map((s) => s.label),
+    }),
+  };
 }
