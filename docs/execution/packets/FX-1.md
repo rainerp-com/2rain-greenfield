@@ -1,7 +1,7 @@
 # FX-1 — every entry carries its home currency and a frozen rate; every line a home amount the one writer computes
 
-Status: IN PROGRESS
-CI tier: pending full (rides a train)
+Status: BUILT (full CI rides a train)
+CI tier: pending full
 Critical paths: `db/migrations/0143_ledger_home_amounts.sql` (new; replaces `ledger_write_entry` and `ledger_entry_balanced`). Branch `packet/FX-1` from origin/main `f7375bdf2`, merged (never rebased) origin/packet/ME-1a `fc64e264e` and origin/packet/FX-RATES `14c84d528`. Stops: none.
 Authority: GL-CLOSE-FX design §4-§7 and its read (amendments 9-11, 14, 28; owner D1 signed 2026-12-11: convert into the home currency per ADR-0093 as amended); MULTI-ENTITY addendum read (23, 28, 33 adopted; none names FX-1's scope); ME-1a (home currency, provisional unless the owner chose it); FX-RATES (lookup).
 
@@ -31,16 +31,26 @@ Stock: nothing here moves stock; no unit invariant is owed.
 - FX-RATES' migration renumbered 0141 -> 0142 at the merge (regen-shared --after-merge origin/packet/ME-1a); FX-1 is 0143. All renumber at train integration.
 - Tests that posted USD/EUR in a defaulted company now name the owner's CAD and record rates (ledger-report-reads); ME-1a seeds name the new columns; the ME-1a migration test stops before 0143.
 
-## Controls
-PENDING
+## Controls (test/evidence/FX-1.expected-red.json; `check-expected-red.sh --run` all 21: 21/21 reproduced and restored at 27ac8b5f1)
+- I2-I5/D5: fx1-home-unbalanced, fx1-home-amount-recomputed (off by 0.01 commits), fx1-rounding-bound, fx1-home-only-on-fx-kinds (28), fx1-rounding-only-foreign, fx1-home-rate-one, fx1-half-even, fx1-rounding-line-no-amount, fx1-caller-home-refused.
+- Amendment 10/28: fx1-home-digest-unchanged. Amendment 14/28: fx1-mirror-copies-rate (void and rate-correction tests; re-lookup refused by I4 since homes are copied).
+- ME-1a/rates: fx1-provisional-converts-nothing, fx1-owed-posts-nothing, fx1-rate-refusal-propagates (missing never 1).
+- Storage: fx1-entry-names-company-home, fx1-projection-home, fx1-exchange-key, fx1-revaluation-key, fx1-rounding-account-locked.
+- Backfill: fx1-backfill-stops, fx1-backfill-balances (both pinned unclassified in the live-target gate; CLASSIFIED 737).
+- Re-pointed to 0143 (live writer/trigger/constraints): 31 controls of ACCOUNTING-1-s1a-i/ii, G12, X21, X22, each run red and restored. ledger-balance-sum and ledger-books-not-started now name the assertion: FX-1's I2 and owed refusal also refuse them, under another name. ledger-balanced-definer moved from 0074's ALTER onto 0143 (anchored off `$$`: the runner's replace turns `$$` into `$`).
+- Note: fx1-rounding-bound and fx1-rounding-only-foreign are implied by I4+I2; their reds show the named refusal changes, not a commit.
 
-## Gates
-PENDING
+## Gates (local, sandbox PostgreSQL 16, Node 22, head 27ac8b5f1)
+- typecheck green; `pnpm lint` (eslint .) green; `prettier --check .` green; `regen-shared --check` current; live-target gate 13/13.
+- test:unit 1552/1552 (11 min 6 s); rental-customize-discovery 52/52, file 95 s, its 90 s limit unchanged and passing.
+- PostgreSQL (fake-docker recipe), all green: ledger-home-amounts 18 (new, postgres-64, ~5 s), ledger-journal-core 41, ledger-home-currency 10, ledger-books-by-hand 55, ledger-report-reads 9, ledger-cost-objects 5, stock-ledger-gates 7, stock-accounting-rails 18, dated-factors 12, migrations 10, application-grants 4, open-item-issue-confirmation 3, open-item-payable-posting 8, open-item-taxed-posting 10, open-item-posting 9, ledger-document-post 13, billing-supply-posting 3, rental-invoice-journey 5, hosted-card-collection 1 (after unshallowing the clone), dispatch-exact-set-serving 2, workflow-engine-transition 7, open-items 17, customer-credit 3, open-item-accounts 10, document-tax 14.
+- Snapshots: db/schema.snapshot.json regenerated (FX-1 objects only); fresh-tenant full-replay regenerated, identical.
+- Full CI: not run (rides a train).
 
 ## Test it yourself
 ```bash
 mkdir -p /tmp/fakebin && ln -sf $PWD/scripts/dev/fake-docker.sh /tmp/fakebin/docker
-PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/ledger-home-amounts.test.ts   # 20 pass
+PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/ledger-home-amounts.test.ts   # 18 pass
 node --import tsx --test test/unit/ledger-fx-oracle.test.ts                                   # 5 pass
 PATH=/tmp/fakebin:$PATH bash scripts/check-expected-red.sh --run fx1-mirror-copies-rate        # MUTATION_RED, restored
 ```
@@ -50,3 +60,7 @@ Expected: USD 100.00 on 2026-02-03 at the 02-02 rate 1.35 stores CAD 135.00 with
 - FX-READ: home unit on TB/GL detail through the `unit` seam; show the rounding line in home.
 - FX-2: the owner's rate-source setting replaces the fixed `bankOfCanada`; rate operations (no caller records a rate yet, so foreign entries refuse `ledger.rateMissing` until FX-2).
 - ADR-0093 D1 amendment text (owed by the OWNER-DECISIONS docs lane, amendment 34) must state the half-even line rule and the rounding line.
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"FX-1","base":"beed4b372c73b80172fd0b9505d3d0f4909e32e0","head":"27ac8b5f133fbcdd37b31144a0182b901a6a453a","changedPaths":["db/migrations/0143_ledger_home_amounts.sql","db/schema.snapshot.json","package.json","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/evidence/ACCOUNTING-1-s1a-i.expected-red.json","test/evidence/ACCOUNTING-1-s1a-ii.expected-red.json","test/evidence/FX-1.expected-red.json","test/evidence/G12-DOCUMENT-POST-s1.expected-red.json","test/evidence/X21-S1-COST-OBJECT.expected-red.json","test/evidence/X22-S1A-GATES.expected-red.json","test/helpers/ledger-fx-oracle.ts","test/helpers/reachability-producers.ts","test/postgres/ledger-books-by-hand.test.ts","test/postgres/ledger-home-amounts.test.ts","test/postgres/ledger-home-currency.test.ts","test/postgres/ledger-journal-core.test.ts","test/postgres/ledger-report-reads.test.ts","test/unit/ledger-fx-oracle.test.ts"],"symbols":[{"path":"test/helpers/ledger-fx-oracle.ts","name":"homeAmount"},{"path":"test/helpers/ledger-fx-oracle.ts","name":"convertEntry"},{"path":"test/helpers/ledger-fx-oracle.ts","name":"residueBound"}]}
+```
