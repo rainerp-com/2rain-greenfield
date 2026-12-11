@@ -48,11 +48,32 @@ const tie = z.object({
   evidence: decimal,
   ledger: decimal,
   difference: decimal,
+  /** The part of the difference explained by documents listed in `timing`. */
+  timing: decimal,
+  /** difference minus timing: what no listed document explains. */
+  unexplained: decimal,
+});
+const timing = z.object({
+  /** 'return': counted in this period, posted in another; 'ledger': the reverse. */
+  inPeriod: z.enum(['return', 'ledger']),
+  event: z.enum(['issue', 'withdrawal']),
+  day,
+  entryDay: day,
+  entryNumber: z.string(),
+  direction: z.enum(['output', 'input']),
+  effect: z.enum(['charge', 'credit']),
+  currency: z.string(),
+  tax: decimal,
+  sourceTypeId: z.string().nullable(),
+  recordId: z.uuid().nullable(),
+  withheld: z.boolean(),
 });
 const document = z.object({
   event: z.enum(['issue', 'withdrawal']),
   day,
   taxPoint: day,
+  /** The accounting date of the event's journal entry, when it has one. */
+  entryDay: day.nullable(),
   direction: z.enum(['output', 'input']),
   effect: z.enum(['charge', 'credit']),
   currency: z.string(),
@@ -91,6 +112,8 @@ const page = z.object({
   gst: z.array(gst),
   pst: z.array(pst),
   tieOut: z.array(tie),
+  timing: z.array(timing).max(500),
+  timingOmitted: z.int().min(0),
   unattributed: z.array(
     z.object({
       currency: z.string(),
@@ -105,10 +128,32 @@ const page = z.object({
 });
 export type TaxReturnPage = z.infer<typeof page>;
 
-/** The parsed page, or null for a refusal, a narrow answer or a bad shape. */
+/**
+ * What the read answered: `refused` (no access, a bad period or an unknown
+ * company: the SQL returns NULL), `narrow` (more than the read will carry; a
+ * shorter period helps) or the page. A shape this module does not know throws:
+ * it is a defect, never an empty return.
+ */
+export type TaxReturnAnswer =
+  | { readonly kind: 'refused' }
+  | { readonly kind: 'narrow' }
+  | { readonly kind: 'page'; readonly page: TaxReturnPage };
+
+export function taxReturnAnswer(raw: unknown): TaxReturnAnswer {
+  if (raw === null || raw === undefined) return { kind: 'refused' };
+  if (
+    typeof raw === 'object' &&
+    (raw as { kind?: unknown }).kind === 'narrow' &&
+    Object.keys(raw).length === 1
+  )
+    return { kind: 'narrow' };
+  return { kind: 'page', page: page.parse(raw) };
+}
+
+/** The page, or null when the read refused or asked for a narrower period. */
 export function taxReturnFigures(raw: unknown): TaxReturnPage | null {
-  const parsed = page.safeParse(raw);
-  return parsed.success ? parsed.data : null;
+  const answer = taxReturnAnswer(raw);
+  return answer.kind === 'page' ? answer.page : null;
 }
 
 /**
@@ -136,12 +181,16 @@ export function gstReturnLines(row: TaxReturnPage['gst'][number]) {
   }));
 }
 
-/** True when every tie-out row and the coverage count are clean. */
+/**
+ * True when nothing is unexplained: no document without an entry, no
+ * component-less tax line, and every tie-out row's unexplained part is zero.
+ * Timing (listed per document) is explained and does not make a return unclean.
+ */
 export function taxReturnTies(p: TaxReturnPage): boolean {
   return (
     p.coverage.documentsWithoutEntry === 0 &&
     p.coverage.withdrawalsWithoutEntry === 0 &&
     p.unattributed.length === 0 &&
-    p.tieOut.every((r) => /^-?0(\.0+)?$/u.test(r.difference))
+    p.tieOut.every((r) => /^-?0(\.0+)?$/u.test(r.unexplained))
   );
 }
