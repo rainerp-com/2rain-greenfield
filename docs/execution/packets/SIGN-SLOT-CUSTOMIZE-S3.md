@@ -1,6 +1,6 @@
 # SIGN-SLOT-CUSTOMIZE-S3 — The owner adds a customer signature from the Customize screen, and the assistant drafts the same; nobody types an ID or a revision
 
-Status: STOP
+Status: AMENDED (compile fits on TRAIN-2; full CI rides an integration train; Critical confirm read owed)
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48653951248
 
 Tier: FULL review later (owner brief). Branch `packet/SIGN-SLOT-CUSTOMIZE-S3`, **stacked on `packet/SIGN-SLOT-CUSTOMIZE-S2` (#252)** (merged in, not rebased); PR base `main`. No migration, no reader rung, no table, no new PostgreSQL shard (one subtest added to S2's shard-79 file). Design: `docs/design-notes/SIGN-SLOT-CUSTOMIZE.md` §3.1, §5.1, §5.4, §5.5. Closes walkthrough re-audit item 1 (`addDocumentField` signature was hand-typed JSON only).
@@ -55,3 +55,10 @@ sign-slot-floor-form (PG, `test/postgres/signature-slot-consent-floor.test.ts`: 
 ## Owed (S3b, before the full review closes)
 - §6 record section: the two cause-specific ended sentences (application changed / consent changed to revision N; this slice shows the generic K3 sentence for every dead invitation), *Not signed; this slot is retired.*, the obligations-driven section (`sign-slot-retired-history`, record half of `sign-slot-rollback`), the confirmation line naming the consent, the contact page `lang`.
 - `sign-slot-signable-target` control and the Playwright walkthrough (§10).
+
+## Continue (2026-12-10)
+- Merged `origin/packet/TRAIN-2` (d4b60881, PR #270: COMPILE-PERF-1 and S2) two-parent at `8a31c037`; shared files mechanically (TRAIN-2 side, then `regen-shared.mjs`: `signature-slot-form` in `test:unit`, CLASSIFIED 689); `renumber-rungs --base origin/packet/TRAIN-2`: nothing to move; no migration. No limit, timeout or budget changed (sandbox 90 s per request).
+- `rental-customize-discovery.test.ts` 54/54, twice alone (94.6 s file). Slowest isolated compile (per `compileInSandbox` request, timed outside the test): **22.1 s** alone (full chain + probe; 21.5-22.1 s, the BILLING-BINDINGS subtest is two of them, 43.2 s); **32.0 s** with three copies of the file at once on 4 cores (CI's contention; the subtest 61-63 s). Before COMPILE-PERF-1 the same compile was 87.7 s here.
+- CI's restored-run failures are not product defects: locally `sign-slot-floor`, `sign-slot-wrong-signer`, `sign-slot-retired-no-link-sql` and `sign-slot-floor-form` each reproduce the declared kill and restore (12 passing). The floor time-out is the 40-minute step holding two full shard-79 runs (9 m 05 s each here alone, ~18 m per control two at a time); wrong-signer and retired-no-link-sql failed on the 1024 MB volume (53100), fixed at ba3721536 by 2048 MB; their re-dispatch 48668270654 was still running at this commit.
+- Local (Node 22.23.5, PostgreSQL 16): tsc (both configs), eslint, prettier clean on the changed files; `signature-slot-form.test.ts` 18/18; `signature-slot-consent-floor.test.ts` 12/12; unit controls `floor-drafter`, `invitation-ended`, `who-signs` reproduced and restored.
+- Owed (S3b) not done here, none is small inside S3's files: cause-specific ended sentences need a cause from S2's SQL (`0138`, Critical); retired line, obligations-driven section, consent confirmation line belong to the §6 record section; contact page `lang` is `apps/api/src/contact-http.ts` (not S3's) and its payload has no locale; `sign-slot-signable-target` control; the §10 Playwright walkthrough. Also P5, P6 (text never reached the lane).
