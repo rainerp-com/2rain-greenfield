@@ -34,6 +34,7 @@ export const reachabilityProducers = [
     'test/unit/line-stock-customize.test.ts',
     'test/unit/booking-slot-tracked.test.ts',
     'test/unit/linked-step.test.ts',
+    'test/unit/linked-step-return.test.ts',
     'test/unit/booking-slot-ui.test.ts',
     'test/unit/time-clock-customize.test.ts',
     'test/unit/time-clock-web.test.ts',
@@ -116,6 +117,8 @@ export const reachabilityProducers = [
     'test/unit/record-writer-request-key.test.ts',
     'test/unit/remerge-packet.test.ts',
     'test/unit/rental-customize-discovery.test.ts',
+    'test/unit/fab-project-discovery.test.ts',
+    'test/unit/fab-gaps-2.test.ts',
     'test/unit/request-work-meter.test.ts',
     'test/unit/resolved-values.test.ts',
     'test/unit/sales-definition.test.ts',
@@ -144,8 +147,11 @@ export const reachabilityProducers = [
     'test/unit/signature-receipt.test.ts',
     'test/unit/signature-slot-admission.test.ts',
     'test/unit/signature-slot-customize.test.ts',
+    'test/unit/signature-slot-consent-plan.test.ts',
     'test/unit/contract-signing-http.test.ts',
     'test/unit/search-key.test.ts',
+    'test/unit/regen-shared.test.ts',
+    'test/unit/ai-coverage-reachability.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
@@ -239,6 +245,10 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-75', 'postgres', 'test:postgres:75'),
   // LINK-SET-LATER-S1: shard 76.
   postgresSuiteProducer('postgres-76', 'postgres', 'test:postgres:76'),
+  // SIGN-SLOT-CUSTOMIZE-S2: shard 79 (77-78 are held by parallel lanes).
+  postgresSuiteProducer('postgres-79', 'postgres', 'test:postgres:79'),
+  // LINKED-STEP-S2: shard 80 (76-79 are held by parallel lanes).
+  postgresSuiteProducer('postgres-80', 'postgres', 'test:postgres:80'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',
