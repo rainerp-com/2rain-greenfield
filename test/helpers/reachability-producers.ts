@@ -162,6 +162,7 @@ export const reachabilityProducers = [
     'test/unit/cca-pool.test.ts',
     'test/unit/xlsx-writer.test.ts',
     'test/unit/report-pivot.test.ts',
+    'test/unit/ai-import-corpus.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
