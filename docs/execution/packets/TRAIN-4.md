@@ -1,7 +1,7 @@
 # TRAIN-4 - integration train: 6 packets (1 migration, 1 rung), stacked on TRAIN-3 (#272)
 
-Status: CI RED (repo-wide secret scan only)
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48720161576
+Status: BUILT at full CI green (run 48725981881)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48725981881
 
 Branch `packet/TRAIN-4` cut from `origin/packet/TRAIN-3` `c3910fd26` (its own full run
 [48690968127](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48690968127) was still
@@ -143,3 +143,6 @@ review file on its branch (test and audit doc only; pre-tenant, nothing waits fo
   COMPILE-PERF-1, AI-EMPLOYEE-S1, CROSS-RECORD-RULES-S1, LIST-SEARCH-TYPO-T1); last green CUSTOMIZE-FORMS-2 at
   03:52Z. Not this diff; owed by the owner of the offending ref (a fix or a fingerprinted `.gitleaksignore`
   entry); then one re-run of the failed jobs.
+
+## Landing note (2026-12-11)
+The secret-scan red (run 48720161576) was the all-refs gitleaks finding on INT-1b fixtures; fixed by merging TRAIN-3 tip (24e63164d, fingerprints). Full CI at 24e63164d: run 48725981881 green. BOOKING-SLOT-UI-3 and SIGN-SLOT-S3 ride on a Fable confirm, which the owner accepted for Critical packets on 2026-12-11 ("Yes, Fable counts").
