@@ -131,7 +131,7 @@ export function renderGuideTourBanner(
  * Outline and scroll to the step's element. Reads only the banner's data
  * attributes; never clicks, focuses a control or submits.
  */
-export const GUIDE_TOUR_SCRIPT = `(()=>{const b=document.querySelector('[data-guide-tour]');if(!b)return;const k=b.getAttribute('data-guide-tour-anchor');const v=b.getAttribute('data-guide-tour-target');const a={nav:'data-nav-id',field:'data-field-id',action:'data-action-id',surface:'data-surface-id'}[k||''];const m=b.querySelector('[data-guide-tour-missing]');if(!a||!v){return;}const t=Array.from(document.querySelectorAll('['+a+']')).find((e)=>e.getAttribute(a)===v);if(!t){if(m)m.hidden=false;return;}t.setAttribute('data-guide-tour-highlight','');t.style.outline='3px solid #d97706';t.style.outlineOffset='3px';t.scrollIntoView({block:'center'});})();`;
+export const GUIDE_TOUR_SCRIPT = `(()=>{const b=document.querySelector('[data-guide-tour]');if(!b)return;const k=b.getAttribute('data-guide-tour-anchor');const v=b.getAttribute('data-guide-tour-target');const a={nav:'data-nav-id',field:'data-field-id',action:'data-action-id',surface:'data-surface-id'}[k||''];const m=b.querySelector('[data-guide-tour-missing]');if(!a||!v){return;}const t=Array.from(document.querySelectorAll('['+a+']')).find((e)=>e.getAttribute(a)===v);if(!t){if(m)m.hidden=false;return;}t.setAttribute('data-guide-tour-highlight','');t.style.outline='3px solid Highlight';t.style.outlineOffset='3px';t.scrollIntoView({block:'center'});})();`;
 
 export const GUIDE_TOUR_CSP_HASH = `sha256-${createHash('sha256').update(GUIDE_TOUR_SCRIPT).digest('base64')}`;
 
