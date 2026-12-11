@@ -828,6 +828,8 @@ const PINNED_UNCLASSIFIED = [
   'ledger-no-table-grant', // GRANT (0071)
   'ledger-op-execute', // GRANT (0074)
   'ledger-put-execute', // GRANT (0074)
+  'schedule-heads-last-day', // inline named CHECK in CREATE TABLE (0141 work_schedule_heads; nothing supersedes it)
+  'schedule-revisions-last-day', // inline named CHECK in CREATE TABLE (0141 work_schedule_revisions; nothing supersedes it)
   'sign-slot-floor-grant', // GRANT (0138 consent floor and waiting count to the Customize login only)
   'tax-forced-rls', // DO-block dynamic SQL (0072)
   'tax-function-execute', // DO-block dynamic SQL (0072)
