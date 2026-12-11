@@ -46,7 +46,8 @@ const WeeklyPatternSchema = z.strictObject({
     .min(1)
     .max(7)
     .refine(
-      (days) => days.every((day, index) => index === 0 || days[index - 1]! < day),
+      (days) =>
+        days.every((day, index) => index === 0 || days[index - 1]! < day),
       'weekdays sorted without repeats',
     ),
   everyWeeks: z.int().min(1).max(4),
@@ -127,9 +128,7 @@ export interface CalendarOccurrence {
 }
 
 export type CalendarRecurrenceRefusal =
-  | 'recurrence.invalid'
-  | 'calendar.undeclared'
-  | 'calendar.zoneUnknown';
+  'recurrence.invalid' | 'calendar.undeclared' | 'calendar.zoneUnknown';
 
 export type CalendarRecurrenceResult =
   | {
@@ -516,7 +515,7 @@ export function calendarRecurrencePreview(
   if (parsed === null || nowMs === null)
     return calendarRecurrenceProblem(rule) ?? 'This repeat rule is not valid.';
   const versions = resolveCalendar(calendar);
-  if (versions === 'calendar.zoneUnknown' || versions === 'calendar.undeclared')
+  if (typeof versions === 'string')
     return "Set your company's time zone before scheduling.";
   const governing = versions.find((entry) => entry.from <= nowMs);
   const nowZone = (governing ?? versions[versions.length - 1]!).zone;
