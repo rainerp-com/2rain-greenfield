@@ -54,7 +54,7 @@
     {
       "name": "x21-target-lock",
       "claim": "A readable target must stay live through commit.",
-      "file": "db/migrations/0146_stock_books_receive.sql",
+      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
       "original": " || ' FOR SHARE NOWAIT)'",
       "replacement": " || ')'",
       "test": {
@@ -105,7 +105,7 @@
     {
       "name": "x21-mirror",
       "claim": "A historical reversal keeps the stored dimension on each line.",
-      "file": "db/migrations/0146_stock_books_receive.sql",
+      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
       "original": "THEN (original_sets->>((a->>'n')::integer-1))::uuid",
       "replacement": "THEN NULL::uuid",
       "test": {
@@ -116,6 +116,11 @@
           "file": "test/postgres/ledger-cost-objects.test.ts",
           "name": "the mirror copies stored sets after target access is lost",
           "expected": "mirror lost original attribution"
+        },
+        {
+          "file": "test/postgres/ledger-cost-objects.test.ts",
+          "name": "the scheduled reversal copies the original cost-object sets (kills original_sets on kind reversal)",
+          "expected": "the reversal left the cost on the unit"
         }
       ]
     },

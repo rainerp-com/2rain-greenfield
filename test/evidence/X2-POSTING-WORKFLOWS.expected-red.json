@@ -90,7 +90,7 @@
     {
       "name": "x2-document",
       "claim": "The guarded header flip records the fact that starts its workflow.",
-      "file": "db/migrations/0102_ledger_cost_objects.sql",
+      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
       "original": "  PERFORM north_star_internal.record_transitions(b.header->>'physicalTableName', identity_col,\n    state_col, b.header->>'entityId', company, draft_id, doc.state, b.binding#>>'{state,to}');",
       "replacement": "  NULL;",
       "test": {

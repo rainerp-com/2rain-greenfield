@@ -297,6 +297,13 @@ test('DOCUMENT-POSTING: each misbound block is refused with its reason', () => {
       'roles',
     ],
     [
+      'a reverse-on date bound to a text field',
+      (app) => {
+        block(app).roles.reverseOn = id('field', 'bookkeeping_draft_memo');
+      },
+      'role.reverseOn',
+    ],
+    [
       'an extra role',
       (app) => {
         block(app).roles.extra = id('field', 'bookkeeping_draft_memo');
@@ -404,6 +411,22 @@ test('DOCUMENT-POSTING: each misbound block is refused with its reason', () => {
   assert.equal(
     problem(() => undefined),
     undefined,
+  );
+  // REVERSE-1: only an omittable role may be left out; an earlier binding
+  // without `reverseOn` stays valid, a missing required role never does.
+  assert.equal(
+    problem((app) => {
+      delete block(app).roles.reverseOn;
+    }),
+    undefined,
+    'a binding without the omittable reverse-on role was refused',
+  );
+  assert.equal(
+    problem((app) => {
+      delete block(app).roles.amount;
+    }),
+    'roles',
+    'a binding without its required amount role was admitted',
   );
   for (const [label, mutate, reason] of cases)
     if (typeof reason === 'string')
