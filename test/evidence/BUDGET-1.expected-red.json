@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "BUDGET-1",
+  "entries": [
+    {
+      "name": "budget-amount-cent",
+      "claim": "A budget amount is exact to the cent: the line amount is an exact decimal of scale 2, so a finer amount is refused by the field contract, never rounded.",
+      "file": "packages/domain/src/bookkeeping/budget.ts",
+      "original": "        scale: 2,\n",
+      "replacement": "        scale: 4,\n",
+      "test": {
+        "files": ["test/unit/bookkeeping-budget.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bookkeeping-budget.test.ts",
+          "name": "BUDGET-1: amounts are exact to the cent and periods are 1-12 of the fiscal year",
+          "expected": "a budget amount is not exact to the cent"
+        }
+      ]
+    },
+    {
+      "name": "budget-approved-frozen",
+      "claim": "An Approved budget is frozen: header create, update, archive and restore refuse Approved, and the lines inherit the guard through the parent-scoped relation.",
+      "file": "packages/domain/src/bookkeeping/budget.ts",
+      "original": "terms: (['approved', 'superseded'] as const)",
+      "replacement": "terms: (['superseded'] as const)",
+      "test": {
+        "files": ["test/unit/bookkeeping-budget.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bookkeeping-budget.test.ts",
+          "name": "BUDGET-1: an Approved or Superseded budget is frozen; Approve and Supersede move one way",
+          "expected": "is admitted on an Approved budget"
+        }
+      ]
+    },
+    {
+      "name": "budget-never-posts",
+      "claim": "Budgets never post: every budget operation is a generic record or transition effect, none a registered capability that could reach the ledger writer (I13).",
+      "file": "packages/domain/src/bookkeeping/budget.ts",
+      "original": "        kind: 'transitionStateEffect',\n",
+      "replacement": "        kind: 'registeredCapabilityEffect',\n",
+      "test": {
+        "files": ["test/unit/bookkeeping-budget.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bookkeeping-budget.test.ts",
+          "name": "BUDGET-1: budgets never post -- no budget operation reaches a capability or the posting block (I13)",
+          "expected": "has effect registeredCapabilityEffect"
+        }
+      ]
+    },
+    {
+      "name": "budget-approve-permission",
+      "claim": "Approving a budget is its own permission, never the edit permission: a person who may edit a budget may not thereby approve it.",
+      "file": "packages/domain/src/bookkeeping/budget.ts",
+      "original": "          transitionPermission(local),\n        ),\n        precondition: stateEquals(ids, from),",
+      "replacement": "          id('permission', 'bookkeeping_budget_update'),\n        ),\n        precondition: stateEquals(ids, from),",
+      "test": {
+        "files": ["test/unit/bookkeeping-budget.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bookkeeping-budget.test.ts",
+          "name": "BUDGET-1: seeing, editing and approving a budget are separate permissions",
+          "expected": "approving a budget shares a permission with editing it"
+        }
+      ]
+    }
+  ]
+}
