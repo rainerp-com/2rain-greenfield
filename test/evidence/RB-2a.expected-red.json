@@ -106,7 +106,7 @@
         {
           "file": "test/unit/xlsx-writer.test.ts",
           "name": "text reads back exactly over adversarial _xHHHH_ strings (round-trip property)",
-          "expected": "\"_x0041\\\\\\\\r\" did not read back exactly"
+          "expected": "\"_x0041\\\\r\" did not read back exactly"
         }
       ]
     },
