@@ -555,8 +555,8 @@
       "name": "int1a-mapping-closed-converters",
       "claim": "A mapping rule uses only the closed converter set; anything else is refused (D2).",
       "file": "db/migrations/0142_connection_mappings.sql",
-      "original": "      OR coalesce(r->>'converter','') NOT IN ('text','decimal','integer','date','datetime','boolean','choice','link','constant','skip')",
-      "replacement": "      OR coalesce(r->>'converter','') = ''",
+      "original": "      OR (r->>'converter') NOT IN ('text','decimal','integer','date','datetime','boolean','choice','link','constant','skip')",
+      "replacement": "      OR (r->>'converter') = ''",
       "test": {
         "files": ["test/postgres/connection-core.test.ts"],
         "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
