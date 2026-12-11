@@ -1,0 +1,9 @@
+Account,Company,Billing email,Terms,Credit limit
+LF-001,Greyloch Building Supply,payables@greyloch-building.example,NET30,"$25,000"
+LF-002,Cairnfield Grocers,ap@cairnfield-grocers.example,N30,"$40,000"
+LF-003,Amberline Plastics,invoices@amberline-plastics.example,Net 30 days,"$15,000"
+LF-004,Wolds Paper Converting,ap@wolds-paper.example,Net 45,"$60,000"
+LF-005,Rookery Beverage Co.,accounts@rookery-beverage.example,net30,"$20,000"
+LF-006,Saltire Steel Distributors,ap@saltire-steel.example,Net 60,"$80,000"
+LF-007,Fallowmere Farms,office@fallowmere-farms.example,Due on receipt,$0
+LF-008,Ketterby Auto Parts,ap@ketterby-auto.example,NET30,"$30,000"
