@@ -9,6 +9,10 @@ import {
   sign,
   type Rational,
 } from './rational.js';
+import { CostingRefused } from './refusal.js';
+
+const unallocatable = (why: string) =>
+  new CostingRefused('COST_RELIEF_UNALLOCATABLE', null, why);
 
 /**
  * One relief row of one document and currency: an exact magnitude in minor
@@ -69,14 +73,14 @@ export function allocateRelief(
       left.set(row.bucket, (left.get(row.bucket) ?? 0n) - 1n);
       remaining -= 1n;
     }
-    if (remaining !== 0n) throw new Error('COSTING_RELIEF_UNALLOCATABLE');
+    if (remaining !== 0n) throw unallocatable('COSTING_RELIEF_UNALLOCATABLE');
   };
   const exhausted = new Map<string, ReliefRow[]>();
   const open: ReliefRow[] = [];
   for (const row of rows) {
-    if (sign(row.exact) < 0) throw new Error('COSTING_RELIEF_NEGATIVE');
+    if (sign(row.exact) < 0) throw unallocatable('COSTING_RELIEF_NEGATIVE');
     const bucket = buckets.get(row.bucket);
-    if (!bucket) throw new Error('COSTING_RELIEF_BUCKET_UNKNOWN');
+    if (!bucket) throw unallocatable('COSTING_RELIEF_BUCKET_UNKNOWN');
     if (bucket.exhausted)
       exhausted.set(row.bucket, [...(exhausted.get(row.bucket) ?? []), row]);
     else open.push(row);
@@ -85,7 +89,7 @@ export function allocateRelief(
     const capacity = buckets.get(key)!.capacity;
     const total = group.reduce((sum, row) => plus(sum, row.exact), ZERO);
     if (!equal(total, fromMinor(capacity)))
-      throw new Error('COSTING_EXHAUSTED_BUCKET_INEXACT');
+      throw unallocatable('COSTING_EXHAUSTED_BUCKET_INEXACT');
     share(group, capacity);
   }
   share(
@@ -93,6 +97,6 @@ export function allocateRelief(
     roundHalfUp(open.reduce((sum, row) => plus(sum, row.exact), ZERO)),
   );
   for (const [key, value] of left)
-    if (value < 0n) throw new Error(`COSTING_BUCKET_OVERDRAWN: ${key}`);
+    if (value < 0n) throw unallocatable(`COSTING_BUCKET_OVERDRAWN: ${key}`);
   return assigned;
 }

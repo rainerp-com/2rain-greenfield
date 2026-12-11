@@ -60,7 +60,9 @@ export type WipRefusalCode =
   | 'WIP_QUANTITY_INVALID'
   | 'WIP_NEGATIVE'
   | 'WIP_COMPLETION_ZERO'
-  | 'WIP_MIRROR_UNKNOWN';
+  | 'WIP_MIRROR_UNKNOWN'
+  | 'WIP_MIRROR_REPEATED'
+  | 'WIP_CURRENCY_INVALID';
 
 export type WipResult =
   | {
@@ -88,16 +90,48 @@ export type WipResult =
       };
     };
 
-export const wipLockKey = (company: string, record: string): string =>
-  JSON.stringify(['wip-pool', company, record]);
+/** The WIP pool lock, scoped by tenant and environment (review finding 9). */
+export const wipLockKey = (
+  tenant: string,
+  environment: string,
+  company: string,
+  record: string,
+): string => JSON.stringify(['wip-pool', tenant, environment, company, record]);
+
+export interface WipContext {
+  readonly tenant: string;
+  readonly environment: string;
+  /** WIP locks the caller holds (`wipLockKey`); the engine refuses others. */
+  readonly locks: ReadonlySet<string>;
+}
+
+/** Every WIP refusal is this typed error (review finding 2). */
+export class WipRefused extends Error {
+  constructor(
+    readonly code: WipRefusalCode,
+    readonly detail: string,
+  ) {
+    super(`${code}: ${detail}`);
+    this.name = 'WipRefused';
+  }
+}
 
 export function openWipPool(
   company: string,
   record: string,
   plannedQuantity: string,
 ): WipPool {
-  const planned = decimal(plannedQuantity);
-  if (sign(planned) <= 0) throw new RangeError('WIP_PLANNED_QUANTITY_INVALID');
+  let planned: Rational;
+  try {
+    planned = decimal(plannedQuantity);
+  } catch {
+    throw new WipRefused('WIP_QUANTITY_INVALID', 'Not a decimal quantity.');
+  }
+  if (sign(planned) <= 0)
+    throw new WipRefused(
+      'WIP_QUANTITY_INVALID',
+      'WIP_PLANNED_QUANTITY_INVALID: the plan must be positive.',
+    );
   return { company, record, planned, facts: [] };
 }
 
@@ -116,7 +150,7 @@ export function wipState(pool: WipPool): WipState {
   let closed = false;
   const incomplete = new Set<string>();
   for (const fact of pool.facts) {
-    if (fact.currency)
+    if (fact.currency !== null)
       balances.set(
         fact.currency,
         (balances.get(fact.currency) ?? 0n) + fact.minorDelta,
@@ -130,19 +164,10 @@ export function wipState(pool: WipPool): WipState {
   return { balances, completed, closed, incomplete: incomplete.size > 0 };
 }
 
-class WipRefused extends Error {
-  constructor(
-    readonly code: WipRefusalCode,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
 export function applyWipStep(
   pool: WipPool,
   step: WipStep,
-  context: { readonly locks: ReadonlySet<string> },
+  context: WipContext,
 ): WipResult {
   try {
     return { ok: true, ...wipStep(pool, step, context) };
@@ -150,18 +175,23 @@ export function applyWipStep(
     if (error instanceof WipRefused)
       return {
         ok: false,
-        refusal: { code: error.code, message: error.message },
+        refusal: { code: error.code, message: error.detail },
       };
     throw error;
   }
 }
 
-function wipStep(
-  pool: WipPool,
-  step: WipStep,
-  context: { readonly locks: ReadonlySet<string> },
-) {
-  if (!context.locks.has(wipLockKey(pool.company, pool.record)))
+function wipStep(pool: WipPool, step: WipStep, context: WipContext) {
+  if (
+    !context.locks.has(
+      wipLockKey(
+        context.tenant,
+        context.environment,
+        pool.company,
+        pool.record,
+      ),
+    )
+  )
     throw new WipRefused(
       'WIP_POOL_NOT_LOCKED',
       'The caller does not hold the WIP pool lock.',
@@ -210,6 +240,12 @@ function wipStep(
     variance: null,
   });
   const live = [...state.balances].filter(([, minor]) => minor !== 0n);
+  // A completion or close never values an incomplete or mixed-currency pool.
+  const hold = state.incomplete
+    ? ('coverage' as const)
+    : live.length > 1
+      ? ('mixedCurrencies' as const)
+      : null;
 
   switch (step.kind) {
     case 'inflow': {
@@ -217,6 +253,11 @@ function wipStep(
         throw new WipRefused(
           'WIP_NEGATIVE',
           'A WIP inflow cannot be negative.',
+        );
+      if (!/^[A-Z]{3}$/u.test(step.currency))
+        throw new WipRefused(
+          'WIP_CURRENCY_INVALID',
+          'A WIP inflow needs an ISO 4217 currency.',
         );
       return done([
         {
@@ -239,7 +280,7 @@ function wipStep(
         );
       if (pool.facts.some((fact) => fact.mirrorOf === step.original))
         throw new WipRefused(
-          'WIP_MIRROR_UNKNOWN',
+          'WIP_MIRROR_REPEATED',
           'The inflow was already mirrored.',
         );
       return done([
@@ -266,8 +307,7 @@ function wipStep(
           'WIP_QUANTITY_INVALID',
           'Completion quantity must be positive.',
         );
-      if (state.incomplete) return held('coverage');
-      if (live.length > 1) return held('mixedCurrencies');
+      if (hold) return held(hold);
       const [currency, balance] = live[0] ?? ['', 0n];
       if (balance === 0n)
         throw new WipRefused(
@@ -300,8 +340,7 @@ function wipStep(
       );
     }
     case 'close': {
-      if (state.incomplete) return held('coverage');
-      if (live.length > 1) return held('mixedCurrencies');
+      if (hold) return held(hold);
       const [entry] = live;
       const currency = entry?.[0] ?? null;
       const residual = entry?.[1] ?? 0n;

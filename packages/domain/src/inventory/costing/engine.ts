@@ -19,6 +19,7 @@ import {
   times,
   type Rational,
 } from './rational.js';
+import { CostingRefused, type CostingRefusalCode } from './refusal.js';
 
 /**
  * INV-ENGINE-1 (P1 of INV-VALUATION): the pure costing engine. No I/O. The
@@ -147,21 +148,6 @@ export interface CostBook {
   readonly items: ReadonlyMap<string, Readonly<ItemState>>;
 }
 
-export type CostingRefusalCode =
-  | 'COST_DOCUMENT_EMPTY'
-  | 'COST_COMPANY_MISMATCH'
-  | 'COST_POOL_NOT_LOCKED'
-  | 'COST_MOVEMENT_REPLAYED'
-  | 'INVENTORY_DOCUMENT_COST_ORDER'
-  | 'COST_QUANTITY_INVALID'
-  | 'COST_CURRENCY_UNKNOWN'
-  | 'COST_UNIT_COST_NEGATIVE'
-  | 'COST_POOL_INSUFFICIENT'
-  | 'COST_POOL_INVALID'
-  | 'COST_MIRROR_UNKNOWN'
-  | 'COST_MIRROR_REPEATED'
-  | 'COST_LAYER_PART_CONSUMED';
-
 export interface CostingRefusal {
   readonly code: CostingRefusalCode;
   readonly movement: string | null;
@@ -184,25 +170,29 @@ export type CostingResult =
   | { readonly ok: false; readonly refusal: CostingRefusal };
 
 export interface CostingContext {
+  /** The tenant and environment the caller's locks are scoped to. */
+  readonly tenant: string;
+  readonly environment: string;
   /** Pool locks the caller holds (`poolLockKey`); the engine refuses others. */
   readonly locks: ReadonlySet<string>;
   /** Minor-unit exponent per currency (CAD 2, JPY 0, ...). */
   readonly minorUnits: Readonly<Record<string, number>>;
 }
 
-/** The company-wide pool lock (amendment 16): no location member. */
-export const poolLockKey = (company: string, item: string): string =>
-  JSON.stringify(['inventory-cost-pool', company, item]);
+/**
+ * The company-wide pool lock (amendment 16): no location member. It carries
+ * tenant and environment as the design pool key does (review finding 9), so two
+ * tenants' pools of the same company and item ID never share a lock.
+ */
+export const poolLockKey = (
+  tenant: string,
+  environment: string,
+  company: string,
+  item: string,
+): string =>
+  JSON.stringify(['inventory-cost-pool', tenant, environment, company, item]);
 
-class Refused extends Error {
-  constructor(
-    readonly code: CostingRefusalCode,
-    readonly movement: string | null,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+const Refused = CostingRefused;
 
 export function compareOrder(a: OrderKey, b: OrderKey): number {
   for (let index = 0; index < 7; index += 1) {
@@ -267,6 +257,12 @@ function applyFact(
   fact: CostFact,
 ): void {
   const state = itemOf(items, fact.item);
+  if (state.last && compareOrder(fact.order, state.last) <= 0)
+    throw new Refused(
+      'INVENTORY_DOCUMENT_COST_ORDER',
+      fact.movement,
+      'A cost fact must follow the last stored fact of its item.',
+    );
   state.last = fact.order;
   state.onHand = plus(state.onHand, fact.quantityDelta);
   state.unvalued = plus(state.unvalued, fact.unvaluedQuantityDelta);
@@ -314,38 +310,67 @@ function applyFact(
   }
 }
 
-/** I3 and I5 hold after every document, or nothing commits. */
-function assertValid(items: Map<string, ItemState>, touched: Set<string>) {
-  for (const item of touched) {
-    const state = items.get(item)!;
-    const bad = (why: string) => {
-      throw new Refused('COST_POOL_INVALID', null, `${item}: ${why}`);
-    };
-    if (sign(state.onHand) < 0) bad('negative on hand');
-    if (sign(state.unvalued) < 0) bad('negative unvalued quantity');
-    for (const [currency, pool] of state.pools) {
-      if (sign(pool.quantity) < 0 || sign(pool.minor) < 0)
-        bad(`negative ${currency} pool`);
-      if (sign(pool.quantity) === 0 && sign(pool.minor) !== 0)
-        bad(`${currency} pool holds money at zero quantity`);
-      if (pool.minor.d !== 1n)
-        bad(`${currency} pool holds a fraction of a minor unit`);
-    }
-    for (const layer of state.layers.values()) {
-      if (
-        sign(layer.remainingQuantity) < 0 ||
-        compare(layer.remainingQuantity, layer.quantity) > 0 ||
-        sign(layer.remainingMinor) < 0 ||
-        compare(layer.remainingMinor, layer.minor) > 0
-      )
-        bad(`layer ${layer.id} outside its bounds`);
-      if (
-        sign(layer.remainingQuantity) === 0 &&
-        sign(layer.remainingMinor) !== 0
-      )
-        bad(`layer ${layer.id} holds money at zero quantity`);
-    }
+/**
+ * I3 and I5 on one item: nothing negative, no money at zero quantity, every
+ * layer inside its bounds, and every unit on hand either covered or unvalued
+ * (review finding 1). Checked on the scratch after EVERY line of a document,
+ * so no later line is valued on a state that was already invalid, and again on
+ * the committed state, where a pool must also hold whole minor units.
+ */
+function checkItem(
+  item: string,
+  state: ItemState,
+  method: CostingMethod,
+  movement: string | null,
+  committed: boolean,
+) {
+  const bad = (why: string) => {
+    throw new Refused('COST_POOL_INVALID', movement, `${item}: ${why}`);
+  };
+  if (sign(state.onHand) < 0) bad('negative on hand');
+  if (sign(state.unvalued) < 0) bad('negative unvalued quantity');
+  let covered = ZERO;
+  for (const [currency, pool] of state.pools) {
+    if (sign(pool.quantity) < 0 || sign(pool.minor) < 0)
+      bad(`negative ${currency} pool`);
+    if (sign(pool.quantity) === 0 && sign(pool.minor) !== 0)
+      bad(`${currency} pool holds money at zero quantity`);
+    if (committed && pool.minor.d !== 1n)
+      bad(`${currency} pool holds a fraction of a minor unit`);
+    covered = plus(covered, pool.quantity);
   }
+  let layered = ZERO;
+  let unvaluedLayers = ZERO;
+  for (const layer of state.layers.values()) {
+    if (
+      sign(layer.remainingQuantity) < 0 ||
+      compare(layer.remainingQuantity, layer.quantity) > 0 ||
+      sign(layer.remainingMinor) < 0 ||
+      compare(layer.remainingMinor, layer.minor) > 0
+    )
+      bad(`layer ${layer.id} outside its bounds`);
+    if (sign(layer.remainingQuantity) === 0 && sign(layer.remainingMinor) !== 0)
+      bad(`layer ${layer.id} holds money at zero quantity`);
+    layered = plus(layered, layer.remainingQuantity);
+    if (layer.currency === null)
+      unvaluedLayers = plus(unvaluedLayers, layer.remainingQuantity);
+  }
+  if (method === 'fifo') {
+    if (!equal(state.unvalued, unvaluedLayers))
+      bad('unvalued quantity differs from its unknown-cost layers');
+    if (!equal(state.onHand, layered))
+      bad('on hand differs from the sum of its layers');
+  } else if (!equal(state.onHand, plus(covered, state.unvalued)))
+    bad('on hand is not covered plus unvalued');
+}
+
+function assertValid(
+  items: Map<string, ItemState>,
+  method: CostingMethod,
+  touched: Set<string>,
+) {
+  for (const item of touched)
+    checkItem(item, items.get(item)!, method, null, true);
 }
 
 function quantityOf(line: { movement: string; quantity: string }): Rational {
@@ -370,7 +395,13 @@ function quantityOf(line: { movement: string; quantity: string }): Rational {
 
 function scaleOf(context: CostingContext, currency: string, movement: string) {
   const scale = context.minorUnits[currency];
-  if (scale === undefined || !/^[A-Z]{3}$/u.test(currency))
+  if (
+    scale === undefined ||
+    !Number.isSafeInteger(scale) ||
+    scale < 0 ||
+    scale > 18 ||
+    !/^[A-Z]{3}$/u.test(currency)
+  )
     throw new Refused(
       'COST_CURRENCY_UNKNOWN',
       movement,
@@ -485,7 +516,7 @@ export function applyCostDocument(
         refusal: {
           code: error.code,
           movement: error.movement,
-          message: error.message,
+          message: error.detail,
         },
       };
     throw error;
@@ -541,7 +572,16 @@ function apply(
   const itemFor = (line: CostLine) =>
     line.kind === 'mirror' ? book.facts.get(line.original)!.item : line.item;
   for (const line of document.lines) {
-    if (!context.locks.has(poolLockKey(book.company, itemFor(line))))
+    if (
+      !context.locks.has(
+        poolLockKey(
+          context.tenant,
+          context.environment,
+          book.company,
+          itemFor(line),
+        ),
+      )
+    )
       throw new Refused(
         'COST_POOL_NOT_LOCKED',
         line.movement,
@@ -552,15 +592,19 @@ function apply(
     compareOrder(a.order, b.order),
   );
   const scratch = cloneItems(book.items);
+  const position = new Map<string, OrderKey | null>();
   for (const line of ordered) {
-    const last = scratch.get(itemFor(line))?.last ?? null;
+    const item = itemFor(line);
+    const last = position.has(item)
+      ? position.get(item)!
+      : (book.items.get(item)?.last ?? null);
     if (last && compareOrder(line.order, last) <= 0)
       throw new Refused(
         'INVENTORY_DOCUMENT_COST_ORDER',
         line.movement,
         'Valued stock must follow its existing cost facts.',
       );
-    itemOf(scratch, itemFor(line)).last = line.order;
+    position.set(item, line.order);
   }
 
   // Integer capacities at document start, per relief bucket.
@@ -586,7 +630,8 @@ function apply(
     capacity.set(key, (capacity.get(key) ?? 0n) + minor);
 
   const drafts: Draft[] = [];
-  for (const line of ordered) {
+  // One line on the scratch; the item is checked after every line (finding 1).
+  const valueLine = (line: CostLine): void => {
     const item = itemFor(line);
     const state = itemOf(scratch, item);
     const draft: Draft = {
@@ -627,7 +672,7 @@ function apply(
       for (const c of fact.consumptions)
         if (c.currency)
           grow(bucketKey(item, c.currency, c.layer), c.minorDelta);
-      continue;
+      return;
     }
     const q = quantityOf(line);
     if (line.kind === 'inflow') {
@@ -656,7 +701,7 @@ function apply(
             remainingMinor: ZERO,
           });
         }
-        continue;
+        return;
       }
       const { currency, minor } = value;
       draft.components.set(currency, { covered: q, fixed: minor, rows: [] });
@@ -690,7 +735,7 @@ function apply(
         });
         grow(bucketKey(item, currency, line.movement), minor);
       }
-      continue;
+      return;
     }
 
     // Outflow: never past what is on hand; negative stock is never valued.
@@ -727,7 +772,7 @@ function apply(
           rows: [id],
         });
       }
-      continue;
+      return;
     }
     // FIFO: oldest layer of the issued lot or serial first (D3).
     const candidates = [...state.layers.values()]
@@ -795,6 +840,11 @@ function apply(
       component.rows.push(id);
       draft.components.set(layer.currency, component);
     }
+  };
+  for (const line of ordered) {
+    valueLine(line);
+    const item = itemFor(line);
+    checkItem(item, itemOf(scratch, item), book.method, line.movement, false);
   }
 
   // Round once per currency; a bucket left at zero quantity hands over exactly.
@@ -873,7 +923,7 @@ function apply(
 
   const items = cloneItems(book.items);
   for (const fact of facts) applyFact(items, book.method, fact);
-  assertValid(items, new Set(facts.map((fact) => fact.item)));
+  assertValid(items, book.method, new Set(facts.map((fact) => fact.item)));
 
   const factMap = new Map(book.facts);
   for (const fact of facts) factMap.set(fact.movement, fact);
@@ -905,7 +955,16 @@ function apply(
   };
 }
 
-/** The book from stored facts alone, in stored order (I12: never re-derived). */
+/**
+ * The book from stored facts alone (I12: never re-derived). The caller's row
+ * order is not trusted (review finding 5): the facts are applied in their own
+ * stored append order, the seven-key order key, and a fact that does not follow
+ * its item's last fact (a repeated key) is refused, so `last` is always the
+ * item's greatest stored position and the append-order guard holds. A fact that
+ * does not fit the book's method, a duplicate, and a mirror of an original that
+ * is not stored, is a mirror itself or is mirrored twice are refused as well.
+ * Every refusal is a `CostingRefused`.
+ */
 export function replayCostBook(
   company: string,
   method: CostingMethod,
@@ -914,13 +973,42 @@ export function replayCostBook(
   const items = new Map<string, ItemState>();
   const facts = new Map<string, CostFact>();
   const mirrored = new Set<string>();
-  for (const fact of stored) {
-    if (facts.has(fact.movement)) throw new Error('COSTING_REPLAY_DUPLICATE');
+  const invalid = (fact: CostFact, why: string) =>
+    new Refused('COST_REPLAY_INVALID', fact.movement, why);
+  const appendOrder = [...stored].sort((a, b) =>
+    compareOrder(a.order, b.order),
+  );
+  for (const fact of appendOrder) {
+    if (facts.has(fact.movement))
+      throw invalid(fact, 'COSTING_REPLAY_DUPLICATE');
+    if (fact.order[6] !== fact.movement)
+      throw invalid(fact, 'The order key must end in the movement ID.');
+    if (method === 'movingAverage' && fact.consumptions.length > 0)
+      throw invalid(fact, 'A FIFO fact cannot replay into a moving average.');
+    if (method === 'fifo') {
+      const layered = fact.consumptions.reduce(
+        (sum, c) => plus(sum, c.quantityDelta),
+        ZERO,
+      );
+      if (!equal(layered, fact.quantityDelta))
+        throw invalid(fact, 'A FIFO fact must name the layers it moves.');
+    }
+    if ((fact.kind === 'mirror') !== (fact.mirrorOf !== null))
+      throw invalid(fact, 'Only a mirror names an original.');
+    if (fact.mirrorOf !== null) {
+      const original = facts.get(fact.mirrorOf);
+      if (
+        !original ||
+        original.kind === 'mirror' ||
+        mirrored.has(original.movement)
+      )
+        throw invalid(fact, 'A mirror needs one stored, unmirrored original.');
+      mirrored.add(fact.mirrorOf);
+    }
     facts.set(fact.movement, fact);
-    if (fact.mirrorOf) mirrored.add(fact.mirrorOf);
     applyFact(items, method, fact);
   }
-  assertValid(items, new Set(items.keys()));
+  assertValid(items, method, new Set(items.keys()));
   return { company, method, facts, mirrored, items };
 }
 
@@ -941,7 +1029,8 @@ export interface PoolView {
 export function poolView(book: CostBook, item: string): PoolView {
   const state = book.items.get(item);
   const integer = (r: Rational) => {
-    if (r.d !== 1n) throw new Error('COSTING_FRACTIONAL_MINOR');
+    if (r.d !== 1n)
+      throw new Refused('COST_POOL_INVALID', null, 'COSTING_FRACTIONAL_MINOR');
     return r.n;
   };
   const layers = [...(state?.layers.values() ?? [])]
