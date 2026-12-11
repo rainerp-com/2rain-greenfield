@@ -509,7 +509,7 @@ const STEPS: readonly Step[] = [
     build: () => ({ ...linkBase, definitionId: `${NS}:customer_link.custom_receiver_sign`, purpose: { kind: 'sign', ...linkPurpose, fieldId: fld('shipment_receiver_signature'), position: 1 } }) },
   { id: 'L45 a stop cannot be Completed without proof of delivery (a rule on the Complete move; typed in full, not offered by the screen)', kind: 'addValidation (on the Complete move)', drafter: false, registered: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => guard('stop_pod_guard', 'stop', ['custom_stop_action_complete'], [fld('stop_pod')], 'Add proof of delivery before completing the stop.', required(fld('stop_pod'))) },
-  { id: 'L46 completing the last stop also marks the shipment Delivered (a linked move)', kind: 'addLinkedStep (lifecycle move)', drafter: false, expect: 'accepted', text: '', keep: false, compile: 'A linked step does Hand over on a unit or pool booking of the linked record type.',
+  { id: 'L46 completing the last stop also marks the shipment Delivered (a linked move)', kind: 'addLinkedStep (lifecycle move)', drafter: false, expect: 'accepted', text: '', keep: false, compile: 'A linked step does Hand over or Return on a unit or pool booking of the linked record type.',
     build: () => ({ kind: 'addLinkedStep', entity: ent('stop'), action: 'Complete', link: rel('stop_shipment'), operation: `${NS}:operation.custom_shipment_action_deliver` }) },
   { id: 'L47 customer is told at each status change, per message type (e-mail / text)', kind: 'none exists', drafter: false, expect: 'unsupported',
     text: 'This version does not support patch kind "declareCustomerMessage".',
@@ -545,7 +545,7 @@ const STEPS: readonly Step[] = [
   { id: 'L55 warn the shop when the odometer passes the next due km (threshold trigger)', kind: 'none exists', drafter: false, expect: 'unsupported',
     text: 'This version does not support patch kind "declareDueTrigger".',
     build: () => ({ kind: 'declareDueTrigger', entity: ent('maintenance_plan') }) },
-  { id: 'L56 completing the shop order puts the truck back to Ready (a linked lifecycle move)', kind: 'addLinkedStep (truck move)', drafter: false, expect: 'accepted', text: '', keep: false, compile: 'A linked step does Hand over on a unit or pool booking of the linked record type.',
+  { id: 'L56 completing the shop order puts the truck back to Ready (a linked lifecycle move)', kind: 'addLinkedStep (truck move)', drafter: false, expect: 'accepted', text: '', keep: false, compile: 'A linked step does Hand over or Return on a unit or pool booking of the linked record type.',
     build: () => ({ kind: 'addLinkedStep', entity: ent('shop_order'), action: 'Complete', link: rel('shop_order_truck'), operation: `${NS}:operation.custom_truck_action_ready` }) },
   { id: 'L57 shop parts taken off stock on a person-confirmed slip (declareLineStock)', kind: 'declareLineStock', drafter: false, expect: 'accepted', text: '', keep: false,
     build: () => ({ kind: 'declareLineStock', schemaVersion: 'v6', recordType: ent('shop_order'), lines: rel('shop_order_lines_parent'), noun: 'parts', item: rel('shop_order_lines_item'), quantity: fld('shop_order_lines_qty'), location: { on: 'header', link: rel('shop_order_take_from') }, take: { when: 'button' }, costing: 'quantityOnly' }) },
@@ -600,7 +600,7 @@ const STEPS: readonly Step[] = [
   { id: 'L68 a release against the contract raises a first-party sales order (create-from onto a built-in type)', kind: 'declareDocumentGeneration (create on sales_order)', drafter: false, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a company-owned record type you built as the record to create.', keep: false,
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Release to sales order', source: ent('supply_contract'),
       target: { kind: 'create', entity: `${NS}:entity.sales_order`, backLink: rel('supply_contract_sales_order'), header: [{ from: rel('supply_contract_party'), to: `${NS}:relation.sales_order_customer` }] } }) },
-  { id: 'L69 sales order (walk-in sale) carries the shipment it came with', kind: 'addLink (sales_order)', drafter: true, expect: 'unsupported', text: 'A link can be added when a record type is first created, or later to a record type you built (optional only); links on built-in record types and on the lines of an existing line table are not supported yet',
+  { id: 'L69 sales order (walk-in sale) carries the shipment it came with', kind: 'addLink (sales_order)', drafter: true, expect: 'unsupported', text: 'A link can be added when a record type is first created, or later to a record type or line table you built (optional only); links on built-in record types are not supported yet',
     build: () => ({ kind: 'addLink', entity: `${NS}:entity.sales_order`, label: 'Shipment', target: ent('shipment'), required: false }) },
 ];
 

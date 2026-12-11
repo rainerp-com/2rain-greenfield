@@ -48,7 +48,7 @@ Ordered by what the owner hits first while building the business in the order th
    - Block: **SIGN-SLOT-CUSTOMIZE** slices 3-4 (screen form, drafter), an in-person signing block (new, M-L), and a guard form under **CROSS-RECORD-RULES** (design, branch). Critical (consent and evidence). Needed by R F D L H.
 10. **Status moves that follow other records.**
     - Tries: completing the last stop marks the shipment Delivered; completing a shop order puts the truck back to Ready.
-    - Refusal at compile: `A linked step does Hand over on a unit or pool booking of the linked record type.` (L46, L56).
+    - Refusal at compile: `A linked step does Hand over or Return on a unit or pool booking of the linked record type.` (L46, L56).
     - Block: **LINKED-STEP-MOVE** (design amended; branch `LINKED-STEP-MOVE-S1`). Size M. Not Critical (a button). Needed by R F D L H.
 11. **Tell the customer at each status change, per message type.**
     - Tries: e-mail or text when a shipment is picked up, late or delivered.
@@ -142,7 +142,7 @@ Businesses: **R** rental+repair, **F** fabrication, **D** distribution, **L** lo
 | L44b the receiver signs on the shipment (slot on the shipment, its own delivery-receipt template, signer = the customer contact) | `addDocumentField (signature)` | yes (typed) | receiver signature slot on the shipment with consent words: typed JSON only, no screen form, no drafter entry | R F D L H | M | SIGN-SLOT-CUSTOMIZE slice 3-4 | kind yes, this form no |
 | L44c the signing page for the receiver at the dock, on the driver phone (sign link with a signer who is not the customer) | `declareCustomerLink (sign)` | yes (screen link form offers a listed slot) | sign link; signer must be a contact link on the record. In-person signing on the driver phone is not built. | R F D L H | M-L | in-person signing (PORTAL-KIOSK covers kiosk sign-in, not sign-on-glass) | kind yes, this form no |
 | L45 a stop cannot be Completed without proof of delivery (a rule on the Complete move; typed in full, not offered by the screen) | `addValidation (on the Complete move)` | yes (typed) | POD required to Complete: an X3 guard typed in full; the screen rule form binds create / update only | R F D L H | S-M | CROSS-RECORD-RULES (guard form) | kind yes, this form no |
-| L46 completing the last stop also marks the shipment Delivered (a linked move) | `addLinkedStep (lifecycle move)` | yes, compile refuses | `A linked step does Hand over on a unit or pool booking of the linked record type.` Last stop cannot move the shipment to Delivered. | R F D L H | M | LINKED-STEP-MOVE | no |
+| L46 completing the last stop also marks the shipment Delivered (a linked move) | `addLinkedStep (lifecycle move)` | yes, compile refuses | `A linked step does Hand over or Return on a unit or pool booking of the linked record type.` Last stop cannot move the shipment to Delivered. | R F D L H | M | LINKED-STEP-MOVE | no |
 | L47 customer is told at each status change, per message type (e-mail / text) | `none exists` | no | `This version does not support patch kind "declareCustomerMessage".` No message per message type. | all | L | customer messages (COMMS-1 is staff notices only) | no |
 | L48 customer approves or declines the quote on a link (decide) - shipment that also has the rate-sheet quote binding | `declareCustomerLink (decide)` | yes | customer approve / decline link applies (screen form from X14-S3); probe, not kept | R F D H L | - | - | kind yes, this form no |
 | L49 driver clocks in and out on a trip (addTimeEntries + setTimeClockRules) | `addTimeEntries` | yes | driver clocks in / out on the trip (screen form, TIME-CLOCK-1) | R F D L H | - | - | no |
@@ -153,7 +153,7 @@ Businesses: **R** rental+repair, **F** fabrication, **D** distribution, **L** lo
 | L53 maintenance plan and shop order record types linked to the truck | `addRecordType + addLink + addLineTable` | yes | maintenance plan, shop order with parts lines | R F L H | - | - | yes |
 | L54 next service due = last service + interval | `addDerivedValue (derived)` | yes | next service due = last + interval | R F L H | - | - | yes |
 | L55 warn the shop when the odometer passes the next due km (threshold trigger) | `none exists` | no | `This version does not support patch kind "declareDueTrigger".` No "due at odometer" reminder. | R F D L H | M | X4-CONDITION-TRIGGERS (design note on main; no owner block) | no |
-| L56 completing the shop order puts the truck back to Ready (a linked lifecycle move) | `addLinkedStep (truck move)` | yes, compile refuses | `A linked step does Hand over...` Shop order completed cannot put the truck back to Ready. | R F D L H | M | LINKED-STEP-MOVE | no |
+| L56 completing the shop order puts the truck back to Ready (a linked lifecycle move) | `addLinkedStep (truck move)` | yes, compile refuses | `A linked step does Hand over or Return...` Shop order completed cannot put the truck back to Ready. | R F D L H | M | LINKED-STEP-MOVE | no |
 | L57 shop parts taken off stock on a person-confirmed slip (declareLineStock) | `declareLineStock` | yes (typed) | parts off stock for a shop order: typed only | R F L H | S | PARTS-FROM-STOCK slice 5 / CUSTOMIZE-FORMS-1 | no |
 | L58 freight invoice record type, lifecycle, lines, customer link | `addRecordType + addLineTable + addLink + declareLifecycle` | yes | freight invoice type | all | - | - | yes |
 | L59 invoice is a receivable open item | `declareOpenItem` | yes | invoice is a receivable open item | all | - | - | yes |
@@ -169,7 +169,7 @@ Businesses: **R** rental+repair, **F** fabrication, **D** distribution, **L** lo
 | L66 pallet / supply size and reorder note on the built-in item | `addField (item)` | yes | extra field on built-in item | D L | - | - | yes |
 | L67 supply contract: customer or vendor, lines of item and agreed price, lifecycle | `addRecordType + addLink + addLineTable + declareLifecycle` | yes | supply contract record with lines | D L R F | - | - | yes |
 | L68 a release against the contract raises a first-party sales order (create-from onto a built-in type) | `declareDocumentGeneration (create on sales_order)` | no | `CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a company-owned record type you built as the record to create.` A contract cannot raise a first-party sales order. | D L R F | M | generate onto first-party documents | no |
-| L69 sales order (walk-in sale) carries the shipment it came with | `addLink (sales_order)` | no | `A link can be added when a record type is first created, or later to a record type you built (optional only); links on built-in record types and on the lines of an existing line table are not supported yet` | D L R | M | links on built-in types (G4) | yes (would be) |
+| L69 sales order (walk-in sale) carries the shipment it came with | `addLink (sales_order)` | no | `A link can be added when a record type is first created, or later to a record type or line table you built (optional only); links on built-in record types are not supported yet` | D L R | M | links on built-in types (G4) | yes (would be) |
 
 ## Notes for the orchestrator
 
