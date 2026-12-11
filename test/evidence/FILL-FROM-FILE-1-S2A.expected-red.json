@@ -1,0 +1,485 @@
+{
+  "version": 1,
+  "packet": "FILL-FROM-FILE-1-S2A",
+  "entries": [
+    {
+      "name": "sheet-limit-file-size",
+      "claim": "A spreadsheet over 2 MiB is refused by name before anything is parsed.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "  if (length > limits.fileBytes)",
+      "replacement": "  if (length > limits.fileBytes * 2)",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a spreadsheet over 2 MB is refused by name",
+          "expected": "a file over 2 MB was read"
+        }
+      ]
+    },
+    {
+      "name": "sheet-limit-rows",
+      "claim": "A sheet with a value beyond row 500 is refused by name.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "  if (row > limits.rows)",
+      "replacement": "  if (row > limits.rows + 1000)",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a sheet with a value beyond row 500 is refused by name",
+          "expected": "a value in row 501 was read"
+        }
+      ]
+    },
+    {
+      "name": "sheet-limit-columns",
+      "claim": "A sheet with a value beyond column 64 is refused by name.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "  if (column > limits.columns)",
+      "replacement": "  if (column > limits.columns + 1000)",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a sheet with a value beyond column 64 is refused by name",
+          "expected": "a value in column 65 was read"
+        }
+      ]
+    },
+    {
+      "name": "sheet-limit-sheets",
+      "claim": "A workbook with more than 5 sheets is refused by name.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "  if (sheets.length > limits.sheets)",
+      "replacement": "  if (sheets.length > limits.sheets + 1000)",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a workbook with more than 5 sheets is refused by name",
+          "expected": "a 6-sheet workbook was read"
+        }
+      ]
+    },
+    {
+      "name": "sheet-limit-unpacked",
+      "claim": "A workbook whose ZIP directory declares more than 50 MiB unpacked is refused before any part is unpacked.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "    if (unpacked > limits.unpackedBytes) tooLargeUnpacked(limits);",
+      "replacement": "    if (unpacked < 0) tooLargeUnpacked(limits);",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a workbook that unpacks to more than 50 MB is refused before anything is unpacked",
+          "expected": "a workbook declaring 60 MB of parts was read"
+        }
+      ]
+    },
+    {
+      "name": "sheet-limit-parts",
+      "claim": "A workbook with more than 1000 ZIP parts is refused by name.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "  if (total > limits.zipEntries) tooManyParts(limits);",
+      "replacement": "  if (total < 0) tooManyParts(limits);",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a workbook with more than 1000 parts is refused by name",
+          "expected": "a 1001-part workbook was read"
+        }
+      ]
+    },
+    {
+      "name": "sheet-macro-project",
+      "claim": "A workbook carrying a VBA project is refused; no macro is ever run.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "      /(?:^|\\/)vbaProject\\.bin$/iu.test(name) ||",
+      "replacement": "      /(?:^|\\/)NEVER\\.bin$/iu.test(name) ||",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a workbook carrying a macro project is refused by name",
+          "expected": "a workbook with a macro project was read"
+        }
+      ]
+    },
+    {
+      "name": "sheet-macro-type",
+      "claim": "A macro-enabled workbook content type is refused.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "    /macroEnabled|vbaProject|ms-excel\\.sheet\\.binary|ms-excel\\.macrosheet|ms-excel\\.intlmacrosheet/iu.test(",
+      "replacement": "    /NEVER|vbaProject|ms-excel\\.sheet\\.binary|ms-excel\\.macrosheet|ms-excel\\.intlmacrosheet/iu.test(",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a macro-enabled workbook type is refused by name",
+          "expected": "a macro-enabled workbook was read"
+        }
+      ]
+    },
+    {
+      "name": "sheet-formula-cached-only",
+      "claim": "A formula cell is its cached value; nothing computes it.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "  if (value === null || value === '')",
+      "replacement": "  if (value === null || value === '' || cell.formula)",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a formula cell is its cached value, never computed",
+          "expected": "a formula cell was not its cached value"
+        }
+      ]
+    },
+    {
+      "name": "sheet-formula-no-cache-says-so",
+      "claim": "A formula with no cached value is empty and says so.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "    return cell.formula ? NO_CACHED_VALUE : EMPTY;",
+      "replacement": "    return EMPTY;",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a formula with no cached value is empty and says so",
+          "expected": "a formula without a cached value was not marked"
+        }
+      ]
+    },
+    {
+      "name": "sheet-encoding-legacy",
+      "claim": "A CSV that is not UTF-8 is refused, naming the legacy encoding, never guessed.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(",
+      "replacement": "    return new TextDecoder('utf-8', { fatal: false, ignoreBOM: true }).decode(",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a CSV that is not UTF-8 is refused, naming a legacy encoding",
+          "expected": "a Windows-1252 CSV was read"
+        }
+      ]
+    },
+    {
+      "name": "sheet-encoding-utf16",
+      "claim": "A UTF-16 CSV is refused by name.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "    return refuseEncoding('UTF-16');",
+      "replacement": "    return 'a,b\\n1,2\\n';",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a UTF-16 CSV is refused by name",
+          "expected": "a UTF-16 CSV was read"
+        }
+      ]
+    },
+    {
+      "name": "sheet-xml-doctype",
+      "claim": "XML with a document type declaration is refused, so no entity is defined or expanded.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "      unsafeXml('a document type declaration');",
+      "replacement": "      i = xml.indexOf('>', lt) + 1; continue;",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "XML with a document type declaration is refused, so no entity expands",
+          "expected": "a document type declaration was read"
+        }
+      ]
+    },
+    {
+      "name": "sheet-xml-entity",
+      "claim": "An entity XML does not define is refused, never expanded.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "    if (known === undefined)",
+      "replacement": "    if (known === undefined) return '';\n    if (false)",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "an entity the XML standard does not define is refused, never expanded",
+          "expected": "an undefined entity was read"
+        }
+      ]
+    },
+    {
+      "name": "sheet-legacy-xls",
+      "claim": "An old OLE (.xls or encrypted) workbook is refused by name.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "    return 'ole';",
+      "replacement": "    return null;",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "an old .xls file is refused by name",
+          "expected": "an .xls file was not refused by name"
+        }
+      ]
+    },
+    {
+      "name": "sheet-zip-encrypted",
+      "claim": "An encrypted ZIP part is refused by name.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "    if (flags & 1)",
+      "replacement": "    if (flags & 0)",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "an encrypted ZIP part is refused by name",
+          "expected": "an encrypted ZIP part was read"
+        }
+      ]
+    },
+    {
+      "name": "sheet-exact-no-exponent",
+      "claim": "A number is written in plain decimal digits, never in exponent form.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "  const match = /^(-?)(\\d)(?:\\.(\\d+))?e([+-]\\d+)$/u.exec(text);",
+      "replacement": "  const match = null;",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a number is never written in exponent form",
+          "expected": "a number was written in exponent form"
+        }
+      ]
+    },
+    {
+      "name": "sheet-date-1904",
+      "claim": "A 1904-system workbook dates its serials from 1904-01-01.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "  if (date1904) ms = EPOCH_1904 + days * DAY_MS;",
+      "replacement": "  if (false) ms = EPOCH_1904 + days * DAY_MS;",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a 1904-system workbook dates its serials from 1904-01-01",
+          "expected": "a 1904-system serial was dated from 1900"
+        }
+      ]
+    },
+    {
+      "name": "sheet-date-1900-leap",
+      "claim": "A 1900-system serial before 1900-03-01 skips the 1900-02-29 that never was.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "  else ms = EPOCH_1900 + (days < 60 ? days + 1 : days) * DAY_MS;",
+      "replacement": "  else ms = EPOCH_1900 + days * DAY_MS;",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a 1900-system date serial is an ISO date, around the 1900-02-29 that never was",
+          "expected": "a 1900-system serial became the wrong date"
+        }
+      ]
+    },
+    {
+      "name": "sheet-merged",
+      "claim": "A merged cell other than the top-left holds no value.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "        cells.set(c, MERGED);",
+      "replacement": "        void cells;",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a merged cell keeps the top-left value; the others are empty and say so",
+          "expected": "a merged cell other than the top-left kept a value"
+        }
+      ]
+    },
+    {
+      "name": "sheet-hidden-sheet",
+      "claim": "A hidden sheet is never read.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "    if (attrs.state === 'hidden' || attrs.state === 'veryHidden') {",
+      "replacement": "    if (false) {",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a hidden sheet is skipped and listed as skipped",
+          "expected": "a hidden sheet was read"
+        }
+      ]
+    },
+    {
+      "name": "sheet-hidden-row",
+      "claim": "A hidden row is never read.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "    if (hiddenRows.has(row)) continue;",
+      "replacement": "    if (false) continue;",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a hidden row is skipped and listed as skipped",
+          "expected": "a hidden row was read"
+        }
+      ]
+    },
+    {
+      "name": "sheet-hidden-column",
+      "claim": "A hidden column is never read.",
+      "file": "packages/runtime/src/file-table.mjs",
+      "original": "      const cell = hiddenColumns.has(column) ? undefined : cells.get(column);",
+      "replacement": "      const cell = cells.get(column);",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a hidden column is skipped and listed as skipped",
+          "expected": "a hidden column was read"
+        }
+      ]
+    },
+    {
+      "name": "sheet-c7-cell-not-model",
+      "claim": "C7: a spreadsheet value is the named cell's, never the model's value.",
+      "file": "packages/runtime/src/file-read.ts",
+      "original": "  const taken = cellFieldValue(field, cell);",
+      "replacement": "  const taken = typeof o.value === 'string' && admitValue(field, o.value) !== null ? { value: admitValue(field, o.value)! } : null;",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "C7: a spreadsheet value is copied from the cell the model names, never from the model",
+          "expected": "the model’s number was used instead of the cell’s"
+        }
+      ]
+    },
+    {
+      "name": "sheet-scale-flagged-not-rounded",
+      "claim": "A cell with more decimals than the field takes is proposed with its exact value and flagged, never rounded.",
+      "file": "packages/runtime/src/file-read.ts",
+      "original": "        ? { value: cell.text, reason: 'moreDecimalsThanField' }",
+      "replacement": "        ? { value: Number(cell.text).toFixed(scale) }",
+      "test": {
+        "files": ["test/unit/form-fill-sheet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "a cell with more decimals than the field takes is flagged with its exact value, never rounded",
+          "expected": "a value with more decimals than the field was rounded or not flagged"
+        }
+      ]
+    },
+    {
+      "name": "sheet-c7-end-to-end",
+      "claim": "C7 through the running app: the form receives the cell's number, not the model's.",
+      "file": "packages/runtime/src/file-read.ts",
+      "original": "  const taken = cellFieldValue(field, cell);",
+      "replacement": "  const taken = typeof o.value === 'string' && admitValue(field, o.value) !== null ? { value: admitValue(field, o.value)! } : null;",
+      "test": {
+        "files": ["test/postgres/form-fill-sheet.test.ts"],
+        "namePattern": "^a spreadsheet fills a form with the exact values of the cells the model names, and is never attached$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill-sheet.test.ts",
+          "name": "a spreadsheet’s number is the cell’s, never the model’s",
+          "expected": "the model’s number reached the form instead of the cell’s"
+        }
+      ]
+    },
+    {
+      "name": "sheet-read-only-check",
+      "claim": "Only a read stage may hold a CSV or XLSX file, so a spreadsheet can never be staged, claimed or published as an attachment.",
+      "file": "db/migrations/0139_form_fill_read_spreadsheets.sql",
+      "original": "    OR (stage_kind = 'read' AND content_type IN (",
+      "replacement": "    OR (content_type IN (",
+      "test": {
+        "files": ["test/postgres/form-fill-sheet.test.ts"],
+        "namePattern": "^a spreadsheet fills a form with the exact values of the cells the model names, and is never attached$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill-sheet.test.ts",
+          "name": "only a read stage may hold a spreadsheet, so it can never be attached",
+          "expected": "an attach stage held a spreadsheet"
+        }
+      ]
+    },
+    {
+      "name": "sheet-company-boundary",
+      "claim": "A file staged under another company is never read into this company's form.",
+      "file": "apps/web/src/form-fill.ts",
+      "original": "      if (file.entityId !== target.entityId || file.scope !== target.scope)",
+      "replacement": "      if (file.entityId !== target.entityId)",
+      "test": {
+        "files": ["test/postgres/form-fill-sheet.test.ts"],
+        "namePattern": "^a spreadsheet fills a form with the exact values of the cells the model names, and is never attached$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill-sheet.test.ts",
+          "name": "a spreadsheet staged under another company never fills this company’s form",
+          "expected": "a file staged under another company was read into this company’s form"
+        }
+      ]
+    }
+  ]
+}
