@@ -731,8 +731,9 @@ export class SemanticQueryGateway {
   /**
    * RB-3a: the one authorization of a report body, for every caller (released
    * today; saved, ad hoc, card and scheduled runs later). The viewer must hold,
-   * live and per request: the read of the list it reports on, `queryPermission` when the
-   * caller has one, every link's read (a group-only link may instead become a
+   * live and per request: the read of the list it reports on, `queryPermission`
+   * (the report's own grant; required of every caller, a missing one throws
+   * `ReportGrantMissingError`), every link's read (a group-only link may instead become a
    * Restricted group), every approved measure, the report permission of EVERY
    * field the body reads -- dimension, filter, measure, stored operand -- and
    * the export grant when exporting. A missing one withholds the whole report.
@@ -742,7 +743,7 @@ export class SemanticQueryGateway {
     report: RegisteredReport,
     company: string,
     exporting: boolean,
-    queryPermission: string | null,
+    queryPermission: string,
   ) {
     assertRequestRuntimeView(view);
     if (!this.executor?.executeGrouped) return null;

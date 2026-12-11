@@ -79,6 +79,16 @@ export function reportCollection(report: RegisteredReport) {
   return report.revision.body.source;
 }
 
+/** A report run was asked for without its own grant (RB-3a fix round). */
+export class ReportGrantMissingError extends Error {
+  constructor(readonly queryId: string) {
+    super(
+      `RB-3a: report ${queryId} was authorized without its own grant; every caller passes one`,
+    );
+    this.name = 'ReportGrantMissingError';
+  }
+}
+
 export interface ReportDependencies {
   /** Each must be ALLOWed, live, or the whole report is withheld. */
   readonly required: readonly string[];
@@ -89,19 +99,26 @@ export interface ReportDependencies {
 
 /**
  * The permissions one run of `report` needs. `queryPermission` is the
- * released report's own query grant (null for a caller that has none, such as
- * a saved report run as its viewer). `listPermission` is the source list's
- * read grant as registered in the pinned query catalog.
+ * report's own grant and is REQUIRED: the released caller passes its report's
+ * query grant; a later caller (saved, ad hoc, card, scheduled) passes its own.
+ * There is no "no grant" entry: a missing or empty one is refused by name.
+ * `listPermission` is the source list's read grant as registered in the pinned
+ * query catalog.
  */
 export function reportDependencies(
   report: RegisteredReport,
   options: {
     boundaryPermission: string;
     listPermission: string;
-    queryPermission: string | null;
+    queryPermission: string;
     exporting: boolean;
   },
 ): ReportDependencies {
+  if (
+    typeof options.queryPermission !== 'string' ||
+    options.queryPermission.length === 0
+  )
+    throw new ReportGrantMissingError(report.queryId);
   const body = report.revision.body;
   const restricted = restrictedLinksSupported(body.version);
   const dimensions = body.dimensions as readonly (ReportDimension & {
@@ -139,7 +156,7 @@ export function reportDependencies(
   const required = [
     options.boundaryPermission,
     options.listPermission,
-    ...(options.queryPermission === null ? [] : [options.queryPermission]),
+    options.queryPermission,
     ...(report.links ?? []).flatMap((link, i) =>
       groupOnly[i] ? [] : [link.readPermissionId],
     ),

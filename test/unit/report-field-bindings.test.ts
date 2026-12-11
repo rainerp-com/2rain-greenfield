@@ -14,10 +14,15 @@ import {
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import { reportColumnPermission } from '../../packages/canonical-model/src/declared-report.js';
-import { releaseReportOffers } from '../../packages/canonical-model/src/release-report-offers.js';
+import {
+  ReportOfferBuildError,
+  releaseReportOffers,
+} from '../../packages/canonical-model/src/release-report-offers.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { PostgresCurrentPolicyGateway } from '../../packages/postgres-provider/src/current-policy.js';
 import { releasePolicyBindings } from '../../packages/postgres-provider/src/serving-gateways.js';
+import { localDemoRoleBindings } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { bindOpenItemDetail } from '../../packages/canonical-model/src/open-item-detail.js';
 import {
   applyReportRevision,
   draftReport,
@@ -42,7 +47,9 @@ function firstPartyAuthored(): Json {
   ) as Json;
 }
 
-test('RB-3a D3: every offered field has a report permission; released fields keep theirs; nothing unoffered is bound', () => {
+/** The first-party release with one released report added (count by a
+ * choice field), as normalized and bound. */
+function d3Fixture() {
   const authored = firstPartyAuthored();
   type Def = Parameters<typeof reportTargets>[0];
   const def = authored as unknown as Def;
@@ -79,6 +86,11 @@ test('RB-3a D3: every offered field has a report permission; released fields kee
   const definition = normalizeApplicationPackage(authored) as unknown as Json;
   const bytes = new TextEncoder().encode(canonicalize(definition));
   const bindings = releasePolicyBindings(bytes, true);
+  return { patch, definition, bindings };
+}
+
+test('RB-3a D3: every offered field has a report permission; released fields keep theirs; nothing unoffered is bound', () => {
+  const { patch, definition, bindings } = d3Fixture();
   // A report field binding is the read of a field under its report permission
   // (`reportColumnPermission`, the one mapping the gateway and SQL also use).
   const fieldBindings = bindings.filter(
@@ -158,4 +170,166 @@ test('RB-3a: release-wide offers are memoised by release content hash and carry 
   assert.equal(releaseReportOffers(definition, 'rb-3a-memo'), a);
   assert.ok(Object.isFrozen(a) && Object.isFrozen(a.fieldIds));
   assert.deepEqual([...a.fieldIds], [...a.fieldIds].sort());
+});
+
+// Fix round (review finding 5, amendment 8): compare ROLE sets, not bindings.
+// Grant writers today: the two local-demo roles (`localDemoRoleBindings`, the
+// production selection) and staff role versions, which migration 0118 grants
+// exactly the active application permissions their role names. RB-3b owes the
+// D3 default grant (a new field granted to EVERY role that reads its list);
+// until then a newly bound field is granted only to roles that read its list,
+// and a staff role gains none (fail closed).
+test('RB-3a D3 roles: each already-bound field keeps its exact role set; a newly bound field goes only to its list readers', () => {
+  const { definition, bindings } = d3Fixture();
+  const fieldBinding = (b: {
+    action: string;
+    permissionId: string;
+    resourceId: string;
+  }) =>
+    b.action === 'read' &&
+    b.permissionId === reportColumnPermission(b.resourceId);
+  // The fields bound before RB-3a: every active report's and measure's
+  // operands, and every aging report's fields (pre-RB-3a `releasePolicyBindings`).
+  const surfaces = definition.surfaces as Json[];
+  const releasedFields = new Set<string>(
+    surfaces.flatMap((s) => {
+      if (s.lifecycle !== 'active') return [];
+      const declared = (s.report ?? s.measure) as
+        { body: { operands: Json[] } } | undefined;
+      if (declared) return declared.body.operands.map((o) => String(o.fieldId));
+      if (!s.openItemAccount) return [];
+      const account = s.openItemAccount as { titleFieldId: string };
+      return [
+        account.titleFieldId,
+        ...bindOpenItemDetail(
+          definition as never,
+          account as never,
+        ).sources.flatMap((source) => source.fieldIds),
+      ];
+    }),
+  );
+  const before = bindings.filter(
+    (b) => !fieldBinding(b) || releasedFields.has(b.resourceId),
+  );
+  const fresh = bindings.filter(
+    (b) => fieldBinding(b) && !releasedFields.has(b.resourceId),
+  );
+  assert.ok(fresh.length > 0, 'the fixture binds new fields');
+
+  const staffRoles = (definition.staffRoles ?? []) as {
+    roleKey: string;
+    applicationPermissions: 'all' | string[];
+  }[];
+  const roles = (
+    from: readonly {
+      action: string;
+      permissionId: string;
+      resourceId: string;
+    }[],
+  ) => {
+    const demo = localDemoRoleBindings(from as never);
+    const held = new Map<string, Set<string>>(
+      Object.entries(demo).map(([role, granted]) => [
+        role,
+        new Set(granted.map((b) => b.permissionId)),
+      ]),
+    );
+    for (const role of staffRoles)
+      held.set(
+        'staff:' + role.roleKey,
+        new Set(
+          (definition.permissions as Json[])
+            .filter(
+              (p) =>
+                p.lifecycle === 'active' &&
+                (role.applicationPermissions === 'all' ||
+                  role.applicationPermissions.includes(String(p.permissionId))),
+            )
+            .map((p) => String(p.permissionId)),
+        ),
+      );
+    return held;
+  };
+  const holders = (held: Map<string, Set<string>>, permissionId: string) =>
+    [...held]
+      .filter(([, p]) => p.has(permissionId))
+      .map(([r]) => r)
+      .sort();
+  const rolesBefore = roles(before);
+  const rolesAfter = roles(bindings);
+  assert.ok(
+    staffRoles.length > 0,
+    'the first-party release declares staff roles',
+  );
+
+  // 1. The set of roles that can read each already-bound field is identical.
+  for (const fieldId of releasedFields) {
+    const permissionId = reportColumnPermission(fieldId);
+    assert.deepEqual(
+      holders(rolesAfter, permissionId),
+      holders(rolesBefore, permissionId),
+      'the roles reading an already-bound field changed: ' + fieldId,
+    );
+  }
+
+  // 2. A newly bound field is granted only to roles that read a list offering it.
+  const offered = releaseReportOffers(
+    definition as never,
+    'rb-3a-d3-roles-' + canonicalize(definition).length,
+  );
+  const listsOf = new Map<string, Set<string>>();
+  const offer = (fieldId: string, list: string) =>
+    listsOf.set(fieldId, (listsOf.get(fieldId) ?? new Set()).add(list));
+  for (const o of offered.offers) {
+    for (const f of o.fields)
+      offer(String(f.operand.fieldId), o.source.readPermissionId);
+    for (const l of o.links)
+      for (const f of l.fields)
+        offer(String(f.operand.fieldId), l.link.readPermissionId);
+  }
+  for (const b of fresh) {
+    const lists = [...(listsOf.get(b.resourceId) ?? [])];
+    for (const role of holders(rolesAfter, b.permissionId)) {
+      const held = rolesAfter.get(role)!;
+      assert.ok(
+        lists.some((list) => held.has(list)),
+        'a newly bound field was granted to a role that cannot read its list: ' +
+          role +
+          ' ' +
+          b.resourceId,
+      );
+    }
+    for (const role of staffRoles)
+      assert.equal(
+        rolesAfter.get('staff:' + role.roleKey)!.has(b.permissionId),
+        false,
+        'a staff role gained a newly bound field (the D3 default is RB-3b)',
+      );
+  }
+});
+
+// Fix round (review finding 6): authoring-time offer code runs while a
+// release's policy gateway is built. A throw there is refused by name (the
+// release and the source), so the release never fails anonymously, and the
+// failure is not memoised as if it were the release's offers.
+test('RB-3a offers: a throw while building a release offer is refused by name and never memoised', () => {
+  const definition = firstPartyDefinition() as never;
+  const surfaces = (definition as { surfaces: { surfaceId: string }[] })
+    .surfaces;
+  const broken = surfaces[0]!.surfaceId;
+  const hash = 'rb-3a-offer-throws';
+  assert.throws(
+    () =>
+      releaseReportOffers(definition, hash, () => {
+        throw new Error('an offer the parser refuses');
+      }),
+    (error: unknown) =>
+      error instanceof ReportOfferBuildError &&
+      error.message.includes(broken) &&
+      error.message.includes(hash) &&
+      error.message.includes('an offer the parser refuses'),
+    'a throwing offer was not refused by name',
+  );
+  // The failure is not held: the same release builds once the source does.
+  assert.ok(releaseReportOffers(definition, hash).fieldIds.length > 0);
 });

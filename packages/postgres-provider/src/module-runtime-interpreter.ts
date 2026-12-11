@@ -122,7 +122,7 @@ import {
   reportIndexReady,
 } from './grouped-report.js';
 import { readGroupedSnapshotV2 } from './grouped-report-v2.js';
-import { joinOrOpenReadSnapshot, withReadSnapshot } from './request-context.js';
+import { joinOrOpenReadSnapshot } from './request-context.js';
 import { withReportReadSnapshot } from './report-read-snapshot.js';
 import { linkGroupKeySql, linkGroupRoutePredicate } from './link-group.js';
 import {
@@ -724,85 +724,79 @@ export class PostgresModuleRuntimeInterpreter
       ...this.#reportLimits,
       facts: Math.min(request.maximumFacts, this.#reportLimits.facts),
     };
-    const result = await withReadSnapshot(
+    // RB-3a I0: the aging report reads through the same READ ONLY report
+    // snapshot as every grouped report.
+    const result = await withReportReadSnapshot(
       this.pool,
-      () =>
-        withTrustedRequestRead(
-          this.pool,
+      context,
+      async (client, held): Promise<OpenItemAccountsResult> => {
+        if (
+          currentPolicyVersionOf(held.policyVersion) !== view.entryPolicyVersion
+        )
+          return { kind: 'unavailable' };
+        await client.query("SELECT set_config('statement_timeout',$1,true)", [
+          String(Math.min(limits.statementMs, remaining())),
+        ]);
+        const horizon = await companyAccountHorizon(client, company);
+        const storage = await this.#loadPinnedStorageTarget(client, {
+          view,
           context,
-          async (client, held): Promise<OpenItemAccountsResult> => {
-            if (
-              !held ||
-              currentPolicyVersionOf(held.policyVersion) !==
-                view.entryPolicyVersion
-            )
-              return { kind: 'unavailable' };
-            await client.query(
-              "SELECT set_config('statement_timeout',$1,true)",
-              [String(Math.min(limits.statementMs, remaining()))],
-            );
-            const horizon = await companyAccountHorizon(client, company);
-            const storage = await this.#loadPinnedStorageTarget(client, {
-              view,
-              context,
-            });
-            return withModuleRuntimeRole(client, async () => {
-              if (
-                !(await activeReportCompany(
-                  client,
-                  storage.entities,
-                  view.tenantId,
-                  view.environmentId,
-                  company,
-                ))
-              )
-                return { kind: 'unavailable' };
-              const detail = await readOpenItemDetail(
-                client,
-                storage,
-                binding,
-                {
-                  tenantId: view.tenantId,
-                  environmentId: view.environmentId,
-                  company,
-                  partyId: request.partyId,
-                  partyCompanyIds: request.partyCompanyIds,
-                },
-                limits,
-              );
-              if (detail.kind !== 'detail') return detail;
-              const accounts = summarizeOpenItems(
-                detail.rows,
-                horizon.businessDate,
-              );
-              const aging = accountAgingReport({ accounts, horizon });
-              const balances = {
-                accounts,
-                aging,
-                ...(detail.selectedParty && {
-                  selectedParty: detail.selectedParty,
-                }),
-              };
-              if (
-                accounts.length > limits.groups ||
-                Buffer.byteLength(JSON.stringify(balances)) > limits.bytes
-              )
-                return { kind: 'narrow' };
-              return {
-                kind: 'accounts',
-                ...balances,
-                horizon,
-                coverage: {
-                  kind: 'releasedPopulation',
-                  company,
-                  counterpartyEntityId: binding.population.counterpartyEntityId,
-                  sourceEntityIds: binding.sources.map((s) => s.item.entityId),
-                },
-              };
-            });
-          },
-        ),
-      { retry: false },
+        });
+        return withModuleRuntimeRole(client, async () => {
+          if (
+            !(await activeReportCompany(
+              client,
+              storage.entities,
+              view.tenantId,
+              view.environmentId,
+              company,
+            ))
+          )
+            return { kind: 'unavailable' };
+          const detail = await readOpenItemDetail(
+            client,
+            storage,
+            binding,
+            {
+              tenantId: view.tenantId,
+              environmentId: view.environmentId,
+              company,
+              partyId: request.partyId,
+              partyCompanyIds: request.partyCompanyIds,
+            },
+            limits,
+          );
+          if (detail.kind !== 'detail') return detail;
+          const accounts = summarizeOpenItems(
+            detail.rows,
+            horizon.businessDate,
+          );
+          const aging = accountAgingReport({ accounts, horizon });
+          const balances = {
+            accounts,
+            aging,
+            ...(detail.selectedParty && {
+              selectedParty: detail.selectedParty,
+            }),
+          };
+          if (
+            accounts.length > limits.groups ||
+            Buffer.byteLength(JSON.stringify(balances)) > limits.bytes
+          )
+            return { kind: 'narrow' };
+          return {
+            kind: 'accounts',
+            ...balances,
+            horizon,
+            coverage: {
+              kind: 'releasedPopulation',
+              company,
+              counterpartyEntityId: binding.population.counterpartyEntityId,
+              sourceEntityIds: binding.sources.map((s) => s.item.entityId),
+            },
+          };
+        });
+      },
     );
     if (result.kind === 'accounts')
       await withTrustedRequestTransaction(

@@ -1,6 +1,7 @@
 // postgres-suite: postgres-1 (estimate 10 s)
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import test from 'node:test';
 
 import pg from 'pg';
@@ -108,4 +109,92 @@ test('RB-3a I0: the report read is a read-only snapshot; a write inside it fails
       }
     },
   );
+});
+
+// Fix round (review finding 3): the claim is about the report paths, not the
+// helper. Both report fact reads -- the grouped report (`executeGrouped`) and
+// the aging report (`executeOpenItemDetail`) -- must make their read inside the
+// argument of a `withReportReadSnapshot(` call, and the grouped readers must
+// have no caller anywhere else. Read from source: no PostgreSQL needed.
+
+const INTERPRETER =
+  'packages/postgres-provider/src/module-runtime-interpreter.ts';
+
+function method(source: string, name: string): string {
+  const start = source.indexOf('\n  async ' + name + '(');
+  assert.ok(start >= 0, 'no method ' + name);
+  const end = source.indexOf('\n  }\n', start);
+  return source.slice(start, end);
+}
+
+/** The text of every `withReportReadSnapshot(...)` argument list in `body`. */
+function reportSnapshotSpans(body: string): string[] {
+  const spans: string[] = [];
+  for (
+    let at = body.indexOf('withReportReadSnapshot(');
+    at >= 0;
+    at = body.indexOf('withReportReadSnapshot(', at + 1)
+  ) {
+    let depth = 0;
+    let i = at + 'withReportReadSnapshot'.length;
+    for (; i < body.length; i += 1) {
+      if (body[i] === '(') depth += 1;
+      else if (body[i] === ')' && --depth === 0) break;
+    }
+    spans.push(body.slice(at, i + 1));
+  }
+  return spans;
+}
+
+function sources(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.name === 'node_modules'
+      ? []
+      : e.isDirectory()
+        ? sources(join(dir, e.name))
+        : e.name.endsWith('.ts')
+          ? [join(dir, e.name)]
+          : [],
+  );
+}
+
+test('RB-3a I0 reach: the grouped and the aging report read only inside the report snapshot', () => {
+  const source = readFileSync(resolve(INTERPRETER), 'utf8');
+  for (const [name, reads] of [
+    ['executeGrouped', ['readGroupedSnapshot(', 'readGroupedSnapshotV2(']],
+    ['executeOpenItemDetail', ['readOpenItemDetail(']],
+  ] as const) {
+    const spans = reportSnapshotSpans(method(source, name)).join('\n');
+    for (const read of reads)
+      assert.ok(
+        spans.includes(read),
+        name + ' reads ' + read + ' outside the READ ONLY report snapshot',
+      );
+  }
+  // The grouped readers have no caller but the interpreter. The open-item
+  // reader's one other caller is the customer statement (a document, read in
+  // its own read-only snapshot), not a report.
+  const allowed: Record<string, readonly string[]> = {
+    'readGroupedSnapshot(': [
+      INTERPRETER,
+      'packages/postgres-provider/src/grouped-report.ts',
+    ],
+    'readGroupedSnapshotV2(': [
+      INTERPRETER,
+      'packages/postgres-provider/src/grouped-report-v2.ts',
+    ],
+    'readOpenItemDetail(': [
+      INTERPRETER,
+      'packages/postgres-provider/src/open-item-detail.ts',
+      'packages/postgres-provider/src/customer-statements.ts',
+    ],
+  };
+  const files = [...sources('packages'), ...sources('apps')];
+  for (const [read, callers] of Object.entries(allowed))
+    for (const file of files)
+      if (readFileSync(file, 'utf8').includes(read))
+        assert.ok(
+          callers.includes(file.replaceAll('\\', '/')),
+          file + ' calls ' + read + ' outside the report snapshot',
+        );
 });

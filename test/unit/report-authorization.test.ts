@@ -39,6 +39,7 @@ import {
   reportColumnPermission,
 } from '../../packages/canonical-model/src/declared-report.js';
 import {
+  ReportGrantMissingError,
   reportBodyFields,
   restrictedLinksSupported,
 } from '../../packages/runtime/src/report-authorization.js';
@@ -59,6 +60,7 @@ const MARGIN = F('margin');
 const SALARY = F('salary');
 const STATUS = F('status');
 const SITE_NAME = F('site_name');
+const SITE_AREA = F('site_area');
 
 const listQuery = (
   queryId: string,
@@ -102,6 +104,8 @@ function report(
     version?: string;
     siteGroup?: boolean;
     siteFilter?: boolean;
+    /** A second measure that sums a Site field through the link. */
+    siteMeasure?: boolean;
     operands?: (all: Record<string, unknown>[]) => Record<string, unknown>[];
   } = {},
 ) {
@@ -117,7 +121,13 @@ function report(
     ...(options.siteGroup || options.siteFilter
       ? [operand(SITE_NAME, 'text', [SITE])]
       : []),
+    ...(options.siteMeasure ? [operand(SITE_AREA, 'decimal', [SITE])] : []),
   ];
+  const siteMeasure = {
+    measureId: ns + 'measure.custom_site_area',
+    label: 'Site area',
+    operator: { kind: 'sum', fieldId: SITE_AREA, via: [SITE] },
+  };
   const operands = options.operands ? options.operands(all) : all;
   const body: Body = {
     version: options.version ?? 'grouped-report/v3',
@@ -147,10 +157,11 @@ function report(
         label: 'Margin',
         operator: { kind: 'sum', fieldId: MARGIN },
       },
+      ...(options.siteMeasure ? [{ kind: 'inline', ...siteMeasure }] : []),
     ],
     outputs: [{ kind: 'table' }, { kind: 'csv' }],
     links:
-      options.siteGroup || options.siteFilter
+      options.siteGroup || options.siteFilter || options.siteMeasure
         ? [
             {
               via: [SITE],
@@ -203,6 +214,7 @@ function report(
         label: 'Margin',
         operator: { kind: 'sum', fieldId: MARGIN },
       },
+      ...(options.siteMeasure ? [siteMeasure] : []),
     ],
   };
 }
@@ -212,6 +224,8 @@ class ScriptedPolicy implements CurrentPolicyGateway {
   /** The live epoch a view is issued at, and the epoch decisions report. */
   entryVersion = 'epoch-1';
   decisionVersion = 'epoch-1';
+  /** A permission whose decision is answered at another epoch than the rest. */
+  readonly epochOf = new Map<string, string>();
   readonly asked: string[] = [];
   async readCurrentVersion() {
     return Object.freeze({ policyVersion: this.entryVersion });
@@ -223,7 +237,8 @@ class ScriptedPolicy implements CurrentPolicyGateway {
         ? ('DENY' as const)
         : ('ALLOW' as const),
       decisionVersion: CURRENT_POLICY_DECISION_VERSION,
-      policyVersion: this.decisionVersion,
+      policyVersion:
+        this.epochOf.get(request.permissionId) ?? this.decisionVersion,
     });
   }
 }
@@ -267,7 +282,10 @@ function world(registered: ReturnType<typeof report>) {
             SALARY,
             STATUS,
           ]),
-          listQuery(SITE_LIST, SITE_READ, ns + 'entity.t_site', [SITE_NAME]),
+          listQuery(SITE_LIST, SITE_READ, ns + 'entity.t_site', [
+            SITE_NAME,
+            SITE_AREA,
+          ]),
         ],
         groupedReports: [registered],
       } as unknown as ImmutableJsonValue;
@@ -517,4 +535,106 @@ test('RB-3a card and AI paths: the list and aggregate readers never answer a rep
       name + ' answered a report query',
     );
   assert.equal(w.executed.length, 0);
+});
+
+// Fix round (review findings 1 and 4): each check inside the one authorization
+// has its own case, so removing any one of them reds a named test.
+
+test("RB-3a own grant: a viewer without the report's own grant gets no page, listing or file", async () => {
+  const w = world(report());
+  assert.equal((await w.run()).kind, 'page');
+  w.policy.denied.add(REPORT);
+  assert.equal(
+    served(await w.run()),
+    false,
+    "a viewer without the report's own grant was served the report",
+  );
+  assert.equal(
+    await w.listed(true),
+    false,
+    "a viewer without the report's own grant sees the report listed",
+  );
+  assert.equal(
+    served(await w.run({ export: { resultDigest: 'x'.repeat(64) } })),
+    false,
+    "a viewer without the report's own grant downloaded the file",
+  );
+  assert.equal(w.executed.length, 1);
+});
+
+test('RB-3a own grant required: a caller that passes no grant or null is refused by name', async () => {
+  const w = world(report());
+  const body = report() as never;
+  const authorize = (grant: unknown) =>
+    w.as((view) =>
+      w.gateway.authorizeReportBody(
+        view,
+        body,
+        company,
+        false,
+        grant as string,
+      ),
+    );
+  assert.ok(await authorize(REPORT), 'the released grant must authorize');
+  for (const grant of [null, undefined, ''])
+    await assert.rejects(
+      authorize(grant),
+      (error: unknown) => error instanceof ReportGrantMissingError,
+      "a caller without the report's own grant was not refused by name: " +
+        String(grant),
+    );
+  // The argument is required by type: omitting it or passing null does not compile.
+  const typeOnly = (view: RequestRuntimeView) => [
+    // @ts-expect-error the report's own grant is a required argument
+    w.gateway.authorizeReportBody(view, body, company, false),
+    // @ts-expect-error null is not a grant
+    w.gateway.authorizeReportBody(view, body, company, false, null),
+  ];
+  void typeOnly;
+});
+
+test("RB-3a list grant: a viewer without the source list's read never gets the report", async () => {
+  const w = world(report());
+  w.policy.denied.add(LIST_READ);
+  assert.equal(
+    served(await w.run()),
+    false,
+    "a viewer without the list's read was served the report",
+  );
+  assert.equal(await w.listed(), false);
+  assert.equal(w.executed.length, 0);
+});
+
+test('RB-3a hidden link epoch: a link decision answered at another epoch withholds the report', async () => {
+  const w = world(report({ siteGroup: true }));
+  w.policy.epochOf.set(SITE_READ, 'epoch-2');
+  assert.equal(
+    served(await w.run()),
+    false,
+    'a link target allowed at a stale epoch was joined',
+  );
+  assert.equal(w.executed.length, 0);
+});
+
+test('RB-3a link field: a viewer who may read the link but not its grouped field gets one Restricted group', async () => {
+  const w = world(report({ siteGroup: true }));
+  w.policy.denied.add(reportColumnPermission(SITE_NAME));
+  assert.equal((await w.run()).kind, 'page');
+  assert.deepEqual(
+    w.executed[0]!.linkFilterPlans,
+    [null],
+    'a viewer without Site name got Site names as groups',
+  );
+});
+
+test('RB-3a measure via: a hidden link that a measure reads through withholds the whole report', async () => {
+  const w = world(report({ siteGroup: true, siteMeasure: true }));
+  assert.equal((await w.run()).kind, 'page');
+  w.policy.denied.add(SITE_READ);
+  assert.equal(
+    served(await w.run()),
+    false,
+    'a hidden link summed by a measure was treated as a Restricted group',
+  );
+  assert.equal(w.executed.length, 1);
 });
