@@ -25,8 +25,8 @@
       "headerRow": 4,
       "sourceKey": ["Cust ID"],
       "stableRowIdentity": true,
-      "dataRows": 12,
-      "importRows": 11,
+      "dataRows": 20,
+      "importRows": 19,
       "nonImportRows": [{ "row": 9, "reason": "typeMiss" }],
       "duplicateGroups": [],
       "totals": [],
@@ -55,7 +55,10 @@
         {
           "header": "Email",
           "type": "text",
-          "map": { "kind": "newField", "label": "Email", "type": "text" }
+          "map": { "kind": "newField", "label": "Email", "type": "text" },
+          "alternatives": [
+            { "kind": "field", "field": "party_contact_summary" }
+          ]
         },
         {
           "header": "Terms",
@@ -95,8 +98,8 @@
       "headerRow": 1,
       "sourceKey": ["Part no"],
       "stableRowIdentity": true,
-      "dataRows": 11,
-      "importRows": 10,
+      "dataRows": 19,
+      "importRows": 18,
       "nonImportRows": [{ "row": 5, "reason": "typeMiss" }],
       "duplicateGroups": [],
       "totals": [
@@ -104,9 +107,9 @@
           "column": "Avg cost",
           "currency": "CAD",
           "fileTotal": null,
-          "sumOfRows": "31055.05",
+          "sumOfRows": "42025.25",
           "excluded": "2692.50",
-          "imported": "28362.55",
+          "imported": "39332.75",
           "reconcileOn": "sumOfRowsUnchecked",
           "quantityColumn": "On hand"
         }
@@ -126,7 +129,15 @@
           { "item": "CH-0003-A36", "location": "SHOP", "quantity": "7" },
           { "item": "FB-0250x2-44W", "location": "SHOP", "quantity": "30" },
           { "item": "HSS-3x3x0250", "location": "SHOP", "quantity": "12" },
-          { "item": "AN-2x2x0250", "location": "SHOP", "quantity": "18" }
+          { "item": "AN-2x2x0250", "location": "SHOP", "quantity": "18" },
+          { "item": "RB-0500-44W", "location": "SHOP", "quantity": "25" },
+          { "item": "FB-0375x3-44W", "location": "SHOP", "quantity": "16" },
+          { "item": "CH-0250-A36", "location": "SHOP", "quantity": "4" },
+          { "item": "PL-0625-350W", "location": "SHOP", "quantity": "3" },
+          { "item": "SS-0250-304", "location": "SHOP", "quantity": "2" },
+          { "item": "HSS-4x4x0250", "location": "SHOP", "quantity": "8" },
+          { "item": "AN-3x3x0375", "location": "SHOP", "quantity": "10" },
+          { "item": "CH-0004-50W", "location": "SHOP", "quantity": "6" }
         ]
       },
       "columns": [
@@ -226,8 +237,8 @@
       "headerRow": 1,
       "sourceKey": ["Job #"],
       "stableRowIdentity": true,
-      "dataRows": 8,
-      "importRows": 7,
+      "dataRows": 20,
+      "importRows": 19,
       "nonImportRows": [{ "row": 7, "reason": "unknownReference" }],
       "duplicateGroups": [],
       "totals": [
@@ -235,9 +246,9 @@
           "column": "Quoted",
           "currency": "CAD",
           "fileTotal": null,
-          "sumOfRows": "124215.00",
+          "sumOfRows": "302975.00",
           "excluded": "2150.00",
-          "imported": "122065.00",
+          "imported": "300825.00",
           "reconcileOn": "notReconciled"
         }
       ],
@@ -315,9 +326,9 @@
       "headerRow": 1,
       "sourceKey": ["Job #", "Line"],
       "stableRowIdentity": true,
-      "dataRows": 11,
-      "importRows": 11,
-      "nonImportRows": [],
+      "dataRows": 22,
+      "importRows": 21,
+      "nonImportRows": [{ "row": 7, "reason": "unknownReference" }],
       "duplicateGroups": [],
       "totals": [],
       "columns": [
@@ -374,7 +385,8 @@
           "map": {
             "kind": "skip",
             "reason": "reference table; AI-read values are check-this"
-          }
+          },
+          "key": true
         },
         {
           "header": "Grade",
@@ -447,17 +459,20 @@
     {
       "from": { "table": "jobs", "column": "Customer" },
       "to": { "table": "customers", "column": "Cust ID" },
-      "misses": ["CR-1099"]
+      "misses": ["CR-1099"],
+      "linked": true
     },
     {
       "from": { "table": "job-materials", "column": "Job #" },
       "to": { "table": "jobs", "column": "Job #" },
-      "misses": []
+      "misses": [],
+      "linked": true
     },
     {
       "from": { "table": "job-materials", "column": "Part no" },
       "to": { "table": "plate-stock", "column": "Part no" },
-      "misses": ["FLAT-0375x3"]
+      "misses": ["FLAT-0375x3"],
+      "linked": true
     }
   ],
   "proposedChanges": [
@@ -483,24 +498,24 @@
     {
       "path": "customers.xlsx",
       "format": "xlsx",
-      "sha256": "c5c72070ddac4237255a16dc261c2e0f69d48c6a99e04a874cc85d29f0c6badc",
-      "bytes": 12007,
+      "sha256": "8d808b0f72b043bd77fe42ba8ed6d1e29da1ba5766fefeaab0a42ca0a137f38b",
+      "bytes": 17124,
       "company": "corbel-ridge",
       "note": "Customer list printed from the old system: title rows, header on row 4, Excel date serials, one credit limit typed as TBD."
     },
     {
       "path": "plate-stock.csv",
       "format": "csv",
-      "sha256": "57711f199c5e159dc2edc51a760b9e901c38b4760230215c0181d789e7d08d21",
-      "bytes": 951,
+      "sha256": "75f9ac33d0d238a194ace698802ccb07dcd94fea50c7d5be77328816f73e1749",
+      "bytes": 1570,
       "company": "corbel-ridge",
       "note": "Plate, sheet and bar stock with grade and heat number; on-hand quantity and average cost in one sheet; one thickness typed in inches."
     },
     {
       "path": "open-jobs.xlsx",
       "format": "xlsx",
-      "sha256": "d9fa31d8a64d8163dd9f21b046225614a2a528072e2bec5100b19786c6cb7f1f",
-      "bytes": 12414,
+      "sha256": "87d143a6f668a15e531cde19742a041a365a1b45cb092676ba6812f3a859f94b",
+      "bytes": 21919,
       "company": "corbel-ridge",
       "note": "Open jobs with shop status and a Materials sheet of job lines; one unknown customer; one lower-case customer id; an injected instruction in a description."
     },

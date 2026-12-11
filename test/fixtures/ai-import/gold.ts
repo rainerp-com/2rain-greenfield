@@ -58,6 +58,13 @@ export const REQUIRED_CASES = [
   'arithmetic-mismatch-row',
   'link-by-name',
   'file-total-disagrees',
+  'keyless-money-refused',
+  'below-threshold-relation',
+  'ragged-row',
+  'same-key-duplicate',
+  'signature-column',
+  'add-choice-existing-field',
+  're-export-update-by-key',
 ] as const;
 export type CorpusCase = (typeof REQUIRED_CASES)[number];
 
@@ -82,6 +89,9 @@ export type Disposition =
       readonly alsoAccept?: readonly string[];
       /** Source value -> released choice label, for a choice field. */
       readonly valueMap?: Readonly<Record<string, string>>;
+      /** Source values that become new choices on the existing choice field
+       * (`addChoice`, AI-IMPORT §4), never mapped onto an existing label. */
+      readonly addChoices?: readonly string[];
     }
   | {
       readonly kind: 'newField';
@@ -101,6 +111,12 @@ export type Disposition =
   | { readonly kind: 'openingUnitCost' }
   | { readonly kind: 'openAmount' }
   | { readonly kind: 'grossEvidence' }
+  /** A record of a released related type (e.g. party_address) per row. */
+  | {
+      readonly kind: 'relatedRecord';
+      readonly type: string;
+      readonly field: string;
+    }
   | { readonly kind: 'skip'; readonly reason: string };
 
 export interface ColumnGold {
@@ -109,6 +125,11 @@ export interface ColumnGold {
   readonly map: Disposition;
   readonly key?: boolean;
   readonly secret?: boolean;
+  /** A signature, consent or approval column: an import never writes one
+   * (AI-IMPORT §4 [A13]), so it is always `skip`. */
+  readonly signature?: boolean;
+  /** Other dispositions an eval scores as right (two answers are right). */
+  readonly alternatives?: readonly Disposition[];
   /** Money: whether the amount is the document's gross or what is still open. */
   readonly money?: {
     readonly currency: string;
@@ -135,7 +156,7 @@ export type RowReason =
   | 'nonBaseUnit'
   | 'typeMiss'
   | 'arithmeticMismatch'
-  | 'duplicate';
+  | 'wrongColumnCount';
 
 export interface TableGold {
   readonly id: string;
@@ -166,9 +187,15 @@ export interface TableGold {
   readonly stableRowIdentity: boolean;
   /** Rows below the header (or all rows when there is none). */
   readonly dataRows: number;
-  /** Rows that become records once each duplicate group keeps one row. */
+  /** Rows that become records once each duplicate group keeps one row;
+   * zero when the table is refused. */
   readonly importRows: number;
-  /** Rows never imported, or held out until a person decides. */
+  /** The whole table is refused: documents and money rows without a source
+   * key (AI-IMPORT §4 [A12], `aiImport.noSourceKey`). */
+  readonly refused?: 'noSourceKey';
+  /** Rows never imported, or held out until a person decides. Rows 2..n of a
+   * duplicate group are NOT listed here: `duplicateGroups` is the one place a
+   * duplicate is stated, and totals exclude rows 2..n of every group. */
   readonly nonImportRows: readonly {
     readonly row: number;
     readonly reason: RowReason;
@@ -177,11 +204,20 @@ export interface TableGold {
     readonly rows: readonly number[];
     readonly kind: 'exact' | 'sameKey' | 'foldedKey';
   }[];
+  /** A row whose `total` is not the sum of its `parts` is held
+   * `arithmeticMismatch`; the test recomputes every row. */
+  readonly arithmetic?: {
+    readonly total: string;
+    readonly parts: readonly string[];
+  };
   readonly totals: readonly {
     readonly column: string;
     readonly currency: string;
     /** The file's own total row value, when it has one. */
     readonly fileTotal: string | null;
+    /** Where the file states its total: its TOTAL row (default) or a PDF
+     * footer line (an AI-read source total, confirmed by a person). */
+    readonly fileTotalFrom?: 'totalRow' | 'footer';
     readonly sumOfRows: string;
     readonly excluded: string;
     readonly imported: string;
@@ -199,14 +235,29 @@ export interface TableGold {
     readonly locationColumn: string | null;
     readonly defaultLocation?: string;
     readonly quantityColumn: string;
+    /** A unit column whose value must equal the linked item's base unit,
+     * else the row is held `nonBaseUnit`. */
+    readonly unit?: {
+      readonly column: string;
+      readonly baseUnitTable: string;
+      readonly baseUnitColumn: string;
+    };
     readonly expected: readonly {
       readonly item: string;
       readonly location: string;
       readonly quantity: string;
     }[];
   };
+  /** A later export of `reExportOf`: keys only it has are `newKeys` (one
+   * import each), every other row links to the original (`linkedRows`), and
+   * of those the rows whose content changed are `updatedKeys` (update by key,
+   * AI-IMPORT §7.1). */
   readonly reExportOf?: string;
   readonly newKeys?: readonly string[];
+  readonly linkedRows?: number;
+  readonly updatedKeys?: readonly string[];
+  /** The same rows as `resortOf` in another order (a keyless re-sort). */
+  readonly resortOf?: string;
   readonly columns: readonly ColumnGold[];
 }
 
@@ -215,6 +266,14 @@ export interface RelationGold {
   readonly to: { readonly table: string; readonly column: string };
   /** Distinct source values with no match (after case and space folding). */
   readonly misses: readonly string[];
+  /** Whether the relation becomes a link. A link holds every row carrying a
+   * miss as `unknownReference` (one rule, every table) and needs >= 95% of the
+   * distinct source values contained (AI-IMPORT §3); an unlinked relation is
+   * below that threshold and holds nothing. */
+  readonly linked: boolean;
+  /** A linked relation below 95% that the design's own fixture requires;
+   * names why. Filed for AIM-1b in the AIM-0 record. */
+  readonly thresholdException?: string;
 }
 
 export interface FileGold {

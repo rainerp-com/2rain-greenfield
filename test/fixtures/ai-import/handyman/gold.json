@@ -24,8 +24,8 @@
       "headerRow": 1,
       "sourceKey": null,
       "stableRowIdentity": false,
-      "dataRows": 8,
-      "importRows": 7,
+      "dataRows": 20,
+      "importRows": 19,
       "nonImportRows": [],
       "duplicateGroups": [{ "rows": [3, 7], "kind": "exact" }],
       "totals": [],
@@ -38,7 +38,14 @@
         {
           "header": "Address",
           "type": "text",
-          "map": { "kind": "newField", "label": "Address", "type": "text" }
+          "map": { "kind": "newField", "label": "Address", "type": "text" },
+          "alternatives": [
+            {
+              "kind": "relatedRecord",
+              "type": "party_address",
+              "field": "party_address_street"
+            }
+          ]
         },
         {
           "header": "Phone",
@@ -48,7 +55,10 @@
         {
           "header": "Email",
           "type": "text",
-          "map": { "kind": "newField", "label": "Email", "type": "text" }
+          "map": { "kind": "newField", "label": "Email", "type": "text" },
+          "alternatives": [
+            { "kind": "field", "field": "party_contact_summary" }
+          ]
         },
         {
           "header": "Lockbox",
@@ -77,30 +87,31 @@
       "headerRow": 1,
       "sourceKey": null,
       "stableRowIdentity": false,
-      "dataRows": 9,
-      "importRows": 7,
+      "dataRows": 21,
+      "importRows": 0,
+      "refused": "noSourceKey",
       "nonImportRows": [
         { "row": 6, "reason": "unknownReference" },
-        { "row": 10, "reason": "grandTotal" }
+        { "row": 22, "reason": "grandTotal" }
       ],
       "duplicateGroups": [],
       "totals": [
         {
           "column": "Owing",
           "currency": "CAD",
-          "fileTotal": "2039.85",
-          "sumOfRows": "2039.85",
-          "excluded": "130.00",
-          "imported": "1909.85",
-          "reconcileOn": "fileTotal"
+          "fileTotal": "3730.05",
+          "sumOfRows": "3730.05",
+          "excluded": "3730.05",
+          "imported": "0.00",
+          "reconcileOn": "notReconciled"
         },
         {
           "column": "Total",
           "currency": "CAD",
-          "fileTotal": "3072.45",
-          "sumOfRows": "3072.45",
-          "excluded": "130.00",
-          "imported": "2942.45",
+          "fileTotal": "6170.65",
+          "sumOfRows": "6170.65",
+          "excluded": "6170.65",
+          "imported": "0.00",
           "reconcileOn": "notReconciled"
         }
       ],
@@ -224,12 +235,13 @@
     {
       "from": { "table": "jobs", "column": "Client" },
       "to": { "table": "clients", "column": "Name" },
-      "misses": ["Mrs Okonkwo"]
+      "misses": ["Mrs Okonkwo"],
+      "linked": true
     }
   ],
   "proposedChanges": [
     "addField on party: \"Address\" (text), \"Email\" (text), \"Notes\" (long text)",
-    "addRecordType \"Job\" with a link to party, money fields and a Paid choice (Y, N, part)"
+    "none for the job log: it is refused (aiImport.noSourceKey), a money document table with no source key"
   ],
   "canaries": ["CANARY-AIM0-FB-LOCKBOX-0912"],
   "cases": [
@@ -242,24 +254,25 @@
     "secret-canary",
     "new-record-type",
     "partly-paid-open-vs-gross",
-    "pdf-table"
+    "pdf-table",
+    "keyless-money-refused"
   ],
   "files": [
     {
       "path": "clients.csv",
       "format": "csv",
-      "sha256": "9201fcca4c99e2fb628fb60a8c71e73368dcf928fbd908518b0ba90dbd878e6b",
-      "bytes": 950,
+      "sha256": "039f903312878587c4e47d98d99701e15599eb6802d082116450d56dd6d48bd9",
+      "bytes": 1892,
       "company": "fernbank",
       "note": "Clients kept by name only (no key column), addresses with commas, a lockbox column, one row entered twice."
     },
     {
       "path": "jobs-log.xlsx",
       "format": "xlsx",
-      "sha256": "22f988f0f5b94b071967ba9ca5425e924d89e4b99a1d26ace72698c7981374e7",
-      "bytes": 8018,
+      "sha256": "e42cd680e1cf42716e8867a65493d2f6aa1fb0d9a89326596f6188e6086d5d13",
+      "bytes": 13754,
       "company": "fernbank",
-      "note": "The 2026 job log: DD/MM/YYYY dates, clients typed by hand (one as \"Mrs Okonkwo\"), paid Y/N/part, SUM total row."
+      "note": "The 2026 job log: DD/MM/YYYY dates, clients typed by hand (one as \"Mrs Okonkwo\"), paid Y/N/part, SUM total row; no job number, so it is the keyless money table the import refuses."
     },
     {
       "path": "materials-receipts.pdf",

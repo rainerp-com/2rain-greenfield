@@ -24,9 +24,9 @@
       "headerRow": 1,
       "sourceKey": ["Account"],
       "stableRowIdentity": true,
-      "dataRows": 8,
-      "importRows": 8,
-      "nonImportRows": [],
+      "dataRows": 20,
+      "importRows": 19,
+      "nonImportRows": [{ "row": 21, "reason": "wrongColumnCount" }],
       "duplicateGroups": [],
       "totals": [],
       "columns": [
@@ -44,7 +44,10 @@
         {
           "header": "Billing email",
           "type": "text",
-          "map": { "kind": "field", "field": "party_contact_summary" }
+          "map": { "kind": "field", "field": "party_contact_summary" },
+          "alternatives": [
+            { "kind": "newField", "label": "Email", "type": "text" }
+          ]
         },
         {
           "header": "Terms",
@@ -82,8 +85,8 @@
       "headerRow": 1,
       "sourceKey": ["Unit"],
       "stableRowIdentity": true,
-      "dataRows": 5,
-      "importRows": 5,
+      "dataRows": 19,
+      "importRows": 19,
       "nonImportRows": [],
       "duplicateGroups": [],
       "totals": [],
@@ -220,23 +223,27 @@
       "headerRow": 1,
       "sourceKey": ["Pro #"],
       "stableRowIdentity": true,
-      "dataRows": 11,
-      "importRows": 7,
+      "dataRows": 22,
+      "importRows": 18,
       "nonImportRows": [
         { "row": 7, "reason": "unknownReference" },
         { "row": 8, "reason": "arithmeticMismatch" },
         { "row": 9, "reason": "unknownReference" },
-        { "row": 12, "reason": "grandTotal" }
+        { "row": 23, "reason": "grandTotal" }
       ],
       "duplicateGroups": [],
+      "arithmetic": {
+        "total": "Total",
+        "parts": ["Linehaul", "FSC", "Accessorials"]
+      },
       "totals": [
         {
           "column": "Total",
           "currency": "CAD",
-          "fileTotal": "22649.60",
-          "sumOfRows": "22749.60",
+          "fileTotal": "44897.20",
+          "sumOfRows": "44997.20",
           "excluded": "6105.00",
-          "imported": "16644.60",
+          "imported": "38892.20",
           "reconcileOn": "personResolves"
         }
       ],
@@ -393,7 +400,7 @@
         },
         {
           "header": "Rate per km",
-          "type": "decimal",
+          "type": "money",
           "decimalSeparator": ",",
           "money": { "currency": "CAD", "kind": "price" },
           "map": { "kind": "newField", "label": "Rate per km", "type": "money" }
@@ -424,7 +431,18 @@
       "importRows": 0,
       "nonImportRows": [],
       "duplicateGroups": [],
-      "totals": [],
+      "totals": [
+        {
+          "column": "Amount",
+          "currency": "CAD",
+          "fileTotal": "3603.74",
+          "fileTotalFrom": "footer",
+          "sumOfRows": "3603.74",
+          "excluded": "3603.74",
+          "imported": "0.00",
+          "reconcileOn": "notReconciled"
+        }
+      ],
       "columns": [
         {
           "header": "Date",
@@ -432,7 +450,8 @@
           "map": {
             "kind": "skip",
             "reason": "reference table; AI-read values are check-this"
-          }
+          },
+          "dateOrder": "iso"
         },
         {
           "header": "Card",
@@ -472,7 +491,8 @@
           "map": {
             "kind": "skip",
             "reason": "reference table; AI-read values are check-this"
-          }
+          },
+          "money": { "currency": "CAD", "kind": "cost" }
         }
       ]
     }
@@ -481,12 +501,14 @@
     {
       "from": { "table": "loads", "column": "Account" },
       "to": { "table": "customers", "column": "Account" },
-      "misses": ["LF-009"]
+      "misses": ["LF-009"],
+      "linked": true
     },
     {
       "from": { "table": "loads", "column": "Tractor" },
       "to": { "table": "tractors", "column": "Unit" },
-      "misses": ["109"]
+      "misses": ["109"],
+      "linked": true
     }
   ],
   "proposedChanges": [
@@ -507,32 +529,33 @@
     "new-record-type",
     "lifecycle-status",
     "pdf-table",
-    "thousands-grouping"
+    "thousands-grouping",
+    "ragged-row"
   ],
   "files": [
     {
       "path": "customers-billto.csv",
       "format": "csv",
-      "sha256": "0dbfba1a191780e50183f5b21a7edccb12a0c9c4845193a1d3f63326defc38cb",
-      "bytes": 661,
+      "sha256": "68348c4c377745743e5f9f213b51282c63117b0e88e712b8b2160d252b7aef88",
+      "bytes": 1501,
       "company": "lowmoor",
-      "note": "Bill-to accounts: terms typed five ways, credit limits with a dollar sign and grouping."
+      "note": "Bill-to accounts: Net 30 typed four other ways (NET30, N30, Net 30 days, net30), credit limits with a dollar sign and grouping, one row with a bare comma in the name (a ragged row)."
     },
     {
       "path": "fleet.xlsx",
       "format": "xlsx",
-      "sha256": "9aecf6fc07b65bb06d945dd9f003b1f2048968aec84677176353c1960d871e49",
-      "bytes": 8723,
+      "sha256": "bd0ed3feadc6bd913fa7c9c79293901418f7ca15913fa5c17c517fdedcfcbd94",
+      "bytes": 14981,
       "company": "lowmoor",
       "note": "Fleet workbook: a Tractors sheet (numeric unit ids, Excel date serials) and a Trailers sheet."
     },
     {
       "path": "loads-october.csv",
       "format": "csv",
-      "sha256": "9263a3debfe7b16a1199daf72f8ee7e6e76e2b4907aeaf46dcd9a4578f6ac5b7",
-      "bytes": 1579,
+      "sha256": "df258d11b21d9e81c012f61c49acc3a630bf86fc7b6fdff10adb051d63165255",
+      "bytes": 3123,
       "company": "lowmoor",
-      "note": "October loads: weight in kg or lb by row, one total that is not linehaul+FSC+accessorials, an unknown account, an unknown tractor, and a typed TOTAL row that disagrees with the rows."
+      "note": "October loads: weight in kg or lb by row, one total that is not linehaul+FSC+accessorials, an unknown account, an unknown tractor, and a typed TOTAL row 100.00 below the rows."
     },
     {
       "path": "lane-rates.csv",
