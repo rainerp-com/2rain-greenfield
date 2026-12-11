@@ -32,6 +32,7 @@ export function bookkeepingCompanyWorkspace(
   }));
   const date = id('input', 'bookkeeping_books_start_date');
   const prior = id('input', 'bookkeeping_books_start_prior');
+  const home = id('input', 'bookkeeping_books_start_home_currency');
   return {
     kind: 'surfaceComposition',
     schemaVersion: 'v6',
@@ -56,7 +57,7 @@ export function bookkeepingCompanyWorkspace(
         actionId: id('action', 'bookkeeping_books_start_set'),
         label: 'Set books start',
         description:
-          'Type the first day of these books as YYYY-MM-DD. To change it, also type the current books start; leave that empty the first time. Books start cannot move once an entry is recorded.',
+          'Type the first day of these books as YYYY-MM-DD, and the current books start to change it. Home currency (CAD, EUR or USD) is what this company reports in. Neither changes once an entry is recorded.',
         orderKey: 10,
         conditions: [],
         inputs: [
@@ -71,6 +72,13 @@ export function bookkeepingCompanyWorkspace(
             inputId: prior,
             label: 'Current books start (empty the first time)',
             orderKey: 20,
+            type: 'text',
+            required: false,
+          },
+          {
+            inputId: home,
+            label: 'Home currency (empty: current, else CAD)',
+            orderKey: 30,
             type: 'text',
             required: false,
           },
@@ -99,6 +107,10 @@ export function bookkeepingCompanyWorkspace(
               {
                 path: ['arguments', 'expectedPrior'],
                 value: { source: 'input', inputId: prior },
+              },
+              {
+                path: ['arguments', 'homeCurrency'],
+                value: { source: 'input', inputId: home },
               },
             ],
           },

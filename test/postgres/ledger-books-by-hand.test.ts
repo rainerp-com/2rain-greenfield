@@ -681,6 +681,116 @@ test(
               }
             },
           );
+          // ME-1a HOME-CURRENCY: books start carries an optional homeCurrency.
+          /** One attested apply with `args`, rolled back: its changes or the refusal. */
+          const changesOf = async (call: Call, args: object) => {
+            const facts = await factsOf(call);
+            const input = { ...(await inputOf(call)), arguments: args };
+            const grant = randomUUID();
+            await attest(grant, facts, input);
+            return as(call.who, async (client) => {
+              await client.query('BEGIN');
+              return apply(client, grant, facts, input).then(
+                (result) =>
+                  (result.rows[0]!.result as unknown as { changes: unknown })
+                    .changes,
+                (error: unknown) => String((error as Error).message),
+              );
+            });
+          };
+          const fact = (name: string, old: string | null, value: string) => ({
+            fact: name,
+            old,
+            new: value,
+          });
+          await t.test(
+            'books start sets the home currency named, else CAD, as a second fact after the unchanged first',
+            async () => {
+              const call = { who: scopedA, company: COMPANY };
+              const start = fact('booksStart', null, '2026-01-01');
+              for (const [args, home] of [
+                [{ date: '2026-01-01', expectedPrior: null }, 'CAD'],
+                [{ date: '2026-01-01', homeCurrency: '' }, 'CAD'],
+                [{ date: '2026-01-01', homeCurrency: 'USD' }, 'USD'],
+              ] as const)
+                assert.deepEqual(
+                  await changesOf(call, args),
+                  [start, fact('homeCurrency', null, home)],
+                  JSON.stringify(args),
+                );
+              for (const [homeCurrency, refusal] of [
+                ['usd', /ledger\.invalidOperation/u],
+                [840, /ledger\.invalidOperation/u],
+                ['GBP', /ledger\.unknownCurrency/u],
+              ] as const)
+                assert.match(
+                  String(
+                    await changesOf(call, {
+                      date: '2026-01-01',
+                      homeCurrency,
+                    }),
+                  ),
+                  refusal,
+                  String(homeCurrency),
+                );
+            },
+          );
+          await t.test(
+            'after the first entry books start never changes the home currency',
+            async () => {
+              const companyD = randomUUID();
+              const createdD = await world.invoke('legal_entity_create', {
+                recordId: companyD,
+                relations: {},
+                values: {
+                  [NS + 'field.legal_entity_name']: 'Home currency company',
+                  [NS + 'field.legal_entity_code']: 'LEDGERHC',
+                  [NS + 'field.legal_entity_is_default']: false,
+                  [NS + 'field.legal_entity_status']:
+                    NS + 'option.legal_entity_status_active',
+                },
+              });
+              assert.equal(createdD.outcome, 'succeeded');
+              const seed = await pool.connect();
+              try {
+                await seed.query(
+                  "INSERT INTO platform.ledger_companies (tenant_id, environment_id, company_id, books_start, home_currency) VALUES ($1,$2,$3,'2026-01-01','CAD')",
+                  [tenant, environment, companyD],
+                );
+                // The entry the writer would have left; its shape is all that matters here.
+                await seed.query("SET session_replication_role = 'replica'");
+                await seed.query(
+                  `INSERT INTO platform.ledger_entries (tenant_id, environment_id, entry_id, company_id, currency_code,
+                     accounting_date, recorded_at, entry_kind, operation_receipt_id, entry_ordinal, entry_number, inputs_digest)
+                   VALUES ($1,$2,gen_random_uuid(),$3,'CAD','2026-01-15',clock_timestamp(),'manual',gen_random_uuid(),1,1,repeat('a',64))`,
+                  [tenant, environment, companyD],
+                );
+              } finally {
+                await seed.query("SET session_replication_role = 'origin'");
+                seed.release();
+              }
+              const call = {
+                who: unscoped,
+                company: companyD,
+                expectedPrior: '2026-01-01',
+              };
+              const same = { date: '2026-01-01', expectedPrior: '2026-01-01' };
+              assert.match(
+                String(await changesOf(call, { ...same, homeCurrency: 'USD' })),
+                /ledger\.homeCurrencyFrozen/u,
+                'books start changed the home currency after the first entry',
+              );
+              // Without the field the call is the call it was.
+              assert.match(
+                String(await changesOf(call, same)),
+                /ledger\.booksStartLocked/u,
+              );
+              assert.deepEqual(
+                await changesOf(call, { ...same, homeCurrency: 'CAD' }),
+                [fact('booksStart', '2026-01-01', '2026-01-01')],
+              );
+            },
+          );
           await t.test(
             'only the issuer attests and only north_star_runtime applies',
             async () => {
@@ -890,8 +1000,8 @@ test(
           });
           assert.equal(createdC.outcome, 'succeeded', JSON.stringify(createdC));
           await pool.query(
-            `INSERT INTO platform.ledger_companies (tenant_id, environment_id, company_id, books_start)
-               VALUES ($1,$2,$3,'2026-01-01');
+            `INSERT INTO platform.ledger_companies (tenant_id, environment_id, company_id, books_start, home_currency)
+               VALUES ($1,$2,$3,'2026-01-01', 'CAD');
              INSERT INTO platform.ledger_entry_counters (tenant_id, environment_id, company_id) VALUES ($1,$2,$3);
              INSERT INTO platform.ledger_accounts (tenant_id, environment_id, company_id, account_id, account_code, kind_role_id, active, label)
                VALUES ($1,$2,$3,gen_random_uuid(),'1000','northstar.ledger:role.cash',true,'Bank');`.replaceAll(
@@ -1280,7 +1390,7 @@ test(
             });
             assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
             await pool.query(
-              "INSERT INTO platform.ledger_companies (tenant_id, environment_id, company_id, books_start) VALUES ($1,$2,$3,'2026-01-01')",
+              "INSERT INTO platform.ledger_companies (tenant_id, environment_id, company_id, books_start, home_currency) VALUES ($1,$2,$3,'2026-01-01', 'CAD')",
               [tenant, environment, id],
             );
             await pool.query(

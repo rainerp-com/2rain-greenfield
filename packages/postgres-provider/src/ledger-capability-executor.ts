@@ -91,7 +91,7 @@ interface LedgerAction {
 const BOOKS_START: LedgerAction = Object.freeze({
   capabilityId: LEDGER_BOOKS_START_CAPABILITY,
   apply: 'platform.ledger_apply_books_start',
-  argumentKeys: Object.freeze(['date', 'expectedPrior']),
+  argumentKeys: Object.freeze(['date', 'expectedPrior', 'homeCurrency']),
   engineGrants: Object.freeze([LEDGER_BOOKS_CONFIGURE_GRANT]),
   target: 'company',
 });

@@ -152,7 +152,7 @@ test(
           );
           for (const company of [COMPANY, second]) {
             await pool.query(
-              "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,'2000-01-01')",
+              "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start,home_currency) VALUES ($1,$2,$3,'2000-01-01','CAD')",
               [...scope, company],
             );
             await pool.query(
