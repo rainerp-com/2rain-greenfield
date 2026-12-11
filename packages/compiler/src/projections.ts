@@ -101,6 +101,7 @@ import {
   FILTERED_AGGREGATE_QUERY_READER,
   validatesAggregates,
   DERIVED_CHAIN_OPERATION_READER,
+  type CompiledHeaderDependent,
   DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
   ROLLUP_QUERY_READER,
@@ -1708,6 +1709,8 @@ function operationCatalogPayload(
                         totalled: lineTotals.totalled.get(entityId),
                         transitionLocked:
                           lineTotals.transitionLocked.get(entityId),
+                        headerDependents:
+                          lineTotals.headerDependents?.get(entityId),
                         protectedIds: openItems.protectedFields.get(entityId),
                       }
                     : {},
@@ -3484,6 +3487,8 @@ function operationInputContract(
     readonly totalled?: readonly CompiledTotalledRelation[] | undefined;
     /** G13: a child transition under a widened aggregate locks its parent. */
     readonly transitionLocked?: readonly CompiledTotalledRelation[] | undefined;
+    /** G16-LINKED-READS-S2: the lines a header write re-derives. */
+    readonly headerDependents?: readonly CompiledHeaderDependent[] | undefined;
     /** OPEN-ITEM-1: core-written role fields, out of every input. */
     readonly quantityEntries?: readonly QuantityEntry[];
     readonly protectedIds?: ReadonlySet<string> | undefined;
@@ -3690,6 +3695,13 @@ function operationInputContract(
           lineTotals.transitionLocked?.length
         ? { totalledRelations: lineTotals.transitionLocked }
         : {}),
+    // G16-LINKED-READS-S2: a header write that changes a field its lines'
+    // stored values read re-derives them (update, or a move with a patch).
+    ...(writesFields &&
+    effectKind !== 'createRecordEffect' &&
+    lineTotals.headerDependents?.length
+      ? { headerDependents: lineTotals.headerDependents }
+      : {}),
     writableFieldIds: writesFields
       ? fields.map((field) => field.fieldId).sort(compare)
       : [],

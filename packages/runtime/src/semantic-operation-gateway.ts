@@ -29,9 +29,11 @@ import {
   type CompiledResolvedValue,
   parseCompiledDerivedFields,
   parseCompiledTotalledRelations,
+  parseCompiledHeaderDependents,
   parseCreateOnlyFieldIds,
   type CompiledDerivedField,
   type CompiledTotalledRelation,
+  type CompiledHeaderDependent,
 } from '../../canonical-model/src/line-totals.js';
 import { DocumentPostingBinding } from '../../canonical-model/src/document-posting.js';
 import {
@@ -350,6 +352,8 @@ export interface RegisteredOperationInputContract {
   readonly createOnlyFieldIds?: readonly string[];
   /** ADR-0094: a line write's totalled parent: header lock and maximum. */
   readonly totalledRelations?: readonly CompiledTotalledRelation[];
+  /** G16-LINKED-READS-S2: the lines a header write re-derives. */
+  readonly headerDependents?: readonly CompiledHeaderDependent[];
   readonly writableFieldIds: readonly string[];
 }
 
@@ -3201,6 +3205,7 @@ function assertOperationInputContract(
       'resolvedValues',
       'totalledRelations',
       'quantityEntries',
+      'headerDependents',
     ] as const
   ).filter((key) => Object.hasOwn(value, key));
   assertExactKeys(
@@ -3265,7 +3270,9 @@ function assertOperationInputContract(
     (Object.hasOwn(value, 'createOnlyFieldIds') &&
       parseCreateOnlyFieldIds(value.createOnlyFieldIds) === null) ||
     (Object.hasOwn(value, 'totalledRelations') &&
-      parseCompiledTotalledRelations(value.totalledRelations) === null)
+      parseCompiledTotalledRelations(value.totalledRelations) === null) ||
+    (Object.hasOwn(value, 'headerDependents') &&
+      parseCompiledHeaderDependents(value.headerDependents) === null)
   )
     throw invalid('pinned line-total contract has an invalid shape');
   if (

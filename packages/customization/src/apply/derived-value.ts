@@ -4,10 +4,13 @@
  * dispatches the member here).
  */
 import {
+  bindLineTotals,
   DEFAULT_MAXIMUM_LINES,
   MAXIMUM_ROLLUP_PRECISION,
 } from '../../../canonical-model/src/line-totals.js';
 import { formulaFieldType } from '../../../canonical-model/src/formula-validation-bindings.js';
+import { normalizeApplicationPackage } from '../../../canonical-model/src/index.js';
+import { declaresHeaderReads } from '../../../canonical-model/src/header-reads.js';
 import {
   DEFAULT_NESTED_QUOTIENT_SCALE,
   type DerivedValueTerm,
@@ -176,6 +179,14 @@ export function addDerivedValue(
           'CUSTOMIZE_TARGET_NOT_FOUND',
           `No total or derived total of this record is named ${String(missing)}.`,
         );
+      // G16-LINKED-READS-S2: a header read is refused at save with the
+      // compile's exact sentence, by the compile's own binder, so a value
+      // the compile would refuse is never accepted here first: its own
+      // refusal, or (fix round, finding 6) any the package did not have
+      // before it, such as a total that now shows a header number.
+      const before = readsHeader(value.expression)
+        ? bindStatus(authored)
+        : null;
       append(name, {
         schemaVersion: 'v6',
         fieldId: value.fieldId,
@@ -184,6 +195,14 @@ export function addDerivedValue(
         rounding: 'halfAwayFromZero',
         ...(value.absentAs ? { absentAs: value.absentAs } : {}),
       });
+      if (before) {
+        const after = bindStatus(authored);
+        if (
+          after.status === 'refused' &&
+          (after.subjectId === value.fieldId || before.status === 'bound')
+        )
+          return refusal('CUSTOMIZE_TARGET_NOT_FOUND', after.message);
+      }
       return null;
     }
     case 'total':
@@ -259,6 +278,21 @@ export function addDerivedValue(
       });
       return null;
     }
+  }
+}
+
+function readsHeader(term: DerivedValueTerm): boolean {
+  switch (term.kind) {
+    case 'path':
+      return true;
+    case 'arithmetic':
+      return readsHeader(term.left) || readsHeader(term.right);
+    case 'duration':
+      return readsHeader(term.from) || readsHeader(term.to);
+    case 'shift':
+      return readsHeader(term.from) || readsHeader(term.amount);
+    default:
+      return false;
   }
 }
 
@@ -359,4 +393,35 @@ function windowEnd(end: {
     ...(end.shift && end.shift.amount !== 0 ? { shift: { ...end.shift } } : {}),
     inclusive: end.inclusive ?? true,
   };
+}
+
+type BindStatus =
+  | { readonly status: 'bound' | 'unknown' }
+  | {
+      readonly status: 'refused';
+      readonly message: string;
+      readonly subjectId: string;
+    };
+
+/**
+ * G16-LINKED-READS-S2 fix round (finding 6): the compile's binder on a
+ * package; `unknown` when it does not normalize (its own gate refuses it).
+ */
+function bindStatus(authored: Json): BindStatus {
+  let bound: ReturnType<typeof bindLineTotals>;
+  try {
+    bound = bindLineTotals(normalizeApplicationPackage(authored));
+  } catch {
+    return { status: 'unknown' };
+  }
+  return bound.status === 'refused'
+    ? { status: 'refused', message: bound.message, subjectId: bound.subjectId }
+    : { status: 'bound' };
+}
+
+/** The binding of a package's header reads; `unknown` when it has none. */
+export function headerReadsStatus(authored: Json): BindStatus {
+  return declaresHeaderReads(authored)
+    ? bindStatus(authored)
+    : { status: 'unknown' };
 }

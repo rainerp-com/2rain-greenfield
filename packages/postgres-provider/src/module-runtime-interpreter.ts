@@ -88,6 +88,8 @@ import {
   sameDecimal,
   sameDerivedValue,
   sameStoredOperand,
+  termHeaderReads,
+  type CompiledDerivedField,
   type CompiledDerivedTotal,
   type CompiledResolvedValue,
 } from '../../canonical-model/src/line-totals.js';
@@ -1595,6 +1597,7 @@ export class PostgresModuleRuntimeInterpreter
             );
             const derived = await deriveStoredDecimals(
               client,
+              scope.storage,
               line,
               request.create,
               numbered,
@@ -2103,6 +2106,7 @@ export class PostgresModuleRuntimeInterpreter
               // header lock, keeping the line-then-header order.
               const derived = await deriveStoredDecimals(
                 client,
+                currentStorage,
                 currentEntity,
                 request.definition,
                 await resolveStoredValues(
@@ -2187,6 +2191,49 @@ export class PostgresModuleRuntimeInterpreter
                     request.readBackDefinition.selections,
                   )
                 : await write();
+              // G16-LINKED-READS-S2: after the header's own write (its own
+              // derived values included), every live line reading a header
+              // field it changed is re-derived; a restored line re-reads its
+              // header. Their changes ride on this change document.
+              const effectKind = request.definition.effect.kind;
+              if (
+                writeSource &&
+                progressEditTouchesHeaderRead(
+                  request.definition.inputContract?.headerDependents,
+                  input.patch,
+                )
+              )
+                throw failure(
+                  'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
+                  'A progress edit cannot change a value its lines read.',
+                  request.definition.operationId,
+                );
+              const lineChanges =
+                effectKind === 'updateRecordEffect' ||
+                effectKind === 'transitionStateEffect'
+                  ? await rederiveHeaderLines(
+                      client,
+                      currentStorage,
+                      request,
+                      prepareMutation,
+                      currentEntity,
+                      input.recordId,
+                      input.patch,
+                      verifier,
+                      this.#boundWriteInvariants(currentStorage),
+                    )
+                  : effectKind === 'restoreRecordEffect'
+                    ? await rederiveRestoredLine(
+                        client,
+                        currentStorage,
+                        request,
+                        prepareMutation,
+                        currentEntity,
+                        input,
+                        verifier,
+                        this.#boundWriteInvariants(currentStorage),
+                      )
+                    : [];
 
               const memberRows: Record<string, string> = {};
               // X5-DOCGEN N1: the one line-insert path a create's lines take,
@@ -2254,6 +2301,7 @@ export class PostgresModuleRuntimeInterpreter
                   );
                   const derivedLine = await deriveStoredDecimals(
                     client,
+                    currentStorage,
                     line,
                     create,
                     await resolveStoredValues(
@@ -2401,7 +2449,12 @@ export class PostgresModuleRuntimeInterpreter
                 outboxId: ids.outboxId,
                 command: acceptedCommand(
                   { ...request, policyVersion },
-                  preparation,
+                  lineChanges.length
+                    ? {
+                        ...preparation,
+                        changes: [...preparation.changes, ...lineChanges],
+                      }
+                    : preparation,
                   ids,
                   // ADR-0073 A1: a write a workflow run commits names the run
                   // as its causation, taken from the run row, never the script.
@@ -4043,12 +4096,18 @@ async function resolveStoredValues(
  */
 async function deriveStoredDecimals(
   client: PoolClient,
+  storage: StorageTargetPayloadV1,
   entity: StorageEntity,
   definition:
     | RegisteredRecordOperationDefinition
     | RegisteredTransitionOperationDefinition,
   input: MutationInput,
   quantityPrior?: RawRecord | null,
+  /**
+   * G16-LINKED-READS-S2: the header fields a header write changed; every
+   * value reading one of them is recomputed (the header's re-derive).
+   */
+  headerChanged: ReadonlySet<string> = new Set(),
 ): Promise<{
   readonly input: MutationInput;
   readonly overflow: string | null;
@@ -4086,6 +4145,21 @@ async function deriveStoredDecimals(
   const values: Record<string, ImmutableJsonValue> = prior
     ? { ...prior.values, ...input.patch }
     : { ...input.patch };
+  // G16-LINKED-READS-S2: the header's values, read under the header lock in
+  // the line's own company, by their own field IDs (no line field shares one).
+  const headerReads = derivedHeaderReads(derived);
+  if (headerReads.size)
+    Object.assign(
+      values,
+      await readHeaderOperands(
+        client,
+        storage,
+        entity,
+        input,
+        update,
+        headerReads,
+      ),
+    );
   const patch: Record<string, ImmutableJsonValue> = { ...input.patch };
   let overflow: string | null = null;
   let zoneMismatch: string | null = null;
@@ -4094,7 +4168,7 @@ async function deriveStoredDecimals(
   // upgrade (or a rounding or formula change) never rewrites it on an
   // unrelated edit; a recomputed value that changed joins the set, so its
   // dependents recompute in order.
-  const changed = new Set<string>();
+  const changed = new Set<string>(headerChanged);
   if (prior)
     for (const [fieldId, value] of Object.entries(input.patch))
       if (!sameStoredOperand(prior.values[fieldId] ?? null, value))
@@ -4163,6 +4237,376 @@ function refuseDerivedOverflow(
       'a duration in civil days reads date-times captured in two different zones',
       zoneMismatch,
     );
+}
+
+/** G16-LINKED-READS-S2: the header fields derived values read, by relation. */
+function derivedHeaderReads(
+  derived: readonly CompiledDerivedField[] | undefined,
+): ReadonlyMap<string, ReadonlySet<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const field of derived ?? [])
+    for (const read of termHeaderReads(field.expression))
+      out.set(
+        read.relationId,
+        (out.get(read.relationId) ?? new Set()).add(read.fieldId),
+      );
+  return out;
+}
+
+/**
+ * G16-LINKED-READS-S2: the header values a line's stored derived values read.
+ * The header row is read FOR NO KEY UPDATE (amendment 1), so a header write
+ * and a line write are serialized: a line created or edited while the header
+ * changes reads the committed new value, never the old one. ADR-0094
+ * obligation 9's order holds: an update has already locked its own line row
+ * (the prior read), then takes the header. The header is looked up in the
+ * line's own company -- the writer's on a create, where the header id is
+ * caller input (amendment 7), the stored row's otherwise -- so another
+ * company's header is never read or locked; it refuses by name. A line with
+ * no header leaves the value absent, and its required link refuses it.
+ */
+async function readHeaderOperands(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+  update: boolean,
+  reads: ReadonlyMap<string, ReadonlySet<string>>,
+): Promise<Record<string, ImmutableJsonValue>> {
+  const out: Record<string, ImmutableJsonValue> = {};
+  for (const [relationId, fieldIds] of reads) {
+    const relation = storage.relations.find(
+      (candidate) =>
+        candidate.relationId === relationId &&
+        candidate.sourceEntityId === entity.entityId &&
+        candidate.ownership === 'parentScopedChild',
+    );
+    if (!relation)
+      throw failure(
+        'MODULE_STORAGE_TARGET_MALFORMED',
+        'a header read names no parent relation of its line',
+        relationId,
+      );
+    const header = requiredEntity(storage, relation.targetEntityId);
+    const parentColumn = quoted(relation.relationColumn.physicalName);
+    let parentId: string | null;
+    let company: string | null;
+    if (!update) {
+      parentId = input.relations[relationId] ?? null;
+      company = input.editCompany ?? writerCompany(entity, input);
+    } else {
+      const row = await client.query<QueryResultRow>(
+        `SELECT ${parentColumn} AS parent_record_id${
+          entity.legalEntity
+            ? `, ${quoted(entity.legalEntity.column)} AS owner`
+            : ''
+        }
+           FROM north_star_module.${quoted(entity.physicalTableName)}
+          WHERE tenant_id = north_star_internal.trusted_tenant_id()
+            AND environment_id = north_star_internal.trusted_environment_id()
+            AND ${quoted(entity.recordIdentity.column)} = $1`,
+        [input.recordId],
+      );
+      const value = row.rows[0]?.parent_record_id;
+      parentId = typeof value === 'string' ? value : null;
+      const owner = row.rows[0]?.owner;
+      company = typeof owner === 'string' ? owner : null;
+    }
+    if (parentId === null) continue;
+    if (header.legalEntity && company === null)
+      throw failure(
+        HEADER_NOT_FOUND,
+        'the record this line belongs to was not found in its company',
+        relationId,
+      );
+    const values: unknown[] = [parentId];
+    const predicates = [
+      'tenant_id = north_star_internal.trusted_tenant_id()',
+      'environment_id = north_star_internal.trusted_environment_id()',
+      `${quoted(header.recordIdentity.column)} = $1`,
+    ];
+    if (header.legalEntity)
+      predicates.push(
+        `${quoted(header.legalEntity.column)} = $${String(values.push(company))}::uuid`,
+      );
+    const found = await client.query<QueryResultRow>(
+      selectSql(header, predicates, 'LIMIT 1 FOR NO KEY UPDATE'),
+      values,
+    );
+    if (!found.rows[0])
+      throw failure(
+        HEADER_NOT_FOUND,
+        'the record this line belongs to was not found in its company',
+        relationId,
+      );
+    const record = rawRecord(header, found.rows[0]);
+    for (const fieldId of fieldIds)
+      out[fieldId] = record.values[fieldId] ?? null;
+  }
+  return out;
+}
+
+const HEADER_NOT_FOUND = 'MODULE_DERIVED_HEADER_NOT_FOUND';
+/** G16-LINKED-READS-S2 (amendment 2): a named, retryable refusal. */
+export const HEADER_LINES_BUSY = 'MODULE_HEADER_LINES_BUSY';
+
+/**
+ * G16-LINKED-READS-S2: after a header write, every live line whose stored
+ * value reads a header field the write changed is re-derived in the same
+ * transaction, through its own edit action's checks (I2: one line refusing
+ * refuses the header write whole), with its row version bumped and its
+ * change carried on the header's change document (amendment 10).
+ *
+ * Lock order (amendment 2, ADR-0094 obligation 9 kept): the header row is
+ * already held by this write; the lines are then taken FOR UPDATE NOWAIT,
+ * so this writer never waits on a line while holding the header. A line
+ * another writer holds refuses the header write by name
+ * (`MODULE_HEADER_LINES_BUSY`, retryable); there is no wait, so no deadlock.
+ * Archived lines are records and are not touched (I3); a restore re-derives
+ * the one line it brings back (`rederiveRestoredLine`). The bound is the
+ * relation's line maximum, held on every line create under the header lock.
+ */
+/**
+ * G16-LINKED-READS-S2 fix round (finding 4): a progress edit refuses only
+ * when its patch holds a header field a line reads (the same test the
+ * re-derive applies), never for an edit of anything else.
+ */
+export function progressEditTouchesHeaderRead(
+  dependents: readonly { readonly fieldIds: readonly string[] }[] | undefined,
+  patch: Readonly<Record<string, unknown>>,
+): boolean {
+  return (dependents ?? []).some((dependent) =>
+    dependent.fieldIds.some((fieldId) => Object.hasOwn(patch, fieldId)),
+  );
+}
+
+async function rederiveHeaderLines(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  request: SemanticOperationExecutionRequest,
+  prepare: typeof prepareMutationOnClient extends (
+    grant: never,
+    ...rest: infer R
+  ) => infer T
+    ? (...rest: R) => T
+    : never,
+  header: StorageEntity,
+  headerRecordId: string,
+  patch: Readonly<Record<string, ImmutableJsonValue>>,
+  verifying: boolean,
+  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+): Promise<readonly BusinessFieldChangeInput[]> {
+  const dependents = request.definition.inputContract?.headerDependents;
+  if (!dependents?.length) return [];
+  const changes: BusinessFieldChangeInput[] = [];
+  for (const dependent of dependents) {
+    const changedFields = new Set(
+      dependent.fieldIds.filter((fieldId) => Object.hasOwn(patch, fieldId)),
+    );
+    if (!changedFields.size) continue;
+    const line = requiredEntity(storage, dependent.lineEntityId);
+    const relation = storage.relations.find(
+      (candidate) =>
+        candidate.relationId === dependent.relationId &&
+        candidate.sourceEntityId === line.entityId &&
+        candidate.targetEntityId === header.entityId &&
+        candidate.ownership === 'parentScopedChild',
+    );
+    if (!relation)
+      throw failure(
+        'MODULE_STORAGE_TARGET_MALFORMED',
+        'a header dependent names no parent relation of its line',
+        dependent.relationId,
+      );
+    const lineUpdate = lineUpdateFor(request, line.entityId);
+    const company = header.legalEntity
+      ? await readRecordCompany(client, header, headerRecordId)
+      : null;
+    const values: unknown[] = [headerRecordId];
+    let ids: string[];
+    try {
+      const rows = await client.query<{ id: string }>(
+        `SELECT ${quoted(line.recordIdentity.column)}::text AS id
+           FROM north_star_module.${quoted(line.physicalTableName)}
+          WHERE tenant_id = north_star_internal.trusted_tenant_id()
+            AND environment_id = north_star_internal.trusted_environment_id()
+            AND ${quoted(relation.relationColumn.physicalName)} = $1${approvalCompanyPredicate(line, company, values)}
+            AND ${quoted(line.archive.archivedAtColumn)} IS NULL
+          ORDER BY ${quoted(line.recordIdentity.column)}
+          FOR UPDATE NOWAIT`,
+        values,
+      );
+      ids = rows.rows.map((row) => row.id);
+    } catch (error) {
+      if ((error as { code?: unknown }).code === '55P03')
+        throw failure(
+          HEADER_LINES_BUSY,
+          'A line of this record is being changed by someone else. Try again.',
+          line.entityId,
+        );
+      throw error;
+    }
+    for (const id of ids)
+      changes.push(
+        ...(await rederiveLine(
+          client,
+          storage,
+          request,
+          prepare,
+          line,
+          lineUpdate,
+          id,
+          company,
+          changedFields,
+          verifying,
+          writeInvariants,
+        )),
+      );
+  }
+  return changes;
+}
+
+/**
+ * G16-LINKED-READS-S2 (I1, I3): an archived line kept its value while the
+ * header changed; restoring it makes it live, so it re-reads its header now.
+ */
+async function rederiveRestoredLine(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  request: SemanticOperationExecutionRequest,
+  prepare: Parameters<typeof rederiveHeaderLines>[3],
+  line: StorageEntity,
+  input: MutationInput,
+  verifying: boolean,
+  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+): Promise<readonly BusinessFieldChangeInput[]> {
+  const update = parsePinnedOperationCatalog(
+    request.view.projections.operation.payload,
+  ).find(
+    (op) =>
+      op.lifecycle === 'active' &&
+      op.effect.kind === 'updateRecordEffect' &&
+      op.effect.entity.targetId === line.entityId &&
+      'inputContract' in op &&
+      derivedHeaderReads(op.inputContract?.derivedFields).size > 0,
+  );
+  if (!update || !('inputContract' in update)) return [];
+  const lineUpdate = update as RegisteredRecordOperationDefinition;
+  const reads = derivedHeaderReads(lineUpdate.inputContract?.derivedFields);
+  const company =
+    input.editCompany ??
+    (line.legalEntity
+      ? await readRecordCompany(client, line, input.recordId)
+      : null);
+  return rederiveLine(
+    client,
+    storage,
+    request,
+    prepare,
+    line,
+    lineUpdate,
+    input.recordId,
+    company,
+    new Set([...reads.values()].flatMap((ids) => [...ids])),
+    verifying,
+    writeInvariants,
+    false,
+  );
+}
+
+/** G16-LINKED-READS-S2: the line type's edit action, from the pinned catalog. */
+function lineUpdateFor(
+  request: SemanticOperationExecutionRequest,
+  lineEntityId: string,
+): RegisteredRecordOperationDefinition {
+  const update = parsePinnedOperationCatalog(
+    request.view.projections.operation.payload,
+  ).find(
+    (op) =>
+      op.lifecycle === 'active' &&
+      op.effect.kind === 'updateRecordEffect' &&
+      op.effect.entity.targetId === lineEntityId &&
+      'inputContract' in op &&
+      derivedHeaderReads(op.inputContract?.derivedFields).size > 0,
+  );
+  if (!update || !('inputContract' in update))
+    throw failure(
+      'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
+      'The line edit that re-derives a header read is unavailable.',
+      lineEntityId,
+    );
+  return update as RegisteredRecordOperationDefinition;
+}
+
+/**
+ * One line, re-derived as its own edit would derive it, under its row lock:
+ * the values reading a changed header field are recomputed; a line whose
+ * values are unchanged is not written. Its edit's checks run on the new
+ * values (precondition, write invariants, rules, period lock), an overflow
+ * refuses by name, and its change rides on the header's change document.
+ */
+async function rederiveLine(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  request: SemanticOperationExecutionRequest,
+  prepare: Parameters<typeof rederiveHeaderLines>[3],
+  line: StorageEntity,
+  lineUpdate: RegisteredRecordOperationDefinition,
+  recordId: string,
+  company: string | null,
+  headerChanged: ReadonlySet<string>,
+  verifying: boolean,
+  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  onHeader = true,
+): Promise<readonly BusinessFieldChangeInput[]> {
+  const prior = await loadRawRecord(
+    client,
+    line,
+    recordId,
+    false,
+    [],
+    true,
+    company,
+  );
+  if (!prior) return [];
+  const input: MutationInput = {
+    recordId,
+    expectedRevision: prior.revision,
+    patch: {},
+    relations: {},
+    systemInput: null,
+    ...(company ? { editCompany: company } : {}),
+  };
+  const derived = await deriveStoredDecimals(
+    client,
+    storage,
+    line,
+    lineUpdate,
+    input,
+    prior,
+    headerChanged,
+  );
+  if (!Object.keys(derived.input.patch).length) return [];
+  const prepared = await prepare(
+    client,
+    { ...request, definition: lineUpdate, input: { recordId, patch: {} } },
+    storage,
+    line,
+    derived.input,
+    verifying,
+    new Set(),
+    writeInvariants,
+  );
+  refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
+  await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));
+  return onHeader
+    ? prepared.changes.map((change) =>
+        Object.freeze({
+          ...change,
+          fieldId: auditFieldId(`line.${recordId}.${change.fieldId}`),
+        }),
+      )
+    : prepared.changes;
 }
 
 /**
@@ -4453,6 +4897,7 @@ async function prepareMutationOnClient(
     );
     const derived = await deriveStoredDecimals(
       client,
+      storage,
       entity,
       request.definition,
       { ...input, patch },

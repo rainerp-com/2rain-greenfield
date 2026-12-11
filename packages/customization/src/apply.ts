@@ -38,7 +38,7 @@ import {
   retireSignatureSlot,
   applyCustomerLink,
 } from './apply/document.js';
-import { addDerivedValue } from './apply/derived-value.js';
+import { addDerivedValue, headerReadsStatus } from './apply/derived-value.js';
 import { declareOpenItemPosting } from './apply/open-item-posting.js';
 import { declareDocumentTax } from './apply/document-tax.js';
 import { declareDocumentMatch } from './apply/document-match.js';
@@ -156,6 +156,7 @@ export function applyCustomizationPatches(
   patches: readonly CustomizationPatch[],
   origins?: readonly ReplayOrigin[],
   checkLinksOnLastChange = false,
+  recheckHeaderReads: typeof headerReadsStatus = headerReadsStatus,
 ): CustomizationApplication {
   const authored = structuredClone(base) as Json;
   const previous: SingleCustomizationPatch[] = [];
@@ -241,6 +242,22 @@ export function applyCustomizationPatches(
       if (outcome) return Object.freeze({ ...outcome, patchIndex: index });
       previous.push(effectivePatch);
     }
+  }
+  // G16-LINKED-READS-S2 fix round (finding 6; round 2, item 1): a change
+  // that breaks the package's header reads (a reclassified field, a new
+  // reader of the lines, a server writer of the header) is refused at save
+  // with the compile's sentence, not first at compile. One normalize and
+  // bind per save, on the final candidate, so a save's cost does not grow
+  // with the number of changes before it, and a change set is judged whole.
+  if (patches.length > 0) {
+    const headerReads = recheckHeaderReads(authored);
+    if (headerReads.status === 'refused')
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_TARGET_NOT_FOUND' as const,
+        message: headerReads.message,
+        patchIndex: patches.length - 1,
+      });
   }
   // A revision carrying a tenant patch is tenant-authored; the repository
   // checks the revision row against this value.
