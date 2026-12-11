@@ -221,6 +221,8 @@ function docgenExecutor(
       const target = generation.target;
       const source = entityOf(generation.sourceEntityId);
       const created = entityOf(target.entityId);
+      // SDG-S13c: the source and the created record share one table.
+      const sameType = generation.sourceEntityId === target.entityId;
       const catalog = parsePinnedOperationCatalog(
         r.view.projections.operation.payload,
       );
@@ -411,14 +413,26 @@ function docgenExecutor(
           [key],
         );
         await withModuleRuntimeRole(client, async () => {
-          const current = await client.query<{ revision: string }>(
-            `SELECT revision::text AS revision FROM ${sourceTable}
+          const current = await client.query<{
+            revision: string;
+            raised_from: string | null;
+          }>(
+            `SELECT revision::text AS revision,
+                    ${sameType ? `${relationColumn(target.backLinkRelationId)}::text` : 'NULL::text'} AS raised_from
+               FROM ${sourceTable}
               WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3
                 AND ${companyColumn}=$4 AND archived_at IS NULL`,
             [...scope, sourceId, company],
           );
           if (Number(current.rows[0]?.revision) !== expectedRevision)
             refused(STALE);
+          // SDG-S13c: no chain. A record of a type that raises its own kind,
+          // itself raised through this button (its back link is set), never
+          // raises the next one; the next is raised from the original.
+          if (sameType && current.rows[0]?.raised_from != null)
+            refused(
+              `${generation.label}: this record was raised from another; raise the next one from the original.`,
+            );
           // Q: once means once, while a live target links back.
           if (target.repeat !== 'once') return;
           const found = await client.query<{ record_id: string }>(

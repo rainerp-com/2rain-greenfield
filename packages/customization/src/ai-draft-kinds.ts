@@ -463,7 +463,7 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     since: '2026-12-06',
     owner: 'X5-DOCGEN slice 4',
     reason:
-      'X5-DOCGEN slice 1 lands the member (Raise). The drafter entry is a choice draft over a catalog in targets.ts (listed company-owned record types, their back links, copyable field pairs and line tables), so the model is offered only catalog IDs and never an amount (design D13); it ships with the bill target in slice 4 so both variants share one catalog.',
+      'X5-DOCGEN slice 1 lands the member (Raise). The drafter entry is a choice draft over a catalog in targets.ts (listed company-owned record types, their back links, copyable field pairs and line tables), so the model is offered only catalog IDs and never an amount (design D13); it ships with the bill target in slice 4 so both variants share one catalog. SDG-S13c: that catalog lists the source type itself as a target when it has an optional link to itself, offered with repeat once only.',
   },
   addLinkedStep: {
     since: '2026-12-08',

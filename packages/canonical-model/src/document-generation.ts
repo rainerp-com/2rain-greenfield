@@ -10,8 +10,8 @@ import type {
 /**
  * X5-DOCGEN slice 1, Raise (docs/design-notes/X5-DOCGEN.md §2.1, §3 "Record
  * target"). A declared generation reads one source record of a tenant type
- * and creates one record of another tenant type through that type's own
- * create operation: mapped header values, a link back to the source, and up
+ * and creates one record of another tenant type (or, SDG-S13c, of its own
+ * type within the bound below) through that type's own create operation: mapped header values, a link back to the source, and up
  * to 100 mapped lines through the same line-insert path a template create
  * uses (N1). No money moves; the target's own create derives, validates and
  * totals as for a person's create.
@@ -335,18 +335,28 @@ export function documentGenerationProblem(
   if (typeof source === 'string') return source;
   const target = header(decl.target.entityId, 'record to create');
   if (typeof target === 'string') return target;
-  if (source.entityId === target.entityId)
-    return `Choose another record type to create; ${source.label} cannot raise itself.`;
+  // SDG-S13c: a record type may raise one of its own (a job raises its
+  // return visit) within a bound: once per source record (the runtime's
+  // generation key and "already raised" read), never from a record that was
+  // itself raised through the button (the runtime reads the source's back
+  // link under the same key), and through an optional link of the type to
+  // itself (the first record of a chain has none).
+  const sameType = source.entityId === target.entityId;
+  if (sameType && decl.target.repeat !== 'once')
+    return `A ${source.label} that raises another ${source.label} raises it once; choose Once.`;
   const back = v6.relations.find(
     (r) =>
       r.relationId === decl.target.backLinkRelationId &&
       r.ownership === 'reference' &&
       r.sourceEntity.targetId === target.entityId &&
       r.targetEntity.targetId === source.entityId &&
+      (!sameType || !r.required) &&
       isActive(r),
   );
   if (!back)
-    return `Choose a link on ${target.label} to ${source.label}, so the new record points back.`;
+    return sameType
+      ? `Choose an optional link on ${target.label} to ${source.label}, so the new ${target.label} points back to the one it came from.`
+      : `Choose a link on ${target.label} to ${source.label}, so the new record points back.`;
   if (decl.gateStateIds) {
     const machine = v6.stateMachines.find(
       (m) => m.entity.targetId === source.entityId && isActive(m),

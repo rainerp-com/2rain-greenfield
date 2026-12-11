@@ -152,6 +152,10 @@ export const DOCGEN_JOB = {
   jobMachine: `${NS}relation.custom_job_machine`,
   jobLinesEquipment: `${NS}relation.custom_job_lines_equipment`,
   operation: `${NS}operation.custom_survey_job_generate`,
+  /** SDG-S13c: the optional link of a Job to the Job it returns to. */
+  returnOf: `${NS}relation.custom_job_return_of`,
+  returnOperation: `${NS}operation.custom_job_job_generate`,
+  returnPermission: `${NS}permission.custom_job_job_generate`,
 } as const;
 
 export function docgenJobTypes() {
@@ -209,6 +213,8 @@ export function docgenJobTypes() {
       header('Job'),
       { kind: 'addLink', entity: J.job, label: 'Survey', target: J.survey },
       { kind: 'addLink', entity: J.job, label: 'Machine', target: J.equipment },
+      // SDG-S13c: a job's return visit links back to the job it returns to.
+      { kind: 'addLink', entity: J.job, label: 'Return of', target: J.job },
       {
         kind: 'addLineTable',
         entity: J.job,
@@ -272,6 +278,35 @@ export function raiseJob(
         ],
       },
       repeat: 'eachPress',
+      ...target,
+    },
+  };
+}
+
+/**
+ * SDG-S13c: "Raise return visit" on a job raises one job of the same type,
+ * linked back through Return of, copying its name and Machine (rule 17: a
+ * test case only).
+ */
+export function raiseReturnVisit(
+  target: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const f = DOCGEN.field;
+  const J = DOCGEN_JOB;
+  return {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Raise return visit',
+    source: J.job,
+    target: {
+      kind: 'create',
+      entity: J.job,
+      backLink: J.returnOf,
+      header: [
+        { from: f('job_name'), to: f('job_name') },
+        { from: J.jobMachine, to: J.jobMachine },
+      ],
+      repeat: 'once',
       ...target,
     },
   };

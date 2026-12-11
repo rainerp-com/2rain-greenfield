@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "SDG-S13c",
+  "entries": [
+    {
+      "name": "s13c-once-apply",
+      "claim": "C1: a same-type generation that raises on every press is refused at Customize apply and compile, by name.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "  if (sameType && decl.target.repeat !== 'once')\n",
+      "replacement": "  if (sameType && decl.target.repeat !== 'once' && !sameType)\n",
+      "test": {
+        "files": ["test/unit/docgen-customize.test.ts"],
+        "namePattern": "^(?:SDG\\-S13c:\\ a\\ job\\ raises\\ its\\ return\\ visit\\ once,\\ through\\ its\\ optional\\ link\\ to\\ itself,\\ under\\ a\\ copy\\ of\\ the\\ job\\ create\\ grant)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-customize.test.ts",
+          "name": "SDG-S13c: a job raises its return visit once, through its optional link to itself, under a copy of the job create grant",
+          "expected": "a same-type raise on every press"
+        }
+      ]
+    },
+    {
+      "name": "s13c-optional-link",
+      "claim": "C4: a same-type generation must go through an optional link of the type to itself; a required self-link is refused.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "      (!sameType || !r.required) &&\n",
+      "replacement": "      (!sameType || !r.required || sameType) &&\n",
+      "test": {
+        "files": ["test/unit/docgen-customize.test.ts"],
+        "namePattern": "^(?:SDG\\-S13c:\\ a\\ job\\ raises\\ its\\ return\\ visit\\ once,\\ through\\ its\\ optional\\ link\\ to\\ itself,\\ under\\ a\\ copy\\ of\\ the\\ job\\ create\\ grant)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-customize.test.ts",
+          "name": "SDG-S13c: a job raises its return visit once, through its optional link to itself, under a copy of the job create grant",
+          "expected": "a same-type raise through a required link to itself"
+        }
+      ]
+    },
+    {
+      "name": "s13c-second-press",
+      "claim": "C2: a second press of a same-type raise on the same source is refused under the generation key and raises nothing.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "          if (target.repeat !== 'once') return;\n",
+      "replacement": "          if (target.repeat !== 'once' || sameType) return;\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"],
+        "namePattern": "^(?:SDG\\-S13c:\\ a\\ second\\ press\\ on\\ JOB\\-7\\ is\\ refused\\ and\\ raises\\ nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "SDG-S13c: a second press on JOB-7 is refused and raises nothing",
+          "expected": "S13c: a second same-type press must refuse while the return visit links back"
+        }
+      ]
+    },
+    {
+      "name": "s13c-no-chain",
+      "claim": "C3: a record raised through a same-type button cannot raise through it (no chain), refused under the same key.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "          if (sameType && current.rows[0]?.raised_from != null)\n",
+      "replacement": "          if (sameType && current.rows[0]?.raised_from != null && !sameType)\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"],
+        "namePattern": "^(?:SDG\\-S13c:\\ a\\ press\\ on\\ the\\ return\\ visit\\ is\\ refused\\ \\(no\\ chain\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "SDG-S13c: a press on the return visit is refused (no chain)",
+          "expected": "S13c: a return visit must not raise a return visit of its own"
+        }
+      ]
+    },
+    {
+      "name": "s13c-create-grant",
+      "claim": "C5: the same-type button checks its own grant, a copy of the type's create grant; a person without the create grant (so without its copy) is refused.",
+      "file": "packages/customization/src/apply/document-generation.ts",
+      "original": "    permission: ref('permissionReference', ids.permissionId),\n",
+      "replacement": "    permission: update.permission as Json,\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"],
+        "namePattern": "^(?:SDG\\-S13c:\\ a\\ person\\ without\\ the\\ job\\ create\\ grant\\ is\\ refused\\ and\\ raises\\ nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "SDG-S13c: a person without the job create grant is refused and raises nothing",
+          "expected": "S13c: a person without the job create grant must be refused"
+        }
+      ]
+    }
+  ]
+}

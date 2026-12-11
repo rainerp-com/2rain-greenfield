@@ -39,6 +39,7 @@ import {
   docgenTypes,
   raiseJob,
   raiseRepairOrder,
+  raiseReturnVisit,
 } from '../helpers/docgen-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -99,6 +100,8 @@ test(
           await ship(raiseRepairOrder());
           await ship(docgenJobTypes());
           await ship(raiseJob());
+          // SDG-S13c: a job raises its return visit (same type, once).
+          await ship(raiseReturnVisit());
 
           const world = worldOver(app.runtime, String(connection.database));
           const succeeded = (result: {
@@ -613,6 +616,110 @@ test(
                   [pump],
                   'the line link is copied',
                 );
+              }
+            },
+          );
+
+          // SDG-S13c: a job raises its return visit, a job of its own type,
+          // once, never from a return visit, and only under the grant copied
+          // from the job's create grant.
+          const RV = DOCGEN_JOB;
+          const job = async (name: string) =>
+            succeeded(
+              await world.invoke('custom_job_create', {
+                recordId: randomUUID(),
+                legalEntityId: COMPANY,
+                values: { [f('job_name')]: name },
+                relations: {},
+              }),
+            );
+          const returnVisits = async (jobId: string) =>
+            (
+              await pool.query<{
+                record_id: string;
+                revision: string;
+                name: string;
+              }>(
+                `SELECT record_id::text, revision::text, ${col(RV.job, f('job_name'))} AS name
+                   FROM ${tableName(RV.job)}
+                  WHERE tenant_id = $1 AND ${rel(RV.returnOf)} = $2 AND archived_at IS NULL`,
+                [app.runtime.identity.tenantId, jobId],
+              )
+            ).rows;
+          const job7 = await job('JOB-7 boiler service');
+
+          await t.test(
+            'SDG-S13c: JOB-7 raises its return visit once, a job linked back to it',
+            async () => {
+              succeeded(
+                await press(job7, 'manager', randomUUID(), RV.returnOperation),
+              );
+              assert.deepEqual(
+                (await returnVisits(job7.recordId)).map((v) => v.name),
+                ['JOB-7 boiler service'],
+                'one return visit links back to JOB-7, its name copied',
+              );
+            },
+          );
+
+          await t.test(
+            'SDG-S13c: a second press on JOB-7 is refused and raises nothing',
+            async () => {
+              await assert.rejects(
+                press(job7, 'manager', randomUUID(), RV.returnOperation),
+                /Raise return visit: this record already raised one/u,
+                'S13c: a second same-type press must refuse while the return visit links back',
+              );
+              assert.equal((await returnVisits(job7.recordId)).length, 1);
+            },
+          );
+
+          await t.test(
+            'SDG-S13c: a press on the return visit is refused (no chain)',
+            async () => {
+              const visit = (await returnVisits(job7.recordId))[0]!;
+              await assert.rejects(
+                press(
+                  {
+                    recordId: visit.record_id,
+                    revision: Number(visit.revision),
+                  },
+                  'manager',
+                  randomUUID(),
+                  RV.returnOperation,
+                ),
+                /Raise return visit: this record was raised from another; raise the next one from the original\./u,
+                'S13c: a return visit must not raise a return visit of its own',
+              );
+              assert.deepEqual(
+                await returnVisits(visit.record_id),
+                [],
+                'nothing links back to the return visit',
+              );
+            },
+          );
+
+          await t.test(
+            'SDG-S13c: a person without the job create grant is refused and raises nothing',
+            async () => {
+              const createGrant = `${NS}permission.custom_job_create`;
+              // A role without the job create grant holds no copy of it.
+              await grant(createGrant, true);
+              await grant(RV.returnPermission, true);
+              try {
+                const job8 = await job('JOB-8 heat pump');
+                await assert.rejects(
+                  press(job8, 'buyer', randomUUID(), RV.returnOperation),
+                  (error: unknown) =>
+                    /denied|policy/iu.test(
+                      `${String((error as { code?: unknown }).code)} ${String(error)}`,
+                    ),
+                  'S13c: a person without the job create grant must be refused',
+                );
+                assert.deepEqual(await returnVisits(job8.recordId), []);
+              } finally {
+                await grant(createGrant, false);
+                await grant(RV.returnPermission, false);
               }
             },
           );

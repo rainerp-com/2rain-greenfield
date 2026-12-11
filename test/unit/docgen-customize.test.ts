@@ -22,6 +22,7 @@ import {
   docgenTypes,
   raiseJob,
   raiseRepairOrder,
+  raiseReturnVisit,
 } from '../helpers/docgen-fixture.js';
 
 type Json = Record<string, unknown>;
@@ -152,9 +153,9 @@ test('D11: each refusal in its plain sentence', () => {
       `${code}: Choose a company-owned record type you built as the record to raise from.`,
     ],
     [
-      'a source that raises itself',
+      'a source that raises itself without an optional link to itself (SDG-S13c)',
       raise({ entity: DOCGEN.inspection }),
-      `${code}: Choose another record type to create; Inspection cannot raise itself.`,
+      `${code}: Choose an optional link on Inspection to Inspection, so the new Inspection points back to the one it came from.`,
     ],
     [
       'a back link that is not a link to the source',
@@ -314,6 +315,75 @@ test('fix round 1 (P3, P6): a quantity keeps its unit and an amount keeps its cu
   ];
   for (const [name, member, expected] of cases)
     assert.equal(refusal(member, on), expected, name);
+});
+
+test('SDG-S13c: a job raises its return visit once, through its optional link to itself, under a copy of the job create grant', () => {
+  const code = 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID';
+  const J = DOCGEN_JOB;
+  const jobTypes = apply(docgenJobTypes());
+  assert.ok(jobTypes.status === 'applied', JSON.stringify(jobTypes));
+  const on = jobTypes.authored as Json;
+  const accepted = apply(raiseReturnVisit(), on);
+  assert.ok(accepted.status === 'applied', JSON.stringify(accepted));
+  const authored = accepted.authored as Json;
+  const compiled = compileOpenItems(
+    authored as never,
+    accepted.permissionBindings,
+  );
+  assert.equal(
+    compiled.status,
+    'compiled',
+    JSON.stringify(compiled.status === 'compiled' ? null : compiled),
+  );
+  assert.deepEqual(
+    (authored.documentGenerations as Json[]).map((g) => [
+      g.operationId,
+      g.sourceEntityId,
+      (g.target as Json).entityId,
+      (g.target as Json).backLinkRelationId,
+      (g.target as Json).repeat,
+    ]),
+    [[J.returnOperation, J.job, J.job, J.returnOf, 'once']],
+  );
+  const grant = rows(authored, 'permissions').find(
+    (p) => p.permissionId === J.returnPermission,
+  );
+  const create = rows(authored, 'permissions').find(
+    (p) => p.permissionId === 'northstar.app:permission.custom_job_create',
+  );
+  assert.ok(grant && create, 'the dedicated generation grant exists');
+  assert.deepEqual(
+    { ...grant, permissionId: create.permissionId },
+    create,
+    "the return visit's generation grant is a copy of the job create grant",
+  );
+  const cases: [string, Json, Json, string][] = [
+    [
+      'a same-type raise on every press',
+      raiseReturnVisit({ repeat: 'eachPress' }),
+      on,
+      `${code}: A Job that raises another Job raises it once; choose Once.`,
+    ],
+    [
+      'a same-type raise through a link to another type',
+      raiseReturnVisit({ backLink: J.jobBackLink }),
+      on,
+      `${code}: Choose an optional link on Job to Job, so the new Job points back to the one it came from.`,
+    ],
+    [
+      'a same-type raise through a required link to itself',
+      raiseReturnVisit(),
+      {
+        ...on,
+        relations: rows(on, 'relations').map((r) =>
+          r.relationId === J.returnOf ? { ...r, required: true } : r,
+        ),
+      },
+      `${code}: Choose an optional link on Job to Job, so the new Job points back to the one it came from.`,
+    ],
+  ];
+  for (const [name, member, base, expected] of cases)
+    assert.equal(refusal(member, base), expected, name);
 });
 
 test('R16: an authored member never carries IDs', () => {

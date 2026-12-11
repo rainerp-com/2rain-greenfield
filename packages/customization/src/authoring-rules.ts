@@ -105,7 +105,7 @@ export const AUTHORING_RULES: Readonly<
     'addWorkLog puts a work log on one company-owned record type you built, once per record type: an Add log entry action and a Work log section where each entry records who wrote it and when, and is never edited or deleted. Say whether entries have a kind (such as Found, Did, Next; required or optional) and who may add entries. Never supply ids.',
   ],
   CUSTOMIZE_DOCUMENT_GENERATION_INVALID: [
-    'declareDocumentGeneration puts a button on one company-owned record type you built that creates one record of another (target kind create): a link on the new record type back to the first one, header and line values copied field to field of the same kind (never into a calculated, numbered or state field), every required field and link of the new record filled. Billing lines onto an invoice (target kind bill) is not available yet. Never supply ids.',
+    'declareDocumentGeneration puts a button on one company-owned record type you built that creates one record of another (target kind create): a link on the new record type back to the first one, header and line values copied field to field of the same kind (never into a calculated, numbered or state field), every required field and link of the new record filled. It may create a record of its own type (a job raises its return visit) only through an optional link of that type to itself, with repeat once; a record raised that way cannot raise the next one. Billing lines onto an invoice (target kind bill) is not available yet. Never supply ids.',
   ],
 });
 
