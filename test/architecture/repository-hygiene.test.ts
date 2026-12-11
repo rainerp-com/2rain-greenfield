@@ -34,6 +34,7 @@ const suiteDefinitions = [
       'test/unit/ai-coverage-reachability.test.ts',
       'test/unit/ai-import-corpus.test.ts',
       'test/unit/apply-split-digests.test.ts',
+      'test/unit/atomic-task.test.ts',
       'test/unit/billing-binding-customize.test.ts',
       'test/unit/booking-slot-tracked.test.ts',
       'test/unit/booking-slot-ui.test.ts',

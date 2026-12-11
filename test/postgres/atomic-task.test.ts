@@ -1,4 +1,4 @@
-// postgres-suite: postgres-81 (estimate 300 s)
+// postgres-suite: postgres-57 (estimate 170 s)
 /**
  * ATOMIC-TASK S1 on PostgreSQL (`docs/design-notes/ATOMIC-TASK.md` §12 S1):
  * the repair order's "Parts used" is ONE Task -- take the parts, confirm the
@@ -381,6 +381,38 @@ test(
               assert.equal(await where(rp.recordId), state('parts_used'));
               assert.equal((await run(r, key)).replayed, true);
               assert.equal(await w.onHand(), 2);
+            },
+          );
+
+          await t.test(
+            '(e) a deadlock (40P01) between steps rolls everything back and retries once',
+            async () => {
+              await addStock('2');
+              const before = await w.onHand();
+              const rp = await hose('RP-E1');
+              const r = await review(rp.recordId);
+              let raised = 0;
+              taskGatewayHooks.afterStep = async (stepId) => {
+                if (stepId !== STEP.confirm || raised > 0) return;
+                raised += 1;
+                // The first attempt's issue already wrote: a retry that kept
+                // it would take twice; the retry must start from nothing.
+                throw Object.assign(new Error('deadlock detected'), {
+                  code: '40P01',
+                });
+              };
+              try {
+                const done = await run(r);
+                assert.equal(done.replayed, false);
+              } finally {
+                delete taskGatewayHooks.afterStep;
+              }
+              assert.equal(raised, 1);
+              assert.equal(await w.onHand(), before - 2);
+              assert.deepEqual(
+                (await w.slips(rp.recordId)).map((x) => x.state),
+                [STATE.taken],
+              );
             },
           );
 

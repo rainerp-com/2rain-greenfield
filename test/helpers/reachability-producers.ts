@@ -161,6 +161,7 @@ export const reachabilityProducers = [
     'test/unit/xlsx-writer.test.ts',
     'test/unit/ai-import-corpus.test.ts',
     'test/unit/line-stock-move.test.ts',
+    'test/unit/atomic-task.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',

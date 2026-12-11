@@ -1,0 +1,173 @@
+{
+  "version": 1,
+  "packet": "ATOMIC-TASK-S1",
+  "entries": [
+    {
+      "name": "atomic-take-commits-alone",
+      "claim": "Nothing of a refused Task is kept: the enlisted kernel never commits; the coordinator commits the whole Task once.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "      if (task) return result;\n      await client.query('COMMIT');",
+      "replacement": "      await client.query('COMMIT');\n      if (task) return result;",
+      "test": {
+        "files": ["test/postgres/atomic-task.test.ts"],
+        "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
+      },
+      "kills": []
+    },
+    {
+      "name": "atomic-late-stock-lock",
+      "claim": "On a Task's connection a stock lock is asserted against the held set and pg_locks, never taken late.",
+      "file": "packages/postgres-provider/src/stock-serializer.ts",
+      "original": "  const held = heldTaskStockKeys.get(topLevelTransaction);",
+      "replacement": "  const held = undefined as ReadonlySet<number> | undefined;",
+      "test": {
+        "files": ["test/postgres/atomic-task.test.ts"],
+        "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
+      },
+      "kills": []
+    },
+    {
+      "name": "atomic-step-receipt-replays",
+      "claim": "Inside a Task a stored step receipt refuses: replay authority is the Task receipt (ADR-0026 amendment).",
+      "file": "packages/postgres-provider/src/trust/postgres-trust-service.ts",
+      "original": "        if (task?.stepsRunning) throw new TaskStepAlreadyCommittedError();",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/atomic-task.test.ts"],
+        "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
+      },
+      "kills": []
+    },
+    {
+      "name": "atomic-step-permission-skipped",
+      "claim": "Every step is authorized inside the Task's transaction: the move's own decision refuses a revoked permission and nothing is kept.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "          async (company) =>\n            (\n              await authorizeOperation(\n                company === null ? {} : { legalEntityId: company },\n              )\n            ).policyVersion,",
+      "replacement": "          async () => view.entryPolicyVersion,",
+      "test": {
+        "files": ["test/postgres/atomic-task.test.ts"],
+        "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
+      },
+      "kills": []
+    },
+    {
+      "name": "atomic-baseline-at-begin",
+      "claim": "An enlisted posting's observed write set is per step: the drafted slip's rows are not attributed to it.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "      const writeBaseline = await moduleWriteCounters(client, this.#binding);",
+      "replacement": "      const writeBaseline = task\n        ? new Map<string, bigint>()\n        : await moduleWriteCounters(client, this.#binding);",
+      "test": {
+        "files": ["test/postgres/atomic-task.test.ts"],
+        "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
+      },
+      "kills": []
+    },
+    {
+      "name": "atomic-locks-lost-to-savepoint",
+      "claim": "The Task's stock locks are taken before any savepoint; a lock released by a savepoint rollback is observed missing (pg_locks), never assumed held.",
+      "file": "packages/postgres-provider/src/stock-serializer.ts",
+      "original": "    for (const target of targets)\n      await topLevelTransaction.query(\n        'SELECT pg_advisory_xact_lock($1::integer, $2::integer)',\n        [STOCK_IDENTITY_LOCK_NAMESPACE, target.identityKey],\n      );\n  }\n  heldTaskStockKeys.set(",
+      "replacement": "    await topLevelTransaction.query('SAVEPOINT north_star_task_locks');\n    for (const target of targets)\n      await topLevelTransaction.query(\n        'SELECT pg_advisory_xact_lock($1::integer, $2::integer)',\n        [STOCK_IDENTITY_LOCK_NAMESPACE, target.identityKey],\n      );\n    await topLevelTransaction.query('ROLLBACK TO SAVEPOINT north_star_task_locks');\n  }\n  heldTaskStockKeys.set(",
+      "test": {
+        "files": ["test/postgres/atomic-task.test.ts"],
+        "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
+      },
+      "kills": []
+    },
+    {
+      "name": "atomic-reader-ignores-together",
+      "claim": "A together Task raises the surface reader floor: an older reader refuses the release instead of running its steps one by one.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "    declaresTogetherTask(compositions.values())\n      ? ATOMIC_TASK_SURFACE_READER\n      : 0,",
+      "replacement": "    0,",
+      "test": {
+        "files": ["test/unit/atomic-task.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "atomic-slip-ids-not-from-key",
+      "claim": "Read item 1: the slip's ids derive from the step key, so every attempt of one Task drafts the same identities.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "  const slipId = slipIdFor(input.idKey);",
+      "replacement": "  const slipId = randomUUID();",
+      "test": {
+        "files": ["test/postgres/atomic-task.test.ts"],
+        "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
+      },
+      "kills": []
+    },
+    {
+      "name": "atomic-nothing-to-take-blocks",
+      "claim": "Read item 2: nothing to take plans the move alone (no lock, no slip); it never blocks the move.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "  if (toTake.length === 0 && input.plan)\n    throw new Planned({ plan: 'nothing', lines: [] });\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/atomic-task.test.ts"],
+        "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
+      },
+      "kills": []
+    },
+    {
+      "name": "atomic-waiting-slip-blocks",
+      "claim": "Read item 2: a slip already waiting is confirmed by the Task, then the move; it never blocks the move.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "    (input.plan || input.inTask)",
+      "replacement": "    input.plan",
+      "test": {
+        "files": ["test/postgres/atomic-task.test.ts"],
+        "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
+      },
+      "kills": []
+    },
+    {
+      "name": "atomic-take-alone-on-move-record",
+      "claim": "Read item 3 / owner answer A: on a take-on-move record, Take and confirm alone are refused; only the Task does them.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "    refuse(takeOnMoveSentence(view, binding));",
+      "replacement": "    return;",
+      "test": {
+        "files": ["test/postgres/atomic-task.test.ts"],
+        "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
+      },
+      "kills": []
+    },
+    {
+      "name": "atomic-receipt-after-precheck",
+      "claim": "Read item 6: the Task receipt is looked up before any pre-check, so a committed Task is never answered with a refusal.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "      const stored = await findTaskReceipt(",
+      "replacement": "      const stored = null && await findTaskReceipt(",
+      "test": {
+        "files": ["test/postgres/atomic-task.test.ts"],
+        "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
+      },
+      "kills": []
+    },
+    {
+      "name": "atomic-foreign-fact-write",
+      "claim": "Read item 7b: a stock fact write no enlisted posting reported refuses the whole Task before COMMIT.",
+      "file": "packages/postgres-provider/src/atomic-task.ts",
+      "original": "    await assertNoForeignFactWrites(\n      client,\n      baseline,\n      task,\n      await storedFactRelations(client),\n    );",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/atomic-task.test.ts"],
+        "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
+      },
+      "kills": []
+    },
+    {
+      "name": "atomic-deadlock-not-retried",
+      "claim": "A deadlock or lock timeout rolls back everything and retries the whole Task once.",
+      "file": "packages/postgres-provider/src/atomic-task.ts",
+      "original": "      if (attempt === 0 && isTaskRetryable(error)) continue;",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/atomic-task.test.ts"],
+        "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
+      },
+      "kills": []
+    }
+  ]
+}
