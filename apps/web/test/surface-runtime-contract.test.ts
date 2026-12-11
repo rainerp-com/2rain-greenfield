@@ -905,6 +905,16 @@ test('PARTS-FROM-STOCK: the stock refusals a slip meets map to plain messages', 
     ),
     { code: 'OPERATION_SLIP_WAITING', subject: 'LINE_STOCK_SLIP_WAITING' },
   );
+  // PARTS-FROM-STOCK-S2: a move that takes the lines waits for them.
+  assert.deepEqual(
+    operationMessageRef(
+      new ModuleRuntimeInterpreterError(
+        'LINE_STOCK_NOT_SETTLED',
+        'Take the parts from stock first: 1 line is not settled.',
+      ),
+    ),
+    { code: 'OPERATION_STOCK_NOT_TAKEN', subject: 'LINE_STOCK_NOT_SETTLED' },
+  );
   assert.deepEqual(
     operationMessageRef(new LineStockDraftRefusal('Nothing is left.')),
     {
