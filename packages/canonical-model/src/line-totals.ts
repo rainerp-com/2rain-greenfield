@@ -2129,6 +2129,10 @@ export function bindLineTotals(
       relation.targetEntity.targetId === lineEntityId
     )
       return headerOnly;
+    // X12 across the hop: a header total changes when its lines change,
+    // which never rewrites the line (the same sentence as on the row).
+    if (rollupFields.has(read.fieldId) || derivedTotalIds.has(read.fieldId))
+      return 'A stored derived value cannot read a total; compute it as a derived total of the record instead.';
     const headerId = relation.targetEntity.targetId;
     const header = entities.get(headerId);
     if (
