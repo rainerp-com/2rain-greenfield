@@ -147,8 +147,8 @@ async function read(
 async function withoutTimeRead(w: TimeWorld, who: TimeWorld['ben']) {
   const role = randomUUID();
   await w.admin.query(
-    `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'time-totals-no-time')`,
-    [w.tenant, w.environment, role],
+    `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,$4)`,
+    [w.tenant, w.environment, role, `time-totals-no-time-${role}`],
   );
   await w.admin.query(
     `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
