@@ -147,6 +147,27 @@ test(
               )
             ).rows[0].n as number;
           };
+          /** Every row (live or archived) of the Sheet line table naming the target. */
+          const linesOf = async (target: string) => {
+            const table = await tableHolding(pool, filled[0]!);
+            return (
+              await pool.query(
+                `SELECT count(*)::int AS n FROM north_star_module.${escapeIdentifier(table)} t
+                  WHERE to_jsonb(t)::text LIKE '%' || $1 || '%'`,
+                [target],
+              )
+            ).rows[0].n as number;
+          };
+          const sheetLines = async (target: string) => {
+            const table = await tableHolding(pool, filled[0]!);
+            return (
+              await pool.query(
+                `SELECT to_jsonb(t) AS row FROM north_star_module.${escapeIdentifier(table)} t
+                  WHERE to_jsonb(t)::text LIKE '%' || $1 || '%' ORDER BY record_id`,
+                [target],
+              )
+            ).rows.map((r: { row: unknown }) => JSON.stringify(r.row));
+          };
           const claims = async (target: string) =>
             (
               await pool.query(
@@ -206,6 +227,7 @@ test(
 
           // ---- the filled lines are a snapshot of the press
           const before = await rows(pool, filled);
+          const beforeAll = await sheetLines(job.recordId);
           await world.invoke('custom_pattern_lines_update', {
             recordId: strip.recordId,
             expectedRevision: strip.revision,
@@ -245,6 +267,11 @@ test(
             before,
             'editing the source changed the filled lines',
           );
+          assert.deepEqual(
+            await sheetLines(job.recordId),
+            beforeAll,
+            'editing the source added or changed lines of the filled record',
+          );
 
           // ---- a fill that fails part way leaves nothing behind
           const kit = await pattern();
@@ -254,23 +281,32 @@ test(
           const other = await sheet(kit.recordId);
           const offered = await preview(other.recordId);
           assert.equal(offered.rows.length, 3);
-          await assert.rejects(
-            world.invoke(FILL, offered.input),
-            () => true,
-            'a refused fill left lines behind',
+          // The outcome is held, not asserted first: what was left behind is
+          // checked before whether the press was refused (review 3).
+          const outcome = await world.invoke(FILL, offered.input).then(
+            () => null,
+            (error: unknown) => error,
           );
-          assert.equal(await claims(other.recordId), 0);
-          const lineTable = await tableHolding(pool, filled[0]!);
-          const parent = await pool.query(
-            `SELECT count(*)::int AS n FROM north_star_module.${escapeIdentifier(lineTable)} t
-              WHERE to_jsonb(t)::text LIKE '%' || $1 || '%'`,
-            [other.recordId],
+          assert.equal(
+            await linesOf(other.recordId),
+            0,
+            'a fill that failed part way left lines behind',
           );
-          assert.equal(parent.rows[0].n, 0, 'a refused fill left lines behind');
+          assert.equal(
+            await claims(other.recordId),
+            0,
+            'a fill that failed part way left claims behind',
+          );
+          assert.notEqual(
+            outcome,
+            null,
+            'a fill whose third line breaks a unique code was not refused',
+          );
           const again = await preview(other.recordId);
           assert.equal(
             again.input.expectedRevision,
             offered.input.expectedRevision,
+            'a fill that failed part way left a revision behind',
           );
         } finally {
           await runtime.close();

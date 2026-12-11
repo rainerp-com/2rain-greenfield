@@ -14,13 +14,21 @@ import * as customization from '../../packages/customization/src/index.js';
 import {
   applyWith,
   fillMember,
+  firstParty,
   handWrittenFill,
   memberFillId,
   memberFixture,
   recorded,
 } from '../helpers/bom-fill-fixture.js';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
-import { fill, field, fillFixture, id } from '../helpers/line-fill-fixture.js';
+import {
+  fill,
+  field,
+  fillFixture,
+  fillHostPatches,
+  id,
+  relation,
+} from '../helpers/line-fill-fixture.js';
 import { compileRental } from '../helpers/line-totals-fixture.js';
 import {
   lineFillEditor,
@@ -220,7 +228,7 @@ test('Customize offers the fill and the drafter turns a listed choice into the m
       [
         field('pattern_lines_line_number'),
         field('sheet_lines_line_number'),
-        true,
+        false,
       ],
       [field('pattern_lines_note'), field('sheet_lines_note'), false],
       [field('pattern_lines_amount'), field('sheet_lines_amount'), true],
@@ -315,4 +323,193 @@ test('the Customize screen asks for the fill and drafts the member with its prev
     lineFillSubmission(offer, { ...form, quantity: field('sheet_name') }),
     'Choose a listed quantity and batch.',
   );
+});
+
+/** The Customize screen's own defaults: first quantity, batch "One", Copy or Multiply as pre-selected, first state. */
+function defaultForm(offer: customization.LineFillOffer) {
+  const html = lineFillEditor(offer);
+  const form: Record<string, string> = {
+    offer: offer.key,
+    quantity: offer.quantities[0]!.id,
+    batch: '',
+    state0: offer.states[0]!.id,
+  };
+  offer.pairs.forEach((p, i) => {
+    const select = new RegExp(
+      `<select name="pair${String(i)}">(.*?)</select>`,
+      'u',
+    ).exec(html)![1]!;
+    form['pair' + String(i)] = /value="(\w+)" selected/u.exec(select)![1]!;
+  });
+  return form;
+}
+
+test('review 1: the line number is copied, never multiplied, and the form defaults say so', () => {
+  const host = applyWith([]);
+  assert.ok(host.status === 'applied');
+  const offer = customization
+    .customizationTargets(host.authored as never)
+    .lineFills!.find((o) => o.sourceLink === fill.sourceLink)!;
+  const lineNumber = offer.pairs.find(
+    (p) => p.id === field('sheet_lines_line_number'),
+  );
+  assert.equal(
+    lineNumber?.number,
+    false,
+    'a line number is offered as a number',
+  );
+  assert.doesNotMatch(
+    customization.draftingSystemPrompt(
+      customization.customizationTargets(host.authored as never),
+    ),
+    /sheet_lines_line_number "Line number" \(number\)/u,
+  );
+  const drafted = lineFillSubmission(offer, defaultForm(offer));
+  assert.ok(typeof drafted !== 'string', String(drafted));
+  assert.ok(drafted.member.kind === 'declareLineFill');
+  assert.deepEqual(
+    drafted.member.map.map((p) => [p.to, p.scaled]),
+    [
+      [field('sheet_lines_line_number'), false],
+      [field('sheet_lines_note'), false],
+      [field('sheet_lines_amount'), true],
+    ],
+    'the default form multiplied the line number',
+  );
+  const applied = applyWith([drafted.member]);
+  assert.ok(applied.status === 'applied', JSON.stringify(applied));
+  const scaled = applyWith([
+    fillMember({
+      map: [
+        {
+          from: field('pattern_lines_line_number'),
+          to: field('sheet_lines_line_number'),
+          scaled: true,
+        },
+      ],
+    }),
+  ]);
+  assert.ok(scaled.status === 'refused');
+  assert.equal(scaled.message, customization.LINE_FILL_SENTENCES.lineNumber);
+});
+
+const part = {
+  kind: 'addRecordType',
+  label: 'Part',
+  companyOwnership: 'entityOwned',
+  fields: [{ label: 'Name', type: 'text', required: true }],
+};
+const lineLinks = (labels: Record<string, readonly string[]>) =>
+  Object.entries(labels).flatMap(([lines, names]) =>
+    names.map((label) => ({
+      kind: 'addLink',
+      entity: id('entity', lines),
+      label,
+      target: id('entity', 'part'),
+    })),
+  );
+
+test('review 2: links pair by their own name, not by the record type they link', () => {
+  const host = applyWith(
+    [],
+    [
+      part,
+      ...lineLinks({
+        pattern_lines: ['Item', 'Alternate'],
+        sheet_lines: ['Item', 'Alternate', 'Substitute'],
+      }),
+    ],
+  );
+  assert.ok(host.status === 'applied', JSON.stringify(host));
+  const offer = customization
+    .customizationTargets(host.authored as never)
+    .lineFills!.find((o) => o.sourceLink === fill.sourceLink)!;
+  const links = offer.pairs
+    .filter((p) => p.id.includes(':relation.'))
+    .map((p) => [p.label, p.from, p.id]);
+  assert.deepEqual(
+    links,
+    [
+      ['Item', relation('pattern_lines_item'), relation('sheet_lines_item')],
+      [
+        'Alternate',
+        relation('pattern_lines_alternate'),
+        relation('sheet_lines_alternate'),
+      ],
+    ],
+    'a link was filled from another link to the same record type',
+  );
+});
+
+test('review 5: the screen offers no target the binder refuses, and apply refuses one in a sentence', () => {
+  const lineTotal = (lines: string) => ({
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: id('entity', lines),
+    value: {
+      kind: 'derivedTotal',
+      label: 'Line total',
+      expression: {
+        kind: 'arithmetic',
+        operator: 'multiply',
+        left: { kind: 'field', fieldId: field(lines + '_amount') },
+        right: { kind: 'field', fieldId: field(lines + '_amount') },
+      },
+      scale: 2,
+    },
+  });
+  const totals = [lineTotal('pattern_lines'), lineTotal('sheet_lines')];
+  const host = applyWith([], totals);
+  assert.ok(host.status === 'applied', JSON.stringify(host));
+  const offer = customization
+    .customizationTargets(host.authored as never)
+    .lineFills!.find((o) => o.sourceLink === fill.sourceLink)!;
+  assert.ok(
+    !offer.pairs.some((p) => p.id === field('sheet_lines_line_total')),
+    'a calculated line total was offered',
+  );
+  const drafted = lineFillSubmission(offer, defaultForm(offer));
+  assert.ok(typeof drafted !== 'string', String(drafted));
+  assert.equal(applyWith([drafted.member], totals).status, 'applied');
+  const refused = applyWith(
+    [
+      fillMember({
+        map: [
+          {
+            from: field('pattern_lines_line_total'),
+            to: field('sheet_lines_line_total'),
+            scaled: true,
+          },
+        ],
+      }),
+    ],
+    totals,
+  );
+  assert.ok(refused.status === 'refused');
+  assert.equal(refused.code, 'CUSTOMIZE_LINE_FILL_INVALID');
+  assert.equal(refused.message, customization.LINE_FILL_SENTENCES.unwritable);
+});
+
+test('review 6: a source shared by every company is refused and not offered', () => {
+  const shared = customization.applyCustomizationPatches(
+    firstParty(),
+    fillHostPatches(true).map((p) =>
+      customization.CustomizationPatchSchema.parse(p),
+    ),
+  );
+  assert.ok(shared.status === 'applied');
+  assert.equal(
+    (
+      customization.customizationTargets(shared.authored as never).lineFills ??
+      []
+    ).some((o) => o.sourceLink === fill.sourceLink),
+    false,
+    'a shared source was offered',
+  );
+  const refused = customization.applyCustomizationPatches(shared.authored, [
+    recorded(fillMember()),
+  ]);
+  assert.ok(refused.status === 'refused');
+  assert.equal(refused.code, 'CUSTOMIZE_LINE_FILL_INVALID');
+  assert.equal(refused.message, customization.LINE_FILL_SENTENCES.sourceShared);
 });

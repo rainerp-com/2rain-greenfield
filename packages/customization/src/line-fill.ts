@@ -1,4 +1,5 @@
 import { CanonicalIdSchema } from '@north-star/canonical-model';
+import { lineFillGuardedFields } from '../../canonical-model/src/line-fill.js';
 import { z } from 'zod';
 
 /**
@@ -114,6 +115,8 @@ export const LINE_FILL_SENTENCES = Object.freeze({
   lines: 'Choose a lines table of this record type.',
   sourceLink:
     'Choose a link on this record type to another record type you built, the one lines are copied from.',
+  sourceShared:
+    'Fill copies from a record type that belongs to one company: choose a link to one.',
   sourceLines: 'Choose a lines table of the record type lines are copied from.',
   quantity: 'Choose a number field on this record type for how many to make.',
   batch:
@@ -121,6 +124,9 @@ export const LINE_FILL_SENTENCES = Object.freeze({
   unit: 'The quantity and the batch must be in the same unit.',
   map: 'Each copied field needs a field of the same kind on the lines being filled, and a copied link a link to the same record type. Only numbers can be multiplied.',
   mapTwice: 'Each field on the lines being filled can be filled once.',
+  lineNumber: 'A line number is copied as it is, never multiplied.',
+  unwritable:
+    'Fill cannot write a money, calculated, total, roll-up, tax or measured field, nor copy from a measured one: leave it out.',
   lifecycle:
     'Fill is offered in states of a lifecycle: give this record type one first.',
   states: 'Choose states of this record type’s lifecycle.',
@@ -191,6 +197,41 @@ export function fieldShape(field: Row): { kind: string; unit: string | null } {
 export const isNumberField = (field: Row) =>
   NUMBER_KINDS.has(fieldShape(field).kind);
 
+/** The required "Line number" every Customize line table gets (`addLineTable`). */
+export const isLineNumberField = (fieldId: string, lineEntity: string) =>
+  fieldId === lineEntity.replace(':entity.', ':field.') + '_line_number';
+
+/**
+ * The fields the binder refuses as a fill's target (money, derived,
+ * calculated, totals, roll-ups, tax, open items) or as either end of a pair
+ * (measured): its own sets, read over the authored definition. A state
+ * field is derived at normalization, never authored, so never offered.
+ */
+export function lineFillGuarded(definition: object): {
+  readonly unwritable: (fieldId: string) => boolean;
+  readonly measured: (fieldId: string) => boolean;
+} {
+  const sets = lineFillGuardedFields({
+    ...definition,
+    stateMachines: [],
+  } as never);
+  return {
+    unwritable: (fieldId) =>
+      sets.protectedIds.has(fieldId) || sets.measuredFields.has(fieldId),
+    measured: (fieldId) => sets.measuredFields.has(fieldId),
+  };
+}
+
+/**
+ * A line link's own name: its relation local without its line table's
+ * (`addLink` names a link `<entity local>_<label slug>`).
+ */
+export function lineLinkName(relationId: string, lineEntity: string) {
+  const link = parts(relationId).local,
+    owner = parts(lineEntity).local;
+  return link.startsWith(owner + '_') ? link.slice(owner.length + 1) : null;
+}
+
 /** The line table a record type's parent relation scopes, if it is one. */
 export function lineTableOf(
   source: Pick<Catalog, 'relations' | 'entities'>,
@@ -247,6 +288,7 @@ export function lineFillOffers(source: Catalog): LineFillOffer[] {
   const taken = new Set(
     (source.lineFills ?? []).map((fill) => String(fill.sourceLink)),
   );
+  const guarded = lineFillGuarded(source);
   const offers: LineFillOffer[] = [];
   for (const entity of source.entities) {
     const recordType = String(entity.entityId);
@@ -267,6 +309,8 @@ export function lineFillOffers(source: Catalog): LineFillOffer[] {
       if (
         taken.has(String(link.relationId)) ||
         !tenant(from) ||
+        source.entities.find((e) => e.entityId === from)?.companyOwnership !==
+          'entityOwned' ||
         isLine(from) ||
         from === recordType
       )
@@ -277,8 +321,10 @@ export function lineFillOffers(source: Catalog): LineFillOffer[] {
           const targetLine = targetOf(lines.sourceEntity)!;
           const pairs: LineFillOffer['pairs'][number][] = [];
           for (const to of fieldsOf(targetLine)) {
+            if (guarded.unwritable(String(to.fieldId))) continue;
             const match = fieldsOf(sourceLine).find(
               (f) =>
+                !guarded.measured(String(f.fieldId)) &&
                 String(f.label).toLowerCase() ===
                   String(to.label).toLowerCase() &&
                 fieldShape(f).kind === fieldShape(to).kind &&
@@ -289,22 +335,30 @@ export function lineFillOffers(source: Catalog): LineFillOffer[] {
               pairs.push({
                 ...choice(to, 'fieldId'),
                 from: String(match.fieldId),
-                number: isNumberField(to),
+                // A line number is copied, never multiplied (BOM-1 review 1).
+                number:
+                  isNumberField(to) &&
+                  !isLineNumberField(String(to.fieldId), targetLine),
               });
           }
+          // Links pair by their own name, as fields pair by label, and only
+          // when exactly one source link has it (BOM-1 review 2).
           for (const to of linksOf(targetLine)) {
-            const match = linksOf(sourceLine).find(
-              (r) => targetOf(r.targetEntity) === targetOf(to.targetEntity),
+            const name = lineLinkName(String(to.relationId), targetLine);
+            const matches = linksOf(sourceLine).filter(
+              (r) =>
+                name !== null &&
+                lineLinkName(String(r.relationId), sourceLine) === name &&
+                targetOf(r.targetEntity) === targetOf(to.targetEntity),
             );
-            if (match)
+            if (matches.length === 1)
               pairs.push({
                 id: String(to.relationId),
-                label: label(
-                  source.entities,
-                  'entityId',
-                  targetOf(to.targetEntity)!,
-                ),
-                from: String(match.relationId),
+                // The target link's own name, as `addLink` slugged its label.
+                label:
+                  name!.charAt(0).toUpperCase() +
+                  name!.slice(1).replace(/_/gu, ' '),
+                from: String(matches[0]!.relationId),
                 number: false,
               });
           }

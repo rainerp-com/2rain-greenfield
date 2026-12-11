@@ -40,7 +40,7 @@
     },
     {
       "name": "bom1-snapshot-live-lines",
-      "claim": "The press copies the source's live lines as they are at the press.",
+      "claim": "The press copies the source's live lines as they are at the press (an archived source line is never filled).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "...archivePredicate(entity, false),",
       "replacement": "...(suffix.startsWith('ORDER BY') ? [] : archivePredicate(entity, false)),",
@@ -58,10 +58,10 @@
     },
     {
       "name": "bom1-all-or-nothing",
-      "claim": "A fill that fails part way leaves no line, claim or revision behind.",
+      "claim": "A fill that fails part way leaves no line, claim or revision behind: a line error swallowed after earlier lines were written is caught by what was left behind, not by the refusal.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "for (const row of preview.rows) {",
-      "replacement": "for (const row of preview.rows.filter((r, i) => preview.rows.findIndex((o) => canonicalize(o.values) === canonicalize(r.values)) === i)) {",
+      "original": "            await insertRecord(\n              client,\n              scope.storage,\n              line,\n              prepared.input,\n              request.parentGuards,\n              view.projections.operation.payload,\n            );\n            generated.push(id);",
+      "replacement": "            await client.query('SAVEPOINT bom1_line');\n            try {\n              await insertRecord(\n                client,\n                scope.storage,\n                line,\n                prepared.input,\n                request.parentGuards,\n                view.projections.operation.payload,\n              );\n              generated.push(id);\n            } catch {\n              await client.query('ROLLBACK TO SAVEPOINT bom1_line');\n            }",
       "test": {
         "files": ["test/postgres/line-fill-member.test.ts"],
         "namePattern": "^a Customize-built fill copies live lines once, as a snapshot, all or nothing$"
@@ -70,7 +70,7 @@
         {
           "file": "test/postgres/line-fill-member.test.ts",
           "name": "a Customize-built fill copies live lines once, as a snapshot, all or nothing",
-          "expected": "a refused fill left lines behind"
+          "expected": "a fill that failed part way left lines behind"
         }
       ]
     }
