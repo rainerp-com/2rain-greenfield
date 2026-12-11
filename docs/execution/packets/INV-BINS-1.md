@@ -1,6 +1,6 @@
 # INV-BINS-1 — bins inside a warehouse: stock by warehouse and bin, a default bin, put away to it
 
-Status: STOP — fix round: findings 1-4 and 6 fixed; finding 5 (put-away in one transaction) needs an orchestrator ruling
+Status: STOP — fix (a)-(c) of the 2026-12-11 ruling needs a Task cleanup-on-refusal runtime feature that does not exist; orchestrator ruling owed
 CI tier: pending full
 INV-VALUATION P8 (B7) as amended (design read amendments 1-5 "All", 25 "P8"; orchestrator ruling 2026-12-11, wave 1).
 Base `origin/packet/TRAIN-3` `5ea65f0fd`. No migration (top stays `0140`), no reader rung, no floor rises. Module: Catalog
@@ -34,9 +34,9 @@ Critical paths touched: none. Kernel untouched: put-away posts through the exist
   every release's surface reader floor to 70 and broke base floors (seen; reverted).
 - Header actor is the literal `put-away` (`viewer` raises the surface floor to 106); movements carry the real actor
   (tested; no control: the kernel's read-back refuses any other actor first).
-- STOP (finding 5): a refused put-away still leaves its draft (a lineless header if the line is refused; a postable one
-  if Post is). One transaction needs an atomic multi-step Task in the composition runtime (each step commits alone
-  today) or a new kernel entry that creates and posts a transfer (Critical; no posting path here). Ruling owed.
+- STOP (finding 5, ruling (a)-(c)): a refused put-away leaves its draft. No transfer cancel exists (only
+  `inventory_transaction_archive`, which hides a draft that still reads `draft`), and the Task runner runs no step after
+  a refused one: cleanup needs a new step key (schema, compiler, runner, lineage) = the filed atomic Task. Ruling owed.
 - Archiving a location holding stock already refuses: its movements name it (`restrict`; tested). No control: release
   verification's own probe reds first. Filed: an archive racing a first posting into it (posting reads it unlocked).
 - `warehouse-of` and the read model live in the provider (PRESS013); the binding routes via the count read model.
