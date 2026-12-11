@@ -2,9 +2,9 @@
 
 Status: AMENDED (fix round done; full CI rides a train)
 CI tier: pending full
-Critical: migration 0141 · operation reader 109 · stops: none. Review: `docs/execution/reviews/ACCT-DOC-CORE-review.md` (FIX, ruled).
-Integration (review 1): ME-3a lands first with 0141 and rung 109; the integrator renumbers this to the next free migration and
-rung 110 and moves every reference (controls naming 0141 here and in G12-*, X2, X22; CLASSIFIED; schema snapshot; record; unit test).
+Critical: migration 0149 · operation reader 112 (TRAIN-10; were 0141 and 109) · stops: none. Review: `docs/execution/reviews/ACCT-DOC-CORE-review.md`.
+TRAIN-10 (integrator): renumbered after ME-3a (0145, rung 111) and TRAIN-4 (rung 110), every reference moved; writer order ME-3a ->
+ACCT-DOC-CORE -> REVERSE-1 kept (CORE replaces no ledger function); the unit non-passing count on the train: see `TRAIN-10.md` Gates.
 Design: `docs/design-notes/ACCT-DOC-POSTING.md` and its design read + ruling (`origin/packet/ACCT-DOC-POSTING-DESIGN` `ec3ea790`),
 amendments 1, 6-9, 15-17. X35 pinned at `docs/design-notes/X35-FIRST-PARTY-OPEN-ITEMS.md` (amendment 1).
 

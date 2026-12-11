@@ -4,7 +4,7 @@ Status: BUILT (Critical review owed; full CI rides a train)
 CI tier: full (pending)
 
 Tier Critical (money; posting kernel; `db/migrations/**`). Critical path: `db/migrations/0151_open_item_carry_in.sql` (one
-migration; next free number at the train). Cut from `packet/OO-2a` **`701cb30b`**; both bases moved and were merged in, never
+migration; TRAIN-10: 0151, the last ledger writer, re-cut from REVERSE-1's 0150 body; re-merged OO-2a's tip; `TRAIN-10.md`). Cut from `packet/OO-2a` **`701cb30b`**; both bases moved and were merged in, never
 rebased: ACCT-DOC-CORE **`73d63f62`**, OO-2a **`c0fafdb2`** (fix round), ACCT-DOC-CORE **`5f59e9bb`** (its paths unclaimed
 here). Merges after ACCT-DOC-CORE lands, in the writer order. Review `docs/execution/reviews/OO-1-review.md` (FIX: six
 findings and ruling 5) is fixed in this record's head. Charter: design read amendments 1-10, 19; D1 as recommended. Stops: none.

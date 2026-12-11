@@ -4,8 +4,8 @@ Status: AMENDED (fix round 1; confirm read owed; full CI rides an integration tr
 CI tier: full (pending)
 
 Tier Critical (`db/migrations/**`, `.github/` shard line). Base `origin/main` `aae9fe1a0`; branch `packet/FILL-FROM-FILE-1-S1`. Design:
-`docs/design-notes/FILL-FROM-FILE.md` (A1-A24, `packet/FILL-FROM-FILE-1-DESIGN`). One migration, **0138** provisional (renumbered at
-integration). Shard **77** (own; 76 was 500 s over the 480 s budget beside link-set-later). Stops: none. No full CI, no PR (charter).
+`docs/design-notes/FILL-FROM-FILE.md` (A1-A24, `packet/FILL-FROM-FILE-1-DESIGN`). One migration, **0153** at TRAIN-10 (was 0138; also
+retire_read_stage, confirm item 7). Shard **85** at TRAIN-10 (77 is LINK-SET-LATER-S2's on the train). Stops: none. No full CI, no PR (charter).
 
 **For the owner:** where the demo serves the fill (local demo with the virus scanner), every record form drawn by the plain form
 renderer (create and edit) and every pop-up with fields you type in has a **Fill from file** button; elsewhere there is none.

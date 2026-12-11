@@ -3,7 +3,7 @@
 Status: AMENDED (fix round 2 done; full CI rides a train)
 CI tier: pending full
 
-Tier Critical (money: the open-item binding the kernel will post by). No Critical pathspec touched (no migration, no SQL). Built on `packet/ACCT-DOC-CORE` at **`4236596f`** (record base now `73d63f62`, the CORE tip merged in); CORE moved to `73d63f62` (one evidence
+Tier Critical (money: the open-item binding the kernel will post by). Critical pathspec touched: `test/architecture/engines.manifest.json` only (no migration, no SQL; TRAIN-10, confirm2 item 9). Rung 114 (TRAIN-10; was 110). Built on `packet/ACCT-DOC-CORE` at **`4236596f`** (record base now `73d63f62`, the CORE tip merged in); CORE moved to `73d63f62` (one evidence
 manifest) and was merged in (`615de2761`, no rebase; never pushed to CORE). Charter: OPENING-OPEN-ITEMS design read amendment 11 (OO-2a), with 19 and 20 (All); orchestrator
 ruling D1 and D7 bind OO-1/OO-3, not this half. Stops: none.
 
