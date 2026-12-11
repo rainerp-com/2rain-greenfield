@@ -200,6 +200,16 @@ export interface RecordSignatures {
   readonly lines: readonly RecordSignatureLine[];
   readonly roots: readonly string[];
 }
+/**
+ * LINK-SET-LATER S2 (note §3.5): shown before a person confirms a set. The
+ * count is a disclosure, not a guard: the confirmation is bound to the record
+ * revision, and reloading recounts.
+ */
+export interface LinkSetDisclosure {
+  readonly openCustomerLinks: number;
+  /** Null when no open customer link would stop working. */
+  readonly sentence: string | null;
+}
 export interface DocumentGateway {
   readonly statements?: CustomerStatementGateway;
   signatures?(
@@ -217,6 +227,12 @@ export interface DocumentGateway {
     view: RequestRuntimeView,
     target: DocumentTarget,
   ): Promise<ContactRecordAccess>;
+  /** LINK-SET-LATER S2: the open customer links a set would stop. */
+  linkSetDisclosure?(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    operationId: string,
+  ): Promise<LinkSetDisclosure>;
   readonly scannerLabel: string | null;
   generate?(
     view: RequestRuntimeView,
