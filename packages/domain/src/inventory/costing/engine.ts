@@ -257,12 +257,6 @@ function applyFact(
   fact: CostFact,
 ): void {
   const state = itemOf(items, fact.item);
-  if (state.last && compareOrder(fact.order, state.last) <= 0)
-    throw new Refused(
-      'INVENTORY_DOCUMENT_COST_ORDER',
-      fact.movement,
-      'A cost fact must follow the last stored fact of its item.',
-    );
   state.last = fact.order;
   state.onHand = plus(state.onHand, fact.quantityDelta);
   state.unvalued = plus(state.unvalued, fact.unvaluedQuantityDelta);
@@ -1005,6 +999,13 @@ export function replayCostBook(
         throw invalid(fact, 'A mirror needs one stored, unmirrored original.');
       mirrored.add(fact.mirrorOf);
     }
+    const last = items.get(fact.item)?.last ?? null;
+    if (last && compareOrder(fact.order, last) <= 0)
+      throw new Refused(
+        'INVENTORY_DOCUMENT_COST_ORDER',
+        fact.movement,
+        'A cost fact must follow the last stored fact of its item.',
+      );
     facts.set(fact.movement, fact);
     applyFact(items, method, fact);
   }
