@@ -3300,7 +3300,11 @@ test('SDG-S3b: "My stops" says mine through the Trip link, is offered and drafte
     /Filter: the Driver of the linked Trip is the person looking/u,
   );
   // The reader rung is registered, so this runtime admits the release.
-  assert.equal(QUERY_READER_RUNGS.MINE_THROUGH_QUERY_READER, 19);
+  assert.equal(
+    QUERY_READER_RUNGS.MINE_THROUGH_QUERY_READER,
+    19,
+    'S3b-U3: the query reader rung is not registered',
+  );
   assert.ok(QUERY_READER_MAXIMUM >= MINE_THROUGH_QUERY_READER);
 });
 
@@ -3343,30 +3347,41 @@ test('SDG-S3b: apply and the canonical List refuse a "through" that is not a to-
     mutate(view.filters[0]!);
     return () => normalizeApplicationPackage(copy as never);
   };
-  const refusedBecause = (run: () => unknown, reason: RegExp) =>
-    assert.throws(run, (error: unknown) => {
-      assert.ok(error instanceof CanonicalModelError);
-      assert.match(JSON.stringify(error.diagnostics), reason);
-      return true;
-    });
+  const refusedBecause = (
+    run: () => unknown,
+    reason: RegExp,
+    message: string,
+  ) =>
+    assert.throws(
+      run,
+      (error: unknown) => {
+        assert.ok(error instanceof CanonicalModelError, message);
+        assert.match(JSON.stringify(error.diagnostics), reason, message);
+        return true;
+      },
+      message,
+    );
   assert.doesNotThrow(normalized(() => undefined));
   refusedBecause(
     normalized((filter) => {
       (filter.through as { relation: string }).relation = TRIP_DRIVER;
     }),
     /'mine' through a link uses an active to-one link of this record type/u,
+    'S3b-U1: a through that is not a to-one link of the listed record type compiled',
   );
   refusedBecause(
     normalized((filter) => {
       (filter.through as { relation: string }).relation = STOP_SITE;
     }),
     /'mine' through a link compares the linked record's link to the account-link entity/u,
+    'S3b-U2: a through whose record has no such worker link compiled',
   );
   refusedBecause(
     normalized((filter) => {
       filter.value = CONTEXT_OPERAND_IDS.currentUser;
     }),
     /a link is compared to the linked record only/u,
+    'a through compared to the signed-in person compiled',
   );
   refusedBecause(
     normalized((filter) => {
@@ -3374,6 +3389,7 @@ test('SDG-S3b: apply and the canonical List refuse a "through" that is not a to-
         'northstar.app:query.custom_stop_list';
     }),
     /reads the linked record through its own active, unfiltered list query/u,
+    "a through read by another record type's list compiled",
   );
 });
 

@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "SDG-S3b",
+  "entries": [
+    {
+      "name": "sdg-s3b-hop-unreadable-empty",
+      "claim": "C1: a person who may not read the linked Trip sees an empty view, never stops through it (no wider read).",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "        readable:\n          authorized.decision === 'ALLOW' &&\n",
+      "replacement": "        readable:\n          true ||\n",
+      "test": {
+        "files": ["test/postgres/link-set-later.test.ts"],
+        "namePattern": "^(?:SDG\\-S3b:\\ \"My\\ stops\"\\ lists\\ the\\ stops\\ of\\ the\\ trips\\ the\\ person\\ looking\\ drives,\\ in\\ their\\ company,\\ and\\ nothing\\ when\\ they\\ may\\ not\\ read\\ Trips)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-later.test.ts",
+          "name": "SDG-S3b: \"My stops\" lists the stops of the trips the person looking drives, in their company, and nothing when they may not read Trips",
+          "expected": "S3b-C1: a person who may not read Trips in this company saw stops through them"
+        }
+      ]
+    },
+    {
+      "name": "sdg-s3b-hop-read-in-company",
+      "claim": "C2: the Trip read is decided for the companies the list reads, so a Trip read granted only in another company never shows this company's stops.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "        relationIds: new Set([filter.fieldId]),\n        label: false,\n      },\n      scope,\n",
+      "replacement": "        relationIds: new Set([filter.fieldId]),\n        label: false,\n      },\n      null,\n",
+      "test": {
+        "files": ["test/postgres/link-set-later.test.ts"],
+        "namePattern": "^(?:SDG\\-S3b:\\ \"My\\ stops\"\\ lists\\ the\\ stops\\ of\\ the\\ trips\\ the\\ person\\ looking\\ drives,\\ in\\ their\\ company,\\ and\\ nothing\\ when\\ they\\ may\\ not\\ read\\ Trips)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-later.test.ts",
+          "name": "SDG-S3b: \"My stops\" lists the stops of the trips the person looking drives, in their company, and nothing when they may not read Trips",
+          "expected": "S3b-C1: a person who may not read Trips in this company saw stops through them"
+        }
+      ]
+    },
+    {
+      "name": "sdg-s3b-driver-predicate",
+      "claim": "C3: driver A sees only the stops of trips whose Driver is A (never another driver's or an unassigned trip's).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          AND ${qualified(alias, link.relationColumn.physicalName)} = ${parameter(operands, viewer.record)}::uuid)`;",
+      "replacement": "          AND ${parameter(operands, viewer.record)}::uuid IS NOT NULL)`;",
+      "test": {
+        "files": ["test/postgres/link-set-later.test.ts"],
+        "namePattern": "^(?:SDG\\-S3b:\\ \"My\\ stops\"\\ lists\\ the\\ stops\\ of\\ the\\ trips\\ the\\ person\\ looking\\ drives,\\ in\\ their\\ company,\\ and\\ nothing\\ when\\ they\\ may\\ not\\ read\\ Trips)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-later.test.ts",
+          "name": "SDG-S3b: \"My stops\" lists the stops of the trips the person looking drives, in their company, and nothing when they may not read Trips",
+          "expected": "S3b-C3: \"My stops\" showed a stop of a trip another driver drives"
+        }
+      ]
+    },
+    {
+      "name": "sdg-s3b-compile-to-one",
+      "claim": "U1: the canonical List refuses a through that is not a to-one link of the listed record type.",
+      "file": "packages/canonical-model/src/surface-list.ts",
+      "original": "        String(hop.sourceEntity.targetId) !==\n          String(query.sourceEntity.targetId)\n",
+      "replacement": "        false\n",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "^(?:SDG\\-S3b:\\ apply\\ and\\ the\\ canonical\\ List\\ refuse\\ a\\ \"through\"\\ that\\ is\\ not\\ a\\ to\\-one\\ link\\ of\\ the\\ list,\\ or\\ whose\\ record\\ has\\ no\\ such\\ worker\\ link)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "SDG-S3b: apply and the canonical List refuse a \"through\" that is not a to-one link of the list, or whose record has no such worker link",
+          "expected": "S3b-U1: a through that is not a to-one link of the listed record type compiled"
+        }
+      ]
+    },
+    {
+      "name": "sdg-s3b-compile-worker-link",
+      "claim": "U2: the canonical List refuses a through whose linked record has no such link to the workers.",
+      "file": "packages/canonical-model/src/surface-list.ts",
+      "original": "        !isViewerLink(link, targetId, model)\n",
+      "replacement": "        false\n",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "^(?:SDG\\-S3b:\\ apply\\ and\\ the\\ canonical\\ List\\ refuse\\ a\\ \"through\"\\ that\\ is\\ not\\ a\\ to\\-one\\ link\\ of\\ the\\ list,\\ or\\ whose\\ record\\ has\\ no\\ such\\ worker\\ link)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "SDG-S3b: apply and the canonical List refuse a \"through\" that is not a to-one link of the list, or whose record has no such worker link",
+          "expected": "S3b-U2: a through whose record has no such worker link compiled"
+        }
+      ]
+    },
+    {
+      "name": "sdg-s3b-reader-rung",
+      "claim": "U3: the query reader rung is registered, so an older runtime (lower query maximum) refuses a release that says mine through a link.",
+      "file": "packages/canonical-model/src/reader-rungs.ts",
+      "original": "  FILTERED_AGGREGATE_QUERY_READER,\n  MINE_THROUGH_QUERY_READER,\n",
+      "replacement": "  FILTERED_AGGREGATE_QUERY_READER,\n",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "^(?:SDG\\-S3b:\\ \"My\\ stops\"\\ says\\ mine\\ through\\ the\\ Trip\\ link,\\ is\\ offered\\ and\\ drafted,\\ and\\ compiles\\ at\\ the\\ query\\ reader\\ that\\ joins\\ the\\ Trip)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "SDG-S3b: \"My stops\" says mine through the Trip link, is offered and drafted, and compiles at the query reader that joins the Trip",
+          "expected": "S3b-U3: the query reader rung is not registered"
+        }
+      ]
+    }
+  ]
+}
