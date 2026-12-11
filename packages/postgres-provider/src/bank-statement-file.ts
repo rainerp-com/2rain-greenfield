@@ -76,8 +76,9 @@ const refuse = (code: string, message: string, row = 0): never => {
 };
 
 /** Parse a money text into signed minor units for a currency of `exponent`
- * decimals. Accepts a leading or trailing minus, parentheses, a currency
- * symbol, and comma thousands separators; nothing else. */
+ * decimals. Accepts a leading or trailing minus, or parentheses (never both:
+ * "(-5.00)" is refused, not read as +5.00), a currency symbol, and comma
+ * thousands separators; nothing else. */
 /** Null for an empty cell, undefined for a value outside the grammar. */
 export function parseMinorUnits(
   text: string,
@@ -89,6 +90,7 @@ export function parseMinorUnits(
   if (/^\(.*\)$/u.test(value)) {
     negative = true;
     value = value.slice(1, -1).trim();
+    if (/^[-+]|-$/u.test(value)) return undefined;
   }
   if (value.startsWith('-')) {
     negative = !negative;
@@ -167,13 +169,16 @@ export function suggestBankCsvMapping(
   const deposit = find(/deposit|credit|paid in|money in/iu);
   const description = find(/description|payee|memo|details|narrative|name/iu);
   const reference = find(/reference|^ref|cheque|check|fitid|transaction id/iu);
+  // A date format is suggested only when exactly one fits every sample date:
+  // when day and month are both 12 or less, the person must choose.
   let dateFormat: BankDateFormat | undefined;
   if (date) {
     const column = headers.indexOf(date);
     const values = sample.map((r) => r[column] ?? '').filter(Boolean);
-    dateFormat = BANK_DATE_FORMATS.find(
+    const fitting = BANK_DATE_FORMATS.filter(
       (f) => values.length > 0 && values.every((v) => parseBankDate(v, f)),
     );
+    if (fitting.length === 1) dateFormat = fitting[0];
   }
   return {
     ...(date ? { date } : {}),
@@ -272,20 +277,21 @@ export async function parseBankCsv(
     } else {
       const out = money(cells[at.withdrawal]!, row, exponent);
       const into = money(cells[at.deposit]!, row, exponent);
+      // A negative in a split column (a reversed deposit, a refunded
+      // withdrawal) has no one reading; it is refused, never guessed.
+      if ((out !== null && out < 0n) || (into !== null && into < 0n))
+        refuse(
+          'bank.invalidAmount',
+          `Record ${row}: a withdrawal or deposit column holds a negative amount.`,
+          row,
+        );
       if (out !== null && into !== null && out !== 0n && into !== 0n)
         refuse(
           'bank.invalidAmount',
           `Record ${row}: both a withdrawal and a deposit.`,
           row,
         );
-      amount =
-        out !== null && out !== 0n
-          ? -(out < 0n ? -out : out)
-          : into !== null
-            ? into < 0n
-              ? -into
-              : into
-            : null;
+      amount = out !== null && out !== 0n ? -out : into;
     }
     if (amount === null || amount === 0n)
       refuse(
@@ -340,13 +346,26 @@ export function parseBankOfx(bytes: Buffer, exponent = 2): ParsedBankStatement {
   const statements = text.match(/<STMTRS>|<CCSTMTRS>/giu) ?? [];
   if (statements.length !== 1)
     refuse('bank.invalidOfx', 'The file must hold exactly one bank statement.');
+  // A file cut off in transit is refused whole: it must close its transaction
+  // list and its OFX element, and every transaction it opens must be read.
+  if (!/<\/BANKTRANLIST>/iu.test(text) || !/<\/OFX>\s*$/iu.test(text))
+    refuse('bank.invalidOfx', 'The file is incomplete: it does not end.');
   const blocks = [
     ...text.matchAll(
       /<STMTTRN>([\s\S]*?)(?:<\/STMTTRN>|(?=<STMTTRN>)|(?=<\/BANKTRANLIST>))/giu,
     ),
   ].map((m) => m[1]!);
+  const opened = (text.match(/<STMTTRN>/giu) ?? []).length;
+  if (opened !== blocks.length)
+    refuse(
+      'bank.invalidOfx',
+      `The file is incomplete: ${String(opened)} transactions opened, ${String(blocks.length)} read.`,
+    );
   if (!blocks.length)
     refuse('bank.emptyFile', 'The statement has no transactions.');
+  const currency = ofxValue(text, 'CURDEF');
+  if (!currency || !/^[A-Z]{3}$/u.test(currency))
+    refuse('bank.invalidOfx', 'The file names no currency (CURDEF).');
   if (blocks.length > BANK_FILE_LIMITS.records)
     refuse('bank.tooManyRecords', 'The file exceeds the transaction limit.');
   const lines = blocks.map((block, index): BankStatementLine => {
@@ -397,7 +416,7 @@ export function parseBankOfx(bytes: Buffer, exponent = 2): ParsedBankStatement {
     bytes,
     mapping: { format: 'ofx' },
     lines,
-    currency: ofxValue(text, 'CURDEF'),
+    currency,
     closing,
   };
 }
