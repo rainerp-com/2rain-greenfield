@@ -40,16 +40,15 @@ imported statement and load it again. **S1 is the engine:** no screen offers it 
   confirm read (review 6b): 15a staging copies the 0107 reserve/scanner-attests pattern into two tables, not 0136 staging; 15a OFX
   was built although called over-built for s1; 15e, the finalized reconciliation record, moves to s2 (s1 keeps the OFX balance).
 - 17: s1 adds no operation; when the Task lands, confirm, end and withdraw stay humanRequired; no owner preset found, owed with it.
-- `permission.bank_import|bank_match` enter a catalog with the Task; tests hand-seed them (as 1a-i).
-- `readImportCsv` gains an optional ceiling (default unchanged): 5000 records per statement, not 200.
+- `bank_import|bank_match` enter a catalog with the Task (tests hand-seed them); `readImportCsv` gains a ceiling arg (5000 rows).
 - Lines are parsed by the gateway from the bytes it scans; the database checks digest, scan, reserver and currency, not the parse.
 - Amounts use two decimals for every currency (review 6a): true today only because the stored currencies are CAD, EUR and USD.
 
-## Controls (`test/evidence/ACCT-BANK-1-S1.expected-red.json`, 21; refusals removed die on "Missing expected rejection")
-S1: `bank-company-lines|-candidates|-confirm` (two companies share account ids), `bank-grant`, `bank-duplicate-file` (now the
-partial index), `bank-repeated-line`, `bank-one-live-journal-line|-statement-line`, `bank-exact-sum`. Fix round 1 below.
+## Controls (`test/evidence/ACCT-BANK-1-S1.expected-red.json`, 21; fix round 1's twelve below)
+`bank-company-lines|-candidates|-confirm` (two companies share account ids), `bank-grant`, `bank-duplicate-file` (partial index),
+`bank-repeated-line`, `bank-one-live-journal-line|-statement-line`, `bank-exact-sum`.
 
-## Fix round 1 (Critical review FIX 6; orchestrator ruling 2026-12-11; controls `3f8127a0`, `8c2a71c4`; snapshot `a4bef433`)
+## Fix round 1 (review FIX 6, ruling 2026-12-11; controls `3f8127a0` `8c2a71c4`, snapshot `a4bef433`, header `d3dc2757`)
 - 1 scan gate `d306da81`: infected file stores nothing (`bank.scanRefused`); unscanned or another principal's reservation refused
   (`bank.fileNotScanned`); runtime denied `ledger_bank_store_scanned`. Control `bank-scan-verdict`.
 - 2 cut-off OFX `b98faa98`: `bank-ofx-cut-off`, `bank-ofx-unread-transaction`. 4 signs `b98faa98`: `bank-split-negative`,
@@ -63,21 +62,19 @@ partial index), `bank-repeated-line`, `bank-one-live-journal-line|-statement-lin
   PASS; architecture green but repository-hygiene's matrix-lock timing test (unrelated). Full CI: not dispatched (train).
 
 ## Test it yourself
-1. `node --import tsx --test test/unit/bank-statement-file.test.ts` (9 tests, seconds): `0.1 + 0.2` is exactly 30 cents; a cut-off
-   OFX file and "-50.00" under Deposits are refused.
-2. With Docker or the sandbox recipe: `node --import tsx --test test/postgres/bank-statements.test.ts` (about 3 minutes): two
-   same-day $105.00 deposits stay two lines; the same file twice is refused, and accepted again once withdrawn; an infected file
-   stores nothing; $300.00 matches $100 + $200 but not $100 alone; the other company's identical entry is never offered.
-3. `node test/helpers/expected-red.mjs run --manifest test/evidence/ACCT-BANK-1-S1.expected-red.json` (about 45 minutes).
+1. `node --import tsx --test test/unit/bank-statement-file.test.ts` (seconds): a cut-off OFX file, "-50.00" under Deposits refuse.
+2. Docker or sandbox recipe: `node --import tsx --test test/postgres/bank-statements.test.ts` (3 min): same-day $105.00 deposits
+   stay two lines; a file twice is refused, accepted once withdrawn; an infected file stores nothing; $300 matches $100 + $200.
+3. `node test/helpers/expected-red.mjs run --manifest test/evidence/ACCT-BANK-1-S1.expected-red.json` (about 45 min).
 
 ## Filed
 - Owed for S1 to be usable from the screen: a Task on the company page (bind, upload with mapping, lines with suggestions, confirm,
   end, withdraw) through the operation gateway, its catalog permissions, `capability-children.ts` rows and the assistant preset (17).
-  Owed for s2: adjustments, the reconciliation report and record (15e). A CSV running-balance column is not read.
-- Read `minor_unit` from the bank account's currency before any currency other than CAD, EUR, USD is stored (review 6a).
-- Review notes: statements readable with `journal_read` alone (Q1); no upload rate limit, unimported scanned reservations keep
-  bytes, demo scanner accepted (Q3); lines flagged against a statement later withdrawn keep their flag (lines are immutable).
+  Owed for s2: adjustments, the reconciliation report and record (15e). A CSV running-balance column is not read. Fix 5: ruled, built.
+- Read `minor_unit` from the account's currency before a currency other than CAD, EUR, USD is stored (6a). Review notes: lines
+  readable with `journal_read` alone (Q1); no upload rate limit, scanned unimported bytes kept, demo scanner accepted (Q3); a flag
+  set against a statement later withdrawn stays (lines are immutable); snapshot diff is reordering only (Q7).
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"ACCT-BANK-1-S1","base":"aae9fe1a0a0672ab15b5ce8ef6e9083a921346d9","head":"a4bef4332b8f4debca1519db5f4627bb778b8837","changedPaths":["db/migrations/0138_bank_statements.sql","db/schema.snapshot.json","package.json","packages/postgres-provider/src/bank-statement-file.ts","packages/postgres-provider/src/bank-statement-match.ts","packages/postgres-provider/src/bank-statements.ts","packages/postgres-provider/src/record-import-csv.ts","test/architecture/repository-hygiene.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/ACCT-BANK-1-S1.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/bank-statements.test.ts","test/unit/bank-statement-file.test.ts"],"symbols":[{"path":"packages/postgres-provider/src/bank-statements.ts","name":"PostgresBankStatementGateway"},{"path":"packages/postgres-provider/src/bank-statement-file.ts","name":"parseMinorUnits"},{"path":"packages/postgres-provider/src/bank-statement-file.ts","name":"parseBankCsv"},{"path":"packages/postgres-provider/src/bank-statement-file.ts","name":"parseBankOfx"},{"path":"packages/postgres-provider/src/bank-statement-match.ts","name":"suggestMatches"},{"path":"packages/postgres-provider/src/bank-statement-file.ts","name":"suggestBankCsvMapping"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"ACCT-BANK-1-S1","base":"aae9fe1a0a0672ab15b5ce8ef6e9083a921346d9","head":"d3dc27576903df306b11a39bbab097678737f31a","changedPaths":["db/migrations/0138_bank_statements.sql","db/schema.snapshot.json","package.json","packages/postgres-provider/src/bank-statement-file.ts","packages/postgres-provider/src/bank-statement-match.ts","packages/postgres-provider/src/bank-statements.ts","packages/postgres-provider/src/record-import-csv.ts","test/architecture/repository-hygiene.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/ACCT-BANK-1-S1.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/bank-statements.test.ts","test/unit/bank-statement-file.test.ts"],"symbols":[{"path":"packages/postgres-provider/src/bank-statements.ts","name":"PostgresBankStatementGateway"},{"path":"packages/postgres-provider/src/bank-statement-file.ts","name":"parseMinorUnits"},{"path":"packages/postgres-provider/src/bank-statement-file.ts","name":"parseBankCsv"},{"path":"packages/postgres-provider/src/bank-statement-file.ts","name":"parseBankOfx"},{"path":"packages/postgres-provider/src/bank-statement-match.ts","name":"suggestMatches"},{"path":"packages/postgres-provider/src/bank-statement-file.ts","name":"suggestBankCsvMapping"}]}
 ```
