@@ -315,7 +315,8 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
         const conn = await add(A, companyA, 'fake-books', 'realm-a');
         // Outside a store claimed for the demo, activation needs a decision
         // proof no product mints yet (ADR-0080; SIGNIN-1 slice 2b).
-        const unproved = await activate(A, companyA, conn).then(
+        const probe = await add(A, companyA, 'fake-probe', null);
+        const unproved = await activate(A, companyA, probe).then(
           () => 'activated',
           (error: Error) => error.message,
         );
@@ -603,6 +604,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
                   other,
                   hex('c1-v2'),
                 ],
+                false,
               ),
               /link\.duplicateExternal/,
               'an external id was linked to a second record',

@@ -427,10 +427,28 @@
     },
     {
       "name": "int1a-account-once",
-      "claim": "One provider account (a realm, a shop) feeds at most one company platform-wide (ADR-0093:260, amendment 5).",
+      "claim": "One provider account (a realm, a shop), in any letter case, feeds at most one live company platform-wide (ADR-0093:260, amendment 5).",
       "file": "db/migrations/0141_connection_core.sql",
-      "original": "CREATE UNIQUE INDEX connections_account_once ON platform.connections (connector_id,account_ref)",
-      "replacement": "CREATE UNIQUE INDEX connections_account_once ON platform.connections (connector_id,account_ref,tenant_id,company_id)",
+      "original": "CREATE UNIQUE INDEX connections_account_once ON platform.connections (connector_id,lower(account_ref))",
+      "replacement": "CREATE UNIQUE INDEX connections_account_once ON platform.connections (connector_id,lower(account_ref),tenant_id)",
+      "test": {
+        "files": ["test/postgres/connection-core.test.ts"],
+        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "one company per provider account, platform-wide",
+          "expected": "a company in another tenant took the same provider account"
+        }
+      ]
+    },
+    {
+      "name": "int1a-account-case",
+      "claim": "The account comparison is case-folded: a shop or realm in other letter case is the same account (review 5a).",
+      "file": "db/migrations/0141_connection_core.sql",
+      "original": "  (tenant_id,environment_id,connector_id,lower(account_ref)) WHERE account_ref IS NOT NULL AND status <> 'revoked';",
+      "replacement": "  (tenant_id,environment_id,connector_id,account_ref) WHERE account_ref IS NOT NULL AND status <> 'revoked';",
       "test": {
         "files": ["test/postgres/connection-core.test.ts"],
         "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
@@ -440,6 +458,268 @@
           "file": "test/postgres/connection-core.test.ts",
           "name": "one company per provider account, platform-wide",
           "expected": "a second company in the tenant took the same provider account"
+        }
+      ]
+    },
+    {
+      "name": "int1a-account-no-squat",
+      "claim": "A draft reserves an account only inside its own tenant; no tenant can block another's realm or shop (review 5b).",
+      "file": "db/migrations/0141_connection_core.sql",
+      "original": "  WHERE account_ref IS NOT NULL AND status IN ('active','paused');",
+      "replacement": "  WHERE account_ref IS NOT NULL AND status <> 'revoked';",
+      "test": {
+        "files": ["test/postgres/connection-core.test.ts"],
+        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "one company per provider account, platform-wide",
+          "expected": "connection.accountTaken"
+        }
+      ]
+    },
+    {
+      "name": "int1a-company-live",
+      "claim": "A connection is added only for a live company of the release (review 10).",
+      "file": "db/migrations/0141_connection_core.sql",
+      "original": "  IF NOT north_star_internal.connection_company_live(scope_company) THEN\n    RAISE EXCEPTION 'connection.companyUnknown' USING ERRCODE='42704'; END IF;",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/connection-core.test.ts"],
+        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "one company per provider account, platform-wide",
+          "expected": "a connection was added for a company that does not exist"
+        }
+      ]
+    },
+    {
+      "name": "int1a-link-one-record",
+      "claim": "An external object links to one record whatever revision arrives (review 1).",
+      "file": "db/migrations/0141_connection_core.sql",
+      "original": "  IF l.connection_id IS NOT NULL AND (l.entity_id,l.record_id) IS DISTINCT FROM (target_entity,target_record) THEN",
+      "replacement": "  IF false AND (l.entity_id,l.record_id) IS DISTINCT FROM (target_entity,target_record) THEN",
+      "test": {
+        "files": ["test/postgres/connection-core.test.ts"],
+        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "fix 1: an external object at its own revision never links a second record",
+          "expected": "linked a second record"
+        },
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "a link maps one external object to one record, both ways",
+          "expected": "an external id was linked to a second record"
+        }
+      ]
+    },
+    {
+      "name": "int1a-link-record-once",
+      "claim": "A record links to at most one external object per connection.",
+      "file": "db/migrations/0141_connection_core.sql",
+      "original": "  CONSTRAINT connection_links_record_once UNIQUE (connection_id,entity_id,record_id),",
+      "replacement": "  CONSTRAINT connection_links_record_once UNIQUE (connection_id,entity_id,record_id,external_id),",
+      "test": {
+        "files": ["test/postgres/connection-core.test.ts"],
+        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "a link maps one external object to one record, both ways",
+          "expected": "a record was linked to a second external id"
+        }
+      ]
+    },
+    {
+      "name": "int1a-link-service-guard",
+      "claim": "The service principal's link write is authorized by its live membership; nothing skips the guard (review 3).",
+      "file": "db/migrations/0141_connection_core.sql",
+      "original": "    PERFORM north_star_internal.connection_guard(scope_company,'read'); -- the service principal, a member of the company",
+      "replacement": "    NULL; -- the service principal, a member of the company",
+      "test": {
+        "files": ["test/postgres/connection-core.test.ts"],
+        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "fix 3: the link write never skips its permission check",
+          "expected": "a service principal with no membership in the company wrote a link"
+        }
+      ]
+    },
+    {
+      "name": "int1a-run-final",
+      "claim": "No item joins a finished run or another connection's run (review 4).",
+      "file": "db/migrations/0141_connection_core.sql",
+      "original": "      WHERE (ru.tenant_id,ru.environment_id,ru.company_id,ru.connection_id,ru.run_id) =\n            (c.tenant_id,c.environment_id,scope_company,c.connection_id,scope_run)\n        AND ru.status = 'running' FOR SHARE) THEN",
+      "replacement": "      WHERE ru.run_id = scope_run AND c.connection_id IS NOT NULL FOR SHARE) THEN",
+      "test": {
+        "files": ["test/postgres/connection-core.test.ts"],
+        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "fix 4: a finished run is final and holds only its own items",
+          "expected": "an item joined a finished run"
+        }
+      ]
+    },
+    {
+      "name": "int1a-money-needs-pair",
+      "claim": "A run declared to carry money completes only with its reconciliation pairs (review 4).",
+      "file": "db/migrations/0141_connection_core.sql",
+      "original": "    OR (r.carries_money AND NOT EXISTS (SELECT FROM platform.connection_reconciliations m0",
+      "replacement": "    OR (r.carries_money AND false AND NOT EXISTS (SELECT FROM platform.connection_reconciliations m0",
+      "test": {
+        "files": ["test/postgres/connection-core.test.ts"],
+        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "fix 4: a finished run is final and holds only its own items",
+          "expected": "a money run with no reconciliation pair completed"
+        }
+      ]
+    },
+    {
+      "name": "int1a-run-items-gate",
+      "claim": "A run with a pending, running, held or failed item is never complete (review 8).",
+      "file": "db/migrations/0141_connection_core.sql",
+      "original": "        AND w.state IN ('pending','running','held','failed'))",
+      "replacement": "        AND w.state IN ('pending','running','held','failed') AND false)",
+      "test": {
+        "files": ["test/postgres/connection-core.test.ts"],
+        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "fix 4: a run with a pending item is held",
+          "expected": "a run with a pending item completed"
+        },
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "a run is complete only when every reconciliation pair is equal",
+          "expected": "a run with a held item completed"
+        }
+      ]
+    },
+    {
+      "name": "int1a-null-rank",
+      "claim": "A linked object arriving with no revision is never re-queued (review 7).",
+      "file": "db/migrations/0141_connection_core.sql",
+      "original": "    WHEN incoming_rank IS NULL OR incoming_digest IS NULL THEN 'unchanged'",
+      "replacement": "    WHEN false THEN 'unchanged'",
+      "test": {
+        "files": ["test/postgres/connection-core.test.ts"],
+        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "fix 7: an object with no revision rank is never re-queued once linked",
+          "expected": "a linked object with no revision rank was queued again"
+        }
+      ]
+    },
+    {
+      "name": "int1a-revision-conflict",
+      "claim": "The same revision with another body is a held conflict, never applied (review 8).",
+      "file": "db/migrations/0141_connection_core.sql",
+      "original": "    WHEN incoming_rank = l.revision_rank THEN 'conflict'",
+      "replacement": "    WHEN false THEN 'conflict'",
+      "test": {
+        "files": ["test/postgres/connection-core.test.ts"],
+        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "fix 8: the same revision with another body is a held conflict",
+          "expected": "an equal revision with a different body was applied"
+        }
+      ]
+    },
+    {
+      "name": "int1a-secret-worker-only",
+      "claim": "Only the worker login opens a secret, checked in the function as well as by the grant (review 8).",
+      "file": "db/migrations/0141_connection_core.sql",
+      "original": "  IF need = 'worker' THEN\n    IF session_user = 'north_star_connector_worker' THEN RETURN; END IF;",
+      "replacement": "  IF need = 'worker' THEN\n    IF session_user IS NOT NULL THEN RETURN; END IF;",
+      "test": {
+        "files": ["test/postgres/connection-core.test.ts"],
+        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "fix 8: the secret read checks the worker login itself",
+          "expected": "a session other than the worker opened a secret"
+        }
+      ]
+    },
+    {
+      "name": "int1a-link-company",
+      "claim": "A link binds a record of its own company only (review 10).",
+      "file": "db/migrations/0141_connection_core.sql",
+      "original": "  IF ent ? 'legalEntity' AND owner IS DISTINCT FROM NEW.company_id THEN",
+      "replacement": "  IF ent ? 'legalEntity' AND owner IS NULL THEN",
+      "test": {
+        "files": ["test/postgres/connection-core.test.ts"],
+        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "fix 10: a link binds a record of its own company only",
+          "expected": "company A's connection linked company B's record"
+        }
+      ]
+    },
+    {
+      "name": "int1a-activation-proof",
+      "claim": "Outside the demo a connection activates only with a decision proof (ADR-0080; review 10).",
+      "file": "db/migrations/0141_connection_core.sql",
+      "original": "  IF c.status = 'draft' AND next_status = 'active'\n     AND NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode = 'demo') THEN",
+      "replacement": "  IF c.status = 'draft' AND next_status = 'active' AND false THEN",
+      "test": {
+        "files": ["test/postgres/connection-core.test.ts"],
+        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "fix 10: activation needs the decision proof outside the demo",
+          "expected": "a connection activated with no decision proof"
+        }
+      ]
+    },
+    {
+      "name": "int1a-mapping-no-rollback",
+      "claim": "Confirming an older revision never moves the mapping head back (review 6).",
+      "file": "db/migrations/0142_connection_mappings.sql",
+      "original": "        AND hd.revision > mr.revision AND hd.mapping_id = mr.mapping_id) THEN",
+      "replacement": "        AND hd.revision > mr.revision AND false) THEN",
+      "test": {
+        "files": ["test/postgres/connection-core.test.ts"],
+        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "fix 6: confirming an older revision never moves the head back",
+          "expected": "confirming an older revision moved the head back"
         }
       ]
     },
@@ -458,6 +738,11 @@
           "file": "test/postgres/connection-core.test.ts",
           "name": "the link decides \"already imported\" before the idempotency key",
           "expected": "an already-imported external object was queued again under a new key"
+        },
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "fix 7: an object with no revision rank is never re-queued once linked",
+          "expected": "a linked object with no revision rank was queued again"
         }
       ]
     },
@@ -555,8 +840,8 @@
       "name": "int1a-mapping-closed-converters",
       "claim": "A mapping rule uses only the closed converter set; anything else is refused (D2).",
       "file": "db/migrations/0142_connection_mappings.sql",
-      "original": "      OR coalesce(r->>'converter','') NOT IN ('text','decimal','integer','date','datetime','boolean','choice','link','constant','skip')",
-      "replacement": "      OR coalesce(r->>'converter','') = ''",
+      "original": "      OR (r->>'converter') NOT IN ('text','decimal','integer','date','datetime','boolean','choice','link','constant','skip')",
+      "replacement": "      OR (r->>'converter') = ''",
       "test": {
         "files": ["test/postgres/connection-core.test.ts"],
         "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
