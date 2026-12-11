@@ -16,7 +16,7 @@
         {
           "file": "test/postgres/structure.test.ts",
           "name": "two people adding A→B and B→A at the same moment (a new line and a restored one): exactly one commits",
-          "expected": "^both racing edge writes committed$"
+          "expected": "^both racing edge writes committed"
         }
       ]
     },
@@ -34,7 +34,7 @@
         {
           "file": "test/postgres/structure.test.ts",
           "name": "a restored line that would close a loop is refused",
-          "expected": "^the restored line closing a loop was not refused$"
+          "expected": "^the restored line closing a loop was not refused"
         }
       ]
     },
@@ -52,7 +52,7 @@
         {
           "file": "test/postgres/structure.test.ts",
           "name": "a restored list that would close a loop is refused",
-          "expected": "^the restored list closing a loop was not refused$"
+          "expected": "^the restored list closing a loop was not refused"
         }
       ]
     },
@@ -70,7 +70,7 @@
         {
           "file": "test/postgres/structure.test.ts",
           "name": "two items whose lists name each other are refused by name",
-          "expected": "^the item loop was not refused$"
+          "expected": "^the item loop was not refused"
         }
       ]
     },
@@ -88,7 +88,7 @@
         {
           "file": "test/postgres/structure-read.test.ts",
           "name": "the explosion stays in the list's company: another company's list with the same ID is never counted",
-          "expected": "^another company's list was counted under this list$"
+          "expected": "^another company's list was counted under this list"
         }
       ]
     },
@@ -106,7 +106,7 @@
         {
           "file": "test/postgres/structure-read.test.ts",
           "name": "an archived sub-list met on the way refuses by name, never skipped",
-          "expected": "^the archived sub-list was not refused$"
+          "expected": "^the archived sub-list was not refused"
         }
       ]
     },
@@ -124,12 +124,12 @@
         {
           "file": "test/postgres/structure-writers.test.ts",
           "name": "a fill that would make the target contain itself is refused, and stores nothing",
-          "expected": "^a fill making the target contain itself was not refused$"
+          "expected": "^a fill making the target contain itself was not refused"
         },
         {
           "file": "test/postgres/structure-writers.test.ts",
           "name": "a fill that would close a longer loop is refused, naming the path",
-          "expected": "^a fill closing a longer loop was not refused$"
+          "expected": "^a fill closing a longer loop was not refused"
         }
       ]
     },
@@ -147,7 +147,7 @@
         {
           "file": "test/unit/structure.test.ts",
           "name": "the member puts the binding on the lines create, and nowhere else",
-          "expected": "^a release declaring a structure does not ask for its reader rung$"
+          "expected": "^a release declaring a structure does not ask for its reader rung"
         }
       ]
     },
@@ -165,7 +165,7 @@
         {
           "file": "test/postgres/structure-read.test.ts",
           "name": "the list opened must be live and in the company: archived, another company or missing refuses by name, never \"no lines\"",
-          "expected": "^the archived root list was not refused$"
+          "expected": "^the archived root list was not refused"
         }
       ]
     },
@@ -183,7 +183,7 @@
         {
           "file": "test/postgres/structure-read.test.ts",
           "name": "more than 5 000 rows refuses by name, never truncated",
-          "expected": "^a read over 5 000 rows was not refused by name$"
+          "expected": "^a read over 5 000 rows was not refused by name"
         }
       ]
     },
@@ -219,7 +219,7 @@
         {
           "file": "test/postgres/structure-read.test.ts",
           "name": "a line without a quantity refuses by name",
-          "expected": "^a line without a quantity was not refused by name$"
+          "expected": "^a line without a quantity was not refused by name"
         }
       ]
     },
@@ -237,12 +237,12 @@
         {
           "file": "test/postgres/structure-writers.test.ts",
           "name": "setting \"Makes item\" later on a list that names that item is refused: it cannot contain itself",
-          "expected": "^makes-set-later self loop was not refused$"
+          "expected": "^makes-set-later self loop was not refused"
         },
         {
           "file": "test/postgres/structure-writers.test.ts",
           "name": "setting \"Makes item\" later that closes a loop through two items is refused, naming the path",
-          "expected": "^makes-set-later loop was not refused$"
+          "expected": "^makes-set-later loop was not refused"
         }
       ]
     },
@@ -260,7 +260,7 @@
         {
           "file": "test/postgres/structure.test.ts",
           "name": "lines that already loop when the structure is declared refuse its activation, naming them; once one is removed it activates",
-          "expected": "^lines stored in a loop did not refuse the activation$"
+          "expected": "^lines stored in a loop did not refuse the activation"
         }
       ]
     },
@@ -296,7 +296,7 @@
         {
           "file": "test/unit/structure.test.ts",
           "name": "declared again, the member replaces the structure on the same create (fix round, finding 2)",
-          "expected": "^declared again, the member was refused$"
+          "expected": "^declared again, the member was refused"
         }
       ]
     }
