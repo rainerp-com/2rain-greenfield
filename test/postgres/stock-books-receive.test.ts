@@ -246,10 +246,13 @@ test(
               const [base] = await reconcile();
               let held: Awaited<ReturnType<typeof books.receive>>;
               try {
-                held = await books.receive(
-                  [{ quantity: '5', unitCost: '2.5' }],
-                  COMPANY,
-                );
+                held = await books
+                  .receive([{ quantity: '5', unitCost: '2.5' }], COMPANY)
+                  .catch((error: unknown) =>
+                    assert.fail(
+                      'a closed ledger day refused the stock: ' + String(error),
+                    ),
+                  );
                 assert.equal(
                   held.result.outcome,
                   'succeeded',
