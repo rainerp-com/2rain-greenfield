@@ -238,6 +238,11 @@
           "file": "test/postgres/ledger-home-amounts.test.ts",
           "name": "conversion rounds half to even, never half up",
           "expected": "a half minor unit was not rounded to even"
+        },
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "the conversion is exact at non-zero exponents (test currencies of 0 and 3 decimals)",
+          "expected": "CAD 1150 at 3 into XTA \\(exponent -2\\) is not the oracle's"
         }
       ]
     },
