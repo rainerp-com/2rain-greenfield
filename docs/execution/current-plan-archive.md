@@ -81,6 +81,8 @@ carries the detail. No packet is chartered from this table without a user ruling
 | CUSTOMIZE-3 | 2026-11-19 | The standard purchase order’s received quantity is a posting-derived read value. A tenant comparison against it needs a separately admitted aggregate or read binding under §5.12. | [CUSTOMIZE-3](packets/CUSTOMIZE-3.md) |
 | INT-1a confirm 4 | 2026-12-11 | The mapping head moves forward per mapping id, so a second mapping id for the same connection, kind and target can become head; INT-2 decides head-forward per connection and type. | [INT-1a](packets/INT-1a.md) |
 | INT-1a confirm 5 | 2026-12-11 | The import link's company binding skips record types that are not company-owned (a company-master record can be hand-linked from another company); INT-2 decides their binding. | [INT-1a](packets/INT-1a.md) |
+| INT-3 target set | 2026-12-11 | FILL s1's `form-fill.ts` keeps a private `serverOwned`; when both are on main it calls `mappingTargets`' subtraction so the form and the mapping share one function (design read amendment 9). | [INT-3](packets/INT-3.md) |
+| INT-3 placement | 2026-12-11 | The mapping table and `proposeMapping` are not yet on a declared Connections surface or wired to the metered drafting model; the first packet that gives a person a connection (INT-5/INT-6) places and wires them. | [INT-3](packets/INT-3.md) |
 
 ## TRIAGE — 2026-08-13. Read this before the queue.
 
