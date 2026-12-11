@@ -1,7 +1,7 @@
 # BOM-5 — lines of records built in Customize count as Committed and On order on the stock Lists
 
 Status: AMENDED (fix round done; full CI rides a train)
-CI tier: full (pending)
+CI tier: pending full
 Base `origin/packet/TRAIN-3` `5ea65f0fd`. Design: `docs/design-notes/BOM-PLANNING.md` §5 on `packet/BOM-PLANNING-DESIGN`, read
 `docs/execution/reviews/BOM-PLANNING-DESIGN-design-read.md` (GO, amendments 13, 14, 20, 24; orchestrator ruling 2026-12-11).
 No migration, no SQL, no Critical path. Surface reader rung 107 (`ITEM_FLOW_SURFACE_READER`, renumbered at merge). Stops: none.
@@ -73,8 +73,7 @@ Full CI: pending (train).
    service as the PostgreSQL test does, then open Stock by item: Committed and On order appear; without a flow nothing changes.
 
 ## Filed
-- A per-line "short" figure (MFG-GAPS F01) needs a linked read of on hand (G16); not this packet.
-- C5's 2 s budget is measured on ~20 lines; whether the text-cast link match uses an index is unmeasured (review finding 7).
+- MFG-GAPS F01 (a per-line "short" figure) needs a linked read of on hand (G16). C5's 2 s budget is measured on ~20 lines; whether the text-cast link match uses an index is unmeasured (review finding 7).
 
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"BOM-5","base":"5ea65f0fd7e49eeb23b5e5fc263450df9d069964","head":"9aba7aa2fbfe051005e820c9926158f5106e65ab","changedPaths":[".gitleaksignore","apps/web/src/customize-screen.ts","apps/web/src/list-declaration.ts","docs/execution/audits/AI-COVERAGE.md","docs/execution/packets/BOM-5.md","docs/execution/packets/TRAIN-2.md","docs/execution/packets/TRAIN-3.md","docs/execution/reviews/BOM-5-review.md","package.json","packages/canonical-model/src/index.ts","packages/canonical-model/src/item-flow.ts","packages/canonical-model/src/reader-rungs.ts","packages/canonical-model/src/schemas.ts","packages/canonical-model/src/surface-list.ts","packages/compiler/src/projections.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/apply.ts","packages/customization/src/apply/item-flow.ts","packages/customization/src/apply/lifecycle.ts","packages/customization/src/apply/shared.ts","packages/customization/src/authoring-rules.ts","packages/customization/src/index.ts","packages/customization/src/item-flow.ts","packages/customization/src/patch.ts","packages/customization/src/render.ts","packages/customization/src/upgrade-diagnostics.ts","packages/customization/src/upgrade-replay.ts","packages/postgres-provider/src/module-runtime-interpreter.ts","packages/runtime/src/list-behavior/figures.ts","packages/runtime/src/semantic-query-gateway.ts","test/architecture/repository-hygiene.test.ts","test/evidence/BOM-5.expected-red.json","test/fixtures/g2/language-conformance/decisions/BOM-5.json","test/helpers/item-flow-fixture.ts","test/helpers/line-stock-world.ts","test/helpers/reachability-producers.ts","test/postgres/item-flow.test.ts","test/unit/canonical-model/surface-list.test.ts","test/unit/customization-ai-draft-gates.test.ts","test/unit/customization-upgrade.test.ts","test/unit/item-flow-customize.test.ts"],"symbols":[{"path":"packages/canonical-model/src/item-flow.ts","name":"itemFlowsOf"},{"path":"packages/canonical-model/src/item-flow.ts","name":"ITEM_FLOW_SURFACE_READER"},{"path":"packages/canonical-model/src/item-flow.ts","name":"itemFlowFigureIds"},{"path":"packages/customization/src/item-flow.ts","name":"DeclareItemFlowSchema"},{"path":"packages/customization/src/apply/item-flow.ts","name":"declareItemFlow"},{"path":"packages/customization/src/apply/item-flow.ts","name":"ITEM_FLOW_SENTENCES"},{"path":"packages/customization/src/apply/item-flow.ts","name":"joinItemFlowStates"},{"path":"packages/customization/src/apply/item-flow.ts","name":"itemFlowSlug"}]}
