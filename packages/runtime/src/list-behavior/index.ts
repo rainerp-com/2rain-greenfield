@@ -1010,12 +1010,9 @@ function parseViewerFilters(
   return Object.freeze(
     value.map((entry) => {
       if (!isRecord(entry)) throw malformed('viewer filter must be an object');
-      assertExactKeys(
-        entry,
-        entry.through === undefined
-          ? ['fieldId', 'operand']
-          : ['fieldId', 'operand', 'through'],
-      );
+      if (entry.through === undefined)
+        assertExactKeys(entry, ['fieldId', 'operand']);
+      else assertExactKeys(entry, ['fieldId', 'operand', 'through']);
       assertCanonicalId(entry.fieldId, 'viewer filter fieldId');
       let through: SharedListViewerThrough | undefined;
       if (entry.through !== undefined) {
