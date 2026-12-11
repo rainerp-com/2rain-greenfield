@@ -897,10 +897,13 @@ test(
             { code: '1000', side: 'debit', amount: '30' },
             { code: '3000', side: 'credit', amount: '100.25' },
           ];
-          const postReversing = async (date: string, reverseOn: string) => {
+          /** The plain Books draft, posted with no review card. */
+          const postPlain = async (date: string, reverseOn?: string) => {
             const draft = await draftOf(COMPANY, reversingLines, {
               [field('bookkeeping_draft_date')]: date,
-              [field('bookkeeping_draft_reverse_on')]: reverseOn,
+              ...(reverseOn
+                ? { [field('bookkeeping_draft_reverse_on')]: reverseOn }
+                : {}),
             });
             await ready(draft);
             const outcome = await viaGateway('bookkeeping_draft_post', {
@@ -908,6 +911,71 @@ test(
               expectedRevision: await revisionOf(draft),
             });
             return { draft, outcome };
+          };
+          /**
+           * A posted manual journal with its reversal obligation. Fix round 2
+           * (ruling 5): only a reviewed post (a cost-object binding's card,
+           * ledger-cost-objects) may carry a reverse-on date; the obligation it
+           * writes is this row, so the worker's tests start from the row.
+           */
+          const postReversing = async (date: string, reverseOn: string) => {
+            const posted = await postPlain(date);
+            if (posted.outcome === 'succeeded')
+              await pool.query(
+                `INSERT INTO platform.ledger_scheduled_reversals (tenant_id, environment_id, company_id,
+                   original_entry_id, currency_code, reverse_on, state)
+                 SELECT tenant_id, environment_id, company_id, entry_id, currency_code, $4, 'due'
+                   FROM platform.ledger_entries WHERE (tenant_id, environment_id, record_id) = ($1,$2,$3)`,
+                [tenant, environment, posted.draft, reverseOn],
+              );
+            return posted;
+          };
+          const entryOf = async (draft: string) =>
+            (
+              await pool.query<{ id: string }>(
+                `SELECT entry_id::text AS id FROM platform.ledger_entries
+                  WHERE (tenant_id, environment_id, record_id) = ($1,$2,$3)`,
+                [tenant, environment, draft],
+              )
+            ).rows[0]!.id;
+          const backoffOf = async (draft: string) =>
+            (
+              await pool.query<{ attempts: number; waiting: boolean }>(
+                `SELECT r.attempts, r.retry_after > now() AS waiting FROM platform.ledger_scheduled_reversals r
+                   WHERE (r.tenant_id, r.environment_id) = ($1,$2) AND r.original_entry_id = $3`,
+                [tenant, environment, await entryOf(draft)],
+              )
+            ).rows;
+          /** Time passes: the backoff of one waiting obligation has elapsed. */
+          const backoffElapsed = async (original: string) =>
+            pool.query(
+              `UPDATE platform.ledger_scheduled_reversals SET retry_after = now() - interval '1 second'
+                 WHERE (tenant_id, environment_id, original_entry_id) = ($1,$2,$3) AND retry_after IS NOT NULL`,
+              [tenant, environment, original],
+            );
+          /** A fault on the reversal of one original (or of any), raised as `message`. */
+          const withFault = async <T>(
+            original: string | null,
+            message: string,
+            work: () => Promise<T>,
+          ) => {
+            await pool.query(
+              `CREATE FUNCTION public.reverse1_fault() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN
+                 IF NEW.reverses_entry_id IS NOT NULL AND (${original === null ? 'true' : `NEW.reverses_entry_id = '${original}'`})
+                   THEN RAISE EXCEPTION '${message}'; END IF;
+                 RETURN NEW; END $f$`,
+            );
+            await pool.query(
+              'CREATE TRIGGER reverse1_fault BEFORE INSERT ON platform.ledger_entries FOR EACH ROW EXECUTE FUNCTION public.reverse1_fault()',
+            );
+            try {
+              return await work();
+            } finally {
+              await pool.query(
+                'DROP TRIGGER reverse1_fault ON platform.ledger_entries',
+              );
+              await pool.query('DROP FUNCTION public.reverse1_fault()');
+            }
           };
           /** The original and its reversal, line by line, in the journal. */
           const journalOf = async (draft: string) =>
@@ -976,11 +1044,9 @@ test(
                 '2026-04-01',
               );
               ok(outcome, 'the reversing journal was not posted');
-              assert.deepEqual(
-                await obligationOf(draft),
-                [{ state: 'due', reason: null }],
-                'the post did not schedule its reversal in the same transaction',
-              );
+              assert.deepEqual(await obligationOf(draft), [
+                { state: 'due', reason: null },
+              ]);
               const first = await postDueReversals(worker, scope);
               const second = await postDueReversals(worker, scope);
               assert.deepEqual(
@@ -1015,7 +1081,7 @@ test(
           await t.test(
             'a reverse-on date not after the journal date is refused at post',
             async () => {
-              const { draft, outcome } = await postReversing(
+              const { draft, outcome } = await postPlain(
                 '2026-03-31',
                 '2026-03-31',
               );
@@ -1065,6 +1131,7 @@ test(
                 assert.deepEqual(
                   posted.map((o) => o.state),
                   ['posted'],
+                  'a closed-period hold was not released by the reopen',
                 );
                 assert.deepEqual(
                   (await journalOf(draft)).map((e) => [e.kind, e.date]),
@@ -1095,15 +1162,25 @@ test(
                   [tenant, environment, draft],
                 )
               ).rows;
-              // Never before its date: the worker leaves this future obligation due.
-              const early = await postDueReversals(worker, scope);
+              // Never before its date: under a named refusal on every reversal, the
+              // worker neither posts, holds, defers nor counts this future obligation.
+              const early = await withFault(
+                null,
+                'ledger.injectedRefusal',
+                () => postDueReversals(worker, scope),
+              );
               assert.deepEqual(
                 [
                   early.filter((o) => o.originalEntryId === original!.id),
                   await obligationOf(draft),
+                  await backoffOf(draft),
                 ],
-                [[], [{ state: 'due', reason: null }]],
-                'a reversal posted before its date',
+                [
+                  [],
+                  [{ state: 'due', reason: null }],
+                  [{ attempts: 0, waiting: null }],
+                ],
+                'an obligation was touched before its date',
               );
               const reverse = (entry: string, day: string) =>
                 writeAsOwner(
@@ -1167,56 +1244,100 @@ test(
           );
 
           await t.test(
-            'one failing obligation is held with its reason, reported, shown on the read, and never blocks the next',
+            'a transient fault never holds: the obligation stays due, waits its backoff, posts once the fault is gone, and never blocks the next',
             async () => {
               const failing = await postReversing('2026-08-31', '2026-09-01');
               const next = await postReversing('2026-08-31', '2026-09-02');
               ok(failing.outcome, 'the failing journal was not posted');
               ok(next.outcome, 'the next journal was not posted');
-              const failingEntry = (
-                await pool.query<{ id: string }>(
-                  `SELECT entry_id::text AS id FROM platform.ledger_entries
-                    WHERE (tenant_id, environment_id, record_id) = ($1,$2,$3)`,
-                  [tenant, environment, failing.draft],
-                )
-              ).rows[0]!.id;
-              // A fault that is not a named ledger refusal, on the first obligation only.
-              await pool.query(
-                `CREATE FUNCTION public.reverse1_fault() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN
-                   IF NEW.reverses_entry_id = '${failingEntry}' THEN RAISE EXCEPTION 'injected fault'; END IF;
-                   RETURN NEW; END $f$`,
-              );
-              await pool.query(
-                'CREATE TRIGGER reverse1_fault BEFORE INSERT ON platform.ledger_entries FOR EACH ROW EXECUTE FUNCTION public.reverse1_fault()',
-              );
+              const failingEntry = await entryOf(failing.draft);
               const reported: string[] = [];
-              try {
+              const poll = () =>
+                registerScheduledReversalWork(worker, (line) =>
+                  reported.push(line),
+                ).poll();
+              // A fault that is not a named ledger refusal (a storage hiccup).
+              await withFault(failingEntry, 'injected fault', async () => {
+                await poll();
+                assert.deepEqual(
+                  await obligationOf(failing.draft),
+                  [{ state: 'due', reason: null }],
+                  'a transient fault held the obligation',
+                );
+                assert.deepEqual(
+                  await obligationOf(next.draft),
+                  [{ state: 'posted', reason: null }],
+                  'a failing obligation blocked the next one',
+                );
+                // Within its backoff the obligation is not tried again.
+                await poll();
+                assert.deepEqual(
+                  await backoffOf(failing.draft),
+                  [{ attempts: 1, waiting: true }],
+                  'a deferred obligation was retried before its backoff',
+                );
+              });
+              const reason = 'ledger.reversalDeferred: P0001 injected fault';
+              assert.deepEqual(
+                reported,
+                [
+                  `LEDGER_REVERSAL_DEFERRED company=${COMPANY} original=${failingEntry} reason=${JSON.stringify(reason)}\n`,
+                ],
+                'the poll did not report the deferred reversal',
+              );
+              await backoffElapsed(failingEntry);
+              const retried = await postDueReversals(worker, scope);
+              assert.deepEqual(
+                [
+                  retried.map((o) => [o.originalEntryId, o.state]),
+                  (await journalOf(failing.draft)).map((x) => [x.kind, x.date]),
+                ],
+                [
+                  [[failingEntry, 'posted']],
+                  [
+                    ['manual', '2026-08-31'],
+                    ['reversal', '2026-09-01'],
+                  ],
+                ],
+                'a deferred obligation did not post once the fault was gone',
+              );
+            },
+          );
+
+          await t.test(
+            'a named refusal holds with its reason, is reported once, shown on the read, and posts once its cause is fixed',
+            async () => {
+              const failing = await postReversing('2026-09-30', '2026-10-01');
+              ok(failing.outcome, 'the failing journal was not posted');
+              const failingEntry = await entryOf(failing.draft);
+              const reason = 'ledger.injectedRefusal';
+              const reported: string[] = [];
+              await withFault(failingEntry, reason, async () => {
                 await registerScheduledReversalWork(worker, (line) =>
                   reported.push(line),
                 ).poll();
-              } finally {
-                await pool.query(
-                  'DROP TRIGGER reverse1_fault ON platform.ledger_entries',
+                assert.deepEqual(
+                  await obligationOf(failing.draft),
+                  [{ state: 'held', reason }],
+                  'a refused obligation was not held with its reason',
                 );
-                await pool.query('DROP FUNCTION public.reverse1_fault()');
-              }
-              const reason = 'ledger.reversalFailed: P0001 injected fault';
-              assert.deepEqual(
-                await obligationOf(failing.draft),
-                [{ state: 'held', reason }],
-                'a failing obligation was not held with its reason',
-              );
-              assert.deepEqual(
-                await obligationOf(next.draft),
-                [{ state: 'posted', reason: null }],
-                'a failing obligation blocked the next one',
-              );
+                assert.deepEqual(
+                  await postDueReversals(worker, scope),
+                  [],
+                  'a held obligation was retried before its backoff',
+                );
+                // After the backoff, the refusal still stands: held, not reported again.
+                await backoffElapsed(failingEntry);
+                await registerScheduledReversalWork(worker, (line) =>
+                  reported.push(line),
+                ).poll();
+              });
               assert.deepEqual(
                 reported,
                 [
                   `LEDGER_REVERSAL_HELD company=${COMPANY} original=${failingEntry} reason=${JSON.stringify(reason)}\n`,
                 ],
-                'the poll did not report the held reversal',
+                'the poll did not report the held reversal exactly once',
               );
               const reader = randomUUID();
               await member(reader, await policyRole([JOURNAL_READ]), COMPANY);
@@ -1243,7 +1364,7 @@ test(
                   read.every((row) => ['due', 'held'].includes(row.state)),
                 ],
                 [
-                  [{ failing: true, day: '2026-09-01', state: 'held', reason }],
+                  [{ failing: true, day: '2026-10-01', state: 'held', reason }],
                   true,
                 ],
                 'a held reversal is not shown on the read',
@@ -1260,6 +1381,83 @@ test(
                 /ledger\.readUnavailable/u,
                 'the obligation read ignored journal_read',
               );
+              // The cause is fixed (the fault is gone): the next retry posts it.
+              await backoffElapsed(failingEntry);
+              assert.deepEqual(
+                (await postDueReversals(worker, scope)).map((o) => [
+                  o.originalEntryId,
+                  o.state,
+                ]),
+                [[failingEntry, 'posted']],
+                'a held obligation was not released once its cause was fixed',
+              );
+            },
+          );
+
+          await t.test(
+            'a due obligation another worker holds is skipped, never waited on',
+            async () => {
+              const locked = await postReversing('2026-10-31', '2026-11-01');
+              const free = await postReversing('2026-10-31', '2026-11-02');
+              ok(locked.outcome, 'the locked journal was not posted');
+              ok(free.outcome, 'the free journal was not posted');
+              const lockedEntry = await entryOf(locked.draft);
+              const holder = await pool.connect();
+              let run: string;
+              try {
+                await holder.query('BEGIN');
+                await holder.query(
+                  `SELECT 1 FROM platform.ledger_scheduled_reversals
+                    WHERE (tenant_id, environment_id, original_entry_id) = ($1,$2,$3) FOR UPDATE`,
+                  [tenant, environment, lockedEntry],
+                );
+                run = await postDueReversals(worker, scope).then(
+                  (outcomes) => outcomes.map((o) => o.state).join(','),
+                  (error: unknown) =>
+                    String((error as { code?: unknown }).code),
+                );
+              } finally {
+                await holder.query('ROLLBACK');
+                holder.release();
+              }
+              assert.equal(
+                run,
+                'posted',
+                `a locked obligation blocked the others (${run})`,
+              );
+              assert.deepEqual(
+                [
+                  await obligationOf(locked.draft),
+                  await obligationOf(free.draft),
+                ],
+                [
+                  [{ state: 'due', reason: null }],
+                  [{ state: 'posted', reason: null }],
+                ],
+              );
+              assert.deepEqual(
+                (await postDueReversals(worker, scope)).map((o) => [
+                  o.originalEntryId,
+                  o.state,
+                ]),
+                [[lockedEntry, 'posted']],
+              );
+            },
+          );
+
+          await t.test(
+            'a reverse-on date without a review card is refused at post (ruling 5)',
+            async () => {
+              const { draft, outcome } = await postPlain(
+                '2026-11-30',
+                '2026-12-01',
+              );
+              assert.match(
+                outcome,
+                /ledger\.reverseOnNeedsReview/u,
+                `a reverse-on date posted without a review card: ${outcome}`,
+              );
+              assert.deepEqual(await journalOf(draft), []);
             },
           );
 

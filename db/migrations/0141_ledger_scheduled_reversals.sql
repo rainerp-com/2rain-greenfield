@@ -12,10 +12,13 @@
 --
 -- Originals are kind `manual` only (accrual and fxRevaluation do not exist yet);
 -- manual entries carry no control-account line, and the writer checks the mirror
--- the way it checks a manual entry. A reversal due on or before closed_through is
--- held, never posted; after a reopen it is retried. Any other failure of one
--- obligation holds that obligation with its reason (never blocks the others);
--- platform.ledger_read_reversal_obligations shows every due and held row.
+-- the way it checks a manual entry. Nothing is attempted, locked or held before
+-- its date. A reversal due on or before closed_through is held, never posted, and
+-- retried once the closed date moves back below it. Any other named ledger refusal
+-- holds the obligation with its reason and is retried after a backoff, so it posts
+-- once its cause is fixed. Any other fault is transient: the obligation stays due
+-- and is retried after a backoff, never held. One obligation never blocks the
+-- others; platform.ledger_read_reversal_obligations shows every due and held row.
 --
 -- Refusal names differ from design section 8: a second reversal is the
 -- unique-index violation ledger_entries_reversal_key (amendment 15: "once" lives
@@ -59,6 +62,9 @@ CREATE TABLE platform.ledger_scheduled_reversals (
   state text NOT NULL CHECK (state IN ('due','held','posted')),
   held_reason text CHECK (length(held_reason) <= 200),
   reversal_entry_id uuid,
+  -- Failed attempts so far and the earliest next one (backoff); NULL = now.
+  attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  retry_after timestamptz,
   PRIMARY KEY (tenant_id, environment_id, company_id, original_entry_id),
   FOREIGN KEY (tenant_id, environment_id, original_entry_id, company_id, currency_code)
     REFERENCES platform.ledger_entries (tenant_id, environment_id, entry_id, company_id, currency_code),
@@ -345,6 +351,9 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
   IF doc.kind = b.binding#>>'{options,opening}' THEN RAISE EXCEPTION 'ledger.openingNotYet'; END IF;
   IF doc.kind IS DISTINCT FROM b.binding#>>'{options,manual}' THEN RAISE EXCEPTION 'ledger.invalidEntry'; END IF;
   IF doc.reverse_on IS NOT NULL AND doc.reverse_on::date <= doc.civil::date THEN RAISE EXCEPTION 'ledger.reverseOnNotAfter'; END IF;
+  -- Never silently: a reverse-on date posts only through a review card that names it
+  -- (today only a cost-object binding has one; its digest covers the date).
+  IF doc.reverse_on IS NOT NULL AND cost_link IS NULL THEN RAISE EXCEPTION 'ledger.reverseOnNeedsReview'; END IF;
   SELECT c.minor_unit INTO minor FROM platform.ledger_currencies c WHERE c.currency_code = doc.currency;
   IF NOT FOUND THEN RAISE EXCEPTION 'ledger.unknownCurrency'; END IF;
   IF jsonb_array_length(doc.lines) < 2 OR jsonb_array_length(doc.lines) > 200 THEN
@@ -480,57 +489,71 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
 -- transaction (R4). It takes no business input: nothing a caller passes can name
 -- an original, a date or a line. Returns NULL when nothing is due.
 --
--- Isolation: each obligation's due check and post run in their own
--- subtransaction. A failure there holds THAT obligation with its reason (a named
--- ledger refusal, or ledger.reversalFailed with the SQLSTATE) and returns it, so
--- the next call moves on. Only transient classes (40 rollback, 53 resources,
--- 55P03 lock, 57014 cancel) roll the call back to be retried on the next poll.
+-- Selection. The business day is looked up once per company that has an
+-- obligation within two days of the UTC date (no zone and boundary reaches
+-- further), never per row; a company whose lookup fails is skipped and reported,
+-- nothing of it is held. Only an obligation already due is locked, FOR UPDATE
+-- SKIP LOCKED: due rows first, then holds whose cause may be gone.
+--
+-- Outcome of the one attempt, in its own subtransaction. A named ledger refusal
+-- holds the obligation with the reason: `ledger.closedBooks` is retried once the
+-- closed date moves back below the reverse-on date; any other is retried after a
+-- backoff and posts once a person has fixed its cause. Anything else is a
+-- transient fault: the obligation stays due and is retried after a backoff.
+-- A hold is reported once (`held`); a retry that meets the same refusal is
+-- `stillHeld`. Backoff: 2^attempts minutes, at most six hours.
 CREATE FUNCTION platform.ledger_post_next_reversal() RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  cand record; due platform.ledger_scheduled_reversals; released uuid; entry uuid; refusal text; BEGIN
+  co uuid; days jsonb := '{}'; day_fault jsonb; due platform.ledger_scheduled_reversals; released uuid; entry uuid;
+  refusal text; fault text; BEGIN
   PERFORM north_star_internal.ledger_require_writer();
   IF t IS NULL OR e IS NULL THEN RAISE EXCEPTION 'ledger.companyUnavailable'; END IF;
   SELECT p.release_id INTO released FROM platform.active_release_pointers p
     WHERE (p.tenant_id, p.environment_id) = (t, e);
   IF released IS NULL THEN RETURN NULL; END IF;
-  FOR cand IN SELECT r.company_id, r.original_entry_id FROM platform.ledger_scheduled_reversals r
-      JOIN platform.ledger_companies c USING (tenant_id, environment_id, company_id)
-      WHERE (r.tenant_id, r.environment_id) = (t, e)
-        AND (r.state = 'due' OR (r.state = 'held' AND r.held_reason LIKE 'ledger.closedBooks%'
-          AND r.reverse_on > coalesce(c.closed_through, '-infinity'::date)))
-      ORDER BY r.reverse_on, r.company_id, r.original_entry_id LOOP
-    -- Lock 2 analogue: the obligation row, before the writer's company row.
-    SELECT r.* INTO due FROM platform.ledger_scheduled_reversals r
-      WHERE (r.tenant_id, r.environment_id, r.company_id, r.original_entry_id) = (t, e, cand.company_id, cand.original_entry_id)
-        AND r.state <> 'posted'
-      FOR UPDATE SKIP LOCKED;
-    IF NOT FOUND THEN CONTINUE; END IF;
-    refusal := NULL; entry := NULL;
-    -- The writer's closed-books refusal is the one closed check: a reversal due
-    -- in a closed date (or any other refusal) is held with the reason.
-    <<mirror>> BEGIN
-      -- Never before its date: not yet due in the company's business day.
-      IF due.reverse_on > north_star_internal.ledger_business_day(due.company_id, statement_timestamp()) THEN
-        CONTINUE; END IF;
-      entry := north_star_internal.ledger_write_entry(released, due.company_id, 'reversal',
-        jsonb_build_object('civil', to_char(due.reverse_on, 'YYYY-MM-DD')), due.currency_code, NULL,
-        jsonb_build_object('reversesEntryId', due.original_entry_id), due.original_entry_id);
+  FOR co IN SELECT DISTINCT r.company_id FROM platform.ledger_scheduled_reversals r
+      WHERE (r.tenant_id, r.environment_id) = (t, e) AND r.state <> 'posted'
+        AND r.reverse_on <= (statement_timestamp() AT TIME ZONE 'UTC')::date + 2
+      ORDER BY r.company_id LOOP
+    <<business_day>> BEGIN
+      days := days || jsonb_build_object(co::text, north_star_internal.ledger_business_day(co, statement_timestamp()));
     EXCEPTION WHEN OTHERS THEN
-      IF SQLSTATE ~ '^(40|53|55P03|57014)' THEN RAISE; END IF;
-      refusal := left(CASE WHEN SQLERRM LIKE 'ledger.%' THEN SQLERRM
-        ELSE 'ledger.reversalFailed: ' || SQLSTATE || ' ' || SQLERRM END, 200); END;
-    EXIT; END LOOP;
-  IF due.original_entry_id IS NULL OR (entry IS NULL AND refusal IS NULL) THEN RETURN NULL; END IF;
-  IF refusal IS NOT NULL THEN
-    UPDATE platform.ledger_scheduled_reversals SET state = 'held', held_reason = refusal
+      day_fault := coalesce(day_fault, jsonb_build_object('companyId', co, 'state', 'deferred',
+        'reason', left('ledger.reversalDeferred: ' || SQLSTATE || ' ' || SQLERRM, 200))); END; END LOOP;
+  SELECT r.* INTO due FROM platform.ledger_scheduled_reversals r
+      JOIN platform.ledger_companies c USING (tenant_id, environment_id, company_id)
+    WHERE (r.tenant_id, r.environment_id) = (t, e)
+      AND r.reverse_on <= (days->>(r.company_id::text))::date
+      AND (r.retry_after IS NULL OR r.retry_after <= statement_timestamp())
+      AND (r.state = 'due' OR (r.state = 'held' AND (r.held_reason NOT LIKE 'ledger.closedBooks%'
+        OR r.reverse_on > coalesce(c.closed_through, '-infinity'::date))))
+    ORDER BY r.state = 'held', r.reverse_on, r.company_id, r.original_entry_id
+    LIMIT 1 FOR UPDATE OF r SKIP LOCKED;
+  IF NOT FOUND THEN RETURN day_fault; END IF;
+  <<mirror>> BEGIN
+    entry := north_star_internal.ledger_write_entry(released, due.company_id, 'reversal',
+      jsonb_build_object('civil', to_char(due.reverse_on, 'YYYY-MM-DD')), due.currency_code, NULL,
+      jsonb_build_object('reversesEntryId', due.original_entry_id), due.original_entry_id);
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE 'ledger.%' THEN refusal := left(SQLERRM, 200);
+    ELSE fault := left('ledger.reversalDeferred: ' || SQLSTATE || ' ' || SQLERRM, 200); END IF; END;
+  IF entry IS NOT NULL THEN
+    UPDATE platform.ledger_scheduled_reversals SET state = 'posted', held_reason = NULL, retry_after = NULL,
+        reversal_entry_id = entry
       WHERE (tenant_id, environment_id, company_id, original_entry_id) = (t, e, due.company_id, due.original_entry_id);
     RETURN jsonb_build_object('companyId', due.company_id, 'originalEntryId', due.original_entry_id,
-      'state', 'held', 'reason', refusal); END IF;
-  UPDATE platform.ledger_scheduled_reversals SET state = 'posted', held_reason = NULL, reversal_entry_id = entry
+      'state', 'posted', 'entryId', entry); END IF;
+  UPDATE platform.ledger_scheduled_reversals SET attempts = attempts + 1,
+      state = CASE WHEN refusal IS NULL THEN state ELSE 'held' END,
+      held_reason = coalesce(refusal, held_reason),
+      retry_after = CASE WHEN refusal LIKE 'ledger.closedBooks%' THEN NULL
+        ELSE statement_timestamp() + least(interval '1 minute' * power(2, least(attempts, 9)), interval '6 hours') END
     WHERE (tenant_id, environment_id, company_id, original_entry_id) = (t, e, due.company_id, due.original_entry_id);
   RETURN jsonb_build_object('companyId', due.company_id, 'originalEntryId', due.original_entry_id,
-    'state', 'posted', 'entryId', entry); END $$;
+    'state', CASE WHEN refusal IS NULL THEN 'deferred'
+      WHEN due.state = 'held' AND due.held_reason = refusal THEN 'stillHeld' ELSE 'held' END,
+    'reason', coalesce(refusal, fault)); END $$;
 REVOKE ALL ON FUNCTION platform.ledger_post_next_reversal() FROM PUBLIC;
 REVOKE ALL ON FUNCTION north_star_internal.ledger_scheduled_reversal_guard() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.ledger_post_next_reversal() TO north_star_workflow_worker;

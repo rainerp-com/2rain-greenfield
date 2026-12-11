@@ -471,6 +471,7 @@ test(
                 assert.deepEqual(
                   posted.map((o) => [o.originalEntryId, o.state]),
                   [[entry, 'posted']],
+                  'the reviewed post did not schedule its reversal',
                 );
                 assert.deepEqual(
                   await dimensions(posted[0]!.entryId!),

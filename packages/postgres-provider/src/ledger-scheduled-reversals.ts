@@ -8,10 +8,18 @@ import {
 /** At most this many obligations settle per environment in one pass. */
 const REVERSALS_PER_PASS = 100;
 
+/**
+ * posted: the mirror is in the journal. held: a named ledger refusal, newly
+ * stored on the obligation (reported once). stillHeld: a retry met the same
+ * refusal (not reported again). deferred: a transient fault; the obligation
+ * stays due and is retried after a backoff. A deferred outcome without an
+ * originalEntryId is a company whose business day could not be read; nothing
+ * of it was attempted.
+ */
 export interface ScheduledReversalOutcome {
   readonly companyId: string;
-  readonly originalEntryId: string;
-  readonly state: 'posted' | 'held';
+  readonly originalEntryId?: string;
+  readonly state: 'posted' | 'held' | 'stillHeld' | 'deferred';
   readonly entryId?: string;
   readonly reason?: string;
 }
@@ -41,6 +49,7 @@ export async function postDueReversals(
     );
     if (!outcome) break;
     outcomes.push(outcome);
+    if (!outcome.originalEntryId) break;
   }
   return outcomes;
 }
@@ -48,6 +57,13 @@ export async function postDueReversals(
 /** One line per obligation a pass held; the row keeps the reason for the read. */
 export function heldReversalLine(outcome: ScheduledReversalOutcome): string {
   return `LEDGER_REVERSAL_HELD company=${outcome.companyId} original=${outcome.originalEntryId} reason=${JSON.stringify(outcome.reason ?? '')}\n`;
+}
+
+/** One line per transient fault; the obligation stays due and is retried. */
+export function deferredReversalLine(
+  outcome: ScheduledReversalOutcome,
+): string {
+  return `LEDGER_REVERSAL_DEFERRED company=${outcome.companyId} original=${outcome.originalEntryId ?? '-'} reason=${JSON.stringify(outcome.reason ?? '')}\n`;
 }
 
 export function registerScheduledReversalWork(
@@ -61,6 +77,8 @@ export function registerScheduledReversalWork(
         try {
           for (const outcome of await postDueReversals(pool, scope))
             if (outcome.state === 'held') report(heldReversalLine(outcome));
+            else if (outcome.state === 'deferred')
+              report(deferredReversalLine(outcome));
         } catch (error) {
           failures.push(error);
         }
