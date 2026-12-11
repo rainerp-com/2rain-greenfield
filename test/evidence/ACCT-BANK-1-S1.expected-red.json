@@ -84,11 +84,6 @@
           "file": "test/postgres/bank-statements.test.ts",
           "name": "two reservations of one file still store one statement",
           "expected": "Missing expected rejection"
-        },
-        {
-          "file": "test/postgres/bank-statements.test.ts",
-          "name": "a withdrawn statement leaves matching, the unmatched list and the duplicate checks",
-          "expected": "bank.duplicateFile"
         }
       ]
     },

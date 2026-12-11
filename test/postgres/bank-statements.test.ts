@@ -255,11 +255,10 @@ test(
               environmentId: environment,
               principalId,
             })).enter({});
-          const [a, bb, reader, a2] = [
+          const [a, bb, reader] = [
             await as(clerkA),
             await as(clerkB),
             await as(readerA),
-            await as(clerkA2),
           ];
           /** A runtime connection acting as `principal`, for direct definer calls. */
           const direct = async <T>(
