@@ -31,7 +31,6 @@ import {
   aggregateChildFieldIds,
   aggregateReadQuery,
   aggregateShape,
-  aggregateStageField,
   bindAggregateFilter,
   bindAggregateWindow,
   type CompiledAggregateFilter,
@@ -39,15 +38,7 @@ import {
 } from './filtered-aggregates.js';
 import { formulaFieldType } from './formula-validation-bindings.js';
 import {
-  DEFAULT_TIME_TOTAL_SCALE,
-  TIME_TOTAL_SENTENCES,
-  TIME_TOTAL_WHOLE_DIGITS,
-  TIME_TOTAL_SOURCE,
-  timeTotalRead,
-} from './time-totals.js';
-import {
   AGGREGATE_OPERATORS,
-  MAXIMUM_TIME_TOTAL_SCALE,
   MAXIMUM_WINDOW_SHIFT,
 } from './line-totals-schema.js';
 import {
@@ -109,7 +100,6 @@ export {
   FILTERED_AGGREGATE_QUERY_READER,
   NESTED_AGGREGATE_QUERY_READER,
 } from './filtered-aggregates.js';
-export { TIME_TOTAL_QUERY_READER } from './time-totals.js';
 export { validatesAggregates } from './formula-validation-bindings.js';
 /** The maximum a drafter offers when the author names none (owner Q3). */
 export const DEFAULT_MAXIMUM_LINES = 1_000;
@@ -183,23 +173,8 @@ export interface CompiledRollup {
   readonly lineQueryId: string;
   /** G13: absent for a sum, so slice-1 bytes are unchanged. */
   readonly operator?: 'count' | 'min' | 'max';
-  /**
-   * G13: the children are the records that point here through a link.
-   * TIME-TOTALS-1: `timeEntries` is the time clocked on the record itself;
-   * `relationId` is then its time block, `lineEntityId` the record type,
-   * `lineQueryId` its Time list read, and a count counts entries.
-   */
-  readonly source?: 'link' | 'timeEntries';
-  /**
-   * TIME-TOTALS-1: the Time list's read permission, checked in SQL in each
-   * record's own company; from the release, never from a request.
-   */
-  readonly timePermissionId?: string;
-  /**
-   * TIME-TOTALS-1: a roll-up of clocked-time totals reads at most this many
-   * records in its one time read (the relation's declared line maximum).
-   */
-  readonly maximumLines?: number;
+  /** G13: the children are the records that point here through a link. */
+  readonly source?: 'link';
   /** G13: a child counts only when this holds (TRUE, not unknown). */
   readonly filter?: CompiledAggregateFilter;
   /** G13: a child counts only when its date is inside this window. */
@@ -554,10 +529,8 @@ export function parseCompiledRollups(
     'aggregandFieldId',
     'aggregandTotal',
     'filter',
-    'maximumLines',
     'operator',
     'source',
-    'timePermissionId',
     'window',
   ]);
   for (const entry of value) {
@@ -587,44 +560,6 @@ export function parseCompiledRollups(
         !(AGGREGATE_OPERATORS as readonly unknown[]).includes(operator))
     )
       return null;
-    // TIME-TOTALS-1: the time clocked on the record itself: hours (a sum,
-    // spelled by omission) or entries (count), under a pinned permission,
-    // reading no field, condition, window or inner total.
-    if (
-      entry.source === TIME_TOTAL_SOURCE ||
-      entry.timePermissionId !== undefined
-    ) {
-      if (
-        entry.source !== TIME_TOTAL_SOURCE ||
-        !isId(entry.timePermissionId) ||
-        (operator !== undefined && operator !== 'count') ||
-        (operator === 'count' && entry.scale !== 0) ||
-        Number(entry.scale) > MAXIMUM_TIME_TOTAL_SCALE ||
-        [
-          'aggregandFieldId',
-          'aggregandTotal',
-          'filter',
-          'maximumLines',
-          'window',
-        ].some((key) => Object.hasOwn(entry, key))
-      )
-        return null;
-      seen.add(entry.fieldId);
-      out.push(
-        Object.freeze({
-          fieldId: entry.fieldId,
-          lineEntityId: entry.lineEntityId,
-          relationId: entry.relationId,
-          precision: Number(entry.precision),
-          scale: Number(entry.scale),
-          lineQueryId: entry.lineQueryId,
-          ...(operator === 'count' ? { operator: 'count' as const } : {}),
-          source: TIME_TOTAL_SOURCE,
-          timePermissionId: entry.timePermissionId,
-        }),
-      );
-      continue;
-    }
     // ROLLUPS-S1: a total of totals names the inner total in place of a
     // field, reads it through a link, and is never nested twice.
     let aggregandTotal: CompiledRollup | undefined;
@@ -642,14 +577,6 @@ export function parseCompiledRollups(
       // two levels under distinct aliases (rollup_line_N, rollup_line_N_inner).
       if (inner?.length !== 1) return null;
       aggregandTotal = inner[0];
-      // TIME-TOTALS-1: clocked-time totals are added, never compared.
-      if (
-        aggregandTotal?.source === TIME_TOTAL_SOURCE &&
-        (operator !== undefined ||
-          !Number.isSafeInteger(entry.maximumLines) ||
-          Number(entry.maximumLines) < 1)
-      )
-        return null;
     } else if (
       operator === 'count'
         ? entry.aggregandFieldId !== undefined
@@ -657,11 +584,6 @@ export function parseCompiledRollups(
     )
       return null;
     if (entry.source !== undefined && entry.source !== 'link') return null;
-    if (
-      entry.maximumLines !== undefined &&
-      aggregandTotal?.source !== TIME_TOTAL_SOURCE
-    )
-      return null;
     const filter =
       entry.filter === undefined
         ? undefined
@@ -681,9 +603,6 @@ export function parseCompiledRollups(
           ? {}
           : { aggregandFieldId: entry.aggregandFieldId as string }),
         ...(aggregandTotal ? { aggregandTotal } : {}),
-        ...(aggregandTotal?.source === TIME_TOTAL_SOURCE
-          ? { maximumLines: Number(entry.maximumLines) }
-          : {}),
         precision: Number(entry.precision),
         scale: Number(entry.scale),
         lineQueryId: entry.lineQueryId,
@@ -1222,8 +1141,6 @@ export interface BoundLineTotals {
   readonly filteredAggregates: boolean;
   /** ROLLUPS-S1: some total reads a total of the records it counts. */
   readonly nestedAggregates?: boolean;
-  /** TIME-TOTALS-1: some total reads clocked time (reader rung). */
-  readonly timeAggregates?: boolean;
   readonly declared: boolean;
   /**
    * FAB-GAPS-2: the type of each total and derived total (currency as the
@@ -2480,7 +2397,6 @@ export function bindLineTotals(
   const transitionLocked = new Map<string, CompiledTotalledRelation[]>();
   let filteredAggregates = false;
   let nestedAggregates = false;
-  let timeAggregates = false;
   const declaredIds = new Set<string>([
     ...v6.fields.map((field) => field.fieldId),
     ...(v6.calculatedDisplayFields ?? []).map((field) => field.fieldId),
@@ -2529,83 +2445,6 @@ export function bindLineTotals(
       );
     if (!activeEntity(declaration.entityId))
       return refuse(path, id, 'A total belongs to an active record type.');
-    // TIME-TOTALS-1: the time clocked on the record itself, in place of a
-    // relation. Hours (sum) or entries (count), read in SQL under the Time
-    // list's permission; it reads no field, so it takes no filter or window.
-    if (
-      declaration.source !== undefined ||
-      declaration.relationId === undefined ||
-      declaration.scale !== undefined
-    ) {
-      if (
-        declaration.source?.kind !== TIME_TOTAL_SOURCE ||
-        declaration.relationId !== undefined
-      )
-        return refuse(path, id, TIME_TOTAL_SENTENCES.source);
-      if (
-        declaration.aggregandFieldId !== undefined ||
-        declaration.filter !== undefined ||
-        declaration.window !== undefined ||
-        (declaration.operator === 'count' && declaration.scale !== undefined)
-      )
-        return refuse(path, id, TIME_TOTAL_SENTENCES.shape);
-      if (declaration.operator !== 'sum' && declaration.operator !== 'count')
-        return refuse(path, id, TIME_TOTAL_SENTENCES.operator);
-      const read = timeTotalRead(v6, declaration.entityId);
-      if (!read)
-        return refuse(
-          path,
-          id,
-          TIME_TOTAL_SENTENCES.noClock(
-            String(
-              entities.get(declaration.entityId)?.label ?? declaration.entityId,
-            ),
-          ),
-        );
-      if (
-        !v6.queries.some(
-          (query) =>
-            query.sourceEntity.targetId === declaration.entityId &&
-            readsRollups(query),
-        )
-      )
-        return refuse(
-          path,
-          id,
-          'A total is read by an active direct get of its record type.',
-        );
-      const count = declaration.operator === 'count';
-      const timeScale = count
-        ? 0
-        : (declaration.scale ?? DEFAULT_TIME_TOTAL_SCALE);
-      const timeType: Typed = {
-        precision: TIME_TOTAL_WHOLE_DIGITS + timeScale,
-        scale: timeScale,
-        currency: null,
-        unit: null,
-        binding: null,
-      };
-      timeAggregates = true;
-      rollupTypes.set(id, { entityId: declaration.entityId, ...timeType });
-      totalTypes.set(id, timeType);
-      const list = rollups.get(declaration.entityId) ?? [];
-      list.push(
-        Object.freeze({
-          fieldId: id,
-          lineEntityId: declaration.entityId,
-          relationId: read.blockId,
-          precision: timeType.precision,
-          scale: timeScale,
-          lineQueryId: read.queryId,
-          ...(count ? { operator: 'count' as const } : {}),
-          source: TIME_TOTAL_SOURCE,
-          timePermissionId: read.permissionId,
-        }),
-      );
-      rollups.set(declaration.entityId, list);
-      continue;
-    }
-    const relationId = declaration.relationId;
     const shape = aggregateShape(v6, declaration);
     if ('status' in shape) return refuse(path, id, shape.message);
     if (shape.widened) filteredAggregates = true;
@@ -2676,10 +2515,6 @@ export function bindLineTotals(
           id,
           'A total of totals reads a total of plain lines or records, one level deep.',
         );
-      // TIME-TOTALS-1: a roll-up of clocked time adds its records' seconds
-      // and divides once; a smallest or largest would compare rounded hours.
-      if (inner.source === TIME_TOTAL_SOURCE && operator !== 'sum')
-        return refuse(path, id, TIME_TOTAL_SENTENCES.rollupOperator);
       if (
         typeof innerType.currency === 'string' &&
         innerType.currency.startsWith('stored:')
@@ -2803,7 +2638,6 @@ export function bindLineTotals(
         childFields,
         dateTimeFieldIds,
         (field) => formulaFieldType(field, v6),
-        aggregateStageField(v6, lineEntityId, declaration.label),
       );
       if (bound.status === 'refused') return refuse(path, id, bound.message);
       filter = bound.filter;
@@ -2858,7 +2692,9 @@ export function bindLineTotals(
     if ('status' in lineQuery) return refuse(path, id, lineQuery.message);
     const lineQueryId = lineQuery.queryId;
     const relations = totalled.get(lineEntityId) ?? [];
-    const prior = relations.find((entry) => entry.relationId === relationId);
+    const prior = relations.find(
+      (entry) => entry.relationId === declaration.relationId,
+    );
     if (prior && prior.maximumLines !== declaration.maximumLines)
       return refuse(
         path,
@@ -2868,7 +2704,7 @@ export function bindLineTotals(
     if (!prior) {
       relations.push(
         Object.freeze({
-          relationId: relationId,
+          relationId: declaration.relationId,
           maximumLines: declaration.maximumLines,
         }),
       );
@@ -2879,10 +2715,10 @@ export function bindLineTotals(
     // slice-1 releases keep their bytes).
     if (shape.widened) {
       const locked = transitionLocked.get(lineEntityId) ?? [];
-      if (!locked.some((entry) => entry.relationId === relationId))
+      if (!locked.some((entry) => entry.relationId === declaration.relationId))
         locked.push(
           Object.freeze({
-            relationId: relationId,
+            relationId: declaration.relationId,
             maximumLines: declaration.maximumLines,
           }),
         );
@@ -2899,7 +2735,7 @@ export function bindLineTotals(
           surface.recordTemplateBinding as {
             body?: { parentRelationId?: string };
           }
-        ).body?.parentRelationId === relationId,
+        ).body?.parentRelationId === declaration.relationId,
     );
     if (templated && declaration.maximumLines < 200)
       return refuse(
@@ -2914,12 +2750,9 @@ export function bindLineTotals(
       Object.freeze({
         fieldId: id,
         lineEntityId,
-        relationId: relationId,
+        relationId: declaration.relationId,
         ...(aggregandId !== undefined ? { aggregandFieldId: aggregandId } : {}),
         ...(aggregandTotal ? { aggregandTotal } : {}),
-        ...(aggregandTotal?.source === TIME_TOTAL_SOURCE
-          ? { maximumLines: declaration.maximumLines }
-          : {}),
         precision,
         scale: resultType.scale,
         lineQueryId,
@@ -3183,7 +3016,6 @@ export function bindLineTotals(
       ),
       filteredAggregates,
       ...(nestedAggregates ? { nestedAggregates } : {}),
-      ...(timeAggregates ? { timeAggregates } : {}),
       declared: true,
       totalTypes,
     },
@@ -3209,7 +3041,6 @@ export function lineTotalsReaderFloors(
   readonly dateMaths: boolean;
   readonly filteredAggregates: boolean;
   readonly nestedAggregates: boolean;
-  readonly timeAggregates: boolean;
   readonly aggregateGates: boolean;
 } | null {
   const bound = bindLineTotals(definition);
@@ -3229,7 +3060,6 @@ export function lineTotalsReaderFloors(
     derivedTotals: binding.derivedTotals.size > 0,
     filteredAggregates: binding.filteredAggregates,
     nestedAggregates: binding.nestedAggregates === true,
-    timeAggregates: binding.timeAggregates === true,
     aggregateGates,
     operation:
       binding.resolved.size > 0 ||

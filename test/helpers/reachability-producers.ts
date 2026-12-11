@@ -174,8 +174,6 @@ export const reachabilityProducers = [
     'test/unit/progress-chain.test.ts',
     'test/unit/connector-secrets.test.ts',
     'test/unit/connector-transport.test.ts',
-    'test/unit/fab-gaps-3-s1.test.ts',
-    'test/unit/time-totals.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',

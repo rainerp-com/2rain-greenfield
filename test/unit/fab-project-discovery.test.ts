@@ -169,13 +169,6 @@ const STEPS: readonly Step[] = [
   // ROLLUPS-S1 (row 1): refused at apply in the owner's words instead of at compile (CANON_RELATION_PARENT_TOPOLOGY_INVALID).
   { id: 'A04 materials as a line table ON a phase line (a line table on a line table)', kind: 'addLineTable', drafter: true, expect: 'unsupported', text: 'A line table cannot have its own line table: make it a record type that links here, and add its lines there.', keep: false,
     build: () => ({ kind: 'addLineTable', entity: ent('job_lines'), label: 'Materials', fields: [{ label: 'Part', type: 'text' }, dec('Qty'), dec('Unit cost'), decOpt('Line cost')] }) },
-  // FAB-GAPS-3 F3 (row 1): the drafter and the form steer to Phase as its own record linked to its parent, with its materials as that record's lines.
-  { id: 'A04b the steered shape: Job phase as its own record linked to the Job, with its Materials lines', kind: 'addRecordType + addLink + addLineTable', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'compiled',
-    build: () => ({ kind: 'changeSet', patches: [
-      record('Job phase', [dec('Planned hours')]),
-      { kind: 'addLink', entity: ent('job_phase'), label: 'Job', target: ent('job'), required: true },
-      { kind: 'addLineTable', entity: ent('job_phase'), label: 'Materials', fields: [{ label: 'Part', type: 'text' }, dec('Qty'), dec('Unit cost')] },
-    ] }) },
   { id: 'A05 Job total of the phases planned hours (sum over its lines)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => total(ent('job'), { kind: 'total', label: 'Planned hours', relationId: rel('job_lines_parent'), operator: 'sum', aggregandFieldId: fld('job_lines_planned_hours') }) },
   // The workable form of (a): materials as a SECOND, flat line table on the Job with a Phase column.
@@ -247,10 +240,9 @@ const STEPS: readonly Step[] = [
   { id: 'B14 a work log on each phase (addWorkLog)', kind: 'addWorkLog', drafter: false, expect: 'accepted', text: '', compile: 'compiled',
 
     build: (a, chain) => draftWorkLog(a as never, { entityId: ent('phase'), categories: { required: true, labels: ['Done', 'Next'] }, writers: 'permitted' } as never, chain) },
-  // FAB-GAPS-3 F1 (row 2): a clock, a work log and a bay booking insert no Phase, Project or Materials record, so the totals stay.
-  { id: 'B14b Phase material cost total, with time entries and a work log now on the Phase', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
+  { id: 'B14b Phase material cost total, with time entries and a work log now on the Phase', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'A total cannot count records the server writes itself',
     build: () => total(ent('phase'), { kind: 'total', label: 'Material cost', relationId: rel('phase_lines_parent'), operator: 'sum', aggregandFieldId: fld('phase_lines_line_cost') }) },
-  { id: 'B14c Project earned hours over the linked Phases, with time entries and a work log on the Phase', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
+  { id: 'B14c Project earned hours over the linked Phases, with time entries and a work log on the Phase', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'A total cannot count records the server writes itself',
     build: () => total(ent('project'), { kind: 'total', label: 'Earned hours', relationId: rel('phase_project'), operator: 'sum', aggregandFieldId: fld('phase_earned_hours') }) },
   { id: 'B15 phase materials issued from stock on a person-confirmed slip (declareLineStock)', kind: 'declareLineStock', drafter: false, expect: 'refused', text: 'CUSTOMIZE_LINE_STOCK_INVALID: Stock with cost is coming soon; choose quantity only for now.',
     build: () => ({ kind: 'declareLineStock', schemaVersion: 'v6', recordType: ent('phase'), lines: rel('phase_lines_parent'), noun: 'parts',
@@ -263,17 +255,9 @@ const STEPS: readonly Step[] = [
   { id: 'B16 the issued cost lands on the phase (costing withCost: is the issued cost readable as a field?)', kind: 'none exists', drafter: false, expect: 'unsupported',
     text: 'This version does not support patch kind "addIssuedCostTotal".',
     build: () => ({ kind: 'addIssuedCostTotal', entity: ent('phase') }) },
-  // TIME-TOTALS-1 (FAB-GAPS-3 F4, row 6): a total over the clocked time, re-pointed from the made-up
-  // "addActualHoursTotal" to the real member; the project adds its phases' seconds and rounds once.
-  { id: 'B17 actual hours on each phase from the clock-in time entries (total, source timeEntries)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
-    build: () => total(ent('phase'), { kind: 'total', label: 'Actual hours', source: { kind: 'timeEntries' }, scale: 2 }) },
-  { id: 'B17b actual hours on the project = sum of the Phase actual hours (total of totals over clocked time)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
-    build: () => total(ent('project'), { kind: 'total', label: 'Actual hours', relationId: rel('phase_project'), operator: 'sum', aggregandFieldId: fld('phase_actual_hours') }) },
-  { id: 'B17c actual hours as % of plan on the project (division of the clocked total)', kind: 'addDerivedValue (derivedTotal)', drafter: true, expect: 'accepted', text: '', compile: 'compiled', keep: false,
-    build: () => ({ kind: 'changeSet', patches: [
-      total(ent('project'), { kind: 'total', label: 'Planned hours', relationId: rel('phase_project'), operator: 'sum', aggregandFieldId: fld('phase_planned_hours') }),
-      total(ent('project'), { kind: 'derivedTotal', label: 'Hours of plan', expression: op('multiply', { ...op('divide', { kind: 'value', label: 'Actual hours' }, { kind: 'value', label: 'Planned hours' }), scale: 3 }, { kind: 'decimalLiteral', value: '100' }), scale: 1 }),
-    ] }) },
+  { id: 'B17 actual hours on the project rolled up from the clock-in time entries', kind: 'none exists', drafter: false, expect: 'unsupported',
+    text: 'This version does not support patch kind "addActualHoursTotal".',
+    build: () => ({ kind: 'addActualHoursTotal', entity: ent('project') }) },
   // ---- order of phases: B cannot start before A is done ----
   { id: 'B18 a phase links to the phase before it (self link, set at creation: "Previous phase", B04)', kind: 'addLink', drafter: true, expect: 'accepted', text: '', keep: false,
     build: () => ({ kind: 'addLink', entity: ent('phase'), label: 'Predecessor', target: ent('phase'), required: false }) },
@@ -301,10 +285,8 @@ const STEPS: readonly Step[] = [
       { kind: 'addLink', entity: ent('invoice'), label: 'Customer', target: PARTY, required: true },
       { kind: 'addLink', entity: ent('invoice'), label: 'Project', target: ent('project'), required: false },
     ] }) },
-  // X5-DOCGEN-2 (merged here, review follow-up 2): Bill exists; this project's Invoice is not a declared receivable
-  // open item, so the bill is refused on the document, no longer as "not available yet" (owner-closed at X5 slice 4).
   { id: 'B24 fixed price: the project bills its contract price onto the invoice (declareDocumentGeneration bill)', kind: 'declareDocumentGeneration', drafter: false, expect: 'refused',
-    text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose an invoice type: a receivable with lines.',
+    text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Billing lines onto an invoice is not available yet; a later version adds it.',
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Bill project', source: ent('project'),
       target: { kind: 'bill', document: ent('invoice'), counterparty: rel('project_customer'), currency: { fieldId: fld('project_currency') },
         lines: { kind: 'relation', relation: rel('phase_project'), amount: fld('phase_planned_hours') }, earned: { kind: 'pressDay' } } }) },
@@ -321,16 +303,10 @@ const STEPS: readonly Step[] = [
       lifecycle(ent('change_order'), ['Requested', 'Approved', 'Rejected'], [['Approve', 'Requested', 'Approved'], ['Reject', 'Requested', 'Rejected']]),
       { kind: 'requireApproval', entity: ent('change_order'), action: 'Approve' },
     ] }) },
-  // FAB-GAPS-3 F1 (row 2): "Raise work order" inserts Work orders only; Project and Change order totals compile.
-  { id: 'B28 Project total of ALL its change orders price change (total over linked records)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
+  { id: 'B28 Project total of ALL its change orders price change (total over linked records)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'A total cannot count records the server writes itself',
     build: () => total(ent('project'), { kind: 'total', label: 'All changes', relationId: rel('change_order_project'), operator: 'sum', aggregandFieldId: fld('change_order_price_change') }) },
-  // FAB-GAPS-3 F2 (row 10): a total over only the records in given stages (stored as state IDs, so a renamed stage changes nothing).
-  { id: 'B29 Project total of only the APPROVED change orders (stages: Approved)', kind: 'addDerivedValue (total with stages)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
-    build: () => total(ent('project'), { kind: 'total', label: 'Approved changes', relationId: rel('change_order_project'), operator: 'sum', aggregandFieldId: fld('change_order_price_change'), stages: ['Approved'] }) },
-  { id: 'B29b Project pending changes = all changes - approved changes (derived total over a stage total)', kind: 'addDerivedValue (derivedTotal)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
-    build: () => total(ent('project'), { kind: 'derivedTotal', label: 'Pending changes', expression: op('subtract', { kind: 'value', label: 'All changes' }, { kind: 'value', label: 'Approved changes' }), scale: 2 }) },
-  { id: 'B29c a stage the change order does not have is refused in words', kind: 'addDerivedValue (total with stages)', drafter: true, expect: 'refused', text: 'CUSTOMIZE_TARGET_NOT_FOUND: Change order has no stage "Signed". Its stages are: Requested, Approved, Rejected.',
-    build: () => total(ent('project'), { kind: 'total', label: 'Signed changes', relationId: rel('change_order_project'), operator: 'sum', aggregandFieldId: fld('change_order_price_change'), stages: ['Signed'] }) },
+  { id: 'B29 Project total of only the APPROVED change orders (where the lifecycle state is Approved)', kind: 'addDerivedValue (total with where)', drafter: true, expect: 'refused', text: 'CUSTOMIZE_TARGET_NOT_FOUND: No field northstar.app:derived_state_field.machine.custom_change_order to filter on.',
+    build: (a) => total(ent('project'), { kind: 'total', label: 'Approved changes', relationId: rel('change_order_project'), operator: 'sum', aggregandFieldId: fld('change_order_price_change'), where: [{ fieldId: stateFieldOf(a, 'change_order'), operator: 'equal', value: 'Approved' }] }) },
   // ---- the customer approves the quote and signs ----
   { id: 'B30 quote document template for the project', kind: 'addDocumentTemplateRevision', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'addDocumentTemplateRevision', schemaVersion: 'northstar.document-template-revision/v1', templateId, revisionId, previousRevisionId: null, entityId: ent('project'), label: 'Project quote', documentKind: 'quote', headerQueryId: `${NS}:query.custom_project_get`, identityFieldId: fld('project_name'), currencyFieldId: null, format: { locale: 'en-CA', timeZone: 'America/Edmonton', currency: 'CAD', dateStyle: 'medium', numberGrouping: true, pageSize: 'LETTER' }, layout: [{ kind: 'heading', text: 'Quote' }, { kind: 'field', label: 'Name', fieldId: fld('project_name') }], pageNumbers: true }) },

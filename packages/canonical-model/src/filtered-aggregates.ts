@@ -1,4 +1,3 @@
-import { capabilityInserts } from './capability-inserts.js';
 import { declaredAggregateWrite } from './custody.js';
 import type { FormulaValidationFieldType } from './formula-validation-bindings.js';
 import {
@@ -175,10 +174,7 @@ export function aggregateShape(
  * server-written record type, at any depth (a writer of that record may
  * insert it, as an amendment of a purchase order line). Every declared open
  * item, open-item line and open-item application too (the core inserts them,
- * OPEN-ITEM-1). FAB-GAPS-3 F1: a capability's targets are narrowed first by
- * what it declares it inserts (`capabilityInserts`): `none` adds nothing,
- * `entities` adds exactly those types (then the relation closure), and only
- * `unknown` (the default) keeps the module-wide rule.
+ * OPEN-ITEM-1).
  */
 export function directlyWrittenEntityIds(
   revision: Pick<
@@ -199,7 +195,6 @@ export function directlyWrittenEntityIds(
     revision.queries.map((query) => [query.queryId, query] as const),
   );
   const targets = new Set<string>();
-  const inserted = new Set<string>();
   const declaredWrites = new Set<string>();
   for (const operation of revision.operations) {
     if (operation.effect.kind !== 'registeredCapabilityEffect') continue;
@@ -215,14 +210,6 @@ export function directlyWrittenEntityIds(
         write.maximumLines !== bound.maximumLines
       )
         declaredWrites.add(write.childEntityId);
-      continue;
-    }
-    // FAB-GAPS-3 F1: what the capability declares it inserts, by
-    // (capability, variant). Unknown keeps the module-wide rule below.
-    const inserts = capabilityInserts(operation, revision);
-    if (inserts.kind === 'none') continue;
-    if (inserts.kind === 'entities') {
-      for (const id of inserts.ids) inserted.add(id);
       continue;
     }
     const resource = permissions.get(operation.permission.targetId)?.resource;
@@ -243,7 +230,6 @@ export function directlyWrittenEntityIds(
       .map((entity) => entity.entityId),
   );
   for (const target of targets) if (entities.has(target)) out.add(target);
-  for (const id of inserted) if (entities.has(id)) out.add(id);
   for (let grew = true; grew;) {
     grew = false;
     for (const relation of revision.relations)
@@ -375,24 +361,14 @@ export function bindAggregateFilter(
   childFields: ReadonlyMap<string, Field>,
   dateTimeFieldIds: ReadonlySet<string>,
   typeOf: AggregateFieldTypeOf,
-  stage?: AggregateStageField,
 ):
   | { readonly status: 'bound'; readonly filter: CompiledAggregateFilter }
   | Refusal {
   const fields = new Map<string, FormulaValidationFieldType>();
-  const isStage = (operand: ValidationOperand) =>
-    operand.kind === 'field' &&
-    operand.fieldId.includes(':derived_state_field.');
   const fieldType = (
     operand: ValidationOperand,
   ): FormulaValidationFieldType | null => {
     if (operand.kind !== 'field') return null;
-    // FAB-GAPS-3 F2: the counted records' own stage, as its state ID.
-    if (stage && operand.fieldId === stage.fieldId) {
-      if (operand.select !== 'value') return null;
-      fields.set(operand.fieldId, { kind: 'text' });
-      return { kind: 'text' };
-    }
     const field = childFields.get(operand.fieldId);
     const type =
       field &&
@@ -412,8 +388,6 @@ export function bindAggregateFilter(
     if (depth > 4) return 'Nest a total filter at most four levels deep.';
     switch (term.kind) {
       case 'required':
-        if (isStage(term.operand))
-          return 'A total counts records in named stages; choose the stages.';
         return term.operand.kind === 'field' &&
           term.operand.select === 'value' &&
           fieldType(term.operand)
@@ -429,12 +403,6 @@ export function bindAggregateFilter(
         }
         return null;
       case 'comparison': {
-        if (isStage(term.left) || isStage(term.right)) {
-          const refused = stageTerm(term, stage);
-          if (refused) return refused;
-          fieldType(term.left);
-          return null;
-        }
         const left = fieldType(term.left);
         if (!left)
           return 'A filter compares a field of the lines it counts with a typed value or another of their fields.';
@@ -490,101 +458,6 @@ export function bindAggregateFilter(
       ),
     }),
   };
-}
-
-/**
- * FAB-GAPS-3 F2: the counted type's lifecycle, as a total's filter may read
- * it. `stateIds` are its active machine's states; `movedBy` names a
- * registered capability that moves its stage outside the record's own
- * (generic) transition, which takes no parent lock (amendment 5).
- */
-export interface AggregateStageField {
-  readonly fieldId: string;
-  readonly typeLabel: string;
-  readonly totalLabel: string;
-  readonly stateIds: ReadonlySet<string>;
-  readonly movedBy?: string;
-}
-
-/**
- * The counted type's stage as a total may filter on it, or undefined when it
- * has no active lifecycle. A registered capability operation that declares a
- * move of this machine (X30 `transitions`) changes the stage without the
- * generic transition's parent lock, so it is named and the stage refused.
- */
-export function aggregateStageField(
-  revision: Pick<PackageV6, 'entities' | 'operations' | 'stateMachines'>,
-  childEntityId: string,
-  totalLabel: string,
-): AggregateStageField | undefined {
-  const machine = revision.stateMachines.find(
-    (entry) =>
-      entry.entity.targetId === childEntityId && entry.lifecycle === 'active',
-  );
-  if (!machine) return undefined;
-  const moves = new Set(
-    machine.transitions.map((transition) => transition.transitionId),
-  );
-  const mover = revision.operations.find(
-    (operation) =>
-      operation.lifecycle === 'active' &&
-      operation.effect.kind === 'registeredCapabilityEffect' &&
-      (operation.effect.transitions ?? []).some((transition) =>
-        moves.has(transition.targetId),
-      ),
-  );
-  const entity = revision.entities.find(
-    (entry) => entry.entityId === childEntityId,
-  );
-  return Object.freeze({
-    fieldId: machine.stateField.fieldId,
-    typeLabel: String(
-      (entity as { label?: string } | undefined)?.label ?? childEntityId,
-    ),
-    totalLabel,
-    stateIds: new Set(machine.states.map((state) => state.stateId)),
-    ...(mover && mover.effect.kind === 'registeredCapabilityEffect'
-      ? { movedBy: mover.effect.capability.targetId }
-      : {}),
-  });
-}
-
-/**
- * An owner's words for a capability ID (review follow-up 6): the line-stock
- * draft capability reads "the line stock draft action", never its raw ID.
- */
-export function capabilityWords(capabilityId: string): string {
-  const local = capabilityId.split(':capability.').pop() ?? capabilityId;
-  return `the ${local.replace(/[_.-]+/gu, ' ').trim()} action`;
-}
-
-function stageTerm(
-  term: Extract<ValidationPredicate, { kind: 'comparison' }>,
-  stage: AggregateStageField | undefined,
-): string | null {
-  const { left, right } = term;
-  if (
-    !stage ||
-    left.kind !== 'field' ||
-    left.fieldId !== stage.fieldId ||
-    left.select !== 'value'
-  )
-    return stage
-      ? `A total counts ${stage.typeLabel} by its own stage only.`
-      : 'The records this total counts have no stages to count by.';
-  if (stage.movedBy)
-    return `A total cannot count ${stage.typeLabel} by stage: ${capabilityWords(stage.movedBy)} moves its stage outside its own actions.`;
-  if (
-    (term.operator !== 'equal' && term.operator !== 'notEqual') ||
-    right.kind !== 'literal' ||
-    right.scalar.kind !== 'text'
-  )
-    return 'A total compares a stage with a named stage.';
-  // Amendment 6: a stage the type no longer has is refused at publish, never
-  // counted as zero.
-  if (!stage.stateIds.has(right.scalar.value))
-    return `“${stage.totalLabel}” counts ${stage.typeLabel} in “${right.scalar.value.split('.').pop() ?? right.scalar.value}”, a stage it no longer has. Remove it from the total first.`;
-  return null;
 }
 
 /**

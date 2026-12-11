@@ -48,7 +48,6 @@ import {
   TIME_CLOCK_OPERATION_READER,
   TIME_CLOCK_SURFACE_READER,
 } from './time-clock.js';
-import { TIME_TOTAL_QUERY_READER } from './time-totals.js';
 import {
   WORK_LOG_OPERATION_READER,
   WORK_LOG_SURFACE_READER,
@@ -363,7 +362,6 @@ export const QUERY_READER_RUNGS = rungTable({
   OPTIONAL_DEPENDENCY_QUERY_READER,
   PROGRESS_QUERY_READER,
   ROLLUP_QUERY_READER,
-  TIME_TOTAL_QUERY_READER,
 });
 
 /** agent-discovery reader rungs. */

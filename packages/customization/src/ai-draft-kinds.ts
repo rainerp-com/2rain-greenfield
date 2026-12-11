@@ -87,15 +87,6 @@ const member = (kind: string): z.ZodType => {
 };
 
 /** Drafted as choices; the drafter turns each into its patch member. */
-
-/**
- * FAB-GAPS-3 F3 (row 1): lines cannot have their own lines. The drafter
- * steers work with its own stages, people, hours or materials to a record
- * type linked to its parent (ROLLUPS-S1 refuses the nested table at apply).
- */
-export const PHASE_AS_RECORD_GUIDANCE =
-  'Work that has its own stages, people, hours, time or materials (phases, visits, tasks) is a record type linked to its parent, never a line table; put its materials as that record’s line table. A line table never gets its own line table.';
-
 export const DRAFTER_SELECTION_SCHEMAS = {
   addReportRevision: z.strictObject({
     kind: z.literal('addReportRevision'),
@@ -273,8 +264,7 @@ export const DRAFTER_KINDS = {
     input: member('addRecordType'),
     hidden: ['companyAccessIndex'],
     guidance:
-      'A new kind of record with its own list, page and form. The first field is its name and must be type "text". A choice field lists its options. Field types: number is a whole number; decimal is an exact number with a scale (digits after the point); money is an amount with a currency, either fixed (one code for every record, such as a CAD deposit) or stored (each record names its own: add a field of type currency and point the money field at it by fieldLabel); quantity is an exact amount in a unit with a scale (weight in kg, hours in h); longText is notes or a description in paragraphs. These kinds are for your own record types and their line tables, not built-in ones; a line field is declared with the table or added later using that table’s entity ID (see addLineTable). Use companyOwnership "entityOwned" for company-scoped documents or for links to a company-owned target. A later member of the same change set refers to it as northstar.app:entity.custom_<label in lowercase, punctuation and spaces replaced by underscores>. ' +
-      PHASE_AS_RECORD_GUIDANCE,
+      'A new kind of record with its own list, page and form. The first field is its name and must be type "text". A choice field lists its options. Field types: number is a whole number; decimal is an exact number with a scale (digits after the point); money is an amount with a currency, either fixed (one code for every record, such as a CAD deposit) or stored (each record names its own: add a field of type currency and point the money field at it by fieldLabel); quantity is an exact amount in a unit with a scale (weight in kg, hours in h); longText is notes or a description in paragraphs. These kinds are for your own record types and their line tables, not built-in ones; a line field is declared with the table or added later using that table’s entity ID (see addLineTable). Use companyOwnership "entityOwned" for company-scoped documents or for links to a company-owned target. A later member of the same change set refers to it as northstar.app:entity.custom_<label in lowercase, punctuation and spaces replaced by underscores>.',
   },
   addField: {
     input: member('addField'),
@@ -288,7 +278,7 @@ export const DRAFTER_KINDS = {
   },
   addLineTable: {
     input: member('addLineTable'),
-    guidance: `Add a named line table to a tenant record type. A header supports up to ${LINE_TABLE_LIMIT} distinct tables. The first table has entity ID <header ID>_lines and uses the document grid. Each further table uses <header ID>_<label slug> (lowercase words joined by underscores) and appears as a related list. Include a text field naming a row. Line fields may be decimal, money, quantity, longText or currency, like record fields; a line money field in the header currency is stored with fieldLabel naming the record (header) currency field, so every line of one record shares its currency. ${PHASE_AS_RECORD_GUIDANCE}`,
+    guidance: `Add a named line table to a tenant record type. A header supports up to ${LINE_TABLE_LIMIT} distinct tables. The first table has entity ID <header ID>_lines and uses the document grid. Each further table uses <header ID>_<label slug> (lowercase words joined by underscores) and appears as a related list. Include a text field naming a row. Line fields may be decimal, money, quantity, longText or currency, like record fields; a line money field in the header currency is stored with fieldLabel naming the record (header) currency field, so every line of one record shares its currency.`,
   },
   addLink: {
     input: member('addLink'),

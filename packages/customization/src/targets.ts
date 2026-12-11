@@ -219,8 +219,6 @@ export interface CustomizationTargets {
    * computed by the compiler's own admission rule (workflowTransitionTargets).
    */
   readonly workflowTransitionTargets?: readonly WorkflowTransitionTarget[];
-  /** FAB-GAPS-3 F2: the stages a total may count by, per record type. */
-  readonly childLifecycles?: readonly ChildLifecycleOffer[];
   /**
    * Per (fact, owner type) an engine binding declares, the values an
    * engineFactChanged trigger may name: the compiler's own admission rule
@@ -312,37 +310,6 @@ export interface CustomizationTargets {
     readonly label: string;
     readonly tenantAuthored: boolean;
   }[];
-}
-
-/**
- * FAB-GAPS-3 F2 (amendment 7): per tenant record type with an active
- * lifecycle, the stage labels a total's `stages` may name. CROSS-RECORD-RULES
- * S2 reuses this catalog; it does not add its own.
- */
-export interface ChildLifecycleOffer {
-  readonly entityId: string;
-  readonly label: string;
-  readonly stages: readonly string[];
-}
-
-function childLifecycleOffers(definition: {
-  readonly entities: readonly Json[];
-  readonly stateMachines?: readonly Json[];
-}): { childLifecycles?: readonly ChildLifecycleOffer[] } {
-  const offers = (definition.stateMachines ?? []).flatMap((machine) => {
-    const entityId = String((machine.entity as Json).targetId);
-    const entity = definition.entities.find((e) => e.entityId === entityId);
-    return machine.lifecycle !== 'retired' && entity && isTenantId(entityId)
-      ? [
-          {
-            entityId,
-            label: String(entity.label),
-            stages: (machine.states as Json[]).map((s) => String(s.label)),
-          },
-        ]
-      : [];
-  });
-  return offers.length ? { childLifecycles: offers } : {};
 }
 
 export interface DocumentTaxTarget {
@@ -1299,7 +1266,6 @@ export function customizationTargets(definition: {
     linkTargets,
     lists,
     recordTypes,
-    ...childLifecycleOffers(definition),
     ...(documentTargets.length > 0 ? { documentTargets } : {}),
     ...(documentFields.length > 0 ? { documentFields } : {}),
     ...(customerLinkTargets.length ? { customerLinkTargets } : {}),
