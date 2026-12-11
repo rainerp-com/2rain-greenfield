@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "packet": "LINKED-STEP-TESTS-1",
+  "entries": [
+    {
+      "name": "lst1-return-noshow-latest-by-state",
+      "claim": "S2 kept trade-off (owner ruling 2026-12-10): with no booking live in a Return role, the booking read is the latest real return, also when a later booking was marked no-show. The mutant orders by start alone; the later no-show booking is read, the review says 'was marked no-show' and gives no token.",
+      "file": "db/migrations/0139_linked_step_return.sql",
+      "original": "      ORDER BY (f.state='returned') DESC,lower(f.agreed_interval::tstzrange) DESC,f.booking_id DESC LIMIT 1;\n",
+      "replacement": "      ORDER BY lower(f.agreed_interval::tstzrange) DESC,f.booking_id DESC LIMIT 1;\n",
+      "test": {
+        "files": ["test/postgres/linked-step-return.test.ts"],
+        "namePattern": "^(?:T19i:\\ kept\\ trade\\-off\\ \\(owner,\\ 2026\\-12\\-10\\)\\ \\-\\-\\ with\\ no\\ booking\\ live,\\ the\\ pickup\\ completes\\ against\\ the\\ latest\\ real\\ return,\\ also\\ when\\ a\\ later\\ booking\\ was\\ marked\\ no\\-show)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-return.test.ts",
+          "name": "T19i: kept trade-off (owner, 2026-12-10) -- with no booking live, the pickup completes against the latest real return, also when a later booking was marked no-show",
+          "expected": "a no-show booking hid the return"
+        }
+      ]
+    },
+    {
+      "name": "lst1-return-join-time-returned",
+      "claim": "S2 review follow-up (T19 handed_over_at): on the returned branch the join's who and when come from the booking's own return row. The mutant reads the hand-over row for a Return outcome; the join records the hand-over time as the return.",
+      "file": "db/migrations/0139_linked_step_return.sql",
+      "original": "      AND CASE WHEN returning_step THEN north_star_internal.booking_is_return(h) ELSE north_star_internal.booking_is_handover(h) END\n",
+      "replacement": "      AND CASE WHEN false THEN north_star_internal.booking_is_return(h) ELSE north_star_internal.booking_is_handover(h) END\n",
+      "test": {
+        "files": ["test/postgres/linked-step-return.test.ts"],
+        "namePattern": "^(?:T19:\\ one\\ confirmation\\ completes\\ the\\ pickup\\ and\\ returns\\ the\\ unit,\\ at\\ the\\ confirmation\\ moment,\\ all\\ of\\ it;\\ both\\ records\\ are\\ audited;\\ the\\ start\\ stays\\ put)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-return.test.ts",
+          "name": "T19: one confirmation completes the pickup and returns the unit, at the confirmation moment, all of it; both records are audited; the start stays put",
+          "expected": "the returned join recorded another history row than the return"
+        }
+      ]
+    },
+    {
+      "name": "lst1-return-already-returned-revision",
+      "claim": "S2 review follow-up: on the already-returned branch (no engine call, nothing locked) the confirm still compares the booking revision with the review (R1). The mutant skips the compare on that branch only; a booking changed after the review is confirmed as already returned.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "      booking.revision !== reviewed.bookingRevision ||\n",
+      "replacement": "      (reviewed.expect !== 'alreadyReturned' &&\n        booking.revision !== reviewed.bookingRevision) ||\n",
+      "test": {
+        "files": ["test/postgres/linked-step-return.test.ts"],
+        "namePattern": "^(?:T19k:\\ on\\ the\\ already\\-returned\\ branch\\ the\\ confirm\\ compares\\ the\\ booking\\ id\\ and\\ revision\\ with\\ the\\ review\\ \\->\\ stale,\\ nothing\\ recorded)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-return.test.ts",
+          "name": "T19k: on the already-returned branch the confirm compares the booking id and revision with the review -> stale, nothing recorded",
+          "expected": "Missing expected rejection."
+        }
+      ]
+    },
+    {
+      "name": "lst1-return-already-returned-id",
+      "claim": "S2 review follow-up: on the already-returned branch the confirm compares the booking id with the review (R1). The mutant skips the compare on that branch only; another booking handed over and returned after the review is recorded as the pickup's.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "      booking.bookingId !== reviewed.bookingId ||\n",
+      "replacement": "      (reviewed.expect !== 'alreadyReturned' &&\n        booking.bookingId !== reviewed.bookingId) ||\n",
+      "test": {
+        "files": ["test/postgres/linked-step-return.test.ts"],
+        "namePattern": "^(?:T19k:\\ on\\ the\\ already\\-returned\\ branch\\ the\\ confirm\\ compares\\ the\\ booking\\ id\\ and\\ revision\\ with\\ the\\ review\\ \\->\\ stale,\\ nothing\\ recorded)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-return.test.ts",
+          "name": "T19k: on the already-returned branch the confirm compares the booking id and revision with the review -> stale, nothing recorded",
+          "expected": "Missing expected rejection."
+        }
+      ]
+    },
+    {
+      "name": "lst1-return-review-channel",
+      "claim": "S2 review follow-up (matcher on the assistant's review): only a person on the page reviews a linked step (Q10). The mutant admits the AGENT channel to the review allow-list; the assistant's review is no longer refused.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "export const LINKED_STEP_REVIEW_CHANNELS: ReadonlySet<string> = new Set(['UI']);\n",
+      "replacement": "export const LINKED_STEP_REVIEW_CHANNELS: ReadonlySet<string> = new Set([\n  'UI',\n  'AGENT',\n]);\n",
+      "test": {
+        "files": ["test/postgres/linked-step-return.test.ts"],
+        "namePattern": "^(?:T19d:\\ not\\ out\\ yet,\\ or\\ no\\ booking\\ \\->\\ the\\ review\\ says\\ so\\ and\\ gives\\ no\\ token;\\ the\\ assistant\\ cannot\\ review)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-return.test.ts",
+          "name": "T19d: not out yet, or no booking -> the review says so and gives no token; the assistant cannot review",
+          "expected": "Missing expected rejection."
+        }
+      ]
+    },
+    {
+      "name": "lst1-return-company-confirm",
+      "claim": "S2 review follow-up (cross-company T15): at confirm B's company must equal the company A's UPDATE returned. On the will-return branch the engine refuses too (booking.endpointUnavailable), so the scene that discriminates is the already-returned branch, which calls no engine. The mutant drops the compare; a pickup completes as already returned on a visit planted in another company.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "      state.ownerCompany === null ||\n      state.ownerCompany !== movedCompany\n",
+      "replacement": "      state.ownerCompany === null\n",
+      "test": {
+        "files": ["test/postgres/linked-step-return.test.ts"],
+        "namePattern": "^(?:T15r:\\ a\\ visit\\ in\\ another\\ company\\ than\\ its\\ pickup\\ \\(planted\\ under\\ the\\ FK\\)\\ \\->\\ the\\ confirm\\ is\\ refused\\ on\\ the\\ return\\ and\\ the\\ already\\-returned\\ branch,\\ and\\ the\\ review\\ says\\ unavailable;\\ nothing\\ recorded)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-return.test.ts",
+          "name": "T15r: a visit in another company than its pickup (planted under the FK) -> the confirm is refused on the return and the already-returned branch, and the review says unavailable; nothing recorded",
+          "expected": "Missing expected rejection."
+        }
+      ]
+    },
+    {
+      "name": "lst1-return-company-review",
+      "claim": "S2 review follow-up (cross-company T15): the review refuses a step whose B is in another company than A. The mutant drops the review's compare; the review offers Return on a visit of another company.",
+      "file": "packages/postgres-provider/src/linked-step-runner.ts",
+      "original": "    if (state.ownerCompany !== a.company) {\n",
+      "replacement": "    if (false) {\n",
+      "test": {
+        "files": ["test/postgres/linked-step-return.test.ts"],
+        "namePattern": "^(?:T15r:\\ a\\ visit\\ in\\ another\\ company\\ than\\ its\\ pickup\\ \\(planted\\ under\\ the\\ FK\\)\\ \\->\\ the\\ confirm\\ is\\ refused\\ on\\ the\\ return\\ and\\ the\\ already\\-returned\\ branch,\\ and\\ the\\ review\\ says\\ unavailable;\\ nothing\\ recorded)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-return.test.ts",
+          "name": "T15r: a visit in another company than its pickup (planted under the FK) -> the confirm is refused on the return and the already-returned branch, and the review says unavailable; nothing recorded",
+          "expected": "the review offered a cross-company step"
+        }
+      ]
+    },
+    {
+      "name": "linked-move-guard-read-set",
+      "claim": "LINKED-STEP-MOVE-S1 review C1 (amendment 1a): a stepped move decides B's rules with the guard read set a by-hand press of B gets, so a rule on Send out that reads a linked Route's Driver passes when the Driver is set. The mutant still calls #authorizeValidationReads but hands B's write an empty read set; the linked operand is then unreadable and the stepped Send out is refused where the by-hand press moves.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          verifier,\n          authorizedValidationReads,\n          this.#boundWriteInvariants(storage),\n",
+      "replacement": "          verifier,\n          new Set<string>(),\n          this.#boundWriteInvariants(storage),\n",
+      "test": {
+        "files": ["test/postgres/linked-step-move-controls.test.ts"],
+        "namePattern": "^(?:C1:\\ a\\ rule\\ on\\ Send\\ out\\ that\\ reads\\ a\\ linked\\ record\\ decides\\ the\\ stepped\\ move\\ exactly\\ as\\ the\\ by\\-hand\\ press\\ \\(guard\\ read\\ set,\\ amendment\\ 1a\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-move-controls.test.ts",
+          "name": "C1: a rule on Send out that reads a linked record decides the stepped move exactly as the by-hand press (guard read set, amendment 1a)",
+          "expected": "the stepped move did not read the linked record as the by-hand press does"
+        }
+      ]
+    },
+    {
+      "name": "linked-move-parent-guard-behaviour",
+      "claim": "LINKED-STEP-MOVE-S1 review C2 (amendment 1b; replaces the source-text kill of linked-move-parent-guards): a stepped move of a line B runs under the parent guards a by-hand press gets, so a Trip whose update precondition no longer holds refuses the stepped Finish of its Stop as it refuses the by-hand Finish. The mutant hands B's request no parent guards and the stepped Finish moves the Stop of a closed Trip.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      parentGuards: parent.parentGuards,\n",
+      "replacement": "      parentGuards: [],\n",
+      "test": {
+        "files": ["test/postgres/linked-step-move-controls.test.ts"],
+        "namePattern": "^(?:C2:\\ a\\ line\\ B\\ is\\ moved\\ under\\ its\\ header\\ guard\\ exactly\\ as\\ by\\ hand\\ \\-\\-\\ a\\ closed\\ Trip\\ refuses\\ the\\ stepped\\ Finish,\\ an\\ open\\ one\\ lets\\ it\\ through\\ \\(parent\\ guards,\\ amendment\\ 1b\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-move-controls.test.ts",
+          "name": "C2: a line B is moved under its header guard exactly as by hand -- a closed Trip refuses the stepped Finish, an open one lets it through (parent guards, amendment 1b)",
+          "expected": "the stepped move ignored the header guard the by-hand press obeys"
+        }
+      ]
+    },
+    {
+      "name": "linked-move-workflow-once",
+      "claim": "LINKED-STEP-MOVE-S1 review C12 (item 2): B's transition occurrence is sealed by B's own outbox row, so a recordTransitioned workflow on Visit Reserved -> Out starts exactly once after a stepped confirm, as after a by-hand press. The mutant drops the switch of north_star.creation_action to the child's action before the child evidence; B's occurrence is then never sealed under B's action and the stepped confirm is refused at commit (the linked-move run check), so no confirm completes with a workflow left unstarted.",
+      "file": "packages/postgres-provider/src/trust/postgres-trust-service.ts",
+      "original": "        await client.query(\n          \"SELECT set_config('north_star.creation_action', $1, true)\",\n          [child.actionId],\n        );\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/linked-step-move-controls.test.ts"],
+        "namePattern": "^(?:C12:\\ a\\ workflow\\ on\\ \"Visit\\ moved\\ Reserved\\ \\->\\ Out\"\\ starts\\ exactly\\ once\\ after\\ a\\ stepped\\ confirm,\\ and\\ once\\ after\\ a\\ by\\-hand\\ press\\ \\(review\\ item\\ 2\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-move-controls.test.ts",
+          "name": "C12: a workflow on \"Visit moved Reserved -> Out\" starts exactly once after a stepped confirm, and once after a by-hand press (review item 2)",
+          "expected": "semantic operation execution failed"
+        }
+      ]
+    }
+  ]
+}
