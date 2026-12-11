@@ -6,8 +6,8 @@
       "name": "ledger-balanced-definer",
       "claim": "The deferred balance check runs as its owner, so a write committed as the runtime role is not refused at COMMIT (review R5).",
       "file": "db/migrations/0143_ledger_home_amounts.sql",
-      "original": "LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$\nDECLARE x platform.ledger_entries;",
-      "replacement": "LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$\nDECLARE x platform.ledger_entries;",
+      "original": "CREATE OR REPLACE FUNCTION north_star_internal.ledger_entry_balanced() RETURNS trigger\nLANGUAGE plpgsql SECURITY DEFINER",
+      "replacement": "CREATE OR REPLACE FUNCTION north_star_internal.ledger_entry_balanced() RETURNS trigger\nLANGUAGE plpgsql SECURITY INVOKER",
       "test": {
         "files": ["test/postgres/ledger-journal-core.test.ts"]
       },
