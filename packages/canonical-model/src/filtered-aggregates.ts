@@ -44,6 +44,9 @@ export const FILTERED_AGGREGATE_QUERY_READER = 10;
 // validation reads an aggregate. An older reader refuses a link as "not a
 // parent-scoped relation" and does not lock a transition.
 export const FILTERED_AGGREGATE_OPERATION_READER = 20;
+// Query catalog reader (ROLLUPS-S1): a get's total adds a total of the records
+// it counts (`aggregandTotal`). An older reader refuses the unknown key.
+export const NESTED_AGGREGATE_QUERY_READER = 19;
 
 type PackageV6 = Extract<
   VersionedNormalizedApplicationPackage,

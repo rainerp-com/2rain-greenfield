@@ -89,6 +89,7 @@ import type {
   CompiledAggregateFilter,
   CompiledAggregateWindow,
 } from '../../canonical-model/src/filtered-aggregates.js';
+import type { CompiledRollup } from '../../canonical-model/src/line-totals.js';
 import type {
   ValidationOperand,
   ValidationPredicate,
@@ -12128,8 +12129,10 @@ interface RollupReadPlan {
   readonly fieldId: string;
   readonly lines: StorageEntity;
   readonly parentColumn: string;
-  /** Absent for a count (G13). */
+  /** Absent for a count (G13) and for a total of totals. */
   readonly aggregandColumn: string | null;
+  /** ROLLUPS-S1: each child's own total, computed per child row. */
+  readonly aggregandTotal?: RollupReadPlan;
   readonly operator: 'sum' | 'count' | 'min' | 'max';
   readonly precision: number;
   readonly scale: number;
@@ -12155,6 +12158,8 @@ interface AggregateSpec {
   readonly source: 'lines' | 'link';
   readonly operator: 'sum' | 'count' | 'min' | 'max';
   readonly aggregandFieldId?: string;
+  /** ROLLUPS-S1: the children's own total, read in place of a field. */
+  readonly aggregandTotal?: AggregateSpec;
   readonly precision: number;
   readonly scale: number;
   readonly filter?: CompiledAggregateFilter;
@@ -12201,15 +12206,28 @@ function resolveAggregatePlan(
   );
   const lines = relation && requiredEntity(storage, spec.lineEntityId);
   if (!relation || !lines) throw malformed();
+  // ROLLUPS-S1: a total of totals reads the records of a link, and the
+  // inner total (never itself nested) is resolved against the child type.
+  if (
+    spec.aggregandTotal &&
+    (spec.source !== 'link' ||
+      spec.operator === 'count' ||
+      spec.aggregandFieldId !== undefined ||
+      spec.aggregandTotal.aggregandTotal)
+  )
+    throw malformed();
+  const aggregandTotal = spec.aggregandTotal
+    ? resolveAggregatePlan(storage, lines, spec.aggregandTotal)
+    : undefined;
   const aggregandColumn =
-    spec.operator === 'count'
+    spec.operator === 'count' || aggregandTotal
       ? null
       : spec.aggregandFieldId === undefined
         ? undefined
         : aggregateColumn(lines, spec.aggregandFieldId);
   if (
     aggregandColumn === undefined ||
-    (aggregandColumn === null && spec.operator !== 'count')
+    (aggregandColumn === null && spec.operator !== 'count' && !aggregandTotal)
   )
     throw malformed();
   let filter: RollupReadPlan['filter'];
@@ -12251,6 +12269,7 @@ function resolveAggregatePlan(
     lines,
     parentColumn: relation.relationColumn.physicalName,
     aggregandColumn,
+    ...(aggregandTotal ? { aggregandTotal } : {}),
     operator: spec.operator,
     precision: spec.precision,
     scale: spec.scale,
@@ -12274,22 +12293,29 @@ function rollupReadPlans(
   const allowed = new Set(authorized.authorized);
   return definition.rollups
     .filter((rollup) => allowed.has(rollup.fieldId))
-    .map((rollup) =>
-      resolveAggregatePlan(storage, entity, {
-        fieldId: rollup.fieldId,
-        lineEntityId: rollup.lineEntityId,
-        relationId: rollup.relationId,
-        source: rollup.source === 'link' ? 'link' : 'lines',
-        operator: rollup.operator ?? 'sum',
-        ...(rollup.aggregandFieldId !== undefined
-          ? { aggregandFieldId: rollup.aggregandFieldId }
-          : {}),
-        precision: rollup.precision,
-        scale: rollup.scale,
-        ...(rollup.filter ? { filter: rollup.filter } : {}),
-        ...(rollup.window ? { window: rollup.window } : {}),
-      }),
-    );
+    .map((rollup) => resolveAggregatePlan(storage, entity, rollupSpec(rollup)));
+}
+
+/** A compiled get total as the spec both read paths resolve. */
+function rollupSpec(rollup: CompiledRollup): AggregateSpec {
+  return {
+    fieldId: rollup.fieldId,
+    lineEntityId: rollup.lineEntityId,
+    relationId: rollup.relationId,
+    source: rollup.source === 'link' ? 'link' : 'lines',
+    operator: rollup.operator ?? 'sum',
+    ...(rollup.aggregandFieldId !== undefined
+      ? { aggregandFieldId: rollup.aggregandFieldId }
+      : {}),
+    // ROLLUPS-S1: the inner total, one level deep.
+    ...(rollup.aggregandTotal
+      ? { aggregandTotal: rollupSpec(rollup.aggregandTotal) }
+      : {}),
+    precision: rollup.precision,
+    scale: rollup.scale,
+    ...(rollup.filter ? { filter: rollup.filter } : {}),
+    ...(rollup.window ? { window: rollup.window } : {}),
+  };
 }
 
 const COMPARISON_SQL = {
@@ -12460,12 +12486,54 @@ function rollupExpression(
   index: number,
   readScope: VerifiedLegalEntityReadScope | null | undefined,
   values: unknown[],
-  anchorSql: WindowAnchorSql = (end) =>
-    qualified(ROLLUP_RECORD_ALIAS, end.column),
+  anchorSql?: WindowAnchorSql,
 ): string {
-  const line = `rollup_line_${String(index)}`;
-  const amount =
-    plan.aggregandColumn === null
+  const guarded = rollupSubquery(
+    record,
+    plan,
+    `rollup_line_${String(index)}`,
+    ROLLUP_RECORD_ALIAS,
+    readScope,
+    values,
+    anchorSql,
+  );
+  return `(${guarded})::text AS ${quoted(`rollup_total_${String(index)}`)}`;
+}
+
+/**
+ * One total as a scalar subquery over the children of the row `recordAlias`
+ * names (ROLLUPS-S1: the record, or a child row for an inner total).
+ */
+function rollupSubquery(
+  record: StorageEntity,
+  plan: RollupReadPlan,
+  line: string,
+  recordAlias: string,
+  readScope: VerifiedLegalEntityReadScope | null | undefined,
+  values: unknown[],
+  anchorSql: WindowAnchorSql = (end) => qualified(recordAlias, end.column),
+): string {
+  // ROLLUPS-S1: a total of totals reads each child's own total, computed
+  // once per child row over that child's children (a lateral join), as text
+  // so an inner malformed child refuses the outer total too (B5).
+  const innerAlias = `${line}_total`;
+  // The inner total's record is THIS child row.
+  const innerRecordAlias = line;
+  const innerJoin = plan.aggregandTotal
+    ? `
+        CROSS JOIN LATERAL (SELECT (${rollupSubquery(
+          plan.lines,
+          plan.aggregandTotal,
+          `${line}_inner`,
+          innerRecordAlias,
+          readScope,
+          values,
+        )})::text AS value) AS ${quoted(innerAlias)}`
+    : '';
+  const innerText = qualified(innerAlias, 'value');
+  const amount = plan.aggregandTotal
+    ? `(CASE WHEN ${innerText} = '${MALFORMED_AGGREGATE_TEXT}' THEN NULL ELSE (${innerText})::numeric END)`
+    : plan.aggregandColumn === null
       ? null
       : qualified(line, plan.aggregandColumn);
   const value =
@@ -12475,15 +12543,22 @@ function rollupExpression(
         ? `CASE WHEN count(*) = count(${amount}) THEN coalesce(sum(${amount}), 0) END`
         : `CASE WHEN count(*) = count(${amount}) THEN ${plan.operator}(${amount}) END`;
   const conditions: string[] = [];
-  const malformed = plan.filter
+  const filterMalformed = plan.filter
     ? aggregateFilterMalformedSql(plan.filter, line)
     : null;
   if (plan.filter)
     conditions.push(
-      malformed
-        ? `(${aggregateFilterSql(plan.filter, line, values)} OR ${malformed})`
+      filterMalformed
+        ? `(${aggregateFilterSql(plan.filter, line, values)} OR ${filterMalformed})`
         : aggregateFilterSql(plan.filter, line, values),
     );
+  const innerMalformed = plan.aggregandTotal
+    ? `coalesce(${innerText} = '${MALFORMED_AGGREGATE_TEXT}', false)`
+    : null;
+  const malformed =
+    filterMalformed && innerMalformed
+      ? `(${filterMalformed} OR ${innerMalformed})`
+      : (filterMalformed ?? innerMalformed);
   const anchors: string[] = [];
   if (plan.window) {
     const child = qualified(line, plan.window.column);
@@ -12520,15 +12595,14 @@ function rollupExpression(
     ? `CASE WHEN bool_or(${malformed}) THEN '${MALFORMED_AGGREGATE_TEXT}' ELSE (${value})::text END`
     : value;
   const subquery = `(SELECT ${selected}
-         FROM north_star_module.${quoted(plan.lines.physicalTableName)} AS ${quoted(line)}
-        WHERE ${qualified(line, 'tenant_id')} = ${qualified(ROLLUP_RECORD_ALIAS, 'tenant_id')}
-          AND ${qualified(line, 'environment_id')} = ${qualified(ROLLUP_RECORD_ALIAS, 'environment_id')}
-          AND ${qualified(line, plan.parentColumn)} = ${qualified(ROLLUP_RECORD_ALIAS, record.recordIdentity.column)}
-          AND ${qualified(line, plan.lines.archive.archivedAtColumn)} IS NULL${sameCompanySql(line, plan.lines, ROLLUP_RECORD_ALIAS, record)}${scope}${conditions.map((condition) => `\n          AND ${condition}`).join('')})`;
-  const guarded = anchors.length
+         FROM north_star_module.${quoted(plan.lines.physicalTableName)} AS ${quoted(line)}${innerJoin}
+        WHERE ${qualified(line, 'tenant_id')} = ${qualified(recordAlias, 'tenant_id')}
+          AND ${qualified(line, 'environment_id')} = ${qualified(recordAlias, 'environment_id')}
+          AND ${qualified(line, plan.parentColumn)} = ${qualified(recordAlias, record.recordIdentity.column)}
+          AND ${qualified(line, plan.lines.archive.archivedAtColumn)} IS NULL${sameCompanySql(line, plan.lines, recordAlias, record)}${scope}${conditions.map((condition) => `\n          AND ${condition}`).join('')})`;
+  return anchors.length
     ? `CASE WHEN ${anchors.map((anchor) => `${anchor} IS NULL`).join(' OR ')} THEN NULL ELSE ${subquery} END`
     : subquery;
-  return `(${guarded})::text AS ${quoted(`rollup_total_${String(index)}`)}`;
 }
 
 function withRollupValues(
