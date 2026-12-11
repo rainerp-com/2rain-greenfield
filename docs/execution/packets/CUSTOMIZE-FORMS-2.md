@@ -1,7 +1,7 @@
 # CUSTOMIZE-FORMS-2 — FORMS-1 review fixes on the rate plan path; a button that creates one record from another and a booking role's missing Tasks by screen form or by asking the AI drafter
 
-Status: CI RUNNING
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48557208212
+Status: AMENDED (on TRAIN-3; full CI rides an integration train)
+CI tier: full (pending)
 
 LIGHT mode (one code review after). Not Critical by pathspec: no migration, no grant SQL, no new runtime behaviour, no new rung. Branched from `packet/CUSTOMIZE-FORMS-1` (not merged yet); FORMS-1, with `main` (WALKTHROUGH-REAUDIT-1) merged in, is merged here. Part A answers the FORMS-1 review (2026-12-10, verdict MERGE); Part B closes the two members FORMS-1 left owed (item 4 of `RENTAL-CUSTOMIZE-GAPS.md`). Stops taken: none.
 
@@ -53,6 +53,20 @@ Review verdict FIX (2026-12-10); `packet/CUSTOMIZE-FORMS-1` merged in at `f43e9c
 5. Tests added (`test/unit/customize-forms.test.ts`): two source line tables by name and through the screen; no pre-selection and the refused empty choice; label-match and single-choice pre-selection; state gate, "Every press creates another" and "No lines" through the screen; preview asserted by exact field names; Approve text with two back links; a booking role missing one Task; the empty-slot refusal asserts its sentence; ambiguous "end" labels not pre-selected; `assert.throws` on the docgen refusals now carries the expected message (the old third argument was only a failure label).
 
 Not found in the repository: the review's wording items 4-7 and test gaps not named above. Only the items stated in the task were done.
+
+## Integration onto TRAIN-3
+
+- `packet/CUSTOMIZE-FORMS-1` at `6875f5e45` merged (two parents): FORMS-1 carries `origin/packet/TRAIN-3` `c3910fd26`
+  and its own re-records. One conflict, `ai-draft-kinds.ts` `DRAFTER_EXCEPTIONS`: both sides deleted entries (this
+  packet: `addBookingSlotTasks`, `declareDocumentGeneration`; DRAFTER-COVERAGE-S1: the two template kinds); all four go.
+- Review fixes 1-3 (`CUSTOMIZE-FORMS-2-review.md`): already applied in Fix round 1 above (`d4c045727`); verified present
+  on this base (line-copy names `line <from> <to> <field>`, no first-choice pre-selection, booking Tasks state sentence).
+- Re-recorded fab-project-discovery B21, B24, B25: drafter coverage of `declareDocumentGeneration` false -> true. Cause:
+  CUSTOMIZE-FORMS-2 (its own drafter entry). B28 went red only as their cascade and is unchanged. Inherited from
+  FORMS-1: B15, B15b, B26 and the `_return` pin in `customize-forms` (causes in FORMS-1's record).
+- Gates on TRAIN-3 (local): typecheck, eslint, prettier, regen-shared --check; test:unit 1574 with 5 red, all the
+  fab-project steps above, then fab-project-discovery 49/49 after the re-record; customize-forms + billing-binding
+  74/74; rental-customize-discovery 52/52, slowest step 43.8 s (limit 90 s). No PostgreSQL file owned.
 
 ## Owed
 
