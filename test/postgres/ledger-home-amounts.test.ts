@@ -528,6 +528,36 @@ test('FX-1: the writer converts every entry into its home currency, checked in b
       );
 
       await t.test(
+        'conversion rounds half to even, never half up',
+        async () => {
+          const c = await company();
+          await rate('USD', '2026-07-01', '2.5');
+          // 0.01 x 2.5 = 0.025 -> 0.02; 0.03 x 2.5 = 0.075 -> 0.08; 0.04 -> 0.10.
+          const id = await write(c, '2026-07-01', 'USD', [
+            { accountId: c.cash, side: 'D', amount: 1 },
+            { accountId: c.bank, side: 'D', amount: 3 },
+            { accountId: c.revenue, side: 'C', amount: 4 },
+          ]);
+          const stored = await lines(id);
+          assert.deepEqual(
+            stored.map((l) => l.home_amount),
+            ['2', '8', '10'],
+            'a half minor unit was not rounded to even',
+          );
+          assertOracle(
+            stored,
+            [
+              { side: 'D', amount: 1n },
+              { side: 'D', amount: 3n },
+              { side: 'C', amount: 4n },
+            ],
+            '2.5',
+            'half-even',
+          );
+        },
+      );
+
+      await t.test(
         'the rounding residue goes on one line to the mapped rounding account',
         async () => {
           const id = await write(usd, '2026-02-03', 'USD', residueLines(usd));
@@ -702,7 +732,7 @@ test('FX-1: the writer converts every entry into its home currency, checked in b
                   { accountId: usd.cash, side: 'D', amount: 100, home: 100 },
                   { accountId: usd.revenue, side: 'C', amount: 100, home: 100 },
                 ],
-                { currency: 'CAD', rate: '1.35' },
+                { currency: 'CAD', rate: '1.35', source: null, date: null },
               ),
             ),
             /ledger_entries_home_rate/u,

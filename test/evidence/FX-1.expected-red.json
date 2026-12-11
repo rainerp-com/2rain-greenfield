@@ -1,0 +1,389 @@
+{
+  "version": 1,
+  "packet": "FX-1",
+  "entries": [
+    {
+      "name": "fx1-home-unbalanced",
+      "claim": "I2: per entry, home debits equal home credits; an entry whose home amounts do not balance never commits.",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "  IF home_debits <> home_credits THEN RAISE EXCEPTION 'ledger.homeUnbalanced'; END IF;",
+      "replacement": "  IF false THEN RAISE EXCEPTION 'ledger.homeUnbalanced'; END IF;",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "storage refuses home amounts that do not balance or do not convert",
+          "expected": "an entry with home debits 2 and credits 3 committed"
+        }
+      ]
+    },
+    {
+      "name": "fx1-home-amount-recomputed",
+      "claim": "I4: every ordinary line home amount is its amount converted at the entry stored rate, recomputed at commit; a home amount off by one minor unit never commits.",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "        AND l.home_amount IS DISTINCT FROM north_star_internal.ledger_home_amount(l.amount, x.rate, exponent)) THEN",
+      "replacement": "        AND l.home_amount IS DISTINCT FROM l.home_amount) THEN",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "storage refuses home amounts that do not balance or do not convert",
+          "expected": "a caller-supplied home amount off by 0.01 committed"
+        }
+      ]
+    },
+    {
+      "name": "fx1-rounding-bound",
+      "claim": "D5 bound: a rounding line larger than ceil(ordinary lines / 2) is refused by name (ledger.roundingResidue). With I4 and I2 it is implied; the control shows it is the refusal named first.",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "  IF rounding_home > ceil(ordinary_count / 2.0) THEN RAISE EXCEPTION 'ledger.roundingResidue'; END IF;",
+      "replacement": "  IF rounding_home > ceil(ordinary_count / 2.0) + 1000000 THEN RAISE EXCEPTION 'ledger.roundingResidue'; END IF;",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "storage refuses home amounts that do not balance or do not convert",
+          "expected": "a rounding line of 1.00 on a two-line entry committed"
+        }
+      ]
+    },
+    {
+      "name": "fx1-home-only-on-fx-kinds",
+      "claim": "I5 (design read control 28): a home-only line is refused on every kind but exchange and fxRevaluation; on a manual entry it never commits.",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "  IF home_only_count > 0 AND x.entry_kind NOT IN ('exchange','fxRevaluation') THEN",
+      "replacement": "  IF home_only_count > 0 AND false THEN",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "home-only lines exist only on the FX kinds; a rounding line only on a foreign entry",
+          "expected": "a home-only line was accepted on a manual entry"
+        }
+      ]
+    },
+    {
+      "name": "fx1-rounding-only-foreign",
+      "claim": "I5: a rounding line exists only on an entry in another currency than home.",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "  IF rounding_count > 0 AND (x.currency_code = x.home_currency OR rounding_count > 1 OR EXISTS (",
+      "replacement": "  IF rounding_count > 0 AND (false OR rounding_count > 1 OR EXISTS (",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "home-only lines exist only on the FX kinds; a rounding line only on a foreign entry",
+          "expected": "a rounding line was accepted on a home-currency entry"
+        }
+      ]
+    },
+    {
+      "name": "fx1-home-rate-one",
+      "claim": "I3: an entry in its home currency stores rate 1 and no rate row.",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "    (currency_code = home_currency AND rate = 1 AND rate_source IS NULL AND rate_date IS NULL AND rate_factor_id IS NULL)",
+      "replacement": "    (currency_code = home_currency AND rate_source IS NULL AND rate_date IS NULL AND rate_factor_id IS NULL)",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "storage refuses home amounts that do not balance or do not convert",
+          "expected": "a home-currency entry stored a rate other than 1"
+        }
+      ]
+    },
+    {
+      "name": "fx1-home-digest-unchanged",
+      "claim": "Amendment 10 / control 28: a home-currency entry inputs_digest is byte-identical to the pre-FX-1 formula.",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "    'provenance', coalesce(provenance, '{}')) || CASE WHEN converts THEN jsonb_build_object('homeCurrency', home,",
+      "replacement": "    'provenance', coalesce(provenance, '{}')) || CASE WHEN true THEN jsonb_build_object('homeCurrency', home,",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "a home-currency entry keeps rate 1, home = amount, and its pre-FX-1 digest",
+          "expected": "a home-currency entry digest changed"
+        }
+      ]
+    },
+    {
+      "name": "fx1-mirror-copies-rate",
+      "claim": "Amendment 14 / control 28: a mirror (open-item void) copies the original rate and home amounts; it never takes the rate of its own date, and a rate correction after posting changes nothing posted. Re-looking up the rate is refused loudly by I4 (the home amounts are copied).",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "    rate := source_entry.rate; rate_source := source_entry.rate_source; rate_date := source_entry.rate_date;\n    rate_factor := source_entry.rate_factor_id;",
+      "replacement": "    pinned := north_star_internal.dated_factor_on(company, 'currency', currency, home, entry_day, 'bankOfCanada');\n    rate := pinned.factor; rate_source := pinned.source; rate_date := pinned.factor_date; rate_factor := pinned.factor_id;",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "a rate correction after posting changes nothing posted",
+          "expected": "ledger.homeAmountMismatch"
+        },
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "an open-item void mirrors the original's rate, home amounts and rounding line",
+          "expected": "ledger.homeAmountMismatch"
+        }
+      ]
+    },
+    {
+      "name": "fx1-provisional-converts-nothing",
+      "claim": "ME-1a: a backfilled or defaulted home currency is provisional; nothing converts into it (ledger.homeCurrencyProvisional).",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "    IF period.home_currency_source IS DISTINCT FROM 'owner' THEN",
+      "replacement": "    IF false THEN",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "a provisional or owed home currency converts nothing",
+          "expected": "a USD entry converted into a home currency nobody chose"
+        }
+      ]
+    },
+    {
+      "name": "fx1-owed-posts-nothing",
+      "claim": "A company whose home currency is owed posts nothing (ledger.homeCurrencyOwed).",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "  IF home IS NULL THEN RAISE EXCEPTION 'ledger.homeCurrencyOwed'; END IF;",
+      "replacement": "  IF false THEN RAISE EXCEPTION 'ledger.homeCurrencyOwed'; END IF;",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "a provisional or owed home currency converts nothing",
+          "expected": "an entry posted while the home currency is owed"
+        }
+      ]
+    },
+    {
+      "name": "fx1-rate-looked-up",
+      "claim": "A foreign entry always takes its rate from the lookup; a missing rate is never 1 (the storage CHECK then refuses a rate without a source).",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "  ELSIF converts THEN\n    -- A backfilled",
+      "replacement": "  ELSIF converts AND false THEN\n    -- A backfilled",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "a missing or stale rate refuses and writes nothing; it is never 1",
+          "expected": "a EUR entry converted with no EUR rate"
+        }
+      ]
+    },
+    {
+      "name": "fx1-rounding-account-locked",
+      "claim": "Amendment 11: the rounding account is resolved before lock 5 and joins the ascending account lock.",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "        OR a.account_id = rounding_account)",
+      "replacement": "        OR false)",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "the rounding account joins the ascending account lock",
+          "expected": "the writer never waited for the rounding account lock"
+        }
+      ]
+    },
+    {
+      "name": "fx1-half-even",
+      "claim": "D5: conversion rounds half to even per line.",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "  IF exact - whole > 0.5 OR (exact - whole = 0.5 AND mod(whole, 2) = 1) THEN RETURN (whole + 1)::bigint; END IF;",
+      "replacement": "  IF exact - whole >= 0.5 THEN RETURN (whole + 1)::bigint; END IF;",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "conversion rounds half to even, never half up",
+          "expected": "a half minor unit was not rounded to even"
+        }
+      ]
+    },
+    {
+      "name": "fx1-entry-names-company-home",
+      "claim": "An entry names its company home currency by key; the company home currency cannot change under posted entries, even bypassing the setter.",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "  ADD CONSTRAINT ledger_entries_home_currency FOREIGN KEY (tenant_id, environment_id, company_id, home_currency)\n    REFERENCES platform.ledger_companies (tenant_id, environment_id, company_id, home_currency),",
+      "replacement": "  ADD CONSTRAINT ledger_entries_home_currency CHECK (home_currency IS NOT NULL),",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "storage refuses home amounts that do not balance or do not convert",
+          "expected": "an entry named a home currency that is not its company's"
+        }
+      ]
+    },
+    {
+      "name": "fx1-projection-home",
+      "claim": "The in-transaction projection check compares the home totals too.",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "          WHERE (summed.debits, summed.credits, summed.horizon, summed.home_debits, summed.home_credits) IS NOT DISTINCT FROM\n                (b.debit_total, b.credit_total, b.recorded_horizon, b.home_debit_total, b.home_credit_total))) THEN",
+      "replacement": "          WHERE (summed.debits, summed.credits, summed.horizon) IS NOT DISTINCT FROM\n                (b.debit_total, b.credit_total, b.recorded_horizon))) THEN",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "the in-transaction projection check covers the home totals",
+          "expected": "a drifted home balance passed the projection check"
+        }
+      ]
+    },
+    {
+      "name": "fx1-exchange-key",
+      "claim": "Amendment 10: one realised exchange entry per settled source revision (ledger_entries_exchange_key).",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "  NULLS NOT DISTINCT WHERE entry_kind = 'exchange';",
+      "replacement": "  NULLS NOT DISTINCT WHERE entry_kind = 'exchange' AND false;",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "the reserved FX kinds keep one entry per key",
+          "expected": "a second ledger_entries_exchange_key entry was stored"
+        }
+      ]
+    },
+    {
+      "name": "fx1-revaluation-key",
+      "claim": "Amendment 10: one fxRevaluation entry per operation ordinal (ledger_entries_fx_revaluation_key).",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "  NULLS NOT DISTINCT WHERE entry_kind = 'fxRevaluation';",
+      "replacement": "  NULLS NOT DISTINCT WHERE entry_kind = 'fxRevaluation' AND false;",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "the reserved FX kinds keep one entry per key",
+          "expected": "a second ledger_entries_fx_revaluation_key entry was stored"
+        }
+      ]
+    },
+    {
+      "name": "fx1-rounding-line-no-amount",
+      "claim": "A rounding or home-only line has transaction amount 0.",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "    OR (line_kind <> 'ordinary' AND amount = 0 AND home_amount > 0));",
+      "replacement": "    OR (line_kind <> 'ordinary' AND amount >= 0 AND home_amount > 0));",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "storage refuses home amounts that do not balance or do not convert",
+          "expected": "a rounding line carried a transaction amount"
+        }
+      ]
+    },
+    {
+      "name": "fx1-caller-home-refused",
+      "claim": "A caller never supplies a home amount: a line naming one is refused (ledger.invalidEntry).",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "line - ARRAY['accountId','roleId','qualifier','side','amount','costObject','expectedRoleId'] <> '{}'",
+      "replacement": "line - ARRAY['accountId','roleId','qualifier','side','amount','costObject','expectedRoleId','homeAmount'] <> '{}'",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "home-only lines exist only on the FX kinds; a rounding line only on a foreign entry",
+          "expected": "a caller supplied a home amount"
+        }
+      ]
+    },
+    {
+      "name": "fx1-backfill-stops",
+      "claim": "Amendment 9: the backfill converts nothing without a rate; an entry not in its company home currency, or an owed company, stops the migration and is listed.",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "    WHERE c.home_currency IS DISTINCT FROM x.currency_code;",
+      "replacement": "    WHERE false;",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the backfill reproduces every home-currency entry and stops on the rest$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "an entry without a rate into its home currency stops the migration and is listed",
+          "expected": "the backfill converted an entry with no rate"
+        }
+      ]
+    },
+    {
+      "name": "fx1-backfill-balances",
+      "claim": "The backfill reproduces every home-currency balance row exactly (home totals = transaction totals).",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "UPDATE platform.ledger_balances SET home_debit_total = debit_total, home_credit_total = credit_total;",
+      "replacement": "UPDATE platform.ledger_balances SET home_debit_total = 0, home_credit_total = 0;",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the backfill reproduces every home-currency entry and stops on the rest$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "every home-currency entry backfills at rate 1 with home = amount, balances included",
+          "expected": "the backfill did not reproduce a home-currency entry exactly"
+        }
+      ]
+    }
+  ]
+}
