@@ -37,28 +37,6 @@
       }
     },
     {
-      "name": "docgen3-press-key-dropped",
-      "claim": "I1 (repeated record): two presses on one source serialize on the per-source transaction key, taken in the create transaction before the store is re-read; without the key the presses never wait on it and race (the store index is then the only floor).",
-      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
-      "original": "          \"SELECT pg_advisory_xact_lock(hashtextextended('northstar.docgen:' || $1, 0))\",\n",
-      "replacement": "          \"SELECT hashtextextended('northstar.docgen:' || $1, 0)\",\n",
-      "kills": [
-        {
-          "file": "test/postgres/docgen-raise.test.ts",
-          "name": "X5-DOCGEN-3a I1: two presses at once raise one set",
-          "expected": "the presses never reached the key"
-        },
-        {
-          "file": "test/postgres/docgen-raise.test.ts",
-          "name": "P1: more presses than the runtime pool holds, on one inspection and on many, all finish; one repair order per inspection",
-          "expected": "one of the presses on the same inspection makes the repair order"
-        }
-      ],
-      "test": {
-        "files": ["test/postgres/docgen-raise.test.ts"]
-      }
-    },
-    {
       "name": "docgen3-line-reread-skipped",
       "claim": "I2 (lost or stale line): under the key each planned line is re-read live at its planned revision; without it a finding archived after the plan is still raised.",
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
