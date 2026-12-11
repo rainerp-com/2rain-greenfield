@@ -62,13 +62,11 @@ function orderOnly(authored: Authored, v: MatchVocabulary): Authored {
   };
 }
 
-function refusedWith(authored: Authored, message: RegExp) {
+/** `label` names the case, so a red says which refusal was lost. */
+function refusedWith(authored: Authored, message: RegExp, label: string) {
   const bound = bind(authored);
-  assert.ok(
-    bound.status === 'refused',
-    'the binder accepted a rule it must refuse',
-  );
-  assert.match(bound.message, message);
+  assert.ok(bound.status === 'refused', label);
+  assert.match(bound.message, message, label);
   return bound;
 }
 
@@ -102,82 +100,289 @@ test('the binder refuses by name what the engine could not evaluate exactly', ()
       ...over,
     },
   });
-  const cases: readonly [Authored, RegExp][] = [
-    [{ entityId: id.order }, /issuing role with lines/u],
+  const kind = id.chargeField('kind');
+  const option = (name: string) =>
+    `northstar.app:option.${kind.split(':field.')[1]!}_${name}`;
+  const cases: readonly [string, () => Authored, RegExp][] = [
     [
-      line({ unitPriceFieldId: id.chargeField('unit') }),
+      'a type without an issuing role with lines was matched',
+      () => declared(v, { entityId: id.order }),
+      /issuing role with lines/u,
+    ],
+    [
+      'a text unit price was bound',
+      () => declared(v, line({ unitPriceFieldId: id.chargeField('unit') })),
       /stored exact decimals/u,
     ],
     [
-      line({ discountFieldId: id.chargeField('amount') }),
-      /stored exact decimals|its own field/u,
+      'the line amount as a discount was bound',
+      () => declared(v, line({ discountFieldId: id.chargeField('amount') })),
+      /its own field, apart from the line amount/u,
     ],
-    [line({ discountFieldId: id.chargeField('unit_price') }), /its own field/u],
     [
-      order({ relationId: id.chargeParent }),
+      'a derived decimal as the unit price was bound',
+      () => {
+        const authored = declared(
+          v,
+          line({ unitPriceFieldId: id.chargeField('net_price') }),
+        );
+        authored.derivedDecimals = [
+          {
+            schemaVersion: 'v6',
+            fieldId: id.chargeField('net_price'),
+            entityId: id.chargeLines,
+            expression: {
+              kind: 'field',
+              fieldId: id.chargeField('unit_price'),
+            },
+            rounding: 'halfAwayFromZero',
+          },
+        ];
+        return authored;
+      },
+      /stored exact decimals of its line type/u,
+    ],
+    [
+      'a unit price wider than 24 whole digits was bound',
+      () => {
+        const authored = declared(v);
+        const field = authored.fields.find(
+          (f: Authored) => f.fieldId === id.chargeField('unit_price'),
+        );
+        field.fieldType = { ...field.fieldType, precision: 38, scale: 4 };
+        return authored;
+      },
+      /stored exact decimals of its line type/u,
+    ],
+    [
+      'one field in two line roles was bound',
+      () =>
+        declared(v, line({ discountFieldId: id.chargeField('unit_price') })),
+      /its own field/u,
+    ],
+    [
+      'an order link that is the line parent was bound',
+      () => declared(v, order({ relationId: id.chargeParent })),
       /order line through a required, company-scoped link/u,
     ],
     [
-      order({ unitPriceFieldId: id.orderField('unit') }),
-      /stored exact decimals/u,
+      'a text order price was bound',
+      () => declared(v, order({ unitPriceFieldId: id.orderField('unit') })),
+      /stored exact decimals of the order line type/u,
     ],
     [
-      order({ currencyFieldId: id.orderField('unit_price') }),
+      'a decimal order currency was bound',
+      () =>
+        declared(v, order({ currencyFieldId: id.orderField('unit_price') })),
       /order's currency/u,
     ],
-    [order({ parentRelationId: id.deliveryParent }), /parent is a required/u],
-    [line({ unitFieldId: undefined }), /declare their unit together/u],
     [
-      delivery({ progressLinkId: `northstar.app:link.custom_nothing` }),
+      'an optional order currency was bound',
+      () => {
+        const authored = declared(v);
+        authored.fields.find(
+          (f: Authored) => f.fieldId === id.orderCurrency,
+        ).presence = 'optional';
+        return authored;
+      },
+      /order's currency is a required text field/u,
+    ],
+    [
+      "another line type's parent as the order parent was bound",
+      () => declared(v, order({ parentRelationId: id.deliveryParent })),
+      /parent is a required/u,
+    ],
+    [
+      'half a unit pair was bound',
+      () => declared(v, line({ unitFieldId: undefined })),
+      /declare their unit together/u,
+    ],
+    [
+      'an undeclared progress link was bound',
+      () =>
+        declared(
+          v,
+          delivery({ progressLinkId: `northstar.app:link.custom_nothing` }),
+        ),
       /declared progress link/u,
     ],
-    [delivery({ currencyFieldId: id.orderCurrency }), /delivery's currency/u],
     [
-      delivery({ unitCostFieldId: id.deliveryField('unit') }),
+      'a progress link over the order link was bound',
+      () => {
+        const authored = declared(v);
+        authored.progressLinks[0].sourceRelation = id.chargeOrderLine;
+        return authored;
+      },
+      /two different lines/u,
+    ],
+    [
+      "the order's currency as the delivery's was bound",
+      () => declared(v, delivery({ currencyFieldId: id.orderCurrency })),
+      /delivery's currency/u,
+    ],
+    [
+      'a text delivery cost was bound',
+      () =>
+        declared(v, delivery({ unitCostFieldId: id.deliveryField('unit') })),
       /delivery's unit cost/u,
     ],
-    [{ delivery: undefined }, /delivery-cost price basis/u],
-    [{ twoWayClasses: ['freight', 'freight'] }, /distinct values/u],
-    [{ twoWayClasses: undefined }, /declared with the classes/u],
     [
-      { deciderPermissionId: 'northstar.app:permission.nobody' },
+      'a delivery-cost basis without a delivery was bound',
+      () => declared(v, { delivery: undefined }),
+      /delivery-cost price basis/u,
+    ],
+    [
+      'a two-way class named twice was bound',
+      () => declared(v, { twoWayClasses: ['freight', 'freight'] }),
+      /distinct values/u,
+    ],
+    [
+      'a two-way class that is not a choice of the class field was bound',
+      () =>
+        declared(v, {
+          ...line({ classFieldId: kind }),
+          twoWayClasses: [option('freight'), 'Barge'],
+        }),
+      /distinct values of the line's class field/u,
+    ],
+    [
+      'two-way classes without a delivery were bound',
+      () => declared(v, { delivery: undefined, priceBasis: 'order' }),
+      /only differ from goods lines when the rule declares a delivery/u,
+    ],
+    [
+      'a line class without two-way classes was bound',
+      () => declared(v, { twoWayClasses: undefined }),
+      /declared with the classes/u,
+    ],
+    [
+      'an unknown decider was bound',
+      () =>
+        declared(v, { deciderPermissionId: 'northstar.app:permission.nobody' }),
       /transition permission/u,
     ],
+    [
+      'a decider that is not a transition permission was bound',
+      () => {
+        const authored = declared(v);
+        const other = authored.permissions.find(
+          (p: Authored) =>
+            p.resource?.targetId === id.charge && p.action !== 'transition',
+        );
+        authored.documentMatches[0].deciderPermissionId = other.permissionId;
+        return authored;
+      },
+      /transition permission on the matched document type/u,
+    ],
+    [
+      'a transition permission on another type as the decider was bound',
+      () => {
+        const authored = declared(v);
+        const other = authored.permissions.find(
+          (p: Authored) =>
+            p.action === 'transition' && p.resource?.targetId !== id.charge,
+        );
+        authored.documentMatches[0].deciderPermissionId = other.permissionId;
+        return authored;
+      },
+      /transition permission on the matched document type/u,
+    ],
   ];
-  for (const [overrides, message] of cases)
-    refusedWith(declared(v, overrides), message);
+  for (const [label, build, message] of cases)
+    refusedWith(build(), message, label);
+  // An order line parented by itself: the normalizer refuses that topology
+  // first, so the binder's own guard is driven on a normalized package.
+  const normalized = structuredClone(
+    normalizeApplicationPackage(declared(v)),
+  ) as Authored;
+  const parent = normalized.relations.find(
+    (r: Authored) => r.relationId === id.orderParent,
+  );
+  normalized.relations.push({
+    ...parent,
+    relationId: 'northstar.app:relation.custom_self_parent',
+    targetEntity: { ...parent.sourceEntity },
+  });
+  normalized.documentMatches[0].order.parentRelationId =
+    'northstar.app:relation.custom_self_parent';
+  const self = bindDocumentMatches(normalized as never);
+  const selfLabel = 'an order line parented by itself was bound';
+  assert.ok(self.status === 'refused', selfLabel);
+  assert.match(
+    self.message,
+    /parent is a required, company-scoped header relation/u,
+    selfLabel,
+  );
+  // A choice class binds when its classes are among the field's options.
+  const choice = bind(
+    declared(v, {
+      ...line({ classFieldId: kind }),
+      twoWayClasses: [option('service'), option('freight')],
+    }),
+  );
+  assert.ok(choice.status === 'bound', JSON.stringify(choice));
   // A rule twice on one type, and one rule ID twice.
   const twice = declared(v);
   twice.documentMatches.push({
     ...twice.documentMatches[0],
     matchId: 'northstar.app:match.second',
   });
-  refusedWith(twice, /one match rule on a document type/u);
+  refusedWith(
+    twice,
+    /one match rule on a document type/u,
+    'a second rule on one type was bound',
+  );
   const sameId = declared(v);
   sameId.documentMatches.push({ ...sameId.documentMatches[0] });
-  refusedWith(sameId, /match rule ID once/u);
+  refusedWith(sameId, /match rule ID once/u, 'one rule ID twice was bound');
   // The progress link consumes with another quantity than the charged one.
   const otherQuantity = declared(v);
   otherQuantity.progressLinks[0].quantityField = id.chargeField('discount');
-  refusedWith(otherQuantity, /with the quantity it charges for/u);
+  refusedWith(
+    otherQuantity,
+    /with the quantity it charges for/u,
+    'a delivery consumed with another quantity was bound',
+  );
 });
 
-test('I10: an order line outside the company wall is refused', () => {
+test('I10: the order link, its parent and the delivery parent are required and company-scoped on both ends', () => {
   for (const v of FAMILIES) {
-    const authored = declared(v);
-    const order = authored.entities.find(
-      (e: Authored) => e.entityId === ids(v).order,
-    );
-    order.companyOwnership = 'tenantShared';
+    const id = ids(v);
+    const owned = (entityId: string, authored = declared(v)) => {
+      authored.entities.find(
+        (e: Authored) => e.entityId === entityId,
+      ).companyOwnership = 'tenantShared';
+      return authored;
+    };
     refusedWith(
-      authored,
-      /parent is a required, company-scoped|company-scoped link/u,
+      owned(id.order),
+      /parent is a required, company-scoped/u,
+      'an order header outside the company wall was matched',
     );
-    const lines = declared(v);
-    lines.entities.find(
-      (e: Authored) => e.entityId === ids(v).orderLines,
-    ).companyOwnership = 'tenantShared';
-    refusedWith(lines, /order line through a required, company-scoped link/u);
+    refusedWith(
+      owned(id.orderLines),
+      /order line through a required, company-scoped link/u,
+      'an order line outside the company wall was matched',
+    );
+    refusedWith(
+      owned(id.chargeLines),
+      /order line through a required, company-scoped link/u,
+      'a matched line type outside the company wall was bound',
+    );
+    const optional = declared(v);
+    optional.relations.find(
+      (r: Authored) => r.relationId === id.chargeOrderLine,
+    ).required = false;
+    refusedWith(
+      optional,
+      /order line through a required, company-scoped link/u,
+      'an optional order link was bound',
+    );
+    refusedWith(
+      owned(id.delivery),
+      /delivery's currency is a required text field of the delivery header/u,
+      'a delivery header outside the company wall was matched',
+    );
   }
 });
 

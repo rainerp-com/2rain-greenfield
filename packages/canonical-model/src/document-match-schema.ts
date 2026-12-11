@@ -6,7 +6,10 @@ import { z } from 'zod';
  * document type (an open item with lines) are matched against the lines of an
  * order and, for goods, a delivery they consume through a progress link. The
  * target's lines, line amount and currency are read from its issuing role,
- * never repeated here, so two declarations of one fact cannot disagree.
+ * never repeated here, so two declarations of one fact cannot disagree. The
+ * caller passes that stored line amount (the field the issue path totals) to
+ * the engine as `amountMinor`; the engine charges exactly it and refuses one
+ * the line's own quantity, price and discount do not make.
  *
  * The words are direction-neutral (PROCURE-TO-PAY design read amendment 2):
  * an order is a purchase or a sales order, a delivery is what came in or went

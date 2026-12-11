@@ -19,6 +19,11 @@
         },
         {
           "file": "test/unit/match-variance.test.ts",
+          "name": "the digest moves with each field it binds, one field at a time",
+          "expected": "the two-scale example lost its line variances"
+        },
+        {
+          "file": "test/unit/match-variance.test.ts",
           "name": "property: 10,000 random documents agree with the oracle line by line, and the sum identity holds exactly",
           "expected": "variance l"
         }
@@ -65,6 +70,11 @@
           "file": "test/unit/match-variance.test.ts",
           "name": "a favourable variance holds by default and passes when the owner turns it off",
           "expected": "a favourable-only variance held"
+        },
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "property: 10,000 random documents agree with the oracle line by line, and the sum identity holds exactly",
+          "expected": "price hold favourable .favourable holds off."
         }
       ]
     },
@@ -81,12 +91,12 @@
         {
           "file": "test/unit/match-variance.test.ts",
           "name": "an expected unit of 0 holds any charge, even with every limit off; free and charged free pass",
-          "expected": "expectedZero"
+          "expected": "free goods charged did not hold for expectedZero"
         },
         {
           "file": "test/unit/match-variance.test.ts",
           "name": "property: 10,000 random documents agree with the oracle line by line, and the sum identity holds exactly",
-          "expected": "hold l"
+          "expected": "free-goods hold l"
         }
       ]
     },
@@ -125,7 +135,7 @@
         {
           "file": "test/unit/match-variance.test.ts",
           "name": "a refusal is not a variance: a missing source, another currency or unit, or a quantity over the cap",
-          "expected": "the engine evaluated a document it must refuse"
+          "expected": "a delivery in another currency was matched"
         }
       ]
     },
@@ -133,8 +143,8 @@
       "name": "p2p1-quantity-over-cap",
       "claim": "I4: a line over its remaining cap refuses MATCH_QUANTITY_OVER_CAP; it is never a variance.",
       "file": "packages/canonical-model/src/match-variance.ts",
-      "original": "        quantity.coefficient * pow10(scale - quantity.scale) >\n",
-      "replacement": "        0n >\n",
+      "original": "    if (remaining !== null && compare(cap.taken, remaining) > 0)\n",
+      "replacement": "    if (remaining !== null && compare(cap.taken, remaining) > 0 && false)\n",
       "test": {
         "files": ["test/unit/match-variance.test.ts"]
       },
@@ -142,7 +152,12 @@
         {
           "file": "test/unit/match-variance.test.ts",
           "name": "a refusal is not a variance: a missing source, another currency or unit, or a quantity over the cap",
-          "expected": "the engine evaluated a document it must refuse"
+          "expected": "a line over its cap was evaluated"
+        },
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "I4: the cap is summed per source line: two lines over one delivery line refuse; on two lines they pass",
+          "expected": "a line over its cap was evaluated"
         }
       ]
     },
@@ -160,6 +175,11 @@
           "file": "test/unit/match-variance.test.ts",
           "name": "the digest binds what is approved: an edited price, quantity or tolerance moves it; line order does not",
           "expected": "a tolerance edit kept the approved digest"
+        },
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "the digest is sha256 of exactly the documented recipe; a dropped field is named",
+          "expected": "the digest dropped toleranceRevision"
         }
       ]
     },
@@ -177,6 +197,11 @@
           "file": "test/unit/match-variance.test.ts",
           "name": "receiptCap: the allowance is on the ordered quantity, floored to scale, before a closure",
           "expected": "the allowance was taken after the closure"
+        },
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "property: receiptCap agrees with an independent rational oracle on 5,000 random inputs",
+          "expected": "disagrees with the oracle"
         }
       ]
     },
@@ -192,8 +217,8 @@
       "kills": [
         {
           "file": "test/unit/document-match-customize.test.ts",
-          "name": "I10: an order line outside the company wall is refused",
-          "expected": "the binder accepted a rule it must refuse"
+          "name": "I10: the order link, its parent and the delivery parent are required and company-scoped on both ends",
+          "expected": "an order header outside the company wall was matched"
         }
       ]
     },
@@ -210,7 +235,489 @@
         {
           "file": "test/unit/document-match-customize.test.ts",
           "name": "the binder refuses by name what the engine could not evaluate exactly",
-          "expected": "the binder accepted a rule it must refuse"
+          "expected": "a delivery consumed with another quantity was bound"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-stored-amount",
+      "claim": "I1 (review 1): the charge is the stored line amount the document totals; one its own quantity, price and discount do not make refuses MATCH_AMOUNT_MISMATCH.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "    if (chargedMinor !== ownMinor)\n",
+      "replacement": "    if (false && chargedMinor !== ownMinor)\n",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "I1: the charge is the stored line amount; one its own arithmetic does not make refuses, never passes",
+          "expected": "a stored amount its own quantity and price do not make was matched"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-cap-summed",
+      "claim": "I4 (review 2): every line naming one source line counts against its remaining cap; two lines of 50 against 80 refuse.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "    cap.taken = add(cap.taken, quantity);\n",
+      "replacement": "    cap.taken = add(zero, quantity);\n",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "I4: the cap is summed per source line: two lines over one delivery line refuse; on two lines they pass",
+          "expected": "two lines over one delivery line.s cap were evaluated"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-document-limit-never-nets",
+      "claim": "Ruling 8: favourable differences never offset unfavourable ones in the document-total limit.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "    (unfavourableMinor > documentLimit ||\n",
+      "replacement": "    (chargedTotalMinor - expectedTotalMinor > documentLimit ||\n",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "the document limit never nets: an undercharge does not offset an overcharge, whatever the favourable setting",
+          "expected": "an undercharge offset an overcharge on the document total"
+        },
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "property: 10,000 random documents agree with the oracle line by line, and the sum identity holds exactly",
+          "expected": "document limit hold with both directions"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-document-limit-strict",
+      "claim": "Amendment 5 (review 6): a document total exactly at its limit is within.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "    (unfavourableMinor > documentLimit ||\n",
+      "replacement": "    (unfavourableMinor >= documentLimit ||\n",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "a document total limit holds the sum of line variances",
+          "expected": "a document total exactly at its limit held"
+        },
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "property: 10,000 random documents agree with the oracle line by line, and the sum identity holds exactly",
+          "expected": "document limit hold at the limit"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-line-named-once",
+      "claim": "Review 6: a line ID named twice refuses MATCH_INPUT_INVALID.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "    new Set(input.lines.map((l) => l.lineId)).size !== input.lines.length\n",
+      "replacement": "    (new Set(input.lines.map((l) => l.lineId)).size !== input.lines.length && false)\n",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "malformed input refuses MATCH_INPUT_INVALID: a line named twice, a negative limit, a version or revision not a whole number from 1",
+          "expected": "a line named twice was evaluated"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-negative-line-limit",
+      "claim": "Review 6: a negative absolute line limit refuses MATCH_INPUT_INVALID.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "      tolerance.lineAbsoluteMinor < 0n) ||\n",
+      "replacement": "      tolerance.lineAbsoluteMinor < -1n) ||\n",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "malformed input refuses MATCH_INPUT_INVALID: a line named twice, a negative limit, a version or revision not a whole number from 1",
+          "expected": "a negative line limit was evaluated"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-version-revision-whole",
+      "claim": "Review 7: a rule version or tolerance revision that is not a whole number from 1 refuses MATCH_INPUT_INVALID, never throws or evaluates.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "    !Number.isSafeInteger(input.version) ||\n    input.version < 1 ||\n    !Number.isSafeInteger(tolerance.revision) ||\n    tolerance.revision < 1\n",
+      "replacement": "    !Number.isSafeInteger(input.version) &&\n    input.version < 1 &&\n    !Number.isSafeInteger(tolerance.revision) &&\n    tolerance.revision < 1\n",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "malformed input refuses MATCH_INPUT_INVALID: a line named twice, a negative limit, a version or revision not a whole number from 1",
+          "expected": "a negative tolerance revision was evaluated"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-digest-match-id",
+      "claim": "Claim 5 (review 3): the variance digest binds the match id; an edit of it alone makes an approval stale.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "        matchId: input.matchId,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "the digest moves with each field it binds, one field at a time",
+          "expected": "a rule ID edit kept the approved digest"
+        },
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "the digest is sha256 of exactly the documented recipe; a dropped field is named",
+          "expected": "the digest dropped matchId"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-digest-currency",
+      "claim": "Claim 5 (review 3): the variance digest binds the currency; an edit of it alone makes an approval stale.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "        currency: input.currency,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "the digest moves with each field it binds, one field at a time",
+          "expected": "a currency edit kept the approved digest"
+        },
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "the digest is sha256 of exactly the documented recipe; a dropped field is named",
+          "expected": "the digest dropped currency"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-digest-line-discount",
+      "claim": "Claim 5 (review 3): the variance digest binds the line discount; an edit of it alone makes an approval stale.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "          line.discountPercent,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "the digest moves with each field it binds, one field at a time",
+          "expected": "a line discount edit kept the approved digest"
+        },
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "the digest is sha256 of exactly the documented recipe; a dropped field is named",
+          "expected": "the digest dropped line discountPercent"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-digest-expected-unit",
+      "claim": "Claim 5 (review 3): the variance digest binds the expected unit; an edit of it alone makes an approval stale.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "          line.expectedUnit,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "the digest moves with each field it binds, one field at a time",
+          "expected": "an expected price edit kept the approved digest"
+        },
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "the digest is sha256 of exactly the documented recipe; a dropped field is named",
+          "expected": "the digest dropped line expectedUnit"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-digest-expected-discount",
+      "claim": "Claim 5 (review 3): the variance digest binds the expected discount; an edit of it alone makes an approval stale.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "          line.expectedDiscountPercent,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "the digest moves with each field it binds, one field at a time",
+          "expected": "an order discount edit kept the approved digest"
+        },
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "the digest is sha256 of exactly the documented recipe; a dropped field is named",
+          "expected": "the digest dropped line expectedDiscountPercent"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-digest-line-variance",
+      "claim": "Claim 5 (review 3): the variance digest binds the line variance; an edit of it alone makes an approval stale.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "          String(line.varianceMinor),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "the digest moves with each field it binds, one field at a time",
+          "expected": "a line variance edit kept the approved digest"
+        },
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "the digest is sha256 of exactly the documented recipe; a dropped field is named",
+          "expected": "the digest dropped line varianceMinor"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-digest-total-variance",
+      "claim": "Claim 5 (review 3): the variance digest is exactly its documented recipe, the total variance included (it is the sum of the line variances, so only the recipe can see it dropped).",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "        totalVarianceMinor: String(totalVarianceMinor),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "the digest is sha256 of exactly the documented recipe; a dropped field is named",
+          "expected": "the digest dropped totalVarianceMinor"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-order-link-required",
+      "claim": "I10 (review 4): an optional order link is refused.",
+      "file": "packages/canonical-model/src/document-match.ts",
+      "original": "        r.required &&\n",
+      "replacement": "        (r.required || true) &&\n",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "I10: the order link, its parent and the delivery parent are required and company-scoped on both ends",
+          "expected": "an optional order link was bound"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-source-company-wall",
+      "claim": "I10 (review 4): a link or parent whose source line type is outside the company wall is refused.",
+      "file": "packages/canonical-model/src/document-match.ts",
+      "original": "        companyOwned(source) &&\n",
+      "replacement": "        (companyOwned(source) || true) &&\n",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "I10: the order link, its parent and the delivery parent are required and company-scoped on both ends",
+          "expected": "a matched line type outside the company wall was bound"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-delivery-parent-wall",
+      "claim": "I10 (review 4): the delivery header is required and company-scoped.",
+      "file": "packages/canonical-model/src/document-match.ts",
+      "original": "      const deliveryParent = relationOf(\n",
+      "replacement": "      const deliveryParent = ((relationId: string, ...rest: unknown[]) =>\n        rest.length > 0\n          ? v6.relations.find((r) => r.relationId === relationId)\n          : undefined)(\n",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "I10: the order link, its parent and the delivery parent are required and company-scoped on both ends",
+          "expected": "a delivery header outside the company wall was matched"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-computed-price",
+      "claim": "Review 5: a computed field named as a price, quantity or discount is refused.",
+      "file": "packages/canonical-model/src/document-match.ts",
+      "original": "      !computed.has(field.fieldId) &&\n",
+      "replacement": "      (!computed.has(field.fieldId) || true) &&\n",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "the binder refuses by name what the engine could not evaluate exactly",
+          "expected": "a derived decimal as the unit price was bound"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-price-precision",
+      "claim": "Review 5: a price wider than the engine reads exactly is refused.",
+      "file": "packages/canonical-model/src/document-match.ts",
+      "original": "      field.fieldType.precision - field.fieldType.scale <= 24 &&\n",
+      "replacement": "      (field.fieldType.precision - field.fieldType.scale <= 24 || true) &&\n",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "the binder refuses by name what the engine could not evaluate exactly",
+          "expected": "a unit price wider than 24 whole digits was bound"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-currency-required",
+      "claim": "Review 5: an optional order or delivery currency is refused.",
+      "file": "packages/canonical-model/src/document-match.ts",
+      "original": "      field?.fieldType.kind === 'textFieldType' && field.presence === 'required'\n",
+      "replacement": "      field?.fieldType.kind === 'textFieldType' && (field.presence === 'required' || true)\n",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "the binder refuses by name what the engine could not evaluate exactly",
+          "expected": "an optional order currency was bound"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-class-among-options",
+      "claim": "Review 5: a two-way class that is not a choice of the class field is refused.",
+      "file": "packages/canonical-model/src/document-match.ts",
+      "original": "        (options !== undefined && classes.some((c) => !options.has(c)))\n",
+      "replacement": "        (options !== undefined && classes.some((c) => !options.has(c)) && false)\n",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "the binder refuses by name what the engine could not evaluate exactly",
+          "expected": "a two-way class that is not a choice of the class field was bound"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-two-way-needs-delivery",
+      "claim": "Review 5: two-way classes without a delivery are refused.",
+      "file": "packages/canonical-model/src/document-match.ts",
+      "original": "      if (delivery === undefined)\n",
+      "replacement": "      if (delivery === undefined && false)\n",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "the binder refuses by name what the engine could not evaluate exactly",
+          "expected": "two-way classes without a delivery were bound"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-decider-transition",
+      "claim": "Review 5: a decider that is not a transition permission is refused.",
+      "file": "packages/canonical-model/src/document-match.ts",
+      "original": "      permission.action !== 'transition' ||\n",
+      "replacement": "      (permission.action !== 'transition' && false) ||\n",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "the binder refuses by name what the engine could not evaluate exactly",
+          "expected": "a decider that is not a transition permission was bound"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-decider-same-type",
+      "claim": "Review 5: a transition permission on another type as the decider is refused.",
+      "file": "packages/canonical-model/src/document-match.ts",
+      "original": "      permission.resource.targetId !== declaration.entityId\n",
+      "replacement": "      (permission.resource.targetId !== declaration.entityId && false)\n",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "the binder refuses by name what the engine could not evaluate exactly",
+          "expected": "a transition permission on another type as the decider was bound"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-order-parent-not-self",
+      "claim": "Review 5: an order line parented by itself is refused.",
+      "file": "packages/canonical-model/src/document-match.ts",
+      "original": "    if (!orderParent || orderParent.targetEntity.targetId === orderLineType)\n",
+      "replacement": "    if (!orderParent || (orderParent.targetEntity.targetId === orderLineType && false))\n",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "the binder refuses by name what the engine could not evaluate exactly",
+          "expected": "an order line parented by itself was bound"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-delivery-not-order",
+      "claim": "Review 5: a progress link over the order link is refused (the delivery and the order are two lines).",
+      "file": "packages/canonical-model/src/document-match.ts",
+      "original": "      if (link.sourceRelation === order.relationId)\n",
+      "replacement": "      if (link.sourceRelation === order.relationId && false)\n",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "the binder refuses by name what the engine could not evaluate exactly",
+          "expected": "a progress link over the order link was bound"
         }
       ]
     }

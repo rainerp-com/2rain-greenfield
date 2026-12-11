@@ -159,6 +159,14 @@ export function matchPatches(v: MatchVocabulary): unknown[] {
         { label: 'Discount', type: 'decimal', scale: 2 },
         { label: 'Unit', type: 'text' },
         { label: 'Class', type: 'text' },
+        // A class as a choice, and a decimal the binder must not take for
+        // a price once a derived value computes it (P2P-1 review 5).
+        {
+          label: 'Kind',
+          type: 'choice',
+          options: ['Goods', 'Service', 'Freight'],
+        },
+        { label: 'Net price', type: 'decimal', scale: 4 },
         { label: 'Amount', ...money },
       ],
     },

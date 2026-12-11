@@ -15,9 +15,15 @@ import type { DocumentMatchPriceBasis } from './document-match-schema.js';
  * Money is integer minor units at the currency's scale; quantities, prices and
  * percentages are exact decimal text; nothing passes through a float.
  *
- * - A line amount is quantity x unit price less its percentage discount,
- *   rounded ONCE, half away from zero, to the money scale: exactly how a line
- *   amount is computed today (commercial-amounts.ts `lineAmounts`).
+ * - The charged amount of a line is the STORED line amount the document
+ *   totals (`amountMinor`, the issuing role's line amount field), never a
+ *   recomputed figure, so the sum of variances is the document's goods
+ *   subtotal less the sum of expected amounts (I1). A stored amount that is
+ *   not quantity x unit price less its percentage discount, rounded ONCE,
+ *   half away from zero, to the money scale (commercial-amounts.ts
+ *   `lineAmounts`) refuses `MATCH_AMOUNT_MISMATCH`: the price checks below
+ *   compare unit prices, and they speak for the amount only when it is theirs.
+ * - The expected amount is computed with that same single rounding.
  * - The expected unit is the delivery's frozen unit cost when the basis is
  *   `deliveryCostElseOrder` and the delivery states one, else the order line's
  *   unit price net of the order line's discount (amendment 6). A two-way class
@@ -32,12 +38,25 @@ import type { DocumentMatchPriceBasis } from './document-match-schema.js';
  *   difference; a document is held when ANY enabled limit is exceeded on ANY
  *   line, or the document total exceeds its own limit. Absolute limits apply
  *   only to documents in the tolerance's currency. With `holdFavourable`
- *   false a line or total charged below expectation never holds.
+ *   false a line charged below expectation never holds.
+ * - The document limit never nets: favourable differences never offset
+ *   unfavourable ones (orchestrator ruling, P2P-1 review finding 8). The
+ *   limit is checked against the sum of the unfavourable line variances
+ *   whatever the setting, and, with `holdFavourable` on, separately against
+ *   the sum of the favourable ones.
  * - An expected unit of 0 (free goods) charged at any price always holds:
  *   there is no percentage of zero (amendment 6).
  * - A refusal is not a variance: a missing order or delivery line, a currency
- *   or unit that differs from the order's or delivery's, or a quantity over
- *   the line's remaining cap refuses by name and nothing is evaluated.
+ *   that differs from the order's or delivery's, a unit that differs from the
+ *   order line's, a stored amount that is not the line's own arithmetic, or
+ *   lines that together take more than one source line's remaining cap
+ *   refuses by name and nothing is evaluated. The cap is summed per source
+ *   line: every line naming one delivery line (or, with none, one order line)
+ *   counts against that line's remaining quantity once.
+ * - This engine does not see the delivery line's unit: that a line counts in
+ *   the delivery's unit is X31's progress link check (its `unitField`), which
+ *   the issue path runs before this engine; a declaration names no delivery
+ *   unit here.
  */
 
 export interface MatchTolerance {
@@ -62,8 +81,15 @@ export interface MatchLineInput {
   readonly unit?: string | null | undefined;
   readonly unitPrice: string;
   readonly discountPercent?: string | null | undefined;
+  /**
+   * The stored line amount in minor units: the issuing role's line amount
+   * field, exactly what the document totals.
+   */
+  readonly amountMinor: bigint;
   /** The order line the line names; `null` when it names none. */
   readonly order: {
+    /** The order line's identity: lines naming it share its cap. */
+    readonly lineId: string;
     readonly unitPrice: string;
     readonly discountPercent?: string | null | undefined;
     readonly unit?: string | null | undefined;
@@ -71,10 +97,17 @@ export interface MatchLineInput {
   } | null;
   /** The delivery line it consumes; `null` when it names none. */
   readonly delivery: {
+    /** The delivery line's identity: lines naming it share its cap. */
+    readonly lineId: string;
     readonly unitCost?: string | null | undefined;
     readonly currency: string;
   } | null;
-  /** What the line's chained cap still admits; absent: not checked here. */
+  /**
+   * What the source line's chained cap still admits (the delivery line's
+   * when the line consumes one, else the order line's), before this
+   * document; absent: not checked here. Every line naming one source line
+   * states the same figure; their quantities are summed against it.
+   */
   readonly remainingQuantity?: string | null | undefined;
 }
 
@@ -97,6 +130,7 @@ export type MatchRefusalCode =
   | 'MATCH_CURRENCY_MISMATCH'
   | 'MATCH_UNIT_MISMATCH'
   | 'MATCH_QUANTITY_OVER_CAP'
+  | 'MATCH_AMOUNT_MISMATCH'
   | 'MATCH_INPUT_INVALID';
 
 export type MatchHoldReason =
@@ -201,6 +235,26 @@ function lineMinor(
   );
 }
 
+const zero: Exact = { coefficient: 0n, scale: 0 };
+
+/** a - b's sign for two exact decimals. */
+function compare(a: Exact, b: Exact): number {
+  const scale = Math.max(a.scale, b.scale);
+  const x = a.coefficient * pow10(scale - a.scale);
+  const y = b.coefficient * pow10(scale - b.scale);
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+function add(a: Exact, b: Exact): Exact {
+  const scale = Math.max(a.scale, b.scale);
+  return {
+    coefficient:
+      a.coefficient * pow10(scale - a.scale) +
+      b.coefficient * pow10(scale - b.scale),
+    scale,
+  };
+}
+
 const refuse = (
   code: MatchRefusalCode,
   lineId: string | null,
@@ -223,6 +277,17 @@ export function matchVariance(input: MatchInput): MatchResult {
       null,
       'A matched document has at least one line, each named once, in a currency of at most six minor digits.',
     );
+  if (
+    !Number.isSafeInteger(input.version) ||
+    input.version < 1 ||
+    !Number.isSafeInteger(tolerance.revision) ||
+    tolerance.revision < 1
+  )
+    return refuse(
+      'MATCH_INPUT_INVALID',
+      null,
+      "A match rule's version and its tolerance's revision are whole numbers from 1.",
+    );
   const pricePercent =
     tolerance.pricePercent === null ? null : exact(tolerance.pricePercent);
   if (
@@ -240,6 +305,11 @@ export function matchVariance(input: MatchInput): MatchResult {
   const absolutes = tolerance.absoluteCurrency === input.currency;
   const twoWay = new Set(input.twoWayClasses);
   const lines: MatchLineResult[] = [];
+  /** Per source line: the remaining it states and what lines take of it. */
+  const caps = new Map<
+    string,
+    { readonly remaining: Exact | null; taken: Exact }
+  >();
   for (const line of input.lines) {
     const quantity = exact(line.quantity);
     const unitPrice = exact(line.unitPrice);
@@ -282,28 +352,44 @@ export function matchVariance(input: MatchInput): MatchResult {
         line.lineId,
         'This line counts in a different unit from its order line.',
       );
+    const remaining =
+      line.remainingQuantity === undefined || line.remainingQuantity === null
+        ? null
+        : exact(line.remainingQuantity);
     if (
+      remaining === null &&
       line.remainingQuantity !== undefined &&
       line.remainingQuantity !== null
-    ) {
-      const remaining = exact(line.remainingQuantity);
-      if (!remaining)
-        return refuse(
-          'MATCH_INPUT_INVALID',
-          line.lineId,
-          'What a line may still take is a non-negative quantity.',
-        );
-      const scale = Math.max(remaining.scale, quantity.scale);
-      if (
-        quantity.coefficient * pow10(scale - quantity.scale) >
-        remaining.coefficient * pow10(scale - remaining.scale)
-      )
-        return refuse(
-          'MATCH_QUANTITY_OVER_CAP',
-          line.lineId,
-          `This line takes ${spell(quantity)}; only ${spell(remaining)} are left to charge.`,
-        );
-    }
+    )
+      return refuse(
+        'MATCH_INPUT_INVALID',
+        line.lineId,
+        'What a line may still take is a non-negative quantity.',
+      );
+    const source =
+      delivery === null
+        ? `order\u0000${line.order.lineId}`
+        : `delivery\u0000${delivery.lineId}`;
+    const cap = caps.get(source) ?? { remaining, taken: zero };
+    if (
+      (cap.remaining === null) !== (remaining === null) ||
+      (cap.remaining !== null &&
+        remaining !== null &&
+        compare(cap.remaining, remaining) !== 0)
+    )
+      return refuse(
+        'MATCH_INPUT_INVALID',
+        line.lineId,
+        'Lines naming one source line state the same remaining quantity.',
+      );
+    cap.taken = add(cap.taken, quantity);
+    caps.set(source, cap);
+    if (remaining !== null && compare(cap.taken, remaining) > 0)
+      return refuse(
+        'MATCH_QUANTITY_OVER_CAP',
+        line.lineId,
+        `The lines naming this ${delivery === null ? 'order' : 'delivery'} line take ${spell(cap.taken)} together; only ${spell(remaining)} are left to charge.`,
+      );
     const cost =
       input.priceBasis === 'deliveryCostElseOrder' &&
       delivery !== null &&
@@ -323,12 +409,20 @@ export function matchVariance(input: MatchInput): MatchResult {
         line.lineId,
         'An order price or delivery cost is a non-negative amount with a discount of 0-100%.',
       );
-    const chargedMinor = lineMinor(
-      quantity,
-      unitPrice,
-      discount,
-      input.moneyScale,
-    );
+    if (typeof line.amountMinor !== 'bigint')
+      return refuse(
+        'MATCH_INPUT_INVALID',
+        line.lineId,
+        'A matched line states its stored line amount in minor units.',
+      );
+    const chargedMinor = line.amountMinor;
+    const ownMinor = lineMinor(quantity, unitPrice, discount, input.moneyScale);
+    if (chargedMinor !== ownMinor)
+      return refuse(
+        'MATCH_AMOUNT_MISMATCH',
+        line.lineId,
+        `This line's amount is ${String(chargedMinor)} minor units, but its quantity, unit price and discount make ${String(ownMinor)}.`,
+      );
     const expectedMinor = lineMinor(
       quantity,
       expectedUnit,
@@ -384,11 +478,17 @@ export function matchVariance(input: MatchInput): MatchResult {
     expectedTotalMinor += line.expectedMinor;
   }
   const totalVarianceMinor = chargedTotalMinor - expectedTotalMinor;
+  // Never netted: the unfavourable sum always, the favourable sum when held.
+  let unfavourableMinor = 0n;
+  let favourableMinor = 0n;
+  for (const line of lines)
+    if (line.varianceMinor > 0n) unfavourableMinor += line.varianceMinor;
+    else favourableMinor -= line.varianceMinor;
+  const documentLimit = absolutes ? tolerance.documentAbsoluteMinor : null;
   const documentHeld: MatchHoldReason[] =
-    absolutes &&
-    tolerance.documentAbsoluteMinor !== null &&
-    (totalVarianceMinor > 0n || tolerance.holdFavourable) &&
-    abs(totalVarianceMinor) > tolerance.documentAbsoluteMinor
+    documentLimit !== null &&
+    (unfavourableMinor > documentLimit ||
+      (tolerance.holdFavourable && favourableMinor > documentLimit))
       ? ['documentAbsolute']
       : [];
   const outcome =
