@@ -41,6 +41,8 @@ const LEGAL_ENTITY_FAMILY_RULES = Object.freeze([
   { classification: 'tenantShared', familyId: 'party_address' },
   { classification: 'tenantShared', familyId: 'item' },
   { classification: 'tenantShared', familyId: 'item_alias' },
+  // INV-BINS-1: an item's default bin in a warehouse, shared like the item.
+  { classification: 'tenantShared', familyId: 'item_default_bin' },
   { classification: 'tenantShared', familyId: 'location' },
   { classification: 'tenantShared', familyId: 'tax_code' },
   { classification: 'tenantShared', familyId: 'price_list' },
@@ -239,6 +241,11 @@ const LEGAL_ENTITY_RELATION_RULES = Object.freeze([
   {
     semantics: 'crossEntityAllowed',
     sourceFamilyId: 'item_alias',
+    targetFamilyId: 'item',
+  },
+  {
+    semantics: 'crossEntityAllowed',
+    sourceFamilyId: 'item_default_bin',
     targetFamilyId: 'item',
   },
   {

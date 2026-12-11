@@ -274,6 +274,31 @@
       },
       {
         "action": "archive",
+        "permissionId": "northstar.app:permission.item_default_bin_archive",
+        "resource": "northstar.app:entity.item_default_bin"
+      },
+      {
+        "action": "create",
+        "permissionId": "northstar.app:permission.item_default_bin_create",
+        "resource": "northstar.app:entity.item_default_bin"
+      },
+      {
+        "action": "read",
+        "permissionId": "northstar.app:permission.item_default_bin_read",
+        "resource": "northstar.app:entity.item_default_bin"
+      },
+      {
+        "action": "restore",
+        "permissionId": "northstar.app:permission.item_default_bin_restore",
+        "resource": "northstar.app:entity.item_default_bin"
+      },
+      {
+        "action": "update",
+        "permissionId": "northstar.app:permission.item_default_bin_update",
+        "resource": "northstar.app:entity.item_default_bin"
+      },
+      {
+        "action": "archive",
         "permissionId": "northstar.app:permission.tax_code_archive",
         "resource": "northstar.app:entity.tax_code"
       },

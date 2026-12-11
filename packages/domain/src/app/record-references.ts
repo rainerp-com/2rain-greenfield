@@ -30,6 +30,8 @@ const fieldsByTarget: Readonly<Record<string, readonly string[]>> = {
     'goods_receipt_location_id',
     'inventory_transaction_line_from_location_id',
     'inventory_transaction_line_to_location_id',
+    'item_default_bin_bin_id',
+    'item_default_bin_warehouse_id',
     'item_preferred_location_id',
     'purchase_order_receiving_location_id',
     'reservation_location_id',

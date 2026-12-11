@@ -43,6 +43,7 @@ import {
 } from '../inventory/workspace.js';
 import { itemStockWorkspace } from '../inventory/item-stock-workspace.js';
 import { locationWorkspace } from '../location/workspace.js';
+import { stockBinQueries } from '../inventory/bins.js';
 import { periodLockWorkspace } from '../inventory/period-lock-workspace.js';
 import { warehouseSurface } from '../inventory/warehouse-workspace.js';
 import { todaySurface } from './today.js';
@@ -119,6 +120,8 @@ const MODULE_REGISTRY = Object.freeze([
     create: (namespace: string) =>
       catalogModuleDefinition(namespace, {
         catalogExtras: true,
+        // An item's default bin in each warehouse (INV-BINS-1).
+        defaultBins: true,
         replenishment: true,
         sellingPrices: true,
       }),
@@ -397,6 +400,9 @@ export function composedApplicationDefinition(): Record<string, unknown> {
       merged(definitions, 'queries') as Record<string, unknown>[],
     ),
     ...stockCountWorkspaceQueries(APPLICATION_NAMESPACE, moduleQueries),
+    // Stock by warehouse and bin (INV-BINS-1): a copy of the posted stock
+    // List's query, read through the warehouse each location is in.
+    ...stockBinQueries(APPLICATION_NAMESPACE, moduleQueries),
   ];
 
   const application = withDeclaredLists({

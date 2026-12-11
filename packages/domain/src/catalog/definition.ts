@@ -16,6 +16,8 @@ function ids(namespace: string) {
       item: `${namespace}:entity.item`,
       // Another number or code the item is known by (CATALOG-EXTRAS).
       itemAlias: `${namespace}:entity.item_alias`,
+      // The bin an item is put away to in one warehouse (INV-BINS-1).
+      itemDefaultBin: `${namespace}:entity.item_default_bin`,
       taxCode: `${namespace}:entity.tax_code`,
       // Price lists (SALES-EXTRAS): a list's prices per item and quantity
       // break, and the customers it is assigned to.
@@ -27,6 +29,8 @@ function ids(namespace: string) {
       aliasKind: `${namespace}:field.item_alias_kind`,
       aliasValue: `${namespace}:field.item_alias_value`,
       baseUnit: `${namespace}:field.item_base_unit`,
+      defaultBinBinId: `${namespace}:field.item_default_bin_bin_id`,
+      defaultBinWarehouseId: `${namespace}:field.item_default_bin_warehouse_id`,
       description: `${namespace}:field.item_description`,
       // Whether the item is kept in stock, and whether its reorder point is
       // its own or the company's percentage of its reorder-up-to level
@@ -77,6 +81,7 @@ function ids(namespace: string) {
     packageId: `${namespace}:package.catalog`,
     relationIds: {
       aliasItem: `${namespace}:relation.item_alias_item`,
+      defaultBinItem: `${namespace}:relation.item_default_bin_item`,
       entryPriceList: `${namespace}:relation.price_list_entry_price_list`,
       assignmentPriceList: `${namespace}:relation.price_list_assignment_price_list`,
     },
@@ -116,6 +121,12 @@ export function catalogModuleDefinition(
      * them, beside its replenishment fields.
      */
     readonly catalogExtras?: boolean;
+    /**
+     * An item's default bin in each warehouse (INV-BINS-1, INV-VALUATION
+     * B7): one per item and warehouse, both locations held as record ids as
+     * the preferred location is. Only the product application mounts it.
+     */
+    readonly defaultBins?: boolean;
   } = {},
 ): Record<string, unknown> {
   const definitionIds = ids(namespace);
@@ -133,6 +144,13 @@ export function catalogModuleDefinition(
   const extras = options.catalogExtras === true;
   const withExtras = <T>(values: readonly T[]): readonly T[] =>
     extras ? values : [];
+  const bins = options.defaultBins === true;
+  const withBins = <T>(values: readonly T[]): readonly T[] =>
+    bins ? values : [];
+  const defaultBinFields = [
+    fieldIds.defaultBinWarehouseId,
+    fieldIds.defaultBinBinId,
+  ];
   const priceFields = [
     [fieldIds.priceCad, 'Price (CAD)', 50],
     [fieldIds.priceUsd, 'Price (USD)', 60],
@@ -253,6 +271,13 @@ export function catalogModuleDefinition(
           `${namespace}:query.item_alias_get`,
         ),
       ]),
+      ...withBins([
+        conformanceAssertion(
+          definitionIds,
+          'item_default_bin',
+          `${namespace}:query.item_default_bin_get`,
+        ),
+      ]),
     ],
     capabilityRequirements: [
       {
@@ -289,6 +314,15 @@ export function catalogModuleDefinition(
           'Item alias',
           entityIds.itemAlias,
           30,
+        ),
+      ]),
+      ...withBins([
+        entity(
+          definitionIds,
+          'item_default_bin',
+          'Item default bin',
+          entityIds.itemDefaultBin,
+          70,
         ),
       ]),
     ],
@@ -401,6 +435,31 @@ export function catalogModuleDefinition(
           // The SKU of a duplicate merged into this item.
           [optionIds.aliasMergedSku, 'Merged SKU'],
         ]),
+      ]),
+      // INV-BINS-1: the warehouse, one default bin per item in each (unique
+      // among the item's live default bins), and the bin inside it.
+      ...withBins([
+        {
+          ...textField({
+            entityId: entityIds.itemDefaultBin,
+            fieldId: fieldIds.defaultBinWarehouseId,
+            label: 'Warehouse',
+            maximumLength: 80,
+            orderKey: 10,
+            presence: 'required',
+            searchable: true,
+          }),
+          businessKey: { scope: 'parent' },
+        },
+        textField({
+          entityId: entityIds.itemDefaultBin,
+          fieldId: fieldIds.defaultBinBinId,
+          label: 'Bin',
+          maximumLength: 80,
+          orderKey: 20,
+          presence: 'required',
+          searchable: true,
+        }),
       ]),
       // A tax code's rate; a line or charge freezes it when choosing the code.
       ...when([
@@ -565,6 +624,13 @@ export function catalogModuleDefinition(
       ...withExtras(
         entityOperations(definitionIds, 'item_alias', entityIds.itemAlias),
       ),
+      ...withBins(
+        entityOperations(
+          definitionIds,
+          'item_default_bin',
+          entityIds.itemDefaultBin,
+        ),
+      ),
       ...when(
         priceListEntities.flatMap(([local, , entityId]) =>
           entityOperations(definitionIds, local, entityId),
@@ -584,6 +650,13 @@ export function catalogModuleDefinition(
       ...when(entityPermissions(definitionIds, 'tax_code', entityIds.taxCode)),
       ...withExtras(
         entityPermissions(definitionIds, 'item_alias', entityIds.itemAlias),
+      ),
+      ...withBins(
+        entityPermissions(
+          definitionIds,
+          'item_default_bin',
+          entityIds.itemDefaultBin,
+        ),
       ),
       ...when(
         priceListEntities.flatMap(([local, , entityId]) =>
@@ -626,6 +699,21 @@ export function catalogModuleDefinition(
               authority: 'identifier',
               fieldId: fieldIds.aliasValue,
               localId: 'value',
+            },
+          ],
+        ),
+      ),
+      ...withBins(
+        entityQueries(
+          definitionIds,
+          'item_default_bin',
+          entityIds.itemDefaultBin,
+          defaultBinFields,
+          [
+            {
+              authority: 'advisory',
+              fieldId: fieldIds.defaultBinWarehouseId,
+              localId: 'warehouse',
             },
           ],
         ),
@@ -701,6 +789,15 @@ export function catalogModuleDefinition(
           targetEntity: reference('entityReference', entityIds.item),
         },
       ]),
+      // INV-BINS-1: a default bin belongs to its item, as an alias does.
+      ...withBins([
+        ownedRelation(
+          relationIds.defaultBinItem,
+          entityIds.itemDefaultBin,
+          entityIds.item,
+          30,
+        ),
+      ]),
       ...when([
         ownedRelation(
           definitionIds.relationIds.entryPriceList,
@@ -724,6 +821,13 @@ export function catalogModuleDefinition(
       ...withExtras([
         storageMapping(definitionIds, 'item_alias', entityIds.itemAlias),
       ]),
+      ...withBins([
+        storageMapping(
+          definitionIds,
+          'item_default_bin',
+          entityIds.itemDefaultBin,
+        ),
+      ]),
       ...when(
         priceListEntities.map(([local, , entityId]) =>
           storageMapping(definitionIds, local, entityId),
@@ -734,6 +838,9 @@ export function catalogModuleDefinition(
       ...entitySurfaces(definitionIds, 'item', 'Item'),
       ...when(entitySurfaces(definitionIds, 'tax_code', 'Tax code')),
       ...withExtras(entitySurfaces(definitionIds, 'item_alias', 'Item alias')),
+      ...withBins(
+        entitySurfaces(definitionIds, 'item_default_bin', 'Item default bin'),
+      ),
       ...when(
         priceListEntities.flatMap(([local, label]) =>
           entitySurfaces(definitionIds, local, label),

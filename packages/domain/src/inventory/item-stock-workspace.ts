@@ -49,6 +49,26 @@ export function itemStockWorkspace(namespace: string): Record<string, unknown> {
   const stock = (name: string) => f(`posted_stock_balance_${name}`);
   const movement = (name: string) => f(`inventory_movement_${name}`);
   const alias = (name: string) => f(`item_alias_${name}`);
+  const defaultBin = (name: string) => f(`item_default_bin_${name}`);
+  const metric = (name: string) => id('metric', name);
+  const binStock = id('dataset', 'item_bin_stock');
+  const defaultBins = id('dataset', 'item_default_bins');
+  const locationCode = {
+    reference: {
+      query: q('location_get'),
+      labelField: ref('fieldReference', f('location_code')),
+    },
+  };
+  const transaction = (name: string) => f(`inventory_transaction_${name}`);
+  const transactionLine = (name: string) =>
+    f(`inventory_transaction_line_${name}`);
+  const stepValue = (name: string, field: string) => ({
+    source: 'step',
+    stepId: id('step', `item_${name}`),
+    field,
+  });
+  const generated = (value: string) => ({ source: 'generated', value });
+  const literal = (value: string) => ({ source: 'literal', value });
   const option = (name: string) => id('option', name);
   const aliases = id('dataset', 'item_aliases');
   const record = (field: string) => ({ source: 'record', field });
@@ -243,6 +263,76 @@ export function itemStockWorkspace(namespace: string): Record<string, unknown> {
           }),
         ],
       },
+      // INV-BINS-1: the same posted stock, by the warehouse each location is
+      // in and the bin inside it. A warehouse with no bins reads as before:
+      // its own stock, all of it in the warehouse.
+      {
+        datasetId: binStock,
+        presentation: {
+          selection: 'explicit',
+          description:
+            'Stock in this company by warehouse and bin. A bin is a location inside a warehouse; In warehouse adds up every bin of it. Put away moves stock to the default bin with a transfer.',
+        },
+        label: 'Stock by warehouse and bin',
+        orderKey: 40,
+        query: q('posted_stock_bin_list'),
+        sort: [{ fieldId: stock('posted_quantity'), direction: 'descending' }],
+        fieldScope: scopedBy('posted_stock_balance_item_id'),
+        columns: [
+          column('bin_warehouse', 'Warehouse', 10, metric('stock_warehouse'), {
+            ...locationCode,
+            ...role('primary', 10),
+          }),
+          column('bin_bin', 'Bin', 20, metric('stock_bin'), {
+            ...locationCode,
+            ...role('secondary', 20),
+          }),
+          column('bin_on_hand', 'On hand', 30, stock('posted_quantity'), {
+            ...role('quantity', 30),
+          }),
+          column(
+            'bin_warehouse_on_hand',
+            'In warehouse',
+            40,
+            metric('warehouse_on_hand'),
+            role('quantity', 40),
+          ),
+          column('bin_default', 'Default bin', 50, metric('default_bin'), {
+            ...locationCode,
+          }),
+          column('bin_unit', 'Unit', 60, stock('unit_id')),
+        ],
+      },
+      {
+        datasetId: defaultBins,
+        presentation: {
+          selection: 'explicit',
+          description:
+            'Where this item is put away in each warehouse: one bin per warehouse, a location inside it. A bin that is not inside its warehouse is never used.',
+        },
+        label: 'Default bins',
+        orderKey: 50,
+        query: q('item_default_bin_list'),
+        sort: [{ fieldId: defaultBin('warehouse_id'), direction: 'ascending' }],
+        parent: {
+          relationId: id('relation', 'item_default_bin_item'),
+          value: record('recordId'),
+          ownership: 'parentScopedChild',
+        },
+        columns: [
+          column(
+            'default_bin_warehouse',
+            'Warehouse',
+            10,
+            defaultBin('warehouse_id'),
+            { ...locationCode, ...role('primary', 10) },
+          ),
+          column('default_bin_bin', 'Bin', 20, defaultBin('bin_id'), {
+            ...locationCode,
+            ...role('secondary', 20),
+          }),
+        ],
+      },
     ],
     actions: [
       {
@@ -358,6 +448,172 @@ export function itemStockWorkspace(namespace: string): Record<string, unknown> {
           step('merge_archive', 'item_archive', [
             bind(['recordId'], record('recordId')),
             bind(['expectedRevision'], record('revision')),
+          ]),
+        ],
+      },
+      // INV-BINS-1: an item's default bin in a warehouse, one per warehouse.
+      {
+        actionId: id('action', 'item_add_default_bin'),
+        label: 'Add default bin',
+        description:
+          'Sets the bin this item is put away to in one warehouse. One per warehouse: remove the current one first. Choose a bin inside the warehouse; one that is not is never used.',
+        orderKey: 40,
+        conditions: [],
+        inputs: [
+          {
+            inputId: id('input', 'item_default_bin_warehouse'),
+            label: 'Warehouse',
+            orderKey: 10,
+            type: 'reference',
+            required: true,
+            query: q('location_list'),
+            labelField: ref('fieldReference', f('location_code')),
+          },
+          {
+            inputId: id('input', 'item_default_bin_bin'),
+            label: 'Bin',
+            orderKey: 20,
+            type: 'reference',
+            required: true,
+            query: q('location_list'),
+            labelField: ref('fieldReference', f('location_code')),
+          },
+        ],
+        steps: [
+          step('default_bin_create', 'item_default_bin_create', [
+            bind(['recordId'], generated('uuid')),
+            bind(
+              ['values', defaultBin('warehouse_id')],
+              input('default_bin_warehouse'),
+            ),
+            bind(['values', defaultBin('bin_id')], input('default_bin_bin')),
+            bind(
+              ['relations', id('relation', 'item_default_bin_item')],
+              record('recordId'),
+            ),
+          ]),
+        ],
+      },
+      {
+        actionId: id('action', 'item_remove_default_bin'),
+        presentation: { placement: 'selection' },
+        label: 'Remove default bin',
+        description:
+          'This item no longer has a default bin in that warehouse. Nothing moves.',
+        orderKey: 50,
+        datasetId: defaultBins,
+        conditions: [],
+        inputs: [],
+        steps: [
+          step('default_bin_archive', 'item_default_bin_archive', [
+            bind(['recordId'], selected('recordId')),
+            bind(['expectedRevision'], selected('revision')),
+          ]),
+        ],
+      },
+      // INV-BINS-1: put away over the existing transfer. A transfer document
+      // from the chosen stock's location to the item's default bin in that
+      // warehouse, posted through the transfer's own Post: the posting kernel
+      // moves the stock, refuses what it always refuses, and nothing else
+      // changes. Offered only where a default bin inside the warehouse exists
+      // and the stock is not already in it.
+      {
+        actionId: id('action', 'item_put_away'),
+        presentation: { placement: 'selection' },
+        label: 'Put away',
+        description:
+          'Moves the quantity you enter from this location to the default bin of its warehouse, with a transfer that is posted now.',
+        orderKey: 60,
+        datasetId: binStock,
+        conditions: [
+          {
+            value: { source: 'selected', field: metric('put_away_bin') },
+            operator: 'notEquals',
+            compare: null,
+          },
+        ],
+        inputs: [
+          {
+            inputId: id('input', 'item_put_away_quantity'),
+            label: 'Quantity',
+            orderKey: 10,
+            type: 'quantity',
+            required: true,
+          },
+        ],
+        steps: [
+          step('put_away_draft', 'inventory_transaction_create', [
+            bind(['recordId'], generated('uuid')),
+            bind(['legalEntityId'], generated('scope')),
+            bind(
+              ['values', transaction('type')],
+              literal(id('option', 'inventory_transaction_type_transfer')),
+            ),
+            bind(
+              ['values', transaction('state')],
+              literal(id('option', 'inventory_transaction_state_draft')),
+            ),
+            bind(['values', transaction('reason_code')], literal('RELOCATION')),
+            bind(
+              ['values', transaction('reason_narrative')],
+              literal('Put away to its default bin'),
+            ),
+            bind(
+              ['values', transaction('source_type')],
+              literal('inventoryTransaction'),
+            ),
+            // A document posts only as itself: the next step names it.
+            bind(['values', transaction('source_id')], generated('uuid')),
+            bind(['values', transaction('effective_at')], generated('instant')),
+            bind(['values', transaction('recorded_at')], generated('instant')),
+            bind(['values', transaction('actor_id')], {
+              source: 'viewer',
+              field: 'displayName',
+            }),
+          ]),
+          step('put_away_source', 'inventory_transaction_update', [
+            bind(['recordId'], stepValue('put_away_draft', 'recordId')),
+            bind(['expectedRevision'], stepValue('put_away_draft', 'revision')),
+            bind(
+              ['patch', transaction('source_id')],
+              stepValue('put_away_draft', 'recordId'),
+            ),
+          ]),
+          step('put_away_line', 'inventory_transaction_line_create', [
+            bind(['recordId'], generated('uuid')),
+            bind(['legalEntityId'], generated('scope')),
+            bind(['values', transactionLine('line_number')], literal('1')),
+            bind(['values', transactionLine('item_id')], record('recordId')),
+            bind(
+              ['values', transactionLine('from_location_id')],
+              selected(stock('location_id')),
+            ),
+            bind(
+              ['values', transactionLine('to_location_id')],
+              selected(metric('put_away_bin')),
+            ),
+            bind(
+              ['values', transactionLine('quantity')],
+              input('put_away_quantity'),
+            ),
+            bind(
+              ['values', transactionLine('unit_id')],
+              selected(stock('unit_id')),
+            ),
+            bind(
+              [
+                'relations',
+                id('relation', 'inventory_transaction_line_transaction'),
+              ],
+              stepValue('put_away_draft', 'recordId'),
+            ),
+          ]),
+          step('put_away_post', 'inventory_transaction_post', [
+            bind(['recordId'], stepValue('put_away_draft', 'recordId')),
+            bind(
+              ['expectedRevision'],
+              stepValue('put_away_source', 'revision'),
+            ),
           ]),
         ],
       },
