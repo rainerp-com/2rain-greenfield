@@ -1,0 +1,410 @@
+import {
+  bindOpenItems,
+  isOpenItemIssue,
+  normalizeApplicationPackage,
+  type VersionedNormalizedApplicationPackage,
+} from '@north-star/canonical-model';
+import type { z } from 'zod';
+
+import { canonicalZone } from '../../canonical-model/src/date-time-field.js';
+import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
+import { isTenantId, localOf } from './apply/shared.js';
+import { BindRatePlanSchema, type BindRatePlan } from './billing-binding.js';
+import { bookingSetTargets } from './booking-set.js';
+import { postingRoleLabel } from './open-item-posting.js';
+import { relationLabels } from './relation-labels.js';
+
+/**
+ * CUSTOMIZE-FORMS-1 (BILLING-BINDINGS §11, slice 2): the catalog the
+ * Customize screen form and the AI drafter share for `bindRatePlan`. It
+ * lists, with apply's own rules (R2-R8): rate plan versions not yet bound,
+ * company-owned record types you built that no plan bills yet with their
+ * role fields (customer, currency, start and end, quantity), the tracked
+ * roles each owns, and receivable invoice types with lines, their posting
+ * roles and whether they are taxed. The draft takes only listed IDs; it never
+ * takes `ids` (assigned when the change is saved) and never a price.
+ */
+
+type Row = Record<string, unknown>;
+const rows = (source: unknown, key: string): Row[] => {
+  const value = (source as Row | null)?.[key];
+  return Array.isArray(value) ? (value as Row[]) : [];
+};
+const targetOf = (value: unknown): string | undefined =>
+  value && typeof value === 'object'
+    ? ((value as Row).targetId as string | undefined)
+    : undefined;
+const active = (row: Row | undefined): row is Row =>
+  row !== undefined && row.lifecycle !== 'retired';
+
+export interface BindingChoice {
+  readonly id: string;
+  readonly label: string;
+}
+
+export interface RatePlanBindingTargets {
+  readonly plans: readonly {
+    readonly id: string;
+    readonly version: string;
+    readonly serviceUnit: string;
+    readonly components: readonly string[];
+  }[];
+  readonly billedTypes: readonly {
+    readonly entityId: string;
+    readonly label: string;
+    /** Required links (with the record type they name) and required text fields. */
+    readonly customers: readonly (BindingChoice & {
+      readonly targetEntityId?: string;
+    })[];
+    readonly currencies: readonly BindingChoice[];
+    readonly dateTimes: readonly BindingChoice[];
+    readonly quantities: readonly BindingChoice[];
+    /** Text fields a drafted line may read its tax code from. */
+    readonly texts: readonly BindingChoice[];
+    /** Tracked roles it owns: billing from possession reads them. */
+    readonly slots: readonly BindingChoice[];
+  }[];
+  readonly invoices: readonly {
+    readonly entityId: string;
+    readonly label: string;
+    readonly counterpartyEntityId: string;
+    /** The posting roles a drafted line must name; empty when it names none. */
+    readonly roleIds: readonly string[];
+    /** A taxed invoice: every drafted line names a tax code. */
+    readonly taxed: boolean;
+  }[];
+}
+
+/** The drafted choice: the member without `schemaVersion` and `ids`. */
+export const BindRatePlanDraft = BindRatePlanSchema.omit({
+  schemaVersion: true,
+  ids: true,
+});
+export type BindRatePlanChoice = z.infer<typeof BindRatePlanDraft>;
+
+export function ratePlanBindingTargets(
+  source: unknown,
+): RatePlanBindingTargets {
+  const empty = { plans: [], billedTypes: [], invoices: [] };
+  const plans = rows(source, 'billingPlans');
+  if (!plans.length) return empty;
+  const entities = new Map(
+    rows(source, 'entities').map((e) => [String(e.entityId), e]),
+  );
+  const label = (id: string) => String(entities.get(id)?.label ?? id);
+  const has = (key: string, idKey: string, value: string) =>
+    rows(source, key).some((r) => r[idKey] === value);
+  // R3: one binding per plan id and per billed record type.
+  const boundPlanIds = new Set(
+    plans.filter((p) => p.bindings).map((p) => String(p.id)),
+  );
+  const billed = new Set(
+    plans.flatMap((p) => {
+      const b = p.bindings as Row | undefined;
+      if (!b) return [];
+      const queryId = String(b.evidenceQueryId ?? b.quoteQueryId);
+      const query = rows(source, 'queries').find((q) => q.queryId === queryId);
+      return query ? [String(targetOf(query.sourceEntity))] : [];
+    }),
+  );
+  const relations = rows(source, 'relations').filter(active);
+  const fields = rows(source, 'fields').filter(active);
+  const linkLabel = relationLabels(source);
+  const isLine = (id: string) =>
+    relations.some(
+      (r) =>
+        r.ownership === 'parentScopedChild' && targetOf(r.sourceEntity) === id,
+    );
+  const slots = bookingSetTargets(source as never);
+  const billedTypes = [...entities.values()]
+    .filter((e) => {
+      const entityId = String(e.entityId);
+      const [namespace] = entityId.split(':');
+      const generated = (kind: string, suffix: string) =>
+        `${namespace}:${kind}.${localOf(entityId)}_${suffix}`;
+      return (
+        active(e) &&
+        isTenantId(entityId) &&
+        e.companyOwnership === 'entityOwned' &&
+        !isLine(entityId) &&
+        !billed.has(entityId) &&
+        has('queries', 'queryId', generated('query', 'get')) &&
+        has('permissions', 'permissionId', generated('permission', 'read')) &&
+        has('permissions', 'permissionId', generated('permission', 'update')) &&
+        has('operations', 'operationId', generated('operation', 'update'))
+      );
+    })
+    .map((e) => {
+      const entityId = String(e.entityId);
+      const own = fields.filter((f) => targetOf(f.entity) === entityId);
+      const choose = (keep: (f: Row, type: Row) => boolean) =>
+        own
+          .filter((f) => keep(f, (f.fieldType ?? {}) as Row))
+          .map((f) => ({ id: String(f.fieldId), label: String(f.label) }));
+      const required = (f: Row) => f.presence === 'required';
+      return {
+        entityId,
+        label: String(e.label),
+        customers: [
+          ...relations
+            .filter(
+              (r) =>
+                targetOf(r.sourceEntity) === entityId &&
+                r.cardinality === 'manyToOne' &&
+                r.required === true &&
+                r.ownership !== 'parentScopedChild',
+            )
+            .map((r) => ({
+              id: String(r.relationId),
+              label: linkLabel(String(r.relationId)),
+              targetEntityId: String(targetOf(r.targetEntity)),
+            })),
+          ...choose((f, type) => required(f) && type.kind === 'textFieldType'),
+        ],
+        currencies: choose(
+          (f, type) =>
+            required(f) &&
+            type.kind === 'textFieldType' &&
+            type.maximumLength === 3,
+        ),
+        dateTimes: choose((_, type) => type.kind === 'dateTimeFieldType'),
+        quantities: choose(
+          (f, type) =>
+            required(f) &&
+            (type.kind === 'integerFieldType' ||
+              type.kind === 'exactDecimalFieldType' ||
+              type.kind === 'quantityFieldType'),
+        ),
+        texts: choose((_, type) => type.kind === 'textFieldType'),
+        slots: (slots.find((s) => s.entityId === entityId)?.roles ?? [])
+          .filter((r) => r.fulfilment === 'tracked')
+          .map((r) => ({ id: r.slotId, label: r.roleLabel })),
+      };
+    })
+    // A customer and a currency read different fields: a type whose only
+    // required text is its currency offers no customer (FORMS-2 review).
+    .filter(
+      (t) =>
+        t.customers.some((c) =>
+          t.currencies.some((currency) => currency.id !== c.id),
+        ) &&
+        t.currencies.length &&
+        t.dateTimes.length >= 2,
+    )
+    .sort((a, b) => a.label.localeCompare(b.label));
+  let invoices: RatePlanBindingTargets['invoices'] = [];
+  try {
+    const bound = bindOpenItems(
+      normalizeApplicationPackage(
+        source,
+      ) as VersionedNormalizedApplicationPackage,
+    );
+    if (bound.status === 'bound')
+      invoices = [...bound.binding.operations.values()]
+        .flatMap((binding) => {
+          if (!isOpenItemIssue(binding)) return [];
+          const item = binding.item;
+          const relation = relations.find(
+            (r) => r.relationId === item.counterpartyRelationId,
+          );
+          const create = item.entityId.replace(':entity.', ':permission.');
+          if (
+            item.direction !== 'receivable' ||
+            item.side !== 'debit' ||
+            !item.lines ||
+            !relation ||
+            !has('permissions', 'permissionId', `${create}_create`)
+          )
+            return [];
+          const counterRole = item.posting?.counterRole;
+          return [
+            {
+              entityId: item.entityId,
+              label: label(item.entityId),
+              counterpartyEntityId: String(targetOf(relation.targetEntity)),
+              roleIds:
+                counterRole?.lineRoleFieldId !== undefined
+                  ? [...counterRole.allowedRoleIds]
+                  : [],
+              taxed: binding.tax?.lineTaxCodeFieldId !== undefined,
+            },
+          ];
+        })
+        .filter(
+          (item, index, all) =>
+            all.findIndex((other) => other.entityId === item.entityId) ===
+            index,
+        )
+        .sort((a, b) => a.label.localeCompare(b.label));
+  } catch {
+    invoices = [];
+  }
+  return {
+    plans: plans
+      .filter((p) => !p.bindings && !boundPlanIds.has(String(p.id)))
+      .map((p) => ({
+        id: String(p.id),
+        version: String(p.version),
+        serviceUnit: String(p.serviceUnit),
+        components: rows(p, 'components').map((c) => String(c.id)),
+      })),
+    billedTypes,
+    invoices,
+  };
+}
+
+/**
+ * The `bindRatePlan` member for a listed choice, in the member's own key
+ * order. Anything not listed is refused here, before apply.
+ */
+export function draftRatePlanBinding(
+  targets: RatePlanBindingTargets,
+  input: unknown,
+): BindRatePlan {
+  const choice = BindRatePlanDraft.parse(input);
+  const plan = targets.plans.find(
+    (p) => p.id === choice.plan.id && p.version === choice.plan.version,
+  );
+  if (!plan)
+    throw new Error(
+      `Choose a listed rate plan version that is not bound yet${targets.plans.length ? `: ${targets.plans.map((p) => `${p.id} version ${p.version}`).join(', ')}` : ''}.`,
+    );
+  const type = targets.billedTypes.find(
+    (t) => t.entityId === choice.billedType,
+  );
+  if (!type)
+    throw new Error(
+      'Choose a listed company-owned record type you built that no rate plan bills yet.',
+    );
+  const listed = (choices: readonly BindingChoice[], value: string) =>
+    choices.some((c) => c.id === value);
+  const customer = type.customers.find((c) => c.id === choice.roles.customer);
+  if (!customer)
+    throw new Error(
+      `Choose a required customer link or required text field on ${type.label}.`,
+    );
+  if (
+    !listed(type.currencies, choice.roles.currency) ||
+    !listed(type.dateTimes, choice.roles.start) ||
+    !listed(type.dateTimes, choice.roles.end) ||
+    choice.roles.start === choice.roles.end
+  )
+    throw new Error(
+      `Choose a currency field and a different start and end date-time on ${type.label}.`,
+    );
+  if (
+    choice.roles.quantity !== undefined &&
+    (choice.source.kind !== 'agreedInterval' ||
+      !listed(type.quantities, choice.roles.quantity))
+  )
+    throw new Error(
+      `Choose a required number field on ${type.label} for the quantity, only when billing by the agreed dates.`,
+    );
+  // Each role reads its own field: the billing engine refuses one field in two roles.
+  const named = [
+    choice.roles.customer,
+    choice.roles.currency,
+    choice.roles.start,
+    choice.roles.end,
+    ...(choice.roles.quantity !== undefined ? [choice.roles.quantity] : []),
+  ];
+  if (new Set(named).size !== named.length)
+    throw new Error(
+      `Choose a different field on ${type.label} for each of customer, currency, start, end and quantity.`,
+    );
+  if (canonicalZone(choice.roles.zone) !== choice.roles.zone)
+    throw new Error(
+      'Choose a time zone by its full name, such as America/Edmonton.',
+    );
+  if (
+    choice.source.kind === 'bookingPossession' &&
+    !listed(type.slots, choice.source.slotId)
+  )
+    throw new Error(
+      `Choose a tracked booking role ${type.label} owns${type.slots.length ? `: ${type.slots.map((s) => s.label).join(', ')}` : ''}.`,
+    );
+  for (const componentId of Object.keys(choice.timing ?? {}))
+    if (!plan.components.includes(componentId))
+      throw new Error(
+        `Rate plan ${plan.id} has no component ${componentId}; choose from ${plan.components.join(', ')}.`,
+      );
+  if (choice.drafts) {
+    const invoice = targets.invoices.find(
+      (i) => i.entityId === choice.drafts!.documentType,
+    );
+    if (!invoice)
+      throw new Error('Choose a listed invoice type: a receivable with lines.');
+    if (customer.targetEntityId !== invoice.counterpartyEntityId)
+      throw new Error(
+        `Choose a required customer link to the record the ${invoice.label} is addressed to.`,
+      );
+    const lines = choice.drafts.lines ?? [];
+    const seen = new Set<string>();
+    for (const line of lines) {
+      if (!plan.components.includes(line.componentId))
+        throw new Error(
+          `Rate plan ${plan.id} has no component ${line.componentId}.`,
+        );
+      if (seen.has(line.componentId))
+        throw new Error(
+          `Draft one line for component ${line.componentId}, not two.`,
+        );
+      seen.add(line.componentId);
+      if (line.taxCode !== undefined && !invoice.taxed)
+        throw new Error(
+          `${invoice.label} is not taxed: leave the tax code out.`,
+        );
+      if (line.roleId !== undefined && !invoice.roleIds.includes(line.roleId))
+        throw new Error(
+          `Choose a posting role ${invoice.label} allows${invoice.roleIds.length ? `: ${invoice.roleIds.map(postingRoleLabel).join(', ')}` : ' (it names none)'}.`,
+        );
+      const code = line.taxCode;
+      if (
+        code &&
+        ('code' in code
+          ? !TAX_CODE_PATTERN.test(code.code)
+          : !listed(type.texts, code.fieldId))
+      )
+        throw new Error(
+          `Choose a tax code of the catalog or a listed text field on ${type.label}.`,
+        );
+    }
+    // What the guidance promises, as apply checks it (draftLinesProblem):
+    // every component names a posting role when the invoice lists roles, and
+    // a tax code when the invoice is taxed.
+    for (const componentId of plan.components) {
+      const line = lines.find((l) => l.componentId === componentId);
+      if (invoice.roleIds.length && line?.roleId === undefined)
+        throw new Error(
+          `${invoice.label} posts each charge to a role: choose one for ${componentId} (${invoice.roleIds.map(postingRoleLabel).join(', ')}).`,
+        );
+      if (invoice.taxed && line?.taxCode === undefined)
+        throw new Error(
+          `${invoice.label} is taxed: choose a tax code for ${componentId}.`,
+        );
+    }
+  }
+  const { quantity } = choice.roles;
+  return {
+    kind: 'bindRatePlan',
+    schemaVersion: 'v6',
+    plan: { id: plan.id, version: plan.version },
+    billedType: type.entityId,
+    roles: {
+      customer: choice.roles.customer,
+      currency: choice.roles.currency,
+      start: choice.roles.start,
+      end: choice.roles.end,
+      ...(quantity !== undefined && { quantity }),
+      zone: choice.roles.zone,
+    },
+    source: choice.source,
+    ...(choice.timing && { timing: choice.timing }),
+    ...(choice.drafts && {
+      drafts: {
+        documentType: choice.drafts.documentType,
+        ...(choice.drafts.lines && { lines: choice.drafts.lines }),
+      },
+    }),
+  } as BindRatePlan;
+}

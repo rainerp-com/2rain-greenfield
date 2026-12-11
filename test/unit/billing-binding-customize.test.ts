@@ -840,7 +840,7 @@ test('preview says possession bills the hand-over to its return, one booking per
   const plain = sentence({});
   assert.match(
     plain,
-    /Bills “Agreement” under rate plan “agreement-weekly” version 1, from the hand-over of the booked “Equipment” to its return \(one booking per “Agreement”\), in cycles, from the agreed “Starts at” to “Ends at” \(America\/Edmonton\)\. An early return bills only the time held\./u,
+    /Bills “Agreement” under rate plan “agreement-weekly” version 1, from the hand-over of the booked “Equipment” to its return \(one booking per “Agreement”\), in cycles, from the agreed “Starts at” to “Ends at” \(America\/Edmonton\)\. Reads the customer from “Customer” and the currency from “Currency”\. An early return bills only the time held\./u,
   );
   assert.match(
     sentence({ earlyReturn: { bill: 'agreedEnd' } }),
@@ -895,6 +895,7 @@ test('preview names the actions, the two relaxed fields, when each charge bills 
   assert.equal(
     sentence,
     `Bills “Agreement” under rate plan “${WEEKLY_PLAN}” version 1, from the agreed “Starts at” to “Ends at” (America/Edmonton).` +
+      ' Reads the customer from “Customer” and the currency from “Currency”.' +
       ' Adds actions “Publish prices”, “Override price”, “Assign price” and “Generate charges” (drafts “Fee note”).' +
       ' Makes “Name” on Fee note and “Line number” on its lines optional so charges can be drafted.' +
       ' “time” bills in advance; an early end keeps the paid period.' +
