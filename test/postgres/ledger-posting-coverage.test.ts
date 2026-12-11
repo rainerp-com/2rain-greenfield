@@ -374,7 +374,11 @@ test(
           const read = async (
             principal: string,
             owner: string,
-            window: { from?: string; to?: string } = {},
+            window: {
+              from?: string;
+              to?: string;
+              firstPageOnly?: boolean;
+            } = {},
           ): Promise<PostingCoverageAnswer & { all?: Answered['rows'] }> => {
             const client = await reader.connect();
             try {
@@ -393,7 +397,11 @@ test(
               let page = await readPostingCoverage(client, ask);
               if (page.kind !== 'coverage') return page;
               const all = [...page.rows];
-              while (page.kind === 'coverage' && page.next) {
+              while (
+                !window.firstPageOnly &&
+                page.kind === 'coverage' &&
+                page.next
+              ) {
                 page = await readPostingCoverage(client, {
                   ...ask,
                   after: page.next,
@@ -674,10 +682,12 @@ test(
                  SELECT ${copied.join(',')} FROM ${s.table} h, generate_series(1,10000) g WHERE h.${s.record}=$1`,
                 [seed.recordId],
               );
-              assert.deepEqual(
-                await read(full, second),
-                { kind: 'narrow' },
-                'a truncated population returned a count',
+              // Compare the kind alone: a failing diff of ten thousand rows
+              // would exhaust the runner's memory before it reported.
+              const answer = await read(full, second, { firstPageOnly: true });
+              assert.ok(
+                answer.kind === 'narrow',
+                `a truncated population returned a count (${answer.kind})`,
               );
             },
           );
