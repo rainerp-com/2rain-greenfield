@@ -912,8 +912,8 @@
       "name": "int1a-activation-recorded",
       "claim": "A live connection always names the decision that enabled it (review finding 10).",
       "file": "db/migrations/0141_connection_core.sql",
-      "original": "  CHECK (status NOT IN ('active','paused') OR enabled_by IS NOT NULL),\n",
-      "replacement": "",
+      "original": "  CONSTRAINT connections_enabled_by_decision CHECK (status NOT IN ('active','paused') OR enabled_by IS NOT NULL),\n",
+      "replacement": "  CONSTRAINT connections_enabled_by_decision CHECK (status NOT IN ('active','paused') OR enabled_by IS NOT NULL OR status = 'active'),\n",
       "test": {
         "files": ["test/postgres/connection-core.test.ts"],
         "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"

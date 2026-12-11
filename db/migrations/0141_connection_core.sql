@@ -31,7 +31,7 @@ CREATE TABLE platform.connections (
   -- The staff decision that connected the account (ADR-0080 "Who can connect
   -- a company"): a live connection always names one.
   enabled_by uuid REFERENCES platform.staff_decision_receipts(proof_id),
-  CHECK (status NOT IN ('active','paused') OR enabled_by IS NOT NULL),
+  CONSTRAINT connections_enabled_by_decision CHECK (status NOT IN ('active','paused') OR enabled_by IS NOT NULL),
   revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (tenant_id,environment_id,company_id,connection_id), UNIQUE (connection_id),
