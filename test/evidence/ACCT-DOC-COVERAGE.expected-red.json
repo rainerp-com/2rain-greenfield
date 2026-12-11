@@ -1,0 +1,179 @@
+{
+  "version": 1,
+  "packet": "ACCT-DOC-COVERAGE",
+  "entries": [
+    {
+      "name": "coverage-no-disposition",
+      "claim": "C2 (lost posting, design red a): an issued record with no issue disposition at all is counted; without the bucket it reads as posted and the count stays at zero.",
+      "file": "db/migrations/0141_ledger_posting_coverage.sql",
+      "original": "          CASE WHEN i.record_id IS NULL THEN 'noDisposition'\n",
+      "replacement": "          CASE WHEN i.record_id IS NULL AND false THEN 'noDisposition'\n",
+      "test": {
+        "files": ["test/postgres/ledger-posting-coverage.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-posting-coverage.test.ts",
+          "name": "an issued record with no disposition at all is counted",
+          "expected": "an issued record with no disposition was not counted"
+        }
+      ]
+    },
+    {
+      "name": "coverage-company-wall",
+      "claim": "C4 (crossed company, design red b): the count reads only the asked company; drop the company predicate and company B's unposted record counts in A.",
+      "file": "db/migrations/0141_ledger_posting_coverage.sql",
+      "original": "        WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.%8$I=$3 AND h.%6$I::text IN ($7,$8,$9,$10)\n",
+      "replacement": "        WHERE h.tenant_id=$1 AND h.environment_id=$2 AND (h.%8$I=$3 OR true) AND h.%6$I::text IN ($7,$8,$9,$10)\n",
+      "test": {
+        "files": ["test/postgres/ledger-posting-coverage.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-posting-coverage.test.ts",
+          "name": "a document issued before books start counts as not posted",
+          "expected": "the unbooked company’s count included another company"
+        },
+        {
+          "file": "test/postgres/ledger-posting-coverage.test.ts",
+          "name": "another company’s documents never count here",
+          "expected": "another company’s document counted in this company"
+        }
+      ]
+    },
+    {
+      "name": "coverage-void-kept",
+      "claim": "C5 (design red c, amendment 2): a void record stays in its period; drop void rows and a voided unposted or unreversed document leaves the count.",
+      "file": "db/migrations/0141_ledger_posting_coverage.sql",
+      "original": "        WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.%8$I=$3 AND h.%6$I::text IN ($7,$8,$9,$10)\n",
+      "replacement": "        WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.%8$I=$3 AND h.%6$I::text IN ($7,$8,$9)\n",
+      "test": {
+        "files": ["test/postgres/ledger-posting-coverage.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-posting-coverage.test.ts",
+          "name": "a void keeps an unposted document in its period",
+          "expected": "a voided document dropped out of its period"
+        },
+        {
+          "file": "test/postgres/ledger-posting-coverage.test.ts",
+          "name": "a posted issue voided without a reversing entry is counted; a reversed one is not",
+          "expected": "a void without a reversing entry left the count unchanged"
+        },
+        {
+          "file": "test/postgres/ledger-posting-coverage.test.ts",
+          "name": "the period is the document date, or the issue day when the release names none",
+          "expected": "the document was not counted in the period of its document date"
+        }
+      ]
+    },
+    {
+      "name": "coverage-zero-not-missing",
+      "claim": "C1 (design red d): a zero-total document is shown, never counted as missing.",
+      "file": "db/migrations/0141_ledger_posting_coverage.sql",
+      "original": "      (SELECT currency,sum(n) AS n FROM totals WHERE reason NOT IN ('posted','zeroTotal') GROUP BY 1) m),'[]'),\n",
+      "replacement": "      (SELECT currency,sum(n) AS n FROM totals WHERE reason NOT IN ('posted') GROUP BY 1) m),'[]'),\n",
+      "test": {
+        "files": ["test/postgres/ledger-posting-coverage.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-posting-coverage.test.ts",
+          "name": "an issued document with no posting rule counts once; a posted or zero one is not missing",
+          "expected": "a zero-total or posted document was counted as missing"
+        }
+      ]
+    },
+    {
+      "name": "coverage-void-not-reversed",
+      "claim": "C6 (amendment 2): a posted issue whose void has no reversing entry is counted as voided, no reversing entry; a void that leaves the count at zero is red.",
+      "file": "db/migrations/0141_ledger_posting_coverage.sql",
+      "original": "            WHEN h.%6$I::text = $10 AND (v.record_id IS NULL OR v.entry_id IS NULL) THEN 'voidNotReversed'\n",
+      "replacement": "            WHEN h.%6$I::text = $10 AND (v.record_id IS NULL OR v.entry_id IS NULL) AND false THEN 'voidNotReversed'\n",
+      "test": {
+        "files": ["test/postgres/ledger-posting-coverage.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-posting-coverage.test.ts",
+          "name": "a posted issue voided without a reversing entry is counted; a reversed one is not",
+          "expected": "a void without a reversing entry left the count unchanged"
+        },
+        {
+          "file": "test/postgres/ledger-posting-coverage.test.ts",
+          "name": "the period is the document date, or the issue day when the release names none",
+          "expected": "the document was not counted in the period of its document date"
+        }
+      ]
+    },
+    {
+      "name": "coverage-narrow-not-partial",
+      "claim": "C9 (amendment 5): past its budget the read answers narrow; it never returns the count of a truncated population.",
+      "file": "db/migrations/0141_ledger_posting_coverage.sql",
+      "original": "    IF budget < 0 THEN RETURN '{\"kind\":\"narrow\"}'::jsonb; END IF; END LOOP;\n",
+      "replacement": "    IF budget < 0 THEN budget := 0; END IF; END LOOP;\n",
+      "test": {
+        "files": ["test/postgres/ledger-posting-coverage.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-posting-coverage.test.ts",
+          "name": "past its budget the read answers narrow, never a partial count",
+          "expected": "a truncated population returned a count"
+        }
+      ]
+    },
+    {
+      "name": "coverage-other-currency",
+      "claim": "C7 (amendment 5): a document in another currency is counted under its own currency, never dropped.",
+      "file": "db/migrations/0141_ledger_posting_coverage.sql",
+      "original": "        WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.%8$I=$3 AND h.%6$I::text IN ($7,$8,$9,$10)\n",
+      "replacement": "        WHERE h.%4$I::text='CAD' AND h.tenant_id=$1 AND h.environment_id=$2 AND h.%8$I=$3 AND h.%6$I::text IN ($7,$8,$9,$10)\n",
+      "test": {
+        "files": ["test/postgres/ledger-posting-coverage.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-posting-coverage.test.ts",
+          "name": "a document in another currency is counted under its own currency",
+          "expected": "a document in another currency was dropped"
+        }
+      ]
+    },
+    {
+      "name": "coverage-rows-withheld",
+      "claim": "C8 (wider grant, amendment 4): a drill-down row names a document only to a reader who may read its type; otherwise it is withheld and still counted.",
+      "file": "db/migrations/0141_ledger_posting_coverage.sql",
+      "original": "    'rows',coalesce((SELECT jsonb_agg(CASE WHEN s.visible IS NULL THEN\n",
+      "replacement": "    'rows',coalesce((SELECT jsonb_agg(CASE WHEN false THEN\n",
+      "test": {
+        "files": ["test/postgres/ledger-posting-coverage.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-posting-coverage.test.ts",
+          "name": "a reader who may not read a type sees its rows withheld and still counted",
+          "expected": "a row named a document its reader may not read"
+        }
+      ]
+    },
+    {
+      "name": "coverage-books-grant",
+      "claim": "C10 (wider grant, amendment 4): totals answer only under the Books read grant.",
+      "file": "db/migrations/0141_ledger_posting_coverage.sql",
+      "original": "  IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE THEN RETURN NULL; END IF;\n",
+      "replacement": "  IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE AND false THEN RETURN NULL; END IF;\n",
+      "test": {
+        "files": ["test/postgres/ledger-posting-coverage.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-posting-coverage.test.ts",
+          "name": "no Books read grant, no answer",
+          "expected": "a reader without the Books read grant got an answer"
+        }
+      ]
+    }
+  ]
+}

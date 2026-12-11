@@ -470,7 +470,11 @@ test(
               await early.issue();
               const answer = await covered(full, unbooked);
               assert.equal(reasonOf(answer, early.recordId), 'booksNotStarted');
-              assert.equal(missing(answer), 1);
+              assert.equal(
+                missing(answer),
+                1,
+                'the unbooked company’s count included another company',
+              );
             },
           );
 
@@ -527,7 +531,11 @@ test(
                 'undeclared',
                 'a voided document dropped out of its period',
               );
-              assert.equal(missing(after), missing(before));
+              assert.equal(
+                missing(after),
+                missing(before),
+                'a void changed the count of its period',
+              );
             },
           );
 
@@ -603,9 +611,11 @@ test(
           );
 
           await t.test('no Books read grant, no answer', async () => {
-            assert.deepEqual(await read(stranger, COMPANY), {
-              kind: 'unavailable',
-            });
+            assert.deepEqual(
+              await read(stranger, COMPANY),
+              { kind: 'unavailable' },
+              'a reader without the Books read grant got an answer',
+            );
           });
 
           await t.test(
@@ -622,7 +632,11 @@ test(
                 from: '2020-05-01',
                 to: '2020-05-31',
               });
-              assert.equal(reasonOf(may, doc.recordId), 'voidNotReversed');
+              assert.equal(
+                reasonOf(may, doc.recordId),
+                'voidNotReversed',
+                'the document was not counted in the period of its document date',
+              );
               const june = await covered(full, COMPANY, {
                 from: '2020-06-01',
                 to: '2020-06-30',
