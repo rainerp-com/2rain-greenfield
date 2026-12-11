@@ -512,6 +512,7 @@ export function renderReleaseDiff(input: {
   for (const sentence of workLogChangeSentences(from, to)) lines.push(sentence);
   // BOOKING-SLOT-UI slice 3: when each booking role may be booked.
   for (const sentence of bookingStatesChangeSentences(from, to))
+    lines.push(sentence);
   for (const plan of from.billingPlans ?? [])
     if (!to.billingPlans?.some((p) => sameVersion(p, plan)))
       lines.push(
