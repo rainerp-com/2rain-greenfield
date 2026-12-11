@@ -30,7 +30,18 @@ import {
   openRoleGuide,
   type GuideAudience,
 } from '../../../packages/customization/src/learn-guide.js';
-import { renderRoleGuidePage } from './role-guide.js';
+import { renderRoleGuidePage, ROLE_GUIDE_HREF } from './role-guide.js';
+import {
+  GUIDE_TOUR_CSP_HASH,
+  GUIDE_TOUR_PARAMETER,
+  guideTourCookie,
+  guideTourDestination,
+  parseGuideTourCookie,
+  parseGuideTourValue,
+  renderGuideTourBanner,
+  safeReturnPath,
+  withGuideTourBanner,
+} from './guide-tour.js';
 import {
   ASSISTANT_PANEL_CSP_HASH,
   withAssistantPanel,
@@ -119,6 +130,39 @@ export type RoleGuideSource = (
   readonly predecessor: CompiledCustomization | null;
   readonly audience: GuideAudience;
 }>;
+
+/**
+ * LEARN-1 S2: the page with the current tour step's banner, when the person
+ * has a tour on and may still read that role's guide; otherwise unchanged.
+ */
+async function withTourOnPage<T extends SurfaceRuntimeResponse>(
+  entry: AuthenticatedRequestRuntimeEntryAdapter,
+  request: IncomingMessage,
+  roleGuide: RoleGuideSource,
+  page: T,
+): Promise<T> {
+  const state = parseGuideTourCookie(request.headers.cookie);
+  if (!state) return page;
+  const task = await entry.run({ headers: request.headers }, async (view) => {
+    const outcome = openRoleGuide({
+      ...(await roleGuide(
+        trustedContextForRequestRuntimeView(view),
+        view.release.releaseId,
+      )),
+      roleKey: state.roleKey,
+    });
+    return outcome.kind === 'guide'
+      ? outcome.guide.document.tasks.find(
+          (candidate) => candidate.taskId === state.taskId,
+        )
+      : undefined;
+  });
+  if (!task || state.step >= task.steps.length) return page;
+  return withGuideTourBanner(
+    page,
+    renderGuideTourBanner(task, state, request.url ?? '/'),
+  );
+}
 
 /** Each measured response's `Server-Timing` value, read as it is written. */
 const serverTimings = new WeakMap<ServerResponse, () => string>();
@@ -265,7 +309,7 @@ async function handleRequest(
     'content-security-policy',
     // `connect-src 'self'` admits only the owned script's same-origin fragment
     // POSTs (ADR-0036 behaviour 7); script, style and form rules are unchanged.
-    `default-src 'none'; script-src '${SURFACE_CLIENT_CSP_HASH}'${assistant ? ` '${ASSISTANT_PANEL_CSP_HASH}'` : ''}; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src ${gateways ? "'self'" : "'none'"}; base-uri 'none'; form-action ${gateways ? "'self'" : "'none'"}; frame-ancestors 'none'`,
+    `default-src 'none'; script-src '${SURFACE_CLIENT_CSP_HASH}'${assistant ? ` '${ASSISTANT_PANEL_CSP_HASH}'` : ''}${roleGuide ? ` '${GUIDE_TOUR_CSP_HASH}'` : ''}; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src ${gateways ? "'self'" : "'none'"}; base-uri 'none'; form-action ${gateways ? "'self'" : "'none'"}; frame-ancestors 'none'`,
   );
   response.setHeader('x-content-type-options', 'nosniff');
 
@@ -677,6 +721,71 @@ async function handleRequest(
       );
       return;
     }
+    // LEARN-1 S2: start, move or end a tour. Only a cookie changes; the
+    // guide decides (C2) whether this person may tour this role's task.
+    if (
+      roleGuide &&
+      request.method === 'GET' &&
+      url.searchParams.has(GUIDE_TOUR_PARAMETER)
+    ) {
+      const role = url.searchParams.get('role') ?? '';
+      const wanted = url.searchParams.get(GUIDE_TOUR_PARAMETER) ?? '';
+      if (wanted === 'end') {
+        response.appendHeader('set-cookie', guideTourCookie(null));
+        writeHtml(response, {
+          statusCode: 303,
+          html: '',
+          location: /^[a-z][a-z0-9-]{0,63}$/u.test(role)
+            ? `${ROLE_GUIDE_HREF}=${role}`
+            : ROLE_GUIDE_HREF,
+        });
+        return;
+      }
+      const state = parseGuideTourValue(
+        `${role}|${wanted}|${url.searchParams.get('step') ?? ''}`,
+      );
+      const result = await entry.run(
+        { headers: request.headers },
+        async (view) => {
+          const inputs = await roleGuide(
+            trustedContextForRequestRuntimeView(view),
+            view.release.releaseId,
+          );
+          const outcome = openRoleGuide({
+            ...inputs,
+            roleKey: state?.roleKey ?? role,
+          });
+          const task =
+            outcome.kind === 'guide' && state
+              ? outcome.guide.document.tasks.find(
+                  (candidate) => candidate.taskId === state.taskId,
+                )
+              : undefined;
+          if (!state || !task || state.step >= task.steps.length)
+            return {
+              ...renderRoleGuidePage(
+                outcome.kind === 'guide'
+                  ? { kind: 'refused', roles: outcome.roles }
+                  : outcome,
+                SURFACE_STYLESHEET.href,
+              ),
+              statusCode: outcome.kind === 'guide' ? 404 : 403,
+            };
+          response.appendHeader('set-cookie', guideTourCookie(state));
+          return {
+            statusCode: 303,
+            html: '',
+            location: guideTourDestination(
+              task,
+              state.step,
+              safeReturnPath(url.searchParams.get('return')),
+            ),
+          };
+        },
+      );
+      writeHtml(response, result);
+      return;
+    }
     // LEARN-1 S1: the read-only role guide. The audience is the request's
     // own principal; the role is a filter the guide decides on (C2).
     if (
@@ -701,7 +810,8 @@ async function handleRequest(
       writeHtml(
         response,
         withLocalDemoIdentity(
-          result,
+          // A tour in progress shows here too, so it can be resumed.
+          await withTourOnPage(entry, request, roleGuide, result),
           demoActors,
           (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
             'buyer',
@@ -883,11 +993,18 @@ async function handleRequest(
           origins.maps.origin,
       );
     }
+    const toured =
+      roleGuide && request.method === 'GET' && page.statusCode === 200
+        ? await withTourOnPage(entry, request, roleGuide, page)
+        : page;
     writeHtml(
       response,
       assistant
-        ? withAssistantPanel(page, workflowApprovals && WORKFLOW_APPROVALS_HREF)
-        : page,
+        ? withAssistantPanel(
+            toured,
+            workflowApprovals && WORKFLOW_APPROVALS_HREF,
+          )
+        : toured,
     );
   } catch (error) {
     if (error instanceof AuthenticationRequiredError) {
