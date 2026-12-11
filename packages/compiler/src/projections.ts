@@ -135,6 +135,7 @@ import {
   REPORT_LINK_GROUP_SURFACE_READER,
   REPORT_MEASURE_READER,
 } from '../../canonical-model/src/declared-report-v2.js';
+import { REPORT_PIVOT_SURFACE_READER } from '../../canonical-model/src/report-pivot.js';
 import { billingReleaseTerms } from '../../canonical-model/src/billing.js';
 import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
@@ -750,6 +751,9 @@ export function lowerBaseProjectionPayloads(
         : 0,
       surfaces.some((s) => s.report?.body.version === 'grouped-report/v3')
         ? REPORT_LINK_GROUP_SURFACE_READER
+        : 0,
+      surfaces.some((s) => s.report?.body.version === 'grouped-report/v4')
+        ? REPORT_PIVOT_SURFACE_READER
         : 0,
       surfaces.some((s) => 'measure' in s && s.measure)
         ? REPORT_MEASURE_READER

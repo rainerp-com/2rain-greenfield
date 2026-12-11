@@ -2,6 +2,7 @@ import { canonicalize, canonicalizeAndHash } from './canonicalize.js';
 import {
   ReportBodyV2Schema,
   ReportBodyV3Schema,
+  ReportBodyV4Schema,
   type LinkedReportBody,
   type MeasureRevision,
   type ReportBodyV2,
@@ -11,6 +12,7 @@ import {
 } from './schemas.js';
 import type { SurfaceList } from './schemas.js';
 import { ageBandProblem } from './grouped-aggregate-v2.js';
+import { pivotChoicesProblem } from './report-pivot-choices.js';
 import {
   baseReportOffer,
   type ReportCatalogSource,
@@ -206,6 +208,8 @@ const v1Shape = (offer: ReportOfferV2, choices: LooseChoices) =>
   offer.grain === 'record' &&
   (choices.grain ?? 'record') === 'record' &&
   choices.dimensions.length > 0 &&
+  !choices.columns &&
+  !choices.subtotals &&
   choices.dimensions.every((d) => d.kind === 'direct' && !d.via) &&
   choices.filters.every((f) => !('via' in f && f.via)) &&
   choices.measures.every(
@@ -289,6 +293,8 @@ export function resolveReportChoicesV2(
       if (problem) return problem;
     }
   }
+  const axisProblem = pivotChoicesProblem(offer, choices, check, add, named);
+  if (axisProblem) return axisProblem;
   for (const filter of choices.filters) {
     const field = add(filter);
     if (
@@ -404,6 +410,13 @@ export function resolveReportChoicesV2(
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .map(([, o]) => o),
   };
+  if (choices.columns || choices.subtotals)
+    return ReportBodyV4Schema.parse({
+      ...body,
+      version: 'grouped-report/v4',
+      ...(choices.columns && { columns: choices.columns }),
+      ...(choices.subtotals && { subtotals: choices.subtotals }),
+    });
   return choices.dimensions.some((d) => d.kind === 'link')
     ? ReportBodyV3Schema.parse({ ...body, version: 'grouped-report/v3' })
     : ReportBodyV2Schema.parse({ ...body, version: 'grouped-report/v2' });
@@ -437,6 +450,10 @@ export function reportBindingProblemV2(
       filters: body.filters,
       measures: body.measures,
       outputs: body.outputs,
+      ...(body.version === 'grouped-report/v4' && {
+        ...(body.columns && { columns: body.columns }),
+        ...(body.subtotals && { subtotals: body.subtotals }),
+      }),
     },
     'stored',
   );
