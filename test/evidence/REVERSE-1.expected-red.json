@@ -22,7 +22,7 @@
     {
       "name": "reverse-needs-obligation",
       "claim": "The writer posts a reversal only for a not-yet-posted obligation naming that original and day (a missing or forged obligation posts nothing).",
-      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "  IF kind = 'reversal' AND NOT EXISTS (SELECT FROM platform.ledger_scheduled_reversals r",
       "replacement": "  IF false AND NOT EXISTS (SELECT FROM platform.ledger_scheduled_reversals r",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "reverse-manual-only",
       "claim": "Only a manual entry is reversible; an opening entry is refused even with an obligation.",
-      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "x.currency_code,x.entry_kind)=(t,e,company,original_entry,currency,'manual')",
       "replacement": "x.currency_code)=(t,e,company,original_entry,currency)",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "reverse-closed-held",
       "claim": "An automatic reversal never posts into a closed date: the writer refuses and the worker holds it.",
-      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "  IF period.closed_through IS NOT NULL AND entry_day <= period.closed_through THEN",
       "replacement": "  IF kind <> 'reversal' AND period.closed_through IS NOT NULL AND entry_day <= period.closed_through THEN",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "reverse-mirror-sides",
       "claim": "The reversal flips every line's side and keeps its account and amount.",
-      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "'side',CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END",
       "replacement": "'side',l.side",
       "test": {
@@ -141,7 +141,7 @@
     {
       "name": "reverse-mirror-cost-sets",
       "claim": "A reversal copies each original line's stored cost-object set, so it takes the cost back off the job.",
-      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "CASE WHEN original_entry IS NOT NULL THEN (original_sets",
       "replacement": "CASE WHEN original_entry IS NOT NULL AND kind = 'posting' THEN (original_sets",
       "test": {
