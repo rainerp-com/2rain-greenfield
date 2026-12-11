@@ -347,14 +347,6 @@ export async function startComposedApplication(
         ...(runtime.documents ? { documents: runtime.documents } : {}),
         ...(assistant ? { assistant } : {}),
         ...(workflows ? { workflowApprovals: workflows.worker } : {}),
-        // LEARN-1 S1: the role guide reads the Customize service's release
-        // loader, so it is served where Customize is (local demo).
-        ...(runtime.identityMode === 'LOCAL_DEMO'
-          ? {
-              roleGuide: async (actor, releaseId) =>
-                (await customize()).guideInputs(actor, releaseId as never),
-            }
-          : {}),
       },
     );
     const listener = server;

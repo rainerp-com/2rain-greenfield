@@ -79,10 +79,6 @@ carries the detail. No packet is chartered from this table without a user ruling
 | `AGENT` | 2026-11-17 | `corepack pnpm agent` from a checkout with a different compiled release installs and activates that release on the dev database instead of refusing. | [AGENT](packets/AGENT.md) |
 | CUSTOMIZE-3 | 2026-11-19 | The Sales order customer credit-limit rule needs a declared customer relation and a currency contract for the compared amounts. | [CUSTOMIZE-3](packets/CUSTOMIZE-3.md) |
 | CUSTOMIZE-3 | 2026-11-19 | The standard purchase order’s received quantity is a posting-derived read value. A tenant comparison against it needs a separately admitted aggregate or read binding under §5.12. | [CUSTOMIZE-3](packets/CUSTOMIZE-3.md) |
-| LEARN-1-S1 | 2026-12-11 | The guide does not list, per lifecycle state, which buttons the role has there (LEARN.md §2 content item 3); a later LEARN slice builds it from the state machines' transitions. | [LEARN-1-S1](packets/LEARN-1-S1.md) |
-| LEARN-1-S1 | 2026-12-11 | The guide lists no workflows or documents the role triggers or receives (LEARN.md §2 content item 5); tasks come from operations only, so a composition-action button is not in the guide either. | [LEARN-1-S1](packets/LEARN-1-S1.md) |
-| LEARN-1-S1 | 2026-12-11 | The guide does not quote a field's declared help text (LEARN.md §1 row "Field help", §2 item 3); fields carry label, required and classified only. | [LEARN-1-S1](packets/LEARN-1-S1.md) |
-| LEARN-1-S1 | 2026-12-11 | The "already holds its access" rule of who may open a guide ignores per-role narrowing, so a person narrowed out of an action can read, as a label, that a smaller role lists it. | [LEARN-1-S1](packets/LEARN-1-S1.md) |
 
 ## TRIAGE — 2026-08-13. Read this before the queue.
 
