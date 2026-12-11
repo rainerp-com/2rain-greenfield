@@ -38,7 +38,6 @@ import {
   LINE_STOCK_DRAFT_CAPABILITY,
   LineStockBinding,
 } from '../../canonical-model/src/line-stock.js';
-import { StructureBinding } from '../../canonical-model/src/structure.js';
 import {
   TIME_CAPABILITY,
   TimeClockOperationBinding,
@@ -200,8 +199,6 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
   readonly documentPosting?: DocumentPostingBinding;
   /** PARTS-FROM-STOCK: the "Lines take stock" binding on a Take draft. */
   readonly lineStock?: LineStockBinding;
-  /** BOM-3a: "Lines can contain another list" on the lines' create. */
-  readonly structure?: StructureBinding;
   /** TIME-CLOCK: the Clock in or Clock out of one time block. */
   readonly timeClock?: TimeClockOperationBinding;
   /** WORK-LOG: the Add log entry of one work-log block. */
@@ -2330,7 +2327,6 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'stockBinding') ? ['stockBinding'] : []),
       ...(Object.hasOwn(value, 'documentPosting') ? ['documentPosting'] : []),
       ...(Object.hasOwn(value, 'lineStock') ? ['lineStock'] : []),
-      ...(Object.hasOwn(value, 'structure') ? ['structure'] : []),
       ...(Object.hasOwn(value, 'timeClock') ? ['timeClock'] : []),
       ...(Object.hasOwn(value, 'workLog') ? ['workLog'] : []),
       ...(Object.hasOwn(value, 'changeApproval') ? ['changeApproval'] : []),
@@ -2563,18 +2559,6 @@ export function assertPinnedOperationDefinition(
       value.tier !== 'o1'
     )
       throw invalid('a line-stock binding rides a Take draft operation');
-  }
-  if (Object.hasOwn(value, 'structure')) {
-    // BOM-3a: the binding rides only its line table's create; a malformed
-    // one refuses the catalog rather than skipping the acyclic check.
-    const parsed = StructureBinding.safeParse(value.structure);
-    if (
-      !parsed.success ||
-      value.effect.kind !== 'createRecordEffect' ||
-      !isRecord(value.effect.entity) ||
-      value.effect.entity.targetId !== parsed.data.lineEntity
-    )
-      throw invalid('a structure binding rides its lines create operation');
   }
   if (
     Object.hasOwn(value, 'timeClock') ||

@@ -23,7 +23,6 @@ import { DocumentGenerationDraft } from './document-generation-draft.js';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
 import { DERIVED_VALUE_DRAFTER_GUIDANCE } from './derived-value.js';
-import { STRUCTURE_DRAFTER_GUIDANCE } from './structure.js';
 import {
   OpenItemPostingChoiceSchema,
   CUSTOMIZATION_CHANGE_MEMBER_KINDS,
@@ -345,13 +344,6 @@ export const DRAFTER_KINDS = {
   addDerivedValue: {
     input: member('addDerivedValue'),
     guidance: DERIVED_VALUE_DRAFTER_GUIDANCE,
-  },
-  // BOM-3a: lines can contain another list of the same record type.
-  declareStructure: {
-    input: member('declareStructure'),
-    guidance: STRUCTURE_DRAFTER_GUIDANCE,
-    // `lines` is an object in another kind's member: one key, one type.
-    hidden: ['lines', 'rollUp'],
   },
   addRecordTemplateBindingRevision: {
     input: z.strictObject({

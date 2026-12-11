@@ -265,7 +265,6 @@ export * from './progress-reader.js';
 export * from './document-tax.js';
 export * from './document-posting.js';
 export * from './line-stock.js';
-export * from './structure.js';
 export * from './time-clock.js';
 export * from './work-log.js';
 export * from './linked-step.js';

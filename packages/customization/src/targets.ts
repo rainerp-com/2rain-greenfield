@@ -11,7 +11,6 @@ import {
 } from './time-clock.js';
 import { workLogTargets, type WorkLogTarget } from './work-log.js';
 import { lineFillOffers, type LineFillOffer } from './line-fill.js';
-import { structureTargets, type StructureTarget } from './structure.js';
 import { linkedStepTargets, type LinkedStepTarget } from './linked-step.js';
 import { lineStockTargets, type LineStockTarget } from './line-stock-draft.js';
 import {
@@ -159,8 +158,6 @@ export interface CustomizationTargets {
   readonly workLogs?: readonly WorkLogTarget[];
   /** BOM-1: record types whose lines can be filled from a linked record. */
   readonly lineFills?: readonly LineFillOffer[];
-  /** BOM-3a: record types whose lines can contain another list. */
-  readonly structures?: readonly StructureTarget[];
   /** TIME-CLOCK: record types that may record time, and the rules in force. */
   readonly timeEntries?: readonly TimeEntriesOffer[];
   readonly timeClockRules?: TimeClockRulesChoices | null;
@@ -1263,7 +1260,6 @@ export function customizationTargets(definition: {
     ...timeClockOffers(definition),
     ...workLogOffers(definition),
     ...lineFillTargets(definition),
-    ...structureOffers(definition),
     ...formOffers(definition),
     ...uploadTargets(definition),
     ...(documentTemplateTargets.length > 0 ? { documentTemplateTargets } : {}),
@@ -1379,14 +1375,6 @@ function timeClockOffers(definition: unknown): {
         }
       : null,
   };
-}
-
-/** BOM-3a: the record types "Lines can contain another list" offers. */
-function structureOffers(definition: unknown): {
-  structures?: readonly StructureTarget[];
-} {
-  const offered = structureTargets(definition);
-  return offered.length ? { structures: offered } : {};
 }
 
 /**
