@@ -458,6 +458,11 @@
           "file": "test/postgres/connection-core.test.ts",
           "name": "the link decides \"already imported\" before the idempotency key",
           "expected": "an already-imported external object was queued again under a new key"
+        },
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "fix 7: an object with no revision rank is never re-queued once linked",
+          "expected": "a linked object with no revision rank was queued again"
         }
       ]
     },
