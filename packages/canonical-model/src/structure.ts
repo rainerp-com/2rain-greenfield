@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { compareCodeUnits } from './diagnostics.js';
 
 /**
  * BOM-3a (`docs/design-notes/BOM-PLANNING.md` §4, design read amendments
@@ -97,7 +98,7 @@ export function structureCatalogTerms(value: unknown): readonly unknown[] {
         operation.lifecycle !== 'retired',
     )
     .map((operation) => [operation.operationId, operation.structure])
-    .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    .sort((a, b) => compareCodeUnits(String(a[0]), String(b[0])));
 }
 
 /** Whether a definition or catalog declares any structure (raises the rung). */
