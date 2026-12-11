@@ -1,0 +1,348 @@
+{
+  "version": 1,
+  "packet": "INV-ENGINE-1",
+  "entries": [
+    {
+      "name": "ie1-half-up",
+      "claim": "Relief rounds once per document and currency, half up on magnitude (I6).",
+      "file": "packages/domain/src/inventory/costing/rational.ts",
+      "original": "const rounded = (2n * magnitude + a.d) / (2n * a.d);",
+      "replacement": "const rounded = (2n * magnitude + a.d - 1n) / (2n * a.d);",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^moving\\ average\\ 40\\.01\\ over\\ four\\ single\\ issues\\ relieves\\ 1000,\\ 1000,\\ 1001,\\ 1000\\ cents$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "moving average 40.01 over four single issues relieves 1000, 1000, 1001, 1000 cents",
+          "expected": "moving-average relief is not half up once per document"
+        }
+      ]
+    },
+    {
+      "name": "ie1-last-unit",
+      "claim": "A document that empties a pool hands over exactly its remaining cents before the rest is rounded (I3).",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "exhausted: sign(remaining) === 0,",
+      "replacement": "exhausted: false,",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^a\\ document\\ that\\ empties\\ one\\ pool\\ hands\\ over\\ exactly\\ its\\ cents\\ before\\ rounding\\ the\\ rest$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "a document that empties one pool hands over exactly its cents before rounding the rest",
+          "expected": "COST_POOL_INVALID"
+        }
+      ]
+    },
+    {
+      "name": "ie1-fifo-oldest",
+      "claim": "FIFO consumes the oldest remaining layer first (I5).",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "compareOrder(older.order, newer.order)",
+      "replacement": "compareOrder(newer.order, older.order)",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^FIFO\\ relieves\\ the\\ oldest\\ layers:\\ 10\\ @\\ 8\\ and\\ 5\\ @\\ 11,\\ ship\\ 12\\ relieves\\ 102\\.00\\ and\\ leaves\\ 3\\ @\\ 11\\.00$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "FIFO relieves the oldest layers: 10 @ 8 and 5 @ 11, ship 12 relieves 102.00 and leaves 3 @ 11.00",
+          "expected": "FIFO did not consume the oldest layer first"
+        }
+      ]
+    },
+    {
+      "name": "ie1-layer-capacity",
+      "claim": "A FIFO layer never gives more minor units than it holds when remainders tie (I5).",
+      "file": "packages/domain/src/inventory/costing/allocate.ts",
+      "original": "if ((left.get(row.bucket) ?? 0n) <= 0n) continue;",
+      "replacement": "if ((left.get(row.bucket) ?? 0n) < -1n) continue;",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^FIFO\\ layer\\ capacity:\\ tied\\ remainders\\ never\\ take\\ more\\ cents\\ than\\ a\\ layer\\ holds$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "FIFO layer capacity: tied remainders never take more cents than a layer holds",
+          "expected": "COSTING_BUCKET_OVERDRAWN"
+        }
+      ]
+    },
+    {
+      "name": "ie1-mirror-layers",
+      "claim": "A mirror restores the stored layers it consumed, not the oldest (I11).",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "consumptions: original.consumptions.map((c) => ({\n      layer: c.layer,",
+      "replacement": "consumptions: original.consumptions.map((c) => ({\n      layer: original.consumptions[0]!.layer,",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^FIFO\\ return\\ after\\ a\\ price\\ change\\ restores\\ the\\ layers\\ it\\ consumed,\\ not\\ the\\ oldest$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "FIFO return after a price change restores the layers it consumed, not the oldest",
+          "expected": "the return restored cost to the wrong layers"
+        }
+      ]
+    },
+    {
+      "name": "ie1-lot-layer",
+      "claim": "FIFO consumes the oldest layer of the lot or serial physically issued (D3).",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "(layer) => line.tracking === null || layer.tracking === line.tracking,",
+      "replacement": "(layer) => line.tracking === null || layer.tracking !== undefined,",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^FIFO\\ consumes\\ the\\ oldest\\ layer\\ of\\ the\\ serial\\ physically\\ issued$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "FIFO consumes the oldest layer of the serial physically issued",
+          "expected": "the serial issued was not the layer relieved"
+        }
+      ]
+    },
+    {
+      "name": "ie1-unknown-not-zero",
+      "claim": "An unknown cost is unvalued quantity and holds the document, never a zero cost.",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "case 'unknown':\n      return null;",
+      "replacement": "case 'unknown':\n      return { currency: 'CAD', minor: 0n };",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^unknown\\ cost\\ is\\ never\\ zero:\\ 8\\ known\\ and\\ 2\\ unknown\\ issue\\ partially\\ covered\\ and\\ hold$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "unknown cost is never zero: 8 known and 2 unknown issue partially covered and hold",
+          "expected": "unknown cost was booked as known"
+        }
+      ]
+    },
+    {
+      "name": "ie1-once-only",
+      "claim": "A movement is valued once only; a retried movement is refused.",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "if (seen.has(line.movement) || book.facts.has(line.movement))",
+      "replacement": "if (seen.has(line.movement))",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^once\\ only:\\ replaying\\ a\\ stored\\ movement\\ is\\ refused\\ and\\ changes\\ nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "once only: replaying a stored movement is refused and changes nothing",
+          "expected": "a replayed movement was valued twice"
+        }
+      ]
+    },
+    {
+      "name": "ie1-mirror-once",
+      "claim": "An original is mirrored once only.",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "if (book.mirrored.has(line.original) || mirroring.has(line.original))",
+      "replacement": "if (mirroring.has(line.original))",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^a\\ mirror\\ restores\\ its\\ original\\ once\\ only$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "a mirror restores its original once only",
+          "expected": "a return was restored twice"
+        }
+      ]
+    },
+    {
+      "name": "ie1-pool-lock",
+      "claim": "The engine values only pools whose company-wide lock the caller holds.",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "if (!context.locks.has(poolLockKey(book.company, itemFor(line))))",
+      "replacement": "if (!context.locks.has(poolLockKey(book.company, itemFor(line))) && false)",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^the\\ engine\\ refuses\\ a\\ pool\\ whose\\ company\\-wide\\ lock\\ the\\ caller\\ does\\ not\\ hold$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "the engine refuses a pool whose company-wide lock the caller does not hold",
+          "expected": "valued without the pool lock"
+        }
+      ]
+    },
+    {
+      "name": "ie1-company-wall",
+      "claim": "A cost book values only documents of its own company.",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "if (document.company !== book.company)",
+      "replacement": "if (document.company !== book.company && false)",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^a\\ document\\ of\\ another\\ company\\ is\\ refused\\ by\\ the\\ cost\\ book$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "a document of another company is refused by the cost book",
+          "expected": "crossed the company wall"
+        }
+      ]
+    },
+    {
+      "name": "ie1-append-order",
+      "claim": "A valued line behind the pool's last stored position is refused.",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "if (last && compareOrder(line.order, last) <= 0)",
+      "replacement": "if (last && compareOrder(line.order, last) < -1)",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^a\\ valued\\ line\\ behind\\ the\\ pool\\ position\\ is\\ refused$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "a valued line behind the pool position is refused",
+          "expected": "a backdated line was inserted behind stored cost"
+        }
+      ]
+    },
+    {
+      "name": "ie1-part-consumed",
+      "claim": "Reversing a receipt whose FIFO layer was partly consumed is refused (amendment 7).",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "!equal(layer.remainingQuantity, layer.quantity) ||",
+      "replacement": "false &&",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^reversing\\ a\\ receipt\\ whose\\ FIFO\\ layer\\ was\\ partly\\ consumed\\ is\\ refused$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "reversing a receipt whose FIFO layer was partly consumed is refused",
+          "expected": "COST_POOL_INVALID"
+        }
+      ]
+    },
+    {
+      "name": "ie1-book-replay",
+      "claim": "Committed state is the replay of the stored facts, never the unrounded scratch (I12).",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "for (const fact of facts) applyFact(items, book.method, fact);",
+      "replacement": "for (const [key, state] of scratch) items.set(key, state);",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^the\\ committed\\ book\\ equals\\ the\\ replay\\ of\\ its\\ stored\\ facts$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "the committed book equals the replay of its stored facts",
+          "expected": "COSTING_FRACTIONAL_MINOR"
+        }
+      ]
+    },
+    {
+      "name": "ie1-wip-remaining",
+      "claim": "A completion relieves W x q / (N - C), not q / N (D7).",
+      "file": "packages/domain/src/inventory/costing/wip.ts",
+      "original": "over(q, minus(pool.planned, state.completed)),",
+      "replacement": "over(q, pool.planned),",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^WIP\\ 100\\.00\\ over\\ a\\ plan\\ of\\ 3\\ completes\\ 33\\.33,\\ 33\\.34,\\ 33\\.33$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "WIP 100.00 over a plan of 3 completes 33.33, 33.34, 33.33",
+          "expected": "completion did not relieve W over the remaining plan"
+        }
+      ]
+    },
+    {
+      "name": "ie1-wip-negative",
+      "claim": "Work in progress never goes below zero (amendment 7).",
+      "file": "packages/domain/src/inventory/costing/wip.ts",
+      "original": "if (balance < 0n)",
+      "replacement": "if (balance < -(10n ** 30n))",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^WIP\\ never\\ goes\\ negative:\\ returning\\ an\\ issue\\ after\\ completion\\ is\\ refused$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "WIP never goes negative: returning an issue after completion is refused",
+          "expected": "WIP went below zero"
+        }
+      ]
+    },
+    {
+      "name": "ie1-wip-zero",
+      "claim": "A completion against zero work in progress is refused (amendment 7).",
+      "file": "packages/domain/src/inventory/costing/wip.ts",
+      "original": "if (balance === 0n)",
+      "replacement": "if (balance < 0n)",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^completion\\ against\\ zero\\ WIP\\ is\\ refused,\\ never\\ a\\ free\\ finished\\ good$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "completion against zero WIP is refused, never a free finished good",
+          "expected": "completed at zero work in progress"
+        }
+      ]
+    },
+    {
+      "name": "ie1-wip-once",
+      "claim": "A WIP step (labour approval, issue) is applied once only.",
+      "file": "packages/domain/src/inventory/costing/wip.ts",
+      "original": "if (pool.facts.some((fact) => fact.id === step.id))",
+      "replacement": "if (pool.facts.some((fact) => fact.id === step.id && false))",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^a\\ WIP\\ step\\ is\\ applied\\ once\\ and\\ only\\ under\\ the\\ WIP\\ lock$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "a WIP step is applied once and only under the WIP lock",
+          "expected": "labour posted twice"
+        }
+      ]
+    },
+    {
+      "name": "ie1-wip-lock",
+      "claim": "WIP moves only under its pool lock.",
+      "file": "packages/domain/src/inventory/costing/wip.ts",
+      "original": "if (!context.locks.has(wipLockKey(pool.company, pool.record)))",
+      "replacement": "if (!context.locks.has(wipLockKey(pool.company, pool.record)) && false)",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^a\\ WIP\\ step\\ is\\ applied\\ once\\ and\\ only\\ under\\ the\\ WIP\\ lock$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "a WIP step is applied once and only under the WIP lock",
+          "expected": "WIP moved without its lock"
+        }
+      ]
+    }
+  ]
+}

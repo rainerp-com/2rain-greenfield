@@ -268,13 +268,12 @@ function wipStep(
         );
       if (state.incomplete) return held('coverage');
       if (live.length > 1) return held('mixedCurrencies');
-      const [entry] = live;
-      if (!entry)
+      const [currency, balance] = live[0] ?? ['', 0n];
+      if (balance === 0n)
         throw new WipRefused(
           'WIP_COMPLETION_ZERO',
           'Completion against zero work in progress.',
         );
-      const [currency, balance] = entry;
       const remaining = minus(pool.planned, state.completed);
       const last = compare(q, remaining) >= 0;
       const relief = last

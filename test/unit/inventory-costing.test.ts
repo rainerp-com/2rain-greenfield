@@ -258,9 +258,14 @@ test('unknown cost is never zero: 8 known and 2 unknown issue partially covered 
 test('once only: replaying a stored movement is refused and changes nothing', () => {
   const line = receive('A', '2', '3');
   const first = post(fresh('movingAverage'), line);
+  // The same movement presented again later (a retried request) is refused.
+  const later = {
+    ...line,
+    order: [...order(line.movement)] as unknown as OrderKey,
+  };
   const again = applyCostDocument(
     first.book,
-    { company: COMPANY, lines: [line] },
+    { company: COMPANY, lines: [later] },
     CONTEXT,
   );
   assert.equal(again.ok, false, 'a replayed movement was valued twice');
@@ -379,8 +384,9 @@ test('mixed currencies in one document hold it', () => {
 
 test('the committed book equals the replay of its stored facts', () => {
   let book = fresh('fifo');
-  book = post(book, receive('A', '3', '1.111')).book;
-  book = post(book, issue('A', '1'), issue('A', '1')).book;
+  book = post(book, receive('A', '3', '0.334')).book; // 100 cents over 3
+  book = post(book, issue('A', '1'), issue('A', '1')).book; // 66.67 -> 67
+  assert.equal(poolView(book, 'A').value.get('CAD')?.minor, 33n);
   const replayed = replayCostBook(COMPANY, 'fifo', [...book.facts.values()]);
   assert.deepEqual(
     poolView(replayed, 'A'),
@@ -562,5 +568,9 @@ test('a WIP step is applied once and only under the WIP lock', () => {
     { kind: 'inflow', id: 'i2', currency: 'CAD', minor: 1n, complete: true },
     { locks: new Set() },
   );
-  assert.equal(unlocked.ok ? '' : unlocked.refusal.code, 'WIP_POOL_NOT_LOCKED');
+  assert.equal(
+    unlocked.ok ? '' : unlocked.refusal.code,
+    'WIP_POOL_NOT_LOCKED',
+    'WIP moved without its lock',
+  );
 });
