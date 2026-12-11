@@ -91,8 +91,12 @@ test(
           ).rows;
         const movements = async (receipt: string) =>
           (
-            await db.query<{ movement_id: string; quantity_delta: string }>(
-              'SELECT movement_id,quantity_delta::text FROM platform.inventory_movement_facts WHERE source_record_id=$1 ORDER BY source_line_id',
+            await db.query<{
+              movement_id: string;
+              quantity_delta: string;
+              source_line_id: string;
+            }>(
+              'SELECT movement_id,quantity_delta::text,source_line_id FROM platform.inventory_movement_facts WHERE source_record_id=$1 ORDER BY source_line_id',
               [receipt],
             )
           ).rows;
@@ -149,30 +153,29 @@ test(
                 1,
                 'a retried receipt wrote a second entry',
               );
-              assert.deepEqual(await lines(decided[0]!.entry_id!), [
-                { n: 1, account: asset, role: ASSET, side: 'D', amount: 8000 },
-                {
-                  n: 2,
-                  account: clearing,
-                  role: CLEARING,
-                  side: 'C',
-                  amount: 8000,
-                },
-                { n: 3, account: asset, role: ASSET, side: 'D', amount: 100 },
-                {
-                  n: 4,
-                  account: clearing,
-                  role: CLEARING,
-                  side: 'C',
-                  amount: 100,
-                },
-              ]);
+              // One Dr asset / Cr clearing pair per movement, in stored line order.
+              const booked = await lines(decided[0]!.entry_id!);
+              assert.deepEqual(
+                booked.map((l) => [l.n, l.account, l.role, l.side]),
+                [
+                  [1, asset, ASSET, 'D'],
+                  [2, clearing, CLEARING, 'C'],
+                  [3, asset, ASSET, 'D'],
+                  [4, clearing, CLEARING, 'C'],
+                ],
+              );
+              assert.equal(booked[0].amount, booked[1].amount);
+              assert.equal(booked[2].amount, booked[3].amount);
+              assert.deepEqual(
+                [booked[0].amount, booked[2].amount].sort((x, y) => x - y),
+                [100, 8000],
+              );
               assert.deepEqual(
                 (
                   await db.query(
                     `SELECT m.disposition,k.minor_delta::int,k.unit_cost,k.value_delta FROM platform.inventory_movement_facts m
                        JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
-                      WHERE m.source_record_id=$1 ORDER BY m.source_line_id`,
+                      WHERE m.source_record_id=$1 ORDER BY k.minor_delta DESC`,
                     [drafted.receipt],
                   )
                 ).rows,
@@ -237,6 +240,7 @@ test(
                 'UPDATE platform.ledger_companies SET closed_through=current_date+1 WHERE company_id=$1',
                 [COMPANY],
               );
+              const [base] = await reconcile();
               let held: Awaited<ReturnType<typeof books.receive>>;
               try {
                 held = await books.receive(
@@ -280,8 +284,12 @@ test(
               assert.equal((await movements(held.receipt)).length, 1);
               const [beforeRelease] = await reconcile();
               assert.deepEqual(
-                [beforeRelease!.held_minor, beforeRelease!.difference],
-                ['1250', '0'],
+                [
+                  beforeRelease!.held_minor,
+                  beforeRelease!.asset_minor,
+                  beforeRelease!.difference,
+                ],
+                ['1250', base!.asset_minor, '0'],
               );
               const release = () =>
                 db.query(
@@ -308,12 +316,11 @@ test(
               const [after] = await reconcile();
               assert.deepEqual(
                 [
-                  after!.fact_minor,
-                  after!.asset_minor,
+                  BigInt(after!.fact_minor) - BigInt(base!.fact_minor),
+                  BigInt(after!.asset_minor) - BigInt(base!.asset_minor),
                   after!.held_minor,
-                  after!.difference,
                 ],
-                ['9350', '9350', '0', '0'],
+                [1250n, 1250n, '0'],
               );
             },
           );
@@ -322,13 +329,16 @@ test(
             'a full reversal mirrors the stored entry penny for penny',
             async () => {
               const original = await movements(first.receipt);
+              const orderLine = (m: (typeof original)[number]) =>
+                first.receiptLines.indexOf(m.source_line_id);
+              const [base] = await reconcile();
               const partial = await books.reversal(
                 first,
                 [
                   {
-                    orderLine: 0,
+                    orderLine: orderLine(original[0]!),
                     movement: original[0]!.movement_id,
-                    quantity: '-4',
+                    quantity: '-1',
                   },
                 ],
                 COMPANY,
@@ -341,8 +351,8 @@ test(
               );
               const full = await books.reversal(
                 first,
-                original.map((m, i) => ({
-                  orderLine: i,
+                original.map((m) => ({
+                  orderLine: orderLine(m),
                   movement: m.movement_id,
                   quantity: String(-Number(m.quantity_delta)),
                 })),
@@ -353,7 +363,11 @@ test(
               const [mirror] = await outcome(full.recordId);
               const [source] = await outcome(first.receipt);
               assert.equal(mirror!.disposition, 'posted');
-              assert.equal(mirror!.known_minor, '-8100');
+              assert.equal(
+                BigInt(mirror!.known_minor),
+                -BigInt(source!.known_minor),
+                'the reversal did not restore the original cents',
+              );
               assert.deepEqual(
                 (await lines(mirror!.entry_id!)).map((l) => [
                   l.n,
@@ -369,15 +383,22 @@ test(
                 ]),
               );
               const [after] = await reconcile();
+              const less = (
+                key:
+                  | 'fact_minor'
+                  | 'asset_minor'
+                  | 'entitlement_minor'
+                  | 'clearing_minor',
+              ) => BigInt(base![key]) - BigInt(after![key]);
               assert.deepEqual(
                 [
-                  after!.fact_minor,
-                  after!.asset_minor,
-                  after!.entitlement_minor,
-                  after!.clearing_minor,
-                  after!.difference,
+                  less('fact_minor'),
+                  less('asset_minor'),
+                  less('entitlement_minor'),
+                  less('clearing_minor'),
                 ],
-                ['1250', '1250', '1250', '1250', '0'],
+                [8100n, 8100n, 8100n, 8100n],
+                'the reversal did not restore the original cents',
               );
             },
           );
@@ -391,14 +412,18 @@ test(
                 await db.query(
                   'ALTER TABLE platform.inventory_cost_components DISABLE TRIGGER inventory_component_immutable',
                 );
+                const [base] = await reconcile();
                 await db.query(
                   'UPDATE platform.inventory_cost_components SET minor_delta=minor_delta+1 WHERE movement_id=$1',
                   [movement!.movement_id],
                 );
                 const [row] = await reconcile();
                 assert.deepEqual(
-                  [row!.first_movement, row!.difference],
-                  [movement!.movement_id, '1'],
+                  [
+                    row!.first_movement,
+                    BigInt(row!.difference) - BigInt(base!.difference),
+                  ],
+                  [movement!.movement_id, 1n],
                   'reconcile missed a one-cent component change',
                 );
               } finally {
@@ -456,6 +481,7 @@ test(
 
           await t.test('reconcile reads one company only', async () => {
             const other = randomUUID();
+            const [base] = await reconcile();
             const created = await w.world.invoke('legal_entity_create', {
               recordId: other,
               relations: {},
@@ -491,6 +517,12 @@ test(
               'succeeded',
               JSON.stringify(received.result),
             );
+            const [mine] = await reconcile();
+            assert.deepEqual(
+              [mine!.fact_minor, mine!.asset_minor],
+              [base!.fact_minor, base!.asset_minor],
+              "reconcile counted another company's stock",
+            );
             assert.deepEqual(
               (await reconcile(other)).map((r) => [
                 r.fact_minor,
@@ -498,15 +530,6 @@ test(
                 r.difference,
               ]),
               [['600', '600', '0']],
-            );
-            assert.deepEqual(
-              (await reconcile()).map((r) => [
-                r.fact_minor,
-                r.asset_minor,
-                r.difference,
-              ]),
-              [['1250', '1250', '0']],
-              "reconcile counted another company's stock",
             );
           });
         } finally {

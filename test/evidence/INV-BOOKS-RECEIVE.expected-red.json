@@ -1,0 +1,142 @@
+{
+  "version": 1,
+  "packet": "INV-BOOKS-RECEIVE",
+  "entries": [
+    {
+      "name": "books-one-rounding",
+      "claim": "A receipt's actual cost is rounded once per document and currency, residual cents by largest remainder: 10 @ 8.00 plus 3 @ 0.3333 books 81.00, not 80.99.",
+      "file": "db/migrations/0141_stock_books_receive.sql",
+      "original": "round(sum(exact) OVER ())-sum(floor_minor) OVER () AS residual",
+      "replacement": "0 AS residual",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a confirmed receipt books inventory and clearing to the cent",
+          "expected": "the receipt did not book its cost once per document"
+        }
+      ]
+    },
+    {
+      "name": "books-unknown-cost",
+      "claim": "An unknown cost (or currency) refuses before anything commits; it never reaches the books (X22 A12, amendment 12).",
+      "file": "db/migrations/0141_stock_books_receive.sql",
+      "original": "IF valued AND EXISTS (SELECT FROM jsonb_each(image->'lines') x(k,v) WHERE v->>'reversal' IS NULL",
+      "replacement": "IF false AND valued AND EXISTS (SELECT FROM jsonb_each(image->'lines') x(k,v) WHERE v->>'reversal' IS NULL",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "unknown cost and mixed currencies refuse before anything commits",
+          "expected": "an unpriced receipt reached the books"
+        }
+      ]
+    },
+    {
+      "name": "books-closed-ledger-hold",
+      "claim": "A closed ledger day commits the stock and holds the journal, with zero writer calls (X22 Q2, amendment 12).",
+      "file": "db/migrations/0141_stock_books_receive.sql",
+      "original": "IF books.closed_through IS NOT NULL AND north_star_internal.ledger_business_day(c,instant)<=books.closed_through THEN held:='ledgerClosed';",
+      "replacement": "IF false AND books.closed_through IS NOT NULL AND north_star_internal.ledger_business_day(c,instant)<=books.closed_through THEN held:='ledgerClosed';",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a closed ledger day commits stock and holds the journal with zero writer calls",
+          "expected": "a closed ledger day refused the stock"
+        }
+      ]
+    },
+    {
+      "name": "books-partial-reversal",
+      "claim": "An enrolled company refuses a partial compensation: only a full mirror of one booked receipt reaches the books (X22:101).",
+      "file": "db/migrations/0141_stock_books_receive.sql",
+      "original": "IF EXISTS (SELECT FROM (SELECT o.movement_id,o.quantity_delta,o.disposition,o.effect",
+      "replacement": "IF false AND EXISTS (SELECT FROM (SELECT o.movement_id,o.quantity_delta,o.disposition,o.effect",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a full reversal mirrors the stored entry penny for penny",
+          "expected": "a partial reversal reached the books"
+        }
+      ]
+    },
+    {
+      "name": "books-mirror-cents",
+      "claim": "A full reversal negates the stored components, so stock value and the mirrored entry restore the original cents (I11).",
+      "file": "db/migrations/0141_stock_books_receive.sql",
+      "original": "SELECT t,e,c,m.movement_id,k.currency,k.minor_scale,-k.minor_delta,",
+      "replacement": "SELECT t,e,c,m.movement_id,k.currency,k.minor_scale,k.minor_delta,",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a full reversal mirrors the stored entry penny for penny",
+          "expected": "the reversal did not restore the original cents"
+        }
+      ]
+    },
+    {
+      "name": "books-reconcile-names-cent",
+      "claim": "Reconcile names the movement whose stored component differs from its booked line by one cent (amendment 13).",
+      "file": "db/migrations/0141_stock_books_receive.sql",
+      "original": "AND l.amount=abs(f.minor) AND",
+      "replacement": "AND l.amount=l.amount AND",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "reconcile names a one-cent change in a stored component",
+          "expected": "reconcile missed a one-cent component change"
+        }
+      ]
+    },
+    {
+      "name": "books-reconcile-company",
+      "claim": "Reconcile reads one company: another enrolled company's receipt never enters its facts (amendment 13).",
+      "file": "db/migrations/0141_stock_books_receive.sql",
+      "original": "WHERE (m.tenant_id,m.environment_id,m.company_id)=(t,e,c)),",
+      "replacement": "WHERE (m.tenant_id,m.environment_id)=(t,e)),",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "reconcile reads one company only",
+          "expected": "reconcile counted another company's stock"
+        }
+      ]
+    },
+    {
+      "name": "books-negative-policy",
+      "claim": "An enrolled company cannot change negative stock away from reject (D9, amendment 14).",
+      "file": "db/migrations/0141_stock_books_receive.sql",
+      "original": "ELSIF NEW.negative_stock<>'reject' THEN",
+      "replacement": "ELSIF false THEN",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "an enrolled company keeps negative stock refused",
+          "expected": "an enrolled company allowed negative stock"
+        }
+      ]
+    }
+  ]
+}

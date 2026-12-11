@@ -121,16 +121,22 @@ export function stockReceipts(w: World, supplier: string) {
       'initial',
       effectiveAt,
     );
+    const receiptLines = [];
     for (const [index, line] of lines.entries())
-      await receiptLine(
-        company,
-        receipt.recordId,
-        orderLines[index]!,
-        index,
-        line,
-        null,
+      receiptLines.push(
+        (
+          await receiptLine(
+            company,
+            receipt.recordId,
+            orderLines[index]!,
+            index,
+            line,
+            null,
+          )
+        ).recordId,
       );
     return {
+      receiptLines,
       order: order.recordId,
       receipt: receipt.recordId,
       orderLines,
