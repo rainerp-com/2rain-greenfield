@@ -196,3 +196,7 @@ FOR THE OWNER
 
 ## Orchestrator ruling (2026-12-11)
 GO, 34 amendments adopted. Wave 1 launched now from origin/packet/TRAIN-3: SCHED-1, SCHED-2a (against the section 2.1 signature; merges after SCHED-1), SCHED-4a. SCHED-3a HELD for the owner yes on D2/D3 (an unattended run acts as its own robot account on behalf of the person who set it up, with only that person current rights, and stops when they lose access; identity ruling, AGENTS STOP (a)) and for AI-EMPLOYEE-S1 on main; the owner is asked now. RECUR-1 (GL-CLOSE-FX) waits for SCHED-2b and 3a as wave 3 says. Lawyer: emailed/kept scheduled reports. Accountant: a missed monthly journal is created late but dated on its original day.
+
+## Owner decision addendum (2026-12-11)
+Owner reply ~03:26Z, verbatim: "Yes, as recommended" (answering: "Should scheduled jobs run as a robot account with only their creator's current rights?").
+D2/D3 APPROVED: an unattended scheduled run acts as its own robot account on behalf of the person who set it up, with only that person's current rights, and stops when they lose access. SCHED-3a is no longer held for the owner; it still waits for SCHED-2a and AI-EMPLOYEE-S1 on main, and it carries the identity ADR text itself.
