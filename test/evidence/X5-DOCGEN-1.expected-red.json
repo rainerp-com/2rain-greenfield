@@ -157,24 +157,6 @@
       ]
     },
     {
-      "name": "docgen1-bill-accepted",
-      "claim": "Refusal S36b: the bill target is refused by name until slice 2.",
-      "file": "packages/customization/src/apply/document-generation.ts",
-      "original": "  if (patch.target.kind !== 'create') return invalid(BILL_NOT_YET);\n",
-      "replacement": "  if (patch.target.kind === ('none' as string)) return invalid(BILL_NOT_YET);\n",
-      "test": {
-        "files": ["test/unit/docgen-customize.test.ts"],
-        "namePattern": "^D11: each refusal"
-      },
-      "kills": [
-        {
-          "file": "test/unit/docgen-customize.test.ts",
-          "name": "D11: each refusal in its plain sentence",
-          "expected": "the bill target \\(S36b, slice 2\\)"
-        }
-      ]
-    },
-    {
       "name": "docgen1-lock-dropped",
       "claim": "C1/P1 (repeated record): the generation key is a transaction lock taken inside the create; without it concurrent presses on one inspection each create a repair order.",
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",

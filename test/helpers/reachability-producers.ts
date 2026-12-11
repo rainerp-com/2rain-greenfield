@@ -48,6 +48,7 @@ export const reachabilityProducers = [
     'test/unit/document-template-draft.test.ts',
     'test/unit/link-set-later.test.ts',
     'test/unit/link-set-dependents.test.ts',
+    'test/unit/docgen-bill-customize.test.ts',
     'test/unit/calculated-display.test.ts',
     'test/unit/close-fixture-app.test.ts',
     'test/unit/canonical-model/diagnostic-ordering.test.ts',
@@ -257,6 +258,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-76', 'postgres', 'test:postgres:76'),
   // LINK-SET-LATER-S2: shard 77.
   postgresSuiteProducer('postgres-77', 'postgres', 'test:postgres:77'),
+  // X5-DOCGEN-2: shard 78 (docgen-bill, one tenant install, about 420 s).
+  postgresSuiteProducer('postgres-78', 'postgres', 'test:postgres:78'),
   // SIGN-SLOT-CUSTOMIZE-S2: shard 79 (77-78 are held by parallel lanes).
   postgresSuiteProducer('postgres-79', 'postgres', 'test:postgres:79'),
   // LINKED-STEP-S2: shard 80 (76-79 are held by parallel lanes).

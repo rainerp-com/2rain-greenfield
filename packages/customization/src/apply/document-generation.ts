@@ -23,6 +23,7 @@ import {
   deriveGenerationIds,
   type DeclareDocumentGeneration,
 } from '../document-generation.js';
+import { relaxDraftedDocumentFields } from './billing-binding.js';
 import { recordComposition } from './editor.js';
 import {
   type Json,
@@ -46,7 +47,7 @@ const ref = (kind: string, targetId: string) => ({
 const rows = (authored: Json, key: string): Json[] =>
   Array.isArray(authored[key]) ? (authored[key] as Json[]) : [];
 
-/** Slice 2 bills lines onto an invoice; this version says so (S36b). */
+/** Kept for the drafter's refusal list (slice 1 refused bill by name). */
 export const BILL_NOT_YET =
   'Billing lines onto an invoice is not available yet; a later version adds it.';
 
@@ -54,13 +55,19 @@ export function declareDocumentGeneration(
   authored: Json,
   patch: DeclareDocumentGeneration,
 ): Outcome | null {
-  if (patch.target.kind !== 'create') return invalid(BILL_NOT_YET);
   const target = patch.target;
+  // The record the grant and the confirmation are copied from: the created
+  // type's, or (bill) the invoice type's.
+  const made = target.kind === 'create' ? target.entity : target.document;
   const entities = rows(authored, 'entities');
   const source = entities.find((e) => e.entityId === patch.source);
-  const created = entities.find((e) => e.entityId === target.entity);
+  const created = entities.find((e) => e.entityId === made);
   if (!source || !created)
-    return invalid('Choose two company-owned record types you built.');
+    return invalid(
+      target.kind === 'create'
+        ? 'Choose two company-owned record types you built.'
+        : 'Choose a company-owned record type you built and an invoice type.',
+    );
   const namespace = patch.source.split(':')[0]!;
   const generated = (entityId: string, kind: string, suffix: string) =>
     `${entityId.split(':')[0]}:${kind}.${localOf(entityId)}_${suffix}`;
@@ -70,10 +77,10 @@ export function declareDocumentGeneration(
     (q) => q.queryId === generated(patch.source, 'query', 'get'),
   );
   const createOp = operations.find(
-    (o) => o.operationId === generated(target.entity, 'operation', 'create'),
+    (o) => o.operationId === generated(made, 'operation', 'create'),
   );
   const createGrant = permissions.find(
-    (p) => p.permissionId === generated(target.entity, 'permission', 'create'),
+    (p) => p.permissionId === generated(made, 'permission', 'create'),
   );
   const update = operations.find(
     (o) => o.operationId === generated(patch.source, 'operation', 'update'),
@@ -118,8 +125,12 @@ export function declareDocumentGeneration(
     operationId: ids.operationId,
     label: patch.label,
     tier: 'o1',
-    // Q4: Raise is confirmed as the target's own create is.
-    confirmation: createOp.confirmation ?? 'none',
+    // Q4: Raise is confirmed as the target's own create is; Bill always by
+    // a person (§4, D7).
+    confirmation:
+      target.kind === 'bill'
+        ? 'humanRequired'
+        : (createOp.confirmation ?? 'none'),
     permission: ref('permissionReference', ids.permissionId),
     readBack: ref('queryReference', String(get.queryId)),
     effect: {
@@ -150,27 +161,43 @@ export function declareDocumentGeneration(
       schemaVersion: version,
       supportStatus: 'supported',
     });
-  const declaration: DocumentGenerationDeclaration = {
-    schemaVersion: 'v6',
-    operationId: ids.operationId,
-    label: patch.label,
-    sourceEntityId: patch.source,
-    ...(patch.gate && { gateStateIds: patch.gate.states }),
-    target: {
-      kind: 'create',
-      entityId: target.entity,
-      backLinkRelationId: target.backLink,
-      header: target.header,
-      ...(target.lines && {
-        lines: {
-          fromRelationId: target.lines.from,
-          toRelationId: target.lines.to,
-          map: target.lines.map,
-        },
-      }),
-      repeat: target.repeat,
-    },
-  };
+  let declaration: DocumentGenerationDeclaration;
+  if (target.kind === 'create')
+    declaration = {
+      schemaVersion: 'v6',
+      operationId: ids.operationId,
+      label: patch.label,
+      sourceEntityId: patch.source,
+      ...(patch.gate && { gateStateIds: patch.gate.states }),
+      target: {
+        kind: 'create',
+        entityId: target.entity,
+        backLinkRelationId: target.backLink,
+        header: target.header,
+        ...(target.lines && {
+          lines: {
+            fromRelationId: target.lines.from,
+            toRelationId: target.lines.to,
+            map: target.lines.map,
+          },
+        }),
+        repeat: target.repeat,
+      },
+    };
+  else {
+    const bill = billDeclaration(work, patch, target);
+    if (typeof bill === 'string') return invalid(bill);
+    declaration = {
+      schemaVersion: 'v6',
+      operationId: ids.operationId,
+      label: patch.label,
+      sourceEntityId: patch.source,
+      ...(patch.gate && { gateStateIds: patch.gate.states }),
+      target: bill.target,
+    };
+    // W4, door D2: the invoice's name and line number, as Billing relaxes them.
+    relaxDraftedDocumentFields(work, target.document, bill.lineEntityId);
+  }
   ((work.documentGenerations ??= []) as Json[]).push(
     declaration as unknown as Json,
   );
@@ -198,7 +225,10 @@ export function declareDocumentGeneration(
   actions.push({
     actionId: taskId,
     label: patch.label,
-    description: `Create a ${String(created.label)} from this ${sourceLabel}.`,
+    description:
+      target.kind === 'create'
+        ? `Create a ${String(created.label)} from this ${sourceLabel}.`
+        : `Bill this ${sourceLabel}'s lines onto an ${String(created.label)}.`,
     orderKey: nextOrder(actions),
     conditions: [],
     inputs: [],
@@ -228,4 +258,90 @@ export function declareDocumentGeneration(
   if (problem) return invalid(problem);
   for (const key of Object.keys(work)) authored[key] = work[key];
   return null;
+}
+
+type BillMember = Extract<
+  DeclareDocumentGeneration['target'],
+  { kind: 'bill' }
+>;
+
+/**
+ * The compiled `bill` target from the member: the role map's choices named
+ * by label or ID are recorded by option ID; the gate states are the default
+ * hold states (N5). Everything else is checked by the shared binder.
+ */
+function billDeclaration(
+  work: Json,
+  patch: DeclareDocumentGeneration,
+  bill: BillMember,
+):
+  | string
+  | {
+      readonly target: Extract<
+        DocumentGenerationDeclaration['target'],
+        { kind: 'bill' }
+      >;
+      readonly lineEntityId: string;
+    } {
+  if (bill.gatherFrom !== undefined)
+    return 'Gathering onto one invoice is not available yet; a later version adds it.';
+  const item = rows(work, 'openItems').find(
+    (i) => i.entityId === bill.document,
+  );
+  const docLines = item?.lines as Json | undefined;
+  const lineRelation =
+    docLines &&
+    rows(work, 'relations').find((r) => r.relationId === docLines.relationId);
+  const lineEntityId = (lineRelation?.sourceEntity as Json | undefined)
+    ?.targetId;
+  if (typeof lineEntityId !== 'string')
+    return 'Choose an invoice type: a receivable with lines.';
+  const role = bill.lines.role;
+  let compiledRole:
+    | { roleId: string }
+    | { fieldId: string; map: { optionId: string; roleId: string }[] }
+    | undefined;
+  if (role && 'fieldId' in role) {
+    const field = rows(work, 'fields').find((f) => f.fieldId === role.fieldId);
+    const fieldType = field?.fieldType as Json | undefined;
+    if (fieldType?.kind !== 'enumFieldType') {
+      const line = rows(work, 'entities').find(
+        (e) => e.entityId === (field?.entity as Json | undefined)?.targetId,
+      );
+      return `Choose a choice field of ${String(line?.label ?? 'the lines')} for the posting role.`;
+    }
+    const options = (fieldType.options ?? []) as Json[];
+    const map: { optionId: string; roleId: string }[] = [];
+    for (const entry of role.map) {
+      const option = options.find(
+        (o) => o.optionId === entry.value || o.label === entry.value,
+      );
+      if (!option)
+        return `${entry.value} is not a choice of ${String(field?.label ?? 'that field')}.`;
+      map.push({ optionId: String(option.optionId), roleId: entry.roleId });
+    }
+    compiledRole = { fieldId: role.fieldId, map };
+  } else if (role) compiledRole = { roleId: role.roleId };
+  const holdStates = bill.holdStates ?? patch.gate?.states;
+  return {
+    lineEntityId,
+    target: {
+      kind: 'bill',
+      documentEntityId: bill.document,
+      counterpartyRelationId: bill.counterparty,
+      currency: bill.currency,
+      lines: {
+        kind: 'relation',
+        relationId: bill.lines.relation,
+        amountFieldId: bill.lines.amount,
+        ...(compiledRole && { role: compiledRole }),
+        ...(bill.lines.taxCode && { taxCode: bill.lines.taxCode }),
+        ...(bill.lines.copy?.length && { copy: bill.lines.copy }),
+        ...(bill.lines.lock && { lock: bill.lines.lock }),
+      },
+      earned: bill.earned,
+      ...(bill.fence?.length && { fenceFieldIds: bill.fence }),
+      ...(holdStates?.length && { holdStateIds: holdStates }),
+    },
+  };
 }
