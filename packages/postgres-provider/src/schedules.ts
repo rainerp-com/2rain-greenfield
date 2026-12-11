@@ -17,10 +17,15 @@ import type { Pool, PoolClient } from 'pg';
 import type { TrustedRequestContext } from '@north-star/runtime';
 
 import {
+  isScheduleRefusal,
   runSchedulePass,
   ScheduleRefusal,
+  scheduleKindPolicy,
   scheduleNextFrom,
+  scheduleOccurrencesThrough,
   type ClaimedOccurrence,
+  type ScheduleKindPolicy,
+  type ScheduleNext,
   type ScheduleCalendarVersion,
   type ScheduleRecurrence,
   type ScheduleScope,
@@ -82,10 +87,12 @@ export function postgresScheduleWorkPort(pool: Pool): ScheduleWorkPort {
             due_at: Date;
             lease_token: string | null;
             attempts: number;
+            retries: number;
             advance: boolean;
+            decided_at: Date;
           }>(
             `SELECT company_id, schedule_id, kind, revision, recurrence, payload, occurrence_key::text AS occurrence_key,
-                  due_at, lease_token, attempts, advance
+                  due_at, lease_token, attempts, retries, advance, decided_at
              FROM platform.schedule_claim_due(1, $1)`,
             [at],
           );
@@ -101,7 +108,9 @@ export function postgresScheduleWorkPort(pool: Pool): ScheduleWorkPort {
             dueAt: row.due_at,
             leaseToken: row.lease_token,
             attempts: row.attempts,
+            retries: row.retries,
             advance: row.advance,
+            decidedAt: row.decided_at,
           }));
           const settled: ClaimedOccurrence[] = [];
           for (const occurrence of claimed) {
@@ -122,14 +131,28 @@ export function postgresScheduleWorkPort(pool: Pool): ScheduleWorkPort {
                   )
                 ).rows,
               );
-              await advance(
-                client,
-                occurrence,
-                decideNext(occurrence, calendar),
-              );
+              // The recurrence is pure: whatever it throws is a decided answer.
+              let next: ScheduleNext;
+              try {
+                next = decideNext(occurrence, calendar);
+              } catch (error) {
+                throw error instanceof ScheduleRefusal
+                  ? error
+                  : new ScheduleRefusal('schedule.recurrenceThrew');
+              }
+              const run = await advance(client, occurrence, next);
               await client.query('RELEASE SAVEPOINT schedule_advance');
-              settled.push(occurrence);
+              // Catch-up may skip the claimed occurrence and run a later one.
+              settled.push(
+                run
+                  ? { ...occurrence, ...run }
+                  : { ...occurrence, leaseToken: null },
+              );
             } catch (error) {
+              // Confirm item 13: only a refusal steps past; a transient error
+              // (a timeout, a lost connection) rolls the whole claim back and
+              // the schedule is simply claimed again on a later pass.
+              if (!isScheduleRefusal(error)) throw error;
               await client.query('ROLLBACK TO SAVEPOINT schedule_advance');
               await client.query(
                 'SELECT platform.schedule_step_past($1, $2, $3::date, $4, $5)',
@@ -174,27 +197,55 @@ export function postgresScheduleWorkPort(pool: Pool): ScheduleWorkPort {
 
 /** The recorded reason a schedule was stepped past: a refusal code, never free text. */
 function stepPastCode(error: unknown): string {
-  if (error instanceof ScheduleRefusal) return error.code;
-  const message = error instanceof Error ? error.message : '';
-  return /^schedule\.[a-zA-Z]{1,55}$/u.exec(message)?.[0] ?? 'advance.threw';
+  return error instanceof ScheduleRefusal
+    ? error.code
+    : (error as Error).message;
 }
 
+/**
+ * Store the next occurrence and the backlog (SCHED-2b catch-up); returns the
+ * occurrence to run now, if any (the claimed one, or a later one when catch-up
+ * skipped it).
+ */
 async function advance(
   client: PoolClient,
   occurrence: ClaimedOccurrence,
-  next: ReturnType<typeof scheduleNextFrom>,
-) {
-  await client.query(
-    'SELECT platform.schedule_advance($1, $2, $3::date, $4::date, $5, $6)',
+  next: ScheduleNext,
+): Promise<Pick<
+  ClaimedOccurrence,
+  'occurrenceKey' | 'dueAt' | 'leaseToken' | 'attempts'
+> | null> {
+  const missed = next.missed ?? [];
+  const { rows } = await client.query<{
+    occurrence_key: string;
+    due_at: Date;
+    lease_token: string;
+    attempts: number;
+  }>(
+    `SELECT occurrence_key::text AS occurrence_key, due_at, lease_token, attempts
+       FROM platform.schedule_advance($1, $2, $3::date, $4, $5::date[], $6::timestamptz[], $7, $8::date, $9, $10)`,
     [
       occurrence.companyId,
       occurrence.scheduleId,
       occurrence.occurrenceKey,
+      occurrence.leaseToken,
+      missed.map((o) => o.key),
+      missed.map((o) => o.dueAt),
+      next.notListed ?? 0,
       next.next?.key ?? null,
       next.next?.dueAt ?? null,
       next.next ? null : next.unarmed,
     ],
   );
+  const row = rows[0];
+  return row
+    ? {
+        occurrenceKey: row.occurrence_key,
+        dueAt: row.due_at,
+        leaseToken: row.lease_token,
+        attempts: row.attempts,
+      }
+    : null;
 }
 
 /** The registration `startWorkflowScheduler` takes (a function of the worker pool). */
@@ -231,9 +282,23 @@ export interface ScheduleSummary {
   readonly nextDueAt: Date | null;
 }
 
+/** One pause, resume, end or retry of a schedule (SCHED-2b), newest first. */
+export interface ScheduleAction {
+  readonly action: 'pause' | 'resume' | 'end' | 'retry';
+  readonly occurrenceKey: string | null;
+  readonly retryNumber: number | null;
+  readonly previousState: string;
+  readonly previousOutcome: unknown;
+  readonly skipped: number;
+  readonly notListed: number;
+}
+
 /** The runtime's schedule store: a person's own schedules in one company. */
 export class PostgresSchedules {
-  private readonly kinds: ReadonlySet<string>;
+  private readonly kinds: ReadonlyMap<
+    string,
+    ReturnType<typeof scheduleKindPolicy>
+  >;
   /**
    * @param clock The instant the first occurrence is computed after; timing
    *   tests inject it (AGENTS §5). It can push the arming later, never earlier:
@@ -243,15 +308,32 @@ export class PostgresSchedules {
   constructor(
     private readonly pool: Pool,
     private readonly recurrence: ScheduleRecurrence,
-    kinds: readonly string[],
+    kinds: readonly (string | ScheduleKindPolicy)[],
     private readonly clock?: () => Date,
   ) {
-    this.kinds = new Set(kinds);
+    this.kinds = new Map(
+      kinds.map((kind) => {
+        const policy = scheduleKindPolicy(kind);
+        return [policy.id, policy];
+      }),
+    );
+  }
+
+  /** The instant a save or resume arms after: its transaction, or a later injected clock. */
+  private async armedAfter(client: PoolClient): Promise<Date> {
+    const armed = (
+      await client.query<{ armed: Date }>(
+        'SELECT transaction_timestamp() AS armed',
+      )
+    ).rows[0]!.armed;
+    const injected = this.clock?.().getTime() ?? Number.NEGATIVE_INFINITY;
+    return new Date(Math.max(armed.getTime(), injected));
   }
 
   /** Create or revise; armed at the save's own transaction instant (no back-firing). */
   save(person: TrustedRequestContext, input: ScheduleSaveInput) {
-    if (!this.kinds.has(input.kind))
+    const policy = this.kinds.get(input.kind);
+    if (!policy)
       return Promise.reject(new ScheduleRefusal('schedule.kindUnknown'));
     return withTrustedRequestTransaction(this.pool, person, async (client) => {
       const armed = (
@@ -272,7 +354,7 @@ export class PostgresSchedules {
       const next = scheduleNextFrom(
         this.recurrence(input.rule, calendar, null, after),
       );
-      return (
+      const revision = (
         await client.query<{ revision: number }>(
           'SELECT platform.schedule_save($1, $2, $3, $4, $5, $6, $7::date, $8, $9) AS revision',
           [
@@ -288,6 +370,183 @@ export class PostgresSchedules {
           ],
         )
       ).rows[0]!.revision;
+      // SCHED-2b: a new schedule takes its kind's catch-up policy.
+      if (input.expectedRevision === 0)
+        await client.query(
+          "SELECT platform.schedule_set_catch_up($1, $2, $3, $4::integer * interval '1 minute', $5)",
+          [
+            input.companyId,
+            input.scheduleId,
+            policy.catchUp,
+            policy.staleAfterMinutes,
+            policy.backlogLimit,
+          ],
+        );
+      return revision;
+    });
+  }
+
+  /** SCHED-2b: nothing of a paused schedule fires; what was waiting is skipped. */
+  pause(person: TrustedRequestContext, companyId: string, scheduleId: string) {
+    return this.act(person, 'schedule_pause', companyId, scheduleId);
+  }
+
+  /** SCHED-2b: final; an ended schedule is never saved, resumed or run again. */
+  end(person: TrustedRequestContext, companyId: string, scheduleId: string) {
+    return this.act(person, 'schedule_end', companyId, scheduleId);
+  }
+
+  /**
+   * SCHED-2b: armed again now; the dates that fell while it was paused (or
+   * suspended) are recorded skipped and never fire (GL amendment 30, D8).
+   */
+  resume(person: TrustedRequestContext, companyId: string, scheduleId: string) {
+    return withTrustedRequestTransaction(this.pool, person, async (client) => {
+      const after = await this.armedAfter(client);
+      const stored = (
+        await client.query<{
+          recurrence: unknown;
+          next_key: string | null;
+          next_due_at: Date | null;
+        }>(
+          `SELECT recurrence, next_key::text AS next_key, next_due_at
+             FROM platform.schedule_list($1) WHERE schedule_id = $2`,
+          [companyId, scheduleId],
+        )
+      ).rows[0];
+      if (!stored) throw new ScheduleRefusal('schedule.unavailable');
+      const calendar = calendarOf(
+        (
+          await client.query<CalendarRow>(
+            `SELECT ${CALENDAR_COLUMNS} FROM platform.schedule_calendar($1)`,
+            [companyId],
+          )
+        ).rows,
+      );
+      const passed =
+        stored.next_key !== null && stored.next_due_at !== null
+          ? scheduleOccurrencesThrough(
+              this.recurrence,
+              stored.recurrence,
+              calendar,
+              { key: stored.next_key, dueAt: stored.next_due_at },
+              after,
+            )
+          : {
+              listed: [],
+              notListed: 0,
+              next: scheduleNextFrom(
+                this.recurrence(stored.recurrence, calendar, null, after),
+              ),
+            };
+      await client.query(
+        `SELECT platform.schedule_resume($1, $2, $3::date, $4::date[], $5::timestamptz[], $6, $7::date, $8, $9)`,
+        [
+          companyId,
+          scheduleId,
+          stored.next_key,
+          passed.listed.map((o) => o.key),
+          passed.listed.map((o) => o.dueAt),
+          passed.notListed,
+          passed.next.next?.key ?? null,
+          passed.next.next?.dueAt ?? null,
+          passed.next.next ? null : passed.next.unarmed,
+        ],
+      );
+    });
+  }
+
+  /**
+   * SCHED-2b (amendment 14): run a failed occurrence, or one held back after a
+   * gap, again under the same key (its effect is never repeated). At most three
+   * retries per occurrence; each is recorded. Returns the retry number.
+   */
+  retry(
+    person: TrustedRequestContext,
+    companyId: string,
+    scheduleId: string,
+    occurrenceKey: string,
+  ) {
+    return withTrustedRequestTransaction(
+      this.pool,
+      person,
+      async (client) =>
+        (
+          await client.query<{ retry: number }>(
+            'SELECT platform.schedule_retry($1, $2, $3::date) AS retry',
+            [companyId, scheduleId, occurrenceKey],
+          )
+        ).rows[0]!.retry,
+    );
+  }
+
+  /** SCHED-2b: the owner changes how missed occurrences are caught up. */
+  setCatchUp(
+    person: TrustedRequestContext,
+    companyId: string,
+    scheduleId: string,
+    policy: Omit<ScheduleKindPolicy, 'id'>,
+  ) {
+    const full = scheduleKindPolicy({ id: 'owner.setting', ...policy });
+    return withTrustedRequestTransaction(this.pool, person, async (client) => {
+      await client.query(
+        "SELECT platform.schedule_set_catch_up($1, $2, $3, $4::integer * interval '1 minute', $5)",
+        [
+          companyId,
+          scheduleId,
+          full.catchUp,
+          full.staleAfterMinutes,
+          full.backlogLimit,
+        ],
+      );
+    });
+  }
+
+  /** SCHED-2b: who paused, resumed, ended or retried it, and what each retry replaced. */
+  history(
+    person: TrustedRequestContext,
+    companyId: string,
+    scheduleId: string,
+  ): Promise<ScheduleAction[]> {
+    return withTrustedRequestTransaction(this.pool, person, async (client) =>
+      (
+        await client.query<{
+          action: ScheduleAction['action'];
+          occurrence_key: string | null;
+          retry_number: number | null;
+          previous_state: string;
+          previous_outcome: unknown;
+          skipped: number;
+          not_listed: number;
+        }>(
+          `SELECT action, occurrence_key::text AS occurrence_key, retry_number, previous_state, previous_outcome,
+                  skipped, not_listed
+             FROM platform.schedule_history($1, $2)`,
+          [companyId, scheduleId],
+        )
+      ).rows.map((row) => ({
+        action: row.action,
+        occurrenceKey: row.occurrence_key,
+        retryNumber: row.retry_number,
+        previousState: row.previous_state,
+        previousOutcome: row.previous_outcome,
+        skipped: row.skipped,
+        notListed: row.not_listed,
+      })),
+    );
+  }
+
+  private act(
+    person: TrustedRequestContext,
+    definer: 'schedule_pause' | 'schedule_end',
+    companyId: string,
+    scheduleId: string,
+  ) {
+    return withTrustedRequestTransaction(this.pool, person, async (client) => {
+      await client.query(`SELECT platform.${definer}($1, $2)`, [
+        companyId,
+        scheduleId,
+      ]);
     });
   }
 

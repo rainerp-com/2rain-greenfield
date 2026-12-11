@@ -97,10 +97,93 @@ export function scheduleRecurrenceFrom<Instant>(
   };
 }
 
-/** Where an advanced schedule goes next (a store row's `next_*` and state). */
-export type ScheduleNext =
+/**
+ * Where an advanced schedule goes next (a store row's `next_*` and state) and,
+ * SCHED-2b, the occurrences it missed on the way: after the claimed key, due by
+ * the claim's decision, oldest first (at most `SCHEDULE_BACKLOG_LISTED`; older
+ * ones are counted in `notListed`). The store applies the catch-up policy.
+ */
+export type ScheduleNext = (
   | { readonly next: NextOccurrence }
-  | { readonly next: null; readonly unarmed: 'calendar' | null };
+  | { readonly next: null; readonly unarmed: 'calendar' | null }
+) & {
+  readonly missed?: readonly NextOccurrence[];
+  readonly notListed?: number;
+};
+
+/** The most missed occurrences listed one by one; older ones are counted. */
+export const SCHEDULE_BACKLOG_LISTED = 400;
+const SCHEDULE_BACKLOG_STEPS = 20_000;
+
+/**
+ * SCHED-2b: every occurrence from `first` whose instant is at or before
+ * `through`, oldest first, keeping the newest `SCHEDULE_BACKLOG_LISTED` (older
+ * ones counted), and where the schedule goes after them. Pure; one recurrence
+ * call per occurrence. An answer that does not move forward ends the listing and
+ * is handed on as `next` (the store refuses it: keys only increase).
+ */
+export function scheduleOccurrencesThrough(
+  recurrence: ScheduleRecurrence,
+  rule: unknown,
+  calendar: readonly ScheduleCalendarVersion[],
+  first: NextOccurrence,
+  through: Date,
+): {
+  readonly listed: readonly NextOccurrence[];
+  readonly notListed: number;
+  readonly next: ScheduleNext;
+} {
+  const listed: NextOccurrence[] = [];
+  let notListed = 0;
+  let current = first;
+  for (let step = 0; ; step += 1) {
+    if (current.dueAt.getTime() > through.getTime())
+      return { listed, notListed, next: { next: current } };
+    if (step >= SCHEDULE_BACKLOG_STEPS)
+      throw new ScheduleRefusal('schedule.backlogTooLong');
+    listed.push(current);
+    if (listed.length > SCHEDULE_BACKLOG_LISTED) {
+      listed.shift();
+      notListed += 1;
+    }
+    const following = scheduleNextFrom(
+      recurrence(rule, calendar, current.key, current.dueAt),
+    );
+    if (!following.next || following.next.key <= current.key)
+      return { listed, notListed, next: following };
+    current = following.next;
+  }
+}
+
+/**
+ * The claim's question (SCHED-2b): after the claimed occurrence, which ones are
+ * also due by the decision instant (the backlog), and which comes next.
+ */
+export function scheduleCatchUp(
+  recurrence: ScheduleRecurrence,
+  occurrence: ClaimedOccurrence,
+  calendar: readonly ScheduleCalendarVersion[],
+): ScheduleNext {
+  const through = occurrence.decidedAt ?? occurrence.dueAt;
+  const following = scheduleNextFrom(
+    recurrence(
+      occurrence.recurrence,
+      calendar,
+      occurrence.occurrenceKey,
+      occurrence.dueAt,
+    ),
+  );
+  if (!following.next || following.next.key <= occurrence.occurrenceKey)
+    return following;
+  const { listed, notListed, next } = scheduleOccurrencesThrough(
+    recurrence,
+    occurrence.recurrence,
+    calendar,
+    following.next,
+    through,
+  );
+  return { ...next, missed: listed, notListed };
+}
 
 /** Map a recurrence answer to the store; `recurrence.invalid` is a refusal. */
 export function scheduleNextFrom(
@@ -120,6 +203,88 @@ export class ScheduleRefusal extends Error {
     super(code);
     this.name = 'ScheduleRefusal';
   }
+}
+
+/**
+ * SCHED-2a confirm item 13: a refusal is a decided answer (ours, or a store
+ * definer's `schedule.*` exception, SQLSTATE P0001); anything else (a lock or
+ * statement timeout, a lost connection, a serialization failure) is transient
+ * and must never fail a day's run or suspend a healthy schedule.
+ */
+export function isScheduleRefusal(error: unknown): boolean {
+  if (error instanceof ScheduleRefusal) return true;
+  if (!(error instanceof Error)) return false;
+  const code = (error as { code?: unknown }).code;
+  return code === 'P0001' && /^schedule\.[a-zA-Z]{1,55}$/u.test(error.message);
+}
+
+/**
+ * A kind's catch-up defaults (design §2.2, §6, D7; amendment 15), stored on the
+ * schedule when it is created; the owner may change them afterwards.
+ */
+export interface ScheduleKindPolicy {
+  readonly id: string;
+  /** `each`: every missed occurrence fires (newest `backlogLimit`); `latestOnly`: the last. */
+  readonly catchUp: 'each' | 'latestOnly';
+  /** An occurrence later than this is skipped 'stale' instead of firing. */
+  readonly staleAfterMinutes?: number | null;
+  /** Amendment 15: at most this many missed occurrences fire unasked (Recommended 3). */
+  readonly backlogLimit?: number;
+}
+
+export const SCHEDULE_BACKLOG_LIMIT_RECOMMENDED = 3;
+
+/** A kind named without a policy: the design's default for three of four kinds. */
+export function scheduleKindPolicy(
+  kind: string | ScheduleKindPolicy,
+): Required<ScheduleKindPolicy> {
+  const policy: ScheduleKindPolicy =
+    typeof kind === 'string' ? { id: kind, catchUp: 'latestOnly' } : kind;
+  return {
+    id: policy.id,
+    catchUp: policy.catchUp,
+    staleAfterMinutes: policy.staleAfterMinutes ?? null,
+    backlogLimit: policy.backlogLimit ?? SCHEDULE_BACKLOG_LIMIT_RECOMMENDED,
+  };
+}
+
+/**
+ * Design §6: missed occurrences said in words, never silent. `occurrences` as
+ * the store lists them (state and skip reason).
+ */
+export function scheduleMissedWords(
+  occurrences: readonly {
+    readonly state: string;
+    readonly skipReason: string | null;
+  }[],
+): string[] {
+  const count = (reason: string) =>
+    occurrences.filter((o) => o.state === 'skipped' && o.skipReason === reason)
+      .length;
+  const runs = (n: number) => (n === 1 ? '1 run' : `${String(n)} runs`);
+  const words: string[] = [];
+  const superseded = count('superseded');
+  if (superseded > 0)
+    words.push(
+      `Missed ${runs(superseded)} while scheduled work was off; ran the latest.`,
+    );
+  const backlog = count('backlog');
+  if (backlog > 0)
+    words.push(
+      `${runs(backlog)} from while scheduled work was off ${backlog === 1 ? 'is' : 'are'} waiting for you to run or leave.`,
+    );
+  const stale = count('stale');
+  if (stale > 0)
+    words.push(`${runs(stale)} came too late to be useful and did not run.`);
+  const paused = count('paused');
+  if (paused > 0)
+    words.push(`${runs(paused)} did not run while this schedule was paused.`);
+  const failed = occurrences.filter((o) => o.state === 'failed').length;
+  if (failed > 0)
+    words.push(
+      `${runs(failed)} failed. You can try ${failed === 1 ? 'it' : 'them'} again.`,
+    );
+  return words;
 }
 
 export const SCHEDULE_IDEMPOTENCY_SCHEME = 'schedule/v1';
@@ -159,8 +324,12 @@ export interface ClaimedOccurrence {
   /** Null when the civil date already had an occurrence: nothing to run. */
   readonly leaseToken: string | null;
   readonly attempts: number;
+  /** SCHED-2b: how many times a person has retried this occurrence (same key). */
+  readonly retries?: number;
   /** True for a fresh claim of the schedule's next key: the store owes an advance. */
   readonly advance: boolean;
+  /** SCHED-2b: the instant the claim decided at; the backlog is listed through it. */
+  readonly decidedAt?: Date;
 }
 
 export type ScheduleOutcome = {
@@ -271,15 +440,7 @@ export async function runSchedulePass(
   const decideNext = (
     occurrence: ClaimedOccurrence,
     calendar: readonly ScheduleCalendarVersion[],
-  ) =>
-    scheduleNextFrom(
-      options.recurrence(
-        occurrence.recurrence,
-        calendar,
-        occurrence.occurrenceKey,
-        occurrence.dueAt,
-      ),
-    );
+  ) => scheduleCatchUp(options.recurrence, occurrence, calendar);
   scopes: for (const scope of await port.scopes()) {
     try {
       for (;;) {
