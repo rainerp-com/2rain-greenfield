@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { canonicalize } from './canonicalize.js';
 import { civilDateText, civilDayNumber } from './date-maths.js';
-import { zoneOffsetSeconds } from './date-time-field.js';
+import { utcWallMs, zoneOffsetSeconds } from './date-time-field.js';
 import { localWallInstant } from './workflow-schedule.js';
 
 /**
@@ -104,13 +104,38 @@ export type CalendarRecurrenceRule = z.infer<
   typeof CalendarRecurrenceRuleSchema
 >;
 
-/** One version of a company's business calendar (0073), as stored. */
+/**
+ * One version of a business calendar (0073), as stored. 0073 numbers versions
+ * per calendar (PK `(calendar_id, version)`), so a version is identified by
+ * `(calendarId, version)`, never by its number alone: the tenant default's v1
+ * and a company override's v1 are two versions. A repeated pair is refused.
+ *
+ * THE CALLER CUTS THE LIST (0073 `business_calendar_at`). The governing
+ * version of a day is the latest `effectiveFrom` at or before its due instant,
+ * across the whole list. That equals 0073 only when the caller has already cut
+ * the tenant default at the company override's first version: pass the
+ * override's versions, plus only those default versions that take effect
+ * before the override's first one. A later default version passed whole would
+ * govern days 0073 gives to the override.
+ *
+ * Accepted forms; anything else refuses `calendar.invalid` (a malformed row),
+ * never `calendar.undeclared` (no calendar at all):
+ * - `effectiveFrom`: ISO-8601 text `YYYY-MM-DDTHH:MM[:SS[.fff]]` with `Z` or
+ *   `±HH:MM`, a real date and time (the caller converts a `Date` or
+ *   PostgreSQL's `timestamptz` text with `toISOString()`); null for the
+ *   unbounded first version.
+ * - `businessDayBoundary`: PostgreSQL `time` text, `HH:MM`, `HH:MM:SS` or
+ *   `HH:MM:SS.ffffff` (fractions below a millisecond are dropped).
+ * - `weekStart`: an ISO weekday 1-7; `version`: a positive integer.
+ */
 export interface CalendarVersion {
+  /** The calendar the version belongs to (0073 `calendar_id`). */
+  readonly calendarId: string;
   readonly version: number;
   /** ISO instant the version takes effect; null for the unbounded first one. */
   readonly effectiveFrom: string | null;
   readonly timeZone: string;
-  /** `HH:MM` or `HH:MM:SS`, the business-day boundary. */
+  /** `HH:MM`, `HH:MM:SS` or `HH:MM:SS.ffffff`, the business-day boundary. */
   readonly businessDayBoundary: string;
   /** ISO weekday the calendar's week starts on (1-7). */
   readonly weekStart: number;
@@ -124,11 +149,20 @@ export type Instant = string;
 export interface CalendarOccurrence {
   readonly key: OccurrenceKey;
   readonly dueAt: Instant;
+  /** The governing version is `(calendarId, calendarVersion)`. */
+  readonly calendarId: string;
   readonly calendarVersion: number;
 }
 
+/**
+ * `calendar.undeclared`: no calendar, or a day before every version.
+ * `calendar.invalid`: a calendar row is malformed or repeats a version.
+ */
 export type CalendarRecurrenceRefusal =
-  'recurrence.invalid' | 'calendar.undeclared' | 'calendar.zoneUnknown';
+  | 'recurrence.invalid'
+  | 'calendar.undeclared'
+  | 'calendar.invalid'
+  | 'calendar.zoneUnknown';
 
 export type CalendarRecurrenceResult =
   | {
@@ -141,11 +175,14 @@ export type CalendarRecurrenceResult =
   | { readonly refused: CalendarRecurrenceRefusal };
 
 const INSTANT =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/u;
-const BOUNDARY = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/u;
+  /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/u;
+const BOUNDARY = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.(\d{1,6}))?)?$/u;
 
+/** The instant, or null unless it is ISO text naming a real date and time. */
 function instantMs(text: string): number | null {
-  if (!INSTANT.test(text)) return null;
+  const match = INSTANT.exec(text);
+  // The date must exist: Date.parse rolls 2027-02-30 into March.
+  if (!match || civilDayNumber(match[1]!) === null) return null;
   const ms = Date.parse(text);
   return Number.isFinite(ms) ? ms : null;
 }
@@ -156,11 +193,13 @@ function timeOfDayMs(text: string): number | null {
   return (
     ((Number(match[1]) * 60 + Number(match[2])) * 60 +
       Number(match[3] ?? '0')) *
-    1000
+      1000 +
+    Number((match[4] ?? '').padEnd(3, '0').slice(0, 3))
   );
 }
 
 interface ResolvedVersion {
+  readonly calendarId: string;
   readonly version: number;
   readonly from: number;
   readonly zone: string;
@@ -174,7 +213,13 @@ function resolveCalendar(
 ): readonly ResolvedVersion[] | CalendarRecurrenceRefusal {
   if (calendar.length === 0) return 'calendar.undeclared';
   const resolved: ResolvedVersion[] = [];
+  const seen = new Set<string>();
   for (const entry of calendar) {
+    if (typeof entry.calendarId !== 'string' || entry.calendarId === '')
+      return 'calendar.invalid';
+    const identity = JSON.stringify([entry.calendarId, entry.version]);
+    if (seen.has(identity)) return 'calendar.invalid';
+    seen.add(identity);
     const from =
       entry.effectiveFrom === null
         ? Number.NEGATIVE_INFINITY
@@ -189,13 +234,14 @@ function resolveCalendar(
       entry.weekStart < 1 ||
       entry.weekStart > 7
     )
-      return 'calendar.undeclared';
+      return 'calendar.invalid';
     try {
       zoneOffsetSeconds(entry.timeZone, 0);
     } catch {
       return 'calendar.zoneUnknown';
     }
     resolved.push({
+      calendarId: entry.calendarId,
       version: entry.version,
       from,
       zone: entry.timeZone,
@@ -206,7 +252,7 @@ function resolveCalendar(
   resolved.sort((left, right) => right.from - left.from);
   for (let index = 1; index < resolved.length; index += 1)
     if (resolved[index - 1]!.from === resolved[index]!.from)
-      return 'calendar.undeclared';
+      return 'calendar.invalid';
   return resolved;
 }
 
@@ -219,12 +265,13 @@ function weekBegin(day: number, weekStart: number): number {
   return day - ((isoWeekday(day) - weekStart + 7) % 7);
 }
 
+// utcWallMs, not Date.UTC: Date.UTC reads years 0-99 as 1900-1999.
 function dayOf(year: number, monthIndex: number, dayOfMonth: number): number {
-  return Date.UTC(year, monthIndex, dayOfMonth) / DAY_MS;
+  return utcWallMs(year, monthIndex, dayOfMonth) / DAY_MS;
 }
 
 function daysInMonth(year: number, monthIndex: number): number {
-  return new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+  return new Date(utcWallMs(year, monthIndex + 1, 0)).getUTCDate();
 }
 
 /** The last representable civil day (9999-12-31). */
@@ -274,7 +321,8 @@ function* candidateDays(
 interface Occurrence {
   readonly key: OccurrenceKey;
   readonly dueAt: number;
-  readonly calendarVersion: number;
+  /** The governing version itself, never re-found by its number. */
+  readonly governing: ResolvedVersion;
 }
 
 /**
@@ -295,7 +343,7 @@ function occurrenceOn(
       return {
         key: civilDateText(day)!,
         dueAt,
-        calendarVersion: version.version,
+        governing: version,
       };
   }
   return null;
@@ -307,10 +355,7 @@ function anchorWeekStart(
   versions: readonly ResolvedVersion[],
 ): number {
   const governing = occurrenceOn(rule, versions, civilDayNumber(rule.start)!);
-  const version =
-    versions.find((entry) => entry.version === governing?.calendarVersion) ??
-    versions[versions.length - 1]!;
-  return version.weekStart;
+  return (governing?.governing ?? versions[versions.length - 1]!).weekStart;
 }
 
 /**
@@ -389,7 +434,8 @@ export function calendarRecurrence(
     occurrences.push({
       key: occurrence.key,
       dueAt,
-      calendarVersion: occurrence.calendarVersion,
+      calendarId: occurrence.governing.calendarId,
+      calendarVersion: occurrence.governing.version,
     });
   }
   return { occurrences, next: null };
@@ -499,10 +545,17 @@ function wallParts(ms: number, zone: string) {
   };
 }
 
+/** At most this many occurrences are shown by one preview. */
+export const CALENDAR_RECURRENCE_PREVIEW_MAX = 10;
+
+const UNDECLARED_SENTENCE = "Set your company's time zone before scheduling.";
+
 /**
  * "Next: Mon 14 Dec 08:00, Mon 21 Dec 08:00, Mon 28 Dec 08:00" — the next
- * `count` occurrences due after `now`, in the company's time. The year is
- * shown only when it is not the year of `now` there.
+ * `count` (clamped to 1-10) occurrences due after `now`, in the company's
+ * time. The year is shown only when it is not the year of `now` there. It
+ * refuses whenever `calendarRecurrence` would: a rule whose first date falls
+ * before every calendar version is never shown runs the worker refuses.
  */
 export function calendarRecurrencePreview(
   rule: unknown,
@@ -514,9 +567,22 @@ export function calendarRecurrencePreview(
   const nowMs = instantMs(now);
   if (parsed === null || nowMs === null)
     return calendarRecurrenceProblem(rule) ?? 'This repeat rule is not valid.';
+  const shownMax = Number.isFinite(count)
+    ? Math.min(CALENDAR_RECURRENCE_PREVIEW_MAX, Math.max(1, Math.trunc(count)))
+    : 3;
   const versions = resolveCalendar(calendar);
+  if (versions === 'calendar.undeclared') return UNDECLARED_SENTENCE;
   if (typeof versions === 'string')
-    return "Set your company's time zone before scheduling.";
+    return "Check your company's calendar settings before scheduling.";
+  // Days before every version are a prefix of the rule's dates; when the
+  // first one is there, calendarRecurrence(after = null) refuses, and so
+  // does the preview.
+  const first = occurrencesOf(
+    parsed,
+    versions,
+    Number.NEGATIVE_INFINITY,
+  ).next();
+  if (first.value === 'undeclared') return UNDECLARED_SENTENCE;
   const governing = versions.find((entry) => entry.from <= nowMs);
   const nowZone = (governing ?? versions[versions.length - 1]!).zone;
   const nowYear = wallParts(nowMs, nowZone).year;
@@ -524,12 +590,10 @@ export function calendarRecurrencePreview(
   const fromDay = Math.floor(nowMs / DAY_MS) - 2;
   const shown: string[] = [];
   for (const occurrence of occurrencesOf(parsed, versions, fromDay)) {
-    if (shown.length === count) break;
-    if (occurrence === 'undeclared') continue;
+    if (shown.length === shownMax) break;
+    if (occurrence === 'undeclared') return UNDECLARED_SENTENCE;
     if (occurrence.dueAt <= nowMs) continue;
-    const zone = versions.find(
-      (entry) => entry.version === occurrence.calendarVersion,
-    )!.zone;
+    const zone = occurrence.governing.zone;
     const day = civilDayNumber(occurrence.key)!;
     const parts = wallParts(occurrence.dueAt, zone);
     const date = new Date(day * DAY_MS);
