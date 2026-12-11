@@ -1167,6 +1167,69 @@ test('X13: idle conversations are dropped, and a person holds a bounded number',
   }
 });
 
+test('AI-EMPLOYEE-S1: a dropped AI-employee conversation ends its issuance, and a failed end is reported', async () => {
+  let clock = 1_000_000;
+  const ended: string[] = [];
+  const failed: string[] = [];
+  let failEnd = false;
+  const log: string[] = [];
+  const runtime = fakeRuntime(log) as unknown as { entry: unknown };
+  const directory = {
+    open: (_request: unknown, principalId: string, companyId: string) =>
+      Promise.resolve({
+        principalId,
+        issuanceId: `issuance-${String(ended.length + failed.length)}`,
+        humanId: 'person',
+        companyId,
+        entry: runtime.entry,
+        settings: () => Promise.reject(new Error('not read')),
+        end() {
+          if (failEnd) return Promise.reject(new Error('session expired'));
+          ended.push(this.issuanceId);
+          return Promise.resolve();
+        },
+      }),
+  };
+  const { url, server } = await serve(
+    scriptedModel(Array.from({ length: 4 }, () => () => ({ text: 'Hello.' }))),
+    log,
+    undefined,
+    undefined,
+    undefined,
+    {
+      now: () => clock,
+      aiEmployees: directory as never,
+      issuanceEndFailed: (issuanceId) => failed.push(issuanceId),
+    },
+  );
+  const ask = async (conversation?: string) =>
+    String(
+      (
+        await events(
+          await fetch(`${url}/?assistant=ask`, {
+            method: 'POST',
+            headers: headers('buyer', url),
+            body: JSON.stringify({ text: 'Hi', conversation, employee: 'rae' }),
+          }),
+        )
+      ).find((event) => event.type === 'conversation')!.id,
+    );
+  try {
+    const first = await ask();
+    clock += ASSISTANT_CONVERSATION_LIMITS.idleMs + 1;
+    await ask(first);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(ended, ['issuance-0'], 'the dropped issuance was ended');
+    failEnd = true;
+    clock += ASSISTANT_CONVERSATION_LIMITS.idleMs + 1;
+    await ask();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(failed, ['issuance-1'], 'a failed end was not reported');
+  } finally {
+    server.close();
+  }
+});
+
 // ------------------------------------------------------ end review X9 (company)
 
 test("X9: the conversation works in the page's proved company, names it on the card, and another company is another conversation", async () => {
