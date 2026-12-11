@@ -765,6 +765,7 @@ test(
               assert.equal(
                 answer.missing.find((m) => m.currency_code === null)?.count,
                 1,
+                'the document with an unrecognised currency was not counted',
               );
               assert.equal(
                 answer.all?.find(
@@ -794,7 +795,11 @@ test(
               );
               // 0106 withholds an archived record's identity from every reader
               // (filed for the mount round): listed, counted, not named.
-              assert.equal(reasonOf(after, doc.recordId), 'not listed');
+              assert.equal(
+                reasonOf(after, doc.recordId),
+                'not listed',
+                'an archived document was named (0106 withholds it)',
+              );
               assert.equal(after.all.length, before.all.length);
             },
           );

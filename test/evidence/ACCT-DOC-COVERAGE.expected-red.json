@@ -16,6 +16,16 @@
           "file": "test/postgres/ledger-posting-coverage.test.ts",
           "name": "an issued record with no disposition at all is counted",
           "expected": "an issued record with no disposition was not counted"
+        },
+        {
+          "file": "test/postgres/ledger-posting-coverage.test.ts",
+          "name": "a record with neither a date nor a disposition is counted in every period",
+          "expected": "an undated record with no disposition dropped out of a period"
+        },
+        {
+          "file": "test/postgres/ledger-posting-coverage.test.ts",
+          "name": "a stored currency that is not a code is counted, not lost",
+          "expected": "the document with an unrecognised currency was not counted"
         }
       ]
     },
@@ -38,6 +48,11 @@
           "file": "test/postgres/ledger-posting-coverage.test.ts",
           "name": "another company’s documents never count here",
           "expected": "another company’s document counted in this company"
+        },
+        {
+          "file": "test/postgres/ledger-posting-coverage.test.ts",
+          "name": "a narrower window is a smaller ask: the budget counts the window only",
+          "expected": "the budget counted documents outside it"
         }
       ]
     },
@@ -121,6 +136,11 @@
           "file": "test/postgres/ledger-posting-coverage.test.ts",
           "name": "past its budget the read answers narrow, never a partial count",
           "expected": "a truncated population returned a count"
+        },
+        {
+          "file": "test/postgres/ledger-posting-coverage.test.ts",
+          "name": "a narrower window is a smaller ask: the budget counts the window only",
+          "expected": "the whole window past its budget answered coverage"
         }
       ]
     },
@@ -138,6 +158,11 @@
           "file": "test/postgres/ledger-posting-coverage.test.ts",
           "name": "a document in another currency is counted under its own currency",
           "expected": "a document in another currency was dropped"
+        },
+        {
+          "file": "test/postgres/ledger-posting-coverage.test.ts",
+          "name": "a stored currency that is not a code is counted, not lost",
+          "expected": "the document with an unrecognised currency was not counted"
         }
       ]
     },
@@ -155,6 +180,11 @@
           "file": "test/postgres/ledger-posting-coverage.test.ts",
           "name": "a reader who may not read a type sees its rows withheld and still counted",
           "expected": "a row named a document its reader may not read"
+        },
+        {
+          "file": "test/postgres/ledger-posting-coverage.test.ts",
+          "name": "an archived unposted document is still counted",
+          "expected": "an archived document was named"
         }
       ]
     },
