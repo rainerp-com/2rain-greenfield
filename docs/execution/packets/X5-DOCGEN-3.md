@@ -1,6 +1,6 @@
 # X5-DOCGEN-3 — Raise from the built-in sale order, into the built-in purchase order, one record per source line
 
-Status: STOP — design read owed (no code; STOP (d): the X5 design does not define built-in sources/targets or per-line generation)
+Status: DRAFT (design addendum written; design read owed)
 CI tier: full (pending)
 
 Cloud lane, 2026-12-11, `packet/X5-DOCGEN-3` from `origin/packet/X5-DOCGEN-2` `738400936`, `origin/packet/TRAIN-3`
