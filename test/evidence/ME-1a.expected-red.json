@@ -182,6 +182,16 @@
           "file": "test/postgres/ledger-books-by-hand.test.ts",
           "name": "the owed company names its home currency once through books start, then it is frozen",
           "expected": "the owed company could not name its home currency through the executor"
+        },
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "an untouched form on a USD company moves books start and leaves USD with its source unchanged",
+          "expected": "an untouched form could not move books start"
+        },
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "renaming the stored home currency after postings is a fact and keeps its source",
+          "expected": "renaming the stored home currency after postings was refused"
         }
       ]
     },

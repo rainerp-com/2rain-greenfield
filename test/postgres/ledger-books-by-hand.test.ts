@@ -1235,10 +1235,7 @@ test(
               });
               // The form left untouched sends the field empty: refused, still owed.
               assert.match(
-                await viaGateway('2026-01-01', owed, {
-                  ...same,
-                  homeCurrency: null,
-                }),
+                String(await changesOf(call, { ...same, homeCurrency: null })),
                 /ledger\.homeCurrencyRequired/u,
                 'an untouched form set the owed company a home currency',
               );
