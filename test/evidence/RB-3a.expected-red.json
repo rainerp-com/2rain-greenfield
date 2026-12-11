@@ -22,6 +22,11 @@
           "file": "test/unit/report-authorization.test.ts",
           "name": "RB-3a L2: a filter-only field is a dependency, even when a stored body omits it from its operand list",
           "expected": "a viewer without Salary was served a report filtered by Salary"
+        },
+        {
+          "file": "test/unit/report-authorization.test.ts",
+          "name": "RB-3a L10: grants are live per page; a revocation or a moved epoch withholds the next page",
+          "expected": "page 2 was served after the field was revoked"
         }
       ]
     },
