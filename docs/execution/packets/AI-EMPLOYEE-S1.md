@@ -1,7 +1,7 @@
 # AI-EMPLOYEE-S1 — An AI employee account that acts across all operations (owner settings, off switch, attribution)
 
-Status: FIX ROUND 1
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48673110663
+Status: CI RUNNING
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48682741566
 
 Tier Critical (migration `0138`, identity, permissions, RLS/grant SQL). Design `docs/design-notes/AI-EMPLOYEE.md` §14 S1
 (`packet/AI-EMPLOYEE-DESIGN`, capability-first amendment). Base `origin/main` `aae9fe1a0` (merged at `25b9e99cb`). Five tools
@@ -45,7 +45,8 @@ person, stop waits for a write, issuance company, ended issuance. Local run: (pe
 - `test/postgres/ai-employee.test.ts` (10 tests) in shard postgres-73 (estimate 150 s). No new shard.
 - Full runs: 48609704439 Prettier on the manifest (fixed); 48631233504 schema snapshot only (CI's image orders two
   `attest_booking_approval` overloads differently; evidence run 48645415573 diff applied); 48653675377 all green but shard 3
-  (`trust-substrate` writes a non-AI AGENT row; trigger scoped to AI employees in `ae824192d`); 48673110663 superseded by the review.
+  (`trust-substrate` writes a non-AI AGENT row; trigger scoped to AI employees in `ae824192d`); 48673110663 superseded by the review. Fix round:
+  merged a parallel push of the same ruling (`4db7579b6`) in `71e4ed891`, kept this implementation plus its `issuanceEndFailed` hook.
 - Local: tsc, prettier, eslint, quality steps; test:architecture 362/368 (6 Docker matrix-lease tests need Docker); agent tests;
   trust-substrate; snapshot from local PostgreSQL 16 with CI's overload order kept.
 
