@@ -4,10 +4,13 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg, { type PoolClient } from 'pg';
 
+import { CURRENCY_MINOR_UNITS_V0 } from '../../packages/canonical-model/src/constants.js';
 import {
+  DOCUMENT_TOLERANCE_MAX_MINOR,
   DOCUMENT_TOLERANCE_STORED_DEFAULT,
   recommendedDocumentTolerance,
   type DocumentToleranceValue,
+  type ToleranceCurrency,
 } from '../../packages/canonical-model/src/document-tolerance.js';
 import {
   DOCUMENT_TOLERANCE_CONFIGURE_BINDING,
@@ -34,6 +37,13 @@ const SALES = 'example.sales:setting.shipment_invoice_tolerance';
 const MILL = 'example.fabrication:setting.mill_bill_tolerance';
 // Refused puts aim here, so a control that admits one changes no other subtest.
 const PROBE = 'example.fabrication:setting.refusal_probe';
+// Refusals a control turns into a stored revision get their own probe each,
+// so a control that admits one leaves the next refusal's revision at 0.
+const ROUNDING = 'example.fabrication:setting.rounding_probe';
+const OVERSIZE = 'example.fabrication:setting.oversize_probe';
+const NEGATIVE = 'example.sales:setting.negative_total_probe';
+const LABEL = 'example.fabrication:setting.preset_label';
+const TOTAL = 'example.sales:setting.document_total_tolerance';
 const off: DocumentToleranceValue = {
   pricePercent: null,
   lineAbsoluteMinor: 0n,
@@ -63,6 +73,8 @@ test('document tolerance settings', { timeout: 600_000 }, async (t) => {
       const scopedB = randomUUID();
       const clerk = randomUUID();
       const leaver = randomUUID();
+      const withdrawn = randomUUID();
+      const demoted = randomUUID();
       const otherTenant = randomUUID();
       const runtime = new pg.Pool({
         ...connection,
@@ -114,6 +126,11 @@ test('document tolerance settings', { timeout: 600_000 }, async (t) => {
         const configurer = await role(a, 'tolerance-owner', true);
         await member(a, owner, configurer, null);
         await member(a, leaver, configurer, null);
+        // Each on its own granted role, so revoking it touches no one else.
+        const withdrawnRole = await role(a, 'tolerance-withdrawn', true);
+        await member(a, withdrawn, withdrawnRole, null);
+        const demotedRole = await role(a, 'tolerance-demoted', true);
+        await member(a, demoted, demotedRole, null);
         // The grant, but through a membership scoped to company B only.
         await member(a, scopedB, configurer, companyB);
         // A tenant-wide member whose role holds no configure grant.
@@ -164,7 +181,6 @@ test('document tolerance settings', { timeout: 600_000 }, async (t) => {
           setting: string,
           expectedRevision: number,
           value: DocumentToleranceValue,
-          preset: 'custom' | 'recommended' | 'storedDefault' = 'custom',
           scope?: Scope,
         ) =>
           as(
@@ -175,7 +191,6 @@ test('document tolerance settings', { timeout: 600_000 }, async (t) => {
                 settingId: setting,
                 expectedRevision,
                 value,
-                preset,
               }),
             scope,
           );
@@ -204,19 +219,20 @@ test('document tolerance settings', { timeout: 600_000 }, async (t) => {
           lineAbsolute: string | null,
           currency: string | null,
           overReceipt: string,
+          documentAbsolute: string | null = null,
         ) =>
           as(principal, async (c) => {
             await c.query(
-              'SELECT platform.document_tolerance_put($1::uuid,$2::text,$3::bigint,$4::numeric,$5::bigint,NULL::bigint,$6::text,$7::numeric,true,$8::text)',
+              'SELECT platform.document_tolerance_put($1::uuid,$2::text,$3::bigint,$4::numeric,$5::bigint,$6::bigint,$7::text,$8::numeric,true)',
               [
                 company,
                 setting,
                 expected,
                 price,
                 lineAbsolute,
+                documentAbsolute,
                 currency,
                 overReceipt,
-                'custom',
               ],
             );
           });
@@ -268,6 +284,19 @@ test('document tolerance settings', { timeout: 600_000 }, async (t) => {
               /permission denied/u,
               'the runtime role read the tolerance table directly',
             );
+            // Only platform.document_tolerance_put writes: no table INSERT grant.
+            await assert.rejects(
+              as(owner, (c) =>
+                c.query(
+                  `INSERT INTO platform.document_tolerances(tenant_id,environment_id,company_id,setting_id,revision,
+                     over_receipt_percent,hold_favourable,preset,principal_id)
+                   VALUES ($1,$2,$3,$4,1,0,true,'custom',$5)`,
+                  [a.tenant, a.environment, companyA, PROBE, owner],
+                ),
+              ),
+              /permission denied for table document_tolerances/u,
+              'the runtime role wrote the tolerance table directly',
+            );
           },
         );
 
@@ -285,10 +314,7 @@ test('document tolerance settings', { timeout: 600_000 }, async (t) => {
           'the Recommended preset is one put and reads back exactly',
           async () => {
             const recommended = recommendedDocumentTolerance('CAD');
-            assert.equal(
-              await put(owner, companyA, MILL, 0, recommended, 'recommended'),
-              1,
-            );
+            assert.equal(await put(owner, companyA, MILL, 0, recommended), 1);
             const stored = await read(owner, companyA, MILL);
             assert.deepEqual(
               { preset: stored.preset, value: valueOf(stored) },
@@ -372,6 +398,15 @@ test('document tolerance settings', { timeout: 600_000 }, async (t) => {
               [0, DOCUMENT_TOLERANCE_STORED_DEFAULT],
               "a tenant read another tenant's tolerance",
             );
+            assert.deepEqual(
+              await as(
+                otherTenant,
+                (c) => documentToleranceHistory(c, companyA, SALES),
+                b,
+              ),
+              [],
+              "a tenant read another tenant's tolerance history",
+            );
           },
         );
 
@@ -385,7 +420,6 @@ test('document tolerance settings', { timeout: 600_000 }, async (t) => {
                 SALES,
                 1,
                 DOCUMENT_TOLERANCE_STORED_DEFAULT,
-                'storedDefault',
               ),
               2,
             );
@@ -421,6 +455,41 @@ test('document tolerance settings', { timeout: 600_000 }, async (t) => {
           );
         });
 
+        await t.test('a revoked configure grant is refused live', async () => {
+          await admin.query(
+            'UPDATE platform.current_policy_permission_grants SET revoked_at = now() WHERE (tenant_id,environment_id,role_id)=($1,$2,$3)',
+            [a.tenant, a.environment, withdrawnRole],
+          );
+          await assert.rejects(
+            put(
+              withdrawn,
+              companyA,
+              PROBE,
+              0,
+              DOCUMENT_TOLERANCE_STORED_DEFAULT,
+            ),
+            refusal('DOCUMENT_TOLERANCE_DENIED'),
+            'a withdrawn configure grant changed tolerances',
+          );
+        });
+
+        await t.test('a revoked role is refused live', async () => {
+          await admin.query(
+            'UPDATE platform.current_policy_roles SET revoked_at = now() WHERE (tenant_id,environment_id,role_id)=($1,$2,$3)',
+            [a.tenant, a.environment, demotedRole],
+          );
+          await assert.rejects(
+            put(demoted, companyA, PROBE, 0, DOCUMENT_TOLERANCE_STORED_DEFAULT),
+            refusal('DOCUMENT_TOLERANCE_DENIED'),
+            'a member of a revoked role changed tolerances',
+          );
+          await assert.rejects(
+            read(demoted, companyA, SALES),
+            refusal('DOCUMENT_TOLERANCE_UNREADABLE'),
+            'a member of a revoked role read tolerances',
+          );
+        });
+
         await t.test('every revision is kept with who stored it', async () => {
           const history = await as(owner, (c) =>
             documentToleranceHistory(c, companyA, MILL),
@@ -449,9 +518,14 @@ test('document tolerance settings', { timeout: 600_000 }, async (t) => {
           'a limit finer than four decimal places is refused, never rounded',
           async () => {
             await assert.rejects(
-              rawPut(owner, companyB, PROBE, 0, '1.00005', null, null, '0'),
+              rawPut(owner, companyB, ROUNDING, 0, '1.00005', null, null, '0'),
               sqlRefusal('DOCUMENT_TOLERANCE_INVALID'),
-              'a limit was silently rounded',
+              'a price limit was silently rounded',
+            );
+            await assert.rejects(
+              rawPut(owner, companyB, ROUNDING, 0, '1', null, null, '1.00005'),
+              sqlRefusal('DOCUMENT_TOLERANCE_INVALID'),
+              'an over-receipt allowance was silently rounded',
             );
           },
         );
@@ -477,6 +551,104 @@ test('document tolerance settings', { timeout: 600_000 }, async (t) => {
             'storage admitted a setting ID that is not canonical',
           );
         });
+
+        await t.test(
+          'a value too large for storage is refused by name, never by a raw database error',
+          async () => {
+            for (const [price, over] of [
+              ['100000', '0'],
+              ['1', '100000'],
+              ['Infinity', '0'],
+              ['NaN', '0'],
+            ] as const)
+              await assert.rejects(
+                rawPut(owner, companyB, OVERSIZE, 0, price, null, null, over),
+                sqlRefusal('DOCUMENT_TOLERANCE_INVALID'),
+                `an oversized percentage (price ${price} over ${over}) was refused by a raw database error`,
+              );
+            await assert.rejects(
+              put(owner, companyB, OVERSIZE, 0, {
+                ...off,
+                lineAbsoluteMinor: DOCUMENT_TOLERANCE_MAX_MINOR + 1n,
+              }),
+              refusal('DOCUMENT_TOLERANCE_INVALID'),
+              'an amount limit beyond bigint was refused by a raw database error',
+            );
+          },
+        );
+
+        await t.test(
+          'the preset label follows the stored values, never the caller',
+          async () => {
+            const currencies = Object.keys(
+              CURRENCY_MINOR_UNITS_V0,
+            ) as ToleranceCurrency[];
+            const cad = recommendedDocumentTolerance('CAD');
+            const puts: DocumentToleranceValue[] = [
+              ...currencies.map((c) => recommendedDocumentTolerance(c)),
+              { ...cad, pricePercent: '100' },
+              { ...cad, lineAbsoluteMinor: 501n },
+              { ...cad, documentAbsoluteMinor: 0n },
+              { ...cad, overReceiptPercent: '100', holdFavourable: false },
+              { ...DOCUMENT_TOLERANCE_STORED_DEFAULT, holdFavourable: false },
+              { ...DOCUMENT_TOLERANCE_STORED_DEFAULT, overReceiptPercent: '5' },
+              DOCUMENT_TOLERANCE_STORED_DEFAULT,
+            ];
+            for (const [index, value] of puts.entries())
+              assert.equal(
+                await put(owner, companyA, LABEL, index, value),
+                index + 1,
+              );
+            const history = await as(owner, (c) =>
+              documentToleranceHistory(c, companyA, LABEL),
+            );
+            assert.deepEqual(
+              history.map((row) => row.preset),
+              [
+                ...currencies.map(() => 'recommended'),
+                'custom',
+                'custom',
+                'custom',
+                'custom',
+                'custom',
+                'custom',
+                'storedDefault',
+              ],
+              'the change record labels a change with a preset its values are not',
+            );
+          },
+        );
+
+        await t.test(
+          'a document-total limit is stored exactly, and a negative one refused',
+          async () => {
+            const total = (documentAbsoluteMinor: bigint) => ({
+              ...off,
+              documentAbsoluteMinor,
+            });
+            for (const [revision, limit] of [
+              [1, 0n],
+              [2, 250_000n],
+              [3, DOCUMENT_TOLERANCE_MAX_MINOR],
+            ] as const) {
+              assert.equal(
+                await put(owner, companyA, TOTAL, revision - 1, total(limit)),
+                revision,
+              );
+              const stored = await read(clerk, companyA, TOTAL);
+              assert.deepEqual(
+                valueOf(stored),
+                total(limit),
+                'a document-total limit did not read back as stored',
+              );
+            }
+            await assert.rejects(
+              rawPut(owner, companyB, NEGATIVE, 0, '1', null, 'CAD', '0', '-1'),
+              sqlRefusal('DOCUMENT_TOLERANCE_INVALID'),
+              'storage admitted a negative document-total limit',
+            );
+          },
+        );
       } finally {
         admin.release();
         await runtime.end();

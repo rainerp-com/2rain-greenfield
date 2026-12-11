@@ -81,6 +81,9 @@ export function recommendedDocumentTolerance(
   });
 }
 
+/** The largest amount limit storage holds (PostgreSQL bigint). */
+export const DOCUMENT_TOLERANCE_MAX_MINOR = 9_223_372_036_854_775_807n;
+
 const PERCENT = /^(0|[1-9][0-9]{0,2})(\.[0-9]{1,4})?$/u;
 const SETTING_ID =
   /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u;
@@ -126,6 +129,8 @@ export function documentToleranceProblems(
     ['The document amount limit', value.documentAbsoluteMinor],
   ] as const) {
     if (limit !== null && limit < 0n) problems.push(`${name} is not negative.`);
+    if (limit !== null && limit > DOCUMENT_TOLERANCE_MAX_MINOR)
+      problems.push(`${name} is at most ${DOCUMENT_TOLERANCE_MAX_MINOR}.`);
   }
   const anyAbsolute =
     value.lineAbsoluteMinor !== null || value.documentAbsoluteMinor !== null;

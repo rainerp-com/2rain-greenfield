@@ -111,7 +111,7 @@
     },
     {
       "name": "p2p0-never-rounded",
-      "claim": "A limit finer than the stored scale is refused, never silently rounded.",
+      "claim": "A price limit finer than the stored scale is refused, never silently rounded.",
       "file": "db/migrations/0141_document_tolerances.sql",
       "original": "IF requested_price_percent <> round(requested_price_percent, 4)",
       "replacement": "IF false",
@@ -122,7 +122,7 @@
         {
           "file": "test/postgres/document-tolerances.test.ts",
           "name": "a limit finer than four decimal places is refused, never rounded",
-          "expected": "a limit was silently rounded"
+          "expected": "a price limit was silently rounded"
         }
       ]
     },
@@ -167,6 +167,184 @@
           "file": "test/postgres/document-tolerances.test.ts",
           "name": "tenant wall: another tenant reads only its own settings",
           "expected": "a tenant read another tenant's tolerance"
+        }
+      ]
+    },
+    {
+      "name": "p2p0-never-rounded-over-receipt",
+      "claim": "An over-receipt allowance finer than the stored scale is refused, never silently rounded.",
+      "file": "db/migrations/0141_document_tolerances.sql",
+      "original": "\n     OR requested_over_receipt_percent <> round(requested_over_receipt_percent, 4) THEN",
+      "replacement": " THEN",
+      "test": {
+        "files": ["test/postgres/document-tolerances.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tolerances.test.ts",
+          "name": "a limit finer than four decimal places is refused, never rounded",
+          "expected": "an over-receipt allowance was silently rounded"
+        }
+      ]
+    },
+    {
+      "name": "p2p0-revoked-grant",
+      "claim": "A withdrawn configure grant is refused at the put.",
+      "file": "db/migrations/0141_document_tolerances.sql",
+      "original": "AND g.revoked_at IS NULL",
+      "replacement": "AND true",
+      "test": {
+        "files": ["test/postgres/document-tolerances.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tolerances.test.ts",
+          "name": "a revoked configure grant is refused live",
+          "expected": "a withdrawn configure grant changed tolerances"
+        }
+      ]
+    },
+    {
+      "name": "p2p0-revoked-role",
+      "claim": "A member of a revoked role is refused at the put.",
+      "file": "db/migrations/0141_document_tolerances.sql",
+      "original": "AND m.revoked_at IS NULL AND r.revoked_at IS NULL",
+      "replacement": "AND m.revoked_at IS NULL",
+      "test": {
+        "files": ["test/postgres/document-tolerances.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tolerances.test.ts",
+          "name": "a revoked role is refused live",
+          "expected": "a member of a revoked role changed tolerances"
+        }
+      ]
+    },
+    {
+      "name": "p2p0-history-tenant-wall",
+      "claim": "The history read sees only the trusted tenant and environment's rows.",
+      "file": "db/migrations/0141_document_tolerances.sql",
+      "original": "WHERE (d.tenant_id, d.environment_id, d.company_id, d.setting_id) = (north_star_internal.trusted_tenant_id(),\n         north_star_internal.trusted_environment_id(), scope_company, setting)\n     AND north_star_internal.document_tolerance_member(scope_company, false)",
+      "replacement": "WHERE (d.company_id, d.setting_id) = (scope_company, setting)\n     AND north_star_internal.document_tolerance_member(scope_company, false)",
+      "test": {
+        "files": ["test/postgres/document-tolerances.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tolerances.test.ts",
+          "name": "tenant wall: another tenant reads only its own settings",
+          "expected": "a tenant read another tenant's tolerance history"
+        }
+      ]
+    },
+    {
+      "name": "p2p0-runtime-no-insert",
+      "claim": "Only platform.document_tolerance_put writes: the runtime role holds no table INSERT.",
+      "file": "db/migrations/0141_document_tolerances.sql",
+      "original": "REVOKE ALL ON platform.document_tolerances FROM PUBLIC, north_star_runtime;",
+      "replacement": "REVOKE ALL ON platform.document_tolerances FROM PUBLIC, north_star_runtime;\nGRANT INSERT ON platform.document_tolerances TO north_star_runtime;",
+      "test": {
+        "files": ["test/postgres/document-tolerances.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tolerances.test.ts",
+          "name": "the runtime role has no direct access to the rows",
+          "expected": "the runtime role wrote the tolerance table directly"
+        }
+      ]
+    },
+    {
+      "name": "p2p0-document-total-check",
+      "claim": "A negative document-total limit is refused by storage.",
+      "file": "db/migrations/0141_document_tolerances.sql",
+      "original": "document_absolute_minor bigint CHECK (document_absolute_minor >= 0),",
+      "replacement": "document_absolute_minor bigint,",
+      "test": {
+        "files": ["test/postgres/document-tolerances.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tolerances.test.ts",
+          "name": "a document-total limit is stored exactly, and a negative one refused",
+          "expected": "storage admitted a negative document-total limit"
+        }
+      ]
+    },
+    {
+      "name": "p2p0-oversized-named",
+      "claim": "A percentage too large for numeric(9,4) is refused by name, not by a raw database error.",
+      "file": "db/migrations/0141_document_tolerances.sql",
+      "original": " OR numeric_value_out_of_range THEN",
+      "replacement": " THEN",
+      "test": {
+        "files": ["test/postgres/document-tolerances.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tolerances.test.ts",
+          "name": "a value too large for storage is refused by name, never by a raw database error",
+          "expected": "an oversized percentage"
+        }
+      ]
+    },
+    {
+      "name": "p2p0-amount-bound",
+      "claim": "An amount limit beyond bigint is refused by name before the put.",
+      "file": "packages/canonical-model/src/document-tolerance.ts",
+      "original": "if (limit !== null && limit > DOCUMENT_TOLERANCE_MAX_MINOR)",
+      "replacement": "if (false)",
+      "test": {
+        "files": [
+          "test/unit/document-tolerance.test.ts",
+          "test/postgres/document-tolerances.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-tolerance.test.ts",
+          "name": "a value storage would refuse is named before the put",
+          "expected": "amount beyond bigint"
+        },
+        {
+          "file": "test/postgres/document-tolerances.test.ts",
+          "name": "a value too large for storage is refused by name, never by a raw database error",
+          "expected": "an amount limit beyond bigint"
+        }
+      ]
+    },
+    {
+      "name": "p2p0-preset-recommended",
+      "claim": "The Recommended label is stored only for the Recommended values.",
+      "file": "db/migrations/0141_document_tolerances.sql",
+      "original": "WHEN requested_price_percent = 1 AND requested_line_absolute_minor = 500",
+      "replacement": "WHEN true",
+      "test": {
+        "files": ["test/postgres/document-tolerances.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tolerances.test.ts",
+          "name": "the preset label follows the stored values, never the caller",
+          "expected": "the change record labels a change with a preset its values are not"
+        }
+      ]
+    },
+    {
+      "name": "p2p0-preset-stored-default",
+      "claim": "The storedDefault label is stored only for the stored default values.",
+      "file": "db/migrations/0141_document_tolerances.sql",
+      "original": "AND requested_over_receipt_percent = 0 AND requested_hold_favourable THEN 'storedDefault'",
+      "replacement": "AND requested_over_receipt_percent = 0 THEN 'storedDefault'",
+      "test": {
+        "files": ["test/postgres/document-tolerances.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tolerances.test.ts",
+          "name": "the preset label follows the stored values, never the caller",
+          "expected": "the change record labels a change with a preset its values are not"
         }
       ]
     }

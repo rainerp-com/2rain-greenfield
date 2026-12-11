@@ -3,6 +3,7 @@ import { globSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
+  DOCUMENT_TOLERANCE_MAX_MINOR,
   DOCUMENT_TOLERANCE_STORED_DEFAULT,
   documentToleranceProblems,
   recommendedDocumentTolerance,
@@ -87,6 +88,16 @@ test('a value storage would refuse is named before the put', () => {
       /only with an amount/u,
     ],
     [
+      'amount beyond bigint',
+      SETTING,
+      {
+        ...base,
+        documentAbsoluteMinor: 2n ** 63n,
+        absoluteCurrency: 'CAD',
+      },
+      /document amount limit is at most 9223372036854775807/u,
+    ],
+    [
       'lower-case currency',
       SETTING,
       { ...base, lineAbsoluteMinor: 1n, absoluteCurrency: 'cad' },
@@ -108,6 +119,17 @@ test('a value storage would refuse is named before the put', () => {
     }),
     [],
     'off and 100 are admitted',
+  );
+  assert.equal(DOCUMENT_TOLERANCE_MAX_MINOR, 2n ** 63n - 1n);
+  assert.deepEqual(
+    documentToleranceProblems(SETTING, {
+      ...base,
+      lineAbsoluteMinor: DOCUMENT_TOLERANCE_MAX_MINOR,
+      documentAbsoluteMinor: DOCUMENT_TOLERANCE_MAX_MINOR,
+      absoluteCurrency: 'CAD',
+    }),
+    [],
+    'the largest stored amount is admitted',
   );
 });
 

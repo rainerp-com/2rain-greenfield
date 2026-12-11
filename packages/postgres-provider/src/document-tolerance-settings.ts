@@ -141,11 +141,11 @@ export interface DocumentTolerancePut {
   /** The revision the person edited (0 when they edited the stored default). */
   readonly expectedRevision: number;
   readonly value: DocumentToleranceValue;
-  readonly preset: DocumentTolerancePreset;
 }
 
 /**
- * The governed put: appends the next revision and returns it. Refuses by name:
+ * The governed put: appends the next revision and returns it. The stored preset
+ * label is derived from the values by the SQL, never sent. Refuses by name:
  * DENIED (no live configure grant covering the company), STALE (another put
  * landed after the edited revision), INVALID (a value storage refuses).
  */
@@ -160,7 +160,7 @@ export async function putDocumentTolerance(
   try {
     const { rows } = await client.query<{ revision: string }>(
       `SELECT platform.document_tolerance_put($1::uuid, $2::text, $3::bigint, $4::numeric, $5::bigint,
-         $6::bigint, $7::text, $8::numeric, $9::boolean, $10::text)::text AS revision`,
+         $6::bigint, $7::text, $8::numeric, $9::boolean)::text AS revision`,
       [
         put.companyId,
         put.settingId,
@@ -171,7 +171,6 @@ export async function putDocumentTolerance(
         value.absoluteCurrency,
         value.overReceiptPercent,
         value.holdFavourable,
-        put.preset,
       ],
     );
     return Number(rows[0]!.revision);

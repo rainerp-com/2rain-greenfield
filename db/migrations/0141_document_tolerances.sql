@@ -12,7 +12,8 @@
 -- built-in behaviour today.
 --
 -- Every put appends one revision (who, when, what, which preset): the history
--- is the change record. No UPDATE, DELETE or TRUNCATE; the runtime role has no
+-- is the change record. The preset is derived from the stored values, never
+-- taken from the caller: values that are not a preset are labelled custom. No UPDATE, DELETE or TRUNCATE; the runtime role has no
 -- table grant and reaches the rows only through the functions below.
 CREATE TABLE platform.document_tolerances (
   tenant_id uuid NOT NULL,
@@ -102,14 +103,25 @@ $$;
 -- stored scale is refused, never rounded.
 CREATE FUNCTION platform.document_tolerance_put(scope_company uuid, setting text, expected_revision bigint,
   requested_price_percent numeric, requested_line_absolute_minor bigint, requested_document_absolute_minor bigint,
-  requested_absolute_currency text, requested_over_receipt_percent numeric, requested_hold_favourable boolean,
-  requested_preset text) RETURNS bigint
+  requested_absolute_currency text, requested_over_receipt_percent numeric, requested_hold_favourable boolean)
+  RETURNS bigint
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   tenant uuid := north_star_internal.trusted_tenant_id();
   environment uuid := north_star_internal.trusted_environment_id();
   principal uuid := nullif(current_setting('north_star.principal_id', true), '')::uuid;
-  current_revision bigint; BEGIN
+  current_revision bigint;
+  -- The label of the change record follows the values. Recommended is
+  -- canonical-model recommendedDocumentTolerance: 1 %, 5.00 per line in a
+  -- CURRENCY_MINOR_UNITS_V0 currency (two minor places), no document limit.
+  derived_preset text := CASE
+    WHEN requested_price_percent = 0 AND requested_line_absolute_minor IS NULL
+     AND requested_document_absolute_minor IS NULL AND requested_absolute_currency IS NULL
+     AND requested_over_receipt_percent = 0 AND requested_hold_favourable THEN 'storedDefault'
+    WHEN requested_price_percent = 1 AND requested_line_absolute_minor = 500
+     AND requested_absolute_currency IN ('CAD', 'USD') AND requested_document_absolute_minor IS NULL
+     AND requested_over_receipt_percent = 0 AND requested_hold_favourable THEN 'recommended'
+    ELSE 'custom' END; BEGIN
   IF current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'DOCUMENT_TOLERANCE_REQUIRES_READ_COMMITTED'; END IF;
   IF tenant IS NULL OR environment IS NULL OR principal IS NULL
@@ -133,8 +145,9 @@ DECLARE
     VALUES (tenant, environment, scope_company, setting, current_revision + 1,
       requested_price_percent, requested_line_absolute_minor, requested_document_absolute_minor,
       requested_absolute_currency, requested_over_receipt_percent, requested_hold_favourable,
-      requested_preset, principal);
-  EXCEPTION WHEN check_violation OR not_null_violation THEN
+      derived_preset, principal);
+  -- numeric_value_out_of_range: a percentage too large for numeric(9,4).
+  EXCEPTION WHEN check_violation OR not_null_violation OR numeric_value_out_of_range THEN
     RAISE EXCEPTION 'DOCUMENT_TOLERANCE_INVALID' USING ERRCODE = '22023', DETAIL = SQLERRM; END append;
   RETURN current_revision + 1; END $$;
 
@@ -142,8 +155,8 @@ DO $access$ DECLARE routine text; BEGIN
   FOREACH routine IN ARRAY ARRAY['north_star_internal.document_tolerance_append_only()',
       'north_star_internal.document_tolerance_member(uuid,boolean)', 'platform.document_tolerance(uuid,text)',
       'platform.document_tolerance_history(uuid,text)',
-      'platform.document_tolerance_put(uuid,text,bigint,numeric,bigint,bigint,text,numeric,boolean,text)'] LOOP
+      'platform.document_tolerance_put(uuid,text,bigint,numeric,bigint,bigint,text,numeric,boolean)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', routine); END LOOP; END $access$;
 GRANT EXECUTE ON FUNCTION platform.document_tolerance(uuid,text), platform.document_tolerance_history(uuid,text),
-  platform.document_tolerance_put(uuid,text,bigint,numeric,bigint,bigint,text,numeric,boolean,text)
+  platform.document_tolerance_put(uuid,text,bigint,numeric,bigint,bigint,text,numeric,boolean)
   TO north_star_runtime;
