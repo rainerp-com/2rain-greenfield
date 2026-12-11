@@ -135,6 +135,9 @@ export function isCompanyListQuery(
  * it needs into a grant in any one company. Only the company's own record may
  * be read that way: a get of the company master whose one operand is the
  * top-level `legalEntityId` naming the record read (the ledger report's anchor).
+ * A query whose operand is not admitted is decided without it
+ * (`withoutCompanyOperands`): policy then needs the grant the query needs
+ * without a company, and a denial is recorded like any other.
  */
 export function unscopedCompanyOperandAdmitted(
   definition: Pick<
@@ -152,13 +155,7 @@ export function unscopedCompanyOperandAdmitted(
     }
     if (typeof value !== 'object' || value === null) return;
     for (const [key, member] of Object.entries(value)) {
-      if (
-        key === 'legalEntityId' ||
-        key === 'legal_entity_id' ||
-        key.endsWith('_legal_entity_id') ||
-        key.endsWith('_legal_entity_scope')
-      )
-        found.push({ key, value: member, depth });
+      if (isCompanyOperandKey(key)) found.push({ key, value: member, depth });
       else visit(member, depth + 1);
     }
   };
@@ -177,6 +174,54 @@ export function unscopedCompanyOperandAdmitted(
     typeof found[0]!.value === 'string' &&
     typeof recordId === 'string' &&
     found[0]!.value.toLowerCase() === recordId.toLowerCase()
+  );
+}
+
+/** The argument keys current policy reads as a company operand. */
+function isCompanyOperandKey(key: string): boolean {
+  return (
+    key === 'legalEntityId' ||
+    key === 'legal_entity_id' ||
+    key.endsWith('_legal_entity_id') ||
+    key.endsWith('_legal_entity_scope')
+  );
+}
+
+/**
+ * The arguments with every company operand removed, at any depth: what policy
+ * decides an unscoped query on when its operand is not admitted.
+ */
+export function withoutCompanyOperands<T>(args: T): T {
+  const strip = (value: unknown): unknown => {
+    if (Array.isArray(value)) return Object.freeze(value.map(strip));
+    if (typeof value !== 'object' || value === null) return value;
+    return Object.freeze(
+      Object.fromEntries(
+        Object.entries(value)
+          .filter(([key]) => !isCompanyOperandKey(key))
+          .map(([key, member]) => [key, strip(member)]),
+      ),
+    );
+  };
+  return strip(args) as T;
+}
+
+/**
+ * ME-2a (review finding 3): a grouped report decides its source list with the
+ * report's company as the operand. The company master declares no company
+ * scope and its rows are the companies themselves, so that operand would turn
+ * the global grant its list needs into a grant in one company and the report
+ * would read every company. It is refused as a report source by name.
+ */
+export function reportSourceAdmitted(
+  list: Pick<
+    RegisteredSemanticQueryDefinition,
+    'legalEntityScope' | 'sourceEntityId'
+  >,
+): boolean {
+  return !(
+    list.legalEntityScope === undefined &&
+    list.sourceEntityId === COMPANY_LIST_QUERY.sourceEntityId
   );
 }
 
@@ -776,7 +821,8 @@ export class SemanticQueryGateway {
       !list ||
       list.queryType !== 'list' ||
       list.lifecycle !== 'active' ||
-      list.sourceEntityId !== collection.entityId
+      list.sourceEntityId !== collection.entityId ||
+      !reportSourceAdmitted(list)
     )
       return null;
     const args = {
@@ -1352,11 +1398,15 @@ export class SemanticQueryGateway {
         'query result shape does not match the selected gateway method',
       );
     }
-    if (!unscopedCompanyOperandAdmitted(definition, request.arguments)) {
-      throw new MalformedSemanticQueryRequestError(
-        'a company operand is admitted only through the query company scope',
-      );
-    }
+    // ME-2a: an unscoped query's company operand is not read by policy unless
+    // admitted, so the decision (and any denial it records) is the one the
+    // query needs without a company.
+    const policyArguments = unscopedCompanyOperandAdmitted(
+      definition,
+      request.arguments,
+    )
+      ? request.arguments
+      : withoutCompanyOperands(request.arguments);
     const progress =
       definition.queryType !== 'aggregate' &&
       definition.readModel?.capability.targetId ===
@@ -1368,7 +1418,7 @@ export class SemanticQueryGateway {
       view,
       definition.permissionId,
       Object.freeze({
-        arguments: request.arguments,
+        arguments: policyArguments,
         kind: isCompanyListQuery(definition)
           ? COMPANY_LIST_QUERY.policyInputKind
           : 'registeredSemanticQueryPolicyInput',
@@ -1493,7 +1543,7 @@ export class SemanticQueryGateway {
     if (this.policyNarrowing) {
       const contributed = await this.policyNarrowing.narrow(
         Object.freeze({
-          arguments: request.arguments,
+          arguments: policyArguments,
           definition,
           view,
         }),

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-64 (estimate 100 s)
+// postgres-suite: postgres-64 (estimate 170 s)
 /**
  * ME-2a COMPANY-ACCESS-WALK, part 2 (design read amendment 7; design note §5
  * invariant 1, §7 O1): the generic record path over an entity-owned family,
@@ -21,7 +21,11 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import {
+  openCustomizeService,
+  startComposedApplication,
+} from '../../apps/api/src/composition-root.js';
+import { physicalNameFor } from '../../packages/compiler/src/index.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
@@ -36,6 +40,13 @@ const NS = 'northstar.app';
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
 const scope = (local: string) => `${NS}:parameter.${local}_legal_entity_scope`;
 const ORDER_NOTE = (company: 'A' | 'B') => `walk order of company ${company}`;
+// A company-owned type added by Customize (review finding 6): a site, and an
+// asset that links to one, so a joined company-owned value is read too.
+const SITE = `${NS}:entity.custom_walk_site`;
+const ASSET = `${NS}:entity.custom_walk_asset`;
+const SITE_NAME = `${NS}:field.custom_walk_site_name`;
+const ASSET_NAME = `${NS}:field.custom_walk_asset_name`;
+const SITE_NOTE = (company: 'A' | 'B') => `walk site of company ${company}`;
 
 /** The whole answer of one read, serialized: a value or the refusal. */
 async function answer(run: () => Promise<unknown>): Promise<string> {
@@ -61,13 +72,48 @@ test(
     await withEphemeralPostgres(
       'company-walk-records',
       async ({ connection, pool }) => {
-        const app = await startComposedApplication({
+        const options = {
           databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
           tenantSlug: 'company-walk',
-          port: 0,
-        });
+        };
+        const app = await startComposedApplication({ ...options, port: 0 });
+        const customize = await openCustomizeService(options);
         try {
           const runtime = app.runtime;
+          const types = await customize.service.draft(
+            {
+              kind: 'changeSet',
+              patches: [
+                {
+                  kind: 'addRecordType',
+                  label: 'Walk site',
+                  companyOwnership: 'entityOwned',
+                  fields: [{ label: 'Name', type: 'text' }],
+                },
+                {
+                  kind: 'addRecordType',
+                  label: 'Walk asset',
+                  companyOwnership: 'entityOwned',
+                  fields: [{ label: 'Name', type: 'text' }],
+                },
+                {
+                  kind: 'addLink',
+                  entity: ASSET,
+                  label: 'Site',
+                  target: SITE,
+                  required: false,
+                },
+              ],
+            },
+            'declarativeEditor',
+          );
+          assert.ok(types.status === 'drafted', JSON.stringify(types));
+          await customize.service.approve(types.patchId);
+          await customize.service.activate(types.patchId);
+          const siteLink = (await customize.service.targets()).validationTargets
+            ?.find((candidate) => candidate.entityId === ASSET)
+            ?.relatedFields?.find(({ fieldId }) => fieldId === SITE_NAME);
+          assert.ok(siteLink, 'the asset links to a site');
           const world = worldOver(runtime, String(connection.database));
           const A = COMPANY;
           const B = randomUUID();
@@ -103,6 +149,27 @@ test(
           };
           const orderA = await order(A, ORDER_NOTE('A'));
           const orderB = await order(B, ORDER_NOTE('B'));
+          const site = async (company: string, name: string) => {
+            const recordId = randomUUID();
+            const result = await world.invoke('custom_walk_site_create', {
+              recordId,
+              legalEntityId: company,
+              values: { [SITE_NAME]: name },
+            });
+            assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+            return recordId;
+          };
+          await site(A, SITE_NOTE('A'));
+          await site(B, SITE_NOTE('B'));
+          const joinedSite = await site(A, 'walk joined site');
+          const asset = randomUUID();
+          const linked = await world.invoke('custom_walk_asset_create', {
+            recordId: asset,
+            legalEntityId: A,
+            values: { [ASSET_NAME]: 'walk asset' },
+            relations: { [siteLink.relationId]: joinedSite },
+          });
+          assert.equal(linked.outcome, 'succeeded', JSON.stringify(linked));
 
           // The manager's live memberships, re-scoped per case. The unique
           // index covers revoked rows (NULLS NOT DISTINCT), so a membership
@@ -166,6 +233,39 @@ test(
                 queryId,
                 arguments: args as never,
               }),
+            );
+          const denials = async () =>
+            (
+              await pool.query<{ n: number }>(
+                `SELECT count(*)::int AS n FROM platform.trust_action_invocations
+                  WHERE (tenant_id, environment_id) = ($1, $2) AND outcome = 'DENIED'
+                    AND failure_code = 'SEMANTIC_QUERY_POLICY_DENIED'`,
+                [tenantId, environmentId],
+              )
+            ).rows[0]!.n;
+          const listArgs = (search = '') => ({
+            cursor: null,
+            matchMode: 'substring',
+            pageSize: 100,
+            relationLabels: [],
+            schemaVersion: SHARED_LIST_QUERY_VERSION,
+            search,
+            sort: [],
+          });
+          const sites = (company: string) =>
+            answer(async () =>
+              (
+                await query(`${NS}:query.custom_walk_site_list`, {
+                  includeArchived: false,
+                  [scope('custom_walk_site_list')]: company,
+                  list: listArgs(),
+                })
+              ).records
+                .map((r) => (r.values as Record<string, unknown>)[SITE_NAME])
+                .filter(
+                  (n) => typeof n === 'string' && n.startsWith('walk site'),
+                )
+                .sort(),
             );
           const notes = (records: readonly { values: object }[]) =>
             records
@@ -346,10 +446,18 @@ test(
                 );
               await scopeTo(PRINCIPALS.pa);
               try {
+                const before = await denials();
                 const crossed = await master({ recordId: B, legalEntityId: A });
                 assert.ok(
                   !crossed.includes('Walk company B'),
                   `company walk operand: pa read company B through a company A operand: ${crossed}`,
+                );
+                // Refused by the policy decision, never before it: the denial
+                // is recorded like any other (review finding 7).
+                assert.equal(
+                  await denials(),
+                  before + 1,
+                  `company walk operand: the refusal recorded no denial: ${crossed}`,
                 );
                 assert.equal(
                   crossed,
@@ -376,6 +484,115 @@ test(
                 );
               } finally {
                 await scopeTo([null]);
+              }
+            },
+          );
+
+          await t.test(
+            'an all-companies principal reads the company master as before',
+            async () => {
+              // Amendment 1 (single-company tenants unchanged): an unscoped
+              // membership is every single-company tenant's shape. Each form
+              // answers exactly what it answered before ME-2a.
+              const master = (args: Record<string, unknown>) =>
+                answer(async () =>
+                  (
+                    await query(`${NS}:query.legal_entity_get`, args)
+                  ).records.map(
+                    (r) =>
+                      (r.values as Record<string, unknown>)[
+                        `${NS}:field.legal_entity_name`
+                      ],
+                  ),
+                );
+              await scopeTo(PRINCIPALS.pall);
+              assert.deepEqual(
+                [
+                  await master({ recordId: B }),
+                  await master({ recordId: A, legalEntityId: A }),
+                  await master({ recordId: B, legalEntityId: A }),
+                ],
+                [
+                  JSON.stringify({ ok: ['Walk company B'] }),
+                  JSON.stringify({ ok: ['Default legal entity'] }),
+                  JSON.stringify({ ok: ['Walk company B'] }),
+                ],
+                'company walk all companies: pall no longer reads the company master as before',
+              );
+            },
+          );
+
+          await t.test(
+            'a company-owned type added by Customize lists its own company only',
+            () =>
+              surface(
+                'custom type',
+                (company) => sites(company),
+                (label) => JSON.stringify({ ok: [SITE_NOTE(label)] }),
+              ),
+          );
+
+          await t.test(
+            'a joined company-owned value is read in the read scope only',
+            async () => {
+              // The asset (company A) links a site; the site is then moved to
+              // company B in storage (a stale link or a record that moved).
+              // Read in company A, its label is gone, not company B's value.
+              const label = async () => {
+                const read = await query(`${NS}:query.custom_walk_asset_list`, {
+                  includeArchived: false,
+                  [scope('custom_walk_asset_list')]: A,
+                  list: {
+                    ...listArgs(),
+                    relationLabels: [
+                      {
+                        fieldId: SITE_NAME,
+                        queryId: `${NS}:query.custom_walk_site_list`,
+                        relationId: siteLink.relationId,
+                      },
+                    ],
+                  },
+                });
+                const row = read.records.find((r) => r.recordId === asset);
+                assert.ok(row, 'company walk join: the asset was not listed');
+                return JSON.stringify(
+                  (
+                    row as {
+                      relationLabels?: Record<string, { label?: unknown }>;
+                    }
+                  ).relationLabels?.[siteLink.relationId]?.label ?? null,
+                );
+              };
+              await scopeTo(PRINCIPALS.pall);
+              assert.equal(await label(), JSON.stringify('walk joined site'));
+              const table = physicalNameFor('table', SITE);
+              // The same-company foreign key forbids this state, so the
+              // update runs with triggers off: the read is the subject.
+              const move = async (company: string) => {
+                const client = await pool.connect();
+                try {
+                  await client.query('BEGIN');
+                  await client.query(
+                    'SET LOCAL session_replication_role = replica',
+                  );
+                  await client.query(
+                    `UPDATE north_star_module."${table}" SET legal_entity_id = $1 WHERE record_id = $2`,
+                    [company, joinedSite],
+                  );
+                  await client.query('COMMIT');
+                } finally {
+                  client.release();
+                }
+              };
+              await move(B);
+              try {
+                assert.equal(
+                  await label(),
+                  JSON.stringify(null),
+                  'company walk join: a company B value was joined into a company A read',
+                );
+              } finally {
+                await move(A);
               }
             },
           );
@@ -451,6 +668,7 @@ test(
             ),
           );
         } finally {
+          await customize.close();
           await app.close();
         }
       },

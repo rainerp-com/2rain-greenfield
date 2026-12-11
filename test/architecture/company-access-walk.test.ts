@@ -5,7 +5,9 @@
  * that proves its company boundary and the expected-red control that turns
  * that test red. A new surface, family or binding that is not in the walk fails
  * this file by name; so does a control that no longer exists or no longer
- * kills the named test file.
+ * kills one of the named cases that state the surface's company boundary. A
+ * surface that returns company data with no such control yet is `open:` and
+ * names ME-2b, its owner.
  *
  * The PostgreSQL halves: test/postgres/company-access-walk.test.ts (the shared
  * predicate) and test/postgres/company-access-walk-records.test.ts (the
@@ -22,42 +24,106 @@ import { OPERATIONS_AGENT_TOOL_IDS } from '../../packages/compiler/src/index.js'
 const WALK_RECORDS = 'test/postgres/company-access-walk-records.test.ts';
 const WALK_PREDICATE = 'test/postgres/company-access-walk.test.ts';
 
-/** A surface class: the test that proves it and the controls that kill it. */
+/**
+ * A surface class: the test that proves it, the controls that kill it and the
+ * test cases (file::name) that state its company boundary. Every control must
+ * kill at least one of those cases, so a control that kills some other test in
+ * the same file (a write, a permission) cannot stand in for the boundary
+ * (review finding 1).
+ */
 interface Proof {
   readonly tests: readonly string[];
   readonly controls: readonly string[];
+  readonly cases: readonly string[];
 }
-const RECORDS: Proof = {
-  tests: [WALK_RECORDS],
-  controls: ['ME-2a:me2a-record-read-company-predicate'],
-};
+const at = (file: string, ...names: string[]) =>
+  names.map((name) => `${file}::${name}`);
+const WALK_UNIT = 'test/unit/company-access-walk-gateway.test.ts';
 const SURFACES = {
-  recordRead: RECORDS,
-  unscopedOperand: {
+  recordRead: {
     tests: [WALK_RECORDS],
-    controls: ['ME-2a:me2a-unscoped-company-operand'],
+    controls: [
+      'ME-2a:me2a-record-read-company-predicate',
+      'ME-2a:me2a-record-join-company-predicate',
+    ],
+    cases: at(
+      WALK_RECORDS,
+      'get reads the row in its stored company only',
+      'list answers its own company only',
+      'list search finds its own company only',
+      'search and resolve find their own company only',
+      'the assistant tools read their own company only',
+      'a company-owned type added by Customize lists its own company only',
+      'a joined company-owned value is read in the read scope only',
+    ),
+  },
+  unscopedOperand: {
+    tests: [WALK_RECORDS, WALK_UNIT],
+    controls: [
+      'ME-2a:me2a-unscoped-company-operand',
+      'ME-2a:me2a-operand-through-policy',
+      'ME-2a:me2a-anchor-get-only',
+      'ME-2a:me2a-anchor-company-master-only',
+      'ME-2a:me2a-operand-strip-nested',
+    ],
+    cases: [
+      ...at(
+        WALK_RECORDS,
+        'an unscoped query takes no company operand but its own company',
+        'an all-companies principal reads the company master as before',
+      ),
+      ...at(
+        WALK_UNIT,
+        'an unscoped query admits a company operand only in the anchor form',
+        'a refused operand is removed at any depth before the decision',
+      ),
+    ],
+  },
+  reportSource: {
+    tests: [WALK_UNIT],
+    controls: ['ME-2a:me2a-report-source-company-master'],
+    cases: at(WALK_UNIT, 'the company master is never a grouped report source'),
   },
   policyScope: {
     tests: ['test/postgres/current-policy.test.ts'],
     controls: ['auth:foreign-entity-scope-widened'],
+    cases: at(
+      'test/postgres/current-policy.test.ts',
+      'current policy evaluates live grants and scope under the non-admin runtime role',
+    ),
   },
   sharedPredicate: {
     tests: [WALK_PREDICATE],
     controls: [
       'ME-2a:me2a-company-may-scope',
       'ME-2a:me2a-company-may-revoked-membership',
+      'ME-2a:me2a-company-may-revoked-role',
+      'ME-2a:me2a-company-may-revoked-grant',
     ],
+    cases: at(
+      WALK_PREDICATE,
+      'company_may answers the hand-written oracle for every principal',
+    ),
   },
-  aggregate: {
-    tests: ['test/postgres/filtered-aggregates.test.ts'],
+  reviewChoices: {
+    tests: [WALK_PREDICATE],
     controls: [
-      'G13-FILTERED-AGGREGATES:g13-grant-in-record-company',
-      'G13-FILTERED-AGGREGATES:g13-rule-read-company-scope',
+      'ME-2a:me2a-review-choices-bound-per-company',
+      'ME-2a:me2a-review-choices-membership-first',
+      'ME-2a:me2a-choices-reader-unbounded',
     ],
+    cases: at(
+      WALK_PREDICATE,
+      "review choices never drop a company's choice for another company's volume",
+    ),
   },
-  rollup: {
-    tests: ['test/postgres/rollups-nested.test.ts'],
-    controls: ['ROLLUPS-S1:rollups-inner-list-authorized'],
+  ownOpenEntries: {
+    tests: ['test/postgres/time-clock.test.ts'],
+    controls: ['ME-2a:me2a-own-open-entry-company'],
+    cases: at(
+      'test/postgres/time-clock.test.ts',
+      'A1 / C20: a person removed from the company still clocks out of their own entry through the serving runtime, and the reply reads nothing from the record',
+    ),
   },
   linkedRead: {
     tests: ['test/postgres/g16-linked-reads.test.ts'],
@@ -65,65 +131,118 @@ const SURFACES = {
       'G16-LINKED-READS:g16-crossed-company-read',
       'G16-LINKED-READS:g16-link-existence-oracle',
     ],
+    cases: at(
+      'test/postgres/g16-linked-reads.test.ts',
+      'another company account is never read, whatever its value',
+      'a plain link answers another company id as an unknown id',
+    ),
   },
   reportAndExport: {
     tests: ['test/postgres/report-company-reader-invoice-report.test.ts'],
     controls: ['REPORTS-1-s1:reports-sql-company'],
+    cases: at(
+      'test/postgres/report-company-reader-invoice-report.test.ts',
+      'Invoice report reads exact company partitions and coverage, filters civil dates, pages complete totals and issues audited bytes',
+    ),
   },
   openItemDetail: {
     tests: ['test/postgres/open-item-accounts.test.ts'],
     controls: ['X38-STATEMENTS-S1:x38-company'],
+    cases: at(
+      'test/postgres/open-item-accounts.test.ts',
+      'two companies share customer and item IDs but use their own residual and calendar',
+    ),
   },
   lineFill: {
     tests: ['test/postgres/line-fill.test.ts'],
     controls: ['X29-S1-LINE-FILL:x29-line-fill-company'],
+    cases: at(
+      'test/postgres/line-fill.test.ts',
+      'line fill guards its exact preview, source scope and generated lines across releases',
+    ),
   },
   attachments: {
     tests: ['test/postgres/document-attachments.test.ts'],
     controls: ['DOCS-1:documents-company-gateway-memberships'],
+    cases: at(
+      'test/postgres/document-attachments.test.ts',
+      'a company membership authorizes both boundaries in its own company only',
+    ),
   },
   customerStatements: {
     tests: ['test/postgres/customer-statements.test.ts'],
     controls: ['X38-STATEMENTS-S2:x38-statement-company'],
+    cases: at(
+      'test/postgres/customer-statements.test.ts',
+      'company scope and hidden credit refuse an incomplete customer copy',
+    ),
   },
   ledgerReports: {
     tests: ['test/postgres/ledger-report-reads.test.ts'],
     controls: ['LEDGER-REPORTS-1-s1:report-company-grant'],
+    cases: at(
+      'test/postgres/ledger-report-reads.test.ts',
+      'foreign and unknown companies have identical unavailable responses',
+    ),
   },
   credit: {
     tests: ['test/postgres/customer-credit.test.ts'],
     controls: [
       'company-scoped-membership:credit-rejects-restricted-company-list',
     ],
-  },
-  workflowReads: {
-    tests: ['test/postgres/workflow-consumer.test.ts'],
-    controls: ['WORKFLOW-1:workflow-approval-company'],
+    cases: at(
+      'test/postgres/customer-credit.test.ts',
+      'tenant-wide customer read with a restricted company list withholds credit figures',
+    ),
   },
   businessCalendar: {
     tests: ['test/postgres/business-calendar.test.ts'],
     controls: ['COMPANY-CALENDAR-1-s1:calendar-read-company-scope'],
+    cases: at(
+      'test/postgres/business-calendar.test.ts',
+      "a principal scoped to company A is refused company B's calendar",
+    ),
   },
   bookingAvailability: {
     tests: ['test/postgres/booking-availability.test.ts'],
     controls: ['BOOKING-2:booking-availability-company-read'],
+    cases: at(
+      'test/postgres/booking-availability.test.ts',
+      'two companies in one tenant: the answer is anonymous and another company cannot read it',
+    ),
   },
   timeEntries: {
     tests: ['test/postgres/time-clock.test.ts'],
     controls: ['TIME-CLOCK-1:time-read-company-boundary'],
+    cases: at(
+      'test/postgres/time-clock.test.ts',
+      'C4: a reader in company A never reads company B entries',
+    ),
   },
   threads: {
     tests: ['test/postgres/communication-threads.test.ts'],
     controls: ['CONNECT-1-threads:thread-exact-company-read'],
+    cases: at(
+      'test/postgres/communication-threads.test.ts',
+      'authority is required before first setup or participant writes',
+    ),
   },
   addresses: {
     tests: ['test/postgres/address-authority.test.ts'],
     controls: ['CONNECT-1:address-membership-company-scope'],
+    cases: at(
+      'test/postgres/address-authority.test.ts',
+      'a company-scoped principal reaches no other company through the address functions',
+    ),
   },
 } as const satisfies Record<string, Proof>;
 type Surface = keyof typeof SURFACES;
-/** Not company data, or a write path: stated, never silently skipped. */
-type Disposition = Surface | `none: ${string}`;
+/**
+ * `none:` not company data, or a write path. `open:` returns company data but
+ * no control proves its company boundary yet; each names ME-2b, which owns it.
+ * Both are stated, never silently skipped.
+ */
+type Disposition = Surface | `none: ${string}` | `open: ${string}`;
 
 /** Every member of the composed runtime a host reaches. */
 const RUNTIME_MEMBERS: Record<string, Disposition> = {
@@ -136,7 +255,8 @@ const RUNTIME_MEMBERS: Record<string, Disposition> = {
   addresses: 'addresses',
   recordImports:
     'none: rows scoped by record_import_in_scope (0107) to the importing principal',
-  recordApprovals: 'workflowReads',
+  recordApprovals:
+    "open: approval reads; WORKFLOW-1's company control proves the decide (a write) only (ME-2b)",
   timeClock: 'timeEntries',
   viewer: "none: the viewer's own display name",
   documents: 'attachments',
@@ -156,13 +276,14 @@ const RUNTIME_MEMBERS: Record<string, Disposition> = {
 
 /** Every public read method of the query gateway. */
 const QUERY_GATEWAY_METHODS: Record<string, Disposition> = {
-  previewEligibility: 'recordRead',
+  previewEligibility: 'policyScope',
   invoke: 'recordRead',
   authorizeOpenItemDetail: 'openItemDetail',
   invokeOpenItemDetail: 'openItemDetail',
   previewReport: 'reportAndExport',
   invokeGrouped: 'reportAndExport',
-  invokeAggregate: 'aggregate',
+  invokeAggregate:
+    "open: G13's company controls prove a rule's total read during a write, not invokeAggregate (ME-2b)",
 };
 
 /** Every query type the released catalog declares. */
@@ -171,30 +292,46 @@ const QUERY_TYPES: Record<string, Disposition> = {
   list: 'recordRead',
   search: 'recordRead',
   resolve: 'recordRead',
-  aggregate: 'aggregate',
+  aggregate:
+    'open: inventory_movement_on_hand has no company walk case of its own (ME-2b)',
 };
 
 /** Every tool the assistant has; each reads through the query gateway. */
 const AGENT_TOOLS: Record<string, Disposition> = {
   erp_discover: 'recordRead',
   erp_query: 'recordRead',
-  erp_plan: 'recordRead',
+  erp_plan: 'open: the walk calls no erp_plan (ME-2b)',
   erp_execute:
     'none: runs operations through the operation gateway after a person confirms',
-  erp_verify: 'recordRead',
+  erp_verify: 'open: the walk calls no erp_verify (ME-2b)',
 };
 
 /** Every provider read model. */
 const READ_MODELS: Record<string, Disposition> = {
   'account-link-read-model.ts':
-    'none: states the link of rows the gateway already returned (tenant-shared target)',
-  'commercial-read-model.ts': 'recordRead',
+    'open: states the link of rows the gateway already returned (tenant-shared target); staff_record_link_state checks no permission (ME-2b)',
+  'commercial-read-model.ts': 'open: the walk calls no commercial read (ME-2b)',
   'credit-read-model.ts': 'credit',
-  'fulfillment-read-model.ts': 'recordRead',
-  'inventory-count-read-model.ts': 'recordRead',
-  'inventory-valuation-read-model.ts': 'recordRead',
+  'fulfillment-read-model.ts':
+    'open: the walk calls no fulfillment read (ME-2b)',
+  'inventory-count-read-model.ts':
+    'open: the walk calls no inventory count read (ME-2b)',
+  'inventory-valuation-read-model.ts':
+    'open: the walk calls no inventory valuation read (ME-2b)',
   'ledger-report-read-model.ts': 'ledgerReports',
-  'receiving-read-model.ts': 'recordRead',
+  'receiving-read-model.ts': 'open: the walk calls no receiving read (ME-2b)',
+};
+
+/** The walk's hits (review finding 5): every one fixed or owned by ME-2b. */
+const WALK_HITS: Record<string, Disposition> = {
+  'platform.staff_review_choices': 'reviewChoices',
+  'platform.time_my_open_entries': 'ownOpenEntries',
+  'platform.staff_record_link_state':
+    'open: checks no permission; a permission defect, not a company one (ME-2b)',
+  'platform.time_entries_for_record':
+    "open: trusts the caller's permission id; a permission defect, the company is checked (ME-2b)",
+  'platform.work_log_for_record':
+    "open: trusts the caller's permission id; a permission defect, the company is checked (ME-2b)",
 };
 
 /**
@@ -237,6 +374,13 @@ function sameKeys(actual: Iterable<string>, declared: object, what: string) {
 
 function checkDisposition(value: Disposition, where: string) {
   if (value.startsWith('none: ')) return;
+  if (value.startsWith('open: ')) {
+    assert.ok(
+      value.includes('(ME-2b)'),
+      `company walk: ${where} is open but names no owner (${value})`,
+    );
+    return;
+  }
   assert.ok(
     Object.hasOwn(SURFACES, value),
     `company walk: ${where} names no surface (${value})`,
@@ -287,12 +431,21 @@ test('every runtime member and gateway method is in the walk', () => {
     READ_MODELS,
     'provider read models',
   );
+  const migrations = readdirSync('db/migrations')
+    .map((name) => read(join('db/migrations', name)))
+    .join('\n');
+  for (const definer of Object.keys(WALK_HITS))
+    assert.ok(
+      migrations.includes(`FUNCTION ${definer}(`),
+      `company walk: the walk hit ${definer} is not a definer`,
+    );
   for (const [where, map] of Object.entries({
     RUNTIME_MEMBERS,
     QUERY_GATEWAY_METHODS,
     QUERY_TYPES,
     AGENT_TOOLS,
     READ_MODELS,
+    WALK_HITS,
   }))
     for (const [key, value] of Object.entries(map))
       checkDisposition(value as Disposition, `${where}.${key}`);
@@ -383,7 +536,7 @@ test('every surface names an existing control that kills its test', () => {
     for (const entry of manifest.entries ?? [])
       controls.set(
         `${name.replace('.expected-red.json', '')}:${entry.name}`,
-        new Set(entry.kills.map((kill) => kill.file)),
+        new Set(entry.kills.map((kill) => `${kill.file}::${kill.name}`)),
       );
   }
   for (const [surface, proof] of Object.entries(SURFACES) as [
@@ -398,10 +551,15 @@ test('every surface names an existing control that kills its test', () => {
         `company walk: ${surface} names a missing control ${control}`,
       );
       assert.ok(
-        proof.tests.some((file) => kills.has(file)),
-        `company walk: ${control} kills none of ${surface}'s tests`,
+        proof.cases.some((name) => kills.has(name)),
+        `company walk: ${control} kills none of ${surface}'s company cases`,
       );
     }
+    for (const name of proof.cases)
+      assert.ok(
+        proof.tests.some((file) => name.startsWith(`${file}::`)),
+        `company walk: ${surface} names a case outside its tests (${name})`,
+      );
     for (const file of proof.tests) read(file);
   }
 });

@@ -26,6 +26,7 @@ import {
   runMigrations,
 } from '../../packages/postgres-provider/src/migrations.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
+import { withDecisionAccount } from '../helpers/staff-decision-checks.js';
 
 type Pair = readonly [permission: string, resource: string];
 const JOURNAL: Pair = [
@@ -51,7 +52,7 @@ const UNGRANTED: Pair = [
 const GRANTED = [JOURNAL, BOOKS, TAX, RECORD];
 
 test('company_may equals every hand-written company predicate', async (t) => {
-  await withEphemeralPostgres('company-may', async ({ pool }) => {
+  await withEphemeralPostgres('company-may', async ({ pool, connection }) => {
     const client = await pool.connect();
     try {
       await runMigrations(client, await loadMigrations('db/migrations'));
@@ -237,6 +238,78 @@ test('company_may equals every hand-written company predicate', async (t) => {
           'company_may is executable beyond its owner',
         );
       });
+
+      await t.test(
+        "review choices never drop a company's choice for another company's volume",
+        async () => {
+          // ME-2a fix round (finding 5): 70 newer choices in company B and one
+          // older choice in company A. A reviewer in company A only sees A's
+          // choice whatever B's volume; before, a bound of 64 taken across
+          // companies pushed it out. The registration is a fixture kind, so
+          // the candidates function and the list run exactly as released.
+          const f = {
+            tenantId: randomUUID(),
+            environmentId: randomUUID(),
+            principal: randomUUID(),
+            company: A,
+          };
+          await pool.query(
+            'INSERT INTO platform.tenants(id,slug) VALUES($1,$1::uuid::text)',
+            [f.tenantId],
+          );
+          await pool.query(
+            'INSERT INTO platform.environments(tenant_id,id,slug) VALUES($1,$2,$2::uuid::text)',
+            [f.tenantId, f.environmentId],
+          );
+          await pool.query(
+            'SELECT platform.set_release_approver_eligibility($1,$2,true,$3,$4)',
+            [f.tenantId, f.principal, randomUUID(), randomUUID()],
+          );
+          await pool.query(`CREATE TABLE north_star_internal.walk_choice_targets(t uuid,e uuid,company uuid,id uuid,at timestamptz);
+            CREATE FUNCTION north_star_internal.walk_choices(t uuid,e uuid) RETURNS TABLE(id uuid,company uuid,created_at timestamptz)
+            LANGUAGE sql STABLE AS $$ SELECT w.id,w.company,w.at FROM north_star_internal.walk_choice_targets w WHERE (w.t,w.e)=(t,e) $$;
+            CREATE FUNCTION north_star_internal.walk_choice_terms(uuid,uuid,uuid,uuid,text,text,uuid)
+            RETURNS jsonb LANGUAGE sql AS $$ SELECT jsonb_build_object('label','walk choice') FROM north_star_internal.walk_choice_targets
+              WHERE (t,e,id)=($1,$2,$7) AND company IS NOT DISTINCT FROM $4 $$;
+            CREATE FUNCTION north_star_internal.walk_choice_consume(proof platform.staff_decision_proofs,facts jsonb)
+            RETURNS text LANGUAGE sql AS $$ SELECT 'complete' $$;
+            INSERT INTO platform.staff_decision_kinds(kind,outcomes,company_mode,label,terms_reader,consume_function,authority_function,choices_reader)
+              VALUES('walk-choice','{accept}','required','Walk choice','walk_choice_terms','walk_choice_consume',
+                'staff_release_approver_authority','walk_choices');`);
+          const own = randomUUID();
+          await pool.query(
+            `INSERT INTO north_star_internal.walk_choice_targets
+               SELECT $1::uuid,$2::uuid,$3::uuid,$4::uuid,'2026-01-01'::timestamptz
+               UNION ALL SELECT $1::uuid,$2::uuid,$5::uuid,gen_random_uuid(),'2026-02-01'::timestamptz + n * interval '1 minute'
+                 FROM generate_series(1,70) n`,
+            [f.tenantId, f.environmentId, A, own, B],
+          );
+          // The released readers of company kinds carry no bound across
+          // companies of their own (a 'none' kind has one company, NULL):
+          // the candidates function bounds each reader per company.
+          const bounded = await pool.query<{ reader: string }>(
+            `SELECT DISTINCT k.choices_reader::text AS reader FROM platform.staff_decision_kinds k
+               JOIN pg_proc p ON p.proname = k.choices_reader::text
+               JOIN pg_namespace n ON n.oid = p.pronamespace AND n.nspname = 'north_star_internal'
+              WHERE k.choices_reader IS NOT NULL AND k.company_mode <> 'none' AND p.prosrc ~* '\\mlimit\\M' ORDER BY 1`,
+          );
+          assert.deepEqual(
+            bounded.rows.map((row) => row.reader),
+            [],
+            'company walk review choices: a choices reader bounds its rows across companies',
+          );
+          await withDecisionAccount(pool, connection, f, async (a) => {
+            const choices = await a.identity.choices(a.handle);
+            assert.deepEqual(
+              choices
+                .filter((row) => row.kind === 'walk-choice')
+                .map((row) => [row.target, row.company]),
+              [[own, A]],
+              'company walk review choices: company B volume moved company A choices',
+            );
+          });
+        },
+      );
     } finally {
       client.release();
     }

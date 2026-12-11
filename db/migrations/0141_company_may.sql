@@ -6,12 +6,13 @@
 -- never permitted.
 --
 -- This is the GENERALIZE candidate named at 0074 (ledger_may). No existing definer
--- is re-created here: ledger_may, ledger_may_read, tax_granted, document_granted,
--- booking_company_visible, address_company_access, card_may_operate and
--- record_import_in_scope keep their own bodies. test/postgres/company-access-walk
--- proves this predicate equal to each of them over the four fixture principals and
--- a revoked membership, so a later packet may turn any of them into a one-line
--- wrapper without a behaviour change. Owner-only: definers call it, nobody else.
+-- is re-created here. test/postgres/company-access-walk compares this predicate
+-- with four of them only -- ledger_may, ledger_may_read, tax_granted and
+-- document_granted -- over the four fixture principals and a revoked membership,
+-- role and grant; each NULL-company difference is pinned by name. No other definer
+-- (booking_company_visible, address_company_access, card_may_operate,
+-- record_import_in_scope and the rest) has been compared: before one becomes a
+-- wrapper, add it to that comparison. Owner-only: definers call it, nobody else.
 CREATE FUNCTION north_star_internal.company_may(company uuid, permission text, resource text) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT company IS NOT NULL AND EXISTS (SELECT FROM platform.current_policy_memberships m
