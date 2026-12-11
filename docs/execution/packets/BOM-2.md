@@ -2,7 +2,7 @@
 
 Status: BUILT (review owed; full CI rides a train)
 CI tier: full (pending)
-Base `origin/packet/BOM-1` `64f4c5ec` (BOM-1 under review, FIX ruled; its fix lane merges in later, never rebased). Design:
+Built on `origin/packet/BOM-1` `64f4c5ec`; BOM-1's fix round `4f48d67b5` merged in (`cd35e9a68`, no rebase), re-verified. Design:
 `docs/design-notes/BOM-PLANNING.md` §3.2-§3.3 and the design read (amendments 1, 3, 6, 7; H7) on `origin/packet/BOM-PLANNING-DESIGN`.
 Migration `0141_line_fill_append_source.sql` (Critical path `db/migrations/**`: rides the train); operation rung 109. Stops: none.
 
@@ -42,7 +42,7 @@ Migration `0141_line_fill_append_source.sql` (Critical path `db/migrations/**`: 
 ## Gates
 typecheck, eslint, prettier green. test:unit 1454/1475 first run; the 21 needed two history commits a shallow clone lacked, 88/88
 green after fetching them. PostgreSQL (sandbox recipe): line-fill-append, line-fill (X29) and line-fill-member (BOM-1) green on
-0141. Schema snapshot regenerated (fresh-tenant replay snapshot identical). regen-shared run. Architecture: repository-hygiene
+0141, and again after the BOM-1 merge with all 4 controls plus `bom1-repeat-press`. Schema snapshot regenerated (fresh-tenant replay snapshot identical). regen-shared run. Architecture: repository-hygiene
 "matrix lock and legacy-process waits" fails here and identically on the base (sandbox lock); reachability green. Full CI rides a train.
 
 ## Test it yourself
