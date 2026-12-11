@@ -2296,10 +2296,14 @@ export class OperationsAgentSession {
     const name = requiredText(intent.task, 'task');
     const recordId = requiredText(intent.target, 'target');
     if (!name.startsWith('task:') || !uuidPattern.test(recordId))
-      throw new ToolInputError('task must be "task:<id>" and target a record id');
+      throw new ToolInputError(
+        'task must be "task:<id>" and target a record id',
+      );
     for (const key of Object.keys(intent))
       if (key !== 'task' && key !== 'target')
-        throw new ToolInputError(`a task takes no ${key}: its steps are declared`);
+        throw new ToolInputError(
+          `a task takes no ${key}: its steps are declared`,
+        );
     const actionId = name.slice('task:'.length);
     return this.#run(async (view) => {
       const catalog = pinnedCatalog(view);
@@ -2327,7 +2331,10 @@ export class OperationsAgentSession {
           outcome: 'refused',
           reason: "the record can't be read; nothing was planned",
         };
-      let steps: { stepId: string; input: Record<string, ImmutableJsonValue> }[];
+      let steps: {
+        stepId: string;
+        input: Record<string, ImmutableJsonValue>;
+      }[];
       try {
         steps = action.steps.map((step) => {
           const input: Record<string, ImmutableJsonValue> = {};
@@ -2351,7 +2358,10 @@ export class OperationsAgentSession {
                       })();
             let target = input;
             for (const part of binding.path.slice(0, -1))
-              target = (target[part] ??= {}) as Record<string, ImmutableJsonValue>;
+              target = (target[part] ??= {}) as Record<
+                string,
+                ImmutableJsonValue
+              >;
             target[binding.path.at(-1)!] = resolved;
           }
           return { stepId: step.stepId, input };
@@ -2387,7 +2397,11 @@ export class OperationsAgentSession {
         Array.isArray(step.reviewed)
           ? step.reviewed.map((line) => {
               const l = line as Record<string, ImmutableJsonValue>;
-              return [String(l.itemId), String(l.locationId), String(l.quantity)];
+              return [
+                String(l.itemId),
+                String(l.locationId),
+                String(l.quantity),
+              ];
             })
           : [],
       );
@@ -2428,14 +2442,18 @@ export class OperationsAgentSession {
       return {
         planId,
         task: `task:${actionId}`,
-        approval: approved ? 'approved by the person' : 'declined by the person',
+        approval: approved
+          ? 'approved by the person'
+          : 'declined by the person',
         takes: rows.map(([item, location, quantity]) => ({
           item: item ?? null,
           location: location ?? null,
           quantity: quantity ?? null,
         })),
         ...(approved
-          ? { next: 'call erp_execute with this planId and a fresh executionIdempotencyKey (a UUID)' }
+          ? {
+              next: 'call erp_execute with this planId and a fresh executionIdempotencyKey (a UUID)',
+            }
           : { next: 'do not execute; ask the person what to change' }),
       };
     });
@@ -2447,7 +2465,9 @@ export class OperationsAgentSession {
     key: string,
   ): Promise<ImmutableJsonValue> {
     if (task.status === 'declined')
-      throw new ToolInputError('the person did not approve this plan; it cannot run');
+      throw new ToolInputError(
+        'the person did not approve this plan; it cannot run',
+      );
     if (!uuidPattern.test(key))
       throw new ToolInputError('executionIdempotencyKey must be a UUID');
     if (task.key !== undefined && task.key !== key)
@@ -2500,11 +2520,12 @@ export class OperationsAgentSession {
       throw new ToolInputError(`task ${task.planId} was not executed`);
     const key = task.key;
     return this.#run(async (view) => {
-      const receipt = await this.#options.runtime.operationGateway.readTaskReceipt(
-        view,
-        task.actionId,
-        key,
-      );
+      const receipt =
+        await this.#options.runtime.operationGateway.readTaskReceipt(
+          view,
+          task.actionId,
+          key,
+        );
       return receipt
         ? {
             verified: true,
@@ -2514,7 +2535,10 @@ export class OperationsAgentSession {
               done: !s.skipped,
             })),
           }
-        : { verified: false, reason: 'no committed task under this key: nothing was changed' };
+        : {
+            verified: false,
+            reason: 'no committed task under this key: nothing was changed',
+          };
     });
   }
 
@@ -3610,7 +3634,8 @@ function taskSentence(label: string, error: unknown): string {
   const message =
     cause instanceof Error && cause.name === 'LineStockDraftRefusal'
       ? cause.message.replace(/\.$/u, '')
-      : cause instanceof Error && cause.name === 'SemanticOperationPolicyDeniedError'
+      : cause instanceof Error &&
+          cause.name === 'SemanticOperationPolicyDeniedError'
         ? 'the person is not allowed to do every step'
         : code === 'TASK_KEY_REUSED'
           ? 'this key was already used for another request'

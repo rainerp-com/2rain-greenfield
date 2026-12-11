@@ -198,8 +198,7 @@ class Planned {
 
 /** Ids of a slip and its lines derive from the step's request key, so every
  * attempt of one Task drafts the same identities (read item 1). */
-const slipIdFor = (key: string) =>
-  uuidV5(key, 'northstar.line-stock-slip/v1');
+const slipIdFor = (key: string) => uuidV5(key, 'northstar.line-stock-slip/v1');
 const slipLineIdFor = (key: string, hostLineId: string) =>
   uuidV5(key, `northstar.line-stock-slip-line/v1\u0000${hostLineId}`);
 const canonicalQuantity = (value: string) =>
@@ -372,7 +371,9 @@ async function draftTake(
     // Only Ready waits (a hand-made Draft slip is inert).
     [hostId, [machines.slip.ready], [machines.back.ready], company],
   );
-  const waitingRows = stillWaiting.rows.filter((row) => !staleReady.has(row.id));
+  const waitingRows = stillWaiting.rows.filter(
+    (row) => !staleReady.has(row.id),
+  );
   const waitingSlip = waitingRows[0];
   // ATOMIC-TASK (note §5.1, `adopt`): inside a Task, a slip already waiting
   // from before is confirmed by the Task, then the move; never a second slip.

@@ -238,21 +238,18 @@ export class DocumentStockExecutor {
         role: binding.block.effect,
         reversal: l.originalMovementId ?? null,
       }));
-      return withRecordWrite(
-        this.service.pool,
-        request.context,
-        (client) =>
-          withModuleRuntimeRole(client, () =>
-            readStockCosts(
-              client,
-              this.storage,
-              request.context,
-              binding,
-              request.company,
-              proposed,
-              request.view.release.releaseId,
-            ),
+      return withRecordWrite(this.service.pool, request.context, (client) =>
+        withModuleRuntimeRole(client, () =>
+          readStockCosts(
+            client,
+            this.storage,
+            request.context,
+            binding,
+            request.company,
+            proposed,
+            request.view.release.releaseId,
           ),
+        ),
       );
     };
     const valued =

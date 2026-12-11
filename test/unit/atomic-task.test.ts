@@ -40,14 +40,19 @@ const MOVE = `${NS}:operation.custom_repair_order_action_parts_used`;
 const ACTION = `${NS}:action.custom_repair_order_action_parts_used_together`;
 
 const applied = (member: Record<string, unknown>): Authored => {
-  const result = applyChain([hostChange(), lineStockMember({ noun: 'parts' }, member)]);
+  const result = applyChain([
+    hostChange(),
+    lineStockMember({ noun: 'parts' }, member),
+  ]);
   assert.equal(result.status, 'applied', JSON.stringify(result));
   return (result as { authored: Authored }).authored;
 };
 const actionsOf = (a: Authored) =>
-  ((a.surfaces as Row[]).find(
-    (s) => s.surfaceId === `${NS}:surface.custom_repair_order_detail`,
-  )!.composition as { actions: Row[] }).actions;
+  (
+    (a.surfaces as Row[]).find(
+      (s) => s.surfaceId === `${NS}:surface.custom_repair_order_detail`,
+    )!.composition as { actions: Row[] }
+  ).actions;
 
 test('a take on the move is ONE together Task per move; no standalone Take button', () => {
   const a = applied({ take: { when: 'move', moves: [MOVE] } });
@@ -89,7 +94,9 @@ test('a take on the move is ONE together Task per move; no standalone Take butto
   assert.equal(
     togetherTaskProblem(
       task as never,
-      new Map((a.operations as Row[]).map((o) => [String(o.operationId), o as never])),
+      new Map(
+        (a.operations as Row[]).map((o) => [String(o.operationId), o as never]),
+      ),
     ),
     null,
   );
@@ -104,14 +111,23 @@ test('a take on a button keeps its standalone Take button and declares no Task',
         `${NS}:action.custom_repair_order_lines_stock_draft_take`,
     ),
   );
-  assert.equal(actions.some((x) => x.commit === 'together'), false);
+  assert.equal(
+    actions.some((x) => x.commit === 'together'),
+    false,
+  );
 });
 
 test('compiler checks: bound, joinable steps, order, and a stock issue binds only an earlier record', () => {
-  const ops = new Map<string, { effect: { kind: string }; documentPosting?: unknown }>([
+  const ops = new Map<
+    string,
+    { effect: { kind: string }; documentPosting?: unknown }
+  >([
     ['move', { effect: { kind: 'transitionStateEffect' } }],
     ['cap', { effect: { kind: 'registeredCapabilityEffect' } }],
-    ['issue', { effect: { kind: 'registeredCapabilityEffect' }, documentPosting: {} }],
+    [
+      'issue',
+      { effect: { kind: 'registeredCapabilityEffect' }, documentPosting: {} },
+    ],
     ['create', { effect: { kind: 'createRecordEffect' } }],
   ]);
   const step = (stepId: string, op: string, bindings: Row[] = []) => ({
@@ -123,14 +139,24 @@ test('compiler checks: bound, joinable steps, order, and a stock issue binds onl
     commit: 'together' as const,
     steps: [
       step('a', 'cap'),
-      step('b', 'issue', [{ path: ['recordId'], value: { source: 'step', stepId: 'a' } }]),
+      step('b', 'issue', [
+        { path: ['recordId'], value: { source: 'step', stepId: 'a' } },
+      ]),
       step('c', 'move'),
     ],
   };
   assert.equal(togetherTaskProblem(ok, ops), null);
-  assert.equal(togetherTaskProblem({ steps: [step('x', 'create')] }, ops), null);
+  assert.equal(
+    togetherTaskProblem({ steps: [step('x', 'create')] }, ops),
+    null,
+  );
   assert.match(
-    String(togetherTaskProblem({ commit: 'together', steps: [step('x', 'create')] }, ops)),
+    String(
+      togetherTaskProblem(
+        { commit: 'together', steps: [step('x', 'create')] },
+        ops,
+      ),
+    ),
     /^task\.stepNotEnlistable/u,
   );
   assert.match(
@@ -150,7 +176,10 @@ test('compiler checks: bound, joinable steps, order, and a stock issue binds onl
   assert.match(
     String(
       togetherTaskProblem(
-        { commit: 'together', steps: [{ ...step('a', 'move'), each: true as const }] },
+        {
+          commit: 'together',
+          steps: [{ ...step('a', 'move'), each: true as const }],
+        },
         ops,
       ),
     ),
@@ -162,7 +191,9 @@ test('compiler checks: bound, joinable steps, order, and a stock issue binds onl
         {
           commit: 'together',
           steps: [
-            step('b', 'issue', [{ path: ['recordId'], value: { source: 'step', stepId: 'a' } }]),
+            step('b', 'issue', [
+              { path: ['recordId'], value: { source: 'step', stepId: 'a' } },
+            ]),
             step('a', 'cap'),
           ],
         },
@@ -199,7 +230,9 @@ test('a together Task raises the surface reader floor to its rung; the rung is r
   assert.equal(declaresTogetherTask([{ actions: [{ steps: [] }] }]), false);
   const a = applied({ take: { when: 'move', moves: [MOVE] } });
   a.package = (
-    JSON.parse(readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8')) as Row
+    JSON.parse(
+      readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
+    ) as Row
   ).package;
   const release = parseCompiledApplication(
     nextPlatformRelease(
@@ -242,13 +275,19 @@ test('one refusal sentence: what was not done, why, and that nothing was changed
   assert.equal(
     togetherRefusalSentence(
       'Parts used',
-      refused('INVENTORY_DOCUMENT_REVIEW_CHANGED', { code: 'INVENTORY_DOCUMENT_REVIEW_CHANGED' }),
+      refused('INVENTORY_DOCUMENT_REVIEW_CHANGED', {
+        code: 'INVENTORY_DOCUMENT_REVIEW_CHANGED',
+      }),
       false,
     ),
     'Parts used was not done: the record changed since you opened it; check and confirm again. Nothing was changed.',
   );
   assert.equal(
-    togetherRefusalSentence('Parts used', refused('X', { code: '40P01' }), false),
+    togetherRefusalSentence(
+      'Parts used',
+      refused('X', { code: '40P01' }),
+      false,
+    ),
     'Something changed while you confirmed; try again. Nothing was changed.',
   );
   assert.equal(
@@ -267,7 +306,11 @@ test('one refusal sentence: what was not done, why, and that nothing was changed
     "You can't do Parts used here, so it is not offered.",
   );
   assert.match(
-    togetherRefusalSentence('Parts used', refused('TASK_KEY_REUSED', null), false),
+    togetherRefusalSentence(
+      'Parts used',
+      refused('TASK_KEY_REUSED', null),
+      false,
+    ),
     /^Parts used was not done: .*\. Nothing was changed\.$/u,
   );
 });

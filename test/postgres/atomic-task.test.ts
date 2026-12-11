@@ -17,6 +17,7 @@ import test from 'node:test';
 import { fld } from '../helpers/line-stock-fixture.js';
 import { prepareLineStockWorld, STATE } from '../helpers/line-stock-world.js';
 import { lineStockTaskHooks } from '../../packages/postgres-provider/src/line-stock-draft.js';
+import { anyHeldTask } from '../../packages/postgres-provider/src/record-writer-transaction.js';
 import {
   acquireStockIdentityLocks,
   acquireTaskStockLocks,
@@ -26,8 +27,8 @@ import {
 } from '../../packages/postgres-provider/src/stock-serializer.js';
 import {
   TASK_REQUEST_VERSION,
-  TaskRefusedError,
   taskStepKey,
+  type TaskRefusedError,
 } from '../../packages/runtime/src/atomic-task-contract.js';
 import {
   parsePinnedOperationCatalog,
@@ -217,9 +218,7 @@ test(
               assert.equal(
                 slips[0]!.id,
                 (
-                  await import(
-                    '../../packages/postgres-provider/src/linked-step-runner.js'
-                  )
+                  await import('../../packages/postgres-provider/src/linked-step-runner.js')
                 ).uuidV5(
                   taskStepKey(key, STEP.take),
                   'northstar.line-stock-slip/v1',
@@ -291,7 +290,10 @@ test(
               const rp = await hose('RP-B2', String(before + 5));
               const r = await review(rp.recordId);
               const refused = await refusal(run(r));
-              assert.match(refused, new RegExp(STEP.confirm.replace('.', '\\.')));
+              assert.match(
+                refused,
+                new RegExp(STEP.confirm.replace('.', '\\.')),
+              );
               await nothingKept(rp.recordId, before, attempts);
             },
           );
@@ -387,7 +389,12 @@ test(
             async () => {
               const before = await w.onHand();
               const rp = await w.order('RP-G1', [
-                { description: 'Labour', qty: '2', item: w.labour, price: '135' },
+                {
+                  description: 'Labour',
+                  qty: '2',
+                  item: w.labour,
+                  price: '135',
+                },
               ]);
               const r = await review(rp.recordId);
               assert.deepEqual(
@@ -455,7 +462,10 @@ test(
               const qty = String(Math.floor(before / 2) + 1);
               const a = await hose('RP-I1', qty);
               const b = await hose('RP-I2', qty);
-              const [ra, rb] = [await review(a.recordId), await review(b.recordId)];
+              const [ra, rb] = [
+                await review(a.recordId),
+                await review(b.recordId),
+              ];
               const settled = await Promise.allSettled([run(ra), run(rb)]);
               assert.equal(
                 settled.filter((s) => s.status === 'fulfilled').length,
@@ -529,6 +539,50 @@ test(
                 await refusal(run(r, key)),
                 /TASK_STEP_ALREADY_COMMITTED/u,
               );
+            },
+          );
+
+          await t.test(
+            '(o) Retry after a commit answers Already done before any pre-check, even with a stale grant',
+            async () => {
+              const rp = await hose('RP-O1');
+              const r = await review(rp.recordId);
+              const key = randomUUID();
+              await run(r, key);
+              const before = await w.onHand();
+              const stale = {
+                ...r,
+                reviewed: { ...r.reviewed, grant: 'stale.grant' },
+              };
+              const again = await run(stale, key);
+              assert.equal(again.replayed, true);
+              assert.equal(await w.onHand(), before);
+            },
+          );
+
+          await t.test(
+            '(p) a stock fact write no enlisted posting reported refuses the whole Task',
+            async () => {
+              await addStock('2');
+              const before = await w.onHand();
+              const attempts = (await counts(randomUUID())).attempts;
+              const rp = await hose('RP-P1');
+              const r = await review(rp.recordId);
+              // After the issue posted, its report is withheld: the movement
+              // rows PostgreSQL counted now belong to no enlisted posting.
+              taskGatewayHooks.afterStep = async (stepId) => {
+                if (stepId !== STEP.confirm) return;
+                anyHeldTask()!.kernelWrites.clear();
+              };
+              try {
+                assert.match(
+                  await refusal(run(r)),
+                  /TASK_FOREIGN_STOCK_WRITE/u,
+                );
+              } finally {
+                delete taskGatewayHooks.afterStep;
+              }
+              await nothingKept(rp.recordId, before, attempts);
             },
           );
 

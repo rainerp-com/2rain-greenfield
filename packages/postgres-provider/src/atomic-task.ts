@@ -148,17 +148,32 @@ async function assertNoForeignFactWrites(
   if (foreign.length) throw new TaskForeignStockWriteError(foreign.sort());
 }
 
-/** The stock fact relations of the active release: the movement partitions,
- * the effect reservation and the posted balance (all `north_star_module`
- * relations whose name the materializer gives a fact table). Read from the
- * catalog so a Task with no kernel step is still checked. */
+/**
+ * The stock fact relations in this database, read from the catalog the
+ * materializer installs (so a Task with no kernel step is checked too): every
+ * movement table (it carries the effect-reservation and fact-immutability
+ * triggers), the reservation companion and the posted balance (named in the
+ * arguments of the movement table's two AFTER INSERT triggers).
+ */
 async function storedFactRelations(client: PoolClient): Promise<Set<string>> {
   const result = await client.query<{ relname: string }>(
-    `SELECT c.relname
-       FROM pg_catalog.pg_class c
-       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = 'north_star_module' AND c.relkind = 'r'
-        AND (c.relname LIKE '%movement%' OR c.relname LIKE '%posted_stock_balance%')`,
+    `WITH fact_triggers AS (
+       SELECT c.relname, p.proname, t.tgargs
+         FROM pg_catalog.pg_trigger t
+         JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+         JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid
+        WHERE n.nspname = 'north_star_module'
+          AND p.proname IN ('reserve_inventory_movement_effect',
+                            'reject_inventory_fact_mutation',
+                            'nsm_posted_stock_balance_v1'))
+     SELECT relname FROM fact_triggers
+      WHERE proname <> 'reject_inventory_fact_mutation'
+     UNION
+     SELECT regexp_replace(split_part(encode(tgargs, 'escape'), '\\000', 1),
+                           '^north_star_module\\.', '')
+       FROM fact_triggers
+      WHERE proname IN ('reserve_inventory_movement_effect', 'nsm_posted_stock_balance_v1')`,
   );
   return new Set(result.rows.map((r) => r.relname));
 }
@@ -195,6 +210,13 @@ async function attemptTask(
 ): Promise<TaskOutcome> {
   const { pool, context } = run;
   const client = await pool.connect();
+  // A connection lost mid-Task (crash, termination) must not crash the
+  // process: it is recorded, the Task fails, and the connection is destroyed.
+  let broken: Error | undefined;
+  const onError = (error: Error) => {
+    broken = error;
+  };
+  client.on('error', onError);
   let open = false;
   let ranSteps = false;
   try {
@@ -317,13 +339,14 @@ async function attemptTask(
       open = false;
       // A server answer with a SQLSTATE means it did not commit; no answer
       // at all (the connection was lost) leaves it unknown (note §4.1 step 9).
-      if (sqlState(error) === undefined) throw new TaskCommitUncertainError(error);
+      if (sqlState(error) === undefined)
+        throw new TaskCommitUncertainError(error);
       throw error;
     }
     open = false;
     return { replayed: !ranSteps, receipt };
   } catch (error) {
-    if (open) {
+    if (open && !broken) {
       try {
         await client.query('ROLLBACK');
       } catch (rollbackError) {
@@ -337,10 +360,15 @@ async function attemptTask(
   } finally {
     releaseTaskStockLocks(client);
     try {
-      await client.query('RESET ROLE');
-      await client.query('RESET ALL');
+      if (!broken) {
+        await client.query('RESET ROLE');
+        await client.query('RESET ALL');
+      }
+    } catch (error) {
+      broken = error instanceof Error ? error : new Error(String(error));
     } finally {
-      client.release();
+      client.off('error', onError);
+      client.release(broken ?? undefined);
     }
   }
 }

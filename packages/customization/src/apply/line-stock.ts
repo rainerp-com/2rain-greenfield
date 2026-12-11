@@ -805,25 +805,25 @@ function mint(
   const takeMoves = context.takeMoves ?? [];
   if (takeMoves.length === 0)
     actions.push({
-    actionId: ids.takeOperationId.replace(':operation.', ':action.'),
-    label: sentenceCase(`take ${noun} from stock`),
-    description: `Prepare a slip of the ${noun} on these lines. Nothing leaves stock until a person confirms the slip.`,
-    orderKey: nextOrder(actions),
-    conditions: [],
-    inputs: [],
-    steps: [
-      {
-        stepId: ids.takeOperationId.replace(':operation.', ':step.'),
-        operation: ref('operationReference', ids.takeOperationId),
-        bindings: [
-          {
-            path: ['recordId'],
-            value: { source: 'record', field: 'recordId' },
-          },
-        ],
-      },
-    ],
-  });
+      actionId: ids.takeOperationId.replace(':operation.', ':action.'),
+      label: sentenceCase(`take ${noun} from stock`),
+      description: `Prepare a slip of the ${noun} on these lines. Nothing leaves stock until a person confirms the slip.`,
+      orderKey: nextOrder(actions),
+      conditions: [],
+      inputs: [],
+      steps: [
+        {
+          stepId: ids.takeOperationId.replace(':operation.', ':step.'),
+          operation: ref('operationReference', ids.takeOperationId),
+          bindings: [
+            {
+              path: ['recordId'],
+              value: { source: 'record', field: 'recordId' },
+            },
+          ],
+        },
+      ],
+    });
   for (const moveId of takeMoves) {
     const move = list(work, 'operations').find((o) => o.operationId === moveId);
     if (!move) return invalid(LINE_STOCK_SENTENCES.notAMove(recordLabel));

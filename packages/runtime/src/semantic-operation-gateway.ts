@@ -1776,7 +1776,7 @@ export class SemanticOperationGateway {
       });
     // 1. Receipt first (§4.1 step 1): no refusal is worded before this, so
     // "Nothing was changed" is never said of a Task that committed.
-    if (!taskGatewayHooks.receiptAfterPrecheck) {
+    {
       const stored = await findTaskReceipt(
         view,
         request.actionId,
@@ -1799,11 +1799,14 @@ export class SemanticOperationGateway {
     let failedStep: string | null = null;
     try {
       // 2. Predictions only: the declared steps, the Task grant, the plan.
-      const action = this.#togetherAction(view, request.actionId, request.steps);
+      const action = this.#togetherAction(
+        view,
+        request.actionId,
+        request.steps,
+      );
       const catalog = readPinnedOperationCatalog(view);
-      const definitions = action.steps.map(
-        (step) =>
-          catalog.find((op) => op.operationId === step.operation.targetId)!,
+      const definitions = action.steps.map((step) =>
+        catalog.find((op) => op.operationId === step.operation.targetId)!,
       );
       const needsPerson = definitions.some(
         (d) => d.confirmation === 'humanRequired',
@@ -1831,14 +1834,6 @@ export class SemanticOperationGateway {
               }));
       if (plans.length !== action.steps.length)
         throw new SemanticOperationConfirmationStaleError(request.actionId);
-      if (taskGatewayHooks.receiptAfterPrecheck) {
-        const stored = await findTaskReceipt(
-          view,
-          request.actionId,
-          request.idempotencyKey,
-        );
-        if (stored) return replay(stored);
-      }
       for (const definition of definitions) {
         if (!isRegisteredCapabilityOperation(definition)) continue;
         if (
@@ -1852,7 +1847,6 @@ export class SemanticOperationGateway {
             null,
           );
       }
-      const context = trustedContextForRequestRuntimeView(view);
       // The Task's change document names the record its moves act on.
       const hostEntity =
         definitions
@@ -2013,7 +2007,9 @@ export class SemanticOperationGateway {
             ? 'DENIED'
             : 'FAILED',
           'TASK_NOT_DONE',
-          error instanceof SemanticOperationPolicyDeniedError ? 'DENY' : 'ALLOW',
+          error instanceof SemanticOperationPolicyDeniedError
+            ? 'DENY'
+            : 'ALLOW',
           view.entryPolicyVersion,
         ).catch(() => undefined);
       throw refusal;
@@ -2069,9 +2065,7 @@ export class SemanticOperationGateway {
     const key = (row: readonly unknown[]) =>
       JSON.stringify([String(row[0]), String(row[1]), String(row[2])]);
     const drafted = review.rows.map((row) => key(row)).sort();
-    const reviewed = (
-      Array.isArray(source.reviewed) ? source.reviewed : []
-    )
+    const reviewed = (Array.isArray(source.reviewed) ? source.reviewed : [])
       .map((line) => {
         const l = line as Record<string, unknown>;
         return key([l.itemId, l.locationId, l.quantity]);
@@ -4360,7 +4354,6 @@ interface PinnedTogetherAction {
 export const taskGatewayHooks: {
   afterStep?: (stepId: string) => Promise<void>;
   ignoreRefusedOutcome?: boolean;
-  receiptAfterPrecheck?: boolean;
 } = {};
 
 function taskFailureCode(error: unknown): string {

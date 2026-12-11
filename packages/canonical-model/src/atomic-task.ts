@@ -86,7 +86,9 @@ export function togetherTaskProblem(
 }
 
 export function declaresTogetherTask(
-  compositions: Iterable<{ readonly actions: readonly TaskShape[] } | undefined>,
+  compositions: Iterable<
+    { readonly actions: readonly TaskShape[] } | undefined
+  >,
 ): boolean {
   for (const composition of compositions)
     if (composition?.actions.some((action) => action.commit === 'together'))

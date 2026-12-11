@@ -3693,17 +3693,18 @@ export async function submitCompositionAction(
         );
         current.taskKey ??= randomUUID();
         try {
-          current.taskReview = await gateways.operationGateway.prepareTaskReview(
-            view,
-            gateways.operationMediation.issueInvocation(
+          current.taskReview =
+            await gateways.operationGateway.prepareTaskReview(
               view,
-              'UI',
-              current.data.scope,
-            ),
-            current.action.actionId,
-            current.data.record.recordId,
-            togetherSteps(current),
-          );
+              gateways.operationMediation.issueInvocation(
+                view,
+                'UI',
+                current.data.scope,
+              ),
+              current.action.actionId,
+              current.data.record.recordId,
+              togetherSteps(current),
+            );
         } catch (failure) {
           return taskDocument(
             () =>
@@ -3767,7 +3768,11 @@ export async function submitCompositionAction(
     // unless every step is done, and Retry resends the same key and inputs.
     if (current.action.commit === 'together') {
       try {
-        if (!current.taskReview || !current.taskKey || current.requestingApproval)
+        if (
+          !current.taskReview ||
+          !current.taskKey ||
+          current.requestingApproval
+        )
           throw new Error('COMPOSITION_TASK_UNAVAILABLE');
         const result = await gateways.operationGateway.invokeTask(
           view,
@@ -3788,7 +3793,7 @@ export async function submitCompositionAction(
         current.next = current.plan!.length;
         current.receipt = JSON.stringify(result.trust);
         const done = () =>
-          `<section class="composition-task-result" data-task-result data-task-together role="status" aria-label="Result" tabindex="-1"><h3>${h(taskLabel(current.action, current.data))}: ${result.replayed ? 'already done' : 'done'}</h3>${previewInputs(false)}</section><details class="composition-task-support"><summary>Status and recovery receipt</summary><pre>${h(current.receipt ?? "")}</pre></details>`;
+          `<section class="composition-task-result" data-task-result data-task-together role="status" aria-label="Result" tabindex="-1"><h3>${h(taskLabel(current.action, current.data))}: ${result.replayed ? 'already done' : 'done'}</h3>${previewInputs(false)}</section><details class="composition-task-support"><summary>Status and recovery receipt</summary><pre>${h(current.receipt ?? '')}</pre></details>`;
         return taskDocument(
           () => `${done()}${back}`,
           current.inputs,
