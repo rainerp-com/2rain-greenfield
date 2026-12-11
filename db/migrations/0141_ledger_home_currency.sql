@@ -55,6 +55,20 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN prior; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.ledger_set_home_currency(uuid, text) FROM PUBLIC;
 
+-- The books-start setter (0074) keeps its refusals and gives a company that
+-- has none the CAD default in the same update, so every caller that starts
+-- books (the operation names one first) leaves a home currency behind.
+CREATE OR REPLACE FUNCTION north_star_internal.ledger_set_books_start(company uuid, day date) RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
+  PERFORM north_star_internal.ledger_require_writer();
+  PERFORM FROM platform.ledger_companies WHERE (tenant_id, environment_id, company_id) = (t, e, company) FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'ledger.companyUnavailable'; END IF;
+  IF EXISTS (SELECT FROM platform.ledger_entries x WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company)) THEN
+    RAISE EXCEPTION 'ledger.booksStartLocked'; END IF;
+  UPDATE platform.ledger_companies SET books_start = day, home_currency = coalesce(home_currency, 'CAD')
+    WHERE (tenant_id, environment_id, company_id) = (t, e, company); END $$;
+
 -- Books start (0074) with an optional `homeCurrency` argument. A call without
 -- it is the call it was: the same accepted input, the same grant digest, the
 -- same refusals and the same first change; its home currency is the stored one,
