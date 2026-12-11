@@ -4,7 +4,7 @@ Confirming read of origin/packet/ACCT-DOC-COVERAGE @ 07a42c85c (remote tip confi
 merge in the range, 11 files, +631/-83. Read-only from git show/diff. Nothing run (no PostgreSQL, no runner, no tsc).
 
 FIRST-REVIEW FINDINGS, EACH CHECKED AGAINST THE CODE
-1. Finding 1 (withheld row named through its cursor): FIXED. db/migrations/0141_ledger_posting_coverage.sql:106, 112-113,
+1. Finding 1 (withheld row named through its cursor): FIXED. db/migrations/0149_ledger_posting_coverage.sql:106, 112-113,
    126-129: every row orders and seeks on (currency or '', sha256 of type:record); nothing else on a withheld row. Provider
    tuple narrowed (packages/postgres-provider/src/ledger-posting-coverage.ts:30-33). Test asserts the blind reader's pages and
    next-cursor hold no type, record ID or date, and pages by 2 losslessly (test/postgres/ledger-posting-coverage.test.ts:627-662).
