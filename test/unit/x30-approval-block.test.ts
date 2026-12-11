@@ -9,12 +9,17 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import type { AppliedCustomization } from '../../packages/customization/src/apply.js';
 import {
   applyCustomizationPatches,
+  compileCustomizationCandidate,
+  type CustomizationPatch,
   DRAFTING_TOOL,
   draftPatchFromRequest,
   type DraftingModel,
 } from '../../packages/customization/src/index.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
   compiledApprovalBindings,
   declaresMoveApprovals,
@@ -453,4 +458,116 @@ test('the drafter emits requireApproval on, on edits, and off (fake model, rule 
   );
   assert.notEqual(both.status, 'parsed');
   assert.match(DRAFTING_TOOL.description, /requireApproval/u);
+});
+
+// SDG-S19: the approval block on a BUILT-IN move mints `<entity>_approve_<action>`
+// under the first-party local name, so it is not a tenant id. The chain declared
+// it and must hand the compiler its evaluator binding: exactly this action, id
+// and record type (the identity the current-policy evaluator decides by). A
+// decider the base release already declares (the purchase order's Release) is
+// bound once, by the release's own registry.
+const appAuthoredPath = 'apps/web/release/app.authored.json';
+const acknowledgement = readUnboundPermissionAcknowledgementFor(
+  appAuthoredPath,
+  `${NS}:package.application`,
+);
+const parent = parseCompiledApplication(
+  JSON.parse(
+    readFileSync('apps/web/release/app.compiled.json', 'utf8'),
+  ) as unknown,
+).application;
+
+function builtInApproval(chain: readonly unknown[]) {
+  const patches = chain as readonly CustomizationPatch[];
+  const outcome = applyCustomizationPatches(authored, patches);
+  assert.equal(outcome.status, 'applied', JSON.stringify(outcome));
+  const compiled = compileCustomizationCandidate({
+    acknowledgement,
+    base: authored,
+    chain: patches,
+    parent,
+    sandbox: {
+      kind: 'processIsolatedCompile',
+      heapLimitBytes: 1024 * 1024 * 1024,
+      wallClockLimitMilliseconds: 90_000,
+    },
+  });
+  return {
+    bindings: (outcome as AppliedCustomization).permissionBindings,
+    codes:
+      compiled.status === 'compiled' ? 'compiled' : JSON.stringify(compiled),
+    definition: normalizeApplicationPackage(
+      (outcome as unknown as { authored: Json }).authored,
+    ),
+  };
+}
+
+test('an approval on a built-in move binds its decider to that record type (SDG-S19)', () => {
+  const order = `${NS}:entity.purchase_order`;
+  const decider = `${NS}:permission.purchase_order_approve_cancel_order`;
+  const cancel = {
+    kind: 'requireApproval',
+    entity: order,
+    action: 'Cancel order',
+  };
+  const on = builtInApproval([cancel]);
+  assert.deepEqual(
+    on.bindings,
+    [{ action: 'transition', permissionId: decider, resource: order }],
+    'SDG-S19: the built-in decider is bound to exactly its transition permission on the purchase order',
+  );
+  assert.equal(
+    on.codes,
+    'compiled',
+    'SDG-S19: a built-in move approval compiles',
+  );
+  assert.deepEqual(
+    [...compiledApprovalBindings(on.definition as never).moves.values()].map(
+      (move) => [move.deciderPermissionId, move.deciderResourceId],
+    ),
+    [[decider, order]],
+  );
+  // Taken off, the retired decider stays declared and stays bound.
+  const off = builtInApproval([cancel, { ...cancel, required: false }]);
+  assert.deepEqual(off.bindings, on.bindings);
+  assert.equal(
+    off.codes,
+    'compiled',
+    'SDG-S19: a retired built-in decider compiles',
+  );
+});
+
+test('a decider the base release declares keeps its one binding (SDG-S19)', () => {
+  const order = `${NS}:entity.purchase_order`;
+  const release = builtInApproval([
+    { kind: 'requireApproval', entity: order, action: 'Release order' },
+  ]);
+  assert.deepEqual(release.bindings, []);
+  assert.equal(
+    release.codes,
+    'compiled',
+    'SDG-S19: the purchase order Release approval compiles on its release binding',
+  );
+});
+
+test('the sale order Confirm approval is bound, and refused as a capability move (SDG-S19)', () => {
+  const order = `${NS}:entity.sales_order`;
+  const confirm = builtInApproval([
+    { kind: 'requireApproval', entity: order, action: 'Confirm order' },
+  ]);
+  assert.deepEqual(confirm.bindings, [
+    {
+      action: 'transition',
+      permissionId: `${NS}:permission.sales_order_approve_confirm_order`,
+      resource: order,
+    },
+  ]);
+  // Confirm is performed by the receivables capability (credit check), which
+  // consumes no move decision: the compiler refuses the block there (X5), and
+  // no longer for an unbound permission. Admitting it is a design fork.
+  assert.doesNotMatch(confirm.codes, /COMPILER_PERMISSION_EVALUATOR_UNBOUND/u);
+  assert.match(
+    confirm.codes,
+    /An action that needs an approval is performed by an active generic move\./u,
+  );
 });

@@ -979,6 +979,6 @@ export function replayCustomizationPatches(
   return {
     status: 'applied',
     authored,
-    permissionBindings: customPermissionBindings(authored),
+    permissionBindings: customPermissionBindings(authored, base),
   };
 }

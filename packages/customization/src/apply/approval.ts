@@ -36,6 +36,28 @@ const reference = (kind: string, targetId: string) => ({
   targetId,
 });
 
+/**
+ * SDG-S19: whether a declared permission has the shape this block mints -- a
+ * `transition` permission on a record type whose id is that record type's
+ * `<local>_approve_<what>`. On a built-in record type the id carries the
+ * first-party local name, so it is not a tenant id; the chain still declared
+ * it and binds it (`customPermissionBindings`).
+ */
+export function isApprovalDeciderPermission(
+  authored: Json,
+  permission: Json,
+): boolean {
+  const resource = (permission.resource as Json | undefined)?.targetId;
+  return (
+    permission.kind === 'permissionDefinition' &&
+    permission.action === 'transition' &&
+    typeof resource === 'string' &&
+    String(permission.permissionId).startsWith(
+      `${namespaceOf(authored)}:permission.${localOf(resource)}_approve_`,
+    )
+  );
+}
+
 /** Mint (or re-activate) the decider permission on the approved type. */
 function deciderPermission(
   authored: Json,

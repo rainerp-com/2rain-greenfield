@@ -42,7 +42,10 @@ import { declareDocumentTax } from './apply/document-tax.js';
 import { addDateTimeField, addField } from './apply/field.js';
 import { addLayoutRevision } from './apply/layout.js';
 import { declareLifecycle, extendLifecycle } from './apply/lifecycle.js';
-import { requireApproval } from './apply/approval.js';
+import {
+  isApprovalDeciderPermission,
+  requireApproval,
+} from './apply/approval.js';
 import { addLinkedStep } from './apply/linked-step.js';
 import { addLineTable } from './apply/line-table.js';
 import {
@@ -244,18 +247,42 @@ export function applyCustomizationPatches(
   }
   return Object.freeze({
     authored,
-    permissionBindings: customPermissionBindings(authored),
+    permissionBindings: customPermissionBindings(authored, base),
     status: 'applied' as const,
   });
 }
 
-/** The evaluator binding every tenant-declared permission needs to compile. */
+/**
+ * The evaluator binding every permission the chain declares needs to compile:
+ * every tenant-declared permission, and (SDG-S19) the decider permission the
+ * approval block mints on a built-in record type's move or edits
+ * (`<entity>_approve_<action>`), which carries the first-party local name --
+ * on or taken off (retired), as a tenant permission is. A permission the base
+ * release itself declares is bound by the release's own registry
+ * (`current-policy-bindings.json`), never here, so a reused first-party
+ * decider (the purchase order's) keeps its one binding.
+ */
 export function customPermissionBindings(
   authored: Readonly<Json>,
+  /** The release the chain applies to; without it only tenant ids are bound. */
+  base?: Readonly<Json>,
 ): readonly CustomPermissionBinding[] {
+  const declaredByBase = new Set(
+    base
+      ? list(base, 'permissions').map((permission) =>
+          String(permission.permissionId),
+        )
+      : [],
+  );
   return Object.freeze(
     list(authored, 'permissions')
-      .filter((permission) => isTenantId(String(permission.permissionId ?? '')))
+      .filter(
+        (permission) =>
+          isTenantId(String(permission.permissionId ?? '')) ||
+          (base !== undefined &&
+            isApprovalDeciderPermission(authored, permission) &&
+            !declaredByBase.has(String(permission.permissionId))),
+      )
       .map((permission) =>
         Object.freeze({
           action: String(permission.action),
