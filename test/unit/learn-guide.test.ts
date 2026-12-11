@@ -326,3 +326,168 @@ test('LEARN-1 S1: the role version mirrors the SQL text hash, escapes included',
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
   );
 });
+
+/** A release whose normalized definition `edit` changed (compiled part as is). */
+function withDefinition(
+  entry: CompiledCustomization,
+  edit: (definition: Record<string, unknown[]>) => void,
+): CompiledCustomization {
+  const definition = JSON.parse(
+    new TextDecoder().decode(entry.normalizedDefinitionBytes),
+  ) as Record<string, unknown[]>;
+  edit(definition);
+  return {
+    ...entry,
+    normalizedDefinitionBytes: new TextEncoder().encode(
+      JSON.stringify(definition),
+    ),
+  };
+}
+
+/** Every screen a step names is one whose query permission the role holds. */
+function stepScreensReadable(entry: CompiledCustomization, roleKey: string) {
+  const definition = JSON.parse(
+    new TextDecoder().decode(entry.normalizedDefinitionBytes),
+  ) as {
+    surfaces: { surfaceId: string; dataSource?: { targetId: string } }[];
+    queries: { queryId: string; permission: { targetId: string } }[];
+  };
+  const granted = new Set(
+    staffRoleGrants(entry, roleKey)!.grants.map(([permission]) => permission),
+  );
+  const guide = buildRoleGuide({ release: entry, predecessor, roleKey })!;
+  let named = 0;
+  for (const step of guide.document.tasks.flatMap((task) => task.steps)) {
+    const surfaceId = step.anchor.surfaceId;
+    if (!surfaceId) continue;
+    named += 1;
+    const surface = definition.surfaces.find(
+      (candidate) => candidate.surfaceId === surfaceId,
+    );
+    const query = definition.queries.find(
+      (candidate) => candidate.queryId === surface?.dataSource?.targetId,
+    );
+    assert.ok(
+      query && granted.has(query.permission.targetId),
+      `${roleKey}'s step ${step.stepId} names ${surfaceId}, a screen the role may not open`,
+    );
+  }
+  return { guide, named };
+}
+
+test('LEARN-1 S1 item 1: an Open step names only a screen the role may open', () => {
+  // A role that reads Legal entity through the bookkeeping report permission
+  // (resource: Legal entity) while the Companies list's query needs
+  // legal_entity_read, which the role does not hold.
+  const partial = withDefinition(release, (definition) => {
+    definition.staffRoles!.push({
+      roleKey: 'report-reader',
+      label: 'Report reader',
+      manageStaff: false,
+      applicationPermissions: [
+        'northstar.app:permission.bookkeeping_report_read',
+        'northstar.app:permission.legal_entity_create',
+        'northstar.app:permission.legal_entity_archive',
+      ],
+    });
+  });
+  const { guide } = stepScreensReadable(partial, 'report-reader');
+  assert.deepEqual(
+    guide.document.tasks.map((task) => task.operationId),
+    [
+      'northstar.app:operation.legal_entity_archive',
+      'northstar.app:operation.legal_entity_create',
+    ],
+  );
+  assert.deepEqual(guide.document.places, []);
+  for (const task of guide.document.tasks)
+    assert.equal(task.steps[0]!.text, 'Open a Legal entity record.');
+  assert.ok(stepScreensReadable(release, 'admin').named > 100);
+  stepScreensReadable(release, 'mechanic-driver');
+});
+
+test('LEARN-1 S1 item 3: a task that is not a create opens the record before the press', () => {
+  const admin = buildRoleGuide({ release, predecessor, roleKey: 'admin' })!;
+  const byId = new Map(admin.document.tasks.map((task) => [task.taskId, task]));
+  const opens = (operation: string) =>
+    byId
+      .get(`task:northstar.app:operation.${operation}`)!
+      .steps.filter((step) => step.kind === 'open')
+      .map((step) => [step.stepId, step.anchor.surfaceId]);
+  assert.deepEqual(opens('legal_entity_create'), [
+    [
+      'step:northstar.app:operation.legal_entity_create/open',
+      'northstar.app:surface.legal_entity_list',
+    ],
+  ]);
+  assert.deepEqual(opens('legal_entity_archive'), [
+    [
+      'step:northstar.app:operation.legal_entity_archive/open',
+      'northstar.app:surface.legal_entity_list',
+    ],
+    [
+      'step:northstar.app:operation.legal_entity_archive/open/northstar.app:surface.legal_entity_detail',
+      'northstar.app:surface.legal_entity_detail',
+    ],
+  ]);
+  // An update's Save is on the record form.
+  assert.equal(
+    opens('legal_entity_update')[1]![1],
+    'northstar.app:surface.legal_entity_form',
+  );
+  for (const task of admin.document.tasks) {
+    const kinds = task.steps.map((step) => step.kind);
+    assert.ok(kinds.indexOf('open') < kinds.indexOf('press'), task.taskId);
+    for (const step of task.steps.filter((s) => s.kind === 'open').slice(1))
+      assert.equal(
+        step.stepId,
+        `step:${task.operationId}/open/${step.anchor.surfaceId}`,
+      );
+  }
+});
+
+test('LEARN-1 S1 amendment 2: a classified field says its values may be hidden and stays a required input', () => {
+  const codeField = 'northstar.app:field.legal_entity_code';
+  const classified = withDefinition(release, (definition) => {
+    const field = (
+      definition.fields as { fieldId: string; classification?: string }[]
+    ).find((candidate) => candidate.fieldId === codeField)!;
+    field.classification = 'confidential';
+  });
+  const guide = buildRoleGuide({
+    release: classified,
+    predecessor,
+    roleKey: 'admin',
+  })!;
+  const legalEntity = guide.document.recordTypes.find(
+    (record) => record.entityId === 'northstar.app:entity.legal_entity',
+  )!;
+  const code = legalEntity.fields.find((field) => field.fieldId === codeField)!;
+  assert.deepEqual([code.classified, code.required], [true, true]);
+  const create = guide.document.tasks.find(
+    (task) =>
+      task.operationId === 'northstar.app:operation.legal_entity_create',
+  )!;
+  assert.ok(
+    create.steps.some(
+      (step) =>
+        step.stepId ===
+          `step:northstar.app:operation.legal_entity_create/input/${codeField}` &&
+        step.text === 'Fill in Code (required).',
+    ),
+  );
+  const page = renderRoleGuidePage({
+    kind: 'guide',
+    roles: [],
+    guide,
+    pendingRoleUpdate: false,
+  }).html;
+  assert.match(page, /Code[^<]*\(values may be hidden from you\)/u);
+  const plain = renderRoleGuidePage({
+    kind: 'guide',
+    roles: [],
+    guide: buildRoleGuide({ release, predecessor, roleKey: 'admin' })!,
+    pendingRoleUpdate: false,
+  }).html;
+  assert.doesNotMatch(plain, /values may be hidden from you/u);
+});

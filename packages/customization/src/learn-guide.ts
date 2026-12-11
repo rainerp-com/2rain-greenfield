@@ -341,13 +341,19 @@ export function guideOperationIds(
     .sort(byCodeUnit);
 }
 
+/**
+ * `step:<subject id>/<kind>[/<qualifier>]`, frozen: the qualifier is the input
+ * id of an `input` step and the record screen id of a task's second `open`
+ * step (review item 3); the first `open` step, `press`, `approve` and
+ * `result` carry none.
+ */
 export function guideStepId(
   subjectId: string,
   kind: GuideStepKind,
-  inputId?: string,
+  qualifier?: string,
 ): string {
   if (!subjectId) throw new GuideGenerationError('a step has no subject id');
-  const id = `step:${subjectId}/${kind}${inputId ? `/${inputId}` : ''}`;
+  const id = `step:${subjectId}/${kind}${qualifier ? `/${qualifier}` : ''}`;
   if (id.length > GUIDE_STEP_ID_MAXIMUM)
     throw new GuideGenerationError(`step id over the limit: ${id}`);
   return id;
@@ -367,7 +373,9 @@ export function buildRoleGuide(input: {
   const definition = guideDefinitionOf(release);
   const entityLabel = labels(definition.entities, 'entityId');
   const tasks = capabilities.operations
-    .map((operation) => taskOf(definition, operation, entityLabel))
+    .map((operation) =>
+      taskOf(definition, operation, entityLabel, capabilities.granted),
+    )
     .sort((left, right) => byCodeUnit(left.taskId, right.taskId));
   const recordTypes = definition.entities
     .filter(
@@ -403,17 +411,28 @@ export function buildRoleGuide(input: {
   });
 }
 
+/**
+ * A task's steps (step shape frozen with the id grammar, review item 3):
+ * `open` the list screen; for every task that is not a create, a second
+ * `open/<record screen id>` step that opens the record, whose page carries the
+ * button; inputs (a create); `press`; `approve` when declared; `result`.
+ * Every screen a step names is one of the role's own readable screens
+ * (review item 1): a screen whose query permission the role does not hold is
+ * never named, so S2's tour can never be sent to it.
+ */
 function taskOf(
   definition: GuideDefinition,
   operation: Json,
   entityLabel: ReadonlyMap<string, string>,
+  granted: ReadonlySet<string>,
 ): GuideTask {
   const operationId = String(operation.operationId);
   const entityId = operationEntity(definition, operation)!;
   const record = entityLabel.get(entityId) ?? localName(entityId);
   const effect = operation.effect as Json;
   const title = commandWords(definition, operation, record);
-  const listSurface = surfaceFor(definition, entityId);
+  const screens = readableScreensFor(definition, entityId, granted);
+  const listSurface = screens.find((surface) => surface.archetype === 'list');
   const steps: GuideStep[] = [];
   steps.push({
     stepId: guideStepId(operationId, 'open'),
@@ -423,6 +442,20 @@ function taskOf(
       : `Open a ${record} record.`,
     anchor: listSurface ? { surfaceId: String(listSurface.surfaceId) } : {},
   });
+  if (effect.kind !== 'createRecordEffect') {
+    const recordSurface = recordScreenFor(screens, effect.kind);
+    if (recordSurface)
+      steps.push({
+        stepId: guideStepId(
+          operationId,
+          'open',
+          String(recordSurface.surfaceId),
+        ),
+        kind: 'open',
+        text: `Open the ${record} you want to change.`,
+        anchor: { surfaceId: String(recordSurface.surfaceId) },
+      });
+  }
   if (effect.kind === 'createRecordEffect') {
     for (const field of inputFields(definition, entityId)) {
       steps.push({
@@ -753,12 +786,22 @@ function operationEntity(
   return null;
 }
 
-function surfaceFor(definition: GuideDefinition, entityId: string) {
+/**
+ * The active list and record screens over `entityId` whose query permission
+ * the role holds -- the same test `placesOf` applies -- in code-unit order.
+ */
+function readableScreensFor(
+  definition: GuideDefinition,
+  entityId: string,
+  granted: ReadonlySet<string>,
+): Json[] {
   const queries = new Set(
     (definition.queries ?? [])
       .filter((query) => {
+        const permissionId = targetId(query.permission);
+        if (!granted.has(permissionId)) return false;
         const permission = definition.permissions.find(
-          (candidate) => candidate.permissionId === targetId(query.permission),
+          (candidate) => candidate.permissionId === permissionId,
         );
         return permission && targetId(permission.resource) === entityId;
       })
@@ -768,12 +811,19 @@ function surfaceFor(definition: GuideDefinition, entityId: string) {
     .filter(
       (surface) =>
         surface.lifecycle === 'active' &&
-        surface.archetype === 'list' &&
+        (surface.archetype === 'list' || surface.archetype === 'record') &&
         queries.has(targetId(surface.dataSource)),
     )
     .sort((left, right) =>
       byCodeUnit(String(left.surfaceId), String(right.surfaceId)),
-    )[0];
+    );
+}
+
+/** An update's button is on the record form; every other one on the record page. */
+function recordScreenFor(screens: readonly Json[], effectKind: unknown) {
+  const records = screens.filter((surface) => surface.archetype === 'record');
+  const role = effectKind === 'updateRecordEffect' ? 'form' : 'record';
+  return records.find((surface) => surface.surfaceRole === role) ?? records[0];
 }
 
 /** Declared, active, non-derived fields of a record type, in declared order. */
