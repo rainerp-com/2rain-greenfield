@@ -1571,11 +1571,11 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       wrap.querySelector('[data-fill-mark]')?.remove();
       wrap.querySelector('[data-fill-source]')?.remove();
     };
-    const mark = (event) => {
+    const mark = (event, taken) => {
       const element = control(event.fieldId);
       if (!element) return false;
       const wrap = element.closest('.form-field') || element.parentElement;
-      const empty = valueOf(element) === '' || (element.type === 'checkbox' && !element.checked);
+      const empty = taken === true || valueOf(element) === '' || (element.type === 'checkbox' && !element.checked);
       const where = event.source.fileName + (event.source.page ? ', page ' + event.source.page : '');
       const check = event.confidence !== 'sure' || event.check === 'readByAi';
       clearMark(element);
@@ -1589,14 +1589,20 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       source.hidden = true;
       source.textContent = '“' + event.snippet + '” — ' + where + (event.check === 'readByAi' ? '. Read by the AI: check this number against the file.' : '');
       if (!empty && !ours.has(event.fieldId)) {
+        // Taking the file's value over the person's own marks the field
+        // exactly as a fresh fill: "Check this" stays, the source words
+        // stay reachable (review 3).
         button.textContent = 'File says: ' + event.value;
-        button.title = 'Keep yours, or press to use the value from the file.';
-        button.addEventListener('click', () => { if (setValue(element, event.value)) { ours.add(event.fieldId); clearMark(element); } });
+        button.title = 'Keep yours, or press to use the value from the file. ' + event.snippet + ' — ' + where;
+        button.addEventListener('click', () => { mark(event, true); });
         wrap.append(button, source);
         return true;
       }
       if (!setValue(element, event.value)) return false;
       ours.add(event.fieldId);
+      // A filled field inside a closed "More details" section is shown (review 6).
+      const details = wrap.closest('details');
+      if (details) details.open = true;
       wrap.dataset.filled = check ? 'check' : 'sure';
       button.textContent = check ? 'Check this' : 'From file';
       button.title = event.snippet + ' — ' + where;
@@ -1643,7 +1649,13 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       try {
         say('Checking ' + files.length + (files.length === 1 ? ' file' : ' files') + ' for viruses…');
         const stages = [];
-        for (const file of files) stages.push(await stage(file));
+        try {
+          for (const file of files) stages.push(await stage(file));
+        } catch (error) {
+          // A refused file discards the ones already staged (review 4).
+          if (stages.length) void fetch('/?formFill=discard', { method: 'POST', credentials: 'same-origin', headers: { 'x-northstar-fill': '1', 'content-type': 'application/json' }, body: JSON.stringify({ stages }) }).catch(() => {});
+          throw error;
+        }
         say(tryHarder ? 'Reading again with the stronger model…' : 'Reading…');
         const response = await fetch('/?formFill=start', { method: 'POST', credentials: 'same-origin', headers: { 'x-northstar-fill': '1', 'content-type': 'application/json' }, body: JSON.stringify({ ...claim(), stages, tryHarder }) });
         if (!response.ok) { const answer = await response.json().catch(() => ({})); throw new Error(answer.message || 'The file could not be read.'); }
