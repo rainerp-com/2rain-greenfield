@@ -166,10 +166,17 @@ import {
 import { escapeHtml, shortIdentity } from './html.js';
 import type {
   GuideDocument,
+  GuideStep,
+  GuideTask,
   RoleGuideOutcome,
 } from '../../../packages/customization/src/learn-guide.js';
 import { ROLE_GUIDE_HREF, type RoleGuidePage } from './role-guide.js';
-import { guideTourHref } from './guide-tour.js';
+import {
+  guideTourEndHref,
+  guideTourHref,
+  opensRecord,
+  type GuideTourState,
+} from './guide-tour.js';
 import {
   operationMessageRef,
   queryMessageCode,
@@ -7114,4 +7121,40 @@ function guidePage(
     html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · 2rain</title>${stylesheet}</head><body class="standalone guide-page"><main data-role-guide ${attributes}>${body}</main></body></html>`,
     statusCode,
   });
+}
+
+/** LEARN-1 S2: the guided-tour banner (see guide-tour.ts). */
+function guideTourAnchorOf(
+  step: GuideStep,
+): { kind: string; value: string } | null {
+  const { anchor } = step;
+  // On the record page the whole page is the target; on the list it is not
+  // there yet, and the banner says to open one.
+  if (opensRecord(step) && anchor.surfaceId)
+    return { kind: 'surface', value: anchor.surfaceId };
+  if (step.kind === 'open' && anchor.surfaceId)
+    return { kind: 'nav', value: anchor.surfaceId };
+  if (anchor.fieldId) return { kind: 'field', value: anchor.fieldId };
+  if (anchor.operationId) return { kind: 'action', value: anchor.operationId };
+  if (anchor.surfaceId) return { kind: 'surface', value: anchor.surfaceId };
+  return null;
+}
+
+/** The banner a shell page carries while a tour is on. */
+export function renderGuideTourBanner(
+  task: GuideTask,
+  state: GuideTourState,
+  here: string,
+): string {
+  const step = task.steps[state.step]!;
+  const anchor = guideTourAnchorOf(step);
+  const back =
+    state.step > 0
+      ? `<a class="secondary-action" href="${escapeHtml(guideTourHref({ ...state, step: state.step - 1 }, here))}">Back</a>`
+      : '';
+  const next =
+    state.step + 1 < task.steps.length
+      ? `<a class="primary-action" href="${escapeHtml(guideTourHref({ ...state, step: state.step + 1 }, here))}">Next step</a>`
+      : `<a class="primary-action" href="${escapeHtml(guideTourEndHref(state.roleKey))}">Finish</a>`;
+  return `<aside class="guide-tour" aria-label="Guided tour" data-guide-tour data-guide-tour-step="${escapeHtml(step.stepId)}"${anchor ? ` data-guide-tour-anchor="${anchor.kind}" data-guide-tour-target="${escapeHtml(anchor.value)}"` : ''}><p><strong>${escapeHtml(task.title)}</strong> · step ${state.step + 1} of ${task.steps.length}</p><p data-guide-tour-text>${escapeHtml(step.text)}</p><p data-guide-tour-missing hidden>${opensRecord(step) ? 'Open one from the list, and the tour follows you.' : 'This is not on this screen. Open the screen the step names, and the tour follows you.'}</p><p>The tour only points; it never presses anything for you.</p><nav>${back}${next}<a class="secondary-action" href="${escapeHtml(guideTourEndHref(state.roleKey))}" data-guide-tour-end>End tour</a></nav></aside>`;
 }

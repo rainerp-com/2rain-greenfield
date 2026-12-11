@@ -42,7 +42,6 @@ import {
   guideTourDestination,
   parseGuideTourCookie,
   parseGuideTourValue,
-  renderGuideTourBanner,
   safeReturnPath,
   withGuideTourBanner,
 } from './guide-tour.js';
@@ -70,6 +69,7 @@ import {
   renderApplicationDiagnostic,
   renderSurfaceRuntime,
   renderRecordApprovals,
+  renderGuideTourBanner,
   renderRoleGuidePage,
   renderWorkflowApprovals,
   withLocalDemoIdentity,
@@ -1041,9 +1041,10 @@ async function handleRequest(
                 pageGateways,
               ),
             )
-      : await entry.run({ headers: request.headers }, (view) =>
-          renderSurfaceRuntime((pageView = view), url.href),
-        );
+      : await entry.run({ headers: request.headers }, (view) => {
+          pageView = view;
+          return renderSurfaceRuntime(view, url.href);
+        });
     const page = withLocalDemoIdentity(
       gateways?.timeClock && request.method === 'GET'
         ? await withTimeClockIndicator(

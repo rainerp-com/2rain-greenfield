@@ -17,11 +17,13 @@ import {
   guideTourHref,
   parseGuideTourCookie,
   parseGuideTourValue,
-  renderGuideTourBanner,
   safeReturnPath,
   withGuideTourBanner,
 } from '../../apps/web/src/guide-tour.js';
-import { renderRoleGuidePage } from '../../apps/web/src/role-guide.js';
+import {
+  renderGuideTourBanner,
+  renderRoleGuidePage,
+} from '../../apps/web/src/surface-runtime.js';
 import { buildRoleGuide } from '../../packages/customization/src/learn-guide.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 
