@@ -107,7 +107,7 @@ post to a control role. Qualifiers come from a stored field: `tax_payable[compon
 **Canadian starter (owner N2).** The 1a starter chart and tax codes cover GST plus PST for BC, SK and MB (Manitoba's
 RST). Starter default: GST is recoverable only for a GST-registered company (registration is tax-lane company data),
 posting to `tax_recoverable`; for an unregistered small supplier it is a cost. PST/RST is not recoverable and posts to
-**the line's own eligible debit role**. A stock bill can match original receipt clearing only under the 2026-11-29 amendment. The poster posts the frozen
+**the line's own eligible debit role**. A stock bill can match original receipt clearing only under the 2026-11-29 amendment and the 2026-12-11 amendment. The poster posts the frozen
 recoverable amount per component (§10), so a partial claim such as 50% on meals needs no arithmetic here. Rates and
 recoverability are tax-lane data, not this ADR, and a company can change them. HST and QST provinces follow.
 
@@ -429,15 +429,19 @@ Billing-origin advance periods retain §1's deferral treatment and await the def
 Owner approval 2026-12-11 ~03:03Z (INV-VALUATION-DESIGN design read, owner addendum, D5: "bill-vs-receipt
 difference to a variance account"); design `docs/design-notes/BILL-CLAIM.md` §3.3-§3.4 and its design read.
 
-- **§3, replacing "A difference requires separate confirmed resolution."** A matched bill stock line debits the
-  receipt's original clearing entitlement for its relief, and the difference posts in the same entry to
-  `purchase_price_variance`. The issue review, and beyond the owner's tolerance P2P's variance decision, is the
-  confirmed resolution.
+- **§3, replacing "A difference requires separate confirmed resolution."** The sentence before it stays in force:
+  a matched bill debits only the original clearing entitlement, which is the receipt's exact base plus the frozen
+  non-recoverable tax that receipt carried. A matched bill stock line debits that entitlement for its relief, never for
+  its own line cost, and the price difference (line base − relief) posts in the same entry to
+  `purchase_price_variance`. The issue review, and
+  beyond the owner's tolerance P2P's variance decision, is the confirmed resolution.
 - **Relief.** For an entitlement with Rq units and Rm minor units still open, a line of q units relieves
   roundHalfUp(Rm × q / Rq): exact rational, one rounding, so the last units take the rest and a fully billed receipt
   relieves exactly its amount. Rq = 0 implies Rm = 0 (one direction): relief may be 0 while units remain, and that
   line goes wholly to variance. A void restores the stored settlement, never a recomputed one.
-- **Variance.** v = line base + frozen non-recoverable tax − relief, kept as price variance (base − relief) and tax
-  variance (that tax). It may be a credit. No pool, revaluation or relief reads a bill price.
+- **Difference.** v = line base + frozen non-recoverable tax − relief; it may be a credit. The line's non-recoverable
+  tax is kept separately from the price difference. Whether it is expensed as variance or carried in receipt cost is
+  a declared setting with a Recommended preset (BILL-CLAIM design read amendment 28); **open: accountant pending**,
+  not ruled by this amendment. No pool, revaluation or relief reads a bill price.
 - The arithmetic is `packages/canonical-model/src/clearing-relief.ts` (BC-0). The role ID itself stays behind
   door 2: it is added by LEDGER-STARTER-3 and posts nothing until the owner ratifies it.

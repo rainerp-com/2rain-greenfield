@@ -292,6 +292,76 @@ test('a fully billed line, a zero or malformed quantity and negative money refus
       ]),
     refusal('billClaim.entitlementInconsistent'),
   );
+  // BC-0 review finding 2: the negative-money limbs of claim 4.
+  assert.throws(
+    () =>
+      splitBillLine(
+        { quantity: '2', minor: 10n },
+        { quantity: '1', baseMinor: -5n, nonRecoverableTaxMinor: 0n },
+      ),
+    refusal('billClaim.amountInvalid'),
+    'a negative line base refuses',
+  );
+  assert.throws(
+    () => clearingRelief({ quantity: '2', minor: -1n }, '1'),
+    refusal('billClaim.amountInvalid'),
+    'a negative open amount refuses',
+  );
+});
+
+test('stored settlements with negative, non-bigint, excess or unit-less money refuse by name', () => {
+  // Review finding 2: a negative stored clearing would raise Rm above A, and
+  // the next full bill would relieve more than the receipt credited.
+  assert.throws(
+    () =>
+      remainingOf(E('10', 500n), [
+        { quantity: '1', clearingMinor: -1n, live: true },
+      ]),
+    refusal('billClaim.amountInvalid'),
+    'a negative stored clearing refuses',
+  );
+  assert.throws(
+    () =>
+      remainingOf(E('10', 500n), [
+        { quantity: '1', clearingMinor: 1 as unknown as bigint, live: true },
+      ]),
+    refusal('billClaim.amountInvalid'),
+    'a non-bigint stored clearing refuses',
+  );
+  // Quantity in range, money above A: refused by the settled-money bound.
+  assert.throws(
+    () =>
+      remainingOf(E('10', 500n), [
+        { quantity: '1', clearingMinor: 501n, live: true },
+      ]),
+    refusal('billClaim.entitlementInconsistent'),
+    'live settled money above A refuses',
+  );
+  // Review finding 3: no units, yet 2.00 of clearing relieved.
+  assert.throws(
+    () =>
+      remainingOf(E('10', 500n), [
+        { quantity: '0', clearingMinor: 200n, live: true },
+      ]),
+    refusal('billClaim.entitlementInconsistent'),
+    'a zero-quantity settlement carrying money refuses',
+  );
+  assert.throws(
+    () =>
+      remainingOf(E('10', 500n), [
+        { quantity: '0.000', clearingMinor: 1n, live: true },
+      ]),
+    refusal('billClaim.entitlementInconsistent'),
+    'a zero-quantity settlement at any scale refuses',
+  );
+  // A voided one is not read at all, and money-free zero rows stay harmless.
+  assert.deepEqual(
+    remainingOf(E('10', 500n), [
+      { quantity: '0', clearingMinor: 200n, live: false },
+      { quantity: '0', clearingMinor: 0n, live: true },
+    ]),
+    { quantity: '10', minor: 500n },
+  );
 });
 
 test('roundHalfUpRatio rounds exact halves up and refuses a non-positive denominator', () => {

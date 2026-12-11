@@ -12,6 +12,10 @@
  *   line cost   b = line base + frozen non-recoverable tax of that line
  *   variance    v = b - c = price variance (base - c) + tax variance (tax)
  *
+ * The non-recoverable tax is kept apart from the price difference. Whether it
+ * is expensed as variance or carried in receipt cost is a declared setting
+ * (design read amendment 28), accountant pending; this engine rules neither.
+ *
  * When q = Rq the exact share is Rm itself, so the last units take the rest
  * without a separate branch: a fully billed receipt has relieved exactly A,
  * never A +/- a cent (I1). It is the share of the REMAINING amount, never
@@ -29,6 +33,8 @@
  * The engine posts nothing and reads nothing. P2P-3a's `expectedMinor` for an
  * enrolled company calls `clearingRelief` (design decision D9).
  */
+
+import { exactQuotient } from './line-totals.js';
 
 /** A refusal by name; nothing is computed past it. */
 export class ClearingReliefRefusal extends Error {
@@ -96,8 +102,9 @@ function checkMinor(value: bigint, what: string): bigint {
 /**
  * numerator / denominator rounded half up, for numerator >= 0 and
  * denominator > 0: the one rounding of this engine. On non-negative values half
- * up equals half away from zero, the rule P2P-1's line amounts and IV P1's
- * relief use, so a later engine can import this one.
+ * up equals half away from zero, so this is the base's existing BigInt divide
+ * (`exactQuotient`, line-totals.ts) at scale 0, not a second copy of the rule
+ * (read amendment 7: one, not three).
  */
 export function roundHalfUpRatio(
   numerator: bigint,
@@ -108,7 +115,14 @@ export function roundHalfUpRatio(
       'roundHalfUpRatio needs numerator >= 0, denominator > 0',
     );
   }
-  return (2n * numerator + denominator) / (2n * denominator);
+  const quotient = exactQuotient(
+    { coefficient: numerator, scale: 0 },
+    { coefficient: denominator, scale: 0 },
+    0,
+  );
+  // Unreachable: the denominator was checked positive above.
+  if (quotient === null) throw new RangeError('roundHalfUpRatio: zero divisor');
+  return quotient.coefficient;
 }
 
 /** A receipt line's stored entitlement on the clearing account. */
@@ -138,7 +152,7 @@ export interface ClearingRemaining {
 /**
  * Rq and Rm from the stored entitlement and its live stored settlements.
  * Refuses a state that breaks corrected I2: 0 <= Rq <= Q, 0 <= Rm <= A, and
- * Rq = 0 implies Rm = 0.
+ * Rq = 0 implies Rm = 0; and a live settlement of zero units carrying money.
  */
 export function remainingOf(
   entitlement: ClearingEntitlement,
@@ -149,9 +163,16 @@ export function remainingOf(
   let settledMinor = 0n;
   for (const settlement of settlements.filter((s) => s.live)) {
     const s = parseQuantity(settlement.quantity, 'settled quantity');
+    const clearing = checkMinor(settlement.clearingMinor, 'settled clearing');
+    if (s.digits === 0n && clearing !== 0n) {
+      throw new ClearingReliefRefusal(
+        'billClaim.entitlementInconsistent',
+        `a settlement of no units carries ${clearing} minor units`,
+      );
+    }
     const [open, taken, scale] = aligned(q, s);
     q = { digits: open - taken, scale };
-    settledMinor += checkMinor(settlement.clearingMinor, 'settled clearing');
+    settledMinor += clearing;
   }
   const minor = amount - settledMinor;
   if (q.digits < 0n || minor < 0n) {
@@ -228,7 +249,7 @@ export interface ClearingSplit {
   readonly lineCostMinor: bigint;
   /** base - c; may be negative (a credit to price variance). */
   readonly priceVarianceMinor: bigint;
-  /** The non-recoverable tax, which the receipt never carried. */
+  /** The line's non-recoverable tax, kept apart (its treatment: amendment 28). */
   readonly taxVarianceMinor: bigint;
   /** v = b - c. */
   readonly varianceMinor: bigint;
