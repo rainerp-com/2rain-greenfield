@@ -703,3 +703,42 @@ test('X5-DOCGEN-3b: each built-in target refusal in its plain sentence', () => {
   for (const [name, member, expected, on] of cases)
     assert.equal(refusal(member, on), expected, name);
 });
+
+test('X5-DOCGEN-3b: the compiler refuses an admission on a tenant create no button targets, and on a built-in type that is not company-owned', () => {
+  const rule =
+    "Only a built-in, company-owned record type's own create can be offered to a button.";
+  const ruleOf = (authored: Json, bindings: readonly unknown[]) => {
+    const compiled = compileOpenItems(
+      authored as never,
+      bindings,
+    ) as unknown as {
+      status: string;
+      diagnostics?: { rule?: string }[];
+    };
+    return compiled.status === 'compiled'
+      ? 'compiled'
+      : (compiled.diagnostics ?? []).map((d) => d.rule).join(' | ');
+  };
+  // (a) generationTarget forged onto a tenant create that no button targets,
+  // so the binder never runs.
+  const tickets = apply(docgenTicketTypes());
+  assert.ok(tickets.status === 'applied', JSON.stringify(tickets));
+  const tenant = structuredClone(tickets.authored as Json);
+  rows(tenant, 'operations').find(
+    (o) =>
+      o.operationId === 'northstar.app:operation.custom_work_ticket_create',
+  )!.generationTarget = { fields: [f('work_ticket_name')] };
+  // (b) generationTarget on a built-in type that is shared, not company-owned.
+  const shared = structuredClone(base);
+  rows(shared, 'operations').find(
+    (o) => o.operationId === 'northstar.app:operation.item_create',
+  )!.generationTarget = { fields: ['northstar.app:field.item_description'] };
+  assert.deepEqual(
+    {
+      tenant: ruleOf(tenant, tickets.permissionBindings),
+      shared: ruleOf(shared, []),
+    },
+    { tenant: rule, shared: rule },
+    'the compiler refuses an admission the binder never sees',
+  );
+});

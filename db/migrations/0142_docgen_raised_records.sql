@@ -14,8 +14,13 @@
 --     (docgen.alreadyRaised): the floor under the press's advisory lock.
 --  2. platform.docgen_raised_for: the live rows of one source (the press's read).
 --  3. platform.docgen_release_raised: releases rows only for targets this
---     function itself reads as archived in the named table (docgen.releaseRefused
+--     function itself reads as archived in the target type's own table (the named
+--     table must be the active storage's table of the named type; docgen.releaseRefused
 --     otherwise), so nothing can release a live raised record.
+--  4. north_star_internal.docgen_restore_raised (fix round, finding 7): a restore of a raised
+--     record takes its line back (clears released_at), first releasing an archived
+--     re-raise; while the line has a live re-raise it answers false (the unique index
+--     is the floor), so the restore refuses and no line has two live raised records.
 CREATE TABLE platform.docgen_raised_records (
   tenant_id uuid NOT NULL,
   environment_id uuid NOT NULL,
@@ -45,10 +50,10 @@ ALTER TABLE platform.docgen_raised_records ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.docgen_raised_records FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON platform.docgen_raised_records FROM PUBLIC;
 
--- Rows are never deleted; an update may only set released_at, once.
+-- Rows are never deleted; an update may only set released_at, or clear it (a restore).
 CREATE FUNCTION north_star_internal.docgen_raised_forward() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-  IF TG_OP = 'UPDATE' AND OLD.released_at IS NULL AND NEW.released_at IS NOT NULL
+  IF TG_OP = 'UPDATE' AND (OLD.released_at IS NULL) <> (NEW.released_at IS NULL)
      AND (NEW.tenant_id, NEW.environment_id, NEW.legal_entity_id, NEW.source_entity_id, NEW.source_record_id,
           NEW.source_line_id, NEW.target_entity_id, NEW.target_record_id, NEW.operation_id, NEW.request_key,
           NEW.raised_at)
@@ -79,9 +84,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     EXCEPTION WHEN unique_violation THEN RAISE EXCEPTION 'docgen.alreadyRaised'; END; END LOOP; END $$;
 
 CREATE FUNCTION platform.docgen_raised_for(company uuid, source uuid)
-RETURNS TABLE (source_line_id uuid, target_entity_id text, target_record_id uuid)
+RETURNS TABLE (source_line_id uuid, target_entity_id text, target_record_id uuid, request_key uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT d.source_line_id, d.target_entity_id, d.target_record_id FROM platform.docgen_raised_records d
+  SELECT d.source_line_id, d.target_entity_id, d.target_record_id, d.request_key FROM platform.docgen_raised_records d
     WHERE (d.tenant_id, d.environment_id) = (north_star_internal.trusted_tenant_id(),
         north_star_internal.trusted_environment_id())
       AND d.legal_entity_id = company AND d.source_record_id = source AND d.released_at IS NULL
@@ -93,6 +98,12 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   archived integer; changed integer; BEGIN
   IF t IS NULL OR e IS NULL OR target_table !~ '^[a-z][a-z0-9_]{0,62}$' OR coalesce(array_length(ids, 1), 0) = 0
     THEN RAISE EXCEPTION 'docgen.releaseRefused'; END IF;
+  -- Finding 8: the named table is the named type's own (active storage), so
+  -- "archived" is never proven in some other module table.
+  IF target_table IS DISTINCT FROM (SELECT v->>'physicalTableName'
+      FROM jsonb_array_elements(platform.document_storage(t, e)->'entities') v
+      WHERE v->>'entityId' = target_entity AND v->>'lifecycle' = 'active')
+    THEN RAISE EXCEPTION 'docgen.releaseRefused'; END IF;
   EXECUTE format('SELECT count(DISTINCT record_id) FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2
       AND record_id = ANY($3) AND archived_at IS NOT NULL', target_table)
     INTO archived USING t, e, ids;
@@ -102,6 +113,39 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       AND d.target_record_id = ANY(ids) AND d.released_at IS NULL;
   GET DIAGNOSTICS changed = ROW_COUNT;
   IF changed = 0 THEN RAISE EXCEPTION 'docgen.releaseRefused'; END IF; END $$;
+
+CREATE FUNCTION north_star_internal.docgen_restore_raised(target_entity text, target uuid) RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  claim platform.docgen_raised_records; other uuid; target_table text; live boolean; BEGIN
+  IF t IS NULL OR e IS NULL THEN RAISE EXCEPTION 'docgen.raisedUnbound'; END IF;
+  SELECT * INTO claim FROM platform.docgen_raised_records d
+    WHERE (d.tenant_id, d.environment_id) = (t, e) AND d.target_entity_id = target_entity
+      AND d.target_record_id = target AND d.released_at IS NOT NULL;
+  IF NOT FOUND THEN RETURN true; END IF;
+  -- The line's current raise, if any: live refuses; archived (not yet released by a
+  -- press) is released here, read in the target type's own table.
+  SELECT d.target_record_id INTO other FROM platform.docgen_raised_records d
+    WHERE (d.tenant_id, d.environment_id, d.legal_entity_id, d.source_record_id, d.target_entity_id)
+        = (t, e, claim.legal_entity_id, claim.source_record_id, claim.target_entity_id)
+      AND d.source_line_id IS NOT DISTINCT FROM claim.source_line_id AND d.released_at IS NULL;
+  IF FOUND THEN
+    SELECT v->>'physicalTableName' INTO target_table
+      FROM jsonb_array_elements(platform.document_storage(t, e)->'entities') v
+      WHERE v->>'entityId' = target_entity AND v->>'lifecycle' = 'active';
+    IF target_table IS NULL OR target_table !~ '^[a-z][a-z0-9_]{0,62}$'
+      THEN RAISE EXCEPTION 'docgen.raisedUnbound'; END IF;
+    EXECUTE format('SELECT EXISTS (SELECT 1 FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2
+        AND record_id=$3 AND archived_at IS NULL)', target_table)
+      INTO live USING t, e, other;
+    IF live THEN RETURN false; END IF;
+    UPDATE platform.docgen_raised_records d SET released_at = clock_timestamp()
+      WHERE (d.tenant_id, d.environment_id, d.target_record_id) = (t, e, other); END IF;
+  UPDATE platform.docgen_raised_records d SET released_at = NULL
+    WHERE (d.tenant_id, d.environment_id, d.target_record_id) = (t, e, target);
+  RETURN true;
+-- The unique index is the floor under a press raising the line at the same time.
+EXCEPTION WHEN unique_violation THEN RETURN false; END $$;
 
 -- X5-DOCGEN-3b (am. 7): whether the request's principal holds, in the CURRENT policy, a
 -- grant (permission, resource) in this company: a press into a built-in record type also
@@ -126,3 +170,6 @@ DO $access$ DECLARE routine text; BEGIN
       'platform.docgen_target_permitted(uuid,text,text)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', routine);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO north_star_runtime', routine); END LOOP; END $access$;
+-- The restore path runs as the module runtime role (like require_record_archivable).
+REVOKE ALL ON FUNCTION north_star_internal.docgen_restore_raised(text,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.docgen_restore_raised(text,uuid) TO north_star_module_runtime;

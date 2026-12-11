@@ -680,8 +680,12 @@ test(
               )
             ).rows;
           /** A succeeded per-line press: what it raised and what is left. */
-          const raisedBy = (outcome: unknown) => {
-            succeeded(outcome as { outcome: string });
+          const raisedBy = (outcome: unknown, message?: string) => {
+            assert.equal(
+              (outcome as { outcome: string }).outcome,
+              'succeeded',
+              message ?? JSON.stringify(outcome),
+            );
             return (
               outcome as {
                 capabilityResult: {
@@ -790,7 +794,12 @@ test(
                   relations: { [DOCGEN.findingsParent]: ins.recordId },
                 }),
               );
-              const second = raisedBy(await pressTickets(ins));
+              const second = raisedBy(
+                await pressTickets(ins).catch((error: unknown) => ({
+                  outcome: String(error),
+                })),
+                'a new finding raises only itself',
+              );
               assert.equal(second.raised.length, 1, 'only the new finding');
               assert.deepEqual(
                 (await tickets(ins.recordId)).map((x) => x.name),
@@ -849,43 +858,76 @@ test(
                   relations: { [DOCGEN.findingsParent]: ins.recordId },
                 }),
               );
-              await assert.rejects(pressTickets(ins));
+              const outcome = await pressTickets(ins).then(
+                (result) => result.outcome,
+                (error: unknown) => String(error),
+              );
               assert.deepEqual(
                 await tickets(ins.recordId),
                 [],
                 'all or none: no ticket is made when one refuses',
               );
+              assert.match(
+                outcome,
+                /Line 2: /u,
+                "the refusal names the finding's line",
+              );
             },
           );
 
           await t.test(
-            'X5-DOCGEN-3a I2: a finding edited between the plan and the key refuses the press and commits nothing',
+            'X5-DOCGEN-3a I2: a finding edited or archived between the plan and the key refuses the press and commits nothing',
             async () => {
-              const ins = await inspection('INS-32 hoist', COMPANY, [
-                ['Hose', '1', '90'],
-                ['Clamp', '1', '10'],
-              ]);
-              const lines = await findings(ins.recordId);
-              const key = await holdKey(COMPANY, ins.recordId);
-              const pending = pressTickets(ins);
-              pending.catch(() => undefined);
-              await key.waiting(1);
-              // A line edit does not move the header's revision, so only the
+              // A line write does not move the header's revision, so only the
               // re-read of each planned line under the key can see it.
-              succeeded(
-                await world.invoke('custom_inspection_lines_update', {
-                  recordId: lines[1]!.record_id,
-                  expectedRevision: Number(lines[1]!.revision),
+              const between = async (
+                name: string,
+                change: (line: {
+                  record_id: string;
+                  revision: string;
+                }) => Promise<unknown>,
+              ) => {
+                const ins = await inspection(name, COMPANY, [
+                  ['Hose', '1', '90'],
+                  ['Clamp', '1', '10'],
+                ]);
+                const lines = await findings(ins.recordId);
+                const key = await holdKey(COMPANY, ins.recordId);
+                const pending = pressTickets(ins);
+                pending.catch(() => undefined);
+                await key.waiting(1);
+                succeeded((await change(lines[1]!)) as { outcome: string });
+                await key.release();
+                const outcome = await pending.then(
+                  (result) => result.outcome,
+                  (error: unknown) => String(error),
+                );
+                return {
+                  refused: /Something changed on this record/u.test(outcome),
+                  tickets: (await tickets(ins.recordId)).length,
+                };
+              };
+              const edited = await between('INS-32 hoist', (line) =>
+                world.invoke('custom_inspection_lines_update', {
+                  recordId: line.record_id,
+                  expectedRevision: Number(line.revision),
                   patch: { [f('inspection_lines_part')]: 'Gasket' },
                 }),
               );
-              await key.release();
-              await assert.rejects(
-                pending,
-                /Something changed on this record/u,
-                'a finding edited after the plan refuses the press',
+              const archived = await between('INS-32b hoist', (line) =>
+                world.invoke('custom_inspection_lines_archive', {
+                  recordId: line.record_id,
+                  expectedRevision: Number(line.revision),
+                }),
               );
-              assert.deepEqual(await tickets(ins.recordId), []);
+              assert.deepEqual(
+                { edited, archived },
+                {
+                  edited: { refused: true, tickets: 0 },
+                  archived: { refused: true, tickets: 0 },
+                },
+                'a finding edited or archived after the plan refuses the press',
+              );
             },
           );
 
@@ -903,10 +945,11 @@ test(
               await key.waiting(2);
               await key.release();
               const settled = await Promise.allSettled(presses);
-              assert.deepEqual(settled.map((x) => x.status).sort(), [
-                'fulfilled',
-                'rejected',
-              ]);
+              assert.deepEqual(
+                settled.map((x) => x.status).sort(),
+                ['fulfilled', 'rejected'],
+                'one press raises and the other is refused',
+              );
               const refusedPress = settled.find(
                 (x) => x.status === 'rejected',
               ) as PromiseRejectedResult;
@@ -959,12 +1002,141 @@ test(
                 !names.includes('Part 26'),
                 'the first 25 in line order',
               );
-              const second = raisedBy(await pressTickets(ins));
+              const second = raisedBy(
+                await pressTickets(ins).catch((error: unknown) => ({
+                  outcome: String(error),
+                })),
+                'the next press raises the 26th',
+              );
               assert.deepEqual(
                 { raised: second.raised.length, left: second.left },
                 { raised: 1, left: 0 },
+                'the next press raises the 26th',
               );
               assert.equal((await tickets(ins.recordId)).length, 26);
+            },
+          );
+
+          await t.test(
+            'X5-DOCGEN-3a P5: a retry of a made per-line press replays its receipt, never a refusal',
+            async () => {
+              const retry = (
+                head: { recordId: string; revision: number },
+                key: string,
+              ) =>
+                pressTickets(head, 'manager', key).catch((error: unknown) => ({
+                  outcome: String(error),
+                }));
+              // A: every line was raised, so a fresh plan has nothing new.
+              const ins = await inspection('INS-38 crane', COMPANY, [
+                ['Hose', '1', '90'],
+                ['Clamp', '1', '10'],
+                ['Belt', '1', '40'],
+              ]);
+              const key = randomUUID();
+              const first = raisedBy(await pressTickets(ins, 'manager', key));
+              const again = raisedBy(
+                await retry(ins, key),
+                'a retry of a made per-line press replays its receipt',
+              );
+              assert.deepEqual(
+                { raised: [...again.raised].sort(), notes: again.notes },
+                { raised: [...first.raised].sort(), notes: ['Raised 3.'] },
+                'the replay names the tickets its first run raised',
+              );
+              assert.equal((await tickets(ins.recordId)).length, 3);
+              // B: over the cap, a fresh plan would be the 26th line alone.
+              const fleet = await inspection(
+                'INS-39 fleet',
+                COMPANY,
+                Array.from(
+                  { length: 26 },
+                  (_, k) =>
+                    [`Part ${String(k + 1).padStart(2, '0')}`, '1', '1'] as [
+                      string,
+                      string,
+                      string,
+                    ],
+                ),
+              );
+              const capped = randomUUID();
+              const made = raisedBy(
+                await pressTickets(fleet, 'manager', capped),
+              );
+              const replayed = raisedBy(
+                await retry(fleet, capped),
+                'a retry of a capped per-line press replays its receipt',
+              );
+              assert.deepEqual(
+                {
+                  raised: [...replayed.raised].sort(),
+                  left: replayed.left,
+                  notes: replayed.notes,
+                },
+                {
+                  raised: [...made.raised].sort(),
+                  left: 1,
+                  notes: ['Raised 25; 1 line is left, press again.'],
+                },
+                'the capped replay names its 25 tickets and the line left',
+              );
+              assert.equal((await tickets(fleet.recordId)).length, 25);
+              assert.equal(
+                raisedBy(await pressTickets(fleet)).raised.length,
+                1,
+                'a new key raises the 26th',
+              );
+            },
+          );
+
+          await t.test(
+            'X5-DOCGEN-3a I1: restoring an archived raised ticket refuses while its finding has a live re-raise, and otherwise takes the finding back',
+            async () => {
+              const ins = await inspection('INS-40 press', COMPANY, [
+                ['Ram', '1', '50'],
+              ]);
+              const revision = async (recordId: string) =>
+                Number(
+                  (
+                    await pool.query<{ revision: string }>(
+                      `SELECT revision::text FROM ${tableName(T.ticket)} WHERE tenant_id = $1 AND record_id = $2`,
+                      [app.runtime.identity.tenantId, recordId],
+                    )
+                  ).rows[0]!.revision,
+                );
+              const move = async (verb: 'archive' | 'restore', id: string) =>
+                world.invoke(`custom_work_ticket_${verb}`, {
+                  recordId: id,
+                  expectedRevision: await revision(id),
+                });
+              const [t1] = raisedBy(await pressTickets(ins)).raised;
+              succeeded(await move('archive', t1!));
+              const [t2] = raisedBy(await pressTickets(ins)).raised;
+              const restored = await move('restore', t1!).then(
+                (result) => result.outcome,
+                (error: unknown) => String(error),
+              );
+              assert.deepEqual(
+                {
+                  restored: /raised again from the same source line/u.test(
+                    restored,
+                  ),
+                  live: (await tickets(ins.recordId)).map((x) => x.record_id),
+                },
+                { restored: true, live: [t2] },
+                'a restore refuses while its finding has a live re-raise',
+              );
+              succeeded(await move('archive', t2!));
+              succeeded(await move('restore', t1!));
+              await assert.rejects(
+                pressTickets(ins),
+                /nothing new to raise on this record/u,
+                'the restored ticket holds its finding again',
+              );
+              assert.deepEqual(
+                (await tickets(ins.recordId)).map((x) => x.record_id),
+                [t1],
+              );
             },
           );
 
@@ -1083,6 +1255,34 @@ test(
                 ),
                 /docgen\.releaseRefused/u,
                 'a live raised ticket is never released',
+              );
+              // Finding 8: an archived record of ANOTHER table carrying the
+              // raised ticket's ID proves nothing about the ticket.
+              const decoy = succeeded(
+                await world.invoke('custom_inspection_create', {
+                  recordId: raisedTicket!.record_id,
+                  legalEntityId: COMPANY,
+                  values: { [f('inspection_name')]: 'Decoy' },
+                  relations: {},
+                }),
+              );
+              succeeded(
+                await world.invoke('custom_inspection_archive', {
+                  recordId: decoy.recordId,
+                  expectedRevision: decoy.revision,
+                }),
+              );
+              await assert.rejects(
+                inTrustedScope(
+                  'SELECT platform.docgen_release_raised($1, $2, $3::uuid[])',
+                  [
+                    table(DOCGEN.inspection).physicalTableName,
+                    T.ticket,
+                    [raisedTicket!.record_id],
+                  ],
+                ),
+                /docgen\.releaseRefused/u,
+                "another type's table never releases a raised ticket",
               );
             },
           );
@@ -1212,6 +1412,33 @@ test(
                 /Raise purchase order: this record already raised one\./u,
                 'a second press raises no second purchase order',
               );
+            },
+          );
+
+          await t.test(
+            'X5-DOCGEN-3b P5: a retry of a made purchase order press replays its receipt, never a refusal',
+            async () => {
+              const mr = await request('MR-6 retry', COMPANY, [
+                ['BOLT-10', '3'],
+              ]);
+              const key = randomUUID();
+              const first = raisedPo(
+                await press(mr, 'manager', key, P.operation),
+              );
+              const again = await press(mr, 'manager', key, P.operation).catch(
+                (error: unknown) => ({ outcome: String(error) }),
+              );
+              assert.equal(
+                again.outcome,
+                'succeeded',
+                'a retry of a made purchase order press replays its receipt',
+              );
+              assert.deepEqual(
+                raisedPo(again),
+                first,
+                'a replay names the purchase order its first press raised',
+              );
+              assert.equal((await raisedOrders(first.raised)).heads.length, 1);
             },
           );
 

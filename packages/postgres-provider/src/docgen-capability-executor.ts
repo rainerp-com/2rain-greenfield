@@ -345,15 +345,28 @@ function docgenExecutor(
             source_line_id: string | null;
             target_entity_id: string;
             target_record_id: string;
+            request_key: string;
           }>(
-            'SELECT source_line_id::text, target_entity_id, target_record_id::text FROM platform.docgen_raised_for($1,$2)',
+            'SELECT source_line_id::text, target_entity_id, target_record_id::text, request_key::text FROM platform.docgen_raised_for($1,$2)',
             [company, sourceId],
           )
         ).rows.filter((x) => x.target_entity_id === target.entityId);
+      // Fix round (P5): the press's receipt is the target create's, under the
+      // press key. It is looked up BEFORE planning, so a retry of a made
+      // press replays it: the plan neither refuses ("nothing new") nor
+      // re-plans the lines a made press left.
       const read = await withTrustedRequestTransaction(
         ctx.pool,
         r.context,
         async (client) => {
+          const replay =
+            (
+              await client.query(
+                `SELECT 1 FROM platform.semantic_operation_receipts
+                  WHERE (tenant_id, environment_id, action_id, idempotency_key) = ($1, $2, $3, $4)`,
+                [...scope, createOp.operationId, r.idempotencyKey],
+              )
+            ).rowCount === 1;
           const plan = await withModuleRuntimeRole(client, async () => {
             const headerColumns = target.header.map(({ from }) =>
               onLine(from)
@@ -429,6 +442,7 @@ function docgenExecutor(
             let each: {
               id: string;
               revision: string;
+              number: string | null;
               values: (string | null)[];
             }[] = [];
             if (perLine && perLineRelation) {
@@ -440,18 +454,21 @@ function docgenExecutor(
                     : column(perLine, from),
               );
               const numberField = docgenLineNumberFieldId(perLine.entityId);
-              const order = perLine.columns.some(
+              const numbered = perLine.columns.some(
                 (c) => c.canonicalFieldId === numberField,
-              )
+              );
+              const order = numbered
                 ? `${column(perLine, numberField)}, record_id`
                 : 'record_id';
               each = (
                 await client.query<{
                   id: string;
                   revision: string;
+                  number: string | null;
                   values: (string | null)[];
                 }>(
                   `SELECT record_id::text AS id, revision::text AS revision,
+                          ${numbered ? `${column(perLine, numberField)}::text` : 'NULL::text'} AS number,
                           ARRAY[${cells.map((c) => `${c}::text`).join(',') || 'NULL'}]::text[] AS values
                      FROM ${fulfillmentTable(perLine)}
                     WHERE tenant_id=$1 AND environment_id=$2
@@ -464,7 +481,8 @@ function docgenExecutor(
             }
             return { values: row.values, lines, each };
           });
-          if (!perLine) return { ...plan, planned: [], left: 0 };
+          if (!perLine)
+            return { ...plan, replay, replayed: [], planned: [], left: 0 };
           // The plan: lines with no live raised record, in line order.
           const rows = await raisedRows(client);
           const live = await liveTargets(
@@ -477,15 +495,43 @@ function docgenExecutor(
               .map((x) => x.source_line_id),
           );
           const open = plan.each.filter((line) => !raisedLines.has(line.id));
+          if (replay) {
+            // The replayed press's records, in line order (the store keeps
+            // its request key); its input only has to parse, the receipt is
+            // bound to the press's own input (below).
+            const at = new Map(plan.each.map((line, k) => [line.id, k]));
+            const replayed = rows
+              .filter((x) => x.request_key === r.idempotencyKey)
+              .sort(
+                (a, b) =>
+                  (at.get(a.source_line_id ?? '') ?? Infinity) -
+                  (at.get(b.source_line_id ?? '') ?? Infinity),
+              )
+              .map((x) => x.target_record_id);
+            const line = open[0] ?? plan.each[0];
+            return {
+              ...plan,
+              replay,
+              replayed,
+              planned: line ? [line] : [],
+              left: open.length,
+            };
+          }
           if (open.length === 0)
             refused(
               `${generation.label}: nothing new to raise on this record.`,
             );
           const planned = open.slice(0, DOCGEN_PER_LINE_CAP);
-          return { ...plan, planned, left: open.length - planned.length };
+          return {
+            ...plan,
+            replay,
+            replayed: [],
+            planned,
+            left: open.length - planned.length,
+          };
         },
       );
-      if (read.lines.length > DOCGEN_LINE_CAP)
+      if (!read.replay && read.lines.length > DOCGEN_LINE_CAP)
         refused(
           `This record has more than ${String(DOCGEN_LINE_CAP)} lines; ${generation.label} copies up to ${String(DOCGEN_LINE_CAP)}.`,
         );
@@ -545,6 +591,7 @@ function docgenExecutor(
       const requestFor = (
         input: ReturnType<typeof inputFor>,
         idempotencyKey: string,
+        inputDigest: string = digestOperationInput(input),
       ): SemanticOperationExecutionRequest =>
         Object.freeze({
           channel: r.channel,
@@ -552,7 +599,7 @@ function docgenExecutor(
           definition: createOp as RegisteredRecordOperationDefinition,
           idempotencyKey,
           input,
-          inputDigest: digestOperationInput(input),
+          inputDigest,
           parentGuards: parentGuardsFromCatalog(catalog),
           policyVersion: r.policyVersion,
           readBackDefinition: createRead,
@@ -560,9 +607,14 @@ function docgenExecutor(
         });
       // Batch (design note §Batch): record IDs from (operation, request key,
       // line); the first record is the receipt's, the others ride with it.
+      // I2: a refusing record names its source line (its number, else its
+      // place in line order).
+      const labelOf = (line: (typeof read.planned)[number]) =>
+        `Line ${line.number ?? String(read.each.findIndex((x) => x.id === line.id) + 1)}`;
       const made = perLine
         ? read.planned.map((line) => ({
             line,
+            label: labelOf(line),
             recordId: pressRecordId(
               r.definition.operationId,
               `${r.idempotencyKey}\u0000${line.id}`,
@@ -575,14 +627,26 @@ function docgenExecutor(
                 r.definition.operationId,
                 r.idempotencyKey,
               ),
+              label: undefined,
             },
           ];
       const [first, ...others] = made;
+      // Fix round (P5): the receipt is bound to the PRESS's own input (its
+      // operation and its digested input), never to the create input built
+      // here, which carries the press instant (stamped fields) and the plan
+      // of the moment; a retry with the press key therefore replays it. The
+      // stamp is taken once, on the miss, and stored in the record the
+      // receipt names.
       const request = requestFor(
         inputFor(first!.recordId, first!.line?.values),
         r.idempotencyKey,
+        digestOperationInput({
+          pressOperationId: r.definition.operationId,
+          pressInputDigest: r.inputDigest,
+        }),
       );
-      const further = others.map(({ line, recordId }) => ({
+      const further = others.map(({ line, label, recordId }) => ({
+        label,
         request: requestFor(
           inputFor(recordId, line?.values),
           pressRecordId(
@@ -674,27 +738,11 @@ function docgenExecutor(
           if (taken.length > 0) refused(STALE);
           return;
         }
-        // Q: once means once, while a live raised record stands (the store)
-        // or, for a record raised before the store, links back.
-        const backLink = target.backLinkRelationId;
-        const found = raisedLines.has(null)
-          ? [true]
-          : !backLink
-            ? []
-            : (
-                await withModuleRuntimeRole(client, () =>
-                  client.query<{ record_id: string }>(
-                    `SELECT record_id::text FROM ${createdTable}
-                    WHERE tenant_id=$1 AND environment_id=$2
-                      AND ${relationColumn(backLink)}=$3 AND archived_at IS NULL
-                    LIMIT 1`,
-                    [...scope, sourceId],
-                  ),
-                )
-              ).rows;
-        if (found.length > 0)
+        // Q: once means once, while a live raised record stands (the store;
+        // pre-tenant, no record was raised before it, so nothing else is read).
+        if (raisedLines.has(null))
           refused(
-            backLink
+            target.backLinkRelationId
               ? `${generation.label}: this record already raised one; open it from the link on that record.`
               : `${generation.label}: this record already raised one.`,
           );
@@ -732,6 +780,7 @@ function docgenExecutor(
         serialize,
         further,
         afterCreates,
+        label: first!.label,
       });
       // X5-DOCGEN-3b: "Raised PO-000123": the number the target's own
       // create assigned (its first assigned field), read from its read-back.
@@ -746,6 +795,10 @@ function docgenExecutor(
       // n3: a refused press answers as the button, not the inner create.
       if (result.outcome !== 'succeeded')
         return { ...result, operationId: r.definition.operationId };
+      // A replayed press names the records its first run raised.
+      const raisedIds = read.replay
+        ? read.replayed
+        : made.map((x) => x.recordId);
       // The press reads back the source, as its read-back declares.
       const readBack = await ctx.queryGateway.invoke(r.view, {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -767,12 +820,12 @@ function docgenExecutor(
           }),
         ...(perLine && {
           capabilityResult: {
-            raised: made.map((x) => x.recordId),
+            raised: raisedIds,
             left: read.left,
             notes: [
               read.left > 0
-                ? `Raised ${String(made.length)}; ${String(read.left)} ${read.left === 1 ? 'line is' : 'lines are'} left, press again.`
-                : `Raised ${String(made.length)}.`,
+                ? `Raised ${String(raisedIds.length)}; ${String(read.left)} ${read.left === 1 ? 'line is' : 'lines are'} left, press again.`
+                : `Raised ${String(raisedIds.length)}.`,
             ],
           },
         }),

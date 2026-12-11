@@ -176,7 +176,7 @@
         },
         {
           "file": "test/postgres/docgen-raise.test.ts",
-          "name": "X5-DOCGEN-3a I2: a finding edited between the plan and the key refuses the press and commits nothing",
+          "name": "X5-DOCGEN-3a I2: a finding edited or archived between the plan and the key refuses the press and commits nothing",
           "expected": "the presses never reached the key"
         }
       ]
@@ -278,7 +278,7 @@
     },
     {
       "name": "docgen1-retry-not-replayed",
-      "claim": "P5: the raised record ID is derived from the press request key, so a retry replays the create receipt; a fresh ID per attempt makes the retry fail.",
+      "claim": "P5: a press's record ID derives from (operation, request key), so a replayed press names the record its first run raised (since the X5-DOCGEN-3 fix round the receipt is bound to the press's own input, so a random ID no longer refuses the retry; it names the wrong record).",
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
       "original": "              line: undefined,\n              recordId: pressRecordId(\n",
       "replacement": "              line: undefined,\n              recordId: globalThis.crypto.randomUUID() || pressRecordId(\n",
@@ -288,8 +288,8 @@
       "kills": [
         {
           "file": "test/postgres/docgen-raise.test.ts",
-          "name": "P5: a retry of a made press replays its receipt, never a refusal",
-          "expected": "idempotency key is already bound to different canonical input"
+          "name": "X5-DOCGEN-3b P5: a retry of a made purchase order press replays its receipt, never a refusal",
+          "expected": "a replay names the purchase order its first press raised"
         }
       ]
     },

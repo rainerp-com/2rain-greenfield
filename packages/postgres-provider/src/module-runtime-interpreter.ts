@@ -530,8 +530,12 @@ export interface RaisedCreateLines {
     | readonly {
         readonly request: SemanticOperationExecutionRequest;
         readonly rows: RaisedCreateLines['rows'];
+        /** The source line it is raised from, named in its refusal (I2). */
+        readonly label?: string | undefined;
       }[]
     | undefined;
+  /** The first record's source line, named in its refusal (I2). */
+  readonly label?: string | undefined;
   /**
    * X5-DOCGEN-3 (once-store): runs on the create's own transaction after
    * every record of the press is made, before the receipt; Raise records
@@ -1813,6 +1817,17 @@ export class PostgresModuleRuntimeInterpreter
         'Raise runs a create operation only.',
         request.definition.operationId,
       );
+    // X5-DOCGEN-3 (I2): the first record's input refusal names its line too.
+    try {
+      parseMutationInput(
+        request.definition,
+        request.input,
+        request.view.projections.surface.payload,
+        request.view.projections.operation.payload,
+      );
+    } catch (error) {
+      return Promise.reject(namedLineFailure(raised.label, error));
+    }
     return this.#executeOperation(request, undefined, raised);
   }
 
@@ -2459,11 +2474,19 @@ export class PostgresModuleRuntimeInterpreter
               }
             });
           };
-          let accepted = await acceptCreate(
-            request,
-            parsedInput,
-            raised,
-            selection,
+          // X5-DOCGEN-3 (I2): a refusing per-line record names its line.
+          const naming = async <T>(
+            label: string | undefined,
+            run: () => Promise<T>,
+          ): Promise<T> => {
+            try {
+              return await run();
+            } catch (error) {
+              throw namedLineFailure(label, error);
+            }
+          };
+          let accepted = await naming(raised?.label, () =>
+            acceptCreate(request, parsedInput, raised, selection),
           );
           // X5-DOCGEN-3 (batch, design note §Batch): a per-line Raise's
           // further records, each through this same create path in this one
@@ -2480,19 +2503,20 @@ export class PostgresModuleRuntimeInterpreter
                 'Raise runs one create operation per press.',
                 request.definition.operationId,
               );
-            const extraInput = parseMutationInput(
-              extra.request.definition,
-              extra.request.input,
-              surfacePayload,
-              request.view.projections.operation.payload,
-            );
             furtherCommands.push(
               (
-                await acceptCreate(
-                  extra.request,
-                  extraInput,
-                  { ...raised!, rows: extra.rows, further: undefined },
-                  null,
+                await naming(extra.label, () =>
+                  acceptCreate(
+                    extra.request,
+                    parseMutationInput(
+                      extra.request.definition,
+                      extra.request.input,
+                      surfacePayload,
+                      request.view.projections.operation.payload,
+                    ),
+                    { ...raised!, rows: extra.rows, further: undefined },
+                    null,
+                  ),
                 )
               ).command,
             );
@@ -4692,8 +4716,21 @@ async function prepareMutationOnClient(
   // Prior image, for every effect that consumes an existing record. This is
   // what stops a mutation of already-terminal evidence.
   requirePrecondition(request.definition.precondition, prior.values, 'prior');
-  if (kind === 'restoreRecordEffect' && prior.archivedAt !== null)
+  if (kind === 'restoreRecordEffect' && prior.archivedAt !== null) {
     await assertRestorableLineFill(client, storage, entity, input.recordId);
+    // X5-DOCGEN-3 (I1, fix round finding 7): a raised record takes its line
+    // back on restore, refused while the line has a live re-raise.
+    const raised = await client.query<{ restored: boolean }>(
+      'SELECT north_star_internal.docgen_restore_raised($1,$2) AS restored',
+      [entity.entityId, input.recordId],
+    );
+    if (raised.rows[0]?.restored !== true)
+      throw failure(
+        'MODULE_OPERATION_PRECONDITION_REFUSED',
+        'This record was raised again from the same source line; archive the one raised since before restoring it.',
+        input.recordId,
+      );
+  }
   // X3: a transition guard reads the STORED row, locked FOR UPDATE above
   // (bindings present), and its links in the row's own company, inside this
   // move's transaction and before the UPDATE; a refusal writes nothing.
@@ -14470,6 +14507,18 @@ function providerBoundaryFailure(
   return (
     registeredProviderFailure(error, subjectId, providerErrorMappings) ??
     unregisteredProviderFailure(error, subjectId)
+  );
+}
+
+/** X5-DOCGEN-3 (I2): a refusal of one raised record, prefixed by its line. */
+function namedLineFailure(label: string | undefined, error: unknown): unknown {
+  if (!label || !(error instanceof ModuleRuntimeInterpreterError)) return error;
+  return failure(
+    error.code,
+    `${label}: ${error.message}`,
+    error.subjectId,
+    error.details,
+    error.providerMetadata,
   );
 }
 
