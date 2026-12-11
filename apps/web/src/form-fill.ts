@@ -531,8 +531,8 @@ export function createFormFillEndpoint(
     const target = await resolveTarget(options, view, body);
     const settings = settingsOf();
     // C9: the owner's switch is checked before any file is read.
-    if (!settings.sendFilesToProvider)
-      throw new Refusal(403, PROVIDER_OFF_SENTENCE);
+    const providerOff = !settings.sendFilesToProvider;
+    if (providerOff) throw new Refusal(403, PROVIDER_OFF_SENTENCE);
     const stageIds = Array.isArray(body.stages)
       ? body.stages.filter((s): s is string => typeof s === 'string')
       : [];
@@ -586,7 +586,7 @@ export function createFormFillEndpoint(
       });
       const emit = (event: Record<string, unknown>) =>
         response.write(`${JSON.stringify(event)}\n`);
-      emit({ type: 'started', fields: target.fields.length });
+      emit({ type: 'started', fieldIds: target.fields.map((f) => f.fieldId) });
       const filled = new Set<string>();
       let dropped = 0;
       const parser = new ProposalStreamParser();
@@ -636,6 +636,15 @@ export function createFormFillEndpoint(
             message: 'The file could not be read. Try again.',
           });
       }
+      // The usage row and the retirement land before the stream closes, so
+      // the person's "done" means the files are gone from the app.
+      await options.store.logUsage(view, row, {
+        ...usage,
+        costMicroUsd: options.cost(model.modelId, usage),
+        outcome,
+        fieldsProposed: filled.size,
+      });
+      await options.store.retire(view, stageIds);
       emit({
         type: 'done',
         notFilled: target.fields
@@ -644,12 +653,6 @@ export function createFormFillEndpoint(
         dropped,
       });
       response.end();
-      await options.store.logUsage(view, row, {
-        ...usage,
-        costMicroUsd: options.cost(model.modelId, usage),
-        outcome,
-        fieldsProposed: filled.size,
-      });
     } finally {
       // A2: the bytes are retired when the fill ends, not after an hour.
       await options.store.retire(view, stageIds);

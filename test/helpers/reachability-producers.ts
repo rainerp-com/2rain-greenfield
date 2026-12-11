@@ -30,6 +30,7 @@ export const observabilityTestFiles = [
 export const reachabilityProducers = [
   nodeProducer('unit', 'unit', 'test:unit', [
     'test/unit/apply-split-digests.test.ts',
+    'test/unit/form-fill.test.ts',
     'test/unit/billing-binding-customize.test.ts',
     'test/unit/line-stock-customize.test.ts',
     'test/unit/booking-slot-tracked.test.ts',
