@@ -2,6 +2,11 @@ import { capabilityEngineGrants } from '../../packages/postgres-provider/src/cap
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  renderChoice,
+  type ChoicePresentation,
+} from '../../apps/web/src/control-semantics.js';
+import { bookkeepingCompanyWorkspace } from '../../packages/domain/src/bookkeeping/workspace.js';
+import {
   formatJournalAmount,
   trialBalanceFigures,
 } from '../../packages/postgres-provider/src/ledger-report-read-model.js';
@@ -82,5 +87,44 @@ test('a read permission reaches only its registered reader binding', () => {
       { ...q, permission: { targetId: 'example.app:permission.other' } },
     ]),
     [],
+  );
+});
+test('the books-start form preselects no home currency, so left untouched it sends none (ME-1a)', () => {
+  const page = bookkeepingCompanyWorkspace('northstar.app', {
+    title: { field: 'name', label: 'Name' },
+    facts: [],
+  }) as {
+    actions: {
+      inputs: {
+        inputId: string;
+        label: string;
+        required: boolean;
+        presentation?: ChoicePresentation;
+      }[];
+    }[];
+  };
+  const home = page.actions
+    .flatMap((action) => action.inputs)
+    .find((input) => input.label === 'Home currency');
+  assert.ok(home?.presentation?.kind === 'choice');
+  assert.equal(home.required, false);
+  // As the Task renders it on first open: nothing submitted yet, so its
+  // declared default (surface-composition choiceDefault).
+  const select = renderChoice(
+    home.presentation,
+    '',
+    home.presentation.defaultValue ?? '',
+    {
+      required: home.required,
+      keepCurrent: false,
+      label: home.label,
+    },
+  );
+  assert.equal(
+    [...select.matchAll(/<option value="([^"]*)"[^>]* selected>/gu)]
+      .map((match) => match[1])
+      .join(','),
+    '',
+    'the books-start form preselects a home currency: ' + select,
   );
 });

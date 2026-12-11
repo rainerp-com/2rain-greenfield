@@ -721,7 +721,6 @@ test(
               const start = fact('booksStart', null, '2026-01-01');
               for (const [args, home] of [
                 [{ date: '2026-01-01', expectedPrior: null }, 'CAD'],
-                [{ date: '2026-01-01', homeCurrency: '' }, 'CAD'],
                 [{ date: '2026-01-01', homeCurrency: 'USD' }, 'USD'],
                 // ISO codes in any case, stored uppercase.
                 [{ date: '2026-01-01', homeCurrency: 'usd' }, 'USD'],
@@ -732,6 +731,16 @@ test(
                   [start, fact('homeCurrency', null, home)],
                   'books start did not set the home currency named: ' +
                     JSON.stringify(args),
+                );
+              // The field sent empty is a form left untouched: a company with
+              // none refuses it, so CAD is never recorded as if picked.
+              for (const homeCurrency of ['', null])
+                assert.match(
+                  String(
+                    await changesOf(call, { date: '2026-01-01', homeCurrency }),
+                  ),
+                  /ledger\.homeCurrencyRequired/u,
+                  'a form left untouched set a company a home currency nobody picked',
                 );
               // Anything else is refused by name, not as a malformed operation.
               for (const [homeCurrency, refusal] of [
@@ -826,7 +835,11 @@ test(
                 expectedPrior: '2026-01-01',
               };
               const move = { date: '2026-02-01', expectedPrior: '2026-01-01' };
-              for (const args of [move, { ...move, homeCurrency: '' }])
+              for (const args of [
+                move,
+                { ...move, homeCurrency: '' },
+                { ...move, homeCurrency: null },
+              ])
                 assert.deepEqual(
                   await changesOf(call, args),
                   [fact('booksStart', '2026-01-01', '2026-02-01')],
@@ -892,10 +905,14 @@ test(
                 /ledger\.booksStartLocked/u,
                 'a books start without the field ran after the first entry',
               );
-              assert.deepEqual(
-                await changesOf(call, { ...same, homeCurrency: 'CAD' }),
-                [fact('booksStart', '2026-01-01', '2026-01-01')],
-                'naming the stored home currency after the first entry was refused',
+              const renamed = await changesOf(call, {
+                ...same,
+                homeCurrency: 'CAD',
+              });
+              assert.ok(
+                Array.isArray(renamed),
+                'naming the stored home currency after the first entry was refused: ' +
+                  String(renamed),
               );
             },
           );
@@ -1162,11 +1179,11 @@ test(
                 owed: false,
                 source: 'default',
               });
-              // The field, in lower case, through the executor.
+              // The field through the executor (its case is the SQL subtest's).
               const usd = await viaGateway('2026-01-01', PINNED, {
                 date: '2026-01-01',
                 expectedPrior: '2026-01-01',
-                homeCurrency: 'usd',
+                homeCurrency: 'USD',
               });
               assert.equal(
                 usd,
@@ -1218,6 +1235,12 @@ test(
                 owed: true,
                 source: null,
               });
+              // The form left untouched sends the field empty: refused, still owed.
+              assert.match(
+                String(await changesOf(call, { ...same, homeCurrency: null })),
+                /ledger\.homeCurrencyRequired/u,
+                'an untouched form set the owed company a home currency',
+              );
               assert.deepEqual(
                 await changesOf(call, { ...same, homeCurrency: 'USD' }),
                 [
@@ -1261,6 +1284,90 @@ test(
                 'the owed company changed its home currency a second time',
               );
               assert.equal((await homeOf(owed))!.home, 'USD');
+            },
+          );
+
+          // ME-1a confirm ruling 1 and 2, committed through the gateway: the
+          // Task binds a Home currency left Not set as null.
+          await t.test(
+            'an untouched form on a USD company moves books start and leaves USD with its source unchanged',
+            async () => {
+              const company = await seededCompany(
+                'LEDGERKEEP',
+                { home: 'USD', owed: false, source: 'backfill' },
+                [],
+              );
+              // The Task binds a Home currency left Not set as null.
+              const moved = await viaGateway('2026-02-01', company, {
+                date: '2026-02-01',
+                expectedPrior: '2026-01-01',
+                homeCurrency: null,
+              });
+              assert.equal(
+                moved,
+                'succeeded',
+                'an untouched form could not move books start: ' + moved,
+              );
+              assert.equal(await booksStart(company), '2026-02-01');
+              assert.deepEqual(
+                await homeOf(company),
+                { home: 'USD', owed: false, source: 'backfill' },
+                'an untouched form changed the stored home currency or its source',
+              );
+              assert.deepEqual(
+                await receiptFacts(company),
+                [
+                  {
+                    field: 'northstar.ledger.fact.booksStart',
+                    old: '2026-01-01',
+                    new: '2026-02-01',
+                  },
+                ],
+                'an untouched form recorded a home currency fact',
+              );
+            },
+          );
+          await t.test(
+            'renaming the stored home currency after postings is a fact and keeps its source',
+            async () => {
+              const company = await seededCompany(
+                'LEDGERNAMED',
+                { home: 'CAD', owed: false, source: 'backfill' },
+                ['CAD'],
+              );
+              const named = await viaGateway('2026-01-01', company, {
+                date: '2026-01-01',
+                expectedPrior: '2026-01-01',
+                homeCurrency: 'CAD',
+              });
+              assert.equal(
+                named,
+                'succeeded',
+                'renaming the stored home currency after postings was refused: ' +
+                  named,
+              );
+              assert.deepEqual(
+                await homeOf(company),
+                { home: 'CAD', owed: false, source: 'backfill' },
+                'renaming the stored home currency after postings changed its source',
+              );
+              // ME-1a confirm ruling 2: re-naming it is a fact, not silence.
+              assert.deepEqual(
+                await receiptFacts(company),
+                [
+                  {
+                    field: 'northstar.ledger.fact.booksStart',
+                    old: '2026-01-01',
+                    new: '2026-01-01',
+                  },
+                  {
+                    field: 'northstar.ledger.fact.homeCurrency',
+                    old: 'CAD',
+                    new: 'CAD',
+                  },
+                ],
+                'renaming the stored home currency after postings recorded no fact',
+              );
             },
           );
 

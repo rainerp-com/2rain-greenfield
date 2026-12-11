@@ -60,7 +60,7 @@ export function bookkeepingCompanyWorkspace(
         actionId: id('action', 'bookkeeping_books_start_set'),
         label: 'Set books start',
         description:
-          'Type the first day of these books as YYYY-MM-DD, and the current books start to change it. Home currency is what this company reports in. Neither changes once an entry is recorded.',
+          'Type the first day of these books as YYYY-MM-DD, and the current books start to change it. Home currency: Not set keeps the stored one (the trial balance shows it); a new company must choose. Neither changes after an entry.',
         orderKey: 10,
         conditions: [],
         inputs: [
@@ -84,15 +84,15 @@ export function bookkeepingCompanyWorkspace(
             orderKey: 30,
             type: 'text',
             required: false,
-            // ME-1a ruling: the default is chosen in the form, so the review
-            // before confirm shows the currency the books start will set.
+            // ME-1a confirm ruling 1: nothing is preselected. Left Not set the
+            // form sends no currency, so the stored one stays with its source;
+            // a company with none refuses ledger.homeCurrencyRequired.
             presentation: {
               kind: 'choice',
               options: HOME_CURRENCIES.map((code) => ({
                 value: code,
                 label: code,
               })),
-              defaultValue: 'CAD',
             },
           },
         ],

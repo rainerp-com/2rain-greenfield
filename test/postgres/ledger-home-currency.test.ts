@@ -213,7 +213,7 @@ test(
           },
         );
         await t.test(
-          'the owner naming the stored value records it as chosen; a default never overwrites the owner',
+          'naming the stored value keeps its source; a changed value records who changed it',
           async () => {
             assert.equal(
               await source(notStarted),
@@ -223,8 +223,14 @@ test(
             assert.equal(await set(notStarted, 'CAD', 'default'), 'admitted');
             assert.equal(await source(notStarted), 'backfill');
             assert.equal(await set(notStarted, 'CAD'), 'admitted');
+            assert.equal(
+              await source(notStarted),
+              'backfill',
+              'naming the stored home currency changed its source',
+            );
+            assert.equal(await set(notStarted, 'EUR'), 'admitted');
             assert.equal(await source(notStarted), 'owner');
-            assert.equal(await set(notStarted, 'CAD', 'default'), 'admitted');
+            assert.equal(await set(notStarted, 'EUR', 'default'), 'admitted');
             assert.equal(await source(notStarted), 'owner');
             assert.match(
               await set(notStarted, 'CAD', 'backfill'),
@@ -252,9 +258,13 @@ test(
         await t.test(
           'the owed company is set once by its owner, then frozen',
           async () => {
-            assert.equal(await set(twoCurrencies, 'CAD'), 'admitted');
+            assert.equal(
+              await set(twoCurrencies, 'USD'),
+              'admitted',
+              'the owner could not set the owed company its home currency',
+            );
             assert.deepEqual(await stored(twoCurrencies), {
-              home: 'CAD',
+              home: 'USD',
               owed: false,
             });
             assert.equal(await source(twoCurrencies), 'owner');
