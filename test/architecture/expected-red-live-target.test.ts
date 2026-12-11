@@ -808,7 +808,7 @@ export function repositoryClassified(): number {
 }
 
 /** Classified migration-targeted entries on this tip. */
-const CLASSIFIED = 853;
+const CLASSIFIED = 854;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
