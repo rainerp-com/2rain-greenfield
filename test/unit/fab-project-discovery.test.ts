@@ -286,7 +286,7 @@ const STEPS: readonly Step[] = [
       { kind: 'addLink', entity: ent('invoice'), label: 'Project', target: ent('project'), required: false },
     ] }) },
   { id: 'B24 fixed price: the project bills its contract price onto the invoice (declareDocumentGeneration bill)', kind: 'declareDocumentGeneration', drafter: false, expect: 'refused',
-    text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Billing lines onto an invoice is not available yet; a later version adds it.',
+    text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose an invoice type: a receivable with lines.',
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Bill project', source: ent('project'),
       target: { kind: 'bill', document: ent('invoice'), counterparty: rel('project_customer'), currency: { fieldId: fld('project_currency') },
         lines: { kind: 'relation', relation: rel('phase_project'), amount: fld('phase_planned_hours') }, earned: { kind: 'pressDay' } } }) },
