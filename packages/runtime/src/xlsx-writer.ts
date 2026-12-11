@@ -4,7 +4,8 @@
 // same rows give the same bytes.
 //
 // Values are never JavaScript numbers. A number, an amount or a date arrives as
-// a decimal or ISO string and is written as the cell's text in the file; it is
+// a decimal or ISO string (anything else is refused at run time, not only in
+// the types) and is written as the cell's text in the file; it is
 // written as a numeric cell only when that decimal string survives the trip
 // through an IEEE double exactly (15 significant digits or fewer, below 1e15),
 // otherwise as text with the exact digits (amendment 2). Text is always an
@@ -48,7 +49,8 @@ export type XlsxLimit =
   | 'number-value'
   | 'number-scale'
   | 'money-currency'
-  | 'date-value';
+  | 'date-value'
+  | 'cell-kind';
 
 /** A refusal names the limit it enforces and says it in words. */
 export class XlsxRefusal extends Error {
@@ -73,7 +75,7 @@ export const XLSX_LIMITS = Object.freeze({
 
 /** The XLSX parts this writer makes; the receipt bundle's rule is separate. */
 export const XLSX_ENTRY_NAME =
-  /^(?:\[Content_Types\]\.xml|(?:_rels\/|xl\/(?:_rels\/|worksheets\/)?)[A-Za-z0-9._-]{1,40})$/u;
+  /^(?:\[Content_Types\]\.xml|_rels\/\.rels|xl\/workbook\.xml|xl\/_rels\/workbook\.xml\.rels|xl\/styles\.xml|xl\/worksheets\/sheet(?:[1-9]|[12][0-9]|3[0-2])\.xml)$/u;
 
 const MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const REL =
@@ -103,6 +105,11 @@ export function writeXlsx(
   options: XlsxOptions = {},
 ): Buffer {
   const maxBytes = options.maxBytes ?? XLSX_LIMITS.defaultMaxBytes;
+  if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0)
+    throw new XlsxRefusal(
+      'byte-size',
+      `The byte budget must be a positive whole number of bytes; got ${String(maxBytes)}.`,
+    );
   if (sheets.length < 1 || sheets.length > XLSX_LIMITS.sheets)
     throw new XlsxRefusal(
       'sheet-count',
@@ -202,6 +209,11 @@ function sheetXml(
     const out: string[] = [];
     cells.forEach((cell, c) => {
       if (cell === null) return;
+      if (typeof cell !== 'object')
+        throw new XlsxRefusal(
+          'cell-kind',
+          `Cell ${columnName(c)}${r + 1} of sheet "${sheet.name}" is not a cell (null or an object with a kind).`,
+        );
       out.push(cellXml(`${columnName(c)}${r + 1}`, cell, styles, sheet.name));
     });
     if (out.length === 0) return;
@@ -218,13 +230,21 @@ function cellXml(
   styles: StyleTable,
   sheetName: string,
 ): string {
+  const wrong = (what: string) =>
+    new XlsxRefusal(
+      'cell-kind',
+      `Cell ${ref} of sheet "${sheetName}": ${what}.`,
+    );
   switch (cell.kind) {
     case 'text':
+      if (typeof cell.text !== 'string') throw wrong('text is not a string');
       return textCell(ref, cell.text, sheetName);
     case 'boolean':
+      if (typeof cell.value !== 'boolean')
+        throw wrong('a boolean cell holds true or false');
       return `<c r="${ref}" t="b"><v>${cell.value ? 1 : 0}</v></c>`;
     case 'date': {
-      if (isoDateMs(cell.date) === null)
+      if (typeof cell.date !== 'string' || isoDateMs(cell.date) === null)
         throw new XlsxRefusal(
           'date-value',
           `Cell ${ref} of sheet "${sheetName}": "${cell.date}" is not a date (YYYY-MM-DD).`,
@@ -241,7 +261,7 @@ function cellXml(
       return numericCell(ref, cell.value, style, sheetName);
     }
     case 'money': {
-      if (!CURRENCY.test(cell.currency))
+      if (typeof cell.currency !== 'string' || !CURRENCY.test(cell.currency))
         throw new XlsxRefusal(
           'money-currency',
           `Cell ${ref} of sheet "${sheetName}": "${cell.currency}" is not a three-letter currency code.`,
@@ -254,6 +274,10 @@ function cellXml(
         sheetName,
       );
     }
+    default:
+      throw wrong(
+        `kind ${JSON.stringify((cell as { kind?: unknown }).kind)} is not text, number, money, date or boolean`,
+      );
   }
 }
 
@@ -284,6 +308,13 @@ function checkDecimal(
   value: string,
   scale: number | undefined,
 ): void {
+  // A JS number (or anything else) is refused, never coerced: the decimal
+  // string is the value (claim 2 holds at run time, not only in the types).
+  if (typeof value !== 'string')
+    throw new XlsxRefusal(
+      'number-value',
+      `Cell ${ref} of sheet "${sheetName}": the value is a ${typeof value}, not a decimal string.`,
+    );
   const match = DECIMAL.exec(value);
   if (!match)
     throw new XlsxRefusal(
@@ -427,8 +458,10 @@ function isoDateMs(date: string): number | null {
   const match = ISO_DATE.exec(date);
   if (!match) return null;
   const [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  const at = Date.UTC(y, m - 1, d);
-  const back = new Date(at);
+  // Date.UTC maps years 0-99 to 1900-1999; setUTCFullYear does not.
+  const back = new Date(0);
+  back.setUTCFullYear(y, m - 1, d);
+  const at = back.getTime();
   if (
     y < 1 ||
     back.getUTCFullYear() !== y ||
@@ -440,17 +473,22 @@ function isoDateMs(date: string): number | null {
 }
 
 // SpreadsheetML text: XML-escape, and write characters XML cannot carry (and
-// carriage returns, which XML parsers fold) as Excel's _xHHHH_ escape; a
-// literal "_xHHHH_" in the text has its underscore escaped so it reads back.
+// carriage returns, which XML parsers fold) as Excel's _xHHHH_ escape. One
+// pass: every underscore followed by xHHHH (any case, closing underscore or
+// not) is written _x005F_, so no _xHHHH_ is consumed from the text, and none
+// is created by an escape written next to it (a control character's escape
+// supplies the closing underscore of "_x0041" + CR otherwise).
 function escapeText(text: string): string {
-  return text
-    .replace(/_(x[0-9A-Fa-f]{4}_)/gu, '_x005F_$1')
-    .replace(/[&<>]/gu, (ch) => XML_ENTITY[ch]!)
-    .replace(/[^]/gu, (ch) =>
-      unsafeInXml(ch)
+  return text.replace(
+    /(_(?=x[0-9A-Fa-f]{4}))|[&<>]|[^]/gu,
+    (ch, lead: string | undefined) => {
+      if (lead) return '_x005F_';
+      if (ch === '&' || ch === '<' || ch === '>') return XML_ENTITY[ch]!;
+      return unsafeInXml(ch)
         ? `_x${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}_`
-        : ch,
-    );
+        : ch;
+    },
+  );
 }
 
 // A character XML 1.0 cannot carry, or a carriage return (XML folds it). The

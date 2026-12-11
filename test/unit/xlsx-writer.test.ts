@@ -2,6 +2,7 @@
 // ZIP, the workbook, the styles and the sheet XML) and checks what a
 // spreadsheet would read, not what the writer meant to write.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import {
@@ -45,9 +46,10 @@ const xmlText = (s: string) =>
     .replace(/&apos;/gu, "'")
     .replace(/&amp;/gu, '&');
 
-// Excel's ST_Xstring decoding: _xHHHH_ is the character HHHH.
+// Excel's ST_Xstring decoding: _xHHHH_ is the character HHHH, read left to
+// right; hex of either case is decoded (the stricter reader).
 const xstring = (s: string) =>
-  xmlText(s).replace(/_x([0-9A-F]{4})_/gu, (_, hex: string) =>
+  xmlText(s).replace(/_x([0-9A-Fa-f]{4})_/gu, (_, hex: string) =>
     String.fromCharCode(parseInt(hex, 16)),
   );
 
@@ -132,12 +134,50 @@ const cellOf = (bytes: Buffer, ref: string, sheet = 0) => {
   assert.ok(cell, `cell ${ref} is present`);
   return cell;
 };
-const refused = (fn: () => unknown, limit: string) =>
-  assert.throws(fn, (e: unknown) => {
-    assert.ok(e instanceof XlsxRefusal, `refusal, not ${String(e)}`);
-    assert.equal(e.limit, limit);
-    return true;
-  });
+const refused = (fn: () => unknown, limit: string, unrefused?: string) =>
+  assert.throws(
+    fn,
+    (e: unknown) => {
+      assert.ok(e instanceof XlsxRefusal, `refusal, not ${String(e)}`);
+      assert.equal(e.limit, limit);
+      return true;
+    },
+    unrefused,
+  );
+
+// A fixed-seed generator: the property test is the same run every time.
+function* adversarialStrings(count: number): Generator<string> {
+  const alphabet = ['_', 'x', 'X', '0', '0', '4', '1', '5', 'F', 'f', 'D', 'A'];
+  const specials = [
+    '\r',
+    '\u0001',
+    '\u001f',
+    '&',
+    '<',
+    '\ud800',
+    '\uffff',
+    ' ',
+  ];
+  let seed = 0x2b2a;
+  const next = () => {
+    seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0;
+    return seed >>> 8;
+  };
+  for (let i = 0; i < count; i += 1) {
+    let out = '';
+    const length = next() % 24;
+    for (let j = 0; j < length; j += 1) {
+      const pick = next() % 10;
+      out +=
+        pick < 7
+          ? alphabet[next() % alphabet.length]!
+          : pick < 9
+            ? specials[next() % specials.length]!
+            : `_x${(next() % 0x10000).toString(16).padStart(4, '0')}${next() % 2 ? '_' : ''}`;
+    }
+    yield out;
+  }
+}
 
 describe('RB-2a XLSX writer', () => {
   it('the same rows give the same bytes; different rows give different bytes', () => {
@@ -207,6 +247,7 @@ describe('RB-2a XLSX writer', () => {
         [money(exact, 'CAD', 4)],
         [{ kind: 'number', value: '1234567890123456' }],
         [money('123456789012.345', 'CAD', 3)],
+        [{ kind: 'number', value: '8.000000000000001' }],
       ]),
     );
     const cell = cellOf(bytes, 'A1');
@@ -221,6 +262,13 @@ describe('RB-2a XLSX writer', () => {
     // 15 significant digits is the most a double carries exactly: a number.
     assert.equal(cellOf(bytes, 'A3').type, null);
     assert.equal(cellOf(bytes, 'A3').value, '123456789012.345');
+    // 16 significant digits, 1 integer digit: a double reads 8.000000000000002.
+    assert.equal(
+      cellOf(bytes, 'A4').type,
+      'inlineStr',
+      'a 16-digit decimal (8.000000000000001) was written as a number cell',
+    );
+    assert.equal(cellOf(bytes, 'A4').text, '8.000000000000001');
   });
 
   it('a date is a date serial with a date format; before 1900-03-01 it stays ISO text', () => {
@@ -230,6 +278,9 @@ describe('RB-2a XLSX writer', () => {
         [{ kind: 'date', date: '1900-03-01' }],
         [{ kind: 'date', date: '2024-02-29' }],
         [{ kind: 'date', date: '1899-12-31' }],
+        [{ kind: 'date', date: '0026-12-11' }],
+        [{ kind: 'date', date: '0001-01-01' }],
+        [{ kind: 'date', date: '0099-12-31' }],
       ]),
     );
     const d = cellOf(bytes, 'A1');
@@ -239,6 +290,23 @@ describe('RB-2a XLSX writer', () => {
     assert.equal(cellOf(bytes, 'A3').value, '45351');
     assert.equal(cellOf(bytes, 'A4').type, 'inlineStr');
     assert.equal(cellOf(bytes, 'A4').text, '1899-12-31');
+    // Years 0001-0099 are dates too (no 1900s remap): kept as ISO text.
+    for (const [ref, iso] of [
+      ['A5', '0026-12-11'],
+      ['A6', '0001-01-01'],
+      ['A7', '0099-12-31'],
+    ] as const) {
+      assert.equal(cellOf(bytes, ref).type, 'inlineStr');
+      assert.equal(cellOf(bytes, ref).text, iso);
+    }
+    refused(
+      () => writeXlsx(one([[{ kind: 'date', date: '0000-01-01' }]])),
+      'date-value',
+    );
+    refused(
+      () => writeXlsx(one([[{ kind: 'date', date: '0026-02-29' }]])),
+      'date-value',
+    );
   });
 
   it('text that a spreadsheet would read as a formula stays text (C1)', () => {
@@ -271,6 +339,42 @@ describe('RB-2a XLSX writer', () => {
     assert.equal(cellOf(bytes, 'A1').formula, false);
     const sheetNamed = writeXlsx(one([[text('x')]], 'R&D <Q4> "it\'s"'));
     assert.deepEqual(openXlsx(sheetNamed).sheetNames, ['R&D <Q4> "it\'s"']);
+  });
+
+  it('text reads back exactly over adversarial _xHHHH_ strings (round-trip property)', () => {
+    const named = [
+      '_x0041_x0042_', // adjacent escapes share an underscore
+      '_x0041\r', // a control escape closes a literal "_x0041"
+      '_x0041\u0001',
+      '_x005F_',
+      '_x005f_x005F_',
+      '__x0041__',
+      '_x00410_',
+      '_xD800_ \ud800',
+      'x0041_',
+      '_x',
+      '_',
+      '',
+    ];
+    const cases = [...named, ...adversarialStrings(3000)];
+    const bytes = writeXlsx(one(cases.map((t) => [text(t)])));
+    const sheet = openXlsx(bytes).sheets[0]!;
+    cases.forEach((t, i) => {
+      const cell = sheet.get(`A${i + 1}`);
+      if (t === '' && cell === undefined) return;
+      assert.equal(
+        cell?.text,
+        t,
+        `${JSON.stringify(t)} did not read back exactly`,
+      );
+    });
+    // The escape touches only what it must: a plain underscore stays one byte.
+    assert.match(
+      readStoredZipEntries(writeXlsx(one([[text('a_b_x1')]])), XLSX_ENTRY_NAME)
+        .find((e) => e.name === 'xl/worksheets/sheet1.xml')!
+        .data.toString('utf8'),
+      />a_b_x1</u,
+    );
   });
 
   it('booleans, gaps and wide rows land in the right cells', () => {
@@ -353,6 +457,49 @@ describe('RB-2a XLSX writer', () => {
     );
   });
 
+  it('the byte budget is refused unless it is a positive safe integer', () => {
+    for (const maxBytes of [NaN, 0, -1, 1.5, Infinity, 2 ** 53, '1000000'])
+      refused(
+        () =>
+          writeXlsx(one([[text('x')]]), {
+            maxBytes: maxBytes as number,
+          }),
+        'byte-size',
+        `maxBytes ${String(maxBytes)} was accepted`,
+      );
+    writeXlsx(one([[text('x')]]), { maxBytes: 1_000_000 });
+  });
+
+  it('values that are not what the types say are refused at run time, never coerced', () => {
+    const untyped = (cell: unknown) => writeXlsx(one([[cell as XlsxCell]]));
+    refused(
+      () =>
+        untyped({ kind: 'money', amount: 1234.5, currency: 'CAD', scale: 2 }),
+      'number-value',
+      'a JS number amount was accepted',
+    );
+    refused(
+      () => untyped({ kind: 'number', value: 1 }),
+      'number-value',
+      'a JS number value was accepted',
+    );
+    refused(
+      () => untyped({ kind: 'formula', text: '=1' }),
+      'cell-kind',
+      'an unknown cell kind was accepted',
+    );
+    refused(() => untyped({ kind: 'text', text: 42 }), 'cell-kind');
+    refused(() => untyped({ kind: 'boolean', value: 'yes' }), 'cell-kind');
+    refused(() => untyped({ kind: 'date', date: 20261211 }), 'date-value');
+    refused(
+      () =>
+        untyped({ kind: 'money', amount: '1', currency: ['CAD'], scale: 2 }),
+      'money-currency',
+    );
+    refused(() => untyped(7), 'cell-kind');
+    refused(() => untyped(undefined), 'cell-kind');
+  });
+
   it('values that are not what they claim are refused by name', () => {
     for (const value of ['abc', '1e5', '1.', '.5', '', ' 1', '0x10', 'NaN'])
       refused(
@@ -393,13 +540,64 @@ describe('RB-2a XLSX writer', () => {
     assert.throws(() =>
       writeStoredZip([{ name: 'xl/workbook.xml', data: Buffer.alloc(0) }]),
     );
-    // And the XLSX rule admits only the parts this writer makes.
+  });
+
+  it('the XLSX entry-name rule admits exactly the parts this writer makes', () => {
+    const made = [
+      '[Content_Types].xml',
+      '_rels/.rels',
+      'xl/workbook.xml',
+      'xl/_rels/workbook.xml.rels',
+      'xl/styles.xml',
+      ...Array.from(
+        { length: XLSX_LIMITS.sheets },
+        (_, i) => `xl/worksheets/sheet${i + 1}.xml`,
+      ),
+    ];
+    for (const name of made)
+      assert.equal(XLSX_ENTRY_NAME.test(name), true, `refused ${name}`);
     for (const name of [
+      'xl/worksheets/anything',
+      'xl/..',
+      '_rels/..',
+      'xl/vbaProject.bin',
+      'xl/worksheets/sheet0.xml',
+      'xl/worksheets/sheet01.xml',
+      'xl/worksheets/sheet33.xml',
+      'xl/sharedStrings.xml',
+      '_rels/x.rels',
       '../x.xml',
       '/xl/workbook.xml',
       'xl/a/b.xml',
       'docProps/core.xml',
     ])
-      assert.equal(XLSX_ENTRY_NAME.test(name), false, name);
+      assert.equal(XLSX_ENTRY_NAME.test(name), false, `admitted ${name}`);
+  });
+
+  it('I0: the writer and its zip core import nothing but each other and node:zlib', () => {
+    const allowed = new Set([
+      './stored-zip-core.js',
+      './xlsx-writer.js',
+      'node:zlib',
+    ]);
+    for (const file of ['xlsx-writer.ts', 'stored-zip-core.ts']) {
+      const source = readFileSync(
+        `packages/runtime/src/${file}`, // tests run from the repository root
+        'utf8',
+      );
+      const specifiers = [
+        ...source.matchAll(
+          /^\s*(?:import|export)\b(?:[^;'"]*?\bfrom)?\s*['"]([^'"]+)['"]/gmu,
+        ),
+      ].map((m) => m[1]!);
+      assert.ok(specifiers.length > 0, `${file} has its imports parsed`);
+      for (const specifier of specifiers)
+        assert.ok(allowed.has(specifier), `${file} imports ${specifier}`);
+      assert.doesNotMatch(
+        source,
+        /\b(?:import|require)\s*\(/u,
+        `${file} loads code at run time`,
+      );
+    }
   });
 });
