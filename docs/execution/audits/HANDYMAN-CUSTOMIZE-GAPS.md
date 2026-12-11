@@ -71,7 +71,7 @@ Gap discovery, 2026-12-10, from `origin/main` `1875077fb`. **No product code cha
 
 - **Photos required before "Finish" (H19):** `This version does not support patch kind "requireFilesForMove".` Closes: **CROSS-RECORD-RULES** (design PR #239, slice 1 PR #260) extended to files. Size S. Not Critical.
 - **A real purchase order to the supplier (H27):** `CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a company-owned record type you built as the record to create.` The Parts order *record* works (H26); the built-in purchase order cannot be raised from a Job. Closes: docgen into a built-in type (X26-PURCHASING). Size M. Not Critical.
-- **A link added later to the Parts lines (H07):** `A link can be added when a record type is first created, ...` The owner must make the Item link in the same change as the line table (the test does, H04). **FAB-GAPS-2** (PR #256) lists "later links on line tables"; re-check when it merges.
+- **A link added later to the Parts lines (H07):** `A link can be added when a record type is first created, ...` The owner must make the Item link in the same change as the line table (the test does, H04). **FAB-GAPS-2** (PR #256) admits an optional link later on a line table: accepted on TRAIN-3.
 - **Public booking needs the customer record first:** nothing in the vocabulary finds or creates a customer from a request; part of item 1.
 
 ### JSON-ONLY (accepted and compiled, but no screen form and no drafter entry; the owner cannot do it)
@@ -110,7 +110,7 @@ Each of these is one *general* building block that the other businesses need too
 | H02, H03 | Appliance: make, model, serial, dates, address; unique serial | accepted | yes | H R F |
 | H04, H05 | Job with links, address, dates, Parts lines; ten-state lifecycle | accepted | yes | all |
 | H06 | Customer books online (create-from-link) | invalid (item 1) | no | all |
-| H07 | Item link added later to Parts lines | unsupported (smaller blocks) | yes | all |
+| H07 | Item link added later to Parts lines | accepted (FAB-GAPS-2) | yes | all |
 | H08, H08b, H09 | Technician and Van as bookable, booked by the Job | accepted, compile | yes | all |
 | H10, H10b | Skill match; skill AND area | accepted, compile; second refused (item 2) | yes | R F D L H |
 | H11, H12 | Dispatch rows; booking set technician + van | accepted, compile | yes | R F D L H |
@@ -121,7 +121,7 @@ Each of these is one *general* building block that the other businesses need too
 | H18 | Before / After photos | accepted | yes | all |
 | H19 | Photos required before Finish | unsupported (smaller blocks) | no | F H R |
 | H20 | Estimate line total and Job parts total | accepted, **compile refuses** (item 5) | yes | F R L H |
-| H21-H24 | Staff approval; template; decide link; status link | accepted (H23 compile) | approval, status: yes; template, decide: no | all |
+| H21-H24 | Staff approval; template; decide link; status link | accepted (H23 compile) | approval, status, template (DRAFTER-COVERAGE-S1): yes; decide: no | all |
 | H25, H25b | Parts off the van; with cost | refused (item 6) | no | R F D H |
 | H26 | Order a part: a Parts order record raised from the Job | accepted, compile | no | all |
 | H27 | Real purchase order from the Job | refused (smaller blocks) | no | D F H |
