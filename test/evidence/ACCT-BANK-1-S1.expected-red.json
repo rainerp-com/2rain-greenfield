@@ -74,8 +74,8 @@
       "name": "bank-duplicate-file",
       "claim": "A file digest is stored as at most one statement per company, also when reserved twice.",
       "file": "db/migrations/0138_bank_statements.sql",
-      "original": "CONSTRAINT ledger_bank_statements_one_file UNIQUE (tenant_id, environment_id, company_id, file_sha256),",
-      "replacement": "",
+      "original": "CREATE UNIQUE INDEX ledger_bank_statements_one_file",
+      "replacement": "CREATE INDEX ledger_bank_statements_one_file",
       "test": {
         "files": ["test/postgres/bank-statements.test.ts"]
       },
@@ -84,6 +84,11 @@
           "file": "test/postgres/bank-statements.test.ts",
           "name": "two reservations of one file still store one statement",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/bank-statements.test.ts",
+          "name": "a withdrawn statement leaves matching, the unmatched list and the duplicate checks",
+          "expected": "bank.duplicateFile"
         }
       ]
     },
@@ -152,6 +157,215 @@
           "file": "test/postgres/bank-statements.test.ts",
           "name": "one deposit matches several journal lines only at the exact sum",
           "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bank-scan-verdict",
+      "claim": "A file the scanner does not pass clean is never stored or imported.",
+      "file": "packages/postgres-provider/src/bank-statements.ts",
+      "original": "if (!verdict.clean || verdict.digest !== parsed.sha256)",
+      "replacement": "if (verdict.digest !== parsed.sha256)",
+      "test": {
+        "files": ["test/postgres/bank-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-statements.test.ts",
+          "name": "an infected file is never stored or imported",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bank-ofx-cut-off",
+      "claim": "An OFX file that does not close its transaction list and its OFX element is refused whole.",
+      "file": "packages/postgres-provider/src/bank-statement-file.ts",
+      "original": "if (!/<\\/BANKTRANLIST>/iu.test(text) || !/<\\/OFX>\\s*$/iu.test(text))",
+      "replacement": "if (text.length < 0)",
+      "test": {
+        "files": ["test/unit/bank-statement-file.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bank-statement-file.test.ts",
+          "name": "an OFX file cut off in transit is refused whole, never partly read",
+          "expected": "a file cut after a whole transaction was partly imported"
+        }
+      ]
+    },
+    {
+      "name": "bank-ofx-unread-transaction",
+      "claim": "Every transaction an OFX file opens is read, or the file is refused.",
+      "file": "packages/postgres-provider/src/bank-statement-file.ts",
+      "original": "if (opened !== blocks.length)",
+      "replacement": "if (opened < blocks.length)",
+      "test": {
+        "files": ["test/unit/bank-statement-file.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bank-statement-file.test.ts",
+          "name": "an OFX file cut off in transit is refused whole, never partly read",
+          "expected": "an unread transaction was dropped"
+        }
+      ]
+    },
+    {
+      "name": "bank-currency-account",
+      "claim": "A file's currency is compared with the bank account's own, not with what the caller says.",
+      "file": "db/migrations/0138_bank_statements.sql",
+      "original": "IF file_currency IS DISTINCT FROM account_currency THEN",
+      "replacement": "IF file_currency IS NULL AND account_currency IS NULL THEN",
+      "test": {
+        "files": ["test/postgres/bank-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-statements.test.ts",
+          "name": "a file's currency is checked against the bank account, not the caller",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/bank-statements.test.ts",
+          "name": "an OFX statement imports with its closing balance; a foreign currency is refused",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bank-split-negative",
+      "claim": "A negative amount in a withdrawal or deposit column is refused, never given a sign.",
+      "file": "packages/postgres-provider/src/bank-statement-file.ts",
+      "original": "if ((out !== null && out < 0n) || (into !== null && into < 0n))",
+      "replacement": "if (out === undefined && into === undefined)",
+      "test": {
+        "files": ["test/unit/bank-statement-file.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bank-statement-file.test.ts",
+          "name": "a negative in a withdrawal or deposit column is refused, not guessed",
+          "expected": "a negative split amount was imported"
+        }
+      ]
+    },
+    {
+      "name": "bank-signed-parentheses",
+      "claim": "Parentheses with a sign are refused, never read as two negations.",
+      "file": "packages/postgres-provider/src/bank-statement-file.ts",
+      "original": "if (/^[-+]|-$/u.test(value)) return undefined;",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/bank-statement-file.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bank-statement-file.test.ts",
+          "name": "money text becomes exact signed minor units or is refused",
+          "expected": "parentheses with a sign were read"
+        }
+      ]
+    },
+    {
+      "name": "bank-ambiguous-date-format",
+      "claim": "No date format is suggested when more than one fits the sample.",
+      "file": "packages/postgres-provider/src/bank-statement-file.ts",
+      "original": "if (fitting.length === 1) dateFormat = fitting[0];",
+      "replacement": "dateFormat = fitting[0];",
+      "test": {
+        "files": ["test/unit/bank-statement-file.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bank-statement-file.test.ts",
+          "name": "a date format is suggested only when exactly one fits the sample",
+          "expected": "an ambiguous day and month was given a format"
+        }
+      ]
+    },
+    {
+      "name": "bank-withdraw-matched",
+      "claim": "A statement with a live match cannot be withdrawn.",
+      "file": "db/migrations/0138_bank_statements.sql",
+      "original": "THEN RAISE EXCEPTION 'bank.statementMatched'; END IF;",
+      "replacement": "THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/bank-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-statements.test.ts",
+          "name": "a statement with a live match cannot be withdrawn; once unmatched it can",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bank-withdraw-unmatched-list",
+      "claim": "A withdrawn statement's lines leave the unmatched list.",
+      "file": "db/migrations/0138_bank_statements.sql",
+      "original": "AND (NOT unmatched_only OR (m.match_id IS NULL AND st.withdrawn_at IS NULL))",
+      "replacement": "AND (NOT unmatched_only OR m.match_id IS NULL)",
+      "test": {
+        "files": ["test/postgres/bank-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-statements.test.ts",
+          "name": "a withdrawn statement leaves matching, the unmatched list and the duplicate checks",
+          "expected": "a withdrawn line is still listed unmatched"
+        }
+      ]
+    },
+    {
+      "name": "bank-withdraw-confirm",
+      "claim": "A line of a withdrawn statement cannot be matched.",
+      "file": "db/migrations/0138_bank_statements.sql",
+      "original": "AND st.withdrawn_at IS NULL FOR SHARE;",
+      "replacement": "FOR SHARE;",
+      "test": {
+        "files": ["test/postgres/bank-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-statements.test.ts",
+          "name": "a withdrawn statement leaves matching, the unmatched list and the duplicate checks",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bank-withdraw-reimport",
+      "claim": "A withdrawn statement's file can be imported again.",
+      "file": "db/migrations/0138_bank_statements.sql",
+      "original": "= (t, e, company, digest) AND s.withdrawn_at IS NULL;",
+      "replacement": "= (t, e, company, digest);",
+      "test": {
+        "files": ["test/postgres/bank-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-statements.test.ts",
+          "name": "a withdrawn statement leaves matching, the unmatched list and the duplicate checks",
+          "expected": "bank.duplicateFile"
+        }
+      ]
+    },
+    {
+      "name": "bank-withdraw-repeat",
+      "claim": "A withdrawn statement's lines flag no repeat in a later import.",
+      "file": "db/migrations/0138_bank_statements.sql",
+      "original": "w.statement_id) = (o.tenant_id, o.environment_id, o.company_id, o.statement_id) AND w.withdrawn_at IS NULL)",
+      "replacement": "w.statement_id) = (o.tenant_id, o.environment_id, o.company_id, o.statement_id))",
+      "test": {
+        "files": ["test/postgres/bank-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-statements.test.ts",
+          "name": "a withdrawn statement leaves matching, the unmatched list and the duplicate checks",
+          "expected": "a line of a withdrawn statement flagged a repeat"
         }
       ]
     }
