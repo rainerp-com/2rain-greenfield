@@ -38,7 +38,7 @@ const SLOT: SecretSlotRef = {
   environmentId: '00000000-0000-4000-8000-000000000002',
   companyId: '00000000-0000-4000-8000-000000000003',
   connectionId: '00000000-0000-4000-8000-000000000004',
-  slot: 'access-token',
+  slot: 'access_token',
 };
 
 function kekLine(id: string): string {
@@ -167,10 +167,15 @@ test('INT-1b: a sealed row moved to another connection, slot or version does not
   const resolver = new SecretResolver(ready(), store);
   await resolver.store(SLOT, CANARY);
   const row = (await store.read(SLOT))!;
+  // INT-1a's generated `aad` column text, byte for byte.
+  assert.equal(
+    Buffer.from(row.aad).toString('utf8'),
+    `${SLOT.tenantId}|${SLOT.environmentId}|${SLOT.companyId}|${SLOT.connectionId}|access_token|1`,
+  );
   for (const other of [
     { ...SLOT, connectionId: '00000000-0000-4000-8000-0000000000ff' },
     { ...SLOT, companyId: '00000000-0000-4000-8000-0000000000fe' },
-    { ...SLOT, slot: 'refresh-token' },
+    { ...SLOT, slot: 'refresh_token' },
   ]) {
     store.put(other, row);
     await assert.rejects(

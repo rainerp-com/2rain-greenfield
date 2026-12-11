@@ -67,7 +67,7 @@ const SLOT: SecretSlotRef = {
   environmentId: '00000000-0000-4000-8000-000000000002',
   companyId: '00000000-0000-4000-8000-000000000003',
   connectionId: '00000000-0000-4000-8000-000000000004',
-  slot: 'access-token',
+  slot: 'access_token',
 };
 
 async function resolverWithCanary() {

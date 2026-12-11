@@ -188,18 +188,21 @@ export interface SealedSecret {
 
 const FORMAT = 0x01;
 
-/** tenant‖env‖company‖connection‖slot‖version, NUL-separated, prefixed. */
+/**
+ * tenant|env|company|connection|slot|version, byte-for-byte INT-1a's generated
+ * `connection_secret_slots.aad` text (ids are uuids, a slot matches
+ * `^[a-z][a-z0-9_]{0,47}$`, so `|` cannot occur inside a part).
+ */
 export function secretAad(ref: SecretSlotRef, version: number): Buffer {
   return Buffer.from(
     [
-      'north-star.connection-secret/1',
       ref.tenantId,
       ref.environmentId,
       ref.companyId,
       ref.connectionId,
       ref.slot,
       String(version),
-    ].join('\0'),
+    ].join('|'),
     'utf8',
   );
 }
