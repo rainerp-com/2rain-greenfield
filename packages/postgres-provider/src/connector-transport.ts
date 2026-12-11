@@ -5,19 +5,25 @@
  * operation and parameters; it never supplies a URL. The URL is built from the
  * operation's fixed host and path template, and `hostAllowed` checks the built
  * URL against the definition's `allowedHosts` before any I/O. HTTPS only,
- * `redirect: 'error'`, a deadline per operation, request and response byte
- * caps, an allow-listed set of response headers. Errors carry a code and the
+ * `redirect: 'error'` (a redirect is `connector.redirectRefused`), a deadline
+ * per operation (headers and body), request and response byte caps, an
+ * allow-listed set of response headers under a floor no definition lifts
+ * (cookies and credentials never come back). Errors carry a code and the
  * caller's correlation id, never a URL, a header or a body.
  *
- * A secret slot is applied only inside `SecretResolver.use` and only as the
- * Authorization header; it never enters the request digest, the response or
- * an error.
+ * How a secret is applied (Bearer, Basic, a named header) and how a body is
+ * encoded (JSON, form) is the definition's, so a connector never edits this
+ * file. A secret is applied only inside `SecretResolver.use`; it never enters
+ * the request digest, the response or an error. A request names its connection
+ * (connector id + slot); a connection of another connector is refused.
  *
- * `selectConnectorTransport` binds `RecordedTransport` (fixtures only, strict:
- * an unrecorded request throws) unless `NORTH_STAR_CONNECTOR_DEMO=1` is set
- * outside CI — real provider calls are demo-only (owner decision D11) until
- * SIGNIN-1 slice 2b. webhook-out's person-supplied destination is NOT this
- * file's job: it gets its own transport file (design read amendment 6).
+ * The live transport is not exported. `selectConnectorTransport` binds
+ * `RecordedTransport` (fixtures only, strict: an unrecorded request throws)
+ * unless `NORTH_STAR_CONNECTOR_DEMO=1` is set outside CI, and the live send
+ * re-checks that rule itself on every call (`connector.realProviderOutsideDemo`)
+ * — real provider calls are demo-only (owner decision D11) until SIGNIN-1
+ * slice 2b. webhook-out's person-supplied destination is NOT this file's job:
+ * it gets its own transport file (design read amendment 6).
  *
  * `test/architecture/connector-egress-sites.test.ts` proves this file is the
  * only connector egress site in product code.
@@ -25,22 +31,30 @@
 import { createHash } from 'node:crypto';
 
 import {
+  ConnectorSecretError,
+  type ConnectorSecretErrorCode,
   looksLikeCredential,
   type SecretResolver,
   type SecretSlotRef,
+  type SecretValue,
 } from './connector-secrets.js';
 
 export type ConnectorTransportErrorCode =
   | 'connector.hostNotAllowed'
   | 'connector.operationUnknown'
   | 'connector.parameterRefused'
+  | 'connector.definitionRefused'
+  | 'connector.connectionMismatch'
   | 'connector.requestTooLarge'
   | 'connector.responseTooLarge'
   | 'connector.timeout'
+  | 'connector.redirectRefused'
   | 'connector.unavailable'
+  | 'connector.realProviderOutsideDemo'
   | 'connector.unrecordedRequest'
   | 'connector.fixtureRefused'
-  | 'connector.secretWithoutResolver';
+  | 'connector.secretWithoutResolver'
+  | ConnectorSecretErrorCode;
 
 export class ConnectorTransportError extends Error {
   override name = 'ConnectorTransportError';
@@ -52,6 +66,16 @@ export class ConnectorTransportError extends Error {
   }
 }
 
+/**
+ * How the connection's secret is applied: `Authorization: Bearer <v>`,
+ * `Authorization: Basic base64(<v>)` (the slot holds `user:password`, e.g. an
+ * OAuth client pair), or the value in one named header (e.g. a shop token).
+ */
+export type ConnectorAuth =
+  | { readonly scheme: 'bearer' }
+  | { readonly scheme: 'basic' }
+  | { readonly scheme: 'header'; readonly header: string };
+
 export interface ConnectorOperation {
   readonly method: 'GET' | 'POST' | 'PUT' | 'DELETE';
   /** One entry of the definition's `allowedHosts`, exact or the pattern. */
@@ -61,15 +85,35 @@ export interface ConnectorOperation {
   readonly deadlineMs: number;
   readonly maxRequestBytes: number;
   readonly maxResponseBytes: number;
+  /** Overrides the definition's `auth` (a token refresh uses Basic). */
+  readonly auth?: ConnectorAuth;
+  /**
+   * `json` (default): `body` is sent as is. `form`: `form` and the
+   * connection's `formSecrets` are sent `application/x-www-form-urlencoded`.
+   */
+  readonly encoding?: 'json' | 'form';
+  /** The accept header; default `application/json`. */
+  readonly accept?: string;
 }
 
 export interface ConnectorTransportDefinition {
   readonly connectorId: string;
   /** Exact host names, or one pattern whose first label is `{name}`. */
   readonly allowedHosts: readonly string[];
+  /** How a connection's secret is applied unless an operation says otherwise. */
+  readonly auth: ConnectorAuth;
   readonly operations: Readonly<Record<string, ConnectorOperation>>;
-  /** Response headers the caller may see (lower case). */
+  /** Response headers the caller may see (lower case), under the floor. */
   readonly responseHeaders: readonly string[];
+}
+
+/** The connection a request is made for: its connector and its secret slots. */
+export interface ConnectorConnection {
+  readonly connectorId: string;
+  /** Applied per the operation's `auth`, inside the resolver only. */
+  readonly secret?: SecretSlotRef;
+  /** Form fields whose values come from slots (a refresh token). */
+  readonly formSecrets?: Readonly<Record<string, SecretSlotRef>>;
 }
 
 export interface ConnectorRequest {
@@ -79,9 +123,11 @@ export interface ConnectorRequest {
   readonly hostLabel?: string;
   readonly pathParams?: Readonly<Record<string, string>>;
   readonly query?: Readonly<Record<string, string>>;
+  /** The body of a `json` operation. */
   readonly body?: string;
-  /** Applied as `Authorization: Bearer …` inside the resolver only. */
-  readonly secret?: SecretSlotRef;
+  /** The plain fields of a `form` operation. */
+  readonly form?: Readonly<Record<string, string>>;
+  readonly connection?: ConnectorConnection;
 }
 
 export interface ConnectorResponse {
@@ -101,6 +147,33 @@ export interface ConnectorTransport {
 const LABEL = /^[a-z0-9][a-z0-9-]{0,59}$/u;
 const PATTERN = /^\{[a-z]+\}\.([a-z0-9-]+(?:\.[a-z0-9-]+)+)$/u;
 const EXACT = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/u;
+const PLACEHOLDER = /\{([A-Za-z_][A-Za-z0-9_]{0,63})\}/gu;
+const AUTH_HEADER = /^[a-z][a-z0-9-]{0,63}$/u;
+/** Request headers a definition's `auth` may not name. */
+const RESERVED_REQUEST_HEADERS = new Set([
+  'host',
+  'accept',
+  'content-type',
+  'content-length',
+  'transfer-encoding',
+  'connection',
+  'cookie',
+]);
+/** Placeholder recorded (and digested) in place of a secret form field. */
+export const RECORDED_SECRET_FIELD = '[secret]';
+
+/**
+ * Never returned to a caller, whatever a definition lists, and never allowed
+ * in a fixture: cookies and credentials.
+ */
+export const FORBIDDEN_RESPONSE_HEADERS: ReadonlySet<string> = new Set([
+  'authorization',
+  'proxy-authorization',
+  'cookie',
+  'set-cookie',
+  'set-cookie2',
+  'x-shopify-access-token',
+]);
 
 /** The built URL's host is one the definition lists. The egress gate. */
 export function hostAllowed(
@@ -120,8 +193,15 @@ export function hostAllowed(
 
 interface BuiltRequest {
   readonly operation: ConnectorOperation;
+  readonly auth: ConnectorAuth;
   readonly url: URL;
+  readonly contentType: string | null;
+  /** The body as recorded: secret form fields hold `RECORDED_SECRET_FIELD`. */
   readonly body: string | null;
+  /** The live body, given the resolved secret form fields. */
+  readonly liveBody: (
+    secrets: Readonly<Record<string, string>>,
+  ) => string | null;
 }
 
 export function buildConnectorRequest(
@@ -134,21 +214,32 @@ export function buildConnectorRequest(
     ? definition.operations[request.operationId]
     : undefined;
   if (!operation) throw refuse('connector.operationUnknown');
+  const connection = request.connection;
+  if (connection && connection.connectorId !== definition.connectorId)
+    throw refuse('connector.connectionMismatch');
+  const auth = operation.auth ?? definition.auth;
+  if (
+    auth.scheme === 'header' &&
+    (!AUTH_HEADER.test(auth.header) ||
+      RESERVED_REQUEST_HEADERS.has(auth.header))
+  )
+    throw refuse('connector.definitionRefused');
   const host = operation.host.replace(/^\{[a-z]+\}/u, request.hostLabel ?? '');
-  const path = operation.path.replace(
-    /\{([a-zA-Z]+)\}/gu,
-    (_, name: string) => {
-      const value = request.pathParams?.[name];
-      if (
-        value === undefined ||
-        value === '' ||
-        value === '.' ||
-        value === '..'
-      )
-        throw refuse('connector.parameterRefused');
-      return encodeURIComponent(value);
-    },
-  );
+  const used = new Set<string>();
+  const path = operation.path.replace(PLACEHOLDER, (_, name: string) => {
+    const value = Object.hasOwn(request.pathParams ?? {}, name)
+      ? request.pathParams![name]
+      : undefined;
+    if (value === undefined || value === '' || value === '.' || value === '..')
+      throw refuse('connector.parameterRefused');
+    used.add(name);
+    return encodeURIComponent(value);
+  });
+  // A placeholder the pattern did not take, or a parameter no placeholder
+  // names, is a definition typo: refused rather than sent as a literal.
+  if (/[{}]/u.test(path)) throw refuse('connector.parameterRefused');
+  for (const name of Object.keys(request.pathParams ?? {}))
+    if (!used.has(name)) throw refuse('connector.parameterRefused');
   let url: URL;
   try {
     url = new URL(`https://${host}${path}`);
@@ -166,15 +257,44 @@ export function buildConnectorRequest(
     throw refuse('connector.hostNotAllowed');
   if (!hostAllowed(definition, url.hostname))
     throw refuse('connector.hostNotAllowed');
-  const body = request.body ?? null;
+  const encoding = operation.encoding ?? 'json';
+  const formSecrets = Object.keys(connection?.formSecrets ?? {});
+  let contentType: string | null = null;
+  let liveBody: BuiltRequest['liveBody'] = () => null;
+  if (encoding === 'json') {
+    if (request.form !== undefined || formSecrets.length > 0)
+      throw refuse('connector.parameterRefused');
+    const body = request.body ?? null;
+    if (body !== null) contentType = 'application/json';
+    liveBody = () => body;
+  } else {
+    if (request.body !== undefined) throw refuse('connector.parameterRefused');
+    const plain = Object.entries(request.form ?? {});
+    for (const name of formSecrets)
+      if (Object.hasOwn(request.form ?? {}, name))
+        throw refuse('connector.parameterRefused');
+    if (plain.length + formSecrets.length > 0) {
+      contentType = 'application/x-www-form-urlencoded';
+      liveBody = (secrets) =>
+        new URLSearchParams([
+          ...plain,
+          ...formSecrets.map((name): [string, string] => [
+            name,
+            secrets[name] ?? RECORDED_SECRET_FIELD,
+          ]),
+        ]).toString();
+    }
+  }
+  const body = liveBody({});
   if (
     body !== null &&
     Buffer.byteLength(body, 'utf8') > operation.maxRequestBytes
   )
     throw refuse('connector.requestTooLarge');
-  return { operation, url, body };
+  return { operation, auth, url, contentType, body, liveBody };
 }
 
+/** The definition's allow-list, under the floor no definition lifts. */
 function pickHeaders(
   definition: ConnectorTransportDefinition,
   headers: Iterable<[string, string]>,
@@ -183,61 +303,171 @@ function pickHeaders(
     definition.responseHeaders.map((name) => name.toLowerCase()),
   );
   const picked: Record<string, string> = {};
-  for (const [name, value] of headers)
-    if (allowed.has(name.toLowerCase())) picked[name.toLowerCase()] = value;
+  for (const [name, value] of headers) {
+    const lower = name.toLowerCase();
+    if (FORBIDDEN_RESPONSE_HEADERS.has(lower)) continue;
+    if (allowed.has(lower)) picked[lower] = value;
+  }
   return picked;
 }
 
+function authorizationHeaders(
+  auth: ConnectorAuth,
+  secret: string,
+): Record<string, string> {
+  switch (auth.scheme) {
+    case 'bearer':
+      return { authorization: `Bearer ${secret}` };
+    case 'basic':
+      return {
+        authorization: `Basic ${Buffer.from(secret, 'utf8').toString('base64')}`,
+      };
+    case 'header':
+      return { [auth.header]: secret };
+  }
+}
+
+/**
+ * Resolve the connection's slots one inside the other, so every value is
+ * plaintext only while `fn` runs; a slot error leaves with the correlation id.
+ */
+async function withConnectionSecrets<T>(
+  resolver: SecretResolver | undefined,
+  connection: ConnectorConnection | undefined,
+  correlationId: string,
+  fn: (auth: string | null, form: Record<string, string>) => Promise<T>,
+): Promise<T> {
+  const slots: [string | null, SecretSlotRef][] = [
+    ...(connection?.secret
+      ? [[null, connection.secret] as [null, SecretSlotRef]]
+      : []),
+    ...Object.entries(connection?.formSecrets ?? {}),
+  ];
+  if (slots.length === 0) return fn(null, {});
+  if (!resolver)
+    throw new ConnectorTransportError(
+      'connector.secretWithoutResolver',
+      correlationId,
+    );
+  const values: SecretValue[] = [];
+  const step = (index: number): Promise<T> => {
+    if (index === slots.length) {
+      const form: Record<string, string> = {};
+      let auth: string | null = null;
+      slots.forEach(([field], at) => {
+        const plain = values[at]!.reveal();
+        if (field === null) auth = plain;
+        else form[field] = plain;
+      });
+      return fn(auth, form);
+    }
+    const [field, slot] = slots[index]!;
+    return resolver.use(
+      slot,
+      field === null ? 'provider-request' : 'oauth-refresh',
+      (value) => {
+        values[index] = value;
+        return step(index + 1);
+      },
+    );
+  };
+  try {
+    return await step(0);
+  } catch (error) {
+    if (error instanceof ConnectorSecretError)
+      throw new ConnectorTransportError(error.code, correlationId);
+    throw error;
+  }
+}
+
 // ---------------------------------------------------------------------------
-// Live: demo-only.
+// Live: demo-only. Not exported: reachable only through
+// `selectConnectorTransport`, and every send re-checks the rule.
 // ---------------------------------------------------------------------------
 
-export interface LiveTransportOptions {
+interface LiveTransportOptions {
+  readonly environment: () => Readonly<Record<string, string | undefined>>;
   readonly resolver?: SecretResolver;
   /** Tests inject a spy; production uses the platform `fetch`. */
   readonly fetchImpl?: typeof fetch;
+  /** Tests inject the deadline; production uses `AbortSignal.timeout`. */
+  readonly deadline?: (milliseconds: number) => AbortSignal;
 }
 
-export function liveConnectorTransport(
-  options: LiveTransportOptions = {},
+function isRedirectFailure(error: unknown): boolean {
+  const cause = (error as { cause?: unknown } | null)?.cause;
+  return cause instanceof Error && /redirect/iu.test(cause.message);
+}
+
+function liveConnectorTransport(
+  options: LiveTransportOptions,
 ): ConnectorTransport {
   const call = options.fetchImpl ?? fetch;
+  const deadline =
+    options.deadline ?? ((milliseconds) => AbortSignal.timeout(milliseconds));
   return {
     kind: 'live',
     async send(definition, request) {
-      const built = buildConnectorRequest(definition, request);
       const refuse = (code: ConnectorTransportErrorCode) =>
         new ConnectorTransportError(code, request.correlationId);
-      const exchange = async (authorization: string | null) => {
+      if (!realProviderCallsAllowed(options.environment()))
+        throw refuse('connector.realProviderOutsideDemo');
+      const built = buildConnectorRequest(definition, request);
+      const exchange = async (
+        secret: string | null,
+        form: Record<string, string>,
+      ) => {
+        const body = built.liveBody(form);
+        if (
+          body !== null &&
+          Buffer.byteLength(body, 'utf8') > built.operation.maxRequestBytes
+        )
+          throw refuse('connector.requestTooLarge');
+        const signal = deadline(built.operation.deadlineMs);
+        // The only abort is the deadline: an aborted signal is a timeout,
+        // whichever phase (headers or body) it interrupted.
+        const failed = (error: unknown) =>
+          refuse(
+            signal.aborted
+              ? 'connector.timeout'
+              : isRedirectFailure(error)
+                ? 'connector.redirectRefused'
+                : 'connector.unavailable',
+          );
         let response: Response;
         try {
           response = await call(built.url, {
             method: built.operation.method,
             headers: {
-              accept: 'application/json',
-              ...(built.body !== null
-                ? { 'content-type': 'application/json' }
+              accept: built.operation.accept ?? 'application/json',
+              ...(built.contentType !== null
+                ? { 'content-type': built.contentType }
                 : {}),
-              ...(authorization !== null ? { authorization } : {}),
+              ...(secret !== null
+                ? authorizationHeaders(built.auth, secret)
+                : {}),
             },
-            ...(built.body !== null ? { body: built.body } : {}),
+            ...(body !== null ? { body } : {}),
             redirect: 'error',
-            signal: AbortSignal.timeout(built.operation.deadlineMs),
+            signal,
           });
         } catch (error) {
-          throw refuse(
-            error instanceof Error && error.name === 'TimeoutError'
-              ? 'connector.timeout'
-              : 'connector.unavailable',
-          );
+          throw failed(error);
+        }
+        if (
+          response.type === 'opaqueredirect' ||
+          (response.status >= 300 && response.status < 400)
+        ) {
+          await response.body?.cancel().catch(() => undefined);
+          throw refuse('connector.redirectRefused');
         }
         const chunks: Uint8Array[] = [];
         let length = 0;
         if (response.body) {
           const reader = response.body.getReader();
           for (;;) {
-            const next = await reader.read().catch(() => {
-              throw refuse('connector.unavailable');
+            const next = await reader.read().catch((error: unknown) => {
+              throw failed(error);
             });
             if (next.done) break;
             length += next.value.byteLength;
@@ -254,12 +484,11 @@ export function liveConnectorTransport(
           body: Buffer.concat(chunks).toString('utf8'),
         };
       };
-      if (!request.secret) return exchange(null);
-      if (!options.resolver) throw refuse('connector.secretWithoutResolver');
-      return options.resolver.use(
-        request.secret,
-        'provider-request',
-        (secret) => exchange(`Bearer ${secret.reveal()}`),
+      return withConnectionSecrets(
+        options.resolver,
+        request.connection,
+        request.correlationId,
+        exchange,
       );
     },
   };
@@ -295,13 +524,9 @@ export function connectorRequestDigest(
     .digest('hex');
 }
 
-const FORBIDDEN_FIXTURE_HEADERS = new Set([
-  'authorization',
-  'cookie',
-  'set-cookie',
-  'proxy-authorization',
-  'x-shopify-access-token',
-]);
+/** Pieces of a text a token can hide in: split on anything not token-ish. */
+const NOT_TOKEN = /[^A-Za-z0-9+/_=.-]+/u;
+const NESTED_JSON_DEPTH = 4;
 
 function* stringLeaves(value: unknown): Generator<string> {
   if (typeof value === 'string') yield value;
@@ -314,28 +539,69 @@ function* stringLeaves(value: unknown): Generator<string> {
     }
 }
 
-/** A fixture holds no credential: no auth headers, no credential-shaped value. */
-export function fixtureCarriesSecret(exchange: RecordedExchange): boolean {
-  for (const name of Object.keys(exchange.response.headers))
-    if (FORBIDDEN_FIXTURE_HEADERS.has(name.toLowerCase())) return true;
-  const texts = [
-    exchange.request.url,
-    exchange.request.body ?? '',
-    exchange.response.body,
-  ];
-  for (const text of texts) {
-    let parsed: unknown = text;
+/**
+ * A text carries a credential: the whole text, each token-ish piece, each
+ * form-encoded value, and — when the text is JSON, or a leaf is itself JSON —
+ * every leaf, recursively.
+ */
+function textCarriesSecret(text: string, depth = 0): boolean {
+  if (looksLikeCredential(text)) return true;
+  for (const piece of text.split(NOT_TOKEN))
+    if (piece !== '' && looksLikeCredential(piece)) return true;
+  if (text.includes('=')) {
+    try {
+      for (const [name, value] of new URLSearchParams(text))
+        if (looksLikeCredential(name) || looksLikeCredential(value))
+          return true;
+    } catch {
+      // not form-encoded
+    }
+  }
+  if (depth < NESTED_JSON_DEPTH && /^\s*[[{"]/u.test(text)) {
+    let parsed: unknown;
     try {
       parsed = JSON.parse(text);
     } catch {
-      // not JSON: check the text as one value, and each query value
+      return false;
     }
     for (const leaf of stringLeaves(parsed))
-      if (looksLikeCredential(leaf)) return true;
+      if (leaf !== text && textCarriesSecret(leaf, depth + 1)) return true;
   }
-  for (const value of new URL(exchange.request.url).searchParams.values())
-    if (looksLikeCredential(value)) return true;
   return false;
+}
+
+/**
+ * A fixture holds no credential: no auth or cookie header, and no
+ * credential-shaped value in a header value, the URL (path segments and query
+ * values), the request body or the response body. An unparseable URL is
+ * refused too.
+ */
+export function fixtureCarriesSecret(exchange: RecordedExchange): boolean {
+  for (const [name, value] of Object.entries(exchange.response.headers)) {
+    if (FORBIDDEN_RESPONSE_HEADERS.has(name.toLowerCase())) return true;
+    if (textCarriesSecret(String(value))) return true;
+  }
+  let url: URL;
+  try {
+    url = new URL(exchange.request.url);
+  } catch {
+    return true;
+  }
+  const decode = (text: string) => {
+    try {
+      return decodeURIComponent(text);
+    } catch {
+      return text;
+    }
+  };
+  const texts = [
+    exchange.request.url,
+    ...url.pathname.split('/').map(decode),
+    ...[...url.searchParams].flat(),
+    exchange.request.body ?? '',
+    exchange.response.body,
+  ];
+  return texts.some((text) => text !== '' && textCarriesSecret(text));
 }
 
 export interface RecordedTransportOptions {
@@ -372,35 +638,32 @@ export class RecordedTransport implements ConnectorTransport {
     request: ConnectorRequest,
   ): Promise<ConnectorResponse> {
     const built = buildConnectorRequest(definition, request);
-    const answer = () => {
-      const digest = connectorRequestDigest({
-        method: built.operation.method,
-        url: built.url.href,
-        body: built.body,
-        authorized: request.secret !== undefined,
-      });
-      const response = this.#exchanges.get(digest);
-      if (!response)
-        throw new ConnectorTransportError(
-          'connector.unrecordedRequest',
-          request.correlationId,
-        );
-      this.sent.push(digest);
-      return {
-        status: response.status,
-        headers: pickHeaders(definition, Object.entries(response.headers)),
-        body: response.body,
-      };
-    };
-    if (!request.secret) return answer();
-    if (!this.#resolver)
-      throw new ConnectorTransportError(
-        'connector.secretWithoutResolver',
-        request.correlationId,
-      );
-    // The slot must resolve as it would live; its value is never looked at.
-    return this.#resolver.use(request.secret, 'provider-request', () =>
-      answer(),
+    // The slots must resolve as they would live; their values are never
+    // looked at, and secret form fields are recorded as a placeholder.
+    return withConnectionSecrets(
+      this.#resolver,
+      request.connection,
+      request.correlationId,
+      () => {
+        const digest = connectorRequestDigest({
+          method: built.operation.method,
+          url: built.url.href,
+          body: built.body,
+          authorized: request.connection?.secret !== undefined,
+        });
+        const response = this.#exchanges.get(digest);
+        if (!response)
+          throw new ConnectorTransportError(
+            'connector.unrecordedRequest',
+            request.correlationId,
+          );
+        this.sent.push(digest);
+        return Promise.resolve({
+          status: response.status,
+          headers: pickHeaders(definition, Object.entries(response.headers)),
+          body: response.body,
+        });
+      },
     );
   }
 }
@@ -412,10 +675,12 @@ export class RecordedTransport implements ConnectorTransport {
 export const CONNECTOR_DEMO_VARIABLE = 'NORTH_STAR_CONNECTOR_DEMO';
 
 export interface ConnectorTransportSelection {
+  /** Read at selection and again at every live send; default `process.env`. */
   readonly environment?: Readonly<Record<string, string | undefined>>;
   readonly exchanges: readonly RecordedExchange[];
   readonly resolver?: SecretResolver;
   readonly fetchImpl?: typeof fetch;
+  readonly deadline?: (milliseconds: number) => AbortSignal;
 }
 
 export function realProviderCallsAllowed(
@@ -430,11 +695,13 @@ export function realProviderCallsAllowed(
 export function selectConnectorTransport(
   selection: ConnectorTransportSelection,
 ): ConnectorTransport {
-  const environment = selection.environment ?? process.env;
-  return realProviderCallsAllowed(environment)
+  const environment = () => selection.environment ?? process.env;
+  return realProviderCallsAllowed(environment())
     ? liveConnectorTransport({
+        environment,
         ...(selection.resolver ? { resolver: selection.resolver } : {}),
         ...(selection.fetchImpl ? { fetchImpl: selection.fetchImpl } : {}),
+        ...(selection.deadline ? { deadline: selection.deadline } : {}),
       })
     : new RecordedTransport(selection.exchanges, {
         ...(selection.resolver ? { resolver: selection.resolver } : {}),

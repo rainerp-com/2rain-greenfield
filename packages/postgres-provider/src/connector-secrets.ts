@@ -10,7 +10,11 @@
  * Plaintext exists only inside `SecretResolver.use(slot, purpose, fn)`, as a
  * `SecretValue` that prints `[secret]` through every serialization path
  * (string, template, JSON, inspect) and refuses `reveal()` once `fn` returns.
- * An error thrown inside `use` that carries the plaintext leaves it redacted.
+ * A value thrown inside `use` is walked whole (message, stack, cause, errors,
+ * own properties, thrown non-Errors) for the plaintext and its base64,
+ * base64url, percent- and form-encoded forms; one that carries any of them, or
+ * that cannot be walked, leaves as a fresh code-free error with only its name
+ * and a redacted message.
  *
  * A missing or refused KEK file never stops boot (design read amendment 6): the
  * keyring reports `not-configured`, and `use` refuses with a code.
@@ -27,6 +31,7 @@ import {
 } from 'node:crypto';
 import { open, realpath } from 'node:fs/promises';
 import { isAbsolute, relative, sep } from 'node:path';
+import { types } from 'node:util';
 
 export const SECRET_KEK_FILE_VARIABLE = 'NORTH_STAR_SECRET_KEK_FILE';
 
@@ -296,39 +301,72 @@ function openSealed(
 // ---------------------------------------------------------------------------
 
 export interface SecretSlotStore {
-  /** The current, unretired version of a slot, or null (`secret_slot_read`). */
+  /** The highest unretired version of a slot, or null (`secret_slot_read`). */
   read(ref: SecretSlotRef): Promise<SealedSecret | null>;
-  /** Insert the next version; refuses any version but current + 1. */
+  /**
+   * The highest version ever written to the slot, retired or not (0 if none).
+   * The next version is this + 1: a retired top version never comes back.
+   */
+  latestVersion(ref: SecretSlotRef): Promise<number>;
+  /** Insert the next version; refuses any version but latestVersion + 1. */
   write(ref: SecretSlotRef, sealed: SealedSecret): Promise<void>;
+}
+
+interface MemorySlot {
+  readonly rows: Map<number, SealedSecret>;
+  readonly retired: Set<number>;
+  latest: number;
 }
 
 /** In-process store for fakes and tests; same contract as INT-1a's table. */
 export class MemorySecretSlotStore implements SecretSlotStore {
-  readonly #rows = new Map<string, SealedSecret>();
-  #key(ref: SecretSlotRef): string {
-    return [
+  readonly #slots = new Map<string, MemorySlot>();
+  #slot(ref: SecretSlotRef): MemorySlot {
+    const key = [
       ref.tenantId,
       ref.environmentId,
       ref.companyId,
       ref.connectionId,
       ref.slot,
     ].join('\0');
+    let slot = this.#slots.get(key);
+    if (!slot) {
+      slot = { rows: new Map(), retired: new Set(), latest: 0 };
+      this.#slots.set(key, slot);
+    }
+    return slot;
   }
   read(ref: SecretSlotRef): Promise<SealedSecret | null> {
-    return Promise.resolve(this.#rows.get(this.#key(ref)) ?? null);
+    const slot = this.#slot(ref);
+    const live = [...slot.rows.keys()].filter((v) => !slot.retired.has(v));
+    return Promise.resolve(
+      live.length === 0 ? null : slot.rows.get(Math.max(...live))!,
+    );
+  }
+  latestVersion(ref: SecretSlotRef): Promise<number> {
+    return Promise.resolve(this.#slot(ref).latest);
   }
   write(ref: SecretSlotRef, sealed: SealedSecret): Promise<void> {
-    const current = this.#rows.get(this.#key(ref))?.version ?? 0;
-    if (sealed.version !== current + 1)
+    const slot = this.#slot(ref);
+    if (sealed.version !== slot.latest + 1)
       return Promise.reject(
         new ConnectorSecretError('connector.secretVersionConflict'),
       );
-    this.#rows.set(this.#key(ref), sealed);
+    slot.rows.set(sealed.version, sealed);
+    slot.latest = sealed.version;
     return Promise.resolve();
+  }
+  /** Retire one version (a revoked token): `read` no longer returns it. */
+  retire(ref: SecretSlotRef, version: number): void {
+    this.#slot(ref).retired.add(version);
   }
   /** Test seam: place a raw row (e.g. one copied from another slot). */
   put(ref: SecretSlotRef, sealed: SealedSecret): void {
-    this.#rows.set(this.#key(ref), sealed);
+    const slot = this.#slot(ref);
+    slot.rows.clear();
+    slot.retired.clear();
+    slot.rows.set(sealed.version, sealed);
+    slot.latest = Math.max(slot.latest, sealed.version);
   }
 }
 
@@ -342,20 +380,154 @@ export interface SecretUseEvent {
   readonly outcome: 'resolved' | ConnectorSecretErrorCode;
 }
 
+/** The forms a secret takes on the wire: plain, URL, form, JSON, base64(url). */
+function secretForms(plaintext: string): {
+  readonly exact: readonly string[];
+  readonly encoded: readonly string[];
+} {
+  const bytes = Buffer.from(plaintext, 'utf8');
+  const encoded = new Set<string>([
+    encodeURIComponent(plaintext),
+    new URLSearchParams({ v: plaintext }).toString().slice(2),
+    JSON.stringify(plaintext).slice(1, -1),
+  ]);
+  // Inside a longer encoded text (`Basic base64(user:secret)`) the secret
+  // starts at any byte offset: one of three alignments puts a whole 3-byte
+  // group boundary at its start. Only whole groups are taken, so the fragment
+  // does not depend on the bytes around it.
+  for (let skip = 0; skip < 3; skip += 1) {
+    const whole = Math.floor((bytes.length - skip) / 3) * 3;
+    if (whole < 3) continue;
+    const group = bytes.subarray(skip, skip + whole);
+    encoded.add(group.toString('base64'));
+    encoded.add(group.toString('base64url'));
+  }
+  encoded.delete(plaintext);
+  encoded.delete('');
+  return { exact: [plaintext], encoded: [...encoded] };
+}
+
+const STANDARD_TO_STRING = new Set<unknown>([
+  Object.prototype.toString,
+  Error.prototype.toString,
+  Array.prototype.toString,
+  Function.prototype.toString,
+]);
+const INSPECT = Symbol.for('nodejs.util.inspect.custom');
+
+/** A toJSON, custom inspect or own toString could print what the walk never saw. */
+function customSerializer(value: object): boolean {
+  const probe = value as {
+    toJSON?: unknown;
+    toString?: unknown;
+    [INSPECT]?: unknown;
+  };
+  return (
+    probe.toJSON !== undefined ||
+    probe[INSPECT] !== undefined ||
+    (probe.toString !== undefined && !STANDARD_TO_STRING.has(probe.toString))
+  );
+}
+
+const WALK_DEPTH = 8;
+const WALK_NODES = 256;
+
+/**
+ * Walk everything a thrown value carries. Returns 'leak' when the plaintext or
+ * an encoded form appears anywhere, or when the walk cannot vouch for the value
+ * (its bounds are hit, a getter or a proxy would run caller code, a custom
+ * serializer could print something the walk did not see).
+ */
+function inspectThrown(
+  thrown: unknown,
+  forms: ReturnType<typeof secretForms>,
+): 'clean' | 'leak' {
+  const all = [...forms.exact, ...forms.encoded];
+  const lowerEncoded = forms.encoded.map((form) => form.toLowerCase());
+  const carries = (text: string) =>
+    all.some((form) => text.includes(form)) ||
+    lowerEncoded.some((form) => text.toLowerCase().includes(form));
+  const seen = new Set<object>();
+  let nodes = 0;
+  const walk = (value: unknown, depth: number): boolean => {
+    if (typeof value === 'string') return carries(value);
+    if (typeof value === 'symbol') return carries(value.description ?? '');
+    if (
+      value === null ||
+      (typeof value !== 'object' && typeof value !== 'function')
+    )
+      return false;
+    if (value instanceof SecretValue) return false;
+    if (seen.has(value)) return false;
+    seen.add(value);
+    nodes += 1;
+    if (depth > WALK_DEPTH || nodes > WALK_NODES || types.isProxy(value))
+      return true;
+    if (ArrayBuffer.isView(value))
+      return carries(
+        Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString(
+          'utf8',
+        ),
+      );
+    if (value instanceof Map)
+      for (const [key, item] of value)
+        if (walk(key, depth + 1) || walk(item, depth + 1)) return true;
+    if (value instanceof Set)
+      for (const item of value) if (walk(item, depth + 1)) return true;
+    if (value instanceof Error) {
+      // message, stack and name may live on the prototype chain as getters
+      // (a subclass); reading them is what every logger does.
+      for (const text of [value.name, value.message, value.stack])
+        if (walk(text, depth + 1)) return true;
+    }
+    if (customSerializer(value)) return true;
+    for (const key of Reflect.ownKeys(value)) {
+      if (walk(key, depth + 1)) return true;
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (!descriptor) continue;
+      // V8 keeps an error's `stack` as an own accessor; it was read above.
+      if (key === 'stack' && value instanceof Error) continue;
+      if ('get' in descriptor || 'set' in descriptor) {
+        if (descriptor.get || descriptor.set) return true;
+        continue;
+      }
+      if (walk(descriptor.value, depth + 1)) return true;
+    }
+    return false;
+  };
+  try {
+    return walk(thrown, 0) ? 'leak' : 'clean';
+  } catch {
+    return 'leak';
+  }
+}
+
 function redact(error: unknown, plaintext: string): unknown {
   if (plaintext === '') return error;
-  const leaks = (text: unknown) =>
-    typeof text === 'string' && text.includes(plaintext);
-  if (error instanceof Error) {
-    if (!leaks(error.message) && !leaks(error.stack)) return error;
-    const clean = new Error(error.message.split(plaintext).join(REDACTED));
-    clean.name = error.name;
-    clean.stack = `${clean.name}: ${clean.message}`;
-    return clean;
+  const forms = secretForms(plaintext);
+  if (inspectThrown(error, forms) === 'clean') return error;
+  // A fresh error: the name, and the message with the plaintext replaced; a
+  // message carrying an encoded form is replaced whole. No cause, no
+  // properties, no stack frames that could quote the value.
+  let name = 'Error';
+  let message = '';
+  try {
+    if (error instanceof Error) {
+      name = typeof error.name === 'string' ? error.name : 'Error';
+      message = typeof error.message === 'string' ? error.message : '';
+    } else if (typeof error === 'string') message = error;
+  } catch {
+    message = '';
   }
-  return leaks(error)
-    ? new Error(String(error).split(plaintext).join(REDACTED))
-    : error;
+  const scrub = (text: string) => {
+    const plain = text.split(plaintext).join(REDACTED);
+    return inspectThrown(plain, forms) === 'clean' ? plain : REDACTED;
+  };
+  name = scrub(name) === name ? name : 'Error';
+  const clean = new Error(scrub(message));
+  clean.name = name;
+  clean.stack = `${clean.name}: ${clean.message}`;
+  return clean;
 }
 
 export class SecretResolver {
@@ -382,7 +554,7 @@ export class SecretResolver {
   async store(ref: SecretSlotRef, plaintext: string): Promise<number> {
     if (this.#keyring.status !== 'ready')
       throw new ConnectorSecretError('connector.secretsNotConfigured');
-    const version = ((await this.#store.read(ref))?.version ?? 0) + 1;
+    const version = (await this.#store.latestVersion(ref)) + 1;
     await this.#store.write(
       ref,
       sealSecret(this.#keyring.keyring, ref, version, plaintext),

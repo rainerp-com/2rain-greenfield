@@ -14,6 +14,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { format, inspect } from 'node:util';
 
+import { ConnectorTransportError } from '../../packages/postgres-provider/src/connector-transport.js';
+
 import { json } from '../../apps/api/src/staff-protocol.js';
 import { ModelKey } from '../../packages/operations-agent/src/keys.js';
 import { openAiModel } from '../../packages/operations-agent/src/openai-model.js';
@@ -248,7 +250,11 @@ test('INT-1b: a missing or refused KEK file never throws at boot; connections re
   writeFileSync(file, kekLine('kek-1'));
   chmodSync(file, 0o644);
   const environment = { [SECRET_KEK_FILE_VARIABLE]: file };
-  assert.equal((await loadSecretKeyring(environment)).status, 'not-configured');
+  assert.equal(
+    (await loadSecretKeyring(environment)).status,
+    'not-configured',
+    'a group- or world-readable KEK file was accepted',
+  );
   chmodSync(file, 0o600);
   assert.equal((await loadSecretKeyring(environment)).status, 'ready');
   assert.equal(
@@ -299,4 +305,233 @@ test('INT-1b: the credential-shape classifier flags tokens, JWTs and card number
     'acct-7',
   ])
     assert.equal(looksLikeCredential(value), false, value);
+});
+
+// ---------------------------------------------------------------------------
+// Fix round (docs/execution/reviews/INT-1b-review.md findings 1 and 10).
+// ---------------------------------------------------------------------------
+
+/** Every way a caught value is printed: inspect (all of it), JSON, String, stack. */
+function rendered(value: unknown): string {
+  const parts = [
+    inspect(value, { showHidden: true, depth: Infinity, getters: true }),
+  ];
+  try {
+    parts.push(JSON.stringify(value) ?? '');
+  } catch {
+    // circular: inspect above already walked it
+  }
+  try {
+    parts.push(String(value));
+  } catch {
+    // no string form
+  }
+  if (value instanceof Error) parts.push(value.stack ?? '');
+  return parts.join('\n');
+}
+
+async function caughtFrom(
+  secret: string,
+  fn: (secret: SecretValue) => unknown,
+): Promise<unknown> {
+  const resolver = new SecretResolver(ready(), new MemorySecretSlotStore());
+  await resolver.store(SLOT, secret);
+  return resolver
+    .use(SLOT, 'provider-request', (value) => {
+      fn(value);
+      return 'returned';
+    })
+    .then(
+      () => assert.fail('the thrower returned'),
+      (error: unknown) => error,
+    );
+}
+
+test('INT-1b: an error that carries the plaintext anywhere in its graph, or in an encoded form, reaches the caller redacted', async () => {
+  const base64 = Buffer.from(CANARY).toString('base64');
+  const basic = Buffer.from(`client-id:${CANARY}`).toString('base64');
+  const rows: readonly [string, string, (s: SecretValue) => never][] = [
+    [
+      'cause',
+      CANARY,
+      (s) => {
+        throw new Error('request failed', {
+          cause: new Error(`401 for Bearer ${s.reveal()}`),
+        });
+      },
+    ],
+    [
+      'own property',
+      CANARY,
+      (s) => {
+        const error = new Error('bad') as Error & { requestHeaders?: unknown };
+        error.requestHeaders = { authorization: `Bearer ${s.reveal()}` };
+        throw error;
+      },
+    ],
+    [
+      'thrown non-Error object',
+      CANARY,
+      (s) => {
+        throw { message: `x ${s.reveal()}` };
+      },
+    ],
+    [
+      'AggregateError.errors',
+      CANARY,
+      (s) => {
+        throw new AggregateError([new Error(s.reveal())], 'many');
+      },
+    ],
+    [
+      'thrown string',
+      CANARY,
+      (s) => {
+        throw `plain ${s.reveal()}`;
+      },
+    ],
+    [
+      'base64 of the value',
+      base64,
+      (s) => {
+        throw new Error(`basic ${Buffer.from(s.reveal()).toString('base64')}`);
+      },
+    ],
+    [
+      'Basic base64(user:secret)',
+      basic,
+      (s) => {
+        const error = new Error('denied') as Error & { header?: string };
+        error.header = `Basic ${Buffer.from(`client-id:${s.reveal()}`).toString('base64')}`;
+        throw error;
+      },
+    ],
+  ];
+  for (const [label, carrier, thrower] of rows) {
+    const caught = await caughtFrom(CANARY, thrower);
+    const text = rendered(caught);
+    assert.equal(
+      text.includes(CANARY) || text.includes(carrier),
+      false,
+      `the plaintext left use through: ${label}`,
+    );
+  }
+  // A value that carries nothing passes through untouched: codes stay codes.
+  const transportError = new ConnectorTransportError(
+    'connector.timeout',
+    'c-1',
+  );
+  assert.equal(
+    await caughtFrom(CANARY, () => {
+      throw transportError;
+    }),
+    transportError,
+  );
+  const plain = new Error('upstream said 503', { cause: new Error('reset') });
+  assert.equal(
+    await caughtFrom(CANARY, () => {
+      throw plain;
+    }),
+    plain,
+  );
+});
+
+/** A small seeded generator: the property test is the same run every time. */
+function seeded(seed: number) {
+  let state = seed >>> 0;
+  const next = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const int = (below: number) => Math.floor(next() * below);
+  const pick = <T>(items: readonly T[]): T => items[int(items.length)]!;
+  return { int, pick };
+}
+
+test('INT-1b: property: wherever and however a thrown value carries the secret, the caller never sees it', async () => {
+  const random = seeded(0x1b1b);
+  const alphabet = [
+    ...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+    ...' +/=&%"\\:?#é-_.',
+  ];
+  const encodings: readonly [string, (text: string) => string][] = [
+    ['plain', (text) => text],
+    ['percent', (text) => encodeURIComponent(text)],
+    ['form', (text) => new URLSearchParams({ v: text }).toString().slice(2)],
+    ['json', (text) => JSON.stringify(text).slice(1, -1)],
+    ['base64', (text) => Buffer.from(text).toString('base64')],
+    ['base64url', (text) => Buffer.from(text).toString('base64url')],
+  ];
+  for (let run = 0; run < 300; run += 1) {
+    const secret = Array.from({ length: 6 + random.int(35) }, () =>
+      random.pick(alphabet),
+    ).join('');
+    const [encodingName, encode] = random.pick(encodings);
+    const prefix = random.pick(['', 'client-id:', 'k=', 'Bearer ', 'x']);
+    const suffix = random.pick(['', ':tail', '&next=1', '"']);
+    const placement = random.int(8);
+    const depth = 1 + random.int(3);
+    let carrier = '';
+    const caught = await caughtFrom(secret, (value) => {
+      carrier = encode(`${prefix}${value.reveal()}${suffix}`);
+      const text = `failed ${carrier} end`;
+      let nested: unknown = text;
+      for (let level = 0; level < depth; level += 1)
+        nested = random.pick([
+          (inner: unknown) => ({ detail: inner }),
+          (inner: unknown) => [inner],
+          (inner: unknown) => new Map([['k', inner]]),
+          (inner: unknown) => new Error('wrap', { cause: inner }),
+        ])(nested);
+      switch (placement) {
+        case 0:
+          throw new Error(text);
+        case 1:
+          throw new Error('outer', { cause: nested });
+        case 2: {
+          const error = new Error('outer') as Error & { extra?: unknown };
+          error.extra = nested;
+          throw error;
+        }
+        case 3:
+          throw new AggregateError([nested], 'many');
+        case 4:
+          throw nested;
+        case 5:
+          throw text;
+        case 6:
+          throw { response: { data: nested } };
+        default: {
+          const error = new TypeError(`${prefix}failed`);
+          Object.defineProperty(error, 'hidden', {
+            value: nested,
+            enumerable: false,
+          });
+          throw error;
+        }
+      }
+    });
+    const text = rendered(caught);
+    assert.equal(
+      text.includes(secret) || text.includes(carrier),
+      false,
+      `run ${String(run)}: ${encodingName} at placement ${String(placement)} leaked ${JSON.stringify(secret)}`,
+    );
+  }
+});
+
+test('INT-1b: retiring the top version does not wedge the slot: the next store takes max(all versions) + 1', async () => {
+  const store = new MemorySecretSlotStore();
+  const resolver = new SecretResolver(ready(), store);
+  assert.equal(await resolver.store(SLOT, CANARY), 1);
+  store.retire(SLOT, 1);
+  assert.equal(await store.read(SLOT), null);
+  assert.equal(await resolver.store(SLOT, 'after-retire'), 2);
+  assert.equal(
+    await resolver.use(SLOT, 'oauth-refresh', (s) => s.reveal()),
+    'after-retire',
+  );
 });

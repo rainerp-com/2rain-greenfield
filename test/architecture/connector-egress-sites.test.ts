@@ -19,41 +19,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import ts from 'typescript';
+import { egressSites } from '../helpers/connector-egress-scanner.js';
 
 const ROOT = process.cwd();
-
-/** Modules whose named imports can open an outbound connection. */
-const EGRESS_MODULES: Readonly<Record<string, ReadonlySet<string> | 'all'>> = {
-  'node:http': new Set([
-    'request',
-    'get',
-    'Agent',
-    'globalAgent',
-    'ClientRequest',
-  ]),
-  'node:https': new Set(['request', 'get', 'Agent', 'globalAgent']),
-  http: new Set(['request', 'get', 'Agent', 'globalAgent', 'ClientRequest']),
-  https: new Set(['request', 'get', 'Agent', 'globalAgent']),
-  'node:net': new Set(['connect', 'createConnection', 'Socket']),
-  net: new Set(['connect', 'createConnection', 'Socket']),
-  'node:tls': new Set(['connect', 'TLSSocket']),
-  tls: new Set(['connect', 'TLSSocket']),
-  'node:dgram': 'all',
-  dgram: 'all',
-  'node:http2': new Set(['connect']),
-  http2: new Set(['connect']),
-  undici: 'all',
-  ws: 'all',
-  '@anthropic-ai/sdk': 'all',
-  openai: 'all',
-};
-const EGRESS_GLOBALS = new Set([
-  'fetch',
-  'WebSocket',
-  'EventSource',
-  'XMLHttpRequest',
-]);
 
 /** Every egress site in product code: file -> [count, reason]. Exact. */
 const SITES: Readonly<Record<string, readonly [number, string]>> = {
@@ -98,96 +66,6 @@ function productFiles(): string[] {
         !/\.d\.[mc]?ts$/u.test(path) &&
         !/(\.test\.|\/test\/|\/tests\/)/u.test(path),
     );
-}
-
-/** Egress references in one source text (exported for the self-test). */
-export function egressSites(path: string, text: string): string[] {
-  const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
-  const found: string[] = [];
-  const declaredLocally = new Set<string>();
-  const visit = (node: ts.Node): void => {
-    if (
-      ts.isImportDeclaration(node) &&
-      ts.isStringLiteral(node.moduleSpecifier)
-    ) {
-      const rule = EGRESS_MODULES[node.moduleSpecifier.text];
-      const clause = node.importClause;
-      if (rule && clause && !clause.isTypeOnly) {
-        if (clause.name) found.push(`${node.moduleSpecifier.text}:default`);
-        const bindings = clause.namedBindings;
-        if (bindings && ts.isNamespaceImport(bindings))
-          found.push(`${node.moduleSpecifier.text}:*`);
-        if (bindings && ts.isNamedImports(bindings))
-          for (const element of bindings.elements) {
-            const name = (element.propertyName ?? element.name).text;
-            if (!element.isTypeOnly && (rule === 'all' || rule.has(name)))
-              found.push(`${node.moduleSpecifier.text}:${name}`);
-          }
-      }
-    }
-    if (
-      ts.isCallExpression(node) &&
-      node.expression.kind === ts.SyntaxKind.ImportKeyword
-    ) {
-      const [specifier] = node.arguments;
-      if (
-        specifier &&
-        ts.isStringLiteral(specifier) &&
-        EGRESS_MODULES[specifier.text]
-      )
-        found.push(`import(${specifier.text})`);
-    }
-    if (
-      ts.isCallExpression(node) &&
-      ((ts.isIdentifier(node.expression) &&
-        node.expression.text === 'require') ||
-        (ts.isPropertyAccessExpression(node.expression) &&
-          node.expression.name.text === 'getBuiltinModule'))
-    ) {
-      const [specifier] = node.arguments;
-      if (
-        specifier &&
-        ts.isStringLiteral(specifier) &&
-        EGRESS_MODULES[specifier.text]
-      )
-        found.push(`require(${specifier.text})`);
-    }
-    if (ts.isIdentifier(node) && EGRESS_GLOBALS.has(node.text)) {
-      const parent = node.parent;
-      const isPropertyName =
-        (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
-        (ts.isPropertyAssignment(parent) && parent.name === node) ||
-        (ts.isMethodDeclaration(parent) && parent.name === node) ||
-        (ts.isPropertySignature(parent) && parent.name === node) ||
-        (ts.isPropertyDeclaration(parent) && parent.name === node);
-      const isTypeOnly =
-        ts.isTypeQueryNode(parent) ||
-        ts.isTypeReferenceNode(parent) ||
-        ts.isQualifiedName(parent);
-      if (ts.isVariableDeclaration(parent) && parent.name === node)
-        declaredLocally.add(node.text);
-      else if (!isPropertyName && !isTypeOnly)
-        found.push(`global:${node.text}`);
-    }
-    if (
-      ts.isPropertyAccessExpression(node) &&
-      EGRESS_GLOBALS.has(node.name.text) &&
-      ts.isIdentifier(node.expression) &&
-      ['globalThis', 'window', 'self', 'global'].includes(node.expression.text)
-    )
-      found.push(`${node.expression.text}.${node.name.text}`);
-    if (
-      ts.isElementAccessExpression(node) &&
-      ts.isStringLiteral(node.argumentExpression) &&
-      EGRESS_GLOBALS.has(node.argumentExpression.text)
-    )
-      found.push(`[${node.argumentExpression.text}]`);
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
-  return found.filter(
-    (site) => !declaredLocally.has(site.replace(/^global:/u, '')),
-  );
 }
 
 test('INT-1b: every outbound-connection site in product code is listed, and connector code calls out only through connector-transport.ts', () => {
@@ -240,6 +118,19 @@ test('INT-1b: the egress scanner sees every form of call-out it claims to see', 
     ['const o = { fetch: 1 }; o.fetch;', 0],
     ['type F = typeof fetch;', 0],
     ["const s = 'fetch(url)';", 0],
+    // Review finding 3: forms the first scanner missed.
+    [
+      'function unused() { const fetch = 1; } export const go = (u) => fetch(u);',
+      2,
+    ],
+    ['const m = await import(`node:https`);', 1],
+    ['const h = require(`https`);', 1],
+    ["export { request } from 'node:https';", 1],
+    ["export * from 'undici';", 1],
+    ["export { createServer } from 'node:http';", 0],
+    ["import net = require('node:net');", 1],
+    ['const g = globalThis; g.fetch(u);', 1],
+    ['this.fetch(u);', 1],
   ];
   for (const [source, count] of cases)
     assert.equal(egressSites('case.ts', source).length, count, source);

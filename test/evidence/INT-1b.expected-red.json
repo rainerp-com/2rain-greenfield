@@ -32,19 +32,29 @@
     },
     {
       "name": "error-inside-use-keeps-plaintext",
-      "claim": "Claim 1 (I3): an error thrown inside SecretResolver.use that quotes the plaintext (a provider echo, a careless message) leaves use redacted. Without redact the canary reaches the caller's error, and from there any log or response.",
+      "claim": "Finding 1 / claim 1 (I3): a value thrown inside SecretResolver.use that carries the plaintext anywhere (message, cause, own property, AggregateError.errors, a thrown non-Error, an encoded form) leaves use redacted. Without redact the canary reaches the caller's error, and from there any log or response.",
       "file": "packages/postgres-provider/src/connector-secrets.ts",
       "original": "      throw redact(error, plaintext);",
       "replacement": "      throw error;",
       "test": {
         "files": ["test/unit/connector-secrets.test.ts"],
-        "namePattern": "reaches the caller redacted"
+        "namePattern": "^(?:INT\\-1b:\\ an\\ error\\ thrown\\ inside\\ use\\ that\\ carries\\ the\\ plaintext\\ reaches\\ the\\ caller\\ redacted|INT\\-1b:\\ an\\ error\\ that\\ carries\\ the\\ plaintext\\ anywhere\\ in\\ its\\ graph,\\ or\\ in\\ an\\ encoded\\ form,\\ reaches\\ the\\ caller\\ redacted|INT\\-1b:\\ property:\\ wherever\\ and\\ however\\ a\\ thrown\\ value\\ carries\\ the\\ secret,\\ the\\ caller\\ never\\ sees\\ it)$"
       },
       "kills": [
         {
           "file": "test/unit/connector-secrets.test.ts",
           "name": "INT-1b: an error thrown inside use that carries the plaintext reaches the caller redacted",
           "expected": "the plaintext reached an error"
+        },
+        {
+          "file": "test/unit/connector-secrets.test.ts",
+          "name": "INT-1b: an error that carries the plaintext anywhere in its graph, or in an encoded form, reaches the caller redacted",
+          "expected": "the plaintext left use through: cause"
+        },
+        {
+          "file": "test/unit/connector-secrets.test.ts",
+          "name": "INT-1b: property: wherever and however a thrown value carries the secret, the caller never sees it",
+          "expected": "leaked"
         }
       ]
     },
@@ -153,6 +163,448 @@
           "file": "test/architecture/connector-egress-sites.test.ts",
           "name": "INT-1b: every outbound-connection site in product code is listed, and connector code calls out only through connector-transport.ts",
           "expected": "unlisted outbound-connection site"
+        }
+      ]
+    },
+    {
+      "name": "redaction-walks-message-only",
+      "claim": "Finding 1: redaction walks the whole graph of a thrown value. If own properties (cause, errors, attached request headers) were not walked, a provider error's cause or headers would carry the token past use.",
+      "file": "packages/postgres-provider/src/connector-secrets.ts",
+      "original": "      if (walk(descriptor.value, depth + 1)) return true;",
+      "replacement": "      void descriptor;",
+      "test": {
+        "files": ["test/unit/connector-secrets.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ an\\ error\\ that\\ carries\\ the\\ plaintext\\ anywhere\\ in\\ its\\ graph,\\ or\\ in\\ an\\ encoded\\ form,\\ reaches\\ the\\ caller\\ redacted|INT\\-1b:\\ property:\\ wherever\\ and\\ however\\ a\\ thrown\\ value\\ carries\\ the\\ secret,\\ the\\ caller\\ never\\ sees\\ it)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-secrets.test.ts",
+          "name": "INT-1b: an error that carries the plaintext anywhere in its graph, or in an encoded form, reaches the caller redacted",
+          "expected": "the plaintext left use through: cause"
+        },
+        {
+          "file": "test/unit/connector-secrets.test.ts",
+          "name": "INT-1b: property: wherever and however a thrown value carries the secret, the caller never sees it",
+          "expected": "leaked"
+        }
+      ]
+    },
+    {
+      "name": "redaction-misses-encoded-forms",
+      "claim": "Finding 1: redaction recognises the secret's base64, base64url, percent-, form- and JSON-encoded forms, including inside Basic base64(user:secret). Without them a Basic header or an encoded echo in a provider error carries the secret out.",
+      "file": "packages/postgres-provider/src/connector-secrets.ts",
+      "original": "  return { exact: [plaintext], encoded: [...encoded] };",
+      "replacement": "  return { exact: [plaintext], encoded: [] };",
+      "test": {
+        "files": ["test/unit/connector-secrets.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ an\\ error\\ that\\ carries\\ the\\ plaintext\\ anywhere\\ in\\ its\\ graph,\\ or\\ in\\ an\\ encoded\\ form,\\ reaches\\ the\\ caller\\ redacted|INT\\-1b:\\ property:\\ wherever\\ and\\ however\\ a\\ thrown\\ value\\ carries\\ the\\ secret,\\ the\\ caller\\ never\\ sees\\ it)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-secrets.test.ts",
+          "name": "INT-1b: an error that carries the plaintext anywhere in its graph, or in an encoded form, reaches the caller redacted",
+          "expected": "the plaintext left use through: base64 of the value"
+        },
+        {
+          "file": "test/unit/connector-secrets.test.ts",
+          "name": "INT-1b: property: wherever and however a thrown value carries the secret, the caller never sees it",
+          "expected": "leaked"
+        }
+      ]
+    },
+    {
+      "name": "secret-version-from-unretired-read",
+      "claim": "Finding 10: the next secret version is max(all versions) + 1. Deriving it from read() (highest unretired) collides forever once the top version is retired: the slot can never be refreshed again.",
+      "file": "packages/postgres-provider/src/connector-secrets.ts",
+      "original": "    const version = (await this.#store.latestVersion(ref)) + 1;",
+      "replacement": "    const version = ((await this.#store.read(ref))?.version ?? 0) + 1;",
+      "test": {
+        "files": ["test/unit/connector-secrets.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ retiring\\ the\\ top\\ version\\ does\\ not\\ wedge\\ the\\ slot:\\ the\\ next\\ store\\ takes\\ max\\(all\\ versions\\)\\ \\+\\ 1)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-secrets.test.ts",
+          "name": "INT-1b: retiring the top version does not wedge the slot: the next store takes max(all versions) + 1",
+          "expected": "secretVersionConflict"
+        }
+      ]
+    },
+    {
+      "name": "kek-file-mode-unchecked",
+      "claim": "Finding 9: a KEK file readable by group or world is refused. Without the mode check a world-readable key file is accepted silently and every stored token is one file read away.",
+      "file": "packages/postgres-provider/src/connector-secrets.ts",
+      "original": "        stat.mode & 0o077 ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/connector-secrets.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ a\\ missing\\ or\\ refused\\ KEK\\ file\\ never\\ throws\\ at\\ boot;\\ connections\\ report\\ not\\ configured)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-secrets.test.ts",
+          "name": "INT-1b: a missing or refused KEK file never throws at boot; connections report not configured",
+          "expected": "a group- or world-readable KEK file was accepted"
+        }
+      ]
+    },
+    {
+      "name": "live-send-without-demo-switch",
+      "claim": "Finding 2: the live send refuses itself under CI or without NORTH_STAR_CONNECTOR_DEMO=1, at every call, not only at selection. Without the check a live transport kept past an environment change (or reached another way) calls real providers.",
+      "file": "packages/postgres-provider/src/connector-transport.ts",
+      "original": "      if (!realProviderCallsAllowed(options.environment()))",
+      "replacement": "      if (false)",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ the\\ live\\ send\\ re\\-checks\\ the\\ demo\\ rule\\ itself:\\ under\\ CI\\ or\\ without\\ the\\ switch\\ it\\ refuses\\ before\\ any\\ I/O)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: the live send re-checks the demo rule itself: under CI or without the switch it refuses before any I/O",
+          "expected": "a live send reached the network outside the demo"
+        }
+      ]
+    },
+    {
+      "name": "connection-of-another-connector",
+      "claim": "Finding 2 (ii): a request's connection must belong to the definition's connector. Without the check a caller can apply connection A's slot to another connector's hosts.",
+      "file": "packages/postgres-provider/src/connector-transport.ts",
+      "original": "  if (connection && connection.connectorId !== definition.connectorId)",
+      "replacement": "  if (false)",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ a\\ request\\ is\\ refused\\ when\\ its\\ connection\\ belongs\\ to\\ another\\ connector)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: a request is refused when its connection belongs to another connector",
+          "expected": "a crossed connection reached the network"
+        }
+      ]
+    },
+    {
+      "name": "redirect-followed",
+      "claim": "Finding 9 / claim 3: the live transport never follows a redirect (redirect: 'error'). Following one sends the request, Authorization included, to whatever host the provider names.",
+      "file": "packages/postgres-provider/src/connector-transport.ts",
+      "original": "            redirect: 'error',",
+      "replacement": "            redirect: 'follow',",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ a\\ redirect\\ from\\ the\\ provider\\ is\\ refused\\ and\\ never\\ followed\\ to\\ another\\ host)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: a redirect from the provider is refused and never followed to another host",
+          "expected": "the redirect was followed to another host"
+        }
+      ]
+    },
+    {
+      "name": "body-deadline-reported-unavailable",
+      "claim": "Finding 6: a deadline that fires while the body is read is connector.timeout. Mapping it to unavailable makes a retry policy treat a slow provider as a down one.",
+      "file": "packages/postgres-provider/src/connector-transport.ts",
+      "original": "            const next = await reader.read().catch((error: unknown) => {\n              throw failed(error);",
+      "replacement": "            const next = await reader.read().catch((error: unknown) => {\n              void error;\n              throw refuse('connector.unavailable');",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ a\\ deadline\\ that\\ fires\\ while\\ the\\ body\\ is\\ being\\ read\\ is\\ a\\ timeout,\\ not\\ unavailable)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: a deadline that fires while the body is being read is a timeout, not unavailable",
+          "expected": "a deadline during the body was not reported as a timeout"
+        }
+      ]
+    },
+    {
+      "name": "response-header-floor-lifted",
+      "claim": "Finding 7: set-cookie and authorization never come back to the caller whatever a definition lists. Without the floor a definition naming them hands session cookies or echoed credentials to connector code and logs.",
+      "file": "packages/postgres-provider/src/connector-transport.ts",
+      "original": "    if (FORBIDDEN_RESPONSE_HEADERS.has(lower)) continue;",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ cookies\\ and\\ credentials\\ never\\ come\\ back\\ to\\ the\\ caller,\\ whatever\\ the\\ definition\\ lists)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: cookies and credentials never come back to the caller, whatever the definition lists",
+          "expected": "a cookie or credential header reached the caller"
+        }
+      ]
+    },
+    {
+      "name": "response-header-allow-list-ignored",
+      "claim": "Finding 9 / claim 3: only the definition's allow-listed response headers reach the caller. Without the filter every provider header (internal traces included) is returned.",
+      "file": "packages/postgres-provider/src/connector-transport.ts",
+      "original": "    if (allowed.has(lower)) picked[lower] = value;",
+      "replacement": "    picked[lower] = value;",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ the\\ recorded\\ transport\\ answers\\ only\\ from\\ fixtures;\\ the\\ secret\\ resolves\\ but\\ is\\ never\\ part\\ of\\ the\\ recording)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: the recorded transport answers only from fixtures; the secret resolves but is never part of the recording",
+          "expected": "x-internal-trace"
+        }
+      ]
+    },
+    {
+      "name": "unrecorded-request-answered",
+      "claim": "Finding 9 / claim 4 (I6): the recorded transport is strict: an unrecorded request throws. If it answered anyway, CI would pass with requests nobody recorded, hiding a call that would reach a real provider.",
+      "file": "packages/postgres-provider/src/connector-transport.ts",
+      "original": "        if (!response)\n          throw new ConnectorTransportError(\n            'connector.unrecordedRequest',\n            request.correlationId,\n          );",
+      "replacement": "        if (!response)\n          return Promise.resolve({ status: 200, headers: {}, body: '{}' });",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ the\\ recorded\\ transport\\ answers\\ only\\ from\\ fixtures;\\ the\\ secret\\ resolves\\ but\\ is\\ never\\ part\\ of\\ the\\ recording)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: the recorded transport answers only from fixtures; the secret resolves but is never part of the recording",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "path-placeholder-sent-literal",
+      "claim": "Finding 5: a path placeholder the template did not fill is refused. Without the check a definition typo reaches the provider as a literal {order-id}.",
+      "file": "packages/postgres-provider/src/connector-transport.ts",
+      "original": "  if (/[{}]/u.test(path)) throw refuse('connector.parameterRefused');",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ a\\ path\\ placeholder\\ left\\ unfilled,\\ or\\ a\\ parameter\\ no\\ placeholder\\ names,\\ is\\ refused\\ rather\\ than\\ sent)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: a path placeholder left unfilled, or a parameter no placeholder names, is refused rather than sent",
+          "expected": "an unfilled placeholder was sent"
+        }
+      ]
+    },
+    {
+      "name": "path-parameter-unused-accepted",
+      "claim": "Finding 5: a path parameter no placeholder names is refused. Accepting it silently hides a definition typo (the value the caller meant to send is dropped).",
+      "file": "packages/postgres-provider/src/connector-transport.ts",
+      "original": "    if (!used.has(name)) throw refuse('connector.parameterRefused');",
+      "replacement": "    void used;",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ a\\ path\\ placeholder\\ left\\ unfilled,\\ or\\ a\\ parameter\\ no\\ placeholder\\ names,\\ is\\ refused\\ rather\\ than\\ sent)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: a path placeholder left unfilled, or a parameter no placeholder names, is refused rather than sent",
+          "expected": "an unused parameter was accepted"
+        }
+      ]
+    },
+    {
+      "name": "slot-error-without-correlation-id",
+      "claim": "Finding 8 / claim 3: a missing or unreadable slot leaves send as a ConnectorTransportError with its code and the correlation id. Without the conversion it leaves as a bare ConnectorSecretError nobody can trace.",
+      "file": "packages/postgres-provider/src/connector-transport.ts",
+      "original": "    if (error instanceof ConnectorSecretError)",
+      "replacement": "    if (error instanceof ConnectorSecretError && false)",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ a\\ missing\\ or\\ unreadable\\ slot\\ leaves\\ send\\ with\\ its\\ code\\ and\\ the\\ correlation\\ id)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: a missing or unreadable slot leaves send with its code and the correlation id",
+          "expected": "a slot error left send without a correlation id"
+        }
+      ]
+    },
+    {
+      "name": "basic-auth-not-encoded",
+      "claim": "Finding 10: the auth scheme is the definition's; Basic sends base64(user:password). Sending the pair raw breaks every OAuth token refresh that INT-5 needs without editing this file.",
+      "file": "packages/postgres-provider/src/connector-transport.ts",
+      "original": "        authorization: `Basic ${Buffer.from(secret, 'utf8').toString('base64')}`,",
+      "replacement": "        authorization: `Basic ${secret}`,",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ the\\ auth\\ scheme\\ and\\ body\\ encoding\\ come\\ from\\ the\\ definition:\\ Bearer,\\ Basic,\\ a\\ named\\ header,\\ a\\ form\\ with\\ a\\ secret\\ field)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: the auth scheme and body encoding come from the definition: Bearer, Basic, a named header, a form with a secret field",
+          "expected": "Basic auth is not base64"
+        }
+      ]
+    },
+    {
+      "name": "fixture-header-values-unscanned",
+      "claim": "Finding 4 / claim 5: response header values are scanned for credentials. Without it a token in x-api-key is committed in a fixture.",
+      "file": "packages/postgres-provider/src/connector-transport.ts",
+      "original": "    if (textCarriesSecret(String(value))) return true;",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ a\\ credential\\ is\\ found\\ wherever\\ a\\ fixture\\ can\\ hide\\ it)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: a credential is found wherever a fixture can hide it",
+          "expected": "missed: a response header value"
+        }
+      ]
+    },
+    {
+      "name": "fixture-path-segments-unscanned",
+      "claim": "Finding 4 / claim 5: URL path segments are scanned for credentials. Without it a token in a path (/bot/<token>/send) is committed in a fixture.",
+      "file": "packages/postgres-provider/src/connector-transport.ts",
+      "original": "    ...url.pathname.split('/').map(decode),",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ a\\ credential\\ is\\ found\\ wherever\\ a\\ fixture\\ can\\ hide\\ it)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: a credential is found wherever a fixture can hide it",
+          "expected": "missed: a URL path segment"
+        }
+      ]
+    },
+    {
+      "name": "fixture-text-not-split",
+      "claim": "Finding 4 / claim 5: every token-ish piece of a text is classified, not only the whole text. Without it a token inside a sentence ('token is <t>') is committed in a fixture.",
+      "file": "packages/postgres-provider/src/connector-transport.ts",
+      "original": "  for (const piece of text.split(NOT_TOKEN))",
+      "replacement": "  for (const piece of [] as string[])",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ a\\ credential\\ is\\ found\\ wherever\\ a\\ fixture\\ can\\ hide\\ it)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: a credential is found wherever a fixture can hide it",
+          "expected": "missed: a sentence in a JSON leaf"
+        }
+      ]
+    },
+    {
+      "name": "fixture-url-parse-throws",
+      "claim": "Finding 4: a fixture with an unparseable URL is refused with connector.fixtureRefused. Rethrowing the parse failure (the first version) surfaces a raw TypeError instead of the refusal.",
+      "file": "packages/postgres-provider/src/connector-transport.ts",
+      "original": "    url = new URL(exchange.request.url);\n  } catch {\n    return true;",
+      "replacement": "    url = new URL(exchange.request.url);\n  } catch (error) {\n    throw error;",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ a\\ credential\\ is\\ found\\ wherever\\ a\\ fixture\\ can\\ hide\\ it)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: a credential is found wherever a fixture can hide it",
+          "expected": "Invalid URL"
+        }
+      ]
+    },
+    {
+      "name": "egress-scanner-shadowing",
+      "claim": "Finding 3a / claim 6: a file that declares its own fetch is still listed. The first scanner dropped every bare fetch in a file that declared one anywhere, so a direct call hid behind an unrelated local.",
+      "file": "test/helpers/connector-egress-scanner.ts",
+      "original": "  return found;\n}",
+      "replacement": "  return text.includes('const fetch')\n    ? found.filter((site) => site !== 'global:fetch')\n    : found;\n}",
+      "test": {
+        "files": ["test/architecture/connector-egress-sites.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ the\\ egress\\ scanner\\ sees\\ every\\ form\\ of\\ call\\-out\\ it\\ claims\\ to\\ see)$"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/connector-egress-sites.test.ts",
+          "name": "INT-1b: the egress scanner sees every form of call-out it claims to see",
+          "expected": "function unused\\(\\) \\{ const fetch = 1; \\}"
+        }
+      ]
+    },
+    {
+      "name": "egress-scanner-template-specifier",
+      "claim": "Finding 3b / claim 6: an import()/require() with a backtick specifier is seen. The first scanner only took string literals.",
+      "file": "test/helpers/connector-egress-scanner.ts",
+      "original": "    specifier && ts.isStringLiteralLike(specifier)",
+      "replacement": "    specifier && ts.isStringLiteral(specifier)",
+      "test": {
+        "files": ["test/architecture/connector-egress-sites.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ the\\ egress\\ scanner\\ sees\\ every\\ form\\ of\\ call\\-out\\ it\\ claims\\ to\\ see)$"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/connector-egress-sites.test.ts",
+          "name": "INT-1b: the egress scanner sees every form of call-out it claims to see",
+          "expected": "const m = await import\\(`node:https`\\);"
+        }
+      ]
+    },
+    {
+      "name": "egress-scanner-reexport",
+      "claim": "Finding 3c / claim 6: a re-export of an egress module is a site. The first scanner never visited export declarations, so a one-line re-export file made https.request importable unseen.",
+      "file": "test/helpers/connector-egress-scanner.ts",
+      "original": "    if (ts.isExportDeclaration(node) && !node.isTypeOnly) {",
+      "replacement": "    if (false && ts.isExportDeclaration(node) && !node.isTypeOnly) {",
+      "test": {
+        "files": ["test/architecture/connector-egress-sites.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ the\\ egress\\ scanner\\ sees\\ every\\ form\\ of\\ call\\-out\\ it\\ claims\\ to\\ see)$"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/connector-egress-sites.test.ts",
+          "name": "INT-1b: the egress scanner sees every form of call-out it claims to see",
+          "expected": "export \\{ request \\} from 'node:https';"
+        }
+      ]
+    },
+    {
+      "name": "egress-scanner-import-equals",
+      "claim": "Finding 3d / claim 6: import x = require('node:net') is a site. The first scanner never visited import-equals declarations.",
+      "file": "test/helpers/connector-egress-scanner.ts",
+      "original": "      ts.isImportEqualsDeclaration(node) &&",
+      "replacement": "      false &&\n      ts.isImportEqualsDeclaration(node) &&",
+      "test": {
+        "files": ["test/architecture/connector-egress-sites.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ the\\ egress\\ scanner\\ sees\\ every\\ form\\ of\\ call\\-out\\ it\\ claims\\ to\\ see)$"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/connector-egress-sites.test.ts",
+          "name": "INT-1b: the egress scanner sees every form of call-out it claims to see",
+          "expected": "import net = require\\('node:net'\\);"
+        }
+      ]
+    },
+    {
+      "name": "egress-scanner-aliased-receiver",
+      "claim": "Finding 3e / claim 6: fetch on any receiver that is not a local object literal is a site. The first scanner only saw the literal receivers globalThis/window/self/global, so const g = globalThis; g.fetch() passed.",
+      "file": "test/helpers/connector-egress-scanner.ts",
+      "original": "      !(\n        ts.isIdentifier(node.expression) &&\n        objectLiterals.has(node.expression.text)\n      )",
+      "replacement": "      ['globalThis', 'window', 'self', 'global'].includes(\n        node.expression.getText(file),\n      )",
+      "test": {
+        "files": ["test/architecture/connector-egress-sites.test.ts"],
+        "namePattern": "^(?:INT\\-1b:\\ the\\ egress\\ scanner\\ sees\\ every\\ form\\ of\\ call\\-out\\ it\\ claims\\ to\\ see)$"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/connector-egress-sites.test.ts",
+          "name": "INT-1b: the egress scanner sees every form of call-out it claims to see",
+          "expected": "const g = globalThis; g.fetch\\(u\\);"
         }
       ]
     }
