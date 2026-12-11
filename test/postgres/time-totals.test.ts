@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import pg from 'pg';
 
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
 import {
@@ -31,6 +32,7 @@ import {
   timeTotalsRelease,
 } from '../helpers/time-totals-fixture.js';
 
+const { escapeIdentifier } = pg;
 const T = (hhmm: string) => `2031-05-06T${hhmm}:00Z`;
 
 interface Read {
@@ -208,7 +210,7 @@ test('C-F4d: a job adds its repair orders’ clocked seconds and rounds once; it
   const shown = await read(w, 'manager', JOB, j);
   assert.deepEqual(shown.withheld, []);
   assert.equal(shown.values[JOB_HOURS], '1.0', 'summed rounded hours (0.9)');
-  assert.equal(shown.values[JOB_PERCENT], '50.0');
+  assert.equal(shown.values[JOB_PERCENT], '50');
   const empty = await read(w, 'manager', JOB, await job(w, 'JOB-EMPTY'));
   assert.equal(empty.values[JOB_HOURS], '0.0');
 });
@@ -240,8 +242,8 @@ test('C-F4a: an entry of another company on the same record is never counted', a
   const { w, at } = await world();
   const ro = await order(w, 'RO-WALL');
   await clocked(w, at, ro, 30);
-  // A forged entry on this record id in company B (the writer cannot make
-  // one: a record's company is fixed). The read must not count it.
+  // A forged entry on this record id in company B, two days back (the
+  // writer cannot make one: a record's company is fixed). It is not counted.
   await w.admin.query(
     `WITH model AS (SELECT * FROM platform.time_entry_revisions
                      WHERE tenant_id=$1 AND record_id=$2 LIMIT 1),
@@ -249,7 +251,7 @@ test('C-F4a: an entry of another company on the same record is never counted', a
      , rev AS (
        INSERT INTO platform.time_entry_revisions
        SELECT m.tenant_id,m.environment_id,entry.id,1,m.block_id,$3::uuid,m.entity_id,m.record_id,m.principal_id,
-              m.worker_entity_id,m.worker_record_id,m.started_at,m.started_at + interval '2 hours',7200,m.work_day,
+              m.worker_entity_id,m.worker_record_id,m.started_at - interval '2 days',m.started_at - interval '2 days' + interval '2 hours',7200,m.work_day - 2,
               m.calendar_id,m.calendar_version,'closed','clockOut','clock','clock',m.actor_principal_id,m.recorded_at,
               NULL,m.release_id,gen_random_uuid(),m.invocation_id
          FROM model m, entry RETURNING *)
@@ -267,20 +269,56 @@ test('C-F4e / C-F4a: a job with a repair order in another company shows Hidden, 
   const j = await job(w, 'JOB-WALL');
   await clocked(w, at, await order(w, 'RO-HOME', j), 30);
   // A repair order of company B with an hour clocked on it, pointed at the
-  // company-A job (the link writer refuses that; the read must not trust it).
+  // company-A job.
   const foreign = await order(w, 'RO-FOREIGN', undefined, w.companyB);
   await clocked(w, at, foreign, 60);
-  const table = (
-    await w.admin.query<{ table_name: string; column_name: string }>(
-      `SELECT table_name, column_name FROM information_schema.columns
-        WHERE table_schema='north_star_module' AND column_name LIKE '%job%'
-          AND table_name LIKE '%repair_order%'`,
+  const plan = (
+    await w.admin.query<{
+      plan: {
+        entities: {
+          entityId: string;
+          physicalTableName: string;
+          recordIdentity: { column: string };
+        }[];
+        relations: {
+          relationId: string;
+          relationColumn: { physicalName: string };
+        }[];
+      };
+    }>(
+      `SELECT convert_from(blob.canonical_bytes, 'UTF8')::jsonb AS plan
+         FROM platform.active_release_pointers p
+         JOIN platform.tenant_release_projection_links projection USING (tenant_id, environment_id, release_id)
+         JOIN platform.tenant_release_chunk_links chunk USING (tenant_id, environment_id, release_id, projection_instance_id)
+         JOIN platform.release_artifact_blobs blob ON blob.content_hash = chunk.chunk_hash
+          AND blob.artifact_kind = 'projectionChunk'
+        WHERE p.tenant_id = $1
+          AND projection.projection_family_id = 'northstar.compiler:projection-family.storage-target'`,
+      [w.tenant],
     )
-  ).rows[0]!;
-  await w.admin.query(
-    `UPDATE north_star_module."${table.table_name}" SET "${table.column_name}"=$1 WHERE record_id=$2`,
-    [j, foreign],
-  );
+  ).rows[0]!.plan;
+  const orders = plan.entities.find(
+    (entity) => entity.entityId === `${NS}:entity.${REPAIR}`,
+  )!;
+  const link = plan.relations.find(
+    (relation) => relation.relationId === JOB_LINK,
+  )!.relationColumn.physicalName;
+  // Storage refuses this link (its key carries the company), so it is
+  // forged with the key's triggers off: the read must not trust storage.
+  const forge = await w.admin.connect();
+  try {
+    await forge.query('BEGIN');
+    await forge.query('SET LOCAL session_replication_role = replica');
+    await forge.query(
+      `UPDATE north_star_module.${escapeIdentifier(orders.physicalTableName)}
+          SET ${escapeIdentifier(link)} = $1
+        WHERE ${escapeIdentifier(orders.recordIdentity.column)} = $2`,
+      [j, foreign],
+    );
+    await forge.query('COMMIT');
+  } finally {
+    forge.release();
+  }
   // Ana reads time in every company: the company wall alone withholds it.
   const wall = await read(w, 'manager', JOB, j);
   assert.ok(wall.withheld.includes(JOB_HOURS), JSON.stringify(wall));

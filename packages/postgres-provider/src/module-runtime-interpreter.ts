@@ -12004,7 +12004,17 @@ async function loadScopedRawRecord(
   );
   const row = result.rows[0];
   if (!row) return null;
-  const record = withRollupValues(rawRecord(entity, row), rollups, row);
+  // TIME-TOTALS-1: clocked-time totals are read after the record, in the
+  // same transaction, under the runtime login.
+  const timeValues = rollups.some((plan) => timeTotalPlan(plan))
+    ? await resolveTimeTotals(client, rollups, row)
+    : undefined;
+  const record = withRollupValues(
+    rawRecord(entity, row),
+    rollups,
+    row,
+    timeValues,
+  );
   // The stated targets are read in the same statement as the record itself.
   return relationTargets.length
     ? Object.freeze({
@@ -12549,15 +12559,6 @@ function aggregateFilterMalformedSql(
 const VALIDATION_INTEGER_TEXT_LIMIT = 40;
 /** The text an aggregate reads when a counted child is malformed (B5). */
 const MALFORMED_AGGREGATE_TEXT = 'malformed';
-/**
- * TIME-TOTALS-1: the text a clocked-time total reads when any record's time
- * is withheld from the reader (no permission in its company, no company,
- * or another company than the record that totals it).
- */
-const WITHHELD_AGGREGATE_TEXT = 'withheld';
-/** TIME-TOTALS-1: a roll-up of clocked time found more records than its bound. */
-const UNBOUNDED_AGGREGATE_TEXT = 'unbounded';
-
 /** TIME-TOTALS-1: the company column of a record, or NULL when it has none. */
 function companySql(alias: string, entity: StorageEntity): string {
   const owner = legalEntityReadScopeRequirement(entity);
@@ -12565,23 +12566,17 @@ function companySql(alias: string, entity: StorageEntity): string {
 }
 
 /**
- * TIME-TOTALS-1: the one call of the time read for a set of records, its
- * permission and entity pinned by the release (never a request's).
+ * TIME-TOTALS-1: what a clocked-time total reads, as the record's statement
+ * states it (JSON text): the records whose time it adds and each one's
+ * company, in one snapshot with the record. The hours themselves are read
+ * after it, by `resolveTimeTotals`, under the runtime login.
  */
-function timeSecondsCall(
-  time: NonNullable<RollupReadPlan['time']>,
-  records: string,
-  companies: string,
-  values: unknown[],
-): string {
-  return `platform.time_seconds_for_records(${parameter(values, time.releaseId)}::uuid, ${parameter(values, time.permissionId)}::text, ${parameter(values, time.entityId)}::text, ${records}, ${companies})`;
-}
-
-/** TIME-TOTALS-1: hours from exact seconds, rounded once (or entries). */
-function timeValueSql(plan: RollupReadPlan, seconds: string, entries: string) {
-  return plan.operator === 'count'
-    ? entries
-    : `round(${seconds} / 3600, ${String(plan.scale)})`;
+interface TimeTotalInput {
+  readonly records: readonly string[];
+  readonly companies: readonly (string | null)[];
+  /** A roll-up only: the totalling record's company. */
+  readonly parent?: string | null;
+  readonly malformed?: boolean;
 }
 
 /** A window end's SQL value: the record's date or instant, moved. */
@@ -12642,18 +12637,10 @@ function rollupSubquery(
   values: unknown[],
   anchorSql: WindowAnchorSql = (end) => qualified(recordAlias, end.column),
 ): string {
-  // TIME-TOTALS-1: the record's own clocked time, read in its company; no
-  // row back means its time is withheld from this reader.
-  if (plan.time) {
-    const time = `${line}_time`;
-    return `coalesce((SELECT (${timeValueSql(plan, qualified(time, 'seconds'), qualified(time, 'entries'))})::text
-         FROM ${timeSecondsCall(
-           plan.time,
-           `ARRAY[${qualified(recordAlias, record.recordIdentity.column)}]::uuid[]`,
-           `ARRAY[${companySql(recordAlias, record)}]::uuid[]`,
-           values,
-         )} AS ${quoted(time)}), '${WITHHELD_AGGREGATE_TEXT}')`;
-  }
+  // TIME-TOTALS-1: the record's own clocked time: the statement states the
+  // record and its company; the hours are read after it, in that company.
+  if (plan.time)
+    return `json_build_object('records', json_build_array(${qualified(recordAlias, record.recordIdentity.column)}), 'companies', json_build_array(${companySql(recordAlias, record)}))`;
   const timeInner = plan.aggregandTotal?.time ? plan.aggregandTotal : undefined;
   // ROLLUPS-S1: a total of totals reads each child's own total, computed
   // once per child row over that child's children (a lateral join), as text
@@ -12725,16 +12712,17 @@ function rollupSubquery(
       conditions.push(`(${child} ${operator} ${bound})`);
     }
   }
-  // TIME-TOTALS-1: a roll-up of clocked time reads every live linked record
-  // (no company or scope narrowing that could skip one silently), calls the
-  // time read ONCE for all of them, and is withheld whole when any record's
-  // time is withheld or lies in another company than this record's.
+  // TIME-TOTALS-1: a roll-up of clocked time states every live linked
+  // record (no company or scope narrowing that could skip one silently, at
+  // most one past its bound) with its company and the totalling record's;
+  // the hours of all of them are read after it in ONE call, and the total is
+  // withheld whole when any record's time is withheld or lies in another
+  // company than this record's.
   if (timeInner?.time) {
     const kids = quoted(`${line}_kids`);
-    const got = quoted(`${line}_got`);
     const maximum = plan.maximumLines ?? 0;
     const conditionSql = conditions
-      .map((condition) => `\n          AND ${condition}`)
+      .map((condition) => `\n            AND ${condition}`)
       .join('');
     const timeSubquery = `(WITH ${kids} AS MATERIALIZED (
          SELECT ${qualified(line, plan.lines.recordIdentity.column)} AS record,
@@ -12745,28 +12733,14 @@ function rollupSubquery(
             AND ${qualified(line, 'environment_id')} = ${qualified(recordAlias, 'environment_id')}
             AND ${qualified(line, plan.parentColumn)} = ${qualified(recordAlias, record.recordIdentity.column)}
             AND ${qualified(line, plan.lines.archive.archivedAtColumn)} IS NULL${conditionSql}
-          LIMIT ${String(maximum + 1)}),
-       ${got} AS MATERIALIZED (
-         SELECT time_row.record, time_row.seconds, time_row.entries
-           FROM ${timeSecondsCall(
-             timeInner.time,
-             `ARRAY(SELECT kid.record FROM ${kids} AS kid ORDER BY kid.record)`,
-             `ARRAY(SELECT kid.company FROM ${kids} AS kid ORDER BY kid.record)`,
-             values,
-           )} AS time_row)
-       SELECT CASE
-         WHEN (SELECT count(*) FROM ${kids}) > ${String(maximum)} THEN '${UNBOUNDED_AGGREGATE_TEXT}'
-         WHEN EXISTS (SELECT FROM ${kids} AS kid WHERE kid.malformed) THEN '${MALFORMED_AGGREGATE_TEXT}'
-         WHEN EXISTS (SELECT FROM ${kids} AS kid
-                       WHERE kid.company IS NULL
-                          OR kid.company IS DISTINCT FROM ${companySql(recordAlias, record)}
-                          OR NOT EXISTS (SELECT FROM ${got} AS seen WHERE seen.record = kid.record))
-           THEN '${WITHHELD_AGGREGATE_TEXT}'
-         ELSE (${timeValueSql(
-           timeInner,
-           `coalesce((SELECT sum(seen.seconds) FROM ${got} AS seen), 0)`,
-           `coalesce((SELECT sum(seen.entries) FROM ${got} AS seen), 0)`,
-         )})::text END)`;
+          ORDER BY 1
+          LIMIT ${String(maximum + 1)})
+       SELECT json_build_object(
+         'records', coalesce(json_agg(kid.record ORDER BY kid.record), '[]'::json),
+         'companies', coalesce(json_agg(kid.company ORDER BY kid.record), '[]'::json),
+         'malformed', coalesce(bool_or(kid.malformed), false),
+         'parent', ${companySql(recordAlias, record)})
+         FROM ${kids} AS kid)`;
     return anchors.length
       ? `CASE WHEN ${anchors.map((anchor) => `${anchor} IS NULL`).join(' OR ')} THEN NULL ELSE ${timeSubquery} END`
       : timeSubquery;
@@ -12799,6 +12773,7 @@ function withRollupValues(
   record: RawRecord,
   rollups: readonly RollupReadPlan[],
   row: QueryResultRow,
+  timeValues?: ReadonlyMap<string, string | null>,
 ): RawRecord {
   if (!rollups.length) return record;
   const withheld: string[] = [];
@@ -12806,18 +12781,22 @@ function withRollupValues(
     rollups.map((plan, index) => {
       const value = row[`rollup_total_${String(index)}`];
       if (value === null || value === undefined) return [plan.fieldId, null];
-      const text = String(value);
-      // TIME-TOTALS-1: withheld whole, never a partial or zero value.
-      if (text === WITHHELD_AGGREGATE_TEXT) {
-        withheld.push(plan.fieldId);
-        return [plan.fieldId, null];
+      // TIME-TOTALS-1: read (or withheld whole) by resolveTimeTotals.
+      if (timeTotalPlan(plan)) {
+        const time = timeValues?.get(plan.fieldId);
+        if (time === undefined)
+          throw failure(
+            'MODULE_QUERY_CONTRACT_INVALID',
+            'a total of clocked time was not read',
+            plan.fieldId,
+          );
+        if (time === null) {
+          withheld.push(plan.fieldId);
+          return [plan.fieldId, null];
+        }
+        return [plan.fieldId, checkedRollupText(plan, time)];
       }
-      if (text === UNBOUNDED_AGGREGATE_TEXT)
-        throw failure(
-          'MODULE_ROLLUP_VALUE_OVERFLOW',
-          'the total reads more records than its declared line maximum',
-          plan.fieldId,
-        );
+      const text = String(value);
       // B5: a child the filter compares is outside the evaluator's bound.
       if (text === MALFORMED_AGGREGATE_TEXT)
         throw failure(
@@ -12825,16 +12804,7 @@ function withRollupValues(
           'a total filter compares a stored value outside the validation bound',
           plan.fieldId,
         );
-      const whole = text.replace(/^-/u, '').split('.')[0]!.replace(/^0+/u, '');
-      // Obligation 5: a total that does not fit its declared precision is
-      // refused by name, never shown truncated.
-      if (whole.length > plan.precision - plan.scale)
-        throw failure(
-          'MODULE_ROLLUP_VALUE_OVERFLOW',
-          'the total does not fit its declared precision',
-          plan.fieldId,
-        );
-      return [plan.fieldId, text];
+      return [plan.fieldId, checkedRollupText(plan, text)];
     }),
   );
   return Object.freeze({
@@ -12842,6 +12812,138 @@ function withRollupValues(
     rollupValues: Object.freeze(totals),
     ...(withheld.length ? { rollupWithheld: Object.freeze(withheld) } : {}),
   });
+}
+
+/**
+ * Obligation 5: a total that does not fit its declared precision is refused
+ * by name, never shown truncated.
+ */
+function checkedRollupText(plan: RollupReadPlan, text: string): string {
+  const whole = text.replace(/^-/u, '').split('.')[0]!.replace(/^0+/u, '');
+  if (whole.length > plan.precision - plan.scale)
+    throw failure(
+      'MODULE_ROLLUP_VALUE_OVERFLOW',
+      'the total does not fit its declared precision',
+      plan.fieldId,
+    );
+  return text;
+}
+
+/** TIME-TOTALS-1: the record's own clocked time, or a roll-up of it. */
+function timeTotalPlan(
+  plan: RollupReadPlan,
+): NonNullable<RollupReadPlan['time']> | undefined {
+  return plan.time ?? plan.aggregandTotal?.time;
+}
+
+function timeTotalInput(plan: RollupReadPlan, value: unknown): TimeTotalInput {
+  const malformed = () =>
+    failure(
+      'MODULE_QUERY_CONTRACT_INVALID',
+      'a total of clocked time stated malformed records',
+      plan.fieldId,
+    );
+  const input = (
+    typeof value === 'string' ? JSON.parse(value) : value
+  ) as Partial<TimeTotalInput> | null;
+  if (
+    !input ||
+    !Array.isArray(input.records) ||
+    !Array.isArray(input.companies) ||
+    input.records.length !== input.companies.length ||
+    !input.records.every((id) => typeof id === 'string') ||
+    !input.companies.every((id) => id === null || typeof id === 'string')
+  )
+    throw malformed();
+  return input as TimeTotalInput;
+}
+
+/**
+ * TIME-TOTALS-1: each clocked-time total of a get, from the records its
+ * statement stated: ONE call of `platform.time_seconds_for_records` per
+ * total, as the runtime login (the only role it is granted to), in the same
+ * read transaction, then the module role is taken back. `null` = withheld
+ * whole: any record's time withheld from the reader (no permission in its
+ * company, no company), or (a roll-up) any record in another company than
+ * the totalling record. Hours are the summed seconds rounded once in SQL.
+ */
+async function resolveTimeTotals(
+  client: PoolClient,
+  rollups: readonly RollupReadPlan[],
+  row: QueryResultRow,
+): Promise<ReadonlyMap<string, string | null>> {
+  const asked = rollups.flatMap((plan, index) => {
+    const time = timeTotalPlan(plan);
+    const value = row[`rollup_total_${String(index)}`];
+    if (!time || value === null || value === undefined) return [];
+    const input = timeTotalInput(plan, value);
+    if (input.malformed)
+      throw failure(
+        'MODULE_ROLLUP_VALUE_MALFORMED',
+        'a total filter compares a stored value outside the validation bound',
+        plan.fieldId,
+      );
+    if (plan.aggregandTotal && input.records.length > (plan.maximumLines ?? 0))
+      throw failure(
+        'MODULE_ROLLUP_VALUE_OVERFLOW',
+        'the total reads more records than its declared line maximum',
+        plan.fieldId,
+      );
+    return [{ plan, time, input }];
+  });
+  const values = new Map<string, string | null>();
+  if (!asked.length) return values;
+  await MODULE_RUNTIME_READ_ROLE.restore(client, true);
+  try {
+    for (const { plan, time, input } of asked) {
+      // The company wall of a roll-up: every record in the totalling
+      // record's own company, never skipped, never summed across it.
+      if (
+        plan.aggregandTotal &&
+        input.companies.some(
+          (company) => company === null || company !== input.parent,
+        )
+      ) {
+        values.set(plan.fieldId, null);
+        continue;
+      }
+      const scale = (plan.aggregandTotal ?? plan).scale;
+      const result = await client.query<{
+        returned: number;
+        hours: string;
+        entries: string;
+      }>(
+        `SELECT count(*)::integer AS returned,
+                round(coalesce(sum(time_row.seconds), 0) / 3600, $6::integer)::text AS hours,
+                coalesce(sum(time_row.entries), 0)::text AS entries
+           FROM platform.time_seconds_for_records($1::uuid, $2::text, $3::text, $4::uuid[], $5::uuid[]) AS time_row`,
+        [
+          time.releaseId,
+          time.permissionId,
+          time.entityId,
+          input.records,
+          input.companies,
+          scale,
+        ],
+      );
+      const read = result.rows[0]!;
+      // Withheld whole: a record the reader may not see the time of never
+      // makes the total smaller, it makes it Hidden.
+      if (read.returned !== new Set(input.records).size) {
+        values.set(plan.fieldId, null);
+        continue;
+      }
+      values.set(
+        plan.fieldId,
+        (plan.aggregandTotal ?? plan).operator === 'count'
+          ? read.entries
+          : read.hours,
+      );
+    }
+  } finally {
+    await MODULE_RUNTIME_READ_ROLE.assume(client, true);
+  }
+  return values;
 }
 
 /** The get's totals: a value, absent (`null`), or withheld (named). */

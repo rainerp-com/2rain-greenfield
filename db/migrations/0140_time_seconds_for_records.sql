@@ -42,7 +42,6 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         ON (v.tenant_id,v.environment_id,v.entry_id,v.revision)=(h.tenant_id,h.environment_id,h.entry_id,h.revision)
        AND v.seconds IS NOT NULL AND v.ended_at IS NOT NULL AND v.state <> 'void'
      WHERE allowed.record_id IN (SELECT asked.record_id FROM asked GROUP BY asked.record_id HAVING count(*) = 1)
-     GROUP BY allowed.record_id;
-END $$;
+     GROUP BY allowed.record_id; END $$;
 REVOKE ALL ON FUNCTION platform.time_seconds_for_records(uuid,text,text,uuid[],uuid[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.time_seconds_for_records(uuid,text,text,uuid[],uuid[]) TO north_star_runtime;
