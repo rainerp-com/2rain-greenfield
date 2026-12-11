@@ -16,7 +16,7 @@ A versioned connector SDK pairs a host-owned adapter with an immutable
 `ConnectorDefinition`. The definition has a stable connector ID, contract version,
 schemaVersion and a closed list of member kinds. A future schemaVersion may add a scheduled
 pull with a sync cursor or a host-owned token refresh. Readers refuse unknown kinds.
-A release pins the contract version (mapping versions: amended 2026-12-11, see the end). Each attempt and receipt records the
+A release pins the contract and mapping versions (per-tenant mappings: amended 2026-12-11, see the end). Each attempt and receipt records the
 digest of the adapter that actually ran. A compatible adapter fix can serve the same release. A company installation binds that registration to a provider account
 and named credential slots. This lets two companies use the same release with different
 accounts and lets an existing delivery retain its original meaning after an upgrade.
@@ -99,7 +99,7 @@ environment. Enforce company ownership on every lookup, claim, receipt, replay a
 view. A service principal receives only its mapped queries and operations. Restoring a
 backup requires reconciling potentially sent work against the provider before resuming.
 
-Outside the demo no vault is bound (amended 2026-12-11 for INTEGRATIONS INT-1; see the end). Real installations report unconfigured until a vault is
+Outside the demo no vault is bound (orchestrator ruling 2026-12-11 for INTEGRATIONS D1, not an owner decision; see the end). Real installations report unconfigured until a vault is
 chosen. Only the demo operator may provision/rotate a slot in its host-owned file. A future
 vault permits a scoped credential administrator to bind/rotate a slot and the host’s token
 refresh service alone to replace an OAuth token for its already-bound installation and account.
@@ -316,19 +316,25 @@ calls as recommended?"). Recorded in the owner-decision addendum of
 `docs/execution/reviews/INTEGRATIONS-DESIGN-design-read.md` (branch `packet/INTEGRATIONS-DESIGN`); design
 `docs/design-notes/INTEGRATIONS.md` §3.3 and §9 D1-D3.
 
-- **D3, where mappings live (amends line 19, "A release pins the contract and mapping versions").** A per-tenant
+- **D3, where mappings live (amends "A release pins the contract and mapping versions").** A per-tenant
   mapping is connection-scoped tenant data: versioned, confirmed by a person, never release-pinned and never a
-  Customize patch, so a column change needs no rung and no activation. Each confirmed revision records the release
+  Customize patch, so a column change needs no rung and no activation. Its version is still pinned: every attempt,
+  inbox entry and dispatch records and runs the confirmed mapping revision it resolved, as "the pinned mapping" in
+  the inbound section says. Mappings declared inside a release keep their release-pinned versions. Each confirmed revision records the release
   root and the target field IDs it used (the fence); a run on a later release where any of those fields is retired,
   retyped or no longer writable holds with "mapping needs a look" and writes nothing. The release still pins the
   connector contract.
-- **D2, mapping form (amends line 48, "The compiler checks both ends of every mapping").** A tenant mapping is a
+- **D2, mapping form (amends "The compiler checks both ends of every mapping").** A tenant mapping is a
   closed converter table (`text`, `decimal`, `integer`, `date`, `datetime`, `boolean`, `choice`, `link`, `constant`,
   `skip`; no expressions) over the target set FILL computes for a form, so it never reaches a field a person could
   not type into. It is checked at confirm and at every run; anything beyond the table is a workflow body. Mappings
   declared inside a release (inbound endpoint mappings) are still compiler-checked.
-- **D1, where secrets live (amends line 101, "Outside the demo no vault is bound").** Real installations may bind
-  envelope-encrypted secret rows in a no-grant schema, the key-encryption key read from an owner-readable file,
-  decrypted only in the connector worker behind one `SecretResolver`; a cloud KMS can replace it later.
 - Plan §10.4 rung 8 and §12.3 are amended to match. INT-1's merge gate on D2 and D3 is released once this text is on
-  the train.
+  the train. Ruling file: `docs/execution/rulings/2026-12-11-owner-decisions.md`.
+
+**Not owner-approved: D1, where secrets live (orchestrator ruling, 2026-12-11).** The owner-decision addendum records the
+03:06Z yes as approving D2 and D3 only. The INTEGRATIONS design read rated D1 "sensible as recommended" and the orchestrator's GO ruling of 2026-12-11
+launched INT-1b (secrets) on it: real installations may bind envelope-encrypted secret rows in a no-grant schema,
+the key-encryption key read from an owner-readable file, decrypted only in the connector worker behind one
+`SecretResolver`; a cloud KMS can replace it later. This qualifies "Outside the demo no vault is bound" on the
+orchestrator's authority; it is not recorded as an owner decision.

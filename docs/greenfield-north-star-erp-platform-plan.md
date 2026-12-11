@@ -270,8 +270,9 @@ Do not put these on the initial launch critical path:
 - general ledger, accounts payable/receivable, tax, payments, payroll, or
   financial statements;
 - advanced pricing, promotions, multi-currency, landed cost, or revenue
-  recognition (*amended 2026-12-11 by owner decision GL-CLOSE-FX D1:* conversion
-  into the company home currency is admitted, ADR-0093's 2026-12-11 amendment);
+  recognition (*amended 2026-12-11 by owner decision GL-CLOSE-FX D1,
+  "Yes, all as recommended", [ruling](execution/rulings/2026-12-11-owner-decisions.md):* conversion into the company home
+  currency is admitted, ADR-0093's 2026-12-11 amendment);
 - lot/serial/expiry tracking, regulated chain of custody, manufacturing,
   bills of material, warehouse waves, route optimization, or forecasting — all of
   which arrive as members of the versioned stock-dimension set (ADR-0016), never as a
@@ -2164,7 +2165,8 @@ Customization expands only by completing support cells in this order:
 7. protocol-dispatched Q2 queries and O2 operations;
 8. connectors, secrets, inbound/outbound contracts, and delivery policy, with
    per-tenant mapping as a workflow body rather than a mapping language
-   (*amended 2026-12-11, owner, INTEGRATIONS D2/D3:* a per-tenant field mapping is
+   (*amended 2026-12-11, owner, INTEGRATIONS D2/D3, "Yes, as recommended",
+   [ruling](execution/rulings/2026-12-11-owner-decisions.md):* a per-tenant field mapping is
    a closed converter table held as connection-scoped, versioned, confirmed tenant
    data fenced to the release root; anything beyond the table is a workflow body;
    ADR-0080's 2026-12-11 amendment);
@@ -3293,7 +3295,8 @@ CRUD.
 
 *(Amended 2026-11-16.)* Durable process logic (workflows, schedules and per-tenant
 connector mapping) is Tier A in **authority**: it is tenant-owned, release-pinned and
-has no invariants of its own. *(Amended 2026-12-11, owner, INTEGRATIONS D2/D3:* a
+has no invariants of its own. *(Amended 2026-12-11, owner, INTEGRATIONS D2/D3, "Yes, as
+recommended", [ruling](execution/rulings/2026-12-11-owner-decisions.md):* a
 per-tenant connector field mapping is not release-pinned; it is connection-scoped,
 versioned, confirmed tenant data fenced to the release root, per ADR-0080's
 2026-12-11 amendment.) It is code in **form**: a sandboxed TypeScript body

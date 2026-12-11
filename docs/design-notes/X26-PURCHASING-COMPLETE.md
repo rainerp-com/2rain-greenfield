@@ -33,7 +33,10 @@ document with two-way (PO only) matching.
 - **Two-way lines**: non-stock PO lines (service, freight) bill against the PO line with no receipt.
 - **Price variance valuation** (after G12 s3): for stock still on hand at bill post, the variance adjusts the pool
   value (moving average moves); for the part already issued, it goes to a purchase price variance role. Split by
-  quantity on hand at the bill's instant, computed by the kernel, not the clerk.
+  quantity on hand at the bill's instant, computed by the kernel, not the clerk. **Superseded 2026-12-11 (owner, INV
+  D5, [ruling](../execution/rulings/2026-12-11-owner-decisions.md)):** the whole difference posts to purchase price
+  variance at match (ADR-0093's 2026-12-11 amendment); whether the share on stock still on hand goes to stock instead
+  is an open accountant question.
 - **Supplier return**: a document from a goods receipt line (quantity <= received - already returned on that line,
   and <= stock on hand at the location, the kernel's negative-stock rule). It posts a stock
   issue (new posting role `supplierReturn` in the inventory kernel, Critical) valued at the receipt line's cost,

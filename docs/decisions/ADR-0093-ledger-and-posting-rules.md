@@ -116,11 +116,11 @@ recoverability are tax-lane data, not this ADR, and a company can change them. H
 New platform tables in `db/migrations` (number taken at merge per MIGRATION-RULE).
 
 - **Entry:** entry ID; company; currency (ISO 4217 code); accounting date; recorded time; kind
-  (`posting | recognition | repost | reclass | opening | manual`; a re-route is a `repost` with reason "not delivered"); source type ID, record ID and source version
+  (`posting | recognition | repost | reclass | opening | manual`; a re-route is a `repost` with reason "not delivered"; *amended 2026-12-11, D1:* plus `exchange` and `revaluation`, see the 2026-12-11 amendment); source type ID, record ID and source version
   (null for manual and opening-balance entries); rule ID and version; map version; reason code; per-company entry
   number (§7); inputs digest.
 - **Line:** entry ID; line number; account ID; role ID; qualifier; side (`D` or `C`); currency (ISO 4217 code);
-  amount as a positive `bigint` count of that currency's minor units; **counterparty party ID** (reserved, nullable); **dimension-set ID** (nullable, scoped to the line's tenant, environment and company).
+  amount as a positive `bigint` count of that currency's minor units (*amended 2026-12-11, D1:* plus a home amount; a home-only line carries amount 0, see the 2026-12-11 amendment); **counterparty party ID** (reserved, nullable); **dimension-set ID** (nullable, scoped to the line's tenant, environment and company).
 - **Cost objects (X21, 2026-11-29).** A posting may bind one declared header or line relation to an active company-owned type.
   Its target entity ID and record UUID form the canonical `costObject` member in that company's immutable interned set.
   Income and expense lines admit the member. Empty optional links produce SQL NULL. An unreadable assignment refuses.
@@ -131,9 +131,12 @@ New platform tables in `db/migrations` (number taken at merge per MIGRATION-RULE
   table; the line's currency must equal the entry's. A source amount finer than the currency's minor unit is never
   rounded: it holds as "unrepresentable amount". The one computed split is recognition: earned through day D is
   floor(total x elapsed days / total days) in BigInt, and the last period takes the remainder, so a replay is
-  bit-identical.
+  bit-identical. *(Amended 2026-12-11, D1:* conversion is a second computed rounding: each line's home amount is
+  `round_half_even(amount × rate)` in the home currency's minor units, the residue on one home-only
+  `rounding_difference` line; a source amount finer than its own currency's minor unit still holds. See the
+  2026-12-11 amendment.)
 - **Storage invariants, checked before commit by a deferred constraint trigger:** one currency per entry, at least two
-  lines, debits equal credits, every amount positive, every line's account belongs to the entry's company. A trigger
+  lines, debits equal credits, every amount positive (*amended 2026-12-11, D1:* a home-only line's amount is 0), every line's account belongs to the entry's company. A trigger
   refuses UPDATE and DELETE on both tables, and those privileges are revoked from every role.
 - **Writers.** Only SECURITY DEFINER functions with `search_path = pg_catalog, pg_temp`; no runtime table grants;
   RLS on; the stored company is checked. Tenant workflows, rules, imports and generic CRUD cannot write these facts.
@@ -314,7 +317,7 @@ earnings" row. Aging comes from subledger open items, never the GL.
 
 | §12.9 word | Ruling | Checked by |
 | --- | --- | --- |
-| Double entry | One currency per entry, debits equal credits, positive amounts, two or more lines | Deferred storage trigger; red tests per check |
+| Double entry | One currency per entry, debits equal credits, positive amounts (*amended 2026-12-11, D1:* home-only lines carry 0), two or more lines | Deferred storage trigger; red tests per check |
 | Periods / close | Closed-through date; close waits for "posted through" | Lock-order and close tests; two companies |
 | Posting and reversal | Desired minus posted; correction only by a new entry, re-post or reclass | Append-only trigger; unique key |
 | Currency | Separate per currency; `currency_clearing` per currency; no rate, no gain or loss (**superseded 2026-12-11, D1:** a rate per entry, a home amount per line, realised and unrealised gain or loss; see the 2026-12-11 amendment) | Storage check; compiler one-currency rule |
@@ -421,41 +424,59 @@ Billing-origin advance periods retain §1's deferral treatment and await the def
 ### 2026-11-29 amendment to §§1, 3 and 6 · Stock-origin journal entries
 
 - **§1.** A company may opt in after books start with zero movements and zero balances on its designated asset and receipt-clearing accounts. Only enrolled companies may automatically recognize inventory value and cost of sales. Stock quantities and immutable book-cost facts remain separate. QuickBooks receives the resulting journal entries only.
-- **§3.** The dedicated clearing account is designated by account ID within the company. Receipts debit the asset and credit clearing. An issue may debit cost of sales and credit the asset. Direct payable counters for inventory asset and cost of sales are refused in every company. A matched bill may debit only the original clearing entitlement for its exact base plus frozen non-recoverable tax, including PST/RST. A difference requires separate confirmed resolution.
+- **§3.** The dedicated clearing account is designated by account ID within the company. Receipts debit the asset and credit clearing. An issue may debit cost of sales and credit the asset. Direct payable counters for inventory asset and cost of sales are refused in every company. A matched bill may debit only the original clearing entitlement for its exact base plus frozen non-recoverable tax, including PST/RST. A difference requires separate confirmed resolution. **Overturned 2026-12-11 (owner, INV D5), see below.**
 - **§6.** One stock transaction owes one auditable disposition. An entry uses the complete frozen evidence and the common writer. A full reversal mirrors the original stored lines. Every writer touching a designated asset or clearing account in either direction must read a matching obligation or entitlement claimed in that transaction. Outstanding entitlements protect the original account through remaps.
 
-### 2026-12-11 amendment to the owner answers, §§1, 3, 4 and 11 · Conversion, production and bill variance
+### 2026-12-11 amendment to the owner answers, §§1, 3, 4 and 9 · Conversion, production and bill variance
 
 Owner reply 2026-12-11 ~03:03Z, verbatim: "Yes, all as recommended" (answering: "Do you approve converting
 foreign-currency amounts into Canadian dollars, and the other four calls?"). Recorded in the owner-decision addenda of
 `docs/execution/reviews/GL-CLOSE-FX-DESIGN-design-read.md` and `INV-VALUATION-DESIGN-design-read.md` (their
-`packet/<X>` branches); designs `docs/design-notes/GL-CLOSE-FX.md` §9 D1 and `INV-VALUATION.md` D7, D8 and D5.
+`packet/<X>` branches); designs `docs/design-notes/GL-CLOSE-FX.md` §9 D1 and `INV-VALUATION.md` D5 and its work in
+progress and labour section. Ruling file: `docs/execution/rulings/2026-12-11-owner-decisions.md`.
 
 - **Conversion (GL-CLOSE-FX D1, signed; one-way door on money).** This reverses the owner's 2026-11-24 ruling
-  "Currencies stay separate in v1, with no conversion" (Context, owner answers) and §11's Currency row. A company has
+  "Currencies stay separate in v1, with no conversion" (Context, owner answers) and §9's Currency row. A company has
   one home currency (`ledger_companies.home_currency`, MULTI-ENTITY ME-1a), frozen at its first entry. Every entry
-  carries one rate to the home currency and every line a home amount that the writer computes; callers never supply
-  home amounts for ordinary lines. The entry's rounding residue is one home-only line to a rounding role, refused
-  above ⌈lines/2⌉ minor units. Settling a foreign open item posts realised gain or loss as a line of the settling
-  entry, or as one `exchange` entry in the apply's transaction; this amends "pure allocation emits no journal entry"
-  for foreign items only. Partial settlement uses §4's cumulative form: released home through application k =
-  floor(carried home × cumulative applied / item total), each release is the difference, the last takes the
-  remainder. Period-end revaluation posts unrealised gain or loss. One currency per entry, door 1's minor-unit money
-  form and the append-only kernel are unchanged. Plan §2.3's "multi-currency" launch exclusion is amended to match.
+  carries one rate to the home currency and every line a home amount that the writer computes exactly (numeric in
+  SQL, BigInt in the oracle): `home = round_half_even(amount × rate × 10^(home exponent − currency exponent))`.
+  Half-even is the conversion rule, a second computed rounding beside §4's floor for recognition. Callers never
+  supply home amounts for ordinary lines. The entry's home rounding residue is one home-only line to the existing,
+  ratified `rounding_difference` role (§3), refused above ⌈lines/2⌉ minor units. Settling a foreign open item posts
+  realised gain or loss as a line of the settling entry, or as one `exchange` entry in the apply's transaction; for
+  foreign items only, this amends "Pure allocation emits no journal entry" (`docs/design-notes/LEDGER-REPORTS-1.md`,
+  X37 import row, annotated there). Partial settlement uses §4's cumulative form: released home through application
+  k = floor(carried home × cumulative applied / item total), each release is the difference, the last takes the
+  remainder. Period-end revaluation posts unrealised gain or loss as one `revaluation` entry per currency. Stock
+  cost pools stay per cost currency; conversion and revaluation never touch inventory or work in progress (ADR-0067's
+  "no FX or cross-currency total" stands, annotated there). Plan §2.3's "multi-currency" launch exclusion is amended
+  to match.
+- **What changes in §4 and §9 (door 1's form is kept, its positivity is widened).** Two entry kinds are added:
+  `exchange` (realised) and `revaluation` (unrealised). A home-only line (the one rounding line, and the gain or loss
+  lines of `exchange` and `revaluation` entries) carries transaction amount 0 and its money in the home amount; no
+  other line may carry 0, and every other line's amount stays positive. §4's kind list, line amount, money and storage
+  invariant bullets and §9's Double entry row are annotated inline to match. Door 1's whole-number minor-unit amount
+  with a separate side marker, one currency per entry and the append-only kernel are unchanged.
 - **Work in progress and labour (INV-VALUATION; extends the 2026-11-29 amendment, which covered inventory value and
   cost of sales only).** An enrolled company may also carry production: an issue to a work order debits work in
   progress and credits the inventory asset; approved labour on a work order debits work in progress and credits a
-  labour-applied expense contra at its frozen time cost, with no overhead in v1 (D8); completion moves work in
-  progress to finished stock at what went in, proportional to the remaining planned quantity, the last completion or
-  close taking the rest, and a residual with nothing completed goes to production variance (D7). The same §6
-  disposition, common writer and protected-account rules apply.
-- **Bill differs from receipt (INV D5; overturns X22 v1's exact match and the 2026-11-29 §3 sentence "A difference
-  requires separate confirmed resolution").** At bill match the original clearing entitlement is still cleared
-  exactly, and the difference between the bill line (base plus frozen non-recoverable tax) and that entitlement posts
-  to a purchase price variance role in the bill's own entry. One bill line to one receipt entitlement, full quantity
-  (X22 Q3), stays. The variance is shown in the issue review and confirmed; above an owner-set threshold (Recommended
-  preset) it needs approval, under the one PROCURE-TO-PAY match rule. Direct payable counters to the inventory asset
-  or cost of sales stay refused.
+  labour-applied contra at its frozen time cost; completion moves work in progress to finished stock. The same §6
+  disposition, common writer and protected-account rules apply. This supersedes X22's neutral-convert contract
+  ("A conversion never books a P&L leg", X22 cross-lane addendum) for records with labour or partial completion; a
+  build with no labour and one completion may still be neutral (INV-VALUATION read, amendment 26).
+- **Bill differs from receipt (INV D5; overturns X22 v1's exact match, X22 A12's "Keep the exact match tolerance",
+  X22 Q3's "exact base" and the 2026-11-29 §3 sentence "A difference requires separate confirmed resolution").** At
+  bill match the original clearing entitlement is still cleared exactly, and the difference between the bill line
+  (base plus frozen non-recoverable tax) and that entitlement posts to a purchase price variance role in the bill's
+  own entry. One bill line to one receipt entitlement, full quantity (X22 Q3), stays. The variance is shown in the
+  issue review and confirmed; above an owner-set threshold (Recommended preset) it needs approval, under the one
+  PROCURE-TO-PAY match rule. Direct payable counters to the inventory asset or cost of sales stay refused.
+- **Accountant questions stay open (not answered by this amendment):** INV-VALUATION D3 (lots and serials under
+  average cost), D5's split for stock still on hand (variance or stock), D7 (how completion relieves work in progress:
+  the design recommends proportional to the remaining planned quantity, the last completion or close taking the rest,
+  a residual with nothing completed to production variance), D8 (no overhead in v1; labour rate wage-only or
+  burdened), and where each new role sits on the P&L. The recommendations are the build default until answered.
 - **Not ratified by this amendment:** the permanent names of the new roles (purchase price variance, work in
-  progress, labour applied, production variance, inventory adjustment, exchange and rounding roles). Door 2 stands;
-  the owner ratifies the LEDGER-STARTER-3 table separately, and nothing that depends on an unratified role name merges.
+  progress, labour applied, production variance, inventory adjustment, and the exchange gain and loss roles). Door 2
+  stands; the owner ratifies the LEDGER-STARTER-3 table separately, and nothing that depends on an unratified role
+  name merges. The rounding line uses the existing `rounding_difference` role and needs no new name.

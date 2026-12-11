@@ -21,7 +21,9 @@ financial posting or accounting authority follows.
 Amend ADR-0017's “Compute nothing”, unsupported valuation and compiler ban on
 all movement-derived monetary artifacts: the registered valuation read model
 may combine movement quantities/lineage with captured source costs. Movement
-money fields and monetary stock-count evidence remain forbidden. Receipt cost
+money fields and monetary stock-count evidence remain forbidden (_amended 2026-12-11, INV D4:_ a person-entered
+cost on a count gain is stored only on the gain's frozen cost fact, with its evidence, never on the count document or
+the movement; see the 2026-12-11 amendment). Receipt cost
 immutability, explicit absence and quantity-only posting stay unchanged.
 There are no kernel layers and no persisted value on movements or balances.
 **Amended 2026-12-11 (owner):** an enrolled FIFO company stores cost layers; see the 2026-12-11 amendment.
@@ -30,7 +32,9 @@ Compute moving averages per item, legal entity and currency; aggregate
 locations. Unknown inflows have unvalued quantity. Outflows relieve at the
 average at their effective time, in the kernel's frozen movement order.
 Currency and unknown-coverage pools relieve proportionately; no FX or
-cross-currency total is permitted. Compensations invert original relief.
+cross-currency total is permitted (_stands after 2026-12-11:_ ADR-0093's conversion applies to journal lines only;
+pools stay per cost currency and FX revaluation never touches inventory or work in progress, INV-VALUATION read
+amendment 37). Compensations invert original relief.
 Exact rational arithmetic rounds only when displayed. A read with incomplete
 cost coverage discloses the unknown quantity and cannot claim a complete value
 or margin. Item Lists retain one row/item/company and label each currency's
@@ -77,12 +81,11 @@ the corresponding journal entry. Previously confirmed costs remain immutable.
 Owner reply 2026-12-11 ~03:03Z, verbatim: "Yes, all as recommended" (answering: "Do you approve converting
 foreign-currency amounts into Canadian dollars, and the other four calls?"). Recorded in the owner-decision addendum
 of `docs/execution/reviews/INV-VALUATION-DESIGN-design-read.md` (branch `packet/INV-VALUATION-DESIGN`); design
-`docs/design-notes/INV-VALUATION.md` §2 and D4.
+`docs/design-notes/INV-VALUATION.md` §2 and D4. Ruling file: `docs/execution/rulings/2026-12-11-owner-decisions.md`.
 
 - **Stored layers (amends "There are no kernel layers and no persisted value on movements or balances").** An
   enrolled company whose costing method is FIFO stores one cost layer per valued inflow movement, keyed by (pool,
-  inflow movement). An outflow consumes the oldest remaining layer first (for a tracked item, the oldest layer of the
-  lot or serial issued) and records layer, quantity and minor units per consumption; a layer that empties relieves
+  inflow movement). An outflow consumes the oldest remaining layer first and records layer, quantity and minor units per consumption; a layer that empties relieves
   exactly its remaining cents; a mirror restores the same layers it consumed. A receipt reversal whose layer is
   part-consumed refuses. The layer projection is reconciled in the posting transaction. This is a one-way door on
   stored money. Moving-average companies, unenrolled companies and the public operational estimate are unchanged,
@@ -90,6 +93,10 @@ of `docs/execution/reviews/INV-VALUATION-DESIGN-design-read.md` (branch `packet/
 - **Count and adjustment gains (INV D4; overturns X22's "An ordinary unpriced gain is held for cost evidence" and,
   for gains only, the 2026-11-29 hold on unknown coverage).** A gain is valued automatically at the pool's current
   average (moving average) or the newest layer's unit cost (FIFO). An empty pool needs a cost entered by a person
-  holding `inventory.cost.enter`; otherwise the gain is held as before.
-- The accountant questions recorded in the read (method policy, P&L placement of the new roles) stay open. Role
+  holding `inventory.cost.enter`, stored on the gain's frozen cost fact (cost source `entered`) with its evidence;
+  otherwise the gain is held as before. This amends X22 A11 and Q2 for gains only; every other unknown-cost fact
+  still holds.
+- The accountant questions recorded in the read stay open: method policy (D1), lots and serials under each method
+  (D3; the design's recommendation, FIFO consuming the oldest layer of the lot or serial issued, is not approved
+  here), and P&L placement of the new roles. Role
   names are not ratified here (ADR-0093 door 2; LEDGER-STARTER-3).
