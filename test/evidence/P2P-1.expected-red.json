@@ -725,6 +725,57 @@
           "expected": "a progress link over the order link was bound"
         }
       ]
+    },
+    {
+      "name": "p2p1-remaining-malformed",
+      "claim": "I4: a malformed remaining quantity refuses; it never reads as no cap.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "      remaining === null &&\n",
+      "replacement": "      false &&\n",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "I4: a malformed remaining quantity refuses MATCH_INPUT_INVALID, never switches the cap off",
+          "expected": "a remaining quantity of -5 was evaluated"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-cap-per-order-line",
+      "claim": "I4: lines without a delivery are capped per order line; two order lines never share one cap.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "        ? `order\\u0000${line.order.lineId}`\n",
+      "replacement": "        ? 'order'\n",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "I4: two freight lines on two different order lines each take their own cap",
+          "expected": "two freight lines on two order lines were refused as one cap"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-undercharge-limit-strict",
+      "claim": "An undercharge sum exactly at the document limit is within; only beyond it holds.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "      (tolerance.holdFavourable && favourableMinor > documentLimit))\n",
+      "replacement": "      (tolerance.holdFavourable && favourableMinor >= documentLimit))\n",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "an undercharge sum exactly at the document limit is within, favourable holds on",
+          "expected": "an undercharge sum exactly at the document limit held"
+        }
+      ]
     }
   ]
 }

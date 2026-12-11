@@ -582,6 +582,53 @@ test('I4: the cap is summed per source line: two lines over one delivery line re
   );
 });
 
+test('I4: a malformed remaining quantity refuses MATCH_INPUT_INVALID, never switches the cap off', () => {
+  for (const remainingQuantity of ['-5', '1e3', 'eighty'])
+    assert.equal(
+      refused(
+        doc([goods('a', '100', '10.00', '10.00', { remainingQuantity })]),
+        `a remaining quantity of ${remainingQuantity} was evaluated`,
+      ).code,
+      'MATCH_INPUT_INVALID',
+    );
+});
+
+test('I4: two freight lines on two different order lines each take their own cap', () => {
+  const freight = (lineId: string, orderLine: string) =>
+    goods(lineId, '1', '5.00', '5.00', {
+      lineClass: 'freight',
+      delivery: null,
+      order: { lineId: orderLine, unitPrice: '5.00', currency: 'CAD' },
+      remainingQuantity: '1',
+    });
+  const result = matchVariance(
+    doc([freight('f1', 'o-f1'), freight('f2', 'o-f2')]),
+  );
+  assert.ok(
+    result.ok && result.outcome === 'within',
+    'two freight lines on two order lines were refused as one cap',
+  );
+});
+
+test('an undercharge sum exactly at the document limit is within, favourable holds on', () => {
+  // -25.00 against a 25.00 document limit.
+  const result = evaluated(
+    doc([goods('b', '10', '7.50', '10.00')], {
+      tolerance: tolerance({
+        documentAbsoluteMinor: 2500n,
+        absoluteCurrency: 'CAD',
+        holdFavourable: true,
+      }),
+    }),
+  );
+  assert.equal(result.totalVarianceMinor, -2500n);
+  assert.equal(
+    result.outcome,
+    'within',
+    'an undercharge sum exactly at the document limit held',
+  );
+});
+
 test('malformed input refuses MATCH_INPUT_INVALID: a line named twice, a negative limit, a version or revision not a whole number from 1', () => {
   const line = goods('a', '1', '1.00', '1.00');
   assert.equal(
