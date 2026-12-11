@@ -2,7 +2,9 @@
 /**
  * FAB-GAPS-3-S1 on PostgreSQL (docs/design-notes/FAB-GAPS-3.md §2-§3).
  * F2: a work order's "Done hours" counts only its visits in stage Done, by
- * state ID, live on the next read after a Finish. Amendment 3: a line fill
+ * state ID, live on the next read after a Finish; "Long finished hours"
+ * counts visits in Done or Billed over five hours (review follow-up 3: two
+ * stages and a condition). Amendment 3: a line fill
  * inserts through the line type's own create, so a fill that would pass a
  * total's line maximum is refused whole and writes no line (the reason the
  * F1 table classifies line fill `none`).
@@ -34,6 +36,7 @@ import {
 
 const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
 const DONE_HOURS = `${NS}:field.custom_work_order_done_hours`;
+const LONG_HOURS = `${NS}:field.custom_work_order_long_finished_hours`;
 const url = (connection: {
   user?: unknown;
   host?: unknown;
@@ -53,8 +56,15 @@ test(
           kind: 'declareLifecycle',
           entity: VISIT,
           initial: 'Planned',
-          states: [{ label: 'Planned' }, { label: 'Done' }],
-          transitions: [{ label: 'Finish', from: 'Planned', to: 'Done' }],
+          states: [
+            { label: 'Planned' },
+            { label: 'Done' },
+            { label: 'Billed' },
+          ],
+          transitions: [
+            { label: 'Finish', from: 'Planned', to: 'Done' },
+            { label: 'Bill', from: 'Done', to: 'Billed' },
+          ],
         },
         {
           kind: 'addDerivedValue',
@@ -67,6 +77,23 @@ test(
             operator: 'sum',
             aggregandFieldId: v('hours'),
             stages: ['Done'],
+          },
+        },
+        // Review follow-up 3: two stages (one any group) and a condition.
+        {
+          kind: 'addDerivedValue',
+          schemaVersion: 'v6',
+          entity: ORDER,
+          value: {
+            kind: 'total',
+            label: 'Long finished hours',
+            relationId: LINK,
+            operator: 'sum',
+            aggregandFieldId: v('hours'),
+            where: [
+              { fieldId: v('hours'), operator: 'greaterThan', value: '5' },
+            ],
+            stages: ['Done', 'Billed'],
           },
         },
       ],
@@ -101,7 +128,7 @@ test(
             },
             relations: { [LINK]: order.recordId },
           });
-        const doneHours = async () => {
+        const totals = async () => {
           const page = await world.runtime.entry.run(manager, (view) =>
             world.runtime.queryGateway.invoke(view, {
               schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -114,19 +141,42 @@ test(
             }),
           );
           assert.equal(page.records.length, 1, JSON.stringify(page));
-          return canonical(page.records[0]!.values[DONE_HOURS]);
+          const values = page.records[0]!.values;
+          return [canonical(values[DONE_HOURS]), canonical(values[LONG_HOURS])];
         };
         const cut = await visit('8');
-        await visit('4');
-        assert.equal(await doneHours(), '0', 'a Planned visit was counted');
-        await succeeded('custom_visit_action_finish', {
+        const trim = await visit('4');
+        assert.deepEqual(
+          await totals(),
+          ['0', '0'],
+          'a Planned visit was counted',
+        );
+        const finished = await succeeded('custom_visit_action_finish', {
           recordId: cut.recordId,
           expectedRevision: cut.revision,
         });
         assert.equal(
-          await doneHours(),
+          (await totals())[0],
           '8',
           'the Done visit was not counted, or a Planned one was',
+        );
+        await succeeded('custom_visit_action_finish', {
+          recordId: trim.recordId,
+          expectedRevision: trim.revision,
+        });
+        assert.deepEqual(
+          await totals(),
+          ['12', '8'],
+          'the condition did not hold the 4-hour Done visit out of the two-stage total',
+        );
+        await succeeded('custom_visit_action_bill', {
+          recordId: finished.recordId,
+          expectedRevision: finished.revision,
+        });
+        assert.deepEqual(
+          await totals(),
+          ['4', '8'],
+          'a Billed visit left the Done-or-Billed total, or stayed in Done',
         );
       } finally {
         await runtime.close();

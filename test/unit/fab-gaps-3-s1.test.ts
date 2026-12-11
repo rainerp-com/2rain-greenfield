@@ -26,6 +26,7 @@ import {
   CustomizationPatchSchema,
   customizationTargets,
   draftingSystemPrompt,
+  preparePatchForRecording,
 } from '../../packages/customization/src/index.js';
 import {
   DRAFTER_KINDS,
@@ -42,6 +43,17 @@ import {
   workOrderAuthored,
   type Authored,
 } from '../helpers/filtered-aggregates-fixture.js';
+import {
+  billWorkOrder,
+  DOCGEN_BILL,
+  docgenBillPosting,
+  docgenBillTypes,
+} from '../helpers/docgen-fixture.js';
+import {
+  applyChain as applyLineStockChain,
+  hostChange,
+  lineStockMember,
+} from '../helpers/line-stock-fixture.js';
 import {
   materialsPatches,
   MATERIALS,
@@ -214,7 +226,7 @@ test('FAB-GAPS-3-S1 F1: a clock, a work log and a booking insert nothing; Raise 
       revision as unknown as { documentGenerations: { target: object }[] }
     ).documentGenerations.map((g) => ({
       ...g,
-      target: { ...g.target, kind: 'bill' },
+      target: { ...g.target, kind: 'forged' },
     })),
   } as unknown as typeof revision;
   assert.deepEqual(
@@ -396,7 +408,7 @@ test('FAB-GAPS-3-S1 F2: a stage moved outside the record’s own actions is refu
   );
   assert.deepEqual(refused, {
     status: 'refused',
-    message: `A total cannot count Visit by stage: ${movedStage.movedBy!} moves its stage outside its own actions.`,
+    message: `A total cannot count Visit by stage: the ${movedStage.movedBy!.split(':capability.').pop()!.replaceAll('_', ' ')} action moves its stage outside its own actions.`,
   });
   // Amendment 6: a stage the type no longer has refuses, never counts zero.
   const gone = structuredClone(authored);
@@ -504,4 +516,215 @@ test('FAB-GAPS-3-S1 F3: the drafter steers phases to a record linked to its pare
     (nested as { message: string }).message,
     'A line table cannot have its own line table: make it a record type that links here, and add its lines there.',
   );
+});
+
+// ------------------------------------------- review follow-ups (2026-12-11) ----
+
+const CHANGE_ORDER = `${NS}:entity.custom_change_order`;
+const CHANGE_ORDER_LINK = `${NS}:relation.custom_change_order_work_order`;
+
+test('FAB-GAPS-3-S1 F1 (follow-up 2): a Project with a Bill button keeps its stage totals; Bill inserts its invoice and lines', () => {
+  const b = DOCGEN_BILL;
+  const recorded = (members: readonly unknown[], on: Authored) => {
+    const outcome = applyCustomizationPatches(
+      on,
+      members.map((member) =>
+        preparePatchForRecording(CustomizationPatchSchema.parse(member)),
+      ),
+    );
+    assert.ok(outcome.status === 'applied', JSON.stringify(outcome));
+    return outcome.authored as Authored;
+  };
+  let authored = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Authored;
+  authored = recorded(
+    [
+      {
+        kind: 'changeSet',
+        patches: [...docgenBillTypes().patches, ...docgenBillPosting()],
+      },
+    ],
+    authored,
+  );
+  authored = recorded([billWorkOrder()], authored);
+  authored = recorded(
+    [
+      {
+        kind: 'changeSet',
+        patches: [
+          {
+            kind: 'addRecordType',
+            label: 'Change order',
+            companyOwnership: 'entityOwned',
+            fields: [
+              { label: 'Name', type: 'text', required: true },
+              {
+                label: 'Price change',
+                type: 'decimal',
+                scale: 2,
+                required: true,
+              },
+            ],
+          },
+          {
+            kind: 'addLink',
+            entity: CHANGE_ORDER,
+            label: 'Work order',
+            target: b.order,
+          },
+          {
+            kind: 'declareLifecycle',
+            entity: CHANGE_ORDER,
+            initial: 'Requested',
+            states: [
+              { label: 'Requested' },
+              { label: 'Approved' },
+              { label: 'Rejected' },
+            ],
+            transitions: [
+              { label: 'Approve', from: 'Requested', to: 'Approved' },
+              { label: 'Reject', from: 'Requested', to: 'Rejected' },
+            ],
+          },
+          total(b.order, {
+            kind: 'total',
+            label: 'Approved changes',
+            relationId: CHANGE_ORDER_LINK,
+            operator: 'sum',
+            aggregandFieldId: `${NS}:field.custom_change_order_price_change`,
+            stages: ['Approved'],
+          }),
+        ],
+      },
+    ],
+    authored,
+  );
+  // Without the bill row the Work order module is server-written and the
+  // Change order total refuses.
+  assert.equal(
+    refusalOf(authored),
+    'bound',
+    'a Bill button put the billed record’s stage totals under the server-written rule',
+  );
+  const revision = v6(authored);
+  const billOp = revision.operations.find(
+    (op) => op.operationId === b.operation,
+  )!;
+  assert.ok(billOp, 'the Bill button declares no operation');
+  assert.deepEqual(
+    capabilityInserts(billOp, revision),
+    { kind: 'entities', ids: [b.invoice, b.invoiceLines] },
+    'Bill does not insert exactly its invoice and the invoice lines',
+  );
+  const written = directlyWrittenEntityIds(revision);
+  assert.ok(written.has(b.invoice) && written.has(b.invoiceLines));
+});
+
+test('FAB-GAPS-3-S1 F2 (follow-up 3): two stages and a condition store one all of the condition and any of the stages, and bind', () => {
+  const billed = apply(
+    workOrderAuthored({
+      aggregates: false,
+      patches: [
+        {
+          kind: 'declareLifecycle',
+          entity: VISIT,
+          initial: 'Planned',
+          states: [
+            { label: 'Planned' },
+            { label: 'Done' },
+            { label: 'Billed' },
+          ],
+          transitions: [
+            { label: 'Finish', from: 'Planned', to: 'Done' },
+            { label: 'Bill', from: 'Done', to: 'Billed' },
+          ],
+        },
+      ],
+    }),
+    [
+      total(ORDER, {
+        kind: 'total',
+        label: 'Long finished hours',
+        relationId: LINK,
+        operator: 'sum',
+        aggregandFieldId: v('hours'),
+        where: [{ fieldId: v('hours'), operator: 'greaterThan', value: '5' }],
+        stages: ['Done', 'Billed'],
+      }),
+    ],
+  );
+  const field = `${NS}:field.custom_work_order_long_finished_hours`;
+  const rollup = (billed.rollups as Authored[]).find(
+    (entry) => entry.fieldId === field,
+  )!;
+  const machine = (billed.stateMachines as Authored[]).find(
+    (entry) => entry.entity.targetId === VISIT,
+  )!;
+  const id = (label: string) =>
+    (machine.states as Authored[]).find((s) => s.label === label)!.stateId;
+  assert.equal(rollup.filter.kind, 'all', JSON.stringify(rollup.filter));
+  const [condition, stages] = rollup.filter.terms as Authored[];
+  assert.equal(condition!.kind, 'comparison');
+  assert.equal(condition!.left.fieldId, v('hours'));
+  assert.equal(stages!.kind, 'any', 'two stages are not one any group');
+  assert.deepEqual(
+    (stages!.terms as Authored[]).map((term) => term.right.scalar.value),
+    [id('Done'), id('Billed')],
+  );
+  const bound = bindLineTotals(v6(billed));
+  assert.ok(bound.status === 'bound', JSON.stringify(bound));
+  const compiled = compileWorkOrders(billed);
+  assert.ok(
+    compiled.status === 'compiled',
+    JSON.stringify(compiled).slice(0, 800),
+  );
+});
+
+test('FAB-GAPS-3-S1 F1 (follow-up 3): a row narrows only when it states its stage moves; a real line-stock draft inserts its slip and slip lines', () => {
+  // The rule in capability-inserts.ts: every narrowed row states `moves`.
+  for (const [id, row] of Object.entries(CAPABILITY_INSERTS))
+    if (Object.values(row.variants).some((rule) => rule !== 'unknown'))
+      assert.ok(row.moves, `${id} is narrowed without stating its moves`);
+  const authored = shop();
+  const revision = v6(authored);
+  const clock = revision.operations.find(
+    (op) =>
+      op.effect.kind === 'registeredCapabilityEffect' &&
+      op.effect.capability.targetId === 'northstar.time:capability.entries',
+  )!;
+  const silent = {
+    ...CAPABILITY_INSERTS,
+    'northstar.time:capability.entries': {
+      variants: { '*': 'none' },
+      why: 'a row that does not state its moves',
+    },
+  } as typeof CAPABILITY_INSERTS;
+  assert.deepEqual(
+    capabilityInserts(clock, revision, silent),
+    { kind: 'unknown' },
+    'a row that does not state its moves was narrowed',
+  );
+  // A real release with "Lines take stock" (C-F1b on a real declareLineStock).
+  const chained = applyLineStockChain([hostChange(), lineStockMember()]);
+  assert.ok(chained.status === 'applied', JSON.stringify(chained));
+  const stock = v6(chained.authored as Authored);
+  const take = stock.operations.find(
+    (op) =>
+      op.operationId ===
+      `${NS}:operation.custom_repair_order_lines_stock_draft_take`,
+  )!;
+  assert.ok(take, 'the line-stock draft declares no take operation');
+  const slip = `${NS}:entity.custom_repair_order_lines_stock_slip`;
+  assert.deepEqual(
+    capabilityInserts(take, stock),
+    { kind: 'entities', ids: [slip, `${slip}_lines`] },
+    'a real line-stock draft does not insert its slip and slip lines',
+  );
+  const written = directlyWrittenEntityIds(stock);
+  for (const id of [slip, `${slip}_lines`])
+    assert.ok(written.has(id), `${id} is not server-written`);
+  // Every stage it moves is declared, so a stage total over its slip names it.
+  const stage = aggregateStageField(stock, slip, 'Ready slips');
+  assert.equal(stage?.movedBy, LINE_STOCK_DRAFT_CAPABILITY);
 });

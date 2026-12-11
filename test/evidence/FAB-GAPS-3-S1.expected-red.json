@@ -6,8 +6,8 @@
       "name": "fab3-f1-docgen-create-inserts",
       "claim": "C-F1a: Raise (docgen create) inserts the record type it creates, so a total over those records stays refused.",
       "file": "packages/canonical-model/src/capability-inserts.ts",
-      "original": "      variants: { create: 'generatedTarget' },",
-      "replacement": "      variants: { create: 'none' },",
+      "original": "        create: 'generatedTarget',\n        bill:",
+      "replacement": "        create: 'none',\n        bill:",
       "test": {
         "files": ["test/unit/fab-gaps-3-s1.test.ts"],
         "namePattern": "^(?:FAB\\-GAPS\\-3\\-S1 F1: a clock, a work log and a booking insert nothing; Raise inserts its record type; the default is module\\-wide|FAB\\-GAPS\\-3\\-S1 F1: totals beside a clock compile; a total over raised records still refuses)$"
@@ -27,19 +27,24 @@
     },
     {
       "name": "fab3-f1-line-stock-inserts",
-      "claim": "C-F1b: a line-stock draft inserts its slip header and slip lines.",
+      "claim": "C-F1b: a line-stock draft inserts its slip header and slip lines (a forged operation and a real declareLineStock release).",
       "file": "packages/canonical-model/src/capability-inserts.ts",
       "original": "    'northstar.inventory:capability.line_stock_draft': one(\n      'readBackAndLines',",
       "replacement": "    'northstar.inventory:capability.line_stock_draft': one(\n      'none',",
       "test": {
         "files": ["test/unit/fab-gaps-3-s1.test.ts"],
-        "namePattern": "^FAB\\-GAPS\\-3\\-S1 F1: a clock, a work log and a booking insert nothing; Raise inserts its record type; the default is module\\-wide$"
+        "namePattern": "^(?:FAB\\-GAPS\\-3\\-S1 F1: a clock, a work log and a booking insert nothing; Raise inserts its record type; the default is module\\-wide|FAB\\-GAPS\\-3\\-S1 F1 \\(follow\\-up 3\\): a row narrows only when it states its stage moves; a real line\\-stock draft inserts its slip and slip lines)$"
       },
       "kills": [
         {
           "file": "test/unit/fab-gaps-3-s1.test.ts",
           "name": "FAB-GAPS-3-S1 F1: a clock, a work log and a booking insert nothing; Raise inserts its record type; the default is module-wide",
           "expected": "a line-stock draft does not insert its slip and slip lines"
+        },
+        {
+          "file": "test/unit/fab-gaps-3-s1.test.ts",
+          "name": "FAB-GAPS-3-S1 F1 (follow-up 3): a row narrows only when it states its stage moves; a real line-stock draft inserts its slip and slip lines",
+          "expected": "a real line-stock draft does not insert its slip and slip lines"
         }
       ]
     },
@@ -130,6 +135,42 @@
           "file": "test/unit/fab-gaps-3-s1.test.ts",
           "name": "FAB-GAPS-3-S1 F2: a stage moved outside the record’s own actions is refused, and a stage it no longer has (amendment 5, 6)",
           "expected": "a stage the type no longer has was admitted"
+        }
+      ]
+    },
+    {
+      "name": "fab3-f1-docgen-bill-inserts",
+      "claim": "Follow-up 2: docgen bill inserts only its invoice document and the invoice lines, so a record with a Bill button keeps its stage totals.",
+      "file": "packages/canonical-model/src/capability-inserts.ts",
+      "original": "        create: 'generatedTarget',\n        bill: 'generatedTarget',\n",
+      "replacement": "        create: 'generatedTarget',\n",
+      "test": {
+        "files": ["test/unit/fab-gaps-3-s1.test.ts"],
+        "namePattern": "^FAB\\-GAPS\\-3\\-S1 F1 \\(follow\\-up 2\\): a Project with a Bill button keeps its stage totals; Bill inserts its invoice and lines$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/fab-gaps-3-s1.test.ts",
+          "name": "FAB-GAPS-3-S1 F1 (follow-up 2): a Project with a Bill button keeps its stage totals; Bill inserts its invoice and lines",
+          "expected": "a Bill button put the billed record’s stage totals under the server-written rule"
+        }
+      ]
+    },
+    {
+      "name": "fab3-f1-narrow-states-moves",
+      "claim": "Follow-up 3: a capability row narrows from unknown only when it states its stage moves (none or declared); otherwise it stays module-wide.",
+      "file": "packages/canonical-model/src/capability-inserts.ts",
+      "original": "  if (rule !== undefined && rule !== 'unknown' && row?.moves === undefined)",
+      "replacement": "  if (rule !== undefined && rule !== 'unknown' && row?.moves === null)",
+      "test": {
+        "files": ["test/unit/fab-gaps-3-s1.test.ts"],
+        "namePattern": "^FAB\\-GAPS\\-3\\-S1 F1 \\(follow\\-up 3\\): a row narrows only when it states its stage moves; a real line\\-stock draft inserts its slip and slip lines$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/fab-gaps-3-s1.test.ts",
+          "name": "FAB-GAPS-3-S1 F1 (follow-up 3): a row narrows only when it states its stage moves; a real line-stock draft inserts its slip and slip lines",
+          "expected": "a row that does not state its moves was narrowed"
         }
       ]
     }

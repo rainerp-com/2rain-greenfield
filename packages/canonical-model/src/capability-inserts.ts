@@ -10,12 +10,24 @@ import type { VersionedNormalizedApplicationPackage } from './schemas.js';
  * every tenant type under that refusal.
  *
  * Keyed by (capability ID, operation variant). Most capabilities have one
- * variant (`*`); docgen's one ID carries `create` (and, once X5-DOCGEN-2
- * lands, `bill`), read from the operation's declared generation.
+ * variant (`*`); docgen's one ID carries `create` and `bill` (X5-DOCGEN-2),
+ * read from the operation's declared generation.
  *
  * The default for a capability without a row, or an unlisted variant, is
  * `unknown` = today's module-wide rule (fail closed). A unit test lists every
  * capability ID the code base registers and fails until each has a row.
+ *
+ * The rule for narrowing (review follow-up 3): no row may be narrowed from
+ * `unknown` unless its capability declares every stage move it makes. A
+ * capability that declares no moves can still move a record's stage through
+ * the state writer (`record-state-move.ts` refuses an undeclared move only
+ * when the operation declares some move or the type carries an approval),
+ * without the parent lock a stage total needs, and `aggregateStageField`
+ * cannot see it. So a narrowed row states `moves`: `none` (it moves no
+ * stage; its executor does not use the state writer) or `declared` (every
+ * move is in the operation's `effect.transitions`, which
+ * `aggregateStageField` reads and refuses). A narrowed row without `moves`
+ * is read as `unknown` (fail closed).
  */
 export type CapabilityInserts =
   | { readonly kind: 'none' }
@@ -38,7 +50,8 @@ type Revision = Pick<
  *   generic transition, or inserts through the line type's generic create
  *   (which locks the parent and counts its lines).
  * - `generatedTarget`: the record type the operation's declared generation
- *   creates, and that type's own lines.
+ *   creates (`create`: its entity; `bill`: its invoice document), and that
+ *   type's own lines.
  * - `readBackAndLines`: the record type the operation reads back (its
  *   permission's resource), and that type's own lines.
  * - `unknown`: today's module-wide rule, stated explicitly.
@@ -49,11 +62,18 @@ export type CapabilityInsertRule =
 export interface CapabilityInsertRow {
   readonly variants: Readonly<Record<string, CapabilityInsertRule>>;
   readonly why: string;
+  /** Required to narrow from `unknown` (follow-up 3; see the module note). */
+  readonly moves?: 'none' | 'declared';
 }
 
-const one = (rule: CapabilityInsertRule, why: string): CapabilityInsertRow => ({
+const one = (
+  rule: CapabilityInsertRule,
+  why: string,
+  moves?: 'none' | 'declared',
+): CapabilityInsertRow => ({
   variants: { '*': rule },
   why,
+  ...(moves ? { moves } : {}),
 });
 
 const MODULE_WIDE =
@@ -68,28 +88,37 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
     'northstar.time:capability.entries': one(
       'none',
       'clock in and out write platform.time_* only (0133)',
+      'none',
     ),
     'northstar.worklog:capability.entries': one(
       'none',
       'a work-log entry writes the work-log tables only (0134)',
+      'none',
     ),
     'northstar.booking:capability.commitments': one(
       'none',
       'a booking writes platform booking commitments; the host is only read',
+      'none',
     ),
     // ---- inserts through the generic line create (amendment 3) ----
     'northstar.runtime:capability.line-fill': one(
       'none',
-      'each line is inserted with the target line type’s own create definition: lockTotalledParents takes the header and counts its live lines (proven: test/postgres/fab-gaps-3-line-fill-maximum.test.ts)',
+      'each line is inserted with the target line type’s own create definition: lockTotalledParents takes the header and counts its live lines (proven: test/postgres/fab-gaps-3-s1.test.ts)',
+      'none',
     ),
     // ---- inserts named record types ----
     'northstar.docgen:capability.generate': {
-      variants: { create: 'generatedTarget' },
-      why: 'create: the generated record type and its lines; any other variant (bill, X5-DOCGEN-2) is unknown until classified',
+      variants: {
+        create: 'generatedTarget',
+        bill: 'generatedTarget',
+      },
+      why: 'create: the generated record type and its lines; bill (X5-DOCGEN-2): the invoice document and its lines, drafted through the open-item supply API; the source is only read; any other variant is unknown',
+      moves: 'none',
     },
     'northstar.inventory:capability.line_stock_draft': one(
       'readBackAndLines',
       'drafts the slip header and its slip lines',
+      'declared',
     ),
     // ---- first-party writers: explicit module-wide (amendment 4) ----
     'northstar.custody:capability.record': one(
@@ -252,6 +281,9 @@ export function capabilityInserts(
     row && variant !== undefined && Object.hasOwn(row.variants, variant)
       ? row.variants[variant]
       : undefined;
+  // Follow-up 3: a row narrows only when it states its stage moves.
+  if (rule !== undefined && rule !== 'unknown' && row?.moves === undefined)
+    return { kind: 'unknown' };
   switch (rule) {
     case 'none':
       return { kind: 'none' };
@@ -261,12 +293,16 @@ export function capabilityInserts(
           revision as {
             documentGenerations?: readonly {
               readonly operationId: string;
-              readonly target: { readonly entityId?: string };
+              readonly target: {
+                readonly entityId?: string;
+                readonly documentEntityId?: string;
+              };
             }[];
           }
         ).documentGenerations ?? []
       ).find((g) => g.operationId === operation.operationId);
-      const target = generation?.target.entityId;
+      const target =
+        generation?.target.entityId ?? generation?.target.documentEntityId;
       return target
         ? { kind: 'entities', ids: withLines(revision, target) }
         : { kind: 'unknown' };

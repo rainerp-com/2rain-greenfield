@@ -549,6 +549,15 @@ export function aggregateStageField(
   });
 }
 
+/**
+ * An owner's words for a capability ID (review follow-up 6): the line-stock
+ * draft capability reads "the line stock draft action", never its raw ID.
+ */
+export function capabilityWords(capabilityId: string): string {
+  const local = capabilityId.split(':capability.').pop() ?? capabilityId;
+  return `the ${local.replace(/[_.-]+/gu, ' ').trim()} action`;
+}
+
 function stageTerm(
   term: Extract<ValidationPredicate, { kind: 'comparison' }>,
   stage: AggregateStageField | undefined,
@@ -564,7 +573,7 @@ function stageTerm(
       ? `A total counts ${stage.typeLabel} by its own stage only.`
       : 'The records this total counts have no stages to count by.';
   if (stage.movedBy)
-    return `A total cannot count ${stage.typeLabel} by stage: ${stage.movedBy} moves its stage outside its own actions.`;
+    return `A total cannot count ${stage.typeLabel} by stage: ${capabilityWords(stage.movedBy)} moves its stage outside its own actions.`;
   if (
     (term.operator !== 'equal' && term.operator !== 'notEqual') ||
     right.kind !== 'literal' ||
