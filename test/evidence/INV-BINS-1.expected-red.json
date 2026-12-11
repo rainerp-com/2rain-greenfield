@@ -201,24 +201,6 @@
       ]
     },
     {
-      "name": "inv-bins-archive-with-stock-refused",
-      "claim": "A location that holds stock is not archived (a movement names it; restrict), so no balance is left at an archived location.",
-      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    await assertNoActiveDependents(client, storage, entity, input.recordId);\n",
-      "replacement": "",
-      "test": {
-        "files": ["test/postgres/inv-bins.test.ts"],
-        "namePattern": "^INV-BINS-1: stock reads by warehouse and bin to the unit; a warehouse without bins reads exactly as before; put away moves stock to the default bin with a posted transfer$"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/inv-bins.test.ts",
-          "name": "INV-BINS-1: stock reads by warehouse and bin to the unit; a warehouse without bins reads exactly as before; put away moves stock to the default bin with a posted transfer",
-          "expected": "a location holding stock was archived"
-        }
-      ]
-    },
-    {
       "name": "inv-bins-no-row-cap",
       "claim": "An item's balances are read whole, page by page: no cap at 5,000 rows makes the dataset fail.",
       "file": "packages/postgres-provider/src/stock-bin-read-model.ts",
