@@ -534,40 +534,43 @@ test('AI-EMPLOYEE-S1: an AI employee acts across operations, attributed, under t
         async () => {
           const employee = await ai.open(BUYER, rae, COMPANY);
           await ai.setState(OWNER, rae, 'stop');
-          // The host path: the policy gateway asks may_act, which reads the
-          // switch, on the issuance opened before the stop.
-          assert.equal(
-            await employee.entry.run(BUYER, (view) =>
-              world.runtime.operationGateway.previewTaskEligibility(
-                view,
-                [op('purchase_order_line_create')],
-                COMPANY,
+          try {
+            // The host path: the policy gateway asks may_act, which reads the
+            // switch, on the issuance opened before the stop.
+            assert.equal(
+              await employee.entry.run(BUYER, (view) =>
+                world.runtime.operationGateway.previewTaskEligibility(
+                  view,
+                  [op('purchase_order_line_create')],
+                  COMPANY,
+                ),
               ),
-            ),
-            'ineligible',
-            'a stopped AI employee was still eligible on the host path',
-          );
-          await assert.rejects(
-            ai.open(BUYER, rae, COMPANY),
-            /ai_employee\.stopped/u,
-            'a stopped AI employee was issued',
-          );
-          // In SQL, whatever the host does: an accepted write naming the
-          // stopped AI is refused in its own transaction.
-          await assert.rejects(
-            admin.query(
-              `INSERT INTO platform.trust_action_invocations
-               SELECT (jsonb_populate_record(NULL::platform.trust_action_invocations,
-                 to_jsonb(i) || jsonb_build_object('invocation_id', gen_random_uuid(),
-                   'delegation_id', $2::uuid, 'approving_human_id', NULL))).*
-                 FROM platform.trust_action_invocations i
-                WHERE execution_principal_id = $1 AND outcome = 'SUCCEEDED' LIMIT 1`,
-              [rae, employee.issuanceId],
-            ),
-            /ai_employee\.stopped/u,
-            'a write was accepted after the off switch',
-          );
-          await ai.setState(OWNER, rae, 'resume');
+              'ineligible',
+              'a stopped AI employee was still eligible on the host path',
+            );
+            await assert.rejects(
+              ai.open(BUYER, rae, COMPANY),
+              /ai_employee\.stopped/u,
+              'a stopped AI employee was issued',
+            );
+            // In SQL, whatever the host does: an accepted write naming the
+            // stopped AI is refused in its own transaction.
+            await assert.rejects(
+              admin.query(
+                `INSERT INTO platform.trust_action_invocations
+                 SELECT (jsonb_populate_record(NULL::platform.trust_action_invocations,
+                   to_jsonb(i) || jsonb_build_object('invocation_id', gen_random_uuid(),
+                     'delegation_id', $2::uuid, 'approving_human_id', NULL))).*
+                   FROM platform.trust_action_invocations i
+                  WHERE execution_principal_id = $1 AND outcome = 'SUCCEEDED' LIMIT 1`,
+                [rae, employee.issuanceId],
+              ),
+              /ai_employee\.stopped/u,
+              'a write was accepted after the off switch',
+            );
+          } finally {
+            await ai.setState(OWNER, rae, 'resume');
+          }
           await ai.open(BUYER, rae, COMPANY);
         },
       );
