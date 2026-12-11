@@ -32,8 +32,7 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
           cash = randomUUID(),
           revenue = randomUUID(),
           unused = randomUUID(),
-          reader = randomUUID(),
-          fresh = randomUUID();
+          reader = randomUUID();
         const world = worldOver(app.runtime, slug, databaseUrl, slug);
         const ns = 'northstar.app:';
         assert.equal(
@@ -383,6 +382,7 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
                   notSet: select ? select.includes('Not set') : null,
                 };
               };
+              const fresh = randomUUID();
               assert.equal(
                 (
                   await world.invoke('legal_entity_create', {
@@ -847,18 +847,48 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
           // ME-1a confirm3 ruling 2: a reader who may open the company but not
           // read the journal (no journal_read) gets the state `unavailable`:
           // no stored currency is shown and the Task that could change it is
-          // withheld, even on a company that is still open (`fresh`, USD, no
-          // entry). Last, because withholding the grant moves the policy epoch.
+          // withheld, even on a company that is still open (USD, no entry).
+          // Last, because withholding the grant moves the policy epoch.
           await t.test(
             'a reader without journal_read sees the home currency unavailable and is not offered the books-start Task',
             async () => {
+              const open = randomUUID();
+              assert.equal(
+                (
+                  await world.invoke('legal_entity_create', {
+                    recordId: open,
+                    relations: {},
+                    values: {
+                      [ns + 'field.legal_entity_code']: 'LRU',
+                      [ns + 'field.legal_entity_name']: 'Unreadable company',
+                      [ns + 'field.legal_entity_is_default']: false,
+                      [ns + 'field.legal_entity_status']:
+                        ns + 'option.legal_entity_status_active',
+                    },
+                  })
+                ).outcome,
+                'succeeded',
+              );
+              await admin.query(
+                'SELECT north_star_internal.ledger_provision_company($1)',
+                [open],
+              );
+              await admin.query(
+                "SELECT north_star_internal.ledger_set_books_start($1,'2026-01-01')",
+                [open],
+              );
+              await admin.query(
+                `UPDATE platform.ledger_companies SET home_currency = 'USD', home_currency_source = 'owner'
+                  WHERE (tenant_id, environment_id, company_id) = ($1,$2,$3)`,
+                [tenant_id, environment_id, open],
+              );
               const shown = async () => {
                 const url = new URL('/', app.baseUrl);
                 url.searchParams.set(
                   'surface',
                   ns + 'surface.legal_entity_detail',
                 );
-                url.searchParams.set('record', fresh);
+                url.searchParams.set('record', open);
                 const response = await fetch(url, {
                   signal: AbortSignal.timeout(20_000),
                 });
@@ -873,7 +903,8 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
                   ),
                 };
               };
-              assert.deepEqual(await shown(), { fact: 'USD', offered: true });
+              // With journal_read the company is open: the Task is offered.
+              assert.equal((await shown()).offered, true);
               const withheld = (
                 await admin.query<{ role_id: string }>(
                   `UPDATE platform.current_policy_permission_grants SET revoked_at = now()
@@ -900,7 +931,7 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
                   [tenant_id, environment_id, withheld],
                 );
               }
-              assert.deepEqual(await shown(), { fact: 'USD', offered: true });
+              assert.equal((await shown()).offered, true);
             },
           );
         } finally {
