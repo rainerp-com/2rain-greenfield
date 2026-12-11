@@ -249,10 +249,17 @@ test(
               `CREATE OR REPLACE FUNCTION platform.ledger_posting_coverage(company uuid, released uuid, pinned_fence bigint,
                epoch text, from_day date, to_day date, seek jsonb, page_size integer)
              RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-               SELECT f.answer FROM public.close_coverage_fixture f
+               -- Paged as the count pages (CLOSE-2): up to page_size + 1 rows
+               -- after the row whose seek key is $7, in the answer's order.
+               SELECT (f.answer - 'rows') || jsonb_build_object('rows', coalesce((SELECT jsonb_agg(p.r ORDER BY p.n)
+                 FROM (SELECT x.r, x.n FROM jsonb_array_elements(f.answer->'rows') WITH ORDINALITY AS x(r, n)
+                   WHERE $7 IS NULL OR x.n > (SELECT y.n FROM jsonb_array_elements(f.answer->'rows') WITH ORDINALITY AS y(r, n)
+                     WHERE y.r->'seek' = $7)
+                   ORDER BY x.n LIMIT $8 + 1) p), '[]'))
+                 FROM public.close_coverage_fixture f
                 WHERE platform.ledger_report_access($1, $2, $3, $4) IS TRUE
                   AND (f.company, f.from_day, f.to_day) = ($1, $5, $6)
-                  AND $8 = 50 AND $7 IS NULL
+                  AND $8 = 50
              $$`,
             );
           await installCoverage();
@@ -269,7 +276,7 @@ test(
             missing: missing.length
               ? [{ currency_code: 'CAD', count: missing.length }]
               : [],
-            rows: missing.slice(0, 51).map((key) => ({
+            rows: missing.map((key) => ({
               currency_code: 'CAD',
               reason: 'noDisposition',
               withheld: true,
@@ -741,7 +748,8 @@ test(
                 /ledger\.closeExceptionsChanged: 3 missing/u,
                 `a close acknowledged for another exception set was admitted: ${changed}`,
               );
-              // Over fifty cannot be acknowledged one by one.
+              // Over fifty are read page by page (CLOSE-2) and bound as one
+              // set; over a thousand cannot be acknowledged one by one.
               await coverage(
                 b,
                 '2025-02-01',
@@ -750,7 +758,17 @@ test(
               );
               assert.match(
                 await close({ ...args, acknowledged: digest }),
-                /ledger\.closeExceptionsTooMany: 51 missing; a close acknowledges at most 50 \(paging arrives with CLOSE-2\)/u,
+                /ledger\.closeExceptionsChanged: 51 missing, digest [0-9a-f]{64}/u,
+              );
+              await coverage(
+                b,
+                '2025-02-01',
+                '2025-04-30',
+                Array.from({ length: 1001 }, () => seek('2025-04-21')),
+              );
+              assert.match(
+                await close({ ...args, acknowledged: digest }),
+                /ledger\.closeExceptionsTooMany: 1001 missing; a close acknowledges at most 1000/u,
               );
             },
           );
@@ -1311,44 +1329,68 @@ test(
             },
           );
           await t.test(
-            'close refuses by name, with its limit, when the months closed hold over 50000 journal lines',
+            'a month of over 50000 journal lines closes; over 50000 lines posted while close checks refuse by name',
             async () => {
               const id = await company('2025-01-01');
               const [cash] = await accounts(id, ['cash']);
               await coverage(id, '2025-01-01', '2025-01-31');
-              const outcome = await as(
-                closer,
-                async (client) => {
-                  await client.query('BEGIN');
-                  // One entry of 50,001 lines, written raw in this rolled-back
-                  // transaction: only the size of the scan matters here.
-                  const entry = randomUUID();
-                  await client.query(
-                    `INSERT INTO platform.ledger_entries (tenant_id,environment_id,entry_id,company_id,currency_code,
-                     accounting_date,recorded_at,entry_kind,operation_receipt_id,entry_ordinal,entry_number,inputs_digest)
-                   VALUES ($1,$2,$3,$4,'CAD','2025-01-20',clock_timestamp(),'manual',gen_random_uuid(),1,
-                     999999,repeat('0',64))`,
-                    [tenant, environment, entry, id],
-                  );
-                  await client.query(
-                    `INSERT INTO platform.ledger_lines (tenant_id,environment_id,entry_id,line_number,company_id,
-                     account_id,role_id,side,currency_code,amount)
-                   SELECT $1,$2,$3,n,$4,$5,'northstar.ledger:role.cash',CASE WHEN n % 2 = 0 THEN 'C' ELSE 'D' END,'CAD',1
-                     FROM generate_series(1,50001) n`,
-                    [tenant, environment, entry, id, cash],
-                  );
-                  return applyIn(client, {
-                    who: closer,
-                    company: id,
-                    args: { date: '2025-01-31', expectedPrior: '' },
-                  });
-                },
-                owner,
+              /**
+               * One entry of 50,001 lines with its balance row, written raw in
+               * a rolled-back transaction. `numbered` true: the entry counter
+               * covers it, as for any entry committed before close began;
+               * false: it is numbered past the counter close read, as an entry
+               * posted while close scanned the months (CLOSE-2 paging).
+               */
+              const closeOver = (numbered: boolean) =>
+                as(
+                  closer,
+                  async (client) => {
+                    await client.query('BEGIN');
+                    const entry = randomUUID();
+                    await client.query(
+                      `INSERT INTO platform.ledger_entries (tenant_id,environment_id,entry_id,company_id,currency_code,
+                       accounting_date,recorded_at,entry_kind,operation_receipt_id,entry_ordinal,entry_number,inputs_digest)
+                     VALUES ($1,$2,$3,$4,'CAD','2025-01-20',clock_timestamp(),'manual',gen_random_uuid(),1,
+                       999999,repeat('0',64))`,
+                      [tenant, environment, entry, id],
+                    );
+                    await client.query(
+                      `INSERT INTO platform.ledger_lines (tenant_id,environment_id,entry_id,line_number,company_id,
+                       account_id,role_id,side,currency_code,amount)
+                     SELECT $1,$2,$3,n,$4,$5,'northstar.ledger:role.cash',CASE WHEN n % 2 = 0 THEN 'C' ELSE 'D' END,'CAD',1
+                       FROM generate_series(1,50001) n`,
+                      [tenant, environment, entry, id, cash],
+                    );
+                    await client.query(
+                      `INSERT INTO platform.ledger_balances (tenant_id,environment_id,company_id,account_id,currency_code,
+                       accounting_month,debit_total,credit_total,recorded_horizon)
+                     VALUES ($1,$2,$3,$4,'CAD','2025-01-01',25001,25000,clock_timestamp())`,
+                      [tenant, environment, id, cash],
+                    );
+                    if (numbered)
+                      await client.query(
+                        'UPDATE platform.ledger_entry_counters SET last_number = 999999 WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)',
+                        [tenant, environment, id],
+                      );
+                    return applyIn(client, {
+                      who: closer,
+                      company: id,
+                      args: { date: '2025-01-31', expectedPrior: '' },
+                    });
+                  },
+                  owner,
+                );
+              const whole = await closeOver(true);
+              assert.equal(
+                whole,
+                'admitted',
+                `a month of over 50000 journal lines could not close: ${whole}`,
               );
+              const busy = await closeOver(false);
               assert.match(
-                outcome,
-                /ledger\.closeCheckTooLarge: over 50000 journal lines in the months closed; a close checks at most 50000 \(paging arrives with CLOSE-2\)/u,
-                `close checked more than 50000 journal lines: ${outcome}`,
+                busy,
+                /ledger\.closeCheckTooLarge: over 50000 journal lines were posted into the months closed while close checked them; close again/u,
+                `close rechecked more than 50000 journal lines under the books lock: ${busy}`,
               );
             },
           );

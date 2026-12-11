@@ -314,7 +314,7 @@
       "kills": [
         {
           "file": "test/postgres/ledger-close.test.ts",
-          "name": "close refuses by name, with its limit, when the months closed hold over 50000 journal lines",
+          "name": "a month of over 50000 journal lines closes; over 50000 lines posted while close checks refuse by name",
           "expected": "close checked more than 50000 journal lines: ledger\\.closeProjectionMismatch"
         }
       ]
