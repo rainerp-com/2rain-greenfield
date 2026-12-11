@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "packet": "REVERSE-1",
+  "entries": [
+    {
+      "name": "reverse-once-in-journal",
+      "claim": "At most one reversal per original lives in the journal itself, whatever wrote it.",
+      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "original": "CREATE UNIQUE INDEX ledger_entries_reversal_key",
+      "replacement": "CREATE INDEX ledger_entries_reversal_key",
+      "test": {
+        "files": ["test/postgres/ledger-document-post.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "the writer posts a reversal only from its obligation, only of a manual entry, and at most once",
+          "expected": "the journal admitted two reversals of one original"
+        }
+      ]
+    },
+    {
+      "name": "reverse-needs-obligation",
+      "claim": "The writer posts a reversal only for a not-yet-posted obligation naming that original and day (a missing or forged obligation posts nothing).",
+      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "original": "  IF kind = 'reversal' AND NOT EXISTS (SELECT FROM platform.ledger_scheduled_reversals r",
+      "replacement": "  IF false AND NOT EXISTS (SELECT FROM platform.ledger_scheduled_reversals r",
+      "test": {
+        "files": ["test/postgres/ledger-document-post.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "the writer posts a reversal only from its obligation, only of a manual entry, and at most once",
+          "expected": "a reversal posted on a day no obligation names"
+        }
+      ]
+    },
+    {
+      "name": "reverse-manual-only",
+      "claim": "Only a manual entry is reversible; an opening entry is refused even with an obligation.",
+      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "original": "x.currency_code,x.entry_kind)=(t,e,company,original_entry,currency,'manual')",
+      "replacement": "x.currency_code)=(t,e,company,original_entry,currency",
+      "test": {
+        "files": ["test/postgres/ledger-document-post.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "the writer posts a reversal only from its obligation, only of a manual entry, and at most once",
+          "expected": "an opening entry was reversed"
+        }
+      ]
+    },
+    {
+      "name": "reverse-closed-held",
+      "claim": "An automatic reversal never posts into a closed date: the writer refuses and the worker holds it.",
+      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "original": "  IF period.closed_through IS NOT NULL AND entry_day <= period.closed_through THEN",
+      "replacement": "  IF kind <> 'reversal' AND period.closed_through IS NOT NULL AND entry_day <= period.closed_through THEN",
+      "test": {
+        "files": ["test/postgres/ledger-document-post.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "a reversal due in a closed date is held, not posted, and posts once the date is reopened",
+          "expected": "a reversal due in a closed date was not held"
+        }
+      ]
+    },
+    {
+      "name": "reverse-mirror-sides",
+      "claim": "The reversal flips every line's side and keeps its account and amount.",
+      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "original": "'side',CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END",
+      "replacement": "'side',l.side",
+      "test": {
+        "files": ["test/postgres/ledger-document-post.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "a journal with a reverse-on date posts its exact mirror once, on that date, through the worker",
+          "expected": "the reversal is not the exact mirror of the original on its date"
+        }
+      ]
+    },
+    {
+      "name": "reverse-on-after-date",
+      "claim": "A reverse-on date on or before the journal date is refused at post.",
+      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "original": "  IF doc.reverse_on IS NOT NULL AND doc.reverse_on::date <= doc.civil::date THEN",
+      "replacement": "  IF false THEN",
+      "test": {
+        "files": ["test/postgres/ledger-document-post.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "a reverse-on date not after the journal date is refused at post",
+          "expected": "a same-day reversal was scheduled"
+        }
+      ]
+    },
+    {
+      "name": "reverse-obligation-written",
+      "claim": "The confirmed post writes the obligation in its own transaction; a reverse-on date is never lost.",
+      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "original": "  IF doc.reverse_on IS NOT NULL THEN\n    SELECT p.closed_through",
+      "replacement": "  IF false THEN\n    SELECT p.closed_through",
+      "test": {
+        "files": ["test/postgres/ledger-document-post.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "a journal with a reverse-on date posts its exact mirror once, on that date, through the worker",
+          "expected": "the post did not schedule its reversal in the same transaction"
+        },
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "a reversal due in a closed date is held, not posted, and posts once the date is reopened",
+          "expected": "a reversal due in a closed date was not held"
+        }
+      ]
+    }
+  ]
+}
