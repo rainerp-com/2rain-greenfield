@@ -1,9 +1,9 @@
 # G16-LINKED-READS-S2 — a line's stored value reads a number of its own header and stays current when the header changes
 
-Status: AMENDED (fix round 2 done; full CI rides a train)
+Status: AMENDED (fix round 3 done; full CI rides a train)
 CI tier: pending full
 Critical: `release-verification-service.ts` (a header operand bounds no probe). No migration; rung 109; no stops. Base
-`origin/packet/TRAIN-3` `5ea65f0fd`. Design note (as built); design read GO (am. 1-15). Review findings 1-7 closed ("fix N"); round 2 items 1, 4, 5 ("r2").
+`origin/packet/TRAIN-3` `5ea65f0fd`. Design note (as built); design read GO (am. 1-15). Review findings 1-7 closed ("fix N"); round 2 items 1, 4, 5 ("r2"); round 3 item 1 ("r3").
 
 ## Claims
 
@@ -20,7 +20,7 @@ Critical: `release-verification-service.ts` (a header operand bounds no probe). 
    row copies (fix 1); a selecting or filtering line query is a read, a sum cannot exist (optional), a total of one only
    on its header over its lines (fix 2); at compile, per member, and at save once on the final candidate (fix 6; r2 1).
 9. Release integrity refuses dropped `headerDependents`; rung 109. Drafter offers "Header numbers"; MFG C05 compiles.
-10. A progress cap never reads its header (a header edit would lower it under its done quantity with no floor; r2 5).
+10. No progress cap reads its header, directly or via line values (a header edit would undercut done; r2 5; r3 1).
 
 ## Decisions
 
@@ -28,24 +28,24 @@ Critical: `release-verification-service.ts` (a header operand bounds no probe). 
 - ADR-0094 obligation 9 kept (header writes take lines NOWAIT, never wait; am. 2). Money through the hop refused outright, so no cost figure is copyable; cost sentence handed to FAB F5 / INV D11 (am. 11).
 - Re-derived lines skip parent guards and line permissions (the header write is the authorized act); a progress edit
   whose patch holds a read field refuses by name, any other passes (fix 4); the drafter alone offers the value.
-- r2 5: that refusal is unreachable (a floor edit updates a child, which owns no lines; unit test): a backstop. Claim 10.
+- r2 5 / r3 4 (accepted): that refusal is unreachable (a floor edit updates a child, which owns no lines): a backstop.
 - Fix 5: X12's operand loop is the one refusal of a header total (duplicate removed).
 - Fix 7 (traced): no role reads change document values but the worker's declared-field condition reader.
 
-## Controls (test/evidence/G16-LINKED-READS-S2.expected-red.json; 27 entries, all reproduced red and restored)
+## Controls (test/evidence/G16-LINKED-READS-S2.expected-red.json; 28 entries, all 28 red and restored at r3 `d2e5cc868`)
 
 PG: update branch, `move-with-patch` (fix 3), whole-or-nothing, under-lock, never-waits, derived-before-lines,
 in-line-company, audited, restored-rereads, takes-line-maximum (+unit), `approved-change-rederives-lines` (r2 4).
 Unit: apply-as-compile (r2: the one-by-one replay path), parent-only, classification, `header-total-not-read`,
 server-written, line-readers, pinned, `header-read-closure`, `filter-readers-counted`, `no-sum-of-a-stored-value`,
 `exposed-total-on-header-only`, `progress-edit-narrowed`, `rechecked-at-save` (re-check skipped),
-`change-document-values-unread`; r2: `rechecked-once-per-save`, `progress-cap-not-header-read`.
+`change-document-values-unread`; r2: `rechecked-once-per-save`, `progress-cap-not-header-read`; r3: `progress-cap-header-read-closure`.
 
 ## Gates (local, this sandbox; full CI rides a train)
 
-r2: typecheck, eslint, prettier; `test:unit` 1568/1568; PostgreSQL file 13/13 (~44 s; estimate, shard unchanged);
+r3: typecheck, eslint, prettier; `test:unit` 1569/1569; PostgreSQL file 13/13 (41 s; estimate, shard unchanged);
 `regen-shared` current; no SQL; snapshots regenerated, identical (bar a two-overload order swap). 300 changes: 1 bind.
-Discovery passes, no compile near the unchanged 90 s limit; 99.5 / 107.5 s alone vs 105.9 s pre-round (this sandbox).
+Discovery 52/52 under the unchanged 90 s limit (file 96 s alone, this sandbox).
 
 ## Test it yourself (under ten minutes)
 
@@ -60,7 +60,7 @@ Filed: BOM-PLANNING (not on this base) owes am. 12's line; roles granted outside
 {
   "schemaVersion": "northstar.record-claim/v1", "packet": "G16-LINKED-READS-S2",
   "base": "06238105369e45f496a4ebe3c4d2ac05057064c8",
-  "head": "382a78850a15fb6cc064a5f5cbb73b3508cb8f4f",
+  "head": "d2e5cc868c9565b86118102d92969d3e906c22ba",
   "changedPaths": [
     "package.json", "packages/canonical-model/src/document-posting-engines.ts", "packages/canonical-model/src/header-reads.ts", "packages/canonical-model/src/index.ts",
     "packages/canonical-model/src/line-totals-schema.ts", "packages/canonical-model/src/line-totals.ts", "packages/canonical-model/src/progress.ts", "packages/canonical-model/src/reader-rungs.ts", "packages/compiler/src/projections.ts",
