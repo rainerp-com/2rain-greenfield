@@ -27,6 +27,7 @@ import {
   REPORT_READER_POLICY,
 } from '../../../packages/runtime/src/declared-report.js';
 import { dateTimeZones } from './date-time-zones.js';
+import { renderPivotTable } from './report-pivot-view.js';
 import { addressEditor } from './address-context.js';
 import { dateTimeBindings } from './date-time-field.js';
 import {
@@ -4967,18 +4968,20 @@ export function groupedReportHtml(
       })
       .join('') +
     '</tr>';
-  const table =
-    '<table class="grouped-report-table"><caption>' +
-    escapeHtml(report.label) +
-    '</caption><thead><tr>' +
-    headings
-      .map((label) => '<th scope="col">' + escapeHtml(label) + '</th>')
-      .join('') +
-    '</tr></thead><tbody>' +
-    answer.groups.map((r) => row(r, false)).join('') +
-    '</tbody><tfoot>' +
-    answer.totals.map((r) => row(r, true)).join('') +
-    '</tfoot></table>';
+  const pivot = answer.pivot;
+  const table = pivot
+    ? renderPivotTable(report, { ...answer, pivot })
+    : '<table class="grouped-report-table"><caption>' +
+      escapeHtml(report.label) +
+      '</caption><thead><tr>' +
+      headings
+        .map((label) => '<th scope="col">' + escapeHtml(label) + '</th>')
+        .join('') +
+      '</tr></thead><tbody>' +
+      answer.groups.map((r) => row(r, false)).join('') +
+      '</tbody><tfoot>' +
+      answer.totals.map((r) => row(r, true)).join('') +
+      '</tfoot></table>';
   const next = new URLSearchParams(base);
   if (answer.next) next.set('after', answer.next);
   const csv = new URLSearchParams(base);
