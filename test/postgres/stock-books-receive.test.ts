@@ -940,7 +940,13 @@ test(
           await t.test(
             'reconcile names a one-cent change in a stored component',
             async () => {
-              const [movement] = await movements(first.receipt);
+              // The movement reconcile orders first, so no later movement can mask it.
+              const [movement] = (
+                await db.query<{ movement_id: string }>(
+                  'SELECT movement_id FROM platform.inventory_movement_facts WHERE source_record_id=$1 ORDER BY effective_at,recorded_at,movement_id LIMIT 1',
+                  [first.receipt],
+                )
+              ).rows;
               await db.query('BEGIN');
               try {
                 await db.query(
