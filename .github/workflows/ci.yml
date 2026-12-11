@@ -687,6 +687,7 @@ jobs:
             74,
             75,
             76,
+            78,
             79,
             80,
           ]
@@ -937,6 +938,9 @@ jobs:
       - name: Run PostgreSQL shard 76
         if: matrix.shard == 76
         run: corepack pnpm test:postgres:76
+      - name: Run PostgreSQL shard 78
+        if: matrix.shard == 78
+        run: corepack pnpm test:postgres:78
       - name: Run PostgreSQL shard 79
         if: matrix.shard == 79
         run: corepack pnpm test:postgres:79
