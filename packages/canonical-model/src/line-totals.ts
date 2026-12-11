@@ -98,6 +98,7 @@ export { comparesDateTimes } from './formula-validation-bindings.js';
 export {
   FILTERED_AGGREGATE_OPERATION_READER,
   FILTERED_AGGREGATE_QUERY_READER,
+  NESTED_AGGREGATE_QUERY_READER,
 } from './filtered-aggregates.js';
 export { validatesAggregates } from './formula-validation-bindings.js';
 /** The maximum a drafter offers when the author names none (owner Q3). */
@@ -178,6 +179,11 @@ export interface CompiledRollup {
   readonly filter?: CompiledAggregateFilter;
   /** G13: a child counts only when its date is inside this window. */
   readonly window?: CompiledAggregateWindow;
+  /**
+   * ROLLUPS-S1: the children's own total this one adds (or compares), in
+   * place of `aggregandFieldId`; it is never itself nested.
+   */
+  readonly aggregandTotal?: CompiledRollup;
 }
 
 /**
@@ -521,6 +527,7 @@ export function parseCompiledRollups(
   ];
   const optional = new Set([
     'aggregandFieldId',
+    'aggregandTotal',
     'filter',
     'operator',
     'source',
@@ -553,7 +560,24 @@ export function parseCompiledRollups(
         !(AGGREGATE_OPERATORS as readonly unknown[]).includes(operator))
     )
       return null;
-    if (
+    // ROLLUPS-S1: a total of totals names the inner total in place of a
+    // field, reads it through a link, and is never nested twice.
+    let aggregandTotal: CompiledRollup | undefined;
+    if (entry.aggregandTotal !== undefined) {
+      if (
+        operator === 'count' ||
+        entry.aggregandFieldId !== undefined ||
+        entry.source !== 'link' ||
+        !isRecord(entry.aggregandTotal) ||
+        Object.hasOwn(entry.aggregandTotal, 'aggregandTotal')
+      )
+        return null;
+      const inner = parseCompiledRollups([entry.aggregandTotal]);
+      // A self-link (a phase under a phase) is admitted: the read joins the
+      // two levels under distinct aliases (rollup_line_N, rollup_line_N_inner).
+      if (inner?.length !== 1) return null;
+      aggregandTotal = inner[0];
+    } else if (
       operator === 'count'
         ? entry.aggregandFieldId !== undefined
         : !isId(entry.aggregandFieldId)
@@ -575,9 +599,10 @@ export function parseCompiledRollups(
         fieldId: entry.fieldId,
         lineEntityId: entry.lineEntityId,
         relationId: entry.relationId,
-        ...(operator === 'count'
+        ...(operator === 'count' || aggregandTotal
           ? {}
           : { aggregandFieldId: entry.aggregandFieldId as string }),
+        ...(aggregandTotal ? { aggregandTotal } : {}),
         precision: Number(entry.precision),
         scale: Number(entry.scale),
         lineQueryId: entry.lineQueryId,
@@ -1114,6 +1139,8 @@ export interface BoundLineTotals {
   >;
   /** G13: some aggregate counts, filters, windows or reads through a link. */
   readonly filteredAggregates: boolean;
+  /** ROLLUPS-S1: some total reads a total of the records it counts. */
+  readonly nestedAggregates?: boolean;
   readonly declared: boolean;
   /**
    * FAB-GAPS-2: the type of each total and derived total (currency as the
@@ -1508,6 +1535,9 @@ export function readsRollups(query: {
  * the runtime could not honour. A revision without declarations binds to an
  * empty result, and nothing is emitted for it.
  */
+/** ROLLUPS-S1 fix round 1: most lines one total of totals may visit per read. */
+export const NESTED_LINE_CEILING = 1_000_000;
+
 export function bindLineTotals(
   revision: VersionedNormalizedApplicationPackage,
 ): LineTotalsBinding {
@@ -2366,6 +2396,7 @@ export function bindLineTotals(
   // G13: child transitions lock the parent under a widened aggregate.
   const transitionLocked = new Map<string, CompiledTotalledRelation[]>();
   let filteredAggregates = false;
+  let nestedAggregates = false;
   const declaredIds = new Set<string>([
     ...v6.fields.map((field) => field.fieldId),
     ...(v6.calculatedDisplayFields ?? []).map((field) => field.fieldId),
@@ -2388,7 +2419,15 @@ export function bindLineTotals(
         )
         .map((field) => [field.fieldId, field]),
     );
-  for (const declaration of declarations.rollups) {
+  // ROLLUPS-S1: a total of totals binds after every plain total, so its
+  // inner total is found whatever the IDs' sort order (normalize sorts).
+  const readsTotal = (declaration: RollupDeclaration) =>
+    declaration.aggregandFieldId !== undefined &&
+    rollupFields.has(declaration.aggregandFieldId);
+  for (const declaration of [
+    ...declarations.rollups.filter((entry) => !readsTotal(entry)),
+    ...declarations.rollups.filter(readsTotal),
+  ]) {
     const path = '$.rollups';
     const id = declaration.fieldId;
     if (declaredIds.has(id))
@@ -2429,6 +2468,7 @@ export function bindLineTotals(
     let precision: number;
     let resultType: Typed;
     let aggregandId: string | undefined;
+    let aggregandTotal: CompiledRollup | undefined;
     if (operator === 'count') {
       if (declaration.aggregandFieldId !== undefined)
         return refuse(
@@ -2443,6 +2483,78 @@ export function bindLineTotals(
         currency: null,
         unit: null,
         binding: null,
+      };
+    } else if (
+      declaration.aggregandFieldId !== undefined &&
+      rollupFields.has(declaration.aggregandFieldId) &&
+      !fieldOf(lineEntityId, declaration.aggregandFieldId)
+    ) {
+      // ROLLUPS-S1: a total of the counted records' own total (a project
+      // adds its phases' material cost), computed on read, one level deep.
+      const inner = rollups
+        .get(lineEntityId)
+        ?.find((entry) => entry.fieldId === declaration.aggregandFieldId);
+      const innerType = rollupTypes.get(declaration.aggregandFieldId);
+      if (!inner || !innerType || innerType.entityId !== lineEntityId)
+        return refuse(
+          path,
+          id,
+          'A total of totals reads a total of the records it counts.',
+        );
+      // Its window's ends are the child's own dates, which neither list
+      // that authorizes the total selects: a reader could learn them.
+      if (inner.window)
+        return refuse(
+          path,
+          id,
+          'A total of totals reads an inner total without a date window.',
+        );
+      if (inner.aggregandTotal)
+        return refuse(
+          path,
+          id,
+          'A total of totals reads a total of plain lines or records, one level deep.',
+        );
+      if (
+        typeof innerType.currency === 'string' &&
+        innerType.currency.startsWith('stored:')
+      )
+        return refuse(
+          path,
+          id,
+          'A total of totals adds fixed-currency amounts only.',
+        );
+      if (shape.source !== 'link')
+        return refuse(
+          path,
+          id,
+          'A total of totals reads the records that link to it; lines have no totals of their own.',
+        );
+      // Cost: each counted record runs its own inner total, so one read
+      // visits up to outer x inner lines. Refuse a product past the ceiling.
+      const innerMaximum =
+        totalled
+          .get(inner.lineEntityId)
+          ?.find((entry) => entry.relationId === inner.relationId)
+          ?.maximumLines ?? 1;
+      if (declaration.maximumLines * innerMaximum > NESTED_LINE_CEILING)
+        return refuse(
+          path,
+          id,
+          `A total of totals may read at most ${String(NESTED_LINE_CEILING)} lines in all (its records times each record's lines): lower the maximum lines of this total or of the total it adds.`,
+        );
+      nestedAggregates = true;
+      aggregandTotal = inner;
+      precision =
+        operator === 'sum'
+          ? innerType.precision + String(declaration.maximumLines).length
+          : innerType.precision;
+      resultType = {
+        precision,
+        scale: innerType.scale,
+        currency: innerType.currency,
+        unit: innerType.unit,
+        binding: innerType.binding,
       };
     } else {
       const aggregand =
@@ -2573,7 +2685,9 @@ export function bindLineTotals(
     const lineQuery = aggregateReadQuery(
       v6,
       lineEntityId,
-      aggregateChildFieldIds(declaration),
+      aggregateChildFieldIds(declaration).filter(
+        (fieldId) => fieldId !== aggregandTotal?.fieldId,
+      ),
     );
     if ('status' in lineQuery) return refuse(path, id, lineQuery.message);
     const lineQueryId = lineQuery.queryId;
@@ -2638,6 +2752,7 @@ export function bindLineTotals(
         lineEntityId,
         relationId: declaration.relationId,
         ...(aggregandId !== undefined ? { aggregandFieldId: aggregandId } : {}),
+        ...(aggregandTotal ? { aggregandTotal } : {}),
         precision,
         scale: resultType.scale,
         lineQueryId,
@@ -2900,6 +3015,7 @@ export function bindLineTotals(
         ]),
       ),
       filteredAggregates,
+      ...(nestedAggregates ? { nestedAggregates } : {}),
       declared: true,
       totalTypes,
     },
@@ -2924,6 +3040,7 @@ export function lineTotalsReaderFloors(
   readonly derivedTotals: boolean;
   readonly dateMaths: boolean;
   readonly filteredAggregates: boolean;
+  readonly nestedAggregates: boolean;
   readonly aggregateGates: boolean;
 } | null {
   const bound = bindLineTotals(definition);
@@ -2942,6 +3059,7 @@ export function lineTotalsReaderFloors(
     dateMaths,
     derivedTotals: binding.derivedTotals.size > 0,
     filteredAggregates: binding.filteredAggregates,
+    nestedAggregates: binding.nestedAggregates === true,
     aggregateGates,
     operation:
       binding.resolved.size > 0 ||

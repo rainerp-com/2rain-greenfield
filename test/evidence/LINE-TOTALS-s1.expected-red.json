@@ -582,7 +582,7 @@
       "name": "line-totals-s1-total-parent-join",
       "claim": "The total sums the lines of its own record only.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "          AND ${qualified(line, plan.parentColumn)} = ${qualified(ROLLUP_RECORD_ALIAS, record.recordIdentity.column)}\n",
+      "original": "          AND ${qualified(line, plan.parentColumn)} = ${qualified(recordAlias, record.recordIdentity.column)}\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
@@ -600,8 +600,8 @@
       "name": "line-totals-s1-total-withheld",
       "claim": "A total over lines the reader may not read is withheld and the header still answered.",
       "file": "packages/runtime/src/semantic-query-gateway.ts",
-      "original": "    (read.decision === 'ALLOW' && read.predicateAccepted",
-      "replacement": "    (true",
+      "original": "    let allowed = read.decision === 'ALLOW' && read.predicateAccepted;",
+      "replacement": "    let allowed = true;",
       "test": {
         "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 total: the header get reads the sum of its live lines, absent with an unpriced line, per company, and withheld without the line read$"

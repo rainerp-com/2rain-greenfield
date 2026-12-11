@@ -300,7 +300,7 @@ export async function lookupSearchCorrections(
       (back) => `$${String(values.length - back + 1)}`,
     );
     // The definer function applies the trusted tenant and environment, the
-    // company set and the readable tags (migration 0140).
+    // company set and the readable tags (migration 0141).
     return `SELECT c.word, c.n FROM north_star_internal.search_vocab_candidates(
                ${entity}, ${companies}::uuid[], ${tags}::text[], $1::text[]) AS c`;
   });
