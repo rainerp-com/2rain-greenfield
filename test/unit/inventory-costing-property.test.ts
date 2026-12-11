@@ -30,6 +30,7 @@ import {
   CostingOracle,
   oracleWipCompletions,
   type Frac,
+  type OracleFact,
   type OracleLine,
 } from '../helpers/costing-oracle.js';
 import {
@@ -202,7 +203,7 @@ function run(method: CostingMethod, seed: number) {
         `${where}: engine refused ${actual.refusal.code}, oracle posted`,
       );
     for (const [index, fact] of actual.facts.entries()) {
-      const want = expected.facts[index]!;
+      const want: OracleFact = expected.facts[index]!;
       assert.equal(fact.movement, want.movement, `${where}: fact order`);
       assert.ok(
         same(want.quantity, fact.quantityDelta),
