@@ -311,10 +311,10 @@ test('X9 compiles a quantity-only issue with its required cost link on either sc
       PROJECTION_FAMILY_IDS.operationCatalog,
     );
     if (name === 'custom_material_slip') {
-      // Pin the composed fixture with the combined commerce and customer-link definitions.
+      // Pin the composed fixture (re-pinned at INT-1a: the Connections module joined).
       assert.equal(
         result.releaseRoot,
-        'c130e0d208b20cce6d71ac8ff37db12bcd1d6bd9f9f38897376d0eed52df878b',
+        'f002dd4b230358e72e5626ce1f51baf4afa03f38eea41ceb0e5c3b11516e044d',
       );
     }
     const issued = operations.operations.find(
