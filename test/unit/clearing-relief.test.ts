@@ -125,9 +125,22 @@ test('example B: 100.00 over three single-unit bills relieves 3333, 3334, 3333',
 });
 
 test('one bill for the whole receipt relieves exactly A, never a rounded unit cost times q', () => {
-  assert.equal(clearingRelief({ quantity: '3', minor: 10_000n }, '3'), 10_000n);
-  assert.equal(clearingRelief({ quantity: '7', minor: 100n }, '7'), 100n);
-  assert.equal(clearingRelief({ quantity: '3', minor: 100n }, '2'), 67n);
+  const whole = 'whole receipt must relieve exactly A';
+  assert.equal(
+    clearingRelief({ quantity: '3', minor: 10_000n }, '3'),
+    10_000n,
+    whole,
+  );
+  assert.equal(
+    clearingRelief({ quantity: '7', minor: 100n }, '7'),
+    100n,
+    whole,
+  );
+  assert.equal(
+    clearingRelief({ quantity: '3', minor: 100n }, '2'),
+    67n,
+    'share 66.67 rounds to 67',
+  );
 });
 
 test('example C: a lower price credits variance', () => {
@@ -158,7 +171,7 @@ test('example D: a void restores exactly the stored settlement and the rebill cl
     nonRecoverableTaxMinor: 336n,
   });
   assert.equal(b3.clearingMinor, 4_800n);
-  assert.equal(b3.varianceMinor, 336n);
+  assert.equal(b3.varianceMinor, 336n, 'rebill variance is its frozen PST');
   assert.deepEqual(b3.after, { quantity: '0', minor: 0n });
 });
 
@@ -282,7 +295,7 @@ test('a fully billed line, a zero or malformed quantity and negative money refus
 });
 
 test('roundHalfUpRatio rounds exact halves up and refuses a non-positive denominator', () => {
-  assert.equal(roundHalfUpRatio(5n, 2n), 3n);
+  assert.equal(roundHalfUpRatio(5n, 2n), 3n, 'exact half rounds up');
   assert.equal(roundHalfUpRatio(7n, 3n), 2n);
   assert.equal(roundHalfUpRatio(8n, 3n), 3n);
   assert.equal(roundHalfUpRatio(0n, 9n), 0n);
@@ -374,7 +387,7 @@ test(`property: ${SEQUENCES} seeded sequences of partial bills and voids match t
         split.clearingMinor >= 0n && split.clearingMinor <= om,
         `run ${run}: 0 <= c <= Rm`,
       );
-      assert.equal(split.lineCostMinor, base + tax);
+      assert.equal(split.lineCostMinor, base + tax, `run ${run}: line cost`);
       assert.equal(
         split.clearingMinor + split.priceVarianceMinor + split.taxVarianceMinor,
         split.lineCostMinor,
