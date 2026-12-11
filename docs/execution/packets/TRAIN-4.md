@@ -1,14 +1,14 @@
-# TRAIN-4 - integration train: 7 packets (2 migrations, 2 rungs), stacked on TRAIN-3 (#272)
+# TRAIN-4 - integration train: 6 packets (1 migration, 1 rung), stacked on TRAIN-3 (#272)
 
 Status: CI RUNNING
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48706623445
+CI tier: pending full
 
 Branch `packet/TRAIN-4` cut from `origin/packet/TRAIN-3` `c3910fd26` (its own full run
 [48690968127](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48690968127) was still
 queued; not waited for, owner direction "as fast as possible"). Each packet a two-parent
 `git merge --no-ff` at its pin (pin = branch tip at train time); shared files resolved mechanically
 (AGENTS.md §5). No packet semantics changed. Owner ruling 2026-12-11: database changes may ride one
-train. Seven packets chartered; none dropped.
+train. Seven packets chartered; SHIFTS-S1 dropped after the first full run (Dropped).
 
 ## Packets
 | Order | Packet | PR | Pinned SHA (tip) | Packet record line-4 run | Train merge |
@@ -17,8 +17,8 @@ train. Seven packets chartered; none dropped.
 | 2 | UI-POLISH-1 | #257 | `4764b00a71cc026de899dcd4cf318b8849119358` | [48597731674](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48597731674) success on `2bcb37460` | `280b739b2` |
 | 3 | TIMELINE-VIEW-S1 | #245 | `b018c71cb5588ea1e5b8348bcd1a1535ae43030d` | [48660654884](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48660654884) success on `373b33fc7` | `986551527` |
 | 4 | SIGN-SLOT-CUSTOMIZE-S3 | #253 | `b47bd1a46482edf3a5ac3baa76c083a72edad643` | [48653951248](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48653951248) cancelled on `ba3721536` | `969dabc45` |
-| 5 | SHIFTS-S1 | #246 | `5dbf32855a0b0c800581c1b1b26bef6220f10733` | [48549870092](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48549870092) success on `2caebab40` | `b91247798` + renumber `44f62d13e` |
-| 6 | BOOKING-SLOT-UI-3 | #248 | `bb5a23094e8c783012ac613a402a6ccdcc9c974b` | [48565521802](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48565521802) cancelled on `8f5367445` | `1badd6587` + renumber `33b737d11` |
+| 5 | SHIFTS-S1 | #246 | `5dbf32855a0b0c800581c1b1b26bef6220f10733` | [48549870092](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48549870092) success on `2caebab40` | `b91247798` + renumber `44f62d13e`; reverted `f31044ae8` `db5596871` `b17e627f7` (Dropped) |
+| 6 | BOOKING-SLOT-UI-3 | #248 | `bb5a23094e8c783012ac613a402a6ccdcc9c974b` | [48565521802](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48565521802) cancelled on `8f5367445` | `1badd6587` + renumber `33b737d11`, after the drop `9f1f21768` |
 | 7 | LOGISTICS-AUDIT-1 | #267 | `eecdad041f1fabaa6c7d310baed02bb3054ba870` | [48617412114](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48617412114) success on `f75a3907c` | `62228b6d3` + re-record `6c7d41d44` |
 
 Train fixes (mechanical): `e8ba9d8b9` (shard chain de-duplicated; guard-move PostgreSQL file 73 -> 81),
@@ -36,22 +36,22 @@ review file on its branch (test and audit doc only; pre-tenant, nothing waits fo
 
 ## Migrations and rungs
 - TRAIN-3 ends at `0140_link_set_open_customer_links.sql`.
-- SHIFTS-S1 `0138_work_schedules.sql` -> `0141_work_schedules.sql`; `SCHEDULE_OPERATION_READER` 106 -> 109
-  (`renumber-migrations.mjs` / `renumber-rungs.mjs --base 969dabc45`; expected-red paths, record, the
-  canonical-model comment and the posting-engine comment follow).
-- BOOKING-SLOT-UI-3 `0140_booking_state_limit.sql` -> `0142_booking_state_limit.sql`;
-  `BOOKING_STATE_LIMIT_OPERATION_READER` 109 -> 110 (`--base 44f62d13e`; its expected-red paths and those
+- SHIFTS-S1 was `0138_work_schedules.sql` -> `0141`, `SCHEDULE_OPERATION_READER` 106 -> 109 (`44f62d13e`);
+  both released by its drop.
+- BOOKING-SLOT-UI-3 `0140_booking_state_limit.sql` -> `0142` (`33b737d11`), then -> `0141_booking_state_limit.sql`
+  after the drop (`9f1f21768`, `renumber-migrations.mjs --base c3910fd26`); its expected-red paths and those
   of BOOKING-1, G19-CLASS-RESERVATION, X17-DISPATCH-S3, X20-RESOURCE-BLOCKED follow; code comments naming
-  the migration follow). Both rungs registered in `reader-rungs.ts` (operation maximum 110).
-- No shared SQL object: 0141 creates `schedule_*`/`work_schedule_*` and `require_schedule_person_free`;
-  0142 replaces `booking_apply`, `booking_apply_kit` and adds `booking_owner_state_allowed` (written on
-  top of 0139/0140, which touch neither). Stream 0001..0142 contiguous.
-- `db/schema.snapshot.json`: the merged file equals a local regeneration (PostgreSQL 16, 142 migrations)
+  the migration follow. `BOOKING_STATE_LIMIT_OPERATION_READER` 109 -> 110 (`renumber-rungs.mjs`); after the
+  drop 109 is unused and `renumber-rungs --check` owes nothing (registered in `reader-rungs.ts`, operation
+  maximum 110; reader-rung-registry 4/4).
+- 0141 replaces `booking_apply`, `booking_apply_kit` and adds `booking_owner_state_allowed` (written on
+  top of 0139/0140, which touch neither). Stream 0001..0141 contiguous.
+- `db/schema.snapshot.json`: the file equals a local regeneration (PostgreSQL 16, 141 migrations)
   except the two `attest_booking_approval` overloads, whose order follows the local collation (as TRAIN-2
   and TRAIN-3); kept as merged. Fresh-tenant replay snapshot: regenerated locally, identical.
 
 ## PostgreSQL shards
-- Reserved gaps stay 55, 67, 78. New shards appended after TRAIN-3's 80, each packet's own number
+- Reserved gaps 55, 67, 78 and, after the drop, 82. New shards appended after TRAIN-3's 80, each packet's own number
   renamed by its file's first line: TIMELINE-VIEW-S1 76 -> 81; SHIFTS-S1 88 -> 82; BOOKING-SLOT-UI-3
   92 -> 83 (`booking-slot-ui-states`) and 93 -> 84 (`booking-slot-ui-states-set`). `ci.yml` matrix and
   steps, `run-matrix.sh`, `package.json` (`test`, `test:postgres`, `test:postgres:<n>`), producers,
@@ -82,10 +82,22 @@ review file on its branch (test and audit doc only; pre-tenant, nothing waits fo
   - L31 - TIMELINE-VIEW-S1: `addTimelineViewRevision` exists and is drafted; the placeholder probe is now
     `invalid` with the schema's text (kind and drafter coverage follow).
 
-## Dropped
-- None.
+## Dropped (one line each; the PR stays open for its lane)
+- SHIFTS-S1 (#246): merged `b91247798` + renumber `44f62d13e`, reverted `f31044ae8` `db5596871` `b17e627f7` (+ `e50bf65bf`).
+  Full run [48706623445](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48706623445) at `511b4ff40` timed out in jobs other
+  packets own: composed application advancement (3 of 4 tests at the 300 s limit; 92-153 s on TRAIN-3) and relation install,
+  PostgreSQL shards 30 47 53 71 79, Customization browser runner (CUSTOMIZE-FORMS-2 ran the same jobs in the same hour at normal
+  times). Bisected locally on composed-application-advancement "source-changing rollback edge": 75-81 s at `6037853aa`..`969dabc45`,
+  117 s at `44f62d13e` (SHIFTS-S1), 113 s at `33b737d11`. Its fix round 3, after its last full CI (48549870092 at `2caebab40`),
+  makes every `createRecordEffect` call `north_star_internal.require_schedule_person_free`, which reads the whole
+  operation-catalog projection on each write. A performance change in a Critical writer is not mechanical. Shard 82 and its
+  AI-COVERAGE rows go with it; 0141 now belongs to BOOKING-SLOT-UI-3.
 
 ## Gates (local)
+- After the drop, tree `9f1f21768`: typecheck, eslint, prettier, regen-shared, renumber check green;
+  test-reachability, expected-red-live-target, ai-coverage-reachability, customization-ai-draft-gates,
+  reader-rung-registry green; hygiene / lock-observability only the sandbox reds above. Results below
+  this line were measured with SHIFTS-S1 on the train.
 - typecheck, eslint, prettier green on `6c7d41d44`; `regen-shared --check` green; `renumber-migrations
   --base c3910fd26 --check` nothing to rename (0001..0142).
 - `check-expected-red` (validate): OK, 1950 entries in 155 manifests.
@@ -114,11 +126,12 @@ review file on its branch (test and audit doc only; pre-tenant, nothing waits fo
 
 ## Decisions
 - Drops after the first push: `revert -m 1` (no force push), tail first.
-- On merge of this PR, #260 #257 #245 #253 #246 #248 #267 close; it contains TRAIN-3, TRAIN-2 and TRAIN-1.
+- On merge of this PR, #260 #257 #245 #253 #248 #267 close (#246 stays open); it contains TRAIN-3, TRAIN-2 and TRAIN-1.
 
 ## Full CI
 - [48703841539](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48703841539) at `f0093b5d8`
   (workflow_dispatch, tier full): cancelled by the train for `330017e01` (its unit suite would red on
   ai-coverage-reachability).
 - [48706623445](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48706623445) at `511b4ff40`
-  (workflow_dispatch, tier full): running. Later commits are records only.
+  (workflow_dispatch, tier full): red, timeouts from SHIFTS-S1 (Dropped); the secret-scan red there scans
+  every branch (`--all`) and is not attributed to this diff yet.
