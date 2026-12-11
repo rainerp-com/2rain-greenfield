@@ -214,7 +214,7 @@
     },
     {
       "name": "ap-balances-unvoided",
-      "claim": "A voided supplier document never enters what the business owes.",
+      "claim": "A voided supplier document never enters what the business owes: admitted to the balances read, the page is refused (unavailable), never a figure.",
       "file": "packages/postgres-provider/src/open-item-detail.ts",
       "original": "[item.states.open, item.states.partiallySettled],",
       "replacement": "[item.states.open, item.states.partiallySettled, item.states.void],",
@@ -226,17 +226,32 @@
         {
           "file": "test/postgres/payable-account-balances.test.ts",
           "name": "what the business owes each supplier, by aging band, without writing",
-          "expected": "the supplier balances or their bands are wrong"
+          "expected": "unavailable"
         },
         {
           "file": "test/postgres/payable-account-balances.test.ts",
           "name": "the supplier balances reconcile to the payables control account",
-          "expected": "supplier balances differ from the payables control account"
+          "expected": "result\\.kind === 'accounts'"
+        },
+        {
+          "file": "test/postgres/payable-account-balances.test.ts",
+          "name": "one company never shows another company’s bills",
+          "expected": "unavailable"
+        },
+        {
+          "file": "test/postgres/payable-account-balances.test.ts",
+          "name": "payments made to each supplier in a period count issued, unvoided payments by payment date",
+          "expected": "unavailable"
+        },
+        {
+          "file": "test/postgres/payable-account-balances.test.ts",
+          "name": "one company’s payments never reach another company’s period table",
+          "expected": "unavailable"
         },
         {
           "file": "test/postgres/payable-account-balances.test.ts",
           "name": "an issued payment with no document date is counted, never silently left out",
-          "expected": "\"kind\":\"unavailable\""
+          "expected": "unavailable"
         }
       ]
     }
