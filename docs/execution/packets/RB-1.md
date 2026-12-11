@@ -56,10 +56,10 @@ Critical path (`request-context.ts` is mutated by a control only). Reader rung `
 - `rb1-i0-read-only-snapshot` → claim 9 (I0): snapshot opened READ WRITE → `read-snapshot` (writes fail; read_only on).
 ## Gates
 
-Local: typecheck, eslint (changed files), `prettier --check .`, `test:unit` (see the next commit's line), PostgreSQL
-via the sandbox recipe: `report-pivot-provider` (new, postgres-3, 1 s), `report-v2-provider`, `report-admission`,
-`read-snapshot`, `link-grouped-views`. Compile of the fixture release with a v4 report: 2.01 s (1.95 s without) vs the
-90 s limit. Performance budgets and the shard budget unchanged (reachability green). No full CI (rides a train).
+Local at head: typecheck, `eslint .`, `prettier --check .`, `test:unit` 1549/1549 (+ pivot unit 7/7), PostgreSQL via
+the sandbox recipe 8/8: `report-pivot-provider` (new, postgres-3, 1 s), `report-v2-provider`, `report-admission`,
+`read-snapshot`, `link-grouped-views`. Fixture release with a v4 report compiles in 2.01 s (1.95 s without);
+rental-customize-discovery 52/52 under the unchanged 90 s sandbox compile limit. Budgets unchanged. No full CI.
 
 ## Test it yourself (under ten minutes)
 
