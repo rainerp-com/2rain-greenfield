@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { withStockDocuments } from './document-stock-world.js';
 
 type World = Parameters<Parameters<typeof withStockDocuments>[1]>[0];
@@ -12,7 +13,8 @@ export interface ReceiptLine {
 
 /** Purchase orders and confirmed goods receipts in a stock-document world (INV-BOOKS-RECEIVE). */
 export function stockReceipts(w: World, supplier: string) {
-  const { world, ns, item, location } = w;
+  const { world, ns, item, location, runtime, manager } = w;
+  const postOperation = `${ns}operation.goods_receipt_post`;
   const createIn = async (
     company: string,
     local: string,
@@ -176,6 +178,42 @@ export function stockReceipts(w: World, supplier: string) {
   };
   const submit = (input: Confirmed, key = randomUUID()) =>
     world.invoke('goods_receipt_post', input, { idempotencyKey: key });
+  /** One confirmation token, issued once, for a person who sends it more than once. */
+  const confirm = (input: Confirmed) =>
+    runtime.entry.run(manager, (view) =>
+      runtime.operationMediation.issueConfirmationGrant(
+        view,
+        postOperation,
+        input,
+      ),
+    );
+  const submitConfirmed = (
+    input: Confirmed,
+    grant: Awaited<ReturnType<typeof confirm>>,
+    key = randomUUID(),
+  ) =>
+    runtime.entry.run(manager, (view) =>
+      runtime.operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId: postOperation,
+          input,
+          idempotencyKey: key,
+          confirmationGrant: grant,
+        },
+        runtime.operationMediation.issueInvocation(view, 'UI'),
+      ),
+    );
+  /** A draft line's cost, edited before posting (a line edit leaves the header revision). */
+  const editLineCost = async (line: string, unitCost: string) => {
+    const edited = await world.invoke('goods_receipt_line_update', {
+      recordId: line,
+      expectedRevision: 1,
+      patch: { [`${ns}field.goods_receipt_line_unit_cost`]: unitCost },
+    });
+    assert.equal(edited.outcome, 'succeeded', JSON.stringify(edited));
+  };
   /** Draft, confirm and post; the posting result. */
   const receive = async (
     lines: readonly ReceiptLine[],
@@ -186,5 +224,13 @@ export function stockReceipts(w: World, supplier: string) {
     const result = await submit(drafted.input);
     return { ...drafted, result };
   };
-  return { draft, reversal, submit, receive };
+  return {
+    draft,
+    reversal,
+    submit,
+    receive,
+    confirm,
+    submitConfirmed,
+    editLineCost,
+  };
 }

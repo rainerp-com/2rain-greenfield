@@ -2,14 +2,25 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { provisionInventoryScope } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { translateInventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-service.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { stockReceipts } from '../helpers/stock-books-fixture.js';
 
 const ASSET = 'northstar.ledger:role.inventory_asset';
 const CLEARING = 'northstar.ledger:role.accrued_liability';
+const REFUSED = 'INVENTORY_STOCK_ACCOUNTING_REFUSED';
+/** The writer's inline digest as 0103 wrote it, over an entry's stored lines: the golden. */
+const DIGEST_0103 = `SELECT x.inputs_digest AS stored, encode(sha256(convert_to(jsonb_build_object('company', x.company_id,
+    'kind', x.entry_kind, 'currency', x.currency_code, 'accountingDate', to_char(x.accounting_date, 'YYYY-MM-DD'),
+    'lines', (SELECT jsonb_agg(jsonb_build_object('n', l.line_number::bigint, 'accountId', l.account_id, 'roleId', l.role_id,
+      'qualifier', to_jsonb(l.qualifier), 'side', l.side, 'amount', l.amount::bigint) ORDER BY l.line_number)
+      FROM platform.ledger_lines l WHERE (l.tenant_id, l.environment_id, l.entry_id) = (x.tenant_id, x.environment_id, x.entry_id)),
+    'provenance', coalesce($2::jsonb, '{}'))::text, 'UTF8')), 'hex') AS golden
+  FROM platform.ledger_entries x WHERE x.entry_id = $1`;
 
 test(
   'INV-BOOKS-RECEIVE: a goods receipt books its actual cost',
@@ -103,6 +114,41 @@ test(
               [receipt],
             )
           ).rows;
+        const count = (sql: string, args: readonly unknown[]) =>
+          db.query(sql, [...args]).then((r) => Number(r.rows[0].n));
+        const claims = (transaction: string) =>
+          count(
+            'SELECT count(*) AS n FROM platform.stock_books_claims WHERE transaction_id=$1',
+            [transaction],
+          );
+        const entitlements = async (receipt: string) =>
+          (
+            await db.query<{
+              movement_id: string;
+              amount_minor: string;
+              quantity: string;
+              original_line_number: number;
+              clearing_account_id: string;
+            }>(
+              `SELECT r.movement_id,r.amount_minor,r.quantity::text,r.original_line_number,r.clearing_account_id
+                 FROM platform.stock_clearing_entitlements r WHERE r.source_record_id=$1 ORDER BY r.source_line_id`,
+              [receipt],
+            )
+          ).rows;
+        const components = async (receipt: string) =>
+          (
+            await db.query<{ movement_id: string; minor: number }>(
+              `SELECT m.movement_id,k.minor_delta::int AS minor FROM platform.inventory_movement_facts m
+                 JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
+                WHERE m.source_record_id=$1 ORDER BY m.source_line_id`,
+              [receipt],
+            )
+          ).rows;
+        const release = (transaction: string, at = 'clock_timestamp()') =>
+          db.query(
+            `SELECT north_star_internal.stock_release_hold($1,$2,${at}) AS entry`,
+            [COMPANY, transaction],
+          );
         try {
           await db.query(
             "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false)",
@@ -197,42 +243,255 @@ test(
                   },
                 ],
               );
-              assert.deepEqual(await reconcile(), [
-                {
-                  currency_code: 'CAD',
-                  fact_minor: '8100',
-                  asset_minor: '8100',
-                  held_minor: '0',
-                  entitlement_minor: '8100',
-                  clearing_minor: '8100',
-                  first_movement: null,
-                  difference: '0',
-                },
-              ]);
+              assert.deepEqual(
+                await reconcile(),
+                [
+                  {
+                    currency_code: 'CAD',
+                    fact_minor: '8100',
+                    asset_minor: '8100',
+                    held_minor: '0',
+                    entitlement_minor: '8100',
+                    clearing_minor: '8100',
+                    first_movement: null,
+                    difference: '0',
+                  },
+                ],
+                'GRNI entitlements do not equal the clearing balance',
+              );
+              // BILL-CLAIM 4.1: one entitlement per movement, at its own clearing line, with its quantity.
+              const booked8000 = booked.findIndex((l) => l.amount === 8000);
+              assert.deepEqual(
+                (await entitlements(drafted.receipt))
+                  .map((r) => [
+                    r.amount_minor,
+                    r.quantity,
+                    r.original_line_number,
+                    r.clearing_account_id,
+                  ])
+                  .sort(),
+                [
+                  [
+                    '100',
+                    '3.000000000000000000',
+                    booked8000 === 0 ? 4 : 2,
+                    clearing,
+                  ],
+                  ['8000', '10.000000000000000000', booked8000 + 2, clearing],
+                ].sort(),
+              );
             },
           );
 
           await t.test(
-            'unknown cost and mixed currencies refuse before anything commits',
+            'a confirmation re-used after a failed post re-reads the stored cost',
             async () => {
-              for (const receiptLines of [
+              const drafted = await books.draft(
+                [{ quantity: '10', unitCost: '8' }],
+                COMPANY,
+              );
+              const grant = await books.confirm(drafted.input);
+              // Attempt one is attested, then fails before commit (a lock timeout or a dropped connection).
+              await db.query(`CREATE SCHEMA books_fail;
+                CREATE FUNCTION books_fail.fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+                  RAISE EXCEPTION 'test.injectedFailure'; END $$;
+                CREATE TRIGGER books_fail BEFORE INSERT ON platform.stock_accounting_outcomes
+                  FOR EACH ROW EXECUTE FUNCTION books_fail.fail();`);
+              try {
+                const failed = await books
+                  .submitConfirmed(drafted.input, grant)
+                  .catch((error: unknown) => error);
+                assert.notEqual(
+                  (failed as { outcome?: string }).outcome,
+                  'succeeded',
+                );
+              } finally {
+                await db.query(
+                  'DROP TRIGGER books_fail ON platform.stock_accounting_outcomes; DROP SCHEMA books_fail CASCADE',
+                );
+              }
+              assert.equal(
+                await count(
+                  "SELECT count(*) AS n FROM platform.inventory_legacy_grants WHERE reviewed->>'record'=$1",
+                  [drafted.receipt],
+                ),
+                1,
+                'the failed attempt left no attested image',
+              );
+              assert.deepEqual(await movements(drafted.receipt), []);
+              // The cost is corrected to 9.00 before the same confirmation is sent again.
+              await books.editLineCost(drafted.receiptLines[0]!, '9');
+              await assert.rejects(
+                books.submitConfirmed(drafted.input, grant),
+                {
+                  code: REFUSED,
+                  message: /cost changed after it was confirmed/u,
+                },
+                'a re-used confirmation booked the attested cost, not the stored one',
+              );
+              assert.deepEqual(await movements(drafted.receipt), []);
+              // A fresh confirmation of the corrected line books 90.00.
+              const posted = await books.submit(drafted.input);
+              assert.equal(posted.outcome, 'succeeded', JSON.stringify(posted));
+              assert.deepEqual(
+                (await outcome(drafted.receipt)).map((o) => o.known_minor),
+                ['9000'],
+              );
+            },
+          );
+
+          await t.test(
+            'two half cents round once and the cent goes to the lower line id',
+            async () => {
+              const [base] = await reconcile();
+              const received = await books.receive(
+                [
+                  { quantity: '1', unitCost: '0.005' },
+                  { quantity: '1', unitCost: '0.005' },
+                ],
+                COMPANY,
+              );
+              assert.equal(
+                received.result.outcome,
+                'succeeded',
+                JSON.stringify(received.result),
+              );
+              const parts = await components(received.receipt);
+              assert.deepEqual(
+                parts.map((p) => p.minor),
+                [1, 0],
+                'the residual cent did not go to the lower line id',
+              );
+              const [decided] = await outcome(received.receipt);
+              assert.deepEqual(
+                (await lines(decided!.entry_id!)).map((l) => [
+                  l.n,
+                  l.side,
+                  l.amount,
+                ]),
+                [
+                  [1, 'D', 1],
+                  [2, 'C', 1],
+                ],
+              );
+              // A zero-cent line has no legs and no entitlement; numbering stays aligned.
+              assert.deepEqual(
+                (await entitlements(received.receipt)).map((r) => [
+                  r.movement_id,
+                  r.original_line_number,
+                  r.amount_minor,
+                ]),
+                [[parts[0]!.movement_id, 2, '1']],
+              );
+              const [after] = await reconcile();
+              assert.deepEqual(
+                [
+                  BigInt(after!.fact_minor) - BigInt(base!.fact_minor),
+                  after!.first_movement,
+                  after!.difference,
+                ],
+                [1n, null, '0'],
+              );
+            },
+          );
+
+          await t.test(
+            'an all-zero receipt settles as zeroValue with no journal',
+            async () => {
+              const [base] = await reconcile();
+              const received = await books
+                .receive([{ quantity: '5', unitCost: '0' }], COMPANY)
+                .catch((error: unknown) =>
+                  assert.fail(
+                    'an all-zero receipt did not settle as zeroValue: ' +
+                      String(error),
+                  ),
+                );
+              assert.equal(
+                received.result.outcome,
+                'succeeded',
+                'an all-zero receipt did not settle as zeroValue',
+              );
+              const [decided] = await outcome(received.receipt);
+              assert.deepEqual(
+                [decided!.disposition, decided!.known_minor, decided!.entry_id],
+                ['zeroValue', '0', null],
+                'an all-zero receipt did not settle as zeroValue',
+              );
+              assert.equal(await claims(decided!.transaction_id), 0);
+              assert.deepEqual(await entitlements(received.receipt), []);
+              assert.deepEqual(await reconcile(), [base]);
+            },
+          );
+
+          await t.test(
+            'an unknown cost refuses by name before anything commits',
+            async () => {
+              const drafted = await books.draft(
                 [
                   { quantity: '4', unitCost: '8' },
                   { quantity: '1', unitCost: null },
                 ],
+                COMPANY,
+              );
+              await assert.rejects(
+                books.submit(drafted.input),
+                { code: REFUSED, message: /Enter the actual unit cost/u },
+                'an unpriced receipt was not refused with the cost wording',
+              );
+              assert.deepEqual(await movements(drafted.receipt), []);
+            },
+          );
+
+          await t.test(
+            'an unknown currency refuses before anything commits',
+            async () => {
+              const drafted = await books.draft(
+                [{ quantity: '2', unitCost: '8', currency: 'XQX' }],
+                COMPANY,
+              );
+              await assert.rejects(
+                books.submit(drafted.input),
+                { code: REFUSED, message: /Enter the actual unit cost/u },
+                'a receipt in an unknown currency reached the books',
+              );
+              assert.deepEqual(await movements(drafted.receipt), []);
+            },
+          );
+
+          await t.test(
+            'mixed currencies refuse before anything commits',
+            async () => {
+              const drafted = await books.draft(
                 [
                   { quantity: '1', unitCost: '8', currency: 'CAD' },
                   { quantity: '1', unitCost: '8', currency: 'USD' },
                 ],
-              ]) {
-                const drafted = await books.draft(receiptLines, COMPANY);
-                await assert.rejects(
-                  books.submit(drafted.input),
-                  { code: 'INVENTORY_STOCK_ACCOUNTING_REFUSED' },
-                  'an unpriced receipt reached the books',
-                );
-                assert.deepEqual(await movements(drafted.receipt), []);
-              }
+                COMPANY,
+              );
+              await assert.rejects(
+                books.submit(drafted.input),
+                { code: REFUSED },
+                'a mixed-currency receipt reached the books',
+              );
+              assert.deepEqual(await movements(drafted.receipt), []);
+            },
+          );
+
+          await t.test(
+            'a back-dated receipt behind a later valued movement refuses',
+            async () => {
+              const drafted = await books.draft(
+                [{ quantity: '1', unitCost: '1' }],
+                COMPANY,
+                new Date(Date.now() - 86_400_000).toISOString(),
+              );
+              await assert.rejects(
+                books.submit(drafted.input),
+                { code: REFUSED, message: /later valued stock movement/u },
+                'a back-dated receipt reached the books behind a later valued movement',
+              );
+              assert.deepEqual(await movements(drafted.receipt), []);
             },
           );
 
@@ -275,15 +534,8 @@ test(
                 ['held', 'ledgerClosed', null, '1250'],
               );
               // One claim precedes every writer call; none means the writer never ran.
-              const claims = () =>
-                db
-                  .query(
-                    'SELECT count(*)::int AS n FROM platform.stock_books_claims WHERE transaction_id=$1',
-                    [decided!.transaction_id],
-                  )
-                  .then((r) => r.rows[0].n as number);
               assert.equal(
-                await claims(),
+                await claims(decided!.transaction_id),
                 0,
                 'a held receipt called the writer',
               );
@@ -297,14 +549,37 @@ test(
                 ],
                 ['1250', base!.asset_minor, '0'],
               );
-              const release = () =>
-                db.query(
-                  'SELECT north_star_internal.stock_release_hold($1,$2,clock_timestamp())',
-                  [COMPANY, decided!.transaction_id],
-                );
-              await release();
-              await assert.rejects(release(), /stockAccounting\.notHeld/u);
-              assert.equal(await claims(), 1);
+              // Reversing a receipt whose journal still waits refuses (claim 7).
+              const original = await movements(held.receipt);
+              const early = await books.reversal(
+                held,
+                original.map((m) => ({
+                  orderLine: held.receiptLines.indexOf(m.source_line_id),
+                  movement: m.movement_id,
+                  quantity: String(-Number(m.quantity_delta)),
+                })),
+                COMPANY,
+              );
+              await assert.rejects(
+                books.submit(early),
+                { code: REFUSED, message: /Release the original receipt/u },
+                'a held receipt was reversed before its release',
+              );
+              // No journal dated before the goods arrived.
+              await assert.rejects(
+                release(
+                  decided!.transaction_id,
+                  "clock_timestamp()-interval '3 days'",
+                ),
+                /stockAccounting\.releaseBeforeReceipt/u,
+                'a release was dated before the receipt',
+              );
+              await release(decided!.transaction_id);
+              await assert.rejects(
+                release(decided!.transaction_id),
+                /stockAccounting\.notHeld/u,
+              );
+              assert.equal(await claims(decided!.transaction_id), 1);
               const released = await db.query(
                 'SELECT r.entry_id FROM platform.stock_accounting_releases r WHERE transaction_id=$1',
                 [decided!.transaction_id],
@@ -327,6 +602,63 @@ test(
                   after!.held_minor,
                 ],
                 [1250n, 1250n, '0'],
+              );
+            },
+          );
+
+          await t.test(
+            'an inactive designated account holds the journal until release',
+            async () => {
+              const [base] = await reconcile();
+              const put = (active: boolean) =>
+                db.query(
+                  'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$3,$5)',
+                  [
+                    COMPANY,
+                    clearing,
+                    'accrued_liability' + clearing.slice(0, 4),
+                    CLEARING,
+                    active,
+                  ],
+                );
+              await put(false);
+              let held: Awaited<ReturnType<typeof books.receive>>;
+              try {
+                held = await books
+                  .receive([{ quantity: '3', unitCost: '2' }], COMPANY)
+                  .catch((error: unknown) =>
+                    assert.fail(
+                      'an inactive designated account refused the stock: ' +
+                        String(error),
+                    ),
+                  );
+              } finally {
+                await put(true);
+              }
+              assert.equal(
+                held.result.outcome,
+                'succeeded',
+                'an inactive designated account refused the stock',
+              );
+              const [decided] = await outcome(held.receipt);
+              assert.deepEqual(
+                [decided!.disposition, decided!.hold_reason, decided!.entry_id],
+                ['held', 'missingMap', null],
+                'an inactive designated account did not hold the journal',
+              );
+              assert.equal(await claims(decided!.transaction_id), 0);
+              await release(decided!.transaction_id);
+              const [after] = await reconcile();
+              assert.deepEqual(
+                [
+                  BigInt(after!.asset_minor) - BigInt(base!.asset_minor),
+                  BigInt(after!.entitlement_minor) -
+                    BigInt(base!.entitlement_minor),
+                  BigInt(after!.held_minor) - BigInt(base!.held_minor),
+                  after!.difference,
+                  after!.first_movement,
+                ],
+                [600n, 600n, 0n, '0', null],
               );
             },
           );
@@ -410,6 +742,186 @@ test(
           );
 
           await t.test(
+            'a receipt reversal waits for a bill holding its entitlement (X22 A8)',
+            async () => {
+              const received = await books.receive(
+                [{ quantity: '2', unitCost: '4' }],
+                COMPANY,
+              );
+              assert.equal(received.result.outcome, 'succeeded');
+              const original = await movements(received.receipt);
+              const full = await books.reversal(
+                received,
+                original.map((m) => ({
+                  orderLine: received.receiptLines.indexOf(m.source_line_id),
+                  movement: m.movement_id,
+                  quantity: String(-Number(m.quantity_delta)),
+                })),
+                COMPANY,
+              );
+              // A bill settling against the entitlement holds its row (no key change, so FK checks pass).
+              const bill = await pool.connect();
+              let waited = false;
+              try {
+                await bill.query('BEGIN');
+                await bill.query(
+                  'SELECT 1 FROM platform.stock_clearing_entitlements WHERE movement_id=$1 FOR NO KEY UPDATE',
+                  [original[0]!.movement_id],
+                );
+                const holder = (
+                  await bill.query<{ pid: number }>(
+                    'SELECT pg_backend_pid() AS pid',
+                  )
+                ).rows[0]!.pid;
+                const posting = books.submit(full);
+                for (let i = 0; i < 100 && !waited; i += 1) {
+                  waited =
+                    (await count(
+                      'SELECT count(*) AS n FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))',
+                      [holder],
+                    )) > 0;
+                  if (!waited) await sleep(50);
+                }
+                await bill.query('ROLLBACK');
+                const posted = await posting;
+                assert.equal(
+                  posted.outcome,
+                  'succeeded',
+                  JSON.stringify(posted),
+                );
+              } finally {
+                await bill.query('ROLLBACK').catch(() => undefined);
+                bill.release();
+              }
+              assert.ok(
+                waited,
+                'a receipt reversal did not wait for the entitlement a bill holds',
+              );
+              assert.equal(
+                await count(
+                  'SELECT count(*) AS n FROM platform.stock_clearing_retirements WHERE movement_id=$1',
+                  [original[0]!.movement_id],
+                ),
+                1,
+              );
+            },
+          );
+
+          await t.test(
+            'a held mirror retires the entitlement at once and books at release',
+            async () => {
+              const received = await books.receive(
+                [
+                  { quantity: '4', unitCost: '1.25' },
+                  { quantity: '1', unitCost: '7' },
+                ],
+                COMPANY,
+              );
+              assert.equal(received.result.outcome, 'succeeded');
+              const [source] = await outcome(received.receipt);
+              const [base] = await reconcile();
+              const original = await movements(received.receipt);
+              const full = await books.reversal(
+                received,
+                original.map((m) => ({
+                  orderLine: received.receiptLines.indexOf(m.source_line_id),
+                  movement: m.movement_id,
+                  quantity: String(-Number(m.quantity_delta)),
+                })),
+                COMPANY,
+              );
+              await db.query(
+                'UPDATE platform.ledger_companies SET closed_through=current_date+1 WHERE company_id=$1',
+                [COMPANY],
+              );
+              try {
+                const posted = await books.submit(full);
+                assert.equal(
+                  posted.outcome,
+                  'succeeded',
+                  JSON.stringify(posted),
+                );
+              } finally {
+                await db.query(
+                  'UPDATE platform.ledger_companies SET closed_through=NULL WHERE company_id=$1',
+                  [COMPANY],
+                );
+              }
+              const mirror = (
+                await db.query<{
+                  transaction_id: string;
+                  disposition: string;
+                  hold_reason: string;
+                  mirror_of: string;
+                }>(
+                  `SELECT DISTINCT o.transaction_id,o.disposition,o.hold_reason,o.mirror_of FROM platform.stock_accounting_outcomes o
+                     JOIN platform.inventory_movement_facts m USING (tenant_id,environment_id,company_id,transaction_id)
+                    WHERE m.source_record_id=$1`,
+                  [full.recordId],
+                )
+              ).rows[0]!;
+              assert.deepEqual(
+                [mirror.disposition, mirror.hold_reason, mirror.mirror_of],
+                ['held', 'ledgerClosed', source!.transaction_id],
+              );
+              assert.equal(await claims(mirror.transaction_id), 0);
+              // Retired at once: no bill can claim goods already reversed; GRNI waits for the release.
+              const [heldNow] = await reconcile();
+              assert.deepEqual(
+                [
+                  BigInt(base!.entitlement_minor) -
+                    BigInt(heldNow!.entitlement_minor),
+                  heldNow!.clearing_minor,
+                  BigInt(heldNow!.held_minor) - BigInt(base!.held_minor),
+                  heldNow!.first_movement,
+                ],
+                [
+                  BigInt(source!.known_minor),
+                  base!.clearing_minor,
+                  -BigInt(source!.known_minor),
+                  null,
+                ],
+                'a held mirror left the entitlement open',
+              );
+              const { rows } = await release(mirror.transaction_id);
+              assert.deepEqual(
+                (await lines(rows[0].entry)).map((l) => [
+                  l.n,
+                  l.account,
+                  l.side,
+                  l.amount,
+                ]),
+                (await lines(source!.entry_id!)).map((l) => [
+                  l.n,
+                  l.account,
+                  l.side === 'D' ? 'C' : 'D',
+                  l.amount,
+                ]),
+              );
+              const [after] = await reconcile();
+              const less = (
+                key:
+                  | 'fact_minor'
+                  | 'asset_minor'
+                  | 'entitlement_minor'
+                  | 'clearing_minor',
+              ) => BigInt(base![key]) - BigInt(after![key]);
+              assert.deepEqual(
+                [
+                  less('fact_minor'),
+                  less('asset_minor'),
+                  less('entitlement_minor'),
+                  less('clearing_minor'),
+                  BigInt(after!.held_minor) - BigInt(base!.held_minor),
+                  after!.first_movement,
+                ],
+                [...Array(4).fill(BigInt(source!.known_minor)), 0n, null],
+                'a held mirror left the entitlement open',
+              );
+            },
+          );
+
+          await t.test(
             'reconcile names a one-cent change in a stored component',
             async () => {
               const [movement] = await movements(first.receipt);
@@ -437,6 +949,199 @@ test(
               }
             },
           );
+
+          await t.test(
+            'reconcile names a wrong entitlement on one movement when totals agree',
+            async () => {
+              const [high, low] = (await entitlements(first.receipt)).sort(
+                (x, y) => Number(y.amount_minor) - Number(x.amount_minor),
+              );
+              await db.query('BEGIN');
+              try {
+                await db.query(
+                  'ALTER TABLE platform.stock_clearing_entitlements DISABLE TRIGGER immutable',
+                );
+                // 80.00 and 1.00 booked; the rights say 79.99 and 1.01. Totals still agree.
+                await db.query(
+                  'UPDATE platform.stock_clearing_entitlements SET amount_minor=amount_minor+(CASE WHEN movement_id=$1 THEN -1 ELSE 1 END) WHERE movement_id IN ($1,$2)',
+                  [high!.movement_id, low!.movement_id],
+                );
+                const [row] = await reconcile();
+                assert.ok(
+                  row!.first_movement !== null &&
+                    [high!.movement_id, low!.movement_id].includes(
+                      row!.first_movement,
+                    ),
+                  'reconcile missed a wrong entitlement amount',
+                );
+                await db.query('ROLLBACK');
+                await db.query('BEGIN');
+                await db.query(
+                  'ALTER TABLE platform.stock_clearing_entitlements DISABLE TRIGGER immutable',
+                );
+                // The right points at the inventory account: its clearing line is not that account.
+                await db.query(
+                  'UPDATE platform.stock_clearing_entitlements SET clearing_account_id=$2 WHERE movement_id=$1',
+                  [high!.movement_id, asset],
+                );
+                const [moved] = await reconcile();
+                assert.equal(
+                  moved!.first_movement,
+                  high!.movement_id,
+                  'reconcile missed an entitlement on the wrong clearing account',
+                );
+              } finally {
+                await db.query('ROLLBACK');
+              }
+            },
+          );
+
+          await t.test(
+            'the writer digest is the 0103 digest byte for byte',
+            async () => {
+              // Every stock entry so far: posting kind, the provenance the stock adapter sends.
+              const stock = await db.query<{
+                entry_id: string;
+                provenance: Record<string, unknown>;
+              }>(
+                `SELECT entry_id,jsonb_build_object('sourceTypeId',source_type_id,'recordId',record_id,
+                   'sourceHeaderRevision',source_header_revision,'sourceLineSetVersion',source_line_set_version,
+                   'ruleId',rule_id,'ruleVersion',rule_version,'reasonCode',reason_code) AS provenance
+                   FROM platform.ledger_entries WHERE company_id=$1 AND source_type_id='northstar.stock:transaction'`,
+                [COMPANY],
+              );
+              assert.ok(stock.rows.length >= 5);
+              for (const entry of stock.rows) {
+                const [row] = (
+                  await db.query(DIGEST_0103, [
+                    entry.entry_id,
+                    entry.provenance,
+                  ])
+                ).rows;
+                assert.equal(
+                  row.stored,
+                  row.golden,
+                  'the writer digest changed',
+                );
+              }
+              // A manual entry: the role is the stored account's, not the caller's (the accepted normalisation).
+              await db.query('BEGIN');
+              try {
+                const cash = randomUUID(),
+                  spend = randomUUID();
+                for (const [id, kind] of [
+                  [cash, 'cash'],
+                  [spend, 'expense'],
+                ] as const)
+                  await db.query(
+                    'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$3,true)',
+                    [
+                      COMPANY,
+                      id,
+                      kind + id.slice(0, 4),
+                      'northstar.ledger:role.' + kind,
+                    ],
+                  );
+                const provenance = {
+                  operationReceiptId: randomUUID(),
+                  entryOrdinal: 1,
+                };
+                const written = await db.query(
+                  "SELECT north_star_internal.ledger_write_entry($1,$2,'manual',$3,'CAD',$4,$5,NULL) AS entry",
+                  [
+                    randomUUID(),
+                    COMPANY,
+                    { civil: '2026-01-02' },
+                    JSON.stringify([
+                      {
+                        accountId: spend,
+                        roleId: 'northstar.ledger:role.cash',
+                        qualifier: 'q',
+                        amount: 250,
+                        side: 'D',
+                      },
+                      {
+                        accountId: cash,
+                        roleId: 'northstar.ledger:role.cash',
+                        amount: 250,
+                        side: 'C',
+                      },
+                    ]),
+                    provenance,
+                  ],
+                );
+                const [row] = (
+                  await db.query(DIGEST_0103, [
+                    written.rows[0].entry,
+                    provenance,
+                  ])
+                ).rows;
+                assert.equal(
+                  row.stored,
+                  row.golden,
+                  'the writer digest changed',
+                );
+              } finally {
+                await db.query('ROLLBACK');
+              }
+            },
+          );
+
+          await t.test(
+            'a second claim issuer appends its arm to the claim view',
+            async () => {
+              const columns = async () =>
+                (
+                  await db.query(
+                    `SELECT attname AS name,format_type(atttypid,atttypmod) AS type FROM pg_attribute
+                      WHERE attrelid='north_star_internal.ledger_claimed_origins'::regclass AND attnum>0 ORDER BY attnum`,
+                  )
+                ).rows.map((c) => `${c.name} ${c.type}`);
+              const shape = [
+                'tenant_id uuid',
+                'environment_id uuid',
+                'company_id uuid',
+                'release_id uuid',
+                'claimed_xact xid8',
+                'original_entry_id uuid',
+                'inputs_digest text',
+              ];
+              assert.deepEqual(await columns(), shape);
+              await db.query('BEGIN');
+              try {
+                const current = (
+                  await db.query(
+                    "SELECT pg_get_viewdef('north_star_internal.ledger_claimed_origins'::regclass) AS body",
+                  )
+                ).rows[0].body
+                  .trim()
+                  .replace(/;$/u, '');
+                await db.query(`CREATE SCHEMA books_arm;
+                  CREATE TABLE books_arm.claims AS SELECT * FROM platform.stock_books_claims WITH NO DATA;
+                  CREATE OR REPLACE VIEW north_star_internal.ledger_claimed_origins AS ${current}
+                    UNION ALL SELECT tenant_id,environment_id,company_id,release_id,claimed_xact,original_entry_id,inputs_digest
+                      FROM books_arm.claims;`);
+                assert.deepEqual(await columns(), shape);
+              } finally {
+                await db.query('ROLLBACK');
+              }
+            },
+          );
+
+          await t.test('every stock refusal has its wording', () => {
+            for (const [code, words] of [
+              ['stockAccounting.costChanged', /cost changed/u],
+              ['stockAccounting.notHeld', /not waiting/u],
+              ['stockAccounting.releaseBeforeReceipt', /on or after the day/u],
+              ['stockAccounting.negativePolicy', /refuse negative stock/u],
+            ] as const) {
+              const translated = translateInventoryPostingError(
+                Object.assign(new Error(code), { code: 'P0001' }),
+              ) as { code?: string; message?: string };
+              assert.equal(translated.code, REFUSED, code);
+              assert.match(translated.message ?? '', words, code);
+            }
+          });
 
           await t.test(
             'an enrolled company keeps negative stock refused',
