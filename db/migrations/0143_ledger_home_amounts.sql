@@ -241,7 +241,7 @@ DECLARE
       WHERE (x.tenant_id,x.environment_id,x.company_id,x.entry_id,x.currency_code)=(t,e,company,original_entry,currency);
     IF EXISTS (SELECT FROM platform.ledger_lines l WHERE (l.tenant_id,l.environment_id,l.entry_id)=(t,e,original_entry)
         AND l.line_kind = 'homeOnly') THEN RAISE EXCEPTION 'ledger.invalidEntry'; END IF;
-    SELECT jsonb_build_object('accountId',l.account_id,'side',CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END,
+    SELECT jsonb_build_object('accountId',l.account_id,'side',CASE WHEN l.side = 'D' THEN 'C' ELSE 'D' END,
              'homeAmount',l.home_amount)
       INTO original_rounding FROM platform.ledger_lines l
       WHERE (l.tenant_id,l.environment_id,l.entry_id)=(t,e,original_entry) AND l.line_kind = 'rounding';
@@ -361,7 +361,7 @@ DECLARE
       WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (t, e, company, rounding_account);
     IF NOT FOUND OR acct.kind_role_id IS DISTINCT FROM 'northstar.ledger:role.rounding_difference' THEN
       RAISE EXCEPTION 'ledger.unmappedRole: northstar.ledger:role.rounding_difference'; END IF;
-    IF NOT acct.active AND original_entry IS NULL THEN RAISE EXCEPTION 'ledger.accountInactive'; END IF;
+    IF original_entry IS NULL AND NOT acct.active THEN RAISE EXCEPTION 'ledger.accountInactive'; END IF;
     accepted := accepted || jsonb_build_array(jsonb_build_object('n', jsonb_array_length(accepted) + 1,
       'accountId', rounding_account, 'roleId', 'northstar.ledger:role.rounding_difference', 'qualifier', NULL,
       'side', CASE WHEN original_entry IS NOT NULL THEN original_rounding->>'side' WHEN residue > 0 THEN 'C' ELSE 'D' END,
