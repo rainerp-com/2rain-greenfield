@@ -58,6 +58,7 @@ import {
   note,
   operation,
   installableOpenItems,
+  openItemApplication,
   openItemAuthored,
   openItemCustomized,
   type Authored,
@@ -714,5 +715,64 @@ test('every operation the marker does not name is still checked, and a marker is
       ),
     /not a declared not-yet-executable withholding/u,
     'a marker on an operation the assistant is offered was honoured',
+  );
+});
+
+// OO-1 (review finding 6): OO-2a withholds a declared carry-in from agent
+// discovery until OO-2b's executor exists. The boot and Customize-activation
+// plannable check skips exactly those operations, and nothing else.
+test('OO-1: a release declaring a carry-in passes the plannable check; an ordinary unexposed operation still refuses', () => {
+  const release = customization.parseSerializedRelease(
+    openItemApplication({ posting: true, carryIn: true }).application,
+  );
+  assert.doesNotThrow(() => assertAgentOperationsPlannable(release));
+  const { compiled } = release;
+  const family = compiled.bundle.releaseManifest.projections.find(
+    (p) => p.familyId === PROJECTION_FAMILY_IDS.agentDiscovery,
+  )!;
+  const manifest = compiled.bundle.artifacts.find(
+    (a) => a.contentHash === family.artifactRoot,
+  )!;
+  const chunk = (
+    JSON.parse(new TextDecoder().decode(manifest.canonicalBytes)) as {
+      chunks: { contentHash: string }[];
+    }
+  ).chunks[0]!;
+  const profile = JSON.parse(
+    new TextDecoder().decode(
+      compiled.bundle.artifacts.find(
+        (a) => a.contentHash === chunk.contentHash,
+      )!.canonicalBytes,
+    ),
+  ) as { operations: { operationId: string }[] };
+  assert.ok(
+    !profile.operations.some((op) => op.operationId === CARRY_IN_NOTE),
+    'the carry-in is offered to the assistant before it executes',
+  );
+  const artifacts = compiled.bundle.artifacts.map((artifact) =>
+    artifact.contentHash === chunk.contentHash
+      ? {
+          ...artifact,
+          canonicalBytes: new TextEncoder().encode(
+            JSON.stringify({
+              ...profile,
+              operations: profile.operations.filter(
+                (op) => op.operationId !== ISSUE_NOTE,
+              ),
+            }),
+          ),
+        }
+      : artifact,
+  );
+  assert.throws(
+    () =>
+      assertAgentOperationsPlannable({
+        ...release,
+        compiled: { ...compiled, bundle: { ...compiled.bundle, artifacts } },
+      }),
+    new RegExp(
+      `cannot plan and read back declared operation ${ISSUE_NOTE}`,
+      'u',
+    ),
   );
 });

@@ -48,6 +48,8 @@ export const operation = (local: string) => `${NS}:operation.custom_${local}`;
 export const query = (local: string) => `${NS}:query.custom_${local}`;
 
 export const ACCOUNT = entity('account');
+/** OO-1: the company-owned counterparty type `companyOwnedAccount` builds instead. */
+export const SUPPLIER = entity('supplier');
 export const NOTE = entity('fee_note');
 export const NOTE_LINES = entity('fee_note_lines');
 export const RECEIPT = entity('receipt');
@@ -91,6 +93,8 @@ export const NOTE_QUANTITY = line('quantity');
 /** OO-2a: the fee note's carry-in and its original-gross evidence field. */
 export const CARRY_IN_NOTE = operation('fee_note_action_carry_in');
 export const NOTE_ORIGINAL_GROSS = note('original_gross');
+/** OO-1: the receipt's carry-in (a credit-side item carried at cut-over). */
+export const CARRY_IN_RECEIPT = operation('receipt_action_carry_in');
 /** The item types and application types of the fixture. */
 const ITEMS = ['fee_note', 'receipt', 'credit_note'] as const;
 const APPLICATIONS = ['receipt_application', 'credit_application'] as const;
@@ -394,12 +398,16 @@ function patched(
   extra: readonly unknown[] = [],
   counterparty = ACCOUNT,
   authoredBase?: Authored,
+  accountOwnership?: 'entityOwned',
 ): {
   authored: Authored;
   bindings: readonly unknown[];
 } {
   const customized =
-    extra.length > 0 || counterparty !== ACCOUNT || authoredBase !== undefined;
+    extra.length > 0 ||
+    counterparty !== ACCOUNT ||
+    authoredBase !== undefined ||
+    accountOwnership !== undefined;
   if (!cached || customized) {
     const base =
       authoredBase ??
@@ -414,7 +422,16 @@ function patched(
           'target' in patch &&
           patch.target === ACCOUNT
             ? { ...patch, target: counterparty }
-            : patch,
+            : patch.kind === 'addRecordType' &&
+                'label' in patch &&
+                patch.label === 'Account' &&
+                accountOwnership
+              ? {
+                  ...patch,
+                  label: 'Supplier',
+                  companyOwnership: accountOwnership,
+                }
+              : patch,
         ),
         ...extra,
       ].map((patch) => customization.CustomizationPatchSchema.parse(patch)),
@@ -548,6 +565,12 @@ export interface OpenItemOptions {
    * operation on the fee note); `originalGross` adds the evidence field.
    */
   readonly carryIn?: boolean | 'originalGross';
+  /** OO-1: the receipt declares its carry-in too (needs `carryIn`). */
+  readonly carryInReceipt?: boolean;
+  /** OO-1: each item type's number series starts here (default 1). */
+  readonly numberStart?: number;
+  /** OO-1: the counterparty type is a company-owned Supplier, not Account. */
+  readonly companyOwnedAccount?: boolean;
 }
 
 /** The patched package with the open-item role given as data. */
@@ -624,8 +647,9 @@ export function openItemAuthored(
         : []),
       ...(options.extraPatches ?? []),
     ],
-    options.counterparty,
+    options.companyOwnedAccount ? SUPPLIER : options.counterparty,
     authoredBase,
+    options.companyOwnedAccount ? 'entityOwned' : undefined,
   );
   let authored = patchedAuthored;
   let bindings = patchedBindings;
@@ -657,7 +681,7 @@ export function openItemAuthored(
       sequenceId: `${NS}:sequence.custom_${local}_number`,
       prefix: prefix[local],
       minimumDigits: 6,
-      start: 1,
+      start: options.numberStart ?? 1,
       assignOn: { transitionId: `${NS}:transition.custom_${local}_issue` },
       scope: 'legalEntity',
     };
@@ -894,6 +918,23 @@ export function openItemAuthored(
         ? { legacyGrossFieldId: NOTE_ORIGINAL_GROSS }
         : {}),
     };
+  }
+  if (options.carryIn && options.carryInReceipt) {
+    const issue = authored.operations.find(
+      (entry: Authored) => entry.operationId === ISSUE_RECEIPT,
+    );
+    authored.operations = [
+      ...authored.operations,
+      {
+        ...structuredClone(issue),
+        operationId: CARRY_IN_RECEIPT,
+        label: 'Carry in',
+      },
+    ];
+    toCore(CARRY_IN_RECEIPT, OPEN_ITEM_CARRY_IN_CAPABILITY);
+    authored.openItems.find(
+      (item: Authored) => item.entityId === RECEIPT,
+    ).carryIn = { operationId: CARRY_IN_RECEIPT };
   }
   if (options.hostedCollection) {
     authored.fields.find(
