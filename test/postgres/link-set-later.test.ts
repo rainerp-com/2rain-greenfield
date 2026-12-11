@@ -30,6 +30,7 @@ import { nextPlatformRelease } from '../helpers/application-before-stock-count-w
 import { auditFieldId } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import {
+  parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type TrustedInvocationChannel,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
@@ -688,9 +689,21 @@ test('SDG-S3a: with the Technician column hidden, "My jobs" lists only the jobs 
   const admin = new pg.Pool({ connectionString: world.databaseUrl });
   admin.on('error', () => undefined);
   try {
-    const [tenant, environment, principal] = await world.runtime.entry.run(
-      MANAGER,
-      async (view) => [view.tenantId, view.environmentId, view.principalId],
+    const [tenant, environment, principal, activated] =
+      await world.runtime.entry.run(MANAGER, async (view) => [
+        view.tenantId,
+        view.environmentId,
+        view.principalId,
+        parsePinnedOperationCatalog(view.projections.operation.payload).some(
+          (operation) =>
+            operation.operationId === `${NS}:operation.${jobLocal}_create`,
+        ),
+      ]);
+    // The release repository judges the floor as the compiler did; a
+    // disagreement would refuse the release and leave no Job type at all.
+    assert.ok(
+      activated,
+      'S3a-C4: the release with a hidden-column "mine" view was not activated',
     );
     await admin.query(
       `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)

@@ -63,7 +63,7 @@
     },
     {
       "name": "s3a-c4-release-floor",
-      "claim": "C1 at activation: the release repository judges the list-filter floor from the filter link as the compiler does; without it a hidden-column 'mine' release is refused as a floor disagreement.",
+      "claim": "C1 at activation: the release repository judges the list-filter floor from the filter link as the compiler does; without it a hidden-column 'mine' release is refused (floor disagreement) and never activates.",
       "file": "packages/postgres-provider/src/release-repository.ts",
       "original": "        isRecord(surface) && listNeedsListFilterReader(surface.list, linkIds),\n",
       "replacement": "        isRecord(surface) &&\n        listNeedsListFilterReader(surface.list, linkIds.size < 0 ? linkIds : new Set()),\n",
@@ -75,7 +75,7 @@
         {
           "file": "test/postgres/link-set-later.test.ts",
           "name": "SDG-S3a: with the Technician column hidden, \"My jobs\" lists only the jobs linked to the person looking, in their company",
-          "expected": "The list-filter declaration and surface reader floor disagree."
+          "expected": "S3a-C4: the release with a hidden-column \"mine\" view was not activated"
         }
       ]
     }
