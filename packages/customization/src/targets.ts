@@ -1,3 +1,7 @@
+import {
+  type DocumentMatchTarget,
+  documentMatchTargets,
+} from './document-match-targets.js';
 import { bookingSetTargets, type BookingSetTarget } from './booking-set.js';
 import {
   resourceRowsTargets,
@@ -177,6 +181,8 @@ export interface CustomizationTargets {
     roleIds: readonly string[];
   }[];
   readonly documentTaxTargets?: readonly DocumentTaxTarget[];
+  /** P2P-1: document types declareDocumentMatch may match, with what it may name. */
+  readonly documentMatchTargets?: readonly DocumentMatchTarget[];
   readonly validationTargets?: readonly LiteralValidationTarget[];
   readonly workflowSdk?: string;
   /** Record types whose creations the release's create operations record (ADR-0073 A1). */
@@ -1167,6 +1173,7 @@ export function customizationTargets(definition: {
           : ('receivable' as const),
     }))
     .sort((left, right) => left.label.localeCompare(right.label));
+  const matchTargets = documentMatchTargets(definition);
   return Object.freeze({
     ...(journalCostObjectTargets.length ? { journalCostObjectTargets } : {}),
     ...(postingTargets.length ? { postingTargets } : {}),
@@ -1175,6 +1182,7 @@ export function customizationTargets(definition: {
     bookableResources: bookableResourceTargets(definition),
     bookingOwners: bookingOwnerTargets(definition),
     ...(documentTaxTargets.length ? { documentTaxTargets } : {}),
+    ...(matchTargets.length ? { documentMatchTargets: matchTargets } : {}),
     ...(validationTargets.length ? { validationTargets } : {}),
     ...(calculatedDisplayTargets.length ? { calculatedDisplayTargets } : {}),
     ...(definition.operationRoleNarrowings && {
