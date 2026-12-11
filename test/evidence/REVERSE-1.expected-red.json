@@ -298,6 +298,11 @@
           "file": "test/postgres/ledger-document-post.test.ts",
           "name": "a reverse-on date without a review card is refused at post (ruling 5)",
           "expected": "a reverse-on date posted without a review card"
+        },
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "Post on the page says in plain words why a reverse-on date without a review card was refused",
+          "expected": "the refusal did not say why in plain words"
         }
       ]
     },
