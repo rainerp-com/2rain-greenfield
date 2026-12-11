@@ -1,6 +1,6 @@
 # ATOMIC-TASK-DESIGN — a Task whose steps commit together or not at all, designed
 
-Status: DRAFT (design; design read owed)
+Status: AMENDED (design read folded)
 
 Design only: no product code, no migration, docs only; no Critical pathspec touched (S1 will touch the kernel). No PR.
 Base `origin/main` `c42d0f10` (#272; migration top 0140; surface reader top 106). Branch `packet/ATOMIC-TASK-DESIGN`.
@@ -20,12 +20,19 @@ everything. The posting kernel gains an enlisted entry that asserts the stock lo
    precede any savepoint, lock order would invert under a held host row lock (note §2).
 2. The minimal safe kernel change is `postEnlisted`: no transaction control, stock locks asserted held (enlistment and
    `pg_locks`), identity asserted, write-set baseline per step; every verifier unchanged; ADR-0026 amended (note §4.3).
-3. Every step is authorized under its own operation's policy at review and at confirm, before `BEGIN`, and again inside
-   the transaction at one pinned policy version; nothing commits before the last step passes (note §6).
+3. (Restated by the fold, read item 4.) Every step is authorized inside the Task's transaction, on its connection, before
+   any write is visible, records created inside the Task included; checks before `BEGIN` are predictions only (note §6).
 4. A retried Task replays and never double-takes: step receipts commit only with the Task receipt (note §7).
 5. No stock lock is taken after the first row lock; a detected deadlock rolls back all and retries once (note §8).
 6. A refusal says what was not done, why, and that nothing was changed (note §9). The agent sees one plannable Task with
    one confirmation (note §10).
+
+## Design read folded (2026-12-11)
+
+Read `docs/execution/reviews/ATOMIC-TASK-DESIGN-read.md` (BUILD-WITH-CHANGES, option A). Items 1-12 and owner answers
+A-C are folded into the note (§15 maps each item to its section); ADR-0026 gains "Amendment 2026-12-11 (ATOMIC-TASK)".
+The main change: steps join one held Task transaction through the record writer's joining helpers (note §4.2) instead
+of a hand-written enlisted entry per executor; S1 now includes the web runner and agent tools.
 
 ## Decisions
 

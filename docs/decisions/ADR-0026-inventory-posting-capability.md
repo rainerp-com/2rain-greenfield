@@ -180,3 +180,46 @@ mutation after posting names the binding movement; trusted recorded time has no
 update path; and movement, read-back, audit, event, and outbox evidence contain
 no monetary amount. The full matrix and Critical review chain run on the
 identical integrated SHA.
+
+## Amendment 2026-12-11 (ATOMIC-TASK): an enlisted posting
+
+Design: `docs/design-notes/ATOMIC-TASK.md` §4.3 and §7. Read: `docs/execution/reviews/ATOMIC-TASK-DESIGN-read.md`.
+
+**Transaction contract.** The adapter owns the top-level transaction, unless the Task coordinator has enlisted it
+(`packages/postgres-provider/src/atomic-task.ts`).
+
+*What the coordinator does first:*
+
+- It takes the identity locks and every planned stock identity lock, in this ADR's order, before any savepoint or row
+  lock.
+- It records the held keys.
+
+*What an enlisted posting does:*
+
+- **Transaction control.** It runs no `BEGIN`, `COMMIT` or `ROLLBACK`. It does no `RESET` and no connection release.
+- **Stock locks.** It never takes a stock lock. Each of its identities must be in the coordinator's held set and
+  observed granted to its backend in `pg_locks`, or it refuses `TASK_STOCK_NOT_PLANNED`.
+- **Identity.** It asserts the runtime login and trusted identity; it does not set them.
+- **Write-set baseline.** It takes the baseline at its own entry, which is the step's start.
+
+*Unchanged:* steps 3-7 above (request key, row locks, the in-transaction negative-stock and period checks, append,
+transition and evidence) and every verifier.
+
+*Step 8 moves to the coordinator:* it commits or rolls back the whole Task once.
+
+**Idempotency.** The rule "duplicate delivery cannot double-post" holds with a changed authority.
+
+- **Replay authority.** For an enlisted posting it moves to the Task receipt. A stored or natural replay of an enlisted
+  step refuses (`TASK_STEP_ALREADY_COMMITTED`) instead of returning.
+- **Why the authority holds.** Step receipts commit only in the same transaction as the Task receipt. So a same-key
+  Retry finds all of them or none, and replays at the Task level before any step runs. It cannot take twice.
+
+**Observed write set.** For an enlisted posting it is per step. Writes by other steps fall outside its comparison,
+so the coordinator adds one check:
+
+- Before commit, after `SET CONSTRAINTS ALL IMMEDIATE`, each stock fact relation's whole-transaction write count
+  must equal the sum of the enlisted postings' counts. The fact relations are the movement table, the posted-balance
+  projection and the effect-reservation companion.
+- A write by any other step refuses `TASK_FOREIGN_STOCK_WRITE`.
+
+**Unchanged:** single writer, ledger order, the `recordedAt` floor, the period lock and the idempotency keys.
