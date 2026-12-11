@@ -3614,6 +3614,20 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
     arrangeLayout: noCase('No request orders, hides or relabels list columns.'),
     saveListView: noCase('No request saves a filtered or sorted list view.'),
     addMetricCard: noCase('No request adds a metric card to Today.'),
+    // DRAFTER-COVERAGE slice 1: scored offline by a scripted model over the
+    // release's invoice target (test/unit/document-template-draft.test.ts).
+    addDocumentTemplateRevision: {
+      since: '2026-12-10',
+      owner: 'DRAFTER-COVERAGE slice 2',
+      reason:
+        'Scored offline by a scripted model (create, then "show the payment terms on invoices"); a BUILD_CASES base needs a published template first and a capped live run, which slice 2 adds with the terms block.',
+    },
+    retireDocumentTemplate: {
+      since: '2026-12-10',
+      owner: 'DRAFTER-COVERAGE slice 2',
+      reason:
+        'Scored offline against a listed template; a BUILD_CASES base needs a published template first and a capped live run (slice 2).',
+    },
     addValidation: noCase(
       'V01-V04 are written (VALIDATION_FOLLOWUP_CASES) but not yet in BUILD_CASES.',
     ),
@@ -3657,27 +3671,6 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       owner: 'X14-CUSTOMER-LINKS',
       reason:
         'The five-business two-stage fixture scores the relation, template revision, disclosed fields and deadline with a scripted model. BUILD_CASES has no published template and named contact fixture.',
-    },
-    // CUSTOMIZE-FORMS-1: each scored offline with a scripted model against
-    // its fixture (test/unit/customize-forms.test.ts); BUILD_CASES has no
-    // base with a booking role, a lines table on Items or an unbound plan.
-    addLinkedStep: {
-      since: '2026-12-10',
-      owner: 'CUSTOMIZE-FORMS-1',
-      reason:
-        'Scored offline by a scripted model over the linked-step fixture; a BUILD_CASES base needs a tracked booking role first and a capped live run.',
-    },
-    declareLineStock: {
-      since: '2026-12-10',
-      owner: 'CUSTOMIZE-FORMS-1',
-      reason:
-        'Scored offline by a scripted model over the parts-from-stock fixture; a BUILD_CASES base needs lines linked to Items first and a capped live run.',
-    },
-    bindRatePlan: {
-      since: '2026-12-10',
-      owner: 'CUSTOMIZE-FORMS-1',
-      reason:
-        'Scored offline by a scripted model over the billing-drafts fixture; a BUILD_CASES base needs an unbound plan and an invoice type first and a capped live run.',
     },
     declareDocumentTax: {
       since: '2026-11-28',

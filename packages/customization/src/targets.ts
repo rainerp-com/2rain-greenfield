@@ -10,12 +10,6 @@ import {
   type TimeClockRulesChoices,
 } from './time-clock.js';
 import { workLogTargets, type WorkLogTarget } from './work-log.js';
-import { linkedStepTargets, type LinkedStepTarget } from './linked-step.js';
-import { lineStockTargets, type LineStockTarget } from './line-stock-draft.js';
-import {
-  ratePlanBindingTargets,
-  type RatePlanBindingTargets,
-} from './billing-binding-draft.js';
 import type { CustomizationPatch } from './patch.js';
 import {
   customerUploadTargets,
@@ -76,6 +70,11 @@ import {
   bindValidationAggregate,
   formulaFieldType,
 } from '../../canonical-model/src/formula-validation-bindings.js';
+import {
+  bindLineTotals,
+  decimalOperandType,
+} from '../../canonical-model/src/line-totals.js';
+import type { DisplayDecimalType } from '../../canonical-model/src/calculated-display.js';
 import { resolveValidationPath } from '../../canonical-model/src/formula-validation-path.js';
 import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-validation.js';
 import {
@@ -130,12 +129,6 @@ export interface TimeEntriesOffer {
 }
 
 export interface CustomizationTargets {
-  /** CUSTOMIZE-FORMS-1: moves that may also do a step on the record they link to. */
-  readonly linkedSteps?: readonly LinkedStepTarget[];
-  /** CUSTOMIZE-FORMS-1: lines tables that may take stock. */
-  readonly lineStock?: readonly LineStockTarget[];
-  /** CUSTOMIZE-FORMS-1: what a rate plan binding may name. */
-  readonly ratePlanBindings?: RatePlanBindingTargets;
   /** WORK-LOG §5.3: record types that may carry a work log. */
   readonly workLogs?: readonly WorkLogTarget[];
   /** TIME-CLOCK: record types that may record time, and the rules in force. */
@@ -688,6 +681,62 @@ export function customizationTargets(definition: {
                 ]
               : [];
           });
+          // FAB-GAPS-2: what a division reads, typed as the binder types an
+          // operand: stored-currency money, totals and derived totals too.
+          const bound = bindLineTotals(
+            definition as unknown as Parameters<typeof bindLineTotals>[0],
+          );
+          const totalTypes =
+            bound.status === 'bound'
+              ? bound.binding.totalTypes
+              : new Map<string, DisplayDecimalType>();
+          const ratioOperands = [
+            ...definition.fields.flatMap((field) => {
+              if (
+                (field.entity as Json | undefined)?.targetId !== entityId ||
+                field.lifecycle !== 'active' ||
+                (field.classification !== 'public' &&
+                  field.classification !== 'internal')
+              )
+                return [];
+              const type = decimalOperandType(
+                definition as unknown as Parameters<
+                  typeof decimalOperandType
+                >[0],
+                field as unknown as Parameters<typeof decimalOperandType>[1],
+              );
+              return type
+                ? [
+                    {
+                      fieldId: String(field.fieldId),
+                      label: String(field.label),
+                      valueType: { kind: 'decimal' as const, ...type },
+                      total: false,
+                    },
+                  ]
+                : [];
+            }),
+            ...(
+              [
+                ...(((definition as { rollups?: readonly Json[] }).rollups ??
+                  []) as readonly Json[]),
+                ...(((definition as { derivedTotals?: readonly Json[] })
+                  .derivedTotals ?? []) as readonly Json[]),
+              ] as readonly Json[]
+            ).flatMap((total) => {
+              const type = totalTypes.get(String(total.fieldId));
+              return total.entityId === entityId && type
+                ? [
+                    {
+                      fieldId: String(total.fieldId),
+                      label: String(total.label),
+                      valueType: { kind: 'decimal' as const, ...type },
+                      total: true,
+                    },
+                  ]
+                : [];
+            }),
+          ];
           return fields.length
             ? [
                 {
@@ -695,6 +744,7 @@ export function customizationTargets(definition: {
                   label,
                   operationIds,
                   fields,
+                  ratioOperands,
                   ...(relatedFields.length ? { relatedFields } : {}),
                   ...(totals.length ? { totals } : {}),
                 },
@@ -1182,7 +1232,6 @@ export function customizationTargets(definition: {
     ...(customerLinkTargets.length ? { customerLinkTargets } : {}),
     ...timeClockOffers(definition),
     ...workLogOffers(definition),
-    ...formOffers(definition),
     ...uploadTargets(definition),
     ...(documentTemplateTargets.length > 0 ? { documentTemplateTargets } : {}),
     ...(metricLists.length ? { metricLists } : {}),
@@ -1296,39 +1345,6 @@ function timeClockOffers(definition: unknown): {
           selfCorrect: rules.selfCorrect,
         }
       : null,
-  };
-}
-
-/**
- * CUSTOMIZE-FORMS-1: the catalogs of linked steps, line stock and rate plan
- * bindings, each omitted when it offers nothing so other targets keep their
- * bytes.
- */
-function formOffers(definition: unknown): {
-  linkedSteps?: readonly LinkedStepTarget[];
-  lineStock?: readonly LineStockTarget[];
-  ratePlanBindings?: RatePlanBindingTargets;
-} {
-  const safe = <T>(read: () => T, fallback: T): T => {
-    try {
-      return read();
-    } catch {
-      return fallback;
-    }
-  };
-  const linkedSteps = safe(() => linkedStepTargets(definition), []);
-  const lineStock = safe(() => lineStockTargets(definition), []);
-  const ratePlanBindings = safe(() => ratePlanBindingTargets(definition), {
-    plans: [],
-    billedTypes: [],
-    invoices: [],
-  });
-  return {
-    ...(linkedSteps.length ? { linkedSteps } : {}),
-    ...(lineStock.length ? { lineStock } : {}),
-    ...(ratePlanBindings.plans.length && ratePlanBindings.billedTypes.length
-      ? { ratePlanBindings }
-      : {}),
   };
 }
 

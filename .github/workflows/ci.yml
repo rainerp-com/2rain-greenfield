@@ -249,6 +249,8 @@ jobs:
         run: node scripts/check-record-ci-tier.mjs
       - name: Check formatting
         run: corepack pnpm format
+      - name: Check shared derived values match the tree (MERGE-TOOLING-1)
+        run: node scripts/regen-shared.mjs --check
       - name: Lint
         run: corepack pnpm lint
       - name: Typecheck
@@ -606,6 +608,10 @@ jobs:
         # activations, about 480 s) runs in shard 74; no shard had that room.
         # BOOKING-START-GUARD-1: booking-start-guard (240 s), shard 75.
         # LINK-SET-LATER-S1: link-set-later, shard 76.
+        # LINK-SET-LATER-S2, shard 77.
+        # SIGN-SLOT-CUSTOMIZE-S2: signature-slot-consent-floor, shard 79 (77-78
+        # are held by parallel lanes).
+        # LINKED-STEP-S2: linked-step-return (about 300 s), shard 80.
         shard:
           [
             1,
@@ -682,6 +688,9 @@ jobs:
             74,
             75,
             76,
+            77,
+            79,
+            80,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -930,6 +939,15 @@ jobs:
       - name: Run PostgreSQL shard 76
         if: matrix.shard == 76
         run: corepack pnpm test:postgres:76
+      - name: Run PostgreSQL shard 77
+        if: matrix.shard == 77
+        run: corepack pnpm test:postgres:77
+      - name: Run PostgreSQL shard 79
+        if: matrix.shard == 79
+        run: corepack pnpm test:postgres:79
+      - name: Run PostgreSQL shard 80
+        if: matrix.shard == 80
+        run: corepack pnpm test:postgres:80
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale

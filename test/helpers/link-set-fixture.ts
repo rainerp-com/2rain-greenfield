@@ -34,8 +34,23 @@ export const setParent = id('operation.custom_site_set_parent_site');
 /** C11: a link no validation rule reads, so only the read grant decides. */
 export const ownerLink = id('relation.custom_site_owner_account');
 export const setOwner = id('operation.custom_site_set_owner_account');
+/**
+ * S2 review P1: Company carries, beside its record get, read-model gets
+ * (trial balance, GL detail) under another permission. Only the record get
+ * decides whether the actor may read the target.
+ */
+export const companyLink = id('relation.custom_site_company');
+export const setCompany = id('operation.custom_site_set_company');
+/**
+ * S2 review G1: a set operation whose own precondition compares the Site's
+ * due date with a date, which has no canonical equality at run time, so it
+ * cannot be evaluated on a record that has a due date. It must keep its own name (not "can't be
+ * changed in its current state").
+ */
+export const setOwnerGuarded = id('operation.custom_site_set_owner_guarded');
 export const siteName = id('field.custom_site_name');
 export const siteAmount = id('field.custom_site_amount');
+export const siteDue = id('field.custom_site_due');
 export const accountName = id('field.custom_account_name');
 export const creditLimit = id('field.custom_account_credit_limit');
 export const ruleMessage = 'The site amount is over the billing credit limit.';
@@ -66,6 +81,7 @@ const types: CustomizationPatch[] = [
         fields: [
           { label: 'Name', type: 'text' },
           { label: 'Amount', type: 'number' },
+          { label: 'Due', type: 'date' },
         ],
       },
       {
@@ -87,6 +103,13 @@ const types: CustomizationPatch[] = [
         entity: siteId,
         label: 'Parent site',
         target: siteId,
+        required: false,
+      },
+      {
+        kind: 'addLink',
+        entity: siteId,
+        label: 'Company',
+        target: id('entity.legal_entity'),
         required: false,
       },
     ],
@@ -141,6 +164,20 @@ export function linkSetTypes(extra: (authored: Row) => Op[] = () => []): Row {
     setOperation(authored, setBilling, billingLink),
     setOperation(authored, setParent, parentLink),
     setOperation(authored, setOwner, ownerLink),
+    setOperation(authored, setCompany, companyLink),
+    setOperation(authored, setOwnerGuarded, ownerLink, {
+      precondition: {
+        field: {
+          kind: 'fieldReference',
+          schemaVersion: 'v6',
+          targetId: siteDue,
+        },
+        kind: 'fieldComparisonPredicate',
+        operator: 'equals',
+        schemaVersion: 'v6',
+        value: { kind: 'dateValue', schemaVersion: 'v6', value: '2026-01-01' },
+      },
+    }),
     ...extra(authored),
   );
   return authored;

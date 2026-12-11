@@ -8,10 +8,11 @@ import { draftBookingClass } from './booking-class.js';
 import { draftBookableResource, draftBookingSlot } from './booking-slot.js';
 import { draftResourceRowsRevision } from './resource-rows-revision.js';
 import { draftBookingSet } from './booking-set.js';
-import { draftLinkedStep } from './linked-step.js';
-import { draftLineStock } from './line-stock-draft.js';
-import { draftRatePlanBinding } from './billing-binding-draft.js';
 import { draftReport } from './report-revision.js';
+import {
+  draftDocumentTemplate,
+  draftDocumentTemplateRetirement,
+} from './document-template-draft.js';
 import { draftMeasure } from './measure-revision.js';
 import { z } from 'zod';
 
@@ -168,7 +169,7 @@ function draftingTool(
       '- A calculated display needs its own draft. If a request combines it with another patch, report missingCapability "calculated displays in a grouped draft".',
       '- Validation needs its own draft. If a request combines validation with another patch, report missingCapability "validation in a grouped draft".',
       '- Action permission patches need their own draft. If a request combines one with any other patch, report missingCapability "action permission changes in a grouped draft".',
-      `- A link added to a record type that already exists must be optional (records saved before it keep it empty and cannot be given it yet); for a required one report missingCapability "${REQUIRED_LINK_LATER_CAPABILITY}"; for a link on a built-in record type or on the lines of an existing line table report missingCapability "${ADD_LINK_LATER_CAPABILITY}".`,
+      `- A link added to a record type that already exists must be optional (records saved before it keep it empty and cannot be given it yet); for a required one report missingCapability "${REQUIRED_LINK_LATER_CAPABILITY}"; the lines of a line table the owner built take an optional later link the same way; for a link on a built-in record type report missingCapability "${ADD_LINK_LATER_CAPABILITY}".`,
       '- If any requested part needs an unsupported capability, call the tool with {kind: "unsupported", missingCapability: "<name the exact missing capability>"}. Never omit or approximate part of a request.',
       '- Draft exactly what the person asked for: add no board, view, card, field, link or lifecycle they did not ask for.',
       '- Write labels the way the person would read them, with an initial capital.',
@@ -363,24 +364,6 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Owners with declared booking roles, for a booking set (roles in slot order with scheduled or tracked, existing sets):',
           ...targets.bookingSets.map((o) => JSON.stringify(o)),
-        ]
-      : []),
-    ...(targets.linkedSteps?.length
-      ? [
-          'Linked step targets (addLinkedStep): a record type, its moves a person confirms, and the steps on the record a link names (link and operation IDs):',
-          ...targets.linkedSteps.map((o) => JSON.stringify(o)),
-        ]
-      : []),
-    ...(targets.lineStock?.length
-      ? [
-          'Lines that can take stock (declareLineStock): lines, Item links, quantity and unit fields, and Location links on the lines or the record:',
-          ...targets.lineStock.map((o) => JSON.stringify(o)),
-        ]
-      : []),
-    ...(targets.ratePlanBindings
-      ? [
-          'Rate plan binding targets (bindRatePlan): unbound plan versions with their components, record types with their customer, currency, date-time, quantity, text fields and tracked roles, and invoice types with their posting roles:',
-          JSON.stringify(targets.ratePlanBindings),
         ]
       : []),
     ...(targets.resourceRows?.length
@@ -609,6 +592,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ]
         : [],
     ),
+    ...documentTemplatePromptLines(targets),
     ...(targets.documentTargets?.length
       ? [
           'Files targets (record types that can have a files field):',
@@ -1313,18 +1297,14 @@ function convertMember(
           input,
         ),
       ];
-    case 'addLinkedStep':
-      return [draftLinkedStep(local().linkedSteps ?? [], input)];
-    case 'declareLineStock':
-      return [draftLineStock(local().lineStock ?? [], input)];
-    case 'bindRatePlan':
+    case 'addDocumentTemplateRevision':
       return [
-        draftRatePlanBinding(
-          local().ratePlanBindings ?? {
-            plans: [],
-            billedTypes: [],
-            invoices: [],
-          },
+        draftDocumentTemplate(local().documentTemplateTargets ?? [], input),
+      ];
+    case 'retireDocumentTemplate':
+      return [
+        draftDocumentTemplateRetirement(
+          local().documentTemplateTargets ?? [],
           input,
         ),
       ];
@@ -1623,4 +1603,50 @@ function readToolInput(
       status: 'parsed',
     }
   );
+}
+
+/**
+ * DRAFTER-COVERAGE slice 1: the document template targets as the drafter
+ * reads them: each record type's header fields (one query), line tables with
+ * their columns, and its active templates with their current layout. Labels
+ * are quoted as data.
+ */
+export function documentTemplatePromptLines(
+  targets: CustomizationTargets,
+): string[] {
+  const listed = targets.documentTemplateTargets ?? [];
+  if (!listed.length) return [];
+  const fields = (choices: readonly { fieldId: string; label: string }[]) =>
+    choices
+      .map(({ fieldId, label }) => `${fieldId} ${JSON.stringify(label)}`)
+      .join(', ');
+  return [
+    'Document template targets (addDocumentTemplateRevision, retireDocumentTemplate):',
+    ...listed.flatMap((target) => [
+      `- ${target.entityId} — ${JSON.stringify(target.label)}`,
+      ...target.queries.map(
+        (query) =>
+          `  Header fields (${query.queryId}): ${fields(query.fields)}`,
+      ),
+      ...target.tables.map(
+        (table) =>
+          `  Line table ${table.relationId} (query ${table.queryId}) ${JSON.stringify(table.label)}: ${fields(table.fields)}`,
+      ),
+      ...target.templates.map((revision) => {
+        const linked = (target.linkedPublications ?? []).some(
+          (link) => link.revisionId === revision.revisionId,
+        );
+        const layout = revision.layout
+          .map((block) =>
+            block.kind === 'field'
+              ? `field ${block.fieldId}`
+              : block.kind === 'table'
+                ? `table ${block.parentRelationId} [${block.columns.map((c) => c.fieldId).join(', ')}]`
+                : `${block.kind} ${JSON.stringify(block.text)}`,
+          )
+          .join('; ');
+        return `  Template ${revision.templateId} ${JSON.stringify(revision.label)} (${revision.documentKind}${linked ? ', published by customer links: change in Customize' : ''}): ${layout}`;
+      }),
+    ]),
+  ];
 }

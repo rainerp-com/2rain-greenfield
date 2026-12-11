@@ -10,20 +10,6 @@ import {
   timeEntriesSentences,
 } from '../../../packages/customization/src/time-clock.js';
 import {
-  draftLinkedStep,
-  linkedStepSentence,
-  type LinkedStepTarget,
-} from '../../../packages/customization/src/linked-step.js';
-import {
-  draftLineStock,
-  lineStockSentence,
-  type LineStockTarget,
-} from '../../../packages/customization/src/line-stock-draft.js';
-import {
-  draftRatePlanBinding,
-  type RatePlanBindingTargets,
-} from '../../../packages/customization/src/billing-binding-draft.js';
-import {
   SUGGESTED_WORK_LOG_CHOICES,
   workLogIds,
   workLogRevision,
@@ -73,6 +59,7 @@ import {
 } from '@north-star/customization';
 import {
   canReviseTemplateInForm,
+  DEFAULT_TEMPLATE_DATE_STYLE,
   templatePatchFromForm,
   unsupportedTemplateLayout,
 } from './document-template-form.js';
@@ -86,6 +73,11 @@ import {
 } from '../../../packages/customization/src/customer-link.js';
 import type { DocumentTemplateTarget } from '../../../packages/customization/src/targets.js';
 import { slug } from '../../../packages/customization/src/apply.js';
+import {
+  RATIO_MAXIMUM_PLACES,
+  ratioDraft,
+  ratioOperandsOf,
+} from '../../../packages/customization/src/ratio-draft.js';
 import { acceptedContentTypes } from '../../../packages/customization/src/field-member-draft.js';
 
 /*
@@ -139,9 +131,6 @@ interface CustomizationStatus {
   readonly patches: readonly ScreenPatch[];
 }
 interface CustomizationTargets {
-  readonly linkedSteps?: ServiceTargets['linkedSteps'];
-  readonly lineStock?: ServiceTargets['lineStock'];
-  readonly ratePlanBindings?: ServiceTargets['ratePlanBindings'];
   readonly workLogs?: ServiceTargets['workLogs'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
   readonly timeClockRules?: ServiceTargets['timeClockRules'];
@@ -482,6 +471,12 @@ export async function renderCustomizeScreen(
           'Add validation',
           validationForm(await loadTargets(), validation),
         );
+      const ratio = url.searchParams.get('ratio');
+      if (ratio)
+        return page(
+          'Divide one value by another',
+          ratioForm(await loadTargets(), ratio),
+        );
       return page('Customize', await overview(service, loadTargets, actor));
     }
     switch (submission.action) {
@@ -587,57 +582,6 @@ export async function renderCustomizeScreen(
             )
               .map((w) => `<li>${escapeHtml(w)}</li>`)
               .join('')}</ul></section>`,
-          );
-        }
-        // CUSTOMIZE-FORMS-1: the three members drafted from listed choices,
-        // through the same draft functions the AI drafter uses.
-        if (submission.kind === 'addLinkedStep') {
-          const targets = (await loadTargets()).linkedSteps ?? [];
-          const member = linkedStepSubmission(submission);
-          const step = draftLinkedStep(targets, member);
-          const target = targets.find((t) => t.entityId === step.entity)!;
-          return drafted(
-            await service.draft(step, 'visualBuilder', undefined, actor),
-            `<section class="panel" aria-label="Linked step preview"><p>${escapeHtml(
-              linkedStepSentence(
-                target,
-                target.moves.find((m) => m.action === step.action)!,
-                target.steps.find(
-                  (x) => x.link === step.link && x.operation === step.operation,
-                )!,
-              ),
-            )}</p></section>`,
-          );
-        }
-        if (submission.kind === 'declareLineStock') {
-          const targets = (await loadTargets()).lineStock ?? [];
-          const member = draftLineStock(
-            targets,
-            lineStockSubmission(submission),
-          );
-          return drafted(
-            await service.draft(member, 'visualBuilder', undefined, actor),
-            `<section class="panel" aria-label="Lines take stock preview"><p>${escapeHtml(
-              lineStockSentence(targets.find((t) => t.lines === member.lines)!),
-            )}</p></section>`,
-          );
-        }
-        if (submission.kind === 'bindRatePlan') {
-          const targets = (await loadTargets()).ratePlanBindings ?? {
-            plans: [],
-            billedTypes: [],
-            invoices: [],
-          };
-          return drafted(
-            await service.draft(
-              draftRatePlanBinding(
-                targets,
-                ratePlanSubmission(targets, submission),
-              ),
-              'visualBuilder',
-              undefined,
-              actor,
-            ),
           );
         }
         if (submission.kind === 'setTimeClockRules') {
@@ -748,7 +692,8 @@ export async function renderCustomizeScreen(
                               )
                             : patchFromForm(
                                 submission,
-                                submission.kind === 'addValidation'
+                                submission.kind === 'addValidation' ||
+                                  submission.kind === 'addRatio'
                                   ? (
                                       await loadTargets()
                                     ).validationTargets?.find(
@@ -963,9 +908,9 @@ function overviewGroups(
       content:
         recordTypeForm(targets) +
         extendRecordTypeForm(targets) +
+        laterLinkForm(targets) +
         timeEntriesForm(targets) +
         workLogForm(targets) +
-        lineStockForms(targets.lineStock ?? []) +
         fieldForm(targets) +
         addressFieldForms(targets) +
         choiceForm(targets),
@@ -990,21 +935,18 @@ function overviewGroups(
         popupPicker(targets.popupActions ?? []),
         metricPicker(targets),
         calculatedDisplaySelector(targets),
+        ratioSelector(targets),
       ].join(''),
     },
     {
       id: 'rules-permissions',
       title: 'Rules and permissions',
-      content:
-        validationSelector(targets) +
-        linkedStepForms(targets.linkedSteps ?? []) +
-        permissionForm(targets),
+      content: validationSelector(targets) + permissionForm(targets),
     },
     {
       id: 'documents-reports',
       title: 'Documents and reports',
       content: [
-        ratePlanForms(targets.ratePlanBindings),
         documentFieldForm(targets),
         ...(targets.customerUploadTargets ?? []).map(customerUploadForm),
         documentTemplateSelector(targets.documentTemplateTargets ?? []),
@@ -1350,6 +1292,67 @@ function calculatedDisplayForm(
     )
     .join('');
   return `${pageHeading('Add a calculated display field to ' + target.label)}<form class="panel" method="post" data-customize-form="calculatedDisplay"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addCalculatedDisplayField"><input type="hidden" name="surface" value="${escapeHtml(surface)}"><label>Field name <input name="label" required maxlength="80"></label><label for="calculated-first">First field</label> <select id="calculated-first" name="leftFieldId" required>${fields}</select><label for="calculated-operation">Operation</label> <select id="calculated-operation" name="operator" required>${operations}</select><label for="calculated-second">Second field</label> <select id="calculated-second" name="rightFieldId" required>${fields}</select>${lists ? `<label for="calculated-list">Also show on a list</label> <select id="calculated-list" name="listSurfaceId"><option value="">Record page only</option>${lists}</select>` : ''}<p><button class="primary-action">Draft calculation</button></p></form>${backLink()}`;
+}
+
+/** FAB-GAPS-2 (row 5): a record type with at least two numbers to divide. */
+function ratioTargets(targets: CustomizationTargets) {
+  return (targets.validationTargets ?? []).flatMap((target) => {
+    const operands = ratioOperandsOf(target);
+    return operands.length >= 2 ? [{ target, operands }] : [];
+  });
+}
+
+function ratioSelector(targets: CustomizationTargets): string {
+  const options = ratioTargets(targets)
+    .map(
+      ({ target }) =>
+        `<option value="${escapeHtml(target.entityId)}">${escapeHtml(target.label)}</option>`,
+    )
+    .join('');
+  if (!options) return '';
+  return `<form method="get" data-customize-form="ratioPicker"><fieldset class="panel"><legend>Divide one value by another</legend><p>A value worked out from two others, such as percent complete (earned hours ÷ planned hours) or cost per unit.</p><input type="hidden" name="customize" value=""><label>Record type <select name="ratio" required>${options}</select></label><p><button class="primary-action">Set up division</button></p></fieldset></form>`;
+}
+
+function ratioForm(targets: CustomizationTargets, entityId: string): string {
+  const found = ratioTargets(targets).find(
+    ({ target }) => target.entityId === entityId,
+  );
+  if (!found) return `${pageHeading('Choose a record type')}${backLink()}`;
+  const options = found.operands
+    .map(
+      ({ fieldId, label }) =>
+        `<option value="${escapeHtml(fieldId)}">${escapeHtml(label)}</option>`,
+    )
+    .join('');
+  const places = Array.from(
+    { length: RATIO_MAXIMUM_PLACES + 1 },
+    (_, n) =>
+      `<option value="${String(n)}"${n === 2 ? ' selected' : ''}>${String(n)}</option>`,
+  ).join('');
+  return `${pageHeading('Divide one value by another on ' + found.target.label)}<form class="panel" method="post" data-customize-form="ratio"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addRatio"><input type="hidden" name="entity" value="${escapeHtml(entityId)}"><label>Name <input name="label" required maxlength="80" placeholder="Percent complete"></label><label for="ratio-numerator">Divide</label> <select id="ratio-numerator" name="numerator" required>${options}</select><label for="ratio-denominator">by</label> <select id="ratio-denominator" name="denominator" required>${options}</select><label>Decimal places <select name="places">${places}</select></label><label><input type="checkbox" name="percent"> Show as a percent (× 100)</label><p>The result is exact and rounded once. When the second value is zero or empty the result is left empty.</p><p><button class="primary-action">Draft division</button></p></form>${backLink()}`;
+}
+
+/**
+ * FAB-GAPS-2 (row 11): an optional link added later to a record type or a
+ * line table the owner built. Records and lines saved before it keep it
+ * empty; new ones pick it.
+ */
+function laterLinkForm(targets: CustomizationTargets): string {
+  const sources = targets.recordTypes
+    .filter((entity) => entity.tenantAuthored)
+    .map(
+      (entity) =>
+        `<option value="${escapeHtml(entity.entityId)}">${escapeHtml(entity.label)}</option>`,
+    )
+    .join('');
+  const linkTargets = (targets.linkTargets ?? [])
+    .map(
+      (target) =>
+        `<option value="${escapeHtml(target.entityId)}">${escapeHtml(target.label)}</option>`,
+    )
+    .join('');
+  if (!sources || !linkTargets) return '';
+  return `<form method="post" data-customize-form="addLink"><fieldset class="panel"><legend>Add a link</legend><p>Link a record type or its lines to another record. Records and lines saved before the link keep it empty; new ones choose it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLink"><label>On <select name="entity" required>${sources}</select></label><label>Link name <input name="label" required maxlength="80"></label><label>Links to <select name="target" required><option value="">Choose a record type</option>${linkTargets}</select></label><p><button class="primary-action">Draft link</button></p></fieldset></form>`;
 }
 
 function validationSelector(targets: CustomizationTargets): string {
@@ -1723,6 +1726,22 @@ export function patchFromForm(
         rightFieldId: form.rightFieldId ?? '',
         listSurfaceId: form.listSurfaceId ?? '',
       });
+    case 'addRatio':
+      if (!validationTarget) throw new Error('Choose an eligible record type.');
+      return ratioDraft(validationTarget, {
+        label: String(form.label ?? ''),
+        numerator: String(form.numerator ?? ''),
+        denominator: String(form.denominator ?? ''),
+        places: String(form.places ?? ''),
+        percent: form.percent === 'on',
+      });
+    case 'addLink':
+      return {
+        kind: 'addLink',
+        entity: String(form.entity ?? ''),
+        label: String(form.label ?? '').trim(),
+        target: String(form.target ?? ''),
+      };
     case 'addValidation':
       if (!validationTarget) throw new Error('Choose an eligible record type.');
       if (form.check === 'compareFields') {
@@ -1967,8 +1986,6 @@ function describe(patch: PatchSummary): string {
       return 'Rate plan binding (prices and Generate charges)';
     case 'declareLineStock':
       return 'Lines take stock';
-    case 'addLinkedStep':
-      return `Linked step on “${label}”`;
     case 'declareDocumentGeneration':
       return `Button that creates one record from another “${label}”`;
     case 'addRecordType':
@@ -2747,7 +2764,7 @@ function documentTemplateForm(
     <label>Locale <select name="locale">${options(locale, current?.format.locale)}</select></label>
     <label>Time zone <input name="timeZone" required maxlength="64" value="${escapeHtml(current?.format.timeZone ?? 'UTC')}"></label>
     <label>Currency <select name="currency">${plainOptions(['CAD', 'USD', 'EUR', 'GBP'], current?.format.currency)}</select></label>
-    <label>Date format <select name="dateStyle">${plainOptions(['short', 'medium', 'long'], current?.format.dateStyle)}</select></label>
+    <label>Date format <select name="dateStyle">${plainOptions(['short', 'medium', 'long'], current?.format.dateStyle ?? DEFAULT_TEMPLATE_DATE_STYLE)}</select></label>
     <label>Page size <select name="pageSize">${plainOptions(['LETTER', 'A4'], current?.format.pageSize)}</select></label>
     <label><input type="checkbox" name="numberGrouping"${current?.format.numberGrouping !== false ? ' checked' : ''}> Group digits</label>
     <label><input type="checkbox" name="pageNumbers"${current?.pageNumbers !== false ? ' checked' : ''}> Page numbers</label>
@@ -3066,139 +3083,4 @@ function workLogForm(targets: CustomizationTargets): string {
   if (!open.length) return '';
   const suggested = SUGGESTED_WORK_LOG_CHOICES.categories.labels.join(', ');
   return `<form method="post"><fieldset class="panel"><legend>Work log</legend><p>Let people keep a work log on a record type you built: each entry records who wrote it and when, and is never edited or deleted. Customers never see it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addWorkLog"><label>Record type <select name="entityId">${open.map((t) => `<option value="${escapeHtml(t.entityId)}">${escapeHtml(t.label)}</option>`).join('')}</select></label><label>What is the section called? <input name="label" maxlength="40" value="Work log"></label><label>Do entries need a kind? <select name="kinds"><option value="none">No</option><option value="optional" selected>Optional</option><option value="required">Required</option></select></label><label>Kinds (up to 8, separated by commas) <input name="kindNames" value="${escapeHtml(suggested)}"></label><label>Who can add entries? <select name="writers"><option value="permitted" selected>Anyone given permission</option><option value="permittedLinkedWorkers">Only people linked to a worker</option></select></label><button>Add Work log</button></fieldset></form>`;
-}
-
-/*
- * CUSTOMIZE-FORMS-1: the screen forms for a linked step, lines that take
- * stock and a rate plan binding. Each lists only what the shared catalog
- * offers (targets.ts) and is turned into the member by the same draft
- * function the AI drafter uses, so the screen and the drafter cannot differ.
- * One form per record type, as the customer link forms are, because a
- * plain form cannot narrow one select by another.
- */
-const pair = (a: string, b: string) => `${a} ${b}`;
-const unpair = (value: unknown): [string, string] => {
-  const [a = '', b = ''] = String(value ?? '').split(' ');
-  return [a, b];
-};
-
-function linkedStepForms(targets: readonly LinkedStepTarget[]): string {
-  return targets
-    .map(
-      (t) =>
-        `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also does a step on a linked record</legend><p>When a person confirms the move, the same confirmation also does the step on the record the link names. Time recorded: when they confirm. If the link is empty, the move stops.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(t.moves.map((m) => [m.action, `${m.action} · ${m.from} → ${m.to}`]))}</select></label><label>Also do <select name="step">${options(t.steps.map((x) => [pair(x.link, x.operation), `${x.operationLabel} on the ${x.linkLabel} (${x.targetLabel})`]))}</select></label><button>Review linked step</button></fieldset></form>`,
-    )
-    .join('');
-}
-
-function linkedStepSubmission(form: CustomizeScreenSubmission) {
-  const [link, operation] = unpair(form.step);
-  return {
-    kind: 'addLinkedStep',
-    entity: String(form.entity ?? ''),
-    action: String(form.move ?? ''),
-    link,
-    operation,
-  };
-}
-
-function lineStockForms(targets: readonly LineStockTarget[]): string {
-  return targets
-    .map(
-      (t) =>
-        `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><label>What the lines hold <input name="noun" maxlength="40" placeholder="${escapeHtml(t.linesLabel.toLowerCase())}"></label><label>Item <select name="item">${options(t.items.map((c) => [c.id, c.label]))}</select></label><label>How many <select name="quantity">${options(t.quantities.map((c) => [c.id, c.label]))}</select></label><label>Unit <select name="unit"><option value="">No unit field</option>${options(t.units.map((c) => [c.id, c.label]))}</select></label><label>Stock location <select name="location">${options(t.locations.map((c) => [pair(c.on, c.id), `${c.label} (on the ${c.on === 'line' ? 'lines' : 'record'})`]))}</select></label><p>Taken when a person presses Take; quantity only.</p><button>Review lines take stock</button></fieldset></form>`,
-    )
-    .join('');
-}
-
-function lineStockSubmission(form: CustomizeScreenSubmission) {
-  const [on, link] = unpair(form.location);
-  const noun = String(form.noun ?? '').trim();
-  const unit = String(form.unit ?? '');
-  return {
-    kind: 'declareLineStock',
-    lineTable: String(form.lines ?? ''),
-    ...(noun && { noun }),
-    item: String(form.item ?? ''),
-    quantity: String(form.quantity ?? ''),
-    ...(unit && { unit }),
-    location: { on, link },
-  };
-}
-
-function ratePlanForms(targets: RatePlanBindingTargets | undefined): string {
-  if (!targets?.plans.length) return '';
-  const plans = options(
-    targets.plans.map((p) => [
-      JSON.stringify([p.id, p.version]),
-      `${p.id} version ${p.version}`,
-    ]),
-  );
-  const roles = [...new Set(targets.invoices.flatMap((i) => i.roleIds))];
-  return targets.billedTypes
-    .map(
-      (t) =>
-        `<form method="post"><fieldset class="panel"><legend>Bill ${escapeHtml(t.label)} by a rate plan</legend><p>Quotes the plan on each ${escapeHtml(t.label)}, adds the person-confirmed price actions and, with an invoice type, a person-confirmed Generate charges action. Prices are published separately.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="bindRatePlan"><input type="hidden" name="billedType" value="${escapeHtml(t.entityId)}"><label>Rate plan <select name="plan">${plans}</select></label><label>Customer <select name="customer">${options(t.customers.map((c) => [c.id, c.label]))}</select></label><label>Currency <select name="currency">${options(t.currencies.map((c) => [c.id, c.label]))}</select></label><label>Starts <select name="start">${options(
-          t.dateTimes.map((c) => [c.id, c.label]),
-          t.dateTimes[0]?.id,
-        )}</select></label><label>Ends <select name="end">${options(
-          t.dateTimes.map((c) => [c.id, c.label]),
-          t.dateTimes[1]?.id,
-        )}</select></label>${t.quantities.length ? `<label>Quantity <select name="quantity"><option value="">None</option>${options(t.quantities.map((c) => [c.id, c.label]))}</select></label>` : ''}<label>Time zone <input name="zone" required maxlength="100" placeholder="America/Edmonton"></label><label>What is billed <select name="source"><option value="">The agreed start to end</option>${options(t.slots.map((c) => [c.id, `Each hand-over to its return of ${c.label}`]))}</select></label><label>When charges are billed <select name="timing"><option value="">As the plan says</option><option value="advance">In advance</option><option value="arrears">In arrears</option></select></label><label>Generate charges onto <select name="documentType"><option value="">No invoice (quote only)</option>${options(targets.invoices.map((i) => [i.entityId, i.label]))}</select></label>${roles.length ? `<label>Posting role for every charge <select name="roleId"><option value="">None</option>${options(roles.map((r) => [r, r]))}</select></label>` : ''}${targets.invoices.some((i) => i.taxed) ? '<label>Tax code for every charge <input name="taxCode" maxlength="32"></label>' : ''}<button>Review rate plan binding</button></fieldset></form>`,
-    )
-    .join('');
-}
-
-function ratePlanSubmission(
-  targets: RatePlanBindingTargets,
-  form: CustomizeScreenSubmission,
-) {
-  let plan: unknown;
-  try {
-    plan = JSON.parse(String(form.plan ?? ''));
-  } catch {
-    plan = null;
-  }
-  const [id = '', version = ''] = Array.isArray(plan) ? (plan as string[]) : [];
-  const components =
-    targets.plans.find((p) => p.id === id && p.version === version)
-      ?.components ?? [];
-  const value = (key: string) => String(form[key] ?? '').trim();
-  const timing = value('timing');
-  const documentType = value('documentType');
-  const roleId = value('roleId');
-  const taxCode = value('taxCode');
-  return {
-    kind: 'bindRatePlan',
-    plan: { id, version },
-    billedType: value('billedType'),
-    roles: {
-      customer: value('customer'),
-      currency: value('currency'),
-      start: value('start'),
-      end: value('end'),
-      ...(value('quantity') && { quantity: value('quantity') }),
-      zone: value('zone'),
-    },
-    source: value('source')
-      ? { kind: 'bookingPossession', slotId: value('source') }
-      : { kind: 'agreedInterval' },
-    ...(timing && {
-      timing: Object.fromEntries(
-        components.map((componentId) => [componentId, { when: timing }]),
-      ),
-    }),
-    ...(documentType && {
-      drafts: {
-        documentType,
-        ...((roleId || taxCode) && {
-          lines: components.map((componentId) => ({
-            componentId,
-            ...(roleId && { roleId }),
-            ...(taxCode && { taxCode: { code: taxCode } }),
-          })),
-        }),
-      },
-    }),
-  };
 }
