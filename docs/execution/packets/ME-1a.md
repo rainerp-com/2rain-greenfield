@@ -60,7 +60,7 @@ Stock: nothing here moves stock; no unit invariant is owed.
 - ACCOUNTING-1-s1a-ii on 0141: ledger-books-start-locked, ledger-op-prior/-revision/-policy (4/4 re-run at 90302af60).
 
 ## Gates (round 4, local, sandbox PostgreSQL 16, at 3a469913e)
-typecheck, eslint, prettier green; regen-shared --check current; check:app-release green; check-records ran.
+typecheck, eslint, prettier green; regen-shared --check current; check:app-release green; check-records: RANGE_UNOWNED (no trailer).
 test:unit 1543/1543 (636 s); expected-red-live-target + ledger-journal-core (arch) 17/17. PostgreSQL (fake-docker):
 ledger-home-currency 10, ledger-books-by-hand 58, ledger-report-reads 11, ledger-journal-core 41, migrations 10,
 application-grants 4, ledger-document-post 13, open-item-posting 9, billing-supply-posting 3, hosted-card-collection 1,
