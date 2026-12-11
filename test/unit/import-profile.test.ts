@@ -175,8 +175,8 @@ test('report title rows, group headers, subtotal and grand-total rows are not da
 
 test('each money column says gross, open or unknown', () => {
   const invoices = one(openInvoices);
-  assert.equal(column(invoices, 'Amount').money?.role, 'gross');
   assert.equal(column(invoices, 'Open Balance').money?.role, 'open');
+  assert.equal(column(invoices, 'Amount').money?.role, 'gross');
   const other = one(
     textTable('ar.csv', [
       ['Invoice', 'Invoice Amount', 'Amount Due', 'Paid'],
