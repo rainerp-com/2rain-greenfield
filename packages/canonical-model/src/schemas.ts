@@ -2454,6 +2454,23 @@ const reportMeasureV2 = z.discriminatedUnion('kind', [
     contractDigest: z.string().regex(/^[a-f0-9]{64}$/u),
   }),
 ]);
+// RB-1 (REPORT-BUILDER §2.1): one finite dimension laid out as columns.
+// Which fields qualify (a choice, a yes/no, age bands, or calendar months
+// inside the report's date range) is checked when choices are resolved.
+export const ReportColumnAxisSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('direct'), ...fieldPath }),
+  z.strictObject({
+    kind: z.literal('calendar'),
+    fieldId: CanonicalIdSchema,
+    unit: z.literal('month'),
+  }),
+  z.strictObject({
+    kind: z.literal('age'),
+    ...fieldPath,
+    bands: z.array(ReportAgeBandSchema).min(2).max(12),
+    absentLabel: LabelSchema,
+  }),
+]);
 /** Author choices. A slice-1 shape resolves to its byte-identical v1 body. */
 export const ReportChoicesSchema = z.strictObject({
   grain: z.enum(['record', 'line']).optional(),
@@ -2461,6 +2478,8 @@ export const ReportChoicesSchema = z.strictObject({
   filters: z.array(ReportFilterV2Schema).max(16),
   measures: z.array(reportMeasureV2).min(1).max(8),
   outputs: reportOutputs,
+  columns: ReportColumnAxisSchema.optional(),
+  subtotals: z.literal('firstDimension').optional(),
 });
 export const ReportLinkSchema = z.strictObject({
   via: ReportViaSchema,
@@ -2498,10 +2517,18 @@ export const ReportBodyV3Schema = ReportBodyV2Schema.extend({
   version: z.literal('grouped-report/v3'),
   dimensions: z.array(ReportDimensionSchema).min(1).max(4),
 });
+// RB-1: a pivot column axis and first-dimension subtotals. Row dimensions
+// plus the column axis are at most four group keys.
+export const ReportBodyV4Schema = ReportBodyV3Schema.extend({
+  version: z.literal('grouped-report/v4'),
+  columns: ReportColumnAxisSchema.optional(),
+  subtotals: z.literal('firstDimension').optional(),
+});
 export const ReportBodySchema = z.discriminatedUnion('version', [
   ReportBodyV1Schema,
   ReportBodyV2Schema,
   ReportBodyV3Schema,
+  ReportBodyV4Schema,
 ]);
 export const ReportRevisionSchema = z.strictObject({
   reportId: CanonicalIdSchema,
@@ -2529,7 +2556,9 @@ export type MeasureRevision = z.infer<typeof MeasureRevisionSchema>;
 export type ReportBodyV1 = z.infer<typeof ReportBodyV1Schema>;
 export type ReportBodyV2 = z.infer<typeof ReportBodyV2Schema>;
 export type ReportBodyV3 = z.infer<typeof ReportBodyV3Schema>;
-export type LinkedReportBody = ReportBodyV2 | ReportBodyV3;
+export type ReportBodyV4 = z.infer<typeof ReportBodyV4Schema>;
+export type ReportColumnAxis = z.infer<typeof ReportColumnAxisSchema>;
+export type LinkedReportBody = ReportBodyV2 | ReportBodyV3 | ReportBodyV4;
 export type ReportDimension = z.infer<typeof ReportDimensionSchema>;
 export type ReportOperator = z.infer<typeof ReportOperatorSchema>;
 export type ReportLink = z.infer<typeof ReportLinkSchema>;

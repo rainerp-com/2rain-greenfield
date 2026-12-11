@@ -208,6 +208,8 @@ export {
   ReportBodyV1Schema,
   ReportBodyV2Schema,
   ReportBodyV3Schema,
+  ReportBodyV4Schema,
+  ReportColumnAxisSchema,
   ReportFilterV2Schema,
   MeasureRevisionSchema,
   ReportDimensionSchema,
@@ -217,6 +219,8 @@ export {
   type ReportBodyV1,
   type ReportBodyV2,
   type ReportBodyV3,
+  type ReportBodyV4,
+  type ReportColumnAxis,
   type LinkedReportBody,
   type ReportDimension,
   type ReportOperator,
@@ -230,6 +234,7 @@ export {
 } from './schemas.js';
 export * from './grouped-aggregate.js';
 export * from './grouped-aggregate-v2.js';
+export * from './report-pivot.js';
 export * from './date-time-field.js';
 export * from './logical-field.js';
 export * from './logical-field-bindings.js';
