@@ -168,6 +168,7 @@ export const reachabilityProducers = [
     'test/unit/company-access-walk-gateway.test.ts',
     'test/unit/ledger-dimensions.test.ts',
     'test/unit/ledger-posting-coverage.test.ts',
+    'test/unit/document-tolerance.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
