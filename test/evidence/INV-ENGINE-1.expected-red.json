@@ -168,8 +168,8 @@
       "name": "ie1-pool-lock",
       "claim": "The engine values only pools whose company-wide lock the caller holds.",
       "file": "packages/domain/src/inventory/costing/engine.ts",
-      "original": "if (!context.locks.has(poolLockKey(book.company, itemFor(line))))",
-      "replacement": "if (!context.locks.has(poolLockKey(book.company, itemFor(line))) && false)",
+      "original": "      !context.locks.has(\n        poolLockKey(",
+      "replacement": "      false && !context.locks.has(\n        poolLockKey(",
       "test": {
         "files": ["test/unit/inventory-costing.test.ts"],
         "namePattern": "^the\\ engine\\ refuses\\ a\\ pool\\ whose\\ company\\-wide\\ lock\\ the\\ caller\\ does\\ not\\ hold$"
@@ -330,8 +330,8 @@
       "name": "ie1-wip-lock",
       "claim": "WIP moves only under its pool lock.",
       "file": "packages/domain/src/inventory/costing/wip.ts",
-      "original": "if (!context.locks.has(wipLockKey(pool.company, pool.record)))",
-      "replacement": "if (!context.locks.has(wipLockKey(pool.company, pool.record)) && false)",
+      "original": "    !context.locks.has(\n      wipLockKey(",
+      "replacement": "    false && !context.locks.has(\n      wipLockKey(",
       "test": {
         "files": ["test/unit/inventory-costing.test.ts"],
         "namePattern": "^a\\ WIP\\ step\\ is\\ applied\\ once\\ and\\ only\\ under\\ the\\ WIP\\ lock$"
@@ -695,8 +695,8 @@
       "name": "ie1-wip-lock-tenant",
       "claim": "The WIP lock carries tenant and environment (finding 9).",
       "file": "packages/domain/src/inventory/costing/wip.ts",
-      "original": "  JSON.stringify(['wip-pool', tenant, environment, company, record]);",
-      "replacement": "  JSON.stringify(['wip-pool', company, record]);",
+      "original": "): string => JSON.stringify(['wip-pool', tenant, environment, company, record]);",
+      "replacement": "): string => JSON.stringify(['wip-pool', company, record]);",
       "test": {
         "files": ["test/unit/inventory-costing.test.ts"],
         "namePattern": "^(?:a\\ WIP\\ step\\ is\\ applied\\ once\\ and\\ only\\ under\\ the\\ WIP\\ lock|finding\\ 9:\\ pool\\ and\\ WIP\\ locks\\ are\\ scoped\\ by\\ tenant\\ and\\ environment)$"
