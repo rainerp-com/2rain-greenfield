@@ -5,7 +5,7 @@
     {
       "name": "close-setter-unaudited",
       "claim": "C3 (I7, review 8): no move of closed_through without its audit row, on the column itself: the row trigger refuses any UPDATE, by the raw setter or by an owner statement, that is not the second half of a boundary event of the same transaction. Without it both commit a move with no row.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0152_ledger_books_close.sql",
       "original": "  IF NEW.closed_through IS DISTINCT FROM OLD.closed_through AND (NEW.closed_through IS NULL\n",
       "replacement": "  IF false AND NEW.closed_through IS DISTINCT FROM OLD.closed_through AND (NEW.closed_through IS NULL\n",
       "test": {
@@ -27,7 +27,7 @@
     {
       "name": "close-reopen-unaudited",
       "claim": "C2 (I7, design control 5): a reopen never moves the date without its audit row; a reopen that writes no row is refused instead of succeeding unaudited.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0152_ledger_books_close.sql",
       "original": "    VALUES (tenant, environment, 'northstar.ledger', 'closedThrough', company, number, 'reopen', 'period', prior, day,\n      reason, coalesce(counter, 0), 0, NULL, nullif(current_setting('north_star.principal_id', true), '')::uuid, invocation);\n",
       "replacement": "    SELECT tenant, environment, 'northstar.ledger', 'closedThrough', company, number, 'reopen', 'period', prior, day,\n      reason, coalesce(counter, 0), 0, NULL, nullif(current_setting('north_star.principal_id', true), '')::uuid, invocation WHERE false;\n",
       "test": {
@@ -54,7 +54,7 @@
     {
       "name": "close-coverage-unknown",
       "claim": "C5 (amendment 5, D11; review 9): unknown coverage (the count absent, refused or unanswered) is never taken as none; taken as known-empty, a close the count did not answer commits.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0152_ledger_books_close.sql",
       "original": "    known := missing = jsonb_array_length(exceptions) OR missing > 50; END IF;\n",
       "replacement": "    known := missing = jsonb_array_length(exceptions) OR missing > 50; END IF;\n  known := true;\n",
       "test": {
@@ -76,7 +76,7 @@
     {
       "name": "close-exceptions-digest",
       "claim": "C4 (D11): missing documents refuse close unless the person acknowledged the exact digest of that set; without the compare a close passes over them.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0152_ledger_books_close.sql",
       "original": "  IF (findings->>'digest') IS DISTINCT FROM nullif(args->>'acknowledged', '') THEN\n",
       "replacement": "  IF false AND (findings->>'digest') IS DISTINCT FROM nullif(args->>'acknowledged', '') THEN\n",
       "test": {
@@ -98,7 +98,7 @@
     {
       "name": "close-checks-after-lock",
       "claim": "C5 (design control 4): close takes the books lock before it checks, so a document a writer commits while close waits is counted; checked before the lock it is missed.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0152_ledger_books_close.sql",
       "original": "    WHERE (c.tenant_id, c.environment_id, c.company_id) = (tenant, environment, company) FOR UPDATE;\n  IF NOT FOUND OR books IS NULL THEN RAISE EXCEPTION 'ledger.booksNotStarted'; END IF;\n",
       "replacement": "    WHERE (c.tenant_id, c.environment_id, c.company_id) = (tenant, environment, company);\n  IF NOT FOUND OR books IS NULL THEN RAISE EXCEPTION 'ledger.booksNotStarted'; END IF;\n",
       "test": {
@@ -115,7 +115,7 @@
     {
       "name": "close-forward-only",
       "claim": "C1 (I7, ACCOUNTING-STATUS amendment 10; review 9): close moves only forward. Two guards hold it, the named check and the direction CHECK on the audit row; this control removes both, and a same-day close then commits.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0152_ledger_books_close.sql",
       "original": "    (action = 'close' AND (prior_through IS NULL OR new_through > prior_through) AND reason IS NULL)\n    OR (action = 'reopen' AND prior_through IS NOT NULL AND new_through < prior_through AND reason IS NOT NULL\n      AND span = 'period'));\n\n-- Close the books through a day, on the company's legal-entity record. The\n-- arguments: `date`, `expectedPrior` (the books closed-through the person\n-- expects to replace; empty when never closed), `span` ('period' or 'year';\n-- empty is period) and `acknowledged` (the exception digest the person\n-- reviewed; empty when there was none). Every refusal is by name.\nCREATE FUNCTION platform.ledger_apply_books_close(grant_key uuid, released uuid, expected_fence bigint,\n  operation text, request_key uuid, channel text, policy_version text, input jsonb) RETURNS jsonb\nLANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$\nDECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid := north_star_internal.trusted_environment_id();\n  args jsonb := input->'arguments'; company uuid; day date; prior date; books date; span text; invocation uuid;\n  locked text; stored bigint; today date; cal record; findings jsonb; counter bigint; number bigint; BEGIN\n  PERFORM north_star_internal.ledger_require_writer();\n  IF jsonb_typeof(input) IS DISTINCT FROM 'object' OR input - 'recordId' - 'expectedRevision' - 'arguments' <> '{}'\n     OR coalesce(input->>'recordId', '') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'\n     OR jsonb_typeof(input->'expectedRevision') IS DISTINCT FROM 'number'\n     OR (input->>'expectedRevision') !~ '^[1-9][0-9]{0,17}$'\n     OR jsonb_typeof(args) IS DISTINCT FROM 'object' OR args - 'date' - 'expectedPrior' - 'span' - 'acknowledged' <> '{}'\n     OR jsonb_typeof(args->'date') IS DISTINCT FROM 'string'\n     OR coalesce(jsonb_typeof(args->'expectedPrior'), 'null') NOT IN ('null', 'string')\n     OR coalesce(jsonb_typeof(args->'span'), 'null') NOT IN ('null', 'string')\n     OR coalesce(nullif(args->>'span', ''), 'period') NOT IN ('period', 'year')\n     OR coalesce(jsonb_typeof(args->'acknowledged'), 'null') NOT IN ('null', 'string')\n     OR coalesce(nullif(args->>'acknowledged', ''), repeat('0', 64)) !~ '^[0-9a-f]{64}$' THEN\n    RAISE EXCEPTION 'ledger.invalidOperation'; END IF;\n  company := (input->>'recordId')::uuid;\n  day := north_star_internal.ledger_civil_date(args->>'date');\n  span := coalesce(nullif(args->>'span', ''), 'period');\n  invocation := north_star_internal.ledger_consume_grant(grant_key, 'northstar.ledger:capability.ledger_books_close',\n    released, expected_fence, operation, request_key, input, channel);\n  SELECT a.policy_epoch, a.revision INTO locked, stored\n    FROM north_star_internal.ledger_boundary_access(company, released, expected_fence,\n      'northstar.ledger:permission.books_close') a;\n  IF policy_version IS DISTINCT FROM 'northstar.current-policy/' || locked THEN\n    RAISE EXCEPTION 'ledger.stalePolicy'; END IF;\n  IF stored IS DISTINCT FROM (input->>'expectedRevision')::bigint THEN\n    RAISE EXCEPTION 'ledger.staleRevision'; END IF;\n  -- Lock 3, FOR UPDATE: every writer holding it FOR SHARE has committed once\n  -- this returns, and each statement below reads a snapshot taken after it.\n  SELECT c.closed_through, c.books_start INTO prior, books FROM platform.ledger_companies c\n    WHERE (c.tenant_id, c.environment_id, c.company_id) = (tenant, environment, company) FOR UPDATE;\n  IF NOT FOUND OR books IS NULL THEN RAISE EXCEPTION 'ledger.booksNotStarted'; END IF;\n  IF to_char(prior, 'YYYY-MM-DD') IS DISTINCT FROM nullif(args->>'expectedPrior', '') THEN\n    RAISE EXCEPTION 'ledger.closePriorChanged'; END IF;\n  IF prior IS NOT NULL AND day <= prior THEN RAISE EXCEPTION 'ledger.closeNotForward'; END IF;\n",
       "replacement": "    (action = 'close' AND (prior_through IS NULL OR new_through IS NOT NULL) AND reason IS NULL)\n    OR (action = 'reopen' AND prior_through IS NOT NULL AND new_through < prior_through AND reason IS NOT NULL\n      AND span = 'period'));\n\n-- Close the books through a day, on the company's legal-entity record. The\n-- arguments: `date`, `expectedPrior` (the books closed-through the person\n-- expects to replace; empty when never closed), `span` ('period' or 'year';\n-- empty is period) and `acknowledged` (the exception digest the person\n-- reviewed; empty when there was none). Every refusal is by name.\nCREATE FUNCTION platform.ledger_apply_books_close(grant_key uuid, released uuid, expected_fence bigint,\n  operation text, request_key uuid, channel text, policy_version text, input jsonb) RETURNS jsonb\nLANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$$$\nDECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid := north_star_internal.trusted_environment_id();\n  args jsonb := input->'arguments'; company uuid; day date; prior date; books date; span text; invocation uuid;\n  locked text; stored bigint; today date; cal record; findings jsonb; counter bigint; number bigint; BEGIN\n  PERFORM north_star_internal.ledger_require_writer();\n  IF jsonb_typeof(input) IS DISTINCT FROM 'object' OR input - 'recordId' - 'expectedRevision' - 'arguments' <> '{}'\n     OR coalesce(input->>'recordId', '') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$$'\n     OR jsonb_typeof(input->'expectedRevision') IS DISTINCT FROM 'number'\n     OR (input->>'expectedRevision') !~ '^[1-9][0-9]{0,17}$$'\n     OR jsonb_typeof(args) IS DISTINCT FROM 'object' OR args - 'date' - 'expectedPrior' - 'span' - 'acknowledged' <> '{}'\n     OR jsonb_typeof(args->'date') IS DISTINCT FROM 'string'\n     OR coalesce(jsonb_typeof(args->'expectedPrior'), 'null') NOT IN ('null', 'string')\n     OR coalesce(jsonb_typeof(args->'span'), 'null') NOT IN ('null', 'string')\n     OR coalesce(nullif(args->>'span', ''), 'period') NOT IN ('period', 'year')\n     OR coalesce(jsonb_typeof(args->'acknowledged'), 'null') NOT IN ('null', 'string')\n     OR coalesce(nullif(args->>'acknowledged', ''), repeat('0', 64)) !~ '^[0-9a-f]{64}$$' THEN\n    RAISE EXCEPTION 'ledger.invalidOperation'; END IF;\n  company := (input->>'recordId')::uuid;\n  day := north_star_internal.ledger_civil_date(args->>'date');\n  span := coalesce(nullif(args->>'span', ''), 'period');\n  invocation := north_star_internal.ledger_consume_grant(grant_key, 'northstar.ledger:capability.ledger_books_close',\n    released, expected_fence, operation, request_key, input, channel);\n  SELECT a.policy_epoch, a.revision INTO locked, stored\n    FROM north_star_internal.ledger_boundary_access(company, released, expected_fence,\n      'northstar.ledger:permission.books_close') a;\n  IF policy_version IS DISTINCT FROM 'northstar.current-policy/' || locked THEN\n    RAISE EXCEPTION 'ledger.stalePolicy'; END IF;\n  IF stored IS DISTINCT FROM (input->>'expectedRevision')::bigint THEN\n    RAISE EXCEPTION 'ledger.staleRevision'; END IF;\n  -- Lock 3, FOR UPDATE: every writer holding it FOR SHARE has committed once\n  -- this returns, and each statement below reads a snapshot taken after it.\n  SELECT c.closed_through, c.books_start INTO prior, books FROM platform.ledger_companies c\n    WHERE (c.tenant_id, c.environment_id, c.company_id) = (tenant, environment, company) FOR UPDATE;\n  IF NOT FOUND OR books IS NULL THEN RAISE EXCEPTION 'ledger.booksNotStarted'; END IF;\n  IF to_char(prior, 'YYYY-MM-DD') IS DISTINCT FROM nullif(args->>'expectedPrior', '') THEN\n    RAISE EXCEPTION 'ledger.closePriorChanged'; END IF;\n  IF false AND prior IS NOT NULL AND day <= prior THEN RAISE EXCEPTION 'ledger.closeNotForward'; END IF;\n",
       "test": {
@@ -132,7 +132,7 @@
     {
       "name": "close-future",
       "claim": "C7 (ACCOUNTING-STATUS amendment 10): close refuses today and any later day of the company calendar.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0152_ledger_books_close.sql",
       "original": "  IF day >= today THEN RAISE EXCEPTION 'ledger.closeFuture'; END IF;\n",
       "replacement": "  IF day >= today + 365000 THEN RAISE EXCEPTION 'ledger.closeFuture'; END IF;\n",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "reopen-reason",
       "claim": "C2 (ACCOUNTING-STATUS amendment 10; review 9): a reopen needs a typed reason; with a reason supplied in its place (the named check and the row CHECK both satisfied) a reopen with none commits.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0152_ledger_books_close.sql",
       "original": "  reason := nullif(btrim(coalesce(args->>'reason', '')), '');\n",
       "replacement": "  reason := coalesce(nullif(btrim(coalesce(args->>'reason', '')), ''), 'Reopened');\n",
       "test": {
@@ -166,7 +166,7 @@
     {
       "name": "reopen-own-grant",
       "claim": "C9 (wider grant, ACCOUNTING-STATUS amendment 10): reopen is its own permission; checked against the close permission, a closer reopens.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0152_ledger_books_close.sql",
       "original": "      'northstar.ledger:permission.books_reopen') a;\n",
       "replacement": "      'northstar.ledger:permission.books_close') a;\n",
       "test": {
@@ -193,7 +193,7 @@
     {
       "name": "close-projection",
       "claim": "C10 (design section 6): a balance projection that differs from its lines refuses close.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0152_ledger_books_close.sql",
       "original": "  ELSIF EXISTS (SELECT FROM (SELECT l.account_id, l.currency_code, date_trunc('month', x.accounting_date)::date AS month,\n",
       "replacement": "  ELSIF false AND EXISTS (SELECT FROM (SELECT l.account_id, l.currency_code, date_trunc('month', x.accounting_date)::date AS month,\n",
       "test": {
@@ -215,7 +215,7 @@
     {
       "name": "close-reversal-due",
       "claim": "C9 (review 1, ruling 1): close refuses while a scheduled reversal not posted is due on or before the close date; without the check such a close commits and the reversal is held behind it.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0152_ledger_books_close.sql",
       "original": "  IF (findings->>'reversalsDue')::bigint > 0 THEN RAISE EXCEPTION 'ledger.closeReversalDue: %',\n",
       "replacement": "  IF false AND (findings->>'reversalsDue')::bigint > 0 THEN RAISE EXCEPTION 'ledger.closeReversalDue: %',\n",
       "test": {
@@ -232,7 +232,7 @@
     {
       "name": "close-company-scope",
       "claim": "C10 (crossed company, review 2): the boundary access checks the target company against the member's company; checked against the member's own company instead, a reopener of one company reopens another's books.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0152_ledger_books_close.sql",
       "original": "  IF NOT north_star_internal.ledger_may(company, permission, 'northstar.ledger:capability.books')\n",
       "replacement": "  IF NOT north_star_internal.ledger_may(coalesce((SELECT m.legal_entity_id FROM platform.current_policy_memberships m WHERE m.principal_id = nullif(current_setting('north_star.principal_id', true), '')::uuid LIMIT 1), company), permission, 'northstar.ledger:capability.books')\n",
       "test": {
@@ -249,7 +249,7 @@
     {
       "name": "close-own-permission",
       "claim": "C1 (wider grant, review 3): close checks its own permission books_close; accepting the reopen permission in its place, a principal granted only reopen closes the books.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0152_ledger_books_close.sql",
       "original": "      'northstar.ledger:permission.books_close') a;\n",
       "replacement": "      'northstar.ledger:permission.books_' || CASE WHEN north_star_internal.ledger_may(company, 'northstar.ledger:permission.books_reopen', 'northstar.ledger:capability.books') THEN 'reopen' ELSE 'close' END) a;\n",
       "test": {
@@ -266,7 +266,7 @@
     {
       "name": "close-real-lines",
       "claim": "C7 (review 4): the projection check compares each account's debits and credits per month; with credits dropped from the line side, books holding real journal lines can never close.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0152_ledger_books_close.sql",
       "original": "sum(l.amount) FILTER (WHERE l.side = 'C') AS credits",
       "replacement": "sum(l.amount) FILTER (WHERE l.side = 'C' AND l.line_number < 0) AS credits",
       "test": {
@@ -305,7 +305,7 @@
     {
       "name": "close-too-large",
       "claim": "C7 (review 10, 14): over 50,000 journal lines in the months closed refuses by name with its limit rather than scanning on; past the cap the check runs unbounded and refuses for another reason.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0152_ledger_books_close.sql",
       "original": "  IF scanned > 50000 THEN projection := 'tooLarge';\n",
       "replacement": "  IF scanned > 500000 THEN projection := 'tooLarge';\n",
       "test": {
@@ -322,7 +322,7 @@
     {
       "name": "close-narrow-coverage",
       "claim": "C5 (review 10): a coverage answer that lists fewer documents than it counts is unknown; taken as known, close binds a digest over part of the missing set.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0152_ledger_books_close.sql",
       "original": "    known := missing = jsonb_array_length(exceptions) OR missing > 50; END IF;\n",
       "replacement": "    known := missing >= jsonb_array_length(exceptions) OR missing > 50; END IF;\n",
       "test": {
@@ -339,7 +339,7 @@
     {
       "name": "reopen-later-date",
       "claim": "C2 (review 10): reopen refuses by name a date after the stored one; without the named check only the row CHECK refuses it, unnamed.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0152_ledger_books_close.sql",
       "original": "  IF prior IS NULL OR day >= prior THEN RAISE EXCEPTION 'ledger.reopenNotBack'; END IF;\n",
       "replacement": "  IF prior IS NULL OR day = prior THEN RAISE EXCEPTION 'ledger.reopenNotBack'; END IF;\n",
       "test": {
@@ -356,7 +356,7 @@
     {
       "name": "reopen-reason-length",
       "claim": "C2 (review 10): a reopen reason over 500 characters refuses by name; without the named check only the row CHECK refuses it, unnamed.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0152_ledger_books_close.sql",
       "original": "     OR char_length(coalesce(args->>'reason', '')) > 500 THEN\n",
       "replacement": "     OR char_length(coalesce(args->>'reason', '')) > 5000 THEN\n",
       "test": {
@@ -373,7 +373,7 @@
     {
       "name": "close-exceptions-kept",
       "claim": "C6 (review 11): the close audit row keeps the acknowledged exception set itself, one seek key per missing document; a row of the right length with other keys commits and the audit cannot say which documents were waved through.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0152_ledger_books_close.sql",
       "original": "findings->>'digest', findings->'exceptions',\n",
       "replacement": "findings->>'digest', coalesce((SELECT jsonb_agg('null'::jsonb) FROM jsonb_array_elements(findings->'exceptions')), '[]'),\n",
       "test": {

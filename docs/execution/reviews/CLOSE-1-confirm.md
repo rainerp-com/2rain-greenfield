@@ -1,6 +1,6 @@
 VERDICT: MERGE
 Confirming read of packet/CLOSE-1 at c1ad174b6 (fix commit) against e73147dd0. Read-only; nothing was run.
-M = db/migrations/0141_ledger_books_close.sql, T = test/postgres/ledger-close.test.ts,
+M = db/migrations/0152_ledger_books_close.sql, T = test/postgres/ledger-close.test.ts,
 R = docs/execution/packets/CLOSE-1.md, X = test/evidence/CLOSE-1.expected-red.json.
 
 1. The record's gate results are missing (docs-only repair before the train; not a code defect).

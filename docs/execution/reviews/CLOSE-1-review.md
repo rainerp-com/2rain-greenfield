@@ -1,6 +1,6 @@
 VERDICT: FIX
 
-M = db/migrations/0141_ledger_books_close.sql, T = test/postgres/ledger-close.test.ts,
+M = db/migrations/0152_ledger_books_close.sql, T = test/postgres/ledger-close.test.ts,
 R = docs/execution/packets/CLOSE-1.md. Head origin/packet/CLOSE-1 b1e43136d, base origin/packet/TRAIN-3 5ea65f0fd.
 
 BLOCKS MERGE
