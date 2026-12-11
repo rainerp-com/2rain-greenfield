@@ -1,7 +1,7 @@
 # LINKED-STEP-MOVE-S1 — completing a delivery, confirmed by a person, also moves the linked order's lifecycle
 
-Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48665263407
+Status: AMENDED (ported onto TRAIN-3; confirm read owed; full CI rides an integration train)
+CI tier: full (pending)
 
 Tier Critical (lifecycle writes on two records, trust evidence, migration, RLS/grant SQL). Base `origin/main` `506750fd6`; branch `packet/LINKED-STEP-MOVE-S1` (design branch merged for the note). Design `docs/design-notes/LINKED-STEP-MOVE.md` (Status AMENDED: design read amendments 1-17 folded; this is slice **MOVE-S1a**, a move step alone, per amendment 17). Migration `0141_linked_move_runs.sql` (next on `origin/main`; LINKED-STEP-S2 also takes 0138 — orchestrator renumbers). Reader rung 107 (`LINKED_STEP_MOVE_OPERATION_READER`, operation family; renumbered from 106 at the #230 merge). Shard `postgres-83` (77-82 reserved for parallel lanes; 76 is LINK-SET-LATER-S1). Stops: none.
 
@@ -45,6 +45,17 @@ Review file was not on the branch after the wait; worked from the ruling. C1/C2/
 7. B's request digests B's own input — architecture test.
 8. Writer gets `reviewed.targetRevision` — unit first scene; `-reviewed-revision` re-pointed (compare + live revision) and M-T4b.
 Local: typecheck, build typecheck, eslint, prettier; `test:unit` 1403/1403; `linked-step-move.test.ts` 14/14; local controls `-company`, `-epoch-lock`, `-found-by-link`, `-parent-guards` killed. Snapshot regenerated (C collation). Evidence: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48555204260 (9 controls on `986501780`: 8 killed as declared; `audit-b` now dies at commit — item 5 refuses the missing child evidence — re-declared in `4264211f8`, killed locally and on CI, https://github.com/rainerp-com/2rain-greenfield/actions/runs/48568980013). Full CI on `986501780` (48555198370) was red only on the composed-advancement 300s timeout flake; superseded by line 4 on `4264211f8`: every job green.
+
+## Port onto TRAIN-3 (with Return)
+Two-parent merge of `origin/packet/TRAIN-3` (`c3910fd26`, carries LINKED-STEP-S2 Return) at `8c9e536b`, then `origin/packet/LINKED-STEP-TESTS-1` (`90fe174e`, built on this branch) at `d9b3e6f3`. Each linked-step file had the same inputs as LINKED-STEP-TESTS-1's TRAIN-2 merge `f2208542` (TRAIN-2 -> TRAIN-3 left them unchanged); that resolution was re-read against both reviews and taken:
+- `linked-step.ts`: `ReviewedLinkedSteps` = union of `ReviewedLinkedStep` (`handOver | alreadyOut | return | alreadyReturned`) and `ReviewedLinkedMove` (`move | alreadyMoved`); `LINKED_STEP_MOVE_OPERATION_READER` 107 -> 109 (DIVISION 107, RETURN 108); `linkableMove` and `declaresLinkedReturn`, the `notOut` refusal and the Return admission sentences all kept.
+- `linked-step-runner.ts`: `PreparedLinkedStep.reviewed` is the union; the move/release kind check stays; move, `alreadyOut` and `alreadyReturned` attest nothing; move steps still skip `runLinkedSteps` (`runLinkedMove`), booking steps use S2's `linkedStepBooking`.
+- `linked-step-review.ts`: Move's `wrongState`/`rule` share the refused sentence, in S2's returned / handed-over wording.
+- `render.ts`: a removed move step says "no longer also moves"; a removed booking step says returns or hands over (S2).
+- `document-posting-engines.ts`, `reader-rungs.ts`: imports and floors unioned; a release asks the max (move 109, Return 108).
+- Migration `0138_linked_move_runs.sql` -> `0141` (`renumber-migrations --base origin/packet/TRAIN-3`; 0140 is LINK-SET-LATER-S2's; no shared SQL object). Frozen record-claim keeps 0138. Shards 77, 79, 80, 83 unioned (55, 67, 78, 81, 82 reserved); `CLASSIFIED` 694, then 696 with TESTS-1. T19h narrows the reviewed step to its booking variant (as `f2208542`). Language-conformance fixture says rung 109.
+- TESTS-1 merge: registration/renumber hunks only; the port side kept (0141, not its 0140).
+- Stops: none. Combining Move and Return needed no new decision: `CompiledLinkedSteps` stays `.max(1)`, so one transition never carries both (MOVE-S1b).
 
 ## Test it yourself
 1. `node --import tsx --test test/unit/linked-step-move.test.ts` (10 tests, about 1 min).
