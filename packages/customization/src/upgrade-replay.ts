@@ -666,6 +666,29 @@ function applyRefusal(
       expected: { kind: patch.kind, entity: patch.entity },
       observed: outcome.message,
     };
+  // CROSS-RECORD-RULES S1: a guardMove replays by labels; a retired record
+  // type or linked type is absent, anything else is a changed contract.
+  if (patch.kind === 'guardMove') {
+    const relation = (target.relations as Member[] | undefined)?.find(
+      (r) => r.relationId === patch.requires.link,
+    );
+    const linked = relation
+      ? String((relation.targetEntity as Member).targetId)
+      : undefined;
+    const retired = [patch.entity, linked].find(
+      (entityId) =>
+        entityId !== undefined &&
+        !(target.entities as Member[]).some(
+          (e) => e.entityId === entityId && e.lifecycle !== 'retired',
+        ),
+    );
+    return {
+      code: retired || !relation ? 'RETIRED_TARGET' : 'INCOMPATIBLE_TYPE',
+      subject: retired ?? patch.requires.link,
+      expected: { action: patch.action, requires: patch.requires },
+      observed: outcome.message,
+    };
+  }
   if (patch.kind === 'narrowPermission' || patch.kind === 'unNarrowPermission')
     return {
       code:

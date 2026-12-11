@@ -45,6 +45,7 @@ export const UPGRADE_PATCH_KINDS: ReadonlySet<string> = new Set([
   'addLayoutRevision',
   'saveListView',
   'addValidation',
+  'guardMove',
   'addCalculatedDisplayField',
   'addDerivedValue',
   'addMetricCard',

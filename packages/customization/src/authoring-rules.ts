@@ -108,6 +108,9 @@ export const AUTHORING_RULES: Readonly<
   CUSTOMIZE_WORK_LOG_INVALID: [
     'addWorkLog puts a work log on one company-owned record type you built, once per record type: an Add log entry action and a Work log section where each entry records who wrote it and when, and is never edited or deleted. Say whether entries have a kind (such as Found, Did, Next; required or optional) and who may add entries. Never supply ids.',
   ],
+  CUSTOMIZE_GUARD_MOVE_INVALID: [
+    'guardMove makes an action of a record type wait for the record it links to: choose a listed action, a listed link and stages of the linked record type. Every action into the same stage waits too. It needs its own draft. Never supply ids.',
+  ],
   CUSTOMIZE_DOCUMENT_GENERATION_INVALID: [
     'declareDocumentGeneration puts a button on one company-owned record type you built that creates one record of another (target kind create): a link on the new record type back to the first one, header and line values copied field to field of the same kind (never into a calculated, numbered or state field), every required field and link of the new record filled. Billing lines onto an invoice (target kind bill) is not available yet. Never supply ids.',
   ],

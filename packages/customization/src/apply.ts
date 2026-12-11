@@ -79,6 +79,7 @@ import {
   list,
 } from './apply/shared.js';
 import { addValidation } from './apply/validation.js';
+import { applyGuardMove } from './guard-move.js';
 import { saveWorkflow } from './apply/workflow.js';
 export {
   TENANT_LOCAL_PREFIX,
@@ -393,6 +394,8 @@ export function applyOne(
       return addCalculatedDisplayField(authored, patch);
     case 'addValidation':
       return addValidation(authored, patch);
+    case 'guardMove':
+      return applyGuardMove(authored, patch);
     case 'narrowPermission':
     case 'unNarrowPermission':
       return narrowPermission(authored, patch);

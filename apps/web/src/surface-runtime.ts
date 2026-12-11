@@ -91,7 +91,10 @@ import {
   type DeclaredListState,
 } from './list-declaration.js';
 import type { SurfaceList } from '../../../packages/canonical-model/src/index.js';
-import { validationRefusalForOperation } from './validation-refusal.js';
+import {
+  moveRefusalOf,
+  validationRefusalForOperation,
+} from './validation-refusal.js';
 import { assertRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
 import type {
@@ -3206,6 +3209,21 @@ async function submitSurfaceRuntimeIntentInContext(
         );
         return { ...page, statusCode: 422 };
       }
+    }
+    // CROSS-RECORD-RULES S1 (review FIX 1): a move a rule refused shows the
+    // rule's own sentence on the page it was pressed on (record page, board,
+    // form), escaped, with the code as its reference line.
+    const moveRefusal = moveRefusalOf(error);
+    if (moveRefusal) {
+      const url = new URL(requestUrl, 'http://surface-runtime.local');
+      if (boardOperation) url.searchParams.delete('cards');
+      const page = await renderSurfaceRuntimeWithData(
+        view,
+        `${url.pathname}${url.search}`,
+        gateways,
+        { refusal: moveRefusal },
+      ).catch(() => null);
+      if (page && page.statusCode === 200) return { ...page, statusCode: 422 };
     }
     const ref = operationMessageRef(error);
     if (boardOperation && ref.code !== 'OPERATION_PERMISSION_DENIED') {

@@ -168,6 +168,7 @@ function draftingTool(
       ...authoringRuleLines().map((rule) => `- ${rule}`),
       '- A calculated display needs its own draft. If a request combines it with another patch, report missingCapability "calculated displays in a grouped draft".',
       '- Validation needs its own draft. If a request combines validation with another patch, report missingCapability "validation in a grouped draft".',
+      '- A rule on an action (guardMove) needs its own draft. If a request combines one with another patch, report missingCapability "move rules in a grouped draft".',
       '- Action permission patches need their own draft. If a request combines one with any other patch, report missingCapability "action permission changes in a grouped draft".',
       `- A link added to a record type that already exists must be optional (records saved before it keep it empty and cannot be given it yet); for a required one report missingCapability "${REQUIRED_LINK_LATER_CAPABILITY}"; the lines of a line table the owner built take an optional later link the same way; for a link on a built-in record type report missingCapability "${ADD_LINK_LATER_CAPABILITY}".`,
       '- If any requested part needs an unsupported capability, call the tool with {kind: "unsupported", missingCapability: "<name the exact missing capability>"}. Never omit or approximate part of a request.',
@@ -272,6 +273,15 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ...targets.validationTargets.map(
             ({ entityId, label, fields, relatedFields, totals }) =>
               `- ${entityId} — ${label}: ${fields.map(({ fieldId, label: fieldLabel, valueType }) => `${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}${relatedFields?.length ? `. Related fields ${relatedFields.map(({ fieldId, relationId, label: fieldLabel, valueType }) => `${relationId} → ${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}` : ''}${totals?.length ? `. Totals ${totals.map(({ fieldId, label: totalLabel, valueType }) => `${fieldId} "${totalLabel}" (${valueType.kind})`).join(', ')}` : ''}`,
+          ),
+        ]
+      : []),
+    ...(targets.guardMoves?.length
+      ? [
+          'Move rule targets (guardMove): record type, its actions, its links to record types with stages:',
+          ...targets.guardMoves.map(
+            ({ entityId, label, moves, linkedLifecycles }) =>
+              `- ${entityId} — ${label}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}`,
           ),
         ]
       : []),
@@ -1111,6 +1121,37 @@ interface DraftContext {
     | undefined;
 }
 
+/**
+ * CROSS-RECORD-RULES §2.4: a drafted move rule is a choice of listed IDs; it
+ * becomes the member by labels, so the model never types a label or an ID it
+ * was not offered.
+ */
+function guardMoveMember(
+  req: Record<string, unknown>,
+  targets: CustomizationTargets,
+): unknown {
+  const target = targets.guardMoves?.find((t) => t.entityId === req.entity);
+  const move = target?.moves.find((m) => m.operationId === req.action);
+  const link = target?.linkedLifecycles.find((l) => l.link === req.link);
+  const states = Array.isArray(req.states) ? req.states.map(String) : [];
+  const labels = states.map(
+    (stateId) => link?.states.find((s) => s.stateId === stateId)?.label,
+  );
+  if (!target || !move || !link || !labels.length || labels.some((l) => !l))
+    throw new Error(
+      'Choose a listed record type, one of its listed actions and links, and stages listed for that link.',
+    );
+  return {
+    kind: 'guardMove',
+    entity: target.entityId,
+    action: move.label,
+    requires: { kind: 'linkedIn', link: link.link, states: labels },
+    ...(typeof req.message === 'string' && req.message.trim()
+      ? { message: req.message.trim() }
+      : {}),
+  };
+}
+
 function definitionAfter(definition: Readonly<Record<string, unknown>>) {
   return (prior: readonly unknown[]) => {
     const patches: CustomizationPatch[] = [];
@@ -1172,6 +1213,8 @@ function convertMember(
       return [lineFillMember(req, local())];
     case 'addValidation':
       return [validationMember(req, base)];
+    case 'guardMove':
+      return [guardMoveMember(req, base)];
     case 'addCalculatedDisplayField':
       return [calculatedDisplayMember(req, base)];
     case 'addLayoutRevision': {

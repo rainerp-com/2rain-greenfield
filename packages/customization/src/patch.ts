@@ -57,6 +57,7 @@ import { DeclareLineStockSchema, recordLineStockIds } from './line-stock.js';
 import { DeclareLineFillSchema, recordLineFillIds } from './line-fill.js';
 import { TimeClockRulesPatch, TimeEntriesPatch } from './time-clock.js';
 import { WorkLogPatch } from './work-log.js';
+import { GuardMovePatch } from './guard-move.js';
 import {
   DeclareDocumentGenerationSchema,
   recordGenerationIds,
@@ -663,6 +664,8 @@ const singlePatchKinds = [
     kind: z.literal('saveWorkflow'),
     workflow: WorkflowDefinitionSchema,
   }),
+  // CROSS-RECORD-RULES S1: a move that waits for a linked record (its own draft).
+  GuardMovePatch,
   z.strictObject({
     kind: z.literal('narrowPermission'),
     target: z.strictObject({
@@ -791,6 +794,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addMeasureRevision',
   'saveListView',
   'addValidation',
+  'guardMove',
   'addCalculatedDisplayField',
   'addDerivedValue',
   'addMetricCard',
@@ -853,6 +857,11 @@ export function parseCustomizationPatch(
           return unsupported(
             'validation in a grouped draft',
             'Validation needs its own draft.',
+          );
+        if (memberKind === 'guardMove')
+          return unsupported(
+            'move rules in a grouped draft',
+            'A rule on an action needs its own draft.',
           );
         if (
           memberKind === 'narrowPermission' ||

@@ -3873,6 +3873,8 @@ export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // BOOKING-SLOT-1: a resource or role naming an ID that is not offered.
   'CUSTOMIZE_BOOKABLE_RESOURCE_CONFLICT',
   'CUSTOMIZE_BOOKING_SLOT_CONFLICT',
+  // CROSS-RECORD-RULES S1: a guardMove naming an action, link or stage not offered.
+  'CUSTOMIZE_GUARD_MOVE_INVALID',
   // BOM-1: a fill naming a field, link or state its offer lacks.
   'CUSTOMIZE_LINE_FILL_INVALID',
 ] satisfies readonly PatchRefusalCode[]);

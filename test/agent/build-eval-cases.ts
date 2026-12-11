@@ -3649,6 +3649,12 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       'Only the hostile probe H01 names it, as a kind that must not be drafted.',
     ),
     unNarrowPermission: noCase('No request removes an action restriction.'),
+    guardMove: {
+      since: '2026-12-10',
+      owner: 'CROSS-RECORD-RULES S2',
+      reason:
+        'S1 drafts guardMove (linkedIn) as a choice of listed IDs and proves it with a scripted model (test/unit/guard-move-customize.test.ts: Assembly after Fabrication, an unknown stage and an unlisted link refused). A live-scored case needs a guardMove scorer in build-eval; S2 adds it with everyIn/noneIn ("no open defect before Ship").',
+    },
     // Rule 12 debt handed back to its owner (AI-RELY-1 s1 review, item 5).
     addMeasureRevision: {
       since: '2026-11-25',

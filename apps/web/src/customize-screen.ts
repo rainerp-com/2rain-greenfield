@@ -82,6 +82,10 @@ import {
 } from '../../../packages/customization/src/patch.js';
 import { slug } from '../../../packages/customization/src/apply.js';
 import {
+  guardMoveEmptyLinkSentence,
+  guardMovePreview,
+} from '../../../packages/customization/src/guard-move.js';
+import {
   RATIO_MAXIMUM_PLACES,
   ratioDraft,
   ratioOperandsOf,
@@ -139,6 +143,7 @@ interface CustomizationStatus {
   readonly patches: readonly ScreenPatch[];
 }
 interface CustomizationTargets {
+  readonly guardMoves?: ServiceTargets['guardMoves'];
   readonly lineFills?: ServiceTargets['lineFills'];
   readonly workLogs?: ServiceTargets['workLogs'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
@@ -626,6 +631,53 @@ export async function renderCustomizeScreen(
               .join('')}</ul></section>`,
           );
         }
+        // CROSS-RECORD-RULES §2.4: "Rule on an action", from listed choices.
+        if (submission.kind === 'guardMove') {
+          const target = ((await loadTargets()).guardMoves ?? []).find(
+            (t) => t.entityId === submission.entityId,
+          );
+          const move = target?.moves.find(
+            (m) => m.operationId === submission.operationId,
+          );
+          const link = target?.linkedLifecycles.find(
+            (l) => l.link === submission.link,
+          );
+          const stages = (link?.states ?? []).filter(
+            (state) => submission[`stage:${state.stateId}`] !== undefined,
+          );
+          if (!target || !move || !link || !stages.length)
+            return page(
+              'Not drafted',
+              `${pageHeading('This change cannot be drafted')}<p>Choose an action and at least one stage.</p>${backLink()}`,
+            );
+          const message = String(submission.message ?? '').trim();
+          const words = [
+            guardMovePreview(
+              target.label,
+              target.moves.filter((m) => m.to === move.to).map((m) => m.label),
+              link.targetLabel,
+              stages.map((state) => state.label),
+            ),
+            guardMoveEmptyLinkSentence(move.label, link.targetLabel),
+          ];
+          return drafted(
+            await service.draft(
+              {
+                kind: 'guardMove',
+                entity: target.entityId,
+                action: move.label,
+                requires: {
+                  kind: 'linkedIn',
+                  link: link.link,
+                  states: stages.map((state) => state.label),
+                },
+                ...(message ? { message } : {}),
+              },
+              'visualBuilder',
+            ),
+            `<section class="panel" aria-label="Rule on an action preview"><ul>${words.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul></section>`,
+          );
+        }
         if (submission.kind === 'setTimeClockRules') {
           const namespace =
             (await loadTargets()).timeEntries?.[0]?.entityId.split(':')[0] ??
@@ -953,6 +1005,7 @@ function overviewGroups(
         laterLinkForm(targets) +
         timeEntriesForm(targets) +
         workLogForm(targets) +
+        guardMoveForms(targets) +
         lineFillForm(targets) +
         fieldForm(targets) +
         addressFieldForms(targets) +
@@ -3120,6 +3173,22 @@ function timeRulesForm(targets: CustomizationTargets): string {
   if (!targets.timeEntries?.length) return '';
   const rules = targets.timeClockRules ?? RECOMMENDED_TIME_CLOCK_RULES;
   return `<form method="post"><fieldset class="panel"><legend>Time rules</legend><p>${escapeHtml(timeClockRulesSentence(rules))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="setTimeClockRules"><p>One job at a time: a person clocked in on one record cannot clock in on another until they clock out there.</p><label>Mark entries open longer than (hours) <input name="flagOpenAfterHours" type="number" min="1" max="24" required value="${String(rules.flagOpenAfterHours)}"></label><button>Review time rules</button></fieldset></form>`;
+}
+
+/**
+ * CROSS-RECORD-RULES §2.4: "Add to this record type: Rule on an action", one
+ * form per record type and link: an action, the linked record's stages and an
+ * optional sentence. The empty link is said in words (A9).
+ */
+function guardMoveForms(targets: CustomizationTargets): string {
+  return (targets.guardMoves ?? [])
+    .flatMap((target) =>
+      target.linkedLifecycles.map(
+        (link) =>
+          `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(target.label)} waits for the linked ${escapeHtml(link.targetLabel)}</legend><p>An action on ${escapeHtml(target.label)} is refused until the linked ${escapeHtml(link.targetLabel)} is in a stage you choose. Every action into the same stage waits too. If no ${escapeHtml(link.targetLabel)} is linked, the action is refused.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="link" value="${escapeHtml(link.link)}"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label><p>The linked ${escapeHtml(link.targetLabel)} must be:</p>${link.states.map((state) => `<label><input type="checkbox" name="stage:${escapeHtml(state.stateId)}"> ${escapeHtml(state.label)}</label>`).join(' ')}<label>Your own sentence (optional) <input name="message" maxlength="240"></label><button>Add rule on an action</button></fieldset></form>`,
+      ),
+    )
+    .join('');
 }
 
 /** WORK-LOG §5.3: "Add to this record type: Work log", four plain questions. */

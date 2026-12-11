@@ -550,6 +550,49 @@ const linkedSource = applied(base, linkedChain.before) as Base;
 const retiredDelivery = structuredClone(linkedSource);
 declaration(retiredDelivery, 'entities', 'entityId', deliveryId).lifecycle =
   'retired';
+// CROSS-RECORD-RULES S1: a guardMove replays by labels; a destination that
+// retired the linked record type identifies it.
+const fabrication = id('entity.custom_fabrication');
+const guardSource = applied(base, [
+  changeSet(
+    {
+      kind: 'addRecordType',
+      label: 'Fabrication',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    {
+      kind: 'addRecordType',
+      label: 'Assembly',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    {
+      kind: 'addLink',
+      entity: id('entity.custom_assembly'),
+      label: 'Fabrication',
+      target: fabrication,
+      required: false,
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: fabrication,
+      initial: 'Open',
+      states: [{ label: 'Open' }, { label: 'Done' }],
+      transitions: [{ label: 'Finish', from: 'Open', to: 'Done' }],
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: id('entity.custom_assembly'),
+      initial: 'Planned',
+      states: [{ label: 'Planned' }, { label: 'Started' }],
+      transitions: [{ label: 'Start', from: 'Planned', to: 'Started' }],
+    },
+  ),
+]) as Base;
+const retiredFabrication = structuredClone(guardSource);
+declaration(retiredFabrication, 'entities', 'entityId', fabrication).lifecycle =
+  'retired';
 // X5-DOCGEN: the Raise member replays over its two types; a retired source
 // is named.
 const docgenBase = applied(base, [docgenTypes()]);
@@ -1011,6 +1054,22 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: template.templateId,
+  },
+  guardMove: {
+    source: guardSource,
+    conflict: retiredFabrication,
+    change: {
+      kind: 'guardMove',
+      entity: id('entity.custom_assembly'),
+      action: 'Start',
+      requires: {
+        kind: 'linkedIn',
+        link: id('relation.custom_assembly_fabrication'),
+        states: ['Done'],
+      },
+    },
+    code: 'RETIRED_TARGET',
+    subject: fabrication,
   },
   narrowPermission: retiredAction(limit),
   unNarrowPermission: {

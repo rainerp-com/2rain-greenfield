@@ -294,8 +294,17 @@ interface SurfaceValidationRefusal {
   };
 }
 
+/**
+ * CROSS-RECORD-RULES S1 (review FIX 1): a move a rule refused shows the
+ * rule's own sentence ("A-1 cannot start yet: Fabrication F-1 is Open, not
+ * Done."), escaped, with the refusal code as its reference line.
+ */
+interface SurfaceMoveRefusal {
+  readonly refusal: { readonly code: string; readonly message: string };
+}
+
 export type SurfaceOperationFeedback =
-  SurfaceOperationReceipt | SurfaceValidationRefusal;
+  SurfaceOperationReceipt | SurfaceValidationRefusal | SurfaceMoveRefusal;
 const validationMessageId = 'record-form-validation';
 
 export interface SurfaceDataComponentContext {
@@ -804,7 +813,11 @@ function renderBoardSlot(context: SurfaceComponentContext) {
     context.feedback &&
     'record' in context.feedback
       ? `<p role="status" data-board-result>${escapeHtml(context.feedback.label)} completed.</p>`
-      : '';
+      : context.slot.slot === 'title' &&
+          context.feedback &&
+          'refusal' in context.feedback
+        ? feedbackHtml(context.feedback)
+        : '';
   return slotPanel(
     context,
     link + content + receipt,
@@ -2780,12 +2793,18 @@ function slotPanel(
   return html;
 }
 
+/** The refused move's sentence as text, never markup; the code is the reference. */
+export function moveRefusalHtml({ refusal }: SurfaceMoveRefusal): string {
+  return `<section class="operation-feedback" role="alert" data-move-refusal><p data-move-refusal-sentence>${escapeHtml(refusal.message)}</p><p class="message-reference" data-message-reference>Reference: <code>${escapeHtml(refusal.code)}</code></p></section>`;
+}
+
 function feedbackHtml(
   feedback: SurfaceOperationFeedback | null | undefined,
 ): string {
   if (feedback && 'validation' in feedback) {
     return `<section class="operation-feedback" role="alert" id="${validationMessageId}" data-form-validation-refusal>${escapeHtml(feedback.validation.message)}</section>`;
   }
+  if (feedback && 'refusal' in feedback) return moveRefusalHtml(feedback);
   return feedback
     ? `<section class="operation-feedback" role="status" data-operation-intent="${feedback.intent}" data-trust-linked="${String(feedback.trustLinked)}"><strong>${escapeHtml(feedback.label)} complete.</strong> The saved record is reflected below${feedback.trustLinked ? ' and its trust evidence is linked' : ''}.</section>`
     : '';

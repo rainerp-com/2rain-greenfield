@@ -2,6 +2,7 @@ import {
   bookingDetailIds,
   bookingWindowIds,
 } from './resource-rows-revision.js';
+import { guardMoveRuleSentence } from './guard-move.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import type { DocumentGenerationDeclaration } from '@north-star/canonical-model';
@@ -1273,10 +1274,17 @@ export function renderReleaseDiff(input: {
         );
   }
   for (const rule of to.formulaRules ?? []) {
-    if (!from.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId))
-      lines.push(
+    if (from.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId))
+      continue;
+    // CROSS-RECORD-RULES S1: a guard guardMove wrote reads as its preview.
+    const guard = guardMoveRuleSentence(
+      to as unknown as Parameters<typeof guardMoveRuleSentence>[0],
+      rule as unknown as Parameters<typeof guardMoveRuleSentence>[1],
+    );
+    lines.push(
+      guard ??
         `Checks ${entityLabel(to, rule.targetId)} on save. The form shows “${rule.message}” when the check fails. Existing records keep their values.`,
-      );
+    );
   }
   for (const rule of from.formulaRules ?? []) {
     if (!to.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId))
