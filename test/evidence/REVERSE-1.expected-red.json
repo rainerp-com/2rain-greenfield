@@ -237,8 +237,8 @@
       "name": "reverse-held-released",
       "claim": "A hold by a named refusal is retried after its backoff and posts once its cause is fixed.",
       "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
-      "original": "(r.held_reason NOT LIKE 'ledger.closedBooks%'",
-      "replacement": "(false",
+      "original": "(r.state = 'held' AND (r.held_reason NOT LIKE 'ledger.closedBooks%'",
+      "replacement": "(r.state = 'held' AND r.held_reason LIKE 'ledger.closedBooks%' AND (false",
       "test": {
         "files": ["test/postgres/ledger-document-post.test.ts"]
       },
