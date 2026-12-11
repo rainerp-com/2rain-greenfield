@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "packet": "ACCT-STATEMENTS-1",
+  "entries": [
+    {
+      "name": "statement-permission",
+      "claim": "A principal without the bookkeeping report permission on the company (its journal-read engine grant) reads no statement of it.",
+      "file": "db/migrations/0138_ledger_statements.sql",
+      "original": "IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE THEN RETURN NULL; END IF;",
+      "replacement": "IF company IS NULL THEN RETURN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/ledger-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-statements.test.ts",
+          "name": "a foreign or unknown company and a principal without the report permission see nothing",
+          "expected": "statement disclosed a book the principal may not read"
+        }
+      ]
+    },
+    {
+      "name": "statement-company-facts",
+      "claim": "Two companies sharing account IDs never mix their posted figures on a statement.",
+      "file": "db/migrations/0138_ledger_statements.sql",
+      "original": "WHERE (b.tenant_id,b.environment_id,b.company_id)=(t,e,company)",
+      "replacement": "WHERE (b.tenant_id,b.environment_id)=(t,e) AND company IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/ledger-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-statements.test.ts",
+          "name": "profit and loss for a whole month reads one company to the cent",
+          "expected": "profit and loss figures differ"
+        },
+        {
+          "file": "test/postgres/ledger-statements.test.ts",
+          "name": "the balance sheet balances with prior and current-year earnings",
+          "expected": "balance sheet position differs"
+        },
+        {
+          "file": "test/postgres/ledger-statements.test.ts",
+          "name": "comparatives, drill-down and the company page",
+          "expected": "comparative figures differ"
+        },
+        {
+          "file": "test/postgres/ledger-statements.test.ts",
+          "name": "a twelve-month profit and loss over more than 10,000 journal lines still answers",
+          "expected": "the year total differs"
+        }
+      ]
+    },
+    {
+      "name": "statement-earnings-class",
+      "claim": "Every income and expense account folds into the balance sheet's earnings rows, so assets equal liabilities plus equity.",
+      "file": "db/migrations/0138_ledger_statements.sql",
+      "original": "r.role_class IN ('income','expense') AS flow",
+      "replacement": "r.role_class IN ('income') AS flow",
+      "test": {
+        "files": ["test/postgres/ledger-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-statements.test.ts",
+          "name": "the balance sheet balances with prior and current-year earnings",
+          "expected": "assets do not equal liabilities plus equity"
+        },
+        {
+          "file": "test/postgres/ledger-statements.test.ts",
+          "name": "comparatives, drill-down and the company page",
+          "expected": "not-found"
+        }
+      ]
+    },
+    {
+      "name": "statement-leading-edge",
+      "claim": "A mid-month From reads the leading partial month from journal lines, never the whole month.",
+      "file": "db/migrations/0138_ledger_statements.sql",
+      "original": "ELSE next_month-(extract(day FROM next_month)::integer-1) END;",
+      "replacement": "ELSE since_day-(extract(day FROM since_day)::integer-1) END;",
+      "test": {
+        "files": ["test/postgres/ledger-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-statements.test.ts",
+          "name": "a mid-month From reads only the days inside the period",
+          "expected": "the leading partial month was read whole"
+        }
+      ]
+    },
+    {
+      "name": "statement-unposted",
+      "claim": "An issued document whose type declares no posting is counted on the statement's coverage line.",
+      "file": "db/migrations/0138_ledger_statements.sql",
+      "original": "AND d.not_posted='undeclared'",
+      "replacement": "AND d.not_posted='zeroTotal'",
+      "test": {
+        "files": ["test/postgres/ledger-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-statements.test.ts",
+          "name": "an issued document whose type declares no posting is counted",
+          "expected": "an unposted issued document was not counted"
+        }
+      ]
+    }
+  ]
+}

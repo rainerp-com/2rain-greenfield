@@ -343,7 +343,11 @@ test('company statements', { timeout: 1_200_000 }, async (t) => {
                 asOf: '2026-10-20',
                 currency: 'CAD',
               });
-              assert.equal(amountOf(trailing, 0, 'Net income'), '65.00');
+              assert.equal(
+                amountOf(trailing, 0, 'Net income'),
+                '65.00',
+                'the last day of the period was dropped',
+              );
             },
           );
           await t.test(
@@ -421,11 +425,19 @@ test('company statements', { timeout: 1_200_000 }, async (t) => {
               const net = pl.tables[0]!.rows.find(
                 (r) => r.cells[2] === 'Net income',
               )!;
-              assert.deepEqual(net.cells.slice(3), ['7.00', '45.00']);
+              assert.deepEqual(
+                net.cells.slice(3),
+                ['7.00', '45.00'],
+                'comparative figures differ',
+              );
               const sales = pl.tables[0]!.rows.find(
                 (r) => r.cells[2] === 'Sales',
               )!;
-              assert.deepEqual(sales.cells.slice(3), ['0.00', '105.00']);
+              assert.deepEqual(
+                sales.cells.slice(3),
+                ['0.00', '105.00'],
+                'comparative figures differ',
+              );
               assert.equal(
                 sales.drill!.queryId,
                 ns + 'query.bookkeeping_gl_detail',
@@ -439,11 +451,19 @@ test('company statements', { timeout: 1_200_000 }, async (t) => {
               const cash = bs.tables[0]!.rows.find(
                 (r) => r.cells[2] === 'Cash',
               )!;
-              assert.deepEqual(cash.cells.slice(3), ['1075.00', '1030.00']);
-              const prior = bs.tables[0]!.rows.find(
+              assert.deepEqual(
+                cash.cells.slice(3),
+                ['1075.00', '1030.00'],
+                'comparative figures differ',
+              );
+              const earnings = bs.tables[0]!.rows.find(
                 (r) => r.cells[2] === 'Current-year earnings',
               )!;
-              assert.deepEqual(prior.cells.slice(3), ['45.00', '30.00']);
+              assert.deepEqual(
+                earnings.cells.slice(3),
+                ['45.00', '30.00'],
+                'comparative figures differ',
+              );
               assert.ok(bs.notes.some((n) => n.startsWith('Posted through ')));
               const url = new URL('/', app.baseUrl);
               url.searchParams.set(
@@ -576,6 +596,7 @@ test('company statements', { timeout: 1_200_000 }, async (t) => {
                 assert.equal(
                   page.rows.find((r) => r.account_id === acct.revenue)!.net,
                   String(-(10500 + 5001)),
+                  'the year total differs',
                 );
               } finally {
                 await admin.query('ROLLBACK');

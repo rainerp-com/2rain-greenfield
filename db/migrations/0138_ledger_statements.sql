@@ -89,7 +89,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     FROM classified WHERE shape='balanceSheet'
     UNION ALL
     SELECT currency_code,minor_unit,net,account_id,account_code,label,role_class,kind_role_id
-    FROM classified WHERE shape='profitLoss' AND flow
+    FROM classified WHERE shape='profitLoss' AND role_class IN ('income','expense')
   ), grouped AS MATERIALIZED (
     SELECT currency_code,minor_unit,account_id,code,label,class,role,sum(net)::text AS net
     FROM folded GROUP BY 1,2,3,4,5,6,7 LIMIT 501
