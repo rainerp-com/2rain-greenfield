@@ -13,12 +13,12 @@
  */
 
 /**
- * Reader rung 107 (surface family). A List figure that matches its rows
+ * Reader rung 112 (surface family). A List figure that matches its rows
  * through a link, or subtracts a settled number of the row's own, is read
  * wrong by an older reader -- a tenant line's demand dropped, or counted
  * whole after it was done -- so a release declaring one is refused below it.
  */
-export const ITEM_FLOW_SURFACE_READER = 107;
+export const ITEM_FLOW_SURFACE_READER = 112;
 
 /** At most four flows reach the stock Lists (design §5.2, figure caps). */
 export const ITEM_FLOW_LIMIT = 4;

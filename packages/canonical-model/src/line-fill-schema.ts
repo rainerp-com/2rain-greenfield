@@ -17,7 +17,7 @@ export function lineFillSchema(id: z.ZodType<string>) {
       .max(128),
     allowedStates: z.array(id).min(1).max(128),
     // BOM-2 (design note BOM-PLANNING §3.2-§3.3). Absent on every older fill,
-    // so its bytes are unchanged; present asks for rung 109.
+    // so its bytes are unchanged; present asks for rung 112.
     /** `append`: add after the record's lines; never twice from one source image. */
     mode: z.literal('append').optional(),
     /** `up`: round away from zero, once, after the exact product. */

@@ -14,7 +14,7 @@
  * - A hidden Incoming or Open demand is refused by name, a person's own
  *   column names stay, and flows named in any script get distinct ids.
  * - Refusals in plain words; the release compiles, its change summary says
- *   what the flow does, and it is refused below reader rung 107.
+ *   what the flow does, and it is refused below reader rung 112.
  *
  * A repair order is a test case only (rule 17).
  */

@@ -11,7 +11,7 @@ import { z } from 'zod';
  * divided by the source's batch, exactly, rounded once half-up.
  *
  * One level. BOM-2 adds `mode: 'append'` and `round: 'up'` (binding keys
- * `mode`, `round`, `offset` at rung 109); left at their defaults they write
+ * `mode`, `round`, `offset` at rung 112); left at their defaults they write
  * no key, so such a fill stays byte-identical to the same fill written by
  * hand (design read, amendment 4). `depth` arrives with BOM-4.
  *

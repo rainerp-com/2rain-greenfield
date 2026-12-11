@@ -15,7 +15,7 @@ import type { ReportBody } from './schemas.js';
 /** RB-1 (REPORT-BUILDER §2.1): surface reader rung for `grouped-report/v4`
  * bodies, a pivot column axis and first-dimension subtotals. Provisional;
  * renumbered at merge. */
-export const REPORT_PIVOT_SURFACE_READER = 107;
+export const REPORT_PIVOT_SURFACE_READER = 111;
 /** One column axis carries at most 24 columns (calendar months included). */
 export const REPORT_COLUMN_CEILING = 24;
 

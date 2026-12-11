@@ -15,7 +15,7 @@ export const LINE_FILL_OPERATION_READER = 21;
  * so a release declaring one asks for it. Next above the base's top,
  * renumbered at merge.
  */
-export const LINE_FILL_APPEND_OPERATION_READER = 109;
+export const LINE_FILL_APPEND_OPERATION_READER = 112;
 export function declaresLineFillOptions(def: unknown): boolean {
   const fills = (def as { lineFills?: unknown } | null)?.lineFills;
   return (
