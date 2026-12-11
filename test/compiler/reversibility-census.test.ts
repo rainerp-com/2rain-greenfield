@@ -425,8 +425,9 @@ test('census: the plain edits the derivation alone would let act at once, per op
         ]);
   const total = [...act.values()].reduce((sum, list) => sum + list.length, 0);
   // G15 consumes 17 formerly record-only fields and the order date that fixes
-  // line prices. X26 adds the draft supplier total.
-  assert.equal(total, 218);
+  // line prices. X26 adds the draft supplier total. REVERSE-1 adds the Books
+  // journal's reverse-on date (TRAIN-10).
+  assert.equal(total, 219);
   assert.ok(
     act.get('vendor_bill_update')?.includes('vendor_bill_supplier_total'),
   );
