@@ -125,6 +125,10 @@ New platform tables in `db/migrations` (number taken at merge per MIGRATION-RULE
   Its target entity ID and record UUID form the canonical `costObject` member in that company's immutable interned set.
   Income and expense lines admit the member. Empty optional links produce SQL NULL. An unreadable assignment refuses.
   The writer copies original sets on reversal. The counterparty column remains reserved and NULL.
+- **Dimension kinds (ME-3a, 2026-12-11).** A release may declare up to three more kinds (`ledgerDimensions`, e.g.
+  department, class, location) beside the cost object; a set holds one to four members, one per kind, sorted by kind ID.
+  **Ruling change:** X21's "refuse tenant-shared targets" now holds for `costObject` only; other kinds may target a
+  tenant-shared type, read under that type's get permission. A one-member cost-object set keeps its bytes and set ID.
 - **Money (owner door 1, ratified 2026-11-25).** Side plus a positive `bigint` count of the currency's own smallest
   unit, its ISO 4217 minor-unit exponent (cents for CAD, USD and EUR; zero- and three-decimal currencies work the same
   way). Each line carries its currency, so the exponent is fixed by the currency through a pinned platform currency
@@ -318,7 +322,7 @@ earnings" row. Aging comes from subledger open items, never the GL.
 | Periods / close | Closed-through date; close waits for "posted through" | Lock-order and close tests; two companies |
 | Posting and reversal | Desired minus posted; correction only by a new entry, re-post or reclass | Append-only trigger; unique key |
 | Currency | Separate per currency; `currency_clearing` per currency; no rate, no gain or loss | Storage check; compiler one-currency rule |
-| Dimensions | Company, plus one declared cost object on income and expense lines | Scoped set FK and role guard. The monthly P&L includes Unassigned and the cutover date, or withholds the breakdown if a target is unreadable or totals disagree with balances. |
+| Dimensions | Company, plus up to four declared kinds (cost object included) on income and expense lines | Scoped set FK and role guard. The monthly P&L includes Unassigned and the cutover date, or withholds the breakdown if a target is unreadable or totals disagree with balances. |
 | Reconciliation | Nightly projection verify; GL control total versus aging; QBO reconcile | Production callers tested |
 | Permissions | Chart, map, books start, close, reopen, re-post, reclass, manual journal and send are confirmation-class with write or confirm grants, bound to fence and digest | Gateway tests; no runtime grants |
 | Audit | Every entry carries rule, map and source version and inputs digest; operations write trust rows | Catalog test of revocations |

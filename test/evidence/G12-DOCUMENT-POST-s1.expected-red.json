@@ -22,7 +22,7 @@
     {
       "name": "g12-mirror",
       "claim": "A void cancels the actual issued lines.",
-      "file": "db/migrations/0103_ledger_stock_gates.sql",
+      "file": "db/migrations/0141_ledger_dimensions.sql",
       "original": "CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END",
       "replacement": "l.side",
       "test": {

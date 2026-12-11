@@ -4,6 +4,7 @@ import {
 } from './stock-accounting.js';
 import {
   COST_OBJECT_BINDING_VERSION,
+  LEDGER_DIMENSION_BINDING_VERSION,
   STOCK_ISSUE_BINDING_VERSION,
   STOCK_RETURN_BINDING_VERSION,
   STOCK_VALUED_BINDING_VERSION,
@@ -42,6 +43,7 @@ import {
   type DocumentPostingEngine,
 } from './document-posting.js';
 import { COST_OBJECT_OPERATION_READER } from './ledger-cost-object.js';
+import { LEDGER_DIMENSION_OPERATION_READER } from './ledger-dimension.js';
 import { LEDGER_DOCUMENT_POSTING_ENGINE } from './ledger-document-posting.js';
 
 /**
@@ -55,6 +57,10 @@ export const DOCUMENT_POSTING_ENGINES: readonly DocumentPostingEngine[] =
     {
       ...LEDGER_DOCUMENT_POSTING_ENGINE,
       bindingVersion: COST_OBJECT_BINDING_VERSION,
+    },
+    {
+      ...LEDGER_DOCUMENT_POSTING_ENGINE,
+      bindingVersion: LEDGER_DIMENSION_BINDING_VERSION,
     },
     INVENTORY_DOCUMENT_POSTING_ENGINE,
     INVENTORY_DOCUMENT_V2_ENGINE,
@@ -74,13 +80,15 @@ export function postingOperationReaderFloors(
     typeof block === 'object' && block && 'bindingVersion' in block
       ? block.bindingVersion === COST_OBJECT_BINDING_VERSION
         ? [COST_OBJECT_OPERATION_READER]
-        : block.bindingVersion === STOCK_VALUED_BINDING_VERSION
-          ? [STOCK_VALUED_OPERATION_READER]
-          : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
-            ? [STOCK_RETURN_OPERATION_READER]
-            : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
-              ? [STOCK_ISSUE_OPERATION_READER]
-              : []
+        : block.bindingVersion === LEDGER_DIMENSION_BINDING_VERSION
+          ? [LEDGER_DIMENSION_OPERATION_READER]
+          : block.bindingVersion === STOCK_VALUED_BINDING_VERSION
+            ? [STOCK_VALUED_OPERATION_READER]
+            : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
+              ? [STOCK_RETURN_OPERATION_READER]
+              : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
+                ? [STOCK_ISSUE_OPERATION_READER]
+                : []
       : [],
   );
   if (hasStockAccounting(revision))

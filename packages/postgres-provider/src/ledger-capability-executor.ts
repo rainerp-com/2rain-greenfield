@@ -152,6 +152,25 @@ function refused(reason = 'ledger.invalidOperation'): never {
   });
 }
 
+/** ME-3a: one review column per bound kind, in the binding's order. */
+function dimensionColumns(definition: object): string[] {
+  const binding =
+    'documentPosting' in definition ? definition.documentPosting : undefined;
+  if (
+    typeof binding !== 'object' ||
+    binding === null ||
+    !('dimensions' in binding) ||
+    !Array.isArray(binding.dimensions)
+  )
+    return ['Cost object'];
+  return binding.dimensions.map((d: { dimensionId: string }) =>
+    d.dimensionId === 'costObject'
+      ? 'Cost object'
+      : d.dimensionId.charAt(0).toUpperCase() +
+        d.dimensionId.slice(1).replace(/[A-Z]/gu, (c) => ' ' + c.toLowerCase()),
+  );
+}
+
 class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId: string;
   readonly #prepared = new WeakMap<Authorization, Preparation>();
@@ -205,7 +224,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         'Account',
         'Debit ' + plan.currency,
         'Credit ' + plan.currency,
-        'Cost object',
+        ...dimensionColumns(request.definition),
       ],
       rows: plan.rows,
     };

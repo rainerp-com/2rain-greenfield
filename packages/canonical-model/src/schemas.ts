@@ -3371,6 +3371,26 @@ const costObjects = z
   .min(1)
   .max(64)
   .optional();
+// ME-3a: tenant-declared ledger dimension kinds beside X21's cost objects.
+// At most four kinds per release, the cost-object kind included.
+const ledgerDimensions = z
+  .array(
+    z.strictObject({
+      dimensionId: z
+        .string()
+        .regex(/^[a-z][A-Za-z0-9]{0,63}$/u)
+        .refine((id) => id !== 'costObject'),
+      entityId: CanonicalIdSchema,
+    }),
+  )
+  .min(1)
+  .max(3)
+  // Two kinds never share one dimension ID (the writer keys a kind on both).
+  .refine(
+    (kinds) => new Set(kinds.map((k) => k.dimensionId)).size === kinds.length,
+    { message: 'ledgerDimensions: one kind per dimension ID' },
+  )
+  .optional();
 const openItems = openItemSchemas(CanonicalIdSchema);
 // TAX-2: document tax on a type with an issuing role.
 const documentTaxes = documentTaxSchemas(CanonicalIdSchema);
@@ -3836,6 +3856,7 @@ const v6NormalizedShape = {
   ...openItems,
   ...progressDeclarations,
   costObjects,
+  ledgerDimensions,
   ...documentTaxes,
   ...documentGenerations,
   operationRoleNarrowings,
@@ -4016,6 +4037,7 @@ const v6AuthoredShape = {
   ...openItems,
   ...progressDeclarations,
   costObjects,
+  ledgerDimensions,
   ...documentTaxes,
   ...documentGenerations,
   operationRoleNarrowings,
