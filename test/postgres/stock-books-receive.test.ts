@@ -837,8 +837,18 @@ test(
                 [COMPANY],
               );
               try {
-                const posted = await books.submit(full);
-                assert.equal(posted.outcome, 'succeeded');
+                const posted = await books
+                  .submit(full)
+                  .catch((error: unknown) =>
+                    assert.fail(
+                      'a closed ledger day refused the stock: ' + String(error),
+                    ),
+                  );
+                assert.equal(
+                  posted.outcome,
+                  'succeeded',
+                  'a closed ledger day refused the stock',
+                );
               } finally {
                 await db.query(
                   'UPDATE platform.ledger_companies SET closed_through=NULL WHERE company_id=$1',
