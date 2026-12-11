@@ -707,24 +707,30 @@ test(
               "SELECT pg_advisory_lock(hashtextextended('northstar.docgen:' || $1, 0))",
               [key],
             );
+            let held = true;
+            const release = async () => {
+              if (!held) return;
+              held = false;
+              await holder.query(
+                "SELECT pg_advisory_unlock(hashtextextended('northstar.docgen:' || $1, 0))",
+                [key],
+              );
+              holder.release();
+            };
             return {
               waiting: async (n: number) => {
-                for (let i = 0; i < 600; i += 1) {
+                for (let i = 0; i < 300; i += 1) {
                   const waiting = await pool.query<{ n: string }>(
                     "SELECT count(*)::text AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted",
                   );
                   if (Number(waiting.rows[0]!.n) >= n) return;
                   await new Promise((done) => setTimeout(done, 100));
                 }
+                // Never hang the file: let go of the key before failing.
+                await release();
                 throw new Error('the presses never reached the key');
               },
-              release: async () => {
-                await holder.query(
-                  "SELECT pg_advisory_unlock(hashtextextended('northstar.docgen:' || $1, 0))",
-                  [key],
-                );
-                holder.release();
-              },
+              release,
             };
           };
 
