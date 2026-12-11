@@ -380,6 +380,77 @@ test(
                 company,
               ],
             );
+          // The Map page and its browser check run first, unscoped, so a
+          // control that reds a later read never leaves the subtest unrun.
+          await scopeManager(null);
+          const url = new URL('/', app.baseUrl);
+          url.searchParams.set('surface', map.surfaceId);
+          url.searchParams.set(stopScope, COMPANY);
+          const page = await fetch(url, manager);
+          const html = await page.text();
+          assert.equal(page.status, 200, html.slice(-600));
+          assert.match(html, /Shared title/u);
+          assert.match(html, /Unassigned/u);
+          assert.match(html, /Restricted/u);
+          assert.equal(
+            (html.match(/class="map-route group-/gu) ?? []).length,
+            1,
+          );
+          assert.ok(!html.includes(b));
+          assert.doesNotMatch(html, /Private title/u);
+          // Evidence files mode runs node:test on a GitHub runner with Chrome.
+          // A local PostgreSQL run can use Playwright's installed Chromium.
+          const systemChrome = existsSync('/usr/bin/google-chrome');
+          const hasBrowser =
+            systemChrome || existsSync(chromium.executablePath());
+          await t.test(
+            'filter duplicate titles by record ID in the compact script-off Map',
+            { skip: !process.env.GITHUB_ACTIONS && !hasBrowser },
+            async () => {
+              const browser = await chromium.launch(
+                systemChrome ? { channel: 'chrome' } : {},
+              );
+              try {
+                const context = await browser.newContext({
+                  javaScriptEnabled: false,
+                  viewport: { width: 390, height: 844 },
+                });
+                await context.addCookies([
+                  {
+                    name: 'northstar-demo-actor',
+                    value: 'manager',
+                    url: app.baseUrl,
+                  },
+                ]);
+                const browserPage = await context.newPage();
+                await browserPage.goto(url.href);
+                await browserPage
+                  .getByRole('combobox', { name: 'Truck' })
+                  .selectOption(a.recordId);
+                await Promise.all([
+                  browserPage.waitForURL(
+                    (value) => value.searchParams.get('route') === a.recordId,
+                  ),
+                  browserPage
+                    .getByRole('button', { name: 'Apply filters' })
+                    .click(),
+                ]);
+                const stops = browserPage.locator('.map-stops');
+                assert.equal(await stops.getByRole('link').count(), 2);
+                assert.match(
+                  await stops.innerText(),
+                  /First stop.*Shared title/u,
+                );
+                assert.doesNotMatch(
+                  await stops.innerText(),
+                  /Same title stop|Private title/u,
+                );
+              } finally {
+                await browser.close();
+              }
+            },
+          );
+
           assert.ok((await scopeManager(COMPANY)).rowCount);
           const { mapCoverage: coverage } = await mapRead();
           assert.ok(coverage);
@@ -490,73 +561,6 @@ test(
               [RESTRICTED_KEY, '1'],
               [null, '2'],
             ],
-          );
-          const url = new URL('/', app.baseUrl);
-          url.searchParams.set('surface', map.surfaceId);
-          url.searchParams.set(stopScope, COMPANY);
-          const page = await fetch(url, manager);
-          const html = await page.text();
-          assert.equal(page.status, 200, html.slice(-600));
-          assert.match(html, /Shared title/u);
-          assert.match(html, /Unassigned/u);
-          assert.match(html, /Restricted/u);
-          assert.equal(
-            (html.match(/class="map-route group-/gu) ?? []).length,
-            1,
-          );
-          assert.ok(!html.includes(b));
-          assert.doesNotMatch(html, /Private title/u);
-          // Evidence files mode runs node:test on a GitHub runner with Chrome.
-          // A local PostgreSQL run can use Playwright's installed Chromium.
-          const systemChrome = existsSync('/usr/bin/google-chrome');
-          const hasBrowser =
-            systemChrome || existsSync(chromium.executablePath());
-          await t.test(
-            'filter duplicate titles by record ID in the compact script-off Map',
-            { skip: !process.env.GITHUB_ACTIONS && !hasBrowser },
-            async () => {
-              const browser = await chromium.launch(
-                systemChrome ? { channel: 'chrome' } : {},
-              );
-              try {
-                const context = await browser.newContext({
-                  javaScriptEnabled: false,
-                  viewport: { width: 390, height: 844 },
-                });
-                await context.addCookies([
-                  {
-                    name: 'northstar-demo-actor',
-                    value: 'manager',
-                    url: app.baseUrl,
-                  },
-                ]);
-                const browserPage = await context.newPage();
-                await browserPage.goto(url.href);
-                await browserPage
-                  .getByRole('combobox', { name: 'Truck' })
-                  .selectOption(a.recordId);
-                await Promise.all([
-                  browserPage.waitForURL(
-                    (value) => value.searchParams.get('route') === a.recordId,
-                  ),
-                  browserPage
-                    .getByRole('button', { name: 'Apply filters' })
-                    .click(),
-                ]);
-                const stops = browserPage.locator('.map-stops');
-                assert.equal(await stops.getByRole('link').count(), 2);
-                assert.match(
-                  await stops.innerText(),
-                  /First stop.*Shared title/u,
-                );
-                assert.doesNotMatch(
-                  await stops.innerText(),
-                  /Same title stop|Private title/u,
-                );
-              } finally {
-                await browser.close();
-              }
-            },
           );
 
           const query = ns + 'query.custom_truck_list';
