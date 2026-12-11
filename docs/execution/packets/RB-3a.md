@@ -33,7 +33,17 @@ Branch `packet/RB-3a` from `origin/packet/TRAIN-3` `5ea65f0fd`. Design: `docs/de
 - No mutation removes a SQL fragment, so no bound `$n` is orphaned.
 
 ## Gates
-GATES_PLACEHOLDER
+Local, final code tip `004c3fe46` (PostgreSQL 16 via the sandbox recipe, Node 22):
+- typecheck, eslint, prettier green; `regen-shared --check` current; `check-expected-red` validate OK (1920 entries).
+- `test:unit` 1551/1551 (first run 15 red: one mine, the routing gateway lacked `authorizeReportBody`, fixed; 14 were
+  the shallow clone missing `9853af4f7` plus isolated compiles under load, green after fetching history, same on base).
+- `rental-customize-discovery` alone 52/52 (90 s whole file; every isolated compile inside the unchanged 90 s limit).
+- `semantic-gateways` integration 52/52 (closed vocabulary kept); `test-reachability` 20/20 (shard budget).
+- PostgreSQL: `report-read-only` 1/1 (1.7 s); `report-company-reader-invoice-report` and `report-analysis` green as
+  the reference runs of the three re-pointed REPORTS-1 controls (all three reproduced and restored).
+- Expected-red: 8/8 RB-3a entries reproduced and restored at `004c3fe46`.
+- `repository-hygiene` "matrix lock and legacy-process waits" red here and on the base (sandbox lock); CI owes it.
+- Full CI: not run (rides a train).
 
 ## Test it yourself (under ten minutes)
 ```
@@ -47,4 +57,6 @@ Expect 7 + 2 + 1 passing, then two reds reproduced and restored. In the app (loc
 - A lifecycle `derived_state_field` report permission ID equals the field ID (`reportColumnPermission` replaces `:field.` only); harmless (unique, canonical) but unnamed as a permission.
 - `verifyReportAuthority` after the read runs in an ordinary (writable) transaction; it only reads; RB-3b may move it under the snapshot.
 
-RECORD_CLAIM_PLACEHOLDER
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"RB-3a","base":"5ea65f0fd7e49eeb23b5e5fc263450df9d069964","head":"004c3fe46e36d7993cd54d8e5b4e9738f733a246","changedPaths":["package.json","packages/canonical-model/src/release-report-offers.ts","packages/postgres-provider/src/module-runtime-interpreter.ts","packages/postgres-provider/src/report-read-snapshot.ts","packages/postgres-provider/src/serving-gateways.ts","packages/runtime/src/report-authorization.ts","packages/runtime/src/semantic-query-gateway.ts","test/architecture/repository-hygiene.test.ts","test/evidence/RB-3a.expected-red.json","test/evidence/REPORTS-1-s1.expected-red.json","test/evidence/REPORTS-1-s2.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/report-read-only.test.ts","test/unit/report-authorization.test.ts","test/unit/report-field-bindings.test.ts"],"symbols":[{"path":"packages/runtime/src/report-authorization.ts","name":"reportDependencies"},{"path":"packages/runtime/src/report-authorization.ts","name":"reportBodyFields"},{"path":"packages/runtime/src/report-authorization.ts","name":"restrictedLinksSupported"},{"path":"packages/canonical-model/src/release-report-offers.ts","name":"releaseReportOffers"},{"path":"packages/postgres-provider/src/report-read-snapshot.ts","name":"withReportReadSnapshot"},{"path":"packages/postgres-provider/src/serving-gateways.ts","name":"releasePolicyBindings"}]}
+```
