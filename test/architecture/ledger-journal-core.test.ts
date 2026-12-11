@@ -199,6 +199,7 @@ test('the released books-start Task binds the operation arguments its contract a
     [
       'arguments.date',
       'arguments.expectedPrior',
+      'arguments.homeCurrency',
       'expectedRevision',
       'recordId',
     ],
