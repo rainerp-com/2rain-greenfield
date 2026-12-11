@@ -343,6 +343,376 @@
           "expected": "WIP moved without its lock"
         }
       ]
+    },
+    {
+      "name": "ie1-line-check",
+      "claim": "A document's lines are valued on a scratch that is checked after every line; a mirror that drives a pool negative is refused at that line, so unknown cost never turns into posted cost (finding 1).",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "    checkItem(item, itemOf(scratch, item), book.method, line.movement, false);",
+      "replacement": "    void item;",
+      "test": {
+        "files": [
+          "test/unit/inventory-costing.test.ts",
+          "test/unit/inventory-costing-property.test.ts"
+        ],
+        "namePattern": "^(?:finding\\ 1:\\ a\\ mirror\\ and\\ an\\ issue\\ of\\ the\\ same\\ item\\ in\\ one\\ document\\ never\\ value\\ a\\ negative\\ scratch\\ pool|finding\\ 2:\\ a\\ mixed\\ document\\ that\\ cannot\\ be\\ allocated\\ is\\ a\\ typed\\ refusal,\\ never\\ a\\ thrown\\ Error|property:\\ the\\ moving-average\\ engine\\ meets\\ the\\ specification\\ on\\ mixed\\ seeded\\ documents)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "finding 1: a mirror and an issue of the same item in one document never value a negative scratch pool",
+          "expected": "a later line was valued on a scratch pool a mirror had driven negative"
+        },
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "finding 2: a mixed document that cannot be allocated is a typed refusal, never a thrown Error",
+          "expected": "COST_RELIEF_UNALLOCATABLE"
+        },
+        {
+          "file": "test/unit/inventory-costing-property.test.ts",
+          "name": "property: the moving-average engine meets the specification on mixed seeded documents",
+          "expected": "engine posted"
+        }
+      ]
+    },
+    {
+      "name": "ie1-covered-or-unvalued",
+      "claim": "Every committed unit on hand is either covered by a currency pool or unvalued (finding 1).",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "  } else if (!equal(state.onHand, plus(covered, state.unvalued)))",
+      "replacement": "  } else if (false)",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^finding\\ 1:\\ every\\ committed\\ unit\\ on\\ hand\\ is\\ covered\\ or\\ unvalued$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "finding 1: every committed unit on hand is covered or unvalued",
+          "expected": "a unit neither covered nor unvalued was accepted"
+        }
+      ]
+    },
+    {
+      "name": "ie1-typed-refusal",
+      "claim": "An allocator failure is a typed CostingRefused, never a plain Error the kernel would not read as a refusal (finding 2).",
+      "file": "packages/domain/src/inventory/costing/allocate.ts",
+      "original": "  new CostingRefused('COST_RELIEF_UNALLOCATABLE', null, why);",
+      "replacement": "  new Error(why);",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^finding\\ 2:\\ an\\ allocator\\ failure\\ is\\ a\\ CostingRefused\\ with\\ a\\ refusal\\ code$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "finding 2: an allocator failure is a CostingRefused with a refusal code",
+          "expected": "an allocator failure escaped as a plain Error"
+        }
+      ]
+    },
+    {
+      "name": "ie1-minor-scale",
+      "claim": "A minor-unit table entry that is not a whole number 0..18 is refused COST_CURRENCY_UNKNOWN, never a RangeError (finding 2).",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "    !Number.isSafeInteger(scale) ||\n    scale < 0 ||",
+      "replacement": "    false ||",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^finding\\ 2:\\ a\\ malformed\\ minor-unit\\ table\\ is\\ refused,\\ never\\ a\\ RangeError$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "finding 2: a malformed minor-unit table is refused, never a RangeError",
+          "expected": "RangeError"
+        }
+      ]
+    },
+    {
+      "name": "ie1-wip-coverage-hold",
+      "claim": "A WIP completion or close never values a pool with an incomplete inflow; it holds (finding 3).",
+      "file": "packages/domain/src/inventory/costing/wip.ts",
+      "original": "  const hold = state.incomplete\n",
+      "replacement": "  const hold = false\n",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^(?:an\\ incomplete\\ WIP\\ pool\\ holds\\ its\\ completion|finding\\ 3:\\ close\\ holds\\ an\\ incomplete\\ WIP\\ pool\\ and\\ a\\ mixed-currency\\ WIP\\ pool)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "an incomplete WIP pool holds its completion",
+          "expected": "a completion valued an incomplete WIP pool"
+        },
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "finding 3: close holds an incomplete WIP pool and a mixed-currency WIP pool",
+          "expected": "a close valued an incomplete WIP pool"
+        }
+      ]
+    },
+    {
+      "name": "ie1-wip-mixed-hold",
+      "claim": "A WIP completion or close never values one currency of a mixed-currency pool; it holds (finding 3).",
+      "file": "packages/domain/src/inventory/costing/wip.ts",
+      "original": "    : live.length > 1\n",
+      "replacement": "    : false\n",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^(?:finding\\ 3:\\ a\\ mixed-currency\\ WIP\\ pool\\ holds\\ its\\ completion|finding\\ 3:\\ close\\ holds\\ an\\ incomplete\\ WIP\\ pool\\ and\\ a\\ mixed-currency\\ WIP\\ pool)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "finding 3: a mixed-currency WIP pool holds its completion",
+          "expected": "a completion relieved one currency of a mixed WIP pool"
+        },
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "finding 3: close holds an incomplete WIP pool and a mixed-currency WIP pool",
+          "expected": "a close left a second currency in a closed WIP pool"
+        }
+      ]
+    },
+    {
+      "name": "ie1-wip-closed",
+      "claim": "A closed production record takes no further WIP step (finding 3).",
+      "file": "packages/domain/src/inventory/costing/wip.ts",
+      "original": "  if (state.closed)",
+      "replacement": "  if (state.closed && false)",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^close\\ moves\\ the\\ residual\\ to\\ variance\\ and\\ then\\ refuses\\ every\\ step$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "close moves the residual to variance and then refuses every step",
+          "expected": "WIP landed on a closed record"
+        }
+      ]
+    },
+    {
+      "name": "ie1-wip-currency",
+      "claim": "A WIP inflow without an ISO 4217 currency is refused, so no money enters WIP outside a balance (finding 4).",
+      "file": "packages/domain/src/inventory/costing/wip.ts",
+      "original": "      if (!/^[A-Z]{3}$/u.test(step.currency))",
+      "replacement": "      if (false)",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^finding\\ 4:\\ a\\ WIP\\ inflow\\ without\\ an\\ ISO\\ currency\\ is\\ refused,\\ and\\ no\\ stored\\ currency\\ is\\ dropped$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "finding 4: a WIP inflow without an ISO currency is refused, and no stored currency is dropped",
+          "expected": "WIP money entered under currency"
+        }
+      ]
+    },
+    {
+      "name": "ie1-wip-balance",
+      "claim": "Every stored WIP fact with a currency counts in the balances; none is dropped (finding 4).",
+      "file": "packages/domain/src/inventory/costing/wip.ts",
+      "original": "    if (fact.currency !== null)",
+      "replacement": "    if (fact.currency)",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^finding\\ 4:\\ a\\ WIP\\ inflow\\ without\\ an\\ ISO\\ currency\\ is\\ refused,\\ and\\ no\\ stored\\ currency\\ is\\ dropped$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "finding 4: a WIP inflow without an ISO currency is refused, and no stored currency is dropped",
+          "expected": "a stored WIP fact vanished from the balances"
+        }
+      ]
+    },
+    {
+      "name": "ie1-replay-order",
+      "claim": "Replay applies stored facts in their own order key, never the caller's row order, so the append-order guard survives a book rebuilt from SQL (finding 5).",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "  const appendOrder = [...stored].sort((a, b) =>\n    compareOrder(a.order, b.order),\n  );",
+      "replacement": "  const appendOrder = [...stored];",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^finding\\ 5:\\ replay\\ applies\\ facts\\ in\\ their\\ stored\\ append\\ order,\\ whatever\\ order\\ the\\ caller\\ passes$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "finding 5: replay applies facts in their stored append order, whatever order the caller passes",
+          "expected": "INVENTORY_DOCUMENT_COST_ORDER"
+        }
+      ]
+    },
+    {
+      "name": "ie1-replay-method",
+      "claim": "Replay refuses facts of the other costing method (finding 5).",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "    if (method === 'movingAverage' && fact.consumptions.length > 0)",
+      "replacement": "    if (false)",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^finding\\ 5:\\ replay\\ refuses\\ facts\\ of\\ the\\ other\\ method,\\ duplicates\\ and\\ a\\ second\\ mirror$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "finding 5: replay refuses facts of the other method, duplicates and a second mirror",
+          "expected": "FIFO facts were replayed as a moving average"
+        }
+      ]
+    },
+    {
+      "name": "ie1-once-in-document",
+      "claim": "One movement presented twice inside one document is refused as a replay (finding 6).",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "    if (seen.has(line.movement) || book.facts.has(line.movement))",
+      "replacement": "    if (book.facts.has(line.movement))",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^finding\\ 6:\\ one\\ movement\\ twice\\ inside\\ one\\ document\\ is\\ refused\\ as\\ a\\ replay$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "finding 6: one movement twice inside one document is refused as a replay",
+          "expected": "one movement was valued twice inside a document"
+        }
+      ]
+    },
+    {
+      "name": "ie1-mirror-once-in-document",
+      "claim": "One original mirrored twice inside one document is refused (finding 6).",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "      if (book.mirrored.has(line.original) || mirroring.has(line.original))",
+      "replacement": "      if (book.mirrored.has(line.original))",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^finding\\ 6:\\ one\\ original\\ mirrored\\ twice\\ inside\\ one\\ document\\ is\\ refused$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "finding 6: one original mirrored twice inside one document is refused",
+          "expected": "a return was restored twice inside one document"
+        }
+      ]
+    },
+    {
+      "name": "ie1-wip-mirror-once",
+      "claim": "A WIP inflow is mirrored once; labour is never un-approved twice (finding 6).",
+      "file": "packages/domain/src/inventory/costing/wip.ts",
+      "original": "      if (pool.facts.some((fact) => fact.mirrorOf === step.original))",
+      "replacement": "      if (false)",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^finding\\ 6:\\ a\\ WIP\\ inflow\\ is\\ mirrored\\ once\\ and\\ never\\ enters\\ negative$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "finding 6: a WIP inflow is mirrored once and never enters negative",
+          "expected": "labour was un-approved twice"
+        }
+      ]
+    },
+    {
+      "name": "ie1-residual-remainder",
+      "claim": "The residual cent of a document and currency goes to the largest remainder first (I6, finding 7).",
+      "file": "packages/domain/src/inventory/costing/allocate.ts",
+      "original": "  if (difference !== 0) return difference;",
+      "replacement": "  void difference;",
+      "test": {
+        "files": [
+          "test/unit/inventory-costing.test.ts",
+          "test/unit/inventory-costing-property.test.ts"
+        ],
+        "namePattern": "^(?:finding\\ 7:\\ the\\ residual\\ cent\\ goes\\ by\\ largest\\ remainder,\\ then\\ by\\ row\\ ID|property:\\ the\\ moving-average\\ engine\\ meets\\ the\\ specification\\ on\\ mixed\\ seeded\\ documents|property:\\ the\\ FIFO\\ engine\\ meets\\ the\\ specification\\ on\\ mixed\\ seeded\\ documents\\ with\\ lots)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "finding 7: the residual cent goes by largest remainder, then by row ID",
+          "expected": "the residual cent went to the wrong row"
+        },
+        {
+          "file": "test/unit/inventory-costing-property.test.ts",
+          "name": "property: the moving-average engine meets the specification on mixed seeded documents",
+          "expected": "took a cent before"
+        },
+        {
+          "file": "test/unit/inventory-costing-property.test.ts",
+          "name": "property: the FIFO engine meets the specification on mixed seeded documents with lots",
+          "expected": "took a cent before"
+        }
+      ]
+    },
+    {
+      "name": "ie1-residual-tie",
+      "claim": "Tied remainders take the residual cent in row-ID order (I6, finding 7).",
+      "file": "packages/domain/src/inventory/costing/allocate.ts",
+      "original": "  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;",
+      "replacement": "  return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^finding\\ 7:\\ the\\ residual\\ cent\\ goes\\ by\\ largest\\ remainder,\\ then\\ by\\ row\\ ID$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "finding 7: the residual cent goes by largest remainder, then by row ID",
+          "expected": "the residual cent went to the wrong row"
+        }
+      ]
+    },
+    {
+      "name": "ie1-lock-tenant",
+      "claim": "The cost pool lock carries tenant and environment, so another tenant's or environment's lock never values this pool (finding 9).",
+      "file": "packages/domain/src/inventory/costing/engine.ts",
+      "original": "  JSON.stringify(['inventory-cost-pool', tenant, environment, company, item]);",
+      "replacement": "  JSON.stringify(['inventory-cost-pool', company, item]);",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^(?:the\\ engine\\ refuses\\ a\\ pool\\ whose\\ company-wide\\ lock\\ the\\ caller\\ does\\ not\\ hold|finding\\ 9:\\ pool\\ and\\ WIP\\ locks\\ are\\ scoped\\ by\\ tenant\\ and\\ environment)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "the engine refuses a pool whose company-wide lock the caller does not hold",
+          "expected": "valued without the pool lock"
+        },
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "finding 9: pool and WIP locks are scoped by tenant and environment",
+          "expected": "two tenants share a cost pool lock"
+        }
+      ]
+    },
+    {
+      "name": "ie1-wip-lock-tenant",
+      "claim": "The WIP lock carries tenant and environment (finding 9).",
+      "file": "packages/domain/src/inventory/costing/wip.ts",
+      "original": "  JSON.stringify(['wip-pool', tenant, environment, company, record]);",
+      "replacement": "  JSON.stringify(['wip-pool', company, record]);",
+      "test": {
+        "files": ["test/unit/inventory-costing.test.ts"],
+        "namePattern": "^(?:a\\ WIP\\ step\\ is\\ applied\\ once\\ and\\ only\\ under\\ the\\ WIP\\ lock|finding\\ 9:\\ pool\\ and\\ WIP\\ locks\\ are\\ scoped\\ by\\ tenant\\ and\\ environment)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "a WIP step is applied once and only under the WIP lock",
+          "expected": "WIP moved without its lock"
+        },
+        {
+          "file": "test/unit/inventory-costing.test.ts",
+          "name": "finding 9: pool and WIP locks are scoped by tenant and environment",
+          "expected": "two tenants share a WIP lock"
+        }
+      ]
     }
   ]
 }
