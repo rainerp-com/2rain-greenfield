@@ -131,6 +131,7 @@ const suiteDefinitions = [
       'test/unit/party-definition.test.ts',
       'test/unit/production-start.test.ts',
       'test/unit/progress-binder.test.ts',
+      'test/unit/progress-chain.test.ts',
       'test/unit/purchasing-definition.test.ts',
       'test/unit/query-catalog-memo.test.ts',
       'test/unit/reader-rung-registry.test.ts',
