@@ -78,8 +78,8 @@
       "name": "time-totals-round-once-rollup",
       "claim": "C-F4d: a roll-up adds its records' seconds and rounds once (three 20 min repair orders = 1.0 h, not 0.9).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "round(coalesce(sum(time_row.seconds), 0) / 3600, $6::integer)::text AS hours",
-      "replacement": "coalesce(sum(round(time_row.seconds / 3600, $6::integer)), 0)::text AS hours",
+      "original": "round(coalesce(sum(time_row.seconds), 0) / 3600, $7::integer)::text AS hours",
+      "replacement": "coalesce(sum(round(time_row.seconds / 3600, $7::integer)), 0)::text AS hours",
       "test": {
         "files": ["test/postgres/time-totals.test.ts"],
         "namePattern": "^C\\-F4d: a job adds its repair orders’ clocked seconds and rounds once; its % of plan divides that total$"
