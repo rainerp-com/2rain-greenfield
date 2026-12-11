@@ -1,7 +1,7 @@
 # FAB-GAPS-2 — divide in computed values, later links on line tables, customer decisions on records without lines
 
-Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48555452246
+Status: INTEGRATED
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48579679548
 Packet: three generic Customize blocks closing FAB-PROJECT-GAPS rows 5, 11, 12. Base `origin/main` `506750fd6` (+ `packet/FAB-PROJECT-AUDIT-1` merged for the audit and discovery test). No migration (next on main stays 0138). Critical path touched: `packages/postgres-provider/src/release-verification-service.ts` (one bound line). No stops.
 
 ## Claims
@@ -52,3 +52,7 @@ Review verdict FIX; orchestrator rulings applied.
 1. **Nested quotient rounds once.** A division inside a larger expression defaulted to 6 places, so `earned / planned x 100` at 2 places (4937.99 / 40000) stored 12.35 on the hand and drafter paths while the screen form stored 12.34. Now the nested default is the value's places plus the power of ten of any literal multiplier (`apply/derived-value.ts`, as `ratio-draft.ts` does), and the binder (`nestedQuotientTooFine`, `line-totals.ts`) refuses a nested quotient finer than that, for a derived value and a derived total, with a plain sentence. The drafter guidance (`derived-value.ts`) says so. Test: `earned / planned x 100 at 2 places is 12.34 on the hand, drafter and form paths`, plus the binder refusal test and an expected-red control (`nested-quotient-keeps-the-multiplier-places`).
 2. **Decide link on a record with no line table.** Behaviour kept (first-state update precondition, the line-table convention); the preview now says "<record> can then be changed only while <first state>." (`render.ts`), tested.
 3. **Screen parity.** The "Divide one value by another" form now offers money whose currency is a stored field and derived totals, typed as the binder types an operand (`ratioOperands` on the validation target, from `decimalOperandType` and `BoundLineTotals.totalTypes`); money / money of the same currency binding is a number, a different binding is refused in a sentence. Test with Contract price / Budget.
+
+## Integration with main
+
+Merged `origin/main` 1875077fbd0650afc858230c1a3c4bf10c3f46a6 (two-parent merge, no rebase). Conflicts: `package.json` `test:unit` list (union of main's `search-key` and `contract-signing-http` with this packet's two tests, in reachability-producers order). Consequence: `postgres-71` went over its 480 s budget (680 s) with main's `list-search-tenants`; moved `test/postgres/fab-gaps-2.test.ts` to `postgres-72` (460 s). No behaviour change. Full CI green: https://github.com/rainerp-com/2rain-greenfield/actions/runs/48579679548
