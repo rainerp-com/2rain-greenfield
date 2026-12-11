@@ -806,7 +806,7 @@ test('G16-S2 fix round 2, item 1: a change set is judged whole; a set that break
  * measure's cap (Hours) the header-reading value; otherwise a new value,
  * Planned hours, reads it.
  */
-function progressWithHeaderRead(cap: boolean): Authored {
+function progressWithHeaderRead(cap: boolean, through = false): Authored {
   const source = `${NS}:entity.custom_repair_approval`;
   const sourceLines = `${source}_lines`;
   const field = (local: string) =>
@@ -824,7 +824,7 @@ function progressWithHeaderRead(cap: boolean): Authored {
         entity: sourceLines,
         field: { label: 'Hours per', type: 'decimal', scale: 2 },
       },
-      ...(cap
+      ...(cap && !through
         ? []
         : [
             {
@@ -835,13 +835,23 @@ function progressWithHeaderRead(cap: boolean): Authored {
           ]),
       derived(
         sourceLines,
-        field(cap ? 'lines_hours' : 'lines_planned_hours'),
+        field(cap && !through ? 'lines_hours' : 'lines_planned_hours'),
         times(f(field('lines_hours_per')), {
           kind: 'path',
           relationIds: [`${NS}:relation.custom_repair_approval_lines_parent`],
           fieldId: field('quantity'),
         }),
       ),
+      // Fix round 3, item 1: the cap reads the header through another value.
+      ...(through
+        ? [
+            derived(
+              sourceLines,
+              field('lines_hours'),
+              times(f(field('lines_planned_hours')), one),
+            ),
+          ]
+        : []),
     ].map((patch) => customization.CustomizationPatchSchema.parse(patch)),
   );
   assert.ok(result.status === 'applied', JSON.stringify(result));
@@ -868,6 +878,24 @@ test('G16-S2 fix round 2, item 5: a progress cap never reads its header (a heade
   assert.equal(
     compileProgress(progressWithHeaderRead(false)).status,
     'compiled',
+  );
+});
+
+test('G16-S2 fix round 3, item 1: a progress cap never reads its header through another value of its line', () => {
+  // Hours = Planned hours x 1, Planned hours = Hours per x header Quantity:
+  // a header edit re-derives Planned hours, then Hours, with no floor.
+  const through = compileProgress(progressWithHeaderRead(true, true));
+  assert.deepEqual(
+    through.status === 'compiled'
+      ? 'compiled'
+      : through.diagnostics.map((entry) => [entry.path, entry.rule]),
+    [
+      [
+        '$.progressMeasures',
+        'A measure requires a stored exact quantity and a stored unit identity on its source line.',
+      ],
+    ],
+    'a progress cap reading its header through another value compiled',
   );
 });
 

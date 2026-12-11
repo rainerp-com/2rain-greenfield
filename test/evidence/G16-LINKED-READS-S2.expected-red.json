@@ -568,6 +568,23 @@
           "expected": "a progress cap that reads its header compiled"
         }
       ]
+    },
+    {
+      "name": "progress-cap-header-read-closure",
+      "claim": "A progress cap never reads its header through another stored value of its line either, so a header edit cannot lower it under its done quantity outside the floor (round 3, item 1).",
+      "file": "packages/canonical-model/src/header-reads.ts",
+      "original": "        [...declaration.reads].some((id) => closure.has(id))\n",
+      "replacement": "        false\n",
+      "test": {
+        "files": ["test/unit/g16-linked-reads-s2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 3, item 1: a progress cap never reads its header through another value of its line",
+          "expected": "a progress cap reading its header through another value compiled"
+        }
+      ]
     }
   ]
 }
