@@ -150,6 +150,7 @@ export function applyCustomizationPatches(
   patches: readonly CustomizationPatch[],
   origins?: readonly ReplayOrigin[],
   checkLinksOnLastChange = false,
+  recheckHeaderReads: typeof headerReadsStatus = headerReadsStatus,
 ): CustomizationApplication {
   const authored = structuredClone(base) as Json;
   const previous: SingleCustomizationPatch[] = [];
@@ -167,11 +168,6 @@ export function applyCustomizationPatches(
   const retiredRules = retiredBookingRules(patches);
   const retiredClasses = retiredBookingClasses(patches);
   const retiredResources = retiredBookableResources(patches);
-  // G16-LINKED-READS-S2 fix round (finding 6): once a package's header reads
-  // bind, any later member that breaks them (a reclassified field, a new
-  // reader of the lines, a server writer of the header) is refused at save
-  // with the compile's sentence, not first at compile.
-  let headerReads = headerReadsStatus(authored).status;
   for (const [index, change] of patches.entries()) {
     const members = change.kind === 'changeSet' ? change.patches : [change];
     if (
@@ -236,17 +232,24 @@ export function applyCustomizationPatches(
         members.slice(0, memberIndex),
       );
       if (outcome) return Object.freeze({ ...outcome, patchIndex: index });
-      const after = headerReadsStatus(authored);
-      if (after.status === 'refused' && headerReads === 'bound')
-        return Object.freeze({
-          status: 'refused' as const,
-          code: 'CUSTOMIZE_TARGET_NOT_FOUND' as const,
-          message: after.message,
-          patchIndex: index,
-        });
-      headerReads = after.status;
       previous.push(effectivePatch);
     }
+  }
+  // G16-LINKED-READS-S2 fix round (finding 6; round 2, item 1): a change
+  // that breaks the package's header reads (a reclassified field, a new
+  // reader of the lines, a server writer of the header) is refused at save
+  // with the compile's sentence, not first at compile. One normalize and
+  // bind per save, on the final candidate, so a save's cost does not grow
+  // with the number of changes before it, and a change set is judged whole.
+  if (patches.length > 0) {
+    const headerReads = recheckHeaderReads(authored);
+    if (headerReads.status === 'refused')
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_TARGET_NOT_FOUND' as const,
+        message: headerReads.message,
+        patchIndex: patches.length - 1,
+      });
   }
   // A revision carrying a tenant patch is tenant-authored; the repository
   // checks the revision row against this value.

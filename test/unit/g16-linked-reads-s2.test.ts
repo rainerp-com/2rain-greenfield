@@ -25,6 +25,7 @@ import {
 } from '../../packages/canonical-model/src/line-totals.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
 import * as customization from '../../packages/customization/src/index.js';
+import { headerReadsStatus } from '../../packages/customization/src/apply/derived-value.js';
 import { derivedPinsMismatch } from '../../packages/postgres-provider/src/release-repository.js';
 import { progressEditTouchesHeaderRead } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import {
@@ -708,6 +709,77 @@ test('G16-S2 fix round 6: a later change that breaks a bound header read is refu
       placed,
     ).status,
     'applied',
+  );
+});
+
+test('G16-S2 fix round 2, item 1: the save re-check binds once per save, whatever the number of changes before it, under the sandbox limit', () => {
+  // Every save replays the whole chain. After the header read, 300 plain
+  // changes follow; the re-check must bind the final candidate once, not
+  // once per change (one bind is ~0.3 s: 300 of them is the 90 s limit).
+  const header = required(times(f(QUANTITY_PER), headerPath(QUANTITY)));
+  const chain = (changes: number) =>
+    [
+      header,
+      ...Array.from({ length: changes }, (_, index) => ({
+        kind: 'addField',
+        entity: CONTRACT,
+        field: { label: `Note ${String(index)}`, type: 'text' },
+      })),
+    ].map((member) => customization.CustomizationPatchSchema.parse(member));
+  const save = (changes: number) => {
+    let binds = 0;
+    const started = performance.now();
+    const result = customization.applyCustomizationPatches(
+      linkedReadsPatched(),
+      chain(changes),
+      undefined,
+      true,
+      (authored) => {
+        binds += 1;
+        return headerReadsStatus(authored);
+      },
+    );
+    return { result, binds, elapsed: performance.now() - started };
+  };
+  const few = save(10);
+  const many = save(300);
+  assert.equal(few.result.status, 'applied', JSON.stringify(few.result));
+  assert.equal(many.result.status, 'applied', JSON.stringify(many.result));
+  assert.deepEqual(
+    [few.binds, many.binds],
+    [1, 1],
+    'the save re-check bound the package once per change',
+  );
+  assert.ok(
+    many.elapsed <
+      customization.SANDBOX_DEFAULT_LIMITS.wallClockLimitMilliseconds,
+    `a save after 300 changes took ${String(many.elapsed)} ms`,
+  );
+});
+
+test('G16-S2 fix round 2, item 1: a change set is judged whole; a set that breaks a bound read is refused as the last change', () => {
+  const placed = withRequired();
+  const logged = draftWorkLog(normalizeApplicationPackage(placed) as never, {
+    entityId: CONTRACT,
+    ...SUGGESTED_WORK_LOG_CHOICES,
+  });
+  const result = customization.applyCustomizationPatches(placed, [
+    customization.CustomizationPatchSchema.parse({
+      kind: 'addField',
+      entity: CONTRACT,
+      field: { label: 'Notes', type: 'text' },
+    }),
+    logged,
+  ]);
+  assert.deepEqual(
+    result.status === 'refused'
+      ? [result.patchIndex, result.message]
+      : result.status,
+    [
+      1,
+      'A stored value cannot read its header when the server writes Rental contract or its lines itself; show Quantity as a column instead.',
+    ],
+    'a work log saved after another change was accepted',
   );
 });
 

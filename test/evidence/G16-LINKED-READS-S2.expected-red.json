@@ -464,10 +464,10 @@
     },
     {
       "name": "rechecked-at-save",
-      "claim": "Once a package's header reads bind, a later Customize change that breaks them is refused at save with the compile's sentence (fix round 6).",
+      "claim": "A Customize change that breaks the package's header reads is refused at save with the compile's sentence, judged once per save on the final candidate (fix round 6; round 2, item 1).",
       "file": "packages/customization/src/apply.ts",
-      "original": "      if (after.status === 'refused' && headerReads === 'bound')",
-      "replacement": "      if (false)",
+      "original": "    if (headerReads.status === 'refused')",
+      "replacement": "    if (false)",
       "test": {
         "files": ["test/unit/g16-linked-reads-s2.test.ts"]
       },
@@ -491,6 +491,11 @@
           "file": "test/unit/g16-linked-reads-s2.test.ts",
           "name": "G16-S2 fix round 6: a later change that breaks a bound header read is refused at save",
           "expected": "a work log on a header its lines read was accepted at save"
+        },
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 2, item 1: a change set is judged whole; a set that breaks a bound read is refused as the last change",
+          "expected": "a work log saved after another change was accepted"
         }
       ]
     },
@@ -525,6 +530,23 @@
           "file": "test/unit/g16-linked-reads-s2.test.ts",
           "name": "G16-S2 fix round 7: no reader of a change document reads its values but the workflow condition reader, by declared field",
           "expected": "a change document's values reach a reader"
+        }
+      ]
+    },
+    {
+      "name": "rechecked-once-per-save",
+      "claim": "The save re-check binds the final candidate once per save, not once per change before it, so a save's cost does not grow with the number of changes (round 2, item 1).",
+      "file": "packages/customization/src/apply.ts",
+      "original": "      if (outcome) return Object.freeze({ ...outcome, patchIndex: index });\n      previous.push(effectivePatch);",
+      "replacement": "      if (outcome) return Object.freeze({ ...outcome, patchIndex: index });\n      recheckHeaderReads(authored);\n      previous.push(effectivePatch);",
+      "test": {
+        "files": ["test/unit/g16-linked-reads-s2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 2, item 1: the save re-check binds once per save, whatever the number of changes before it, under the sandbox limit",
+          "expected": "the save re-check bound the package once per change"
         }
       ]
     }
