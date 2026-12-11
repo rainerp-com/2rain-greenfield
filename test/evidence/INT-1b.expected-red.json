@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "packet": "INT-1b",
+  "entries": [
+    {
+      "name": "secret-value-serializes-to-plaintext",
+      "claim": "Claim 1 (I3): a resolved secret serializes as [secret] on the JSON path every log line, browser response and model request takes. If SecretValue.toJSON returned the value, the canary would reach a structured log line, a browser JSON response and the model request body.",
+      "file": "packages/postgres-provider/src/connector-secrets.ts",
+      "original": "  toJSON(): string {\n    return REDACTED;",
+      "replacement": "  toJSON(): string {\n    return this.reveal();",
+      "test": {
+        "files": ["test/unit/connector-secrets.test.ts"],
+        "namePattern": "serialization path|browser JSON response|model request that is handed"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-secrets.test.ts",
+          "name": "INT-1b: the secret value prints [secret] on every serialization path a log line or response takes",
+          "expected": "the secret reached a log line"
+        },
+        {
+          "file": "test/unit/connector-secrets.test.ts",
+          "name": "INT-1b: a browser JSON response built from a connection never carries the secret",
+          "expected": "the secret reached a browser response"
+        },
+        {
+          "file": "test/unit/connector-secrets.test.ts",
+          "name": "INT-1b: a model request that is handed the secret carries [secret], never the value",
+          "expected": "the secret reached a model request"
+        }
+      ]
+    },
+    {
+      "name": "error-inside-use-keeps-plaintext",
+      "claim": "Claim 1 (I3): an error thrown inside SecretResolver.use that quotes the plaintext (a provider echo, a careless message) leaves use redacted. Without redact the canary reaches the caller's error, and from there any log or response.",
+      "file": "packages/postgres-provider/src/connector-secrets.ts",
+      "original": "      throw redact(error, plaintext);",
+      "replacement": "      throw error;",
+      "test": {
+        "files": ["test/unit/connector-secrets.test.ts"],
+        "namePattern": "reaches the caller redacted"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-secrets.test.ts",
+          "name": "INT-1b: an error thrown inside use that carries the plaintext reaches the caller redacted",
+          "expected": "the plaintext reached an error"
+        }
+      ]
+    },
+    {
+      "name": "secret-outlives-its-use",
+      "claim": "Claim 1 (I3): plaintext exists only while use runs. If the scope were not ended, a SecretValue kept past use (stored on an item, captured in a closure) would still reveal the value.",
+      "file": "packages/postgres-provider/src/connector-secrets.ts",
+      "original": "      value.#value = null;",
+      "replacement": "      void value;",
+      "test": {
+        "files": ["test/unit/connector-secrets.test.ts"],
+        "namePattern": "gone once use returns"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-secrets.test.ts",
+          "name": "INT-1b: a sealed slot resolves inside use, and its value is gone once use returns",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "sealed-row-not-bound-to-its-slot",
+      "claim": "Claim 2: a sealed row opens only for the tenant, environment, company, connection, slot and version it was sealed for. Taking the associated data from the stored row instead of the requested slot lets company B's connection use company A's token.",
+      "file": "packages/postgres-provider/src/connector-secrets.ts",
+      "original": "  const aad = secretAad(ref, sealed.version);",
+      "replacement": "  const aad = Buffer.from(sealed.aad);",
+      "test": {
+        "files": ["test/unit/connector-secrets.test.ts"],
+        "namePattern": "moved to another connection"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-secrets.test.ts",
+          "name": "INT-1b: a sealed row moved to another connection, slot or version does not open",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "transport-host-allow-list",
+      "claim": "Claim 3 (I6): the transport sends only to a host its definition lists, checked on the built URL before I/O. Without the check a crafted shop label ('attacker.example#') or a misdeclared operation host reaches the network, with the Authorization header.",
+      "file": "packages/postgres-provider/src/connector-transport.ts",
+      "original": "  return definition.allowedHosts.some((allowed) => {",
+      "replacement": "  return true || definition.allowedHosts.some((allowed) => {",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"],
+        "namePattern": "refused before any I/O"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: a request whose built host is not in allowedHosts is refused before any I/O",
+          "expected": "Missing expected rejection: attacker\\.example#"
+        }
+      ]
+    },
+    {
+      "name": "ci-binds-live-transport",
+      "claim": "Claim 4 (I6, D11): CI never binds the live transport, even with the demo switch set. Without the CI guard a CI job carrying NORTH_STAR_CONNECTOR_DEMO=1 would call real providers.",
+      "file": "packages/postgres-provider/src/connector-transport.ts",
+      "original": "  if (ci !== undefined && ci !== '' && ci !== '0' && ci !== 'false')",
+      "replacement": "  if (false)",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"],
+        "namePattern": "bind the recorded transport"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: CI and every non-demo process bind the recorded transport; a real host is unreachable through it",
+          "expected": "\"CI\":\"true\",\"NORTH_STAR_CONNECTOR_DEMO\":\"1\""
+        }
+      ]
+    },
+    {
+      "name": "fixture-credential-check",
+      "claim": "Claim 5: a recorded fixture never holds a credential. Without the check a fixture carrying a token, a Set-Cookie header or a key in a query string is accepted and committed.",
+      "file": "packages/postgres-provider/src/connector-transport.ts",
+      "original": "      if (fixtureCarriesSecret(exchange))",
+      "replacement": "      if (false)",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"],
+        "namePattern": "fixture that carries a credential"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: a fixture that carries a credential or an auth header is refused, and every committed fixture is clean",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "second-connector-egress-site",
+      "claim": "Claim 6 (I6): connector-transport.ts is the only connector egress site. A fetch reference added to any other connector file (here connector-secrets.ts) must turn the fetch-site test red.",
+      "file": "packages/postgres-provider/src/connector-secrets.ts",
+      "original": "const REDACTED = '[secret]';",
+      "replacement": "const REDACTED = '[secret]';\nvoid fetch;",
+      "test": {
+        "files": ["test/architecture/connector-egress-sites.test.ts"],
+        "namePattern": "every outbound-connection site"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/connector-egress-sites.test.ts",
+          "name": "INT-1b: every outbound-connection site in product code is listed, and connector code calls out only through connector-transport.ts",
+          "expected": "unlisted outbound-connection site"
+        }
+      ]
+    }
+  ]
+}
