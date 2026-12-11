@@ -910,7 +910,7 @@ test('PARTS-FROM-STOCK: the stock refusals a slip meets map to plain messages', 
     operationMessageRef(
       new ModuleRuntimeInterpreterError(
         'LINE_STOCK_NOT_SETTLED',
-        'Take the parts from stock first: 1 line is not settled.',
+        'Take the parts from stock first: line 1 needs 2 more.',
       ),
     ),
     { code: 'OPERATION_STOCK_NOT_TAKEN', subject: 'LINE_STOCK_NOT_SETTLED' },
@@ -2933,7 +2933,7 @@ test('the message catalog honours the vocabulary it declares', () => {
   // WRITE-FENCE-1 adds the retryable "app updated, save again" answer.
   // Hosted collection adds the changed-debt and pending-collection refusals.
   // PARTS-FROM-STOCK adds not enough stock, a slip waiting, and no slip prepared.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 62);
+  assert.equal(SURFACE_MESSAGE_CODES.length, 63);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];

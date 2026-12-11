@@ -92,7 +92,6 @@ export type OperationMessageRef =
         | 'OPERATION_REFUSED'
         | 'OPERATION_SLIP_WAITING'
         | 'OPERATION_STOCK_NOT_TAKEN'
-        | 'OPERATION_STOCK_NOT_TAKEN'
         | 'OPERATION_STOCK_NOT_PREPARED'
         | 'OPERATION_STOCK_SHORT'
       >;
@@ -103,7 +102,6 @@ export type OperationMessageRef =
         | 'OPERATION_LEGAL_ENTITY_INACTIVE'
         | 'OPERATION_REFUSED'
         | 'OPERATION_SLIP_WAITING'
-        | 'OPERATION_STOCK_NOT_TAKEN'
         | 'OPERATION_STOCK_NOT_TAKEN'
         | 'OPERATION_STOCK_NOT_PREPARED'
         | 'OPERATION_STOCK_SHORT';

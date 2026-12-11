@@ -387,7 +387,7 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
   OPERATION_STOCK_NOT_TAKEN: {
     consequence: 'blocking',
     detail:
-      'This step takes the lines from stock, and some lines are not taken yet, so the record has not moved.',
+      'This step takes the lines from stock, and a line is not taken yet or its slip is not confirmed, so the record has not moved.',
     nextAction:
       'Take the lines from stock on the record page, confirm the slip, then try the step again.',
     placements: ['page'],

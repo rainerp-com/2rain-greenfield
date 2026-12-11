@@ -289,7 +289,7 @@ test('S2: the change summary names the move that waits for the stock', () => {
   });
   assert.match(
     rendered.lines.join('\n'),
-    /"Parts used" moves a Repair order on only once every line with a stocked item is taken from stock; until then it refuses and says which lines are left\./u,
+    /"Parts used" moves a Repair order on only once every line with a stocked item is taken from stock; until then it refuses and names each line still to take\. A line with more taken than it now needs does not hold it\./u,
   );
 });
 

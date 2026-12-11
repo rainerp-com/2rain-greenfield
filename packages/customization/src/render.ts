@@ -2233,7 +2233,7 @@ function lineStockSentences(
           )}"`,
       );
       out.push(
-        `${labels.join(', ')} ${labels.length === 1 ? 'moves' : 'move'} a ${host} on only once every line with a stocked item is taken from stock; until then ${labels.length === 1 ? 'it refuses and says' : 'they refuse and say'} which lines are left.`,
+        `${labels.join(', ')} ${labels.length === 1 ? 'moves' : 'move'} a ${host} on only once every line with a stocked item is taken from stock; until then ${labels.length === 1 ? 'it refuses and names' : 'they refuse and name'} each line still to take. A line with more taken than it now needs does not hold it.`,
       );
     }
   }

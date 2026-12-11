@@ -40,7 +40,7 @@ export const STATE = {
   taken: `${NS}state.custom_repair_order_lines_stock_slip_taken`,
   discarded: `${NS}state.custom_repair_order_lines_stock_slip_discarded`,
 } as const;
-const SLIP_STATE = `${NS}derived_state_field.machine.custom_repair_order_lines_stock_slip`;
+export const SLIP_STATE = `${NS}derived_state_field.machine.custom_repair_order_lines_stock_slip`;
 
 type Started = Awaited<ReturnType<typeof startComposedApplication>>;
 
@@ -380,6 +380,8 @@ export async function prepareLineStockWorld(
     column,
     relation,
     query,
+    /** The active release's storage target, as loaded for raw reads. */
+    plan,
     async close() {
       await opened.close();
       await app.close();
