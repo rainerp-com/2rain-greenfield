@@ -81,7 +81,7 @@ test('amounts stay exact decimal strings; refusal, narrow and page differ', () =
   assert.equal(taxReturnFigures({ kind: 'narrow' }), null);
   assert.throws(
     () => taxReturnAnswer({ ...page, gst: [{ ...gst, line103: 7 }] }),
-    undefined,
+    Error,
     'a number slipped through as a float',
   );
   assert.throws(() => taxReturnAnswer({ kind: 'narrow', gst: [] }));

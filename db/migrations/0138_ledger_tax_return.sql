@@ -171,7 +171,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     GROUP BY 1,2,3
   ), tie AS (
     SELECT currency_code, component_id, role_id, coalesce(v.amount,0) AS evidence,
-      coalesce(g.minor,0)::numeric / power(10::numeric,coalesce(u.minor_unit,0)) AS ledger,
+      round(coalesce(g.minor,0)::numeric / power(10::numeric,coalesce(u.minor_unit,0)),coalesce(u.minor_unit,0)) AS ledger,
       coalesce(m.amount,0) AS timing, u.minor_unit
     FROM (SELECT * FROM evidence WHERE amount IS NOT NULL) v
     FULL JOIN posted g USING (currency_code,component_id,role_id)
@@ -245,7 +245,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         ORDER BY d.position) FROM timing_listed d),'[]'),
     'timingOmitted',greatest((SELECT count(*) FROM timing)-500,0),
     'unattributed',coalesce((SELECT jsonb_agg(jsonb_build_object('currency',currency_code,'accountId',account_id,'code',account_code,
-        'label',label,'debitNet',north_star_internal.tax_return_money(minor::numeric/power(10::numeric,minor_unit),minor_unit))
+        'label',label,'debitNet',north_star_internal.tax_return_money(round(minor::numeric/power(10::numeric,minor_unit),minor_unit),minor_unit))
         ORDER BY currency_code COLLATE "C", account_code COLLATE "C", account_id) FROM loose),'[]'),
     'documents',coalesce((SELECT jsonb_agg(jsonb_build_object('event',d.event,'day',d.day,'taxPoint',d.tax_point,
         'entryDay',d.entry_day,'direction',d.direction,'effect',d.effect,'currency',d.currency_code,
