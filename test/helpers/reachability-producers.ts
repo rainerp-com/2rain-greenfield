@@ -163,6 +163,7 @@ export const reachabilityProducers = [
     'test/unit/schedule-spread.test.ts',
     'test/unit/cca-pool.test.ts',
     'test/unit/xlsx-writer.test.ts',
+    'test/unit/import-profile.test.ts',
     'test/unit/ai-import-corpus.test.ts',
     'test/unit/structure.test.ts',
     'test/unit/acct-doc-baseline.test.ts',

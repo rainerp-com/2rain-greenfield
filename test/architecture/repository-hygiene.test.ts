@@ -97,6 +97,7 @@ const suiteDefinitions = [
       'test/unit/formula-validation.test.ts',
       'test/unit/g16-linked-reads.test.ts',
       'test/unit/handyman-discovery.test.ts',
+      'test/unit/import-profile.test.ts',
       'test/unit/inventory-definition.test.ts',
       'test/unit/inventory-valuation.test.ts',
       'test/unit/language-conformance-ledger.test.ts',
