@@ -1,7 +1,7 @@
 # TRAIN-4 - integration train: 7 packets (2 migrations, 2 rungs), stacked on TRAIN-3 (#272)
 
 Status: CI RUNNING
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48706623445
 
 Branch `packet/TRAIN-4` cut from `origin/packet/TRAIN-3` `c3910fd26` (its own full run
 [48690968127](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48690968127) was still
@@ -114,3 +114,5 @@ review file on its branch (test and audit doc only; pre-tenant, nothing waits fo
 - [48703841539](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48703841539) at `f0093b5d8`
   (workflow_dispatch, tier full): cancelled by the train for `330017e01` (its unit suite would red on
   ai-coverage-reachability).
+- [48706623445](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48706623445) at `511b4ff40`
+  (workflow_dispatch, tier full): running. Later commits are records only.
