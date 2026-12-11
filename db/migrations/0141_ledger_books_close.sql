@@ -7,8 +7,9 @@
 -- (0074 ledger_apply_books_start): Close moves it strictly forward after the
 -- checks below, Reopen strictly back with a typed reason. Every move is one
 -- row of the boundary audit table, written in the same transaction, and the
--- raw setter now refuses any move that is not the second half of such a row:
--- a third caller cannot move the date unaudited.
+-- column itself (a row trigger) refuses any move that is not the second half of
+-- such a row: a third caller, the raw setter or an owner statement, cannot move
+-- the date unaudited.
 --
 -- The audit table is the "boundary lock with reason" block: keyed by the
 -- engine that owns a boundary and the boundary's name, so the stock lock
@@ -47,6 +48,8 @@ CREATE TABLE platform.boundary_lock_events (
   snapshot_counter bigint NOT NULL CHECK (snapshot_counter >= 0),
   exception_count integer NOT NULL CHECK (exception_count >= 0),
   exceptions_digest text CHECK (exceptions_digest ~ '^[0-9a-f]{64}$'),
+  -- The acknowledged exception set itself, one seek key per missing document.
+  exceptions jsonb NOT NULL DEFAULT '[]',
   principal_id uuid NOT NULL,
   invocation_id uuid NOT NULL,
   transaction_id xid8 NOT NULL DEFAULT pg_current_xact_id(),
@@ -55,11 +58,9 @@ CREATE TABLE platform.boundary_lock_events (
   UNIQUE (tenant_id, environment_id, owner_engine, boundary, scope_id, event_number),
   -- One move of one boundary per transaction.
   UNIQUE (tenant_id, environment_id, owner_engine, boundary, scope_id, transaction_id),
-  CONSTRAINT boundary_lock_events_direction CHECK (
-    (action = 'close' AND (prior_through IS NULL OR new_through > prior_through) AND reason IS NULL)
-    OR (action = 'reopen' AND prior_through IS NOT NULL AND new_through < prior_through AND reason IS NOT NULL
-      AND span = 'period')),
   CONSTRAINT boundary_lock_events_exceptions CHECK ((exception_count = 0) = (exceptions_digest IS NULL)),
+  CONSTRAINT boundary_lock_events_exceptions_kept CHECK (jsonb_typeof(exceptions) = 'array'
+    AND jsonb_array_length(exceptions) = exception_count),
   FOREIGN KEY (tenant_id, environment_id) REFERENCES platform.environments (tenant_id, id)
 );
 CREATE FUNCTION north_star_internal.boundary_lock_events_append_only() RETURNS trigger
@@ -71,22 +72,31 @@ REVOKE ALL ON platform.boundary_lock_events FROM PUBLIC;
 ALTER TABLE platform.boundary_lock_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.boundary_lock_events FORCE ROW LEVEL SECURITY;
 
--- The raw setter keeps its lock and its signature. It now moves the date only
--- as the second half of a boundary event this transaction recorded for this
--- company, from the stored date to exactly this one (I7).
+-- No move without a record, on the column itself (review 8): any UPDATE of
+-- closed_through, by the raw setter or by any owner statement, is refused
+-- unless this transaction recorded a boundary event for this company from the
+-- stored date to exactly the new one (I7). Owner fixtures that must reset the
+-- date run with session_replication_role = replica, which no runtime role may set.
+CREATE FUNCTION north_star_internal.ledger_closed_through_audited() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF NEW.closed_through IS DISTINCT FROM OLD.closed_through AND (NEW.closed_through IS NULL
+     OR NOT EXISTS (SELECT FROM platform.boundary_lock_events v
+      WHERE (v.tenant_id, v.environment_id, v.owner_engine, v.boundary, v.scope_id, v.transaction_id) =
+            (NEW.tenant_id, NEW.environment_id, 'northstar.ledger', 'closedThrough', NEW.company_id, pg_current_xact_id())
+        AND v.prior_through IS NOT DISTINCT FROM OLD.closed_through AND v.new_through = NEW.closed_through)) THEN
+    RAISE EXCEPTION 'ledger.closeUnaudited'; END IF;
+  RETURN NEW; END $$;
+CREATE TRIGGER ledger_companies_closed_through_audited BEFORE UPDATE OF closed_through ON platform.ledger_companies
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.ledger_closed_through_audited();
+
+-- The raw setter keeps its lock and its signature; the trigger above decides.
 CREATE OR REPLACE FUNCTION north_star_internal.ledger_set_closed_through(company uuid, day date) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  prior date; BEGIN
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
   PERFORM north_star_internal.ledger_require_writer();
-  SELECT c.closed_through INTO prior FROM platform.ledger_companies c
+  PERFORM FROM platform.ledger_companies c
     WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company) FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'ledger.companyUnavailable'; END IF;
-  IF day IS NULL OR NOT EXISTS (SELECT FROM platform.boundary_lock_events v
-      WHERE (v.tenant_id, v.environment_id, v.owner_engine, v.boundary, v.scope_id, v.transaction_id) =
-            (t, e, 'northstar.ledger', 'closedThrough', company, pg_current_xact_id())
-        AND v.prior_through IS NOT DISTINCT FROM prior AND v.new_through = day) THEN
-    RAISE EXCEPTION 'ledger.closeUnaudited'; END IF;
   UPDATE platform.ledger_companies SET closed_through = day
     WHERE (tenant_id, environment_id, company_id) = (t, e, company); END $$;
 
@@ -113,13 +123,19 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
 --   exceptions the missing documents of the count, one per row, by its seek key
 --   digest     sha256 of the exception set (null when empty)
 --   projection 'ok', 'mismatch' or 'tooLarge' (balances = lines per month)
+--   reversalsDue scheduled reversals not posted whose day is on or before the
+--              close date (review 1). REVERSE-1's obligation table is read by
+--              name: absent, there are none; present, a renamed column fails
+--              the read and Close with it. Every such row is written under
+--              the company row FOR SHARE with a day after closed_through, so
+--              the count after Close's FOR UPDATE is complete.
 CREATE FUNCTION north_star_internal.ledger_close_findings(company uuid, released uuid, pinned_fence bigint,
   epoch text, prior date, books date, day date) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   from_day date := least(coalesce(prior + 1, books), day); coverage jsonb; known boolean := false;
   exceptions jsonb := '[]'; missing bigint := 0; projection text := 'ok'; scanned bigint;
-  first_month date; last_month date; BEGIN
+  first_month date; last_month date; due bigint := 0; BEGIN
   -- The count by its name; absent until ACCT-DOC-COVERAGE lands, then unknown.
   coverage := NULL; BEGIN
     coverage := platform.ledger_posting_coverage(company, released, pinned_fence, epoch, from_day, day, NULL::jsonb, 50);
@@ -131,6 +147,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       FROM jsonb_array_elements(coverage->'rows') WITH ORDINALITY AS x(r, n);
     -- Every missing document is listed and bound, or the set is not known.
     known := missing = jsonb_array_length(exceptions) OR missing > 50; END IF;
+  IF to_regclass('platform.ledger_scheduled_reversals') IS NOT NULL THEN
+    EXECUTE 'SELECT count(*) FROM platform.ledger_scheduled_reversals r
+      WHERE (r.tenant_id, r.environment_id, r.company_id) = ($1, $2, $3) AND r.state <> ''posted'' AND r.reverse_on <= $4'
+      INTO due USING t, e, company, day; END IF;
   first_month := date_trunc('month', from_day)::date;
   last_month := date_trunc('month', day)::date;
   SELECT count(*) INTO scanned FROM (SELECT FROM platform.ledger_entries x
@@ -158,7 +178,14 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     'digest', CASE WHEN known AND missing BETWEEN 1 AND 50 THEN
       encode(sha256(convert_to(jsonb_build_object('company', company, 'from', from_day, 'through', day,
         'exceptions', exceptions)::text, 'UTF8')), 'hex') END,
-    'projection', projection); END $$;
+    'projection', projection, 'reversalsDue', due); END $$;
+
+-- The direction of a move, the second guard of Close's and Reopen's own named
+-- checks; it sits next to Close so one control can remove both (review 9).
+ALTER TABLE platform.boundary_lock_events ADD CONSTRAINT boundary_lock_events_direction CHECK (
+    (action = 'close' AND (prior_through IS NULL OR new_through > prior_through) AND reason IS NULL)
+    OR (action = 'reopen' AND prior_through IS NOT NULL AND new_through < prior_through AND reason IS NOT NULL
+      AND span = 'period'));
 
 -- Close the books through a day, on the company's legal-entity record. The
 -- arguments: `date`, `expectedPrior` (the books closed-through the person
@@ -213,11 +240,15 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
     IF north_star_internal.ledger_fiscal_start(day + 1, cal.fiscal_month) <> day + 1 THEN
       RAISE EXCEPTION 'ledger.closeNotYearEnd'; END IF; END IF;
   findings := north_star_internal.ledger_close_findings(company, released, expected_fence, policy_version, prior, books, day);
-  IF findings->>'coverage' = 'tooMany' THEN RAISE EXCEPTION 'ledger.closeExceptionsTooMany: %',
+  IF findings->>'coverage' = 'tooMany' THEN RAISE EXCEPTION
+    'ledger.closeExceptionsTooMany: % missing; a close acknowledges at most 50 (paging arrives with CLOSE-2)',
     findings->>'exceptionCount'; END IF;
   IF findings->>'coverage' <> 'known' THEN RAISE EXCEPTION 'ledger.closeCoverageUnknown'; END IF;
-  IF findings->>'projection' = 'tooLarge' THEN RAISE EXCEPTION 'ledger.closeCheckTooLarge'; END IF;
+  IF findings->>'projection' = 'tooLarge' THEN RAISE EXCEPTION 'ledger.closeCheckTooLarge: over 50000 journal lines %',
+    'in the months closed; a close checks at most 50000 (paging arrives with CLOSE-2)'; END IF;
   IF findings->>'projection' <> 'ok' THEN RAISE EXCEPTION 'ledger.closeProjectionMismatch'; END IF;
+  IF (findings->>'reversalsDue')::bigint > 0 THEN RAISE EXCEPTION 'ledger.closeReversalDue: %',
+    findings->>'reversalsDue'; END IF;
   IF (findings->>'digest') IS DISTINCT FROM nullif(args->>'acknowledged', '') THEN
     RAISE EXCEPTION 'ledger.closeExceptionsChanged: % missing, digest %', findings->>'exceptionCount',
       coalesce(findings->>'digest', 'none'); END IF;
@@ -228,9 +259,9 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
           (tenant, environment, 'northstar.ledger', 'closedThrough', company);
   INSERT INTO platform.boundary_lock_events (tenant_id, environment_id, owner_engine, boundary, scope_id, event_number,
       action, span, prior_through, new_through, reason, snapshot_counter, exception_count, exceptions_digest,
-      principal_id, invocation_id)
+      exceptions, principal_id, invocation_id)
     VALUES (tenant, environment, 'northstar.ledger', 'closedThrough', company, number, 'close', span, prior, day, NULL,
-      coalesce(counter, 0), (findings->>'exceptionCount')::integer, findings->>'digest',
+      coalesce(counter, 0), (findings->>'exceptionCount')::integer, findings->>'digest', findings->'exceptions',
       nullif(current_setting('north_star.principal_id', true), '')::uuid, invocation);
   PERFORM north_star_internal.ledger_set_closed_through(company, day);
   RETURN jsonb_build_object('invocationId', invocation, 'policyVersion', 'northstar.current-policy/' || locked,
@@ -317,6 +348,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 DO $access$ DECLARE routine text; BEGIN
   FOREACH routine IN ARRAY ARRAY[
       'north_star_internal.boundary_lock_events_append_only()',
+      'north_star_internal.ledger_closed_through_audited()',
       'north_star_internal.ledger_boundary_access(uuid,uuid,bigint,text)',
       'north_star_internal.ledger_close_findings(uuid,uuid,bigint,text,date,date,date)',
       'platform.ledger_apply_books_close(uuid,uuid,bigint,text,uuid,text,text,jsonb)',

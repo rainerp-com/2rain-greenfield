@@ -10,6 +10,7 @@ import {
 } from '../../packages/postgres-provider/src/migrations.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
+import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 
 // ACCOUNTING-1 slice 1a-i (ADR-0093 sections 4, 6, 8 and 9). Two companies
 // share ONE tenant and environment throughout. Storage checks insert directly
@@ -722,7 +723,8 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
             'closed-through refuses its own date and admits the next day',
             async () => {
               const c = await company();
-              await admin.query(
+              await setClosedThroughAsOwner(
+                admin,
                 "UPDATE platform.ledger_companies SET closed_through='2026-03-31' WHERE company_id=$1",
                 [c.id],
               );
@@ -772,7 +774,8 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
             'an instant is dated by the company calendar, not the UTC date',
             async () => {
               const c = await company();
-              await admin.query(
+              await setClosedThroughAsOwner(
+                admin,
                 "UPDATE platform.ledger_companies SET closed_through='2026-03-31' WHERE company_id=$1",
                 [c.id],
               );
@@ -1030,7 +1033,8 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
               const c = await company();
               await w1.query('BEGIN');
               try {
-                await w1.query(
+                await setClosedThroughAsOwner(
+                  w1,
                   "UPDATE platform.ledger_companies SET closed_through='2026-03-31' WHERE company_id=$1",
                   [c.id],
                 );
@@ -1270,7 +1274,8 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
           await t.test(
             'closing one company never refuses another in the same tenant',
             async () => {
-              await admin.query(
+              await setClosedThroughAsOwner(
+                admin,
                 "UPDATE platform.ledger_companies SET closed_through='2026-03-31' WHERE company_id=$1",
                 [a2.id],
               );
