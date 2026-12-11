@@ -811,6 +811,88 @@ test(
           );
 
           await t.test(
+            'releasing a held mirror waits for a bill holding a retired entitlement (X22 A8)',
+            async () => {
+              // TRAIN-7, INV-BOOKS-RECEIVE confirm ruling item 11: the release
+              // side of claim 15. The held mirror's release locks the retired
+              // entitlements FOR UPDATE before it writes, so a bill still
+              // holding one serializes with it.
+              const received = await books.receive(
+                [{ quantity: '3', unitCost: '2' }],
+                COMPANY,
+              );
+              assert.equal(received.result.outcome, 'succeeded');
+              const original = await movements(received.receipt);
+              const full = await books.reversal(
+                received,
+                original.map((m) => ({
+                  orderLine: received.receiptLines.indexOf(m.source_line_id),
+                  movement: m.movement_id,
+                  quantity: String(-Number(m.quantity_delta)),
+                })),
+                COMPANY,
+              );
+              await db.query(
+                'UPDATE platform.ledger_companies SET closed_through=current_date+1 WHERE company_id=$1',
+                [COMPANY],
+              );
+              try {
+                const posted = await books.submit(full);
+                assert.equal(posted.outcome, 'succeeded');
+              } finally {
+                await db.query(
+                  'UPDATE platform.ledger_companies SET closed_through=NULL WHERE company_id=$1',
+                  [COMPANY],
+                );
+              }
+              const held = (
+                await db.query<{ transaction_id: string; disposition: string }>(
+                  `SELECT DISTINCT o.transaction_id,o.disposition FROM platform.stock_accounting_outcomes o
+                     JOIN platform.inventory_movement_facts m USING (tenant_id,environment_id,company_id,transaction_id)
+                    WHERE m.source_record_id=$1`,
+                  [full.recordId],
+                )
+              ).rows[0]!;
+              assert.equal(held.disposition, 'held');
+              const bill = await pool.connect();
+              let waited = false;
+              try {
+                await bill.query('BEGIN');
+                await bill.query(
+                  'SELECT 1 FROM platform.stock_clearing_entitlements WHERE movement_id=$1 FOR NO KEY UPDATE',
+                  [original[0]!.movement_id],
+                );
+                const holder = (
+                  await bill.query<{ pid: number }>(
+                    'SELECT pg_backend_pid() AS pid',
+                  )
+                ).rows[0]!.pid;
+                const releasing = release(held.transaction_id);
+                for (let i = 0; i < 400 && !waited; i += 1) {
+                  waited =
+                    (
+                      await bill.query<{ n: string }>(
+                        'SELECT count(*) AS n FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))',
+                        [holder],
+                      )
+                    ).rows[0]!.n !== '0';
+                  if (!waited) await sleep(50);
+                }
+                await bill.query('ROLLBACK');
+                const { rows } = await releasing;
+                assert.ok(rows[0].entry, 'the held mirror was not released');
+              } finally {
+                await bill.query('ROLLBACK').catch(() => undefined);
+                bill.release();
+              }
+              assert.ok(
+                waited,
+                'releasing a held mirror did not wait for the entitlement a bill holds',
+              );
+            },
+          );
+
+          await t.test(
             'a held mirror retires the entitlement at once and books at release',
             async () => {
               const received = await books.receive(

@@ -464,6 +464,23 @@
           "expected": "the live writer lost the ledger_entry_digest call"
         }
       ]
+    },
+    {
+      "name": "books-release-entitlement-lock",
+      "claim": "Claim 15, release side (TRAIN-7, ruling item 11): releasing a held mirror locks its retired entitlements FOR UPDATE, so it waits for a bill holding one.",
+      "file": "db/migrations/0148_stock_books_receive.sql",
+      "original": "ORDER BY q.movement_id FOR UPDATE OF q; END IF;",
+      "replacement": "ORDER BY q.movement_id; END IF;",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "releasing a held mirror waits for a bill holding a retired entitlement (X22 A8)",
+          "expected": "releasing a held mirror did not wait for the entitlement a bill holds"
+        }
+      ]
     }
   ]
 }
