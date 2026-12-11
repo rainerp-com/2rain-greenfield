@@ -78,7 +78,7 @@ export const DRAFTER_SELECTION_SCHEMAS = {
   declareLineFill: z.strictObject({
     kind: z.literal('declareLineFill'),
     sourceLink: id,
-    lines: id,
+    targetLines: id,
     sourceLines: id,
     quantity: id,
     batch: id.optional(),

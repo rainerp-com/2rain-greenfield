@@ -233,7 +233,7 @@ test('Customize offers the fill and the drafter turns a listed choice into the m
   const choice = {
     kind: 'declareLineFill',
     sourceLink: offer.sourceLink,
-    lines: offer.lines,
+    targetLines: offer.lines,
     sourceLines: offer.sourceLines,
     quantity: fill.scale.targetQuantityField,
     batch: fill.scale.sourceBatchField,

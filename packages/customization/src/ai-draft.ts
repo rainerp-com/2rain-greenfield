@@ -598,7 +598,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           'Line fill offers (a record whose lines can be filled from the lines of the record a link names):',
           ...targets.lineFills.map(
             (o) =>
-              `- ${o.recordLabel} lines ${o.lines} from link ${o.sourceLink} (${o.sourceLabel}) lines ${o.sourceLines}; quantity ${o.quantities.map((c) => `${c.id} "${c.label}"`).join(', ')}; batch ${o.batches.map((c) => `${c.id} "${c.label}"`).join(', ') || 'none'}; states ${o.states.map((c) => `${c.id} "${c.label}"`).join(', ')}; copy ${o.pairs.map((c) => `${c.id} "${c.label}"${c.number ? ' (number)' : ''}`).join(', ')}`,
+              `- ${o.recordLabel} targetLines ${o.lines} from link ${o.sourceLink} (${o.sourceLabel}) lines ${o.sourceLines}; quantity ${o.quantities.map((c) => `${c.id} "${c.label}"`).join(', ')}; batch ${o.batches.map((c) => `${c.id} "${c.label}"`).join(', ') || 'none'}; states ${o.states.map((c) => `${c.id} "${c.label}"`).join(', ')}; copy ${o.pairs.map((c) => `${c.id} "${c.label}"${c.number ? ' (number)' : ''}`).join(', ')}`,
           ),
         ]
       : []),
@@ -1485,7 +1485,7 @@ function lineFillMember(
   const offer = targets.lineFills?.find(
     (o) =>
       o.sourceLink === input.sourceLink &&
-      o.lines === input.lines &&
+      o.lines === input.targetLines &&
       o.sourceLines === input.sourceLines,
   );
   if (!offer)
