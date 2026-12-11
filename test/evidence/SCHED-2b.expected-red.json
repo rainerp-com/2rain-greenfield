@@ -1,0 +1,276 @@
+{
+  "version": 1,
+  "packet": "SCHED-2b",
+  "entries": [
+    {
+      "name": "sched2b-paused-fresh",
+      "claim": "A paused schedule never fires: only an active schedule's next occurrence is claimed.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "      WHERE (s.tenant_id, s.environment_id) = (t, e) AND s.state = 'active'\n",
+      "replacement": "      WHERE (s.tenant_id, s.environment_id) = (t, e)\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:a\\ paused\\ schedule\\ never\\ fires\\ \\(pause\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "a paused schedule never fires (pause)",
+          "expected": "paused: a paused schedule fired"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-c11-resume",
+      "claim": "C11: the dates that fell while paused are recorded skipped on resume and never fire.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "      'skipped', missed_reason, armed,\n",
+      "replacement": "      'due', NULL, NULL,\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:resuming\\ fires\\ none\\ of\\ the\\ dates\\ that\\ fell\\ while\\ paused\\;\\ each\\ is\\ recorded\\ skipped\\ \\(C11\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "resuming fires none of the dates that fell while paused; each is recorded skipped (C11)",
+          "expected": "C11 resume fired the paused backlog"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-paused-reclaim",
+      "claim": "A lease that expires after its schedule was paused is skipped, never run again.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "    IF r.schedule_state <> 'active' THEN\n",
+      "replacement": "    IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:a\\ claim\\ whose\\ lease\\ expires\\ after\\ its\\ schedule\\ is\\ paused\\ is\\ skipped\\,\\ never\\ run\\ again)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "a claim whose lease expires after its schedule is paused is skipped, never run again",
+          "expected": "paused: an expired claim of a paused schedule ran again"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-c12a-latest",
+      "claim": "C12a: latest only fires the last missed occurrence; older ones are skipped superseded.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "  fire_from := CASE WHEN s.catch_up = 'latestOnly' THEN listed\n",
+      "replacement": "  fire_from := CASE WHEN s.catch_up = 'latestOnly' THEN 1\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:latest\\ only\\:\\ seven\\ missed\\ runs\\ fire\\ once\\,\\ the\\ latest\\;\\ the\\ others\\ are\\ skipped\\ superseded\\ \\(C12a\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "latest only: seven missed runs fire once, the latest; the others are skipped superseded (C12a)",
+          "expected": "C12a latest only fired more than the latest"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-c12b-each",
+      "claim": "C12b: each fires every missed occurrence within the switch-on bound.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "    ELSE greatest(1, listed - s.backlog_limit + 1) END;\n",
+      "replacement": "    ELSE listed END;\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:each\\:\\ missed\\ drafts\\ within\\ the\\ switch\\-on\\ bound\\ all\\ fire\\,\\ oldest\\ first\\ \\(C12b\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "each: missed drafts within the switch-on bound all fire, oldest first (C12b)",
+          "expected": "C12b each dropped a missed draft"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-a15-bound",
+      "claim": "Amendment 15: after a gap, each fires at most the bound (3) and holds the rest for a person.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "    ELSE greatest(1, listed - s.backlog_limit + 1) END;\n",
+      "replacement": "    ELSE 1 END;\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:after\\ a\\ long\\ gap\\,\\ each\\ fires\\ at\\ most\\ the\\ bound\\ and\\ holds\\ the\\ rest\\ for\\ a\\ person\\ \\(amendment\\ 15\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "after a long gap, each fires at most the bound and holds the rest for a person (amendment 15)",
+          "expected": "amendment 15 a long gap created every missed draft unasked"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-c12c-past-start",
+      "claim": "C12c: a past start is armed at the first occurrence after the save (no backlog offered).",
+      "file": "packages/postgres-provider/src/schedules.ts",
+      "original": "        this.recurrence(input.rule, calendar, null, after),\n",
+      "replacement": "        this.recurrence(input.rule, calendar, null, new Date(0)),\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:a\\ past\\ start\\ fires\\ no\\ backlog\\:\\ the\\ first\\ occurrence\\ is\\ the\\ first\\ after\\ the\\ save\\ \\(C12c\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "a past start fires no backlog: the first occurrence is the first after the save (C12c)",
+          "expected": "C12c a past start offered its backlog to the store"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-stale",
+      "claim": "An occurrence later than its stale window is skipped stale, not fired.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "      WHEN s.stale_after IS NOT NULL AND s.due_floor > dues[i] + s.stale_after THEN 'stale' END;\n",
+      "replacement": "      WHEN false THEN 'stale' END;\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:an\\ occurrence\\ later\\ than\\ its\\ stale\\ window\\ is\\ skipped\\,\\ not\\ fired)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "an occurrence later than its stale window is skipped, not fired",
+          "expected": "stale: an occurrence past its stale window fired"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-a31-overlap",
+      "claim": "Amendment 31: the next occurrence waits while the previous one is claimed.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "          WHERE (p.tenant_id, p.environment_id, p.schedule_id) = (t, e, s.schedule_id) AND p.state IN ('claimed','due'))\n",
+      "replacement": "          WHERE false)\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:the\\ next\\ occurrence\\ waits\\ while\\ the\\ previous\\ one\\ is\\ claimed\\ \\(amendment\\ 31\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "the next occurrence waits while the previous one is claimed (amendment 31)",
+          "expected": "amendment 31 the next occurrence ran while the previous was claimed"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-a14-retry-key",
+      "claim": "Amendment 14: a retry runs under the same effect key, so it never makes a second effect.",
+      "file": "packages/runtime/src/schedule-work.ts",
+      "original": "            idempotencyKey: (step) => scheduleIdempotencyKey(occurrence, step),\n",
+      "replacement": "            idempotencyKey: (step) =>\n              scheduleIdempotencyKey(occurrence, step + String(occurrence.retries)),\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:a\\ failed\\ occurrence\\ is\\ retried\\ under\\ its\\ own\\ key\\:\\ no\\ second\\ effect\\,\\ three\\ retries\\ at\\ most\\,\\ each\\ recorded\\ \\(amendment\\ 14\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "a failed occurrence is retried under its own key: no second effect, three retries at most, each recorded (amendment 14)",
+          "expected": "amendment 14 a retry created a second effect"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-retry-bound",
+      "claim": "Retry is bounded: a fourth retry of one occurrence is refused.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "  IF o.retries >= 3 THEN RAISE EXCEPTION 'schedule.retryExhausted'; END IF;\n",
+      "replacement": "  IF false THEN RAISE EXCEPTION 'schedule.retryExhausted'; END IF;\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:a\\ failed\\ occurrence\\ is\\ retried\\ under\\ its\\ own\\ key\\:\\ no\\ second\\ effect\\,\\ three\\ retries\\ at\\ most\\,\\ each\\ recorded\\ \\(amendment\\ 14\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "a failed occurrence is retried under its own key: no second effect, three retries at most, each recorded (amendment 14)",
+          "expected": "retry: a fourth retry was accepted"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-item13-transient",
+      "claim": "Confirm item 13: a transient error is never stepped past; the claim rolls back.",
+      "file": "packages/postgres-provider/src/schedules.ts",
+      "original": "              if (!isScheduleRefusal(error)) throw error;\n",
+      "replacement": "              // every error stepped past\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:a\\ transient\\ error\\ while\\ deciding\\ the\\ next\\ occurrence\\ rolls\\ the\\ claim\\ back\\ and\\ suspends\\ nothing\\ \\(confirm\\ item\\ 13\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "a transient error while deciding the next occurrence rolls the claim back and suspends nothing (confirm item 13)",
+          "expected": "item 13 a transient error failed the run or suspended the schedule"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-item13-code",
+      "claim": "Confirm item 13: the step-past code is kept on the schedule.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "  UPDATE platform.schedules s SET state = 'suspended', suspended_reason = 'recurrence', suspended_code = code\n",
+      "replacement": "  UPDATE platform.schedules s SET state = 'suspended', suspended_reason = 'recurrence'\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:a\\ schedule\\ stepped\\ past\\ keeps\\ its\\ reason\\ even\\ when\\ its\\ date\\ already\\ had\\ an\\ occurrence\\ \\(confirm\\ item\\ 13\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "a schedule stepped past keeps its reason even when its date already had an occurrence (confirm item 13)",
+          "expected": "item 13 a stepped-past schedule kept no reason"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-wall-own",
+      "claim": "Company wall: only the schedule's owner pauses, ends, resumes or retries it.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "         north_star_internal.address_principal()) FOR UPDATE;\n",
+      "replacement": "         x.owner_principal_id) FOR UPDATE;\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:only\\ a\\ schedule\\'s\\ owner\\,\\ in\\ its\\ own\\ company\\,\\ pauses\\,\\ resumes\\,\\ ends\\,\\ retries\\ or\\ reads\\ its\\ history\\ \\(company\\ wall\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "only a schedule's owner, in its own company, pauses, resumes, ends, retries or reads its history (company wall)",
+          "expected": "company wall: a colleague acted on another person's schedule"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-wall-history",
+      "claim": "Company wall: only the schedule's owner reads its history.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "          north_star_internal.trusted_environment_id(), c, id, north_star_internal.address_principal())\n",
+      "replacement": "          north_star_internal.trusted_environment_id(), c, id, s.owner_principal_id)\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:only\\ a\\ schedule\\'s\\ owner\\,\\ in\\ its\\ own\\ company\\,\\ pauses\\,\\ resumes\\,\\ ends\\,\\ retries\\ or\\ reads\\ its\\ history\\ \\(company\\ wall\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "only a schedule's owner, in its own company, pauses, resumes, ends, retries or reads its history (company wall)",
+          "expected": "company wall: a colleague read another person's schedule history"
+        }
+      ]
+    }
+  ]
+}

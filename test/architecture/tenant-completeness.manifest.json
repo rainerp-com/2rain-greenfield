@@ -1523,6 +1523,12 @@
       "table": "schedule_occurrences",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "schedule_actions",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
     }
   ]
 }

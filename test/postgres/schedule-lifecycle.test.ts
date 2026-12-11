@@ -650,7 +650,11 @@ test("only a schedule's owner, in its own company, pauses, resumes, ends, retrie
     () => w.schedules.resume(colleague, w.company, id),
     () => w.schedules.retry(colleague, w.company, id, daysAgo(1)),
   ])
-    await assert.rejects(act(), /schedule\.unavailable/u);
+    await assert.rejects(
+      act(),
+      /schedule\.unavailable/u,
+      "company wall: a colleague acted on another person's schedule",
+    );
   assert.equal(
     (await w.schedule(id)).state,
     'active',

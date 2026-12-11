@@ -59,7 +59,7 @@
     {
       "name": "sched2a-s2-due",
       "claim": "S2: nothing is claimed before its due instant (clock one second early).",
-      "file": "db/migrations/0143_schedule_store.sql",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
       "original": "        AND s.next_due_at <= greatest(s.due_floor, now_) AND s.next_due_at > s.armed_at\n",
       "replacement": "        AND s.next_due_at <= greatest(s.due_floor, now_) + interval '1 second' AND s.next_due_at > s.armed_at\n",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "sched2a-tenant-claim",
       "claim": "Tenant wall: the worker's claim is bound to the trusted tenant and environment (expired leases included).",
-      "file": "db/migrations/0143_schedule_store.sql",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
       "original": "      WHERE (o.tenant_id, o.environment_id) = (t, e) AND o.state = 'claimed' AND o.lease_until <= greatest(s.due_floor, now_)\n",
       "replacement": "      WHERE o.state = 'claimed' AND o.lease_until <= greatest(s.due_floor, now_)\n",
       "test": {
@@ -221,7 +221,7 @@
     {
       "name": "sched2a-s2-clamp",
       "claim": "S2: an injected clock can hold a claim back, never push it forward.",
-      "file": "db/migrations/0143_schedule_store.sql",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
       "original": "  now_ timestamptz := least(coalesce(requested_at, clock_timestamp()), clock_timestamp());\n",
       "replacement": "  now_ timestamptz := coalesce(requested_at, clock_timestamp());\n",
       "test": {
@@ -239,7 +239,7 @@
     {
       "name": "sched2a-s2-floor",
       "claim": "S2: the decided instant is a floor; a clock stepped back does not re-open it.",
-      "file": "db/migrations/0143_schedule_store.sql",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
       "original": "        AND s.next_due_at <= greatest(s.due_floor, now_) AND s.next_due_at > s.armed_at\n",
       "replacement": "        AND s.next_due_at <= now_ AND s.next_due_at > s.armed_at\n",
       "test": {
@@ -257,7 +257,7 @@
     {
       "name": "sched2a-attempts",
       "claim": "Claim 3: the third lease expiry fails the occurrence; it is never run again.",
-      "file": "db/migrations/0143_schedule_store.sql",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
       "original": "    IF r.attempts >= 3 THEN\n",
       "replacement": "    IF r.attempts >= 30 THEN\n",
       "test": {
@@ -316,7 +316,7 @@
     {
       "name": "sched2a-tenant-fresh",
       "claim": "Tenant wall: the fresh-claim loop is bound to the trusted tenant and environment.",
-      "file": "db/migrations/0143_schedule_store.sql",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
       "original": "      WHERE (s.tenant_id, s.environment_id) = (t, e) AND s.state = 'active'\n",
       "replacement": "      WHERE s.state = 'active'\n",
       "test": {
@@ -352,7 +352,7 @@
     {
       "name": "sched2a-armed-claim",
       "claim": "Claim 6: nothing at or before a schedule's arming is claimed.",
-      "file": "db/migrations/0143_schedule_store.sql",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
       "original": "        AND s.next_due_at <= greatest(s.due_floor, now_) AND s.next_due_at > s.armed_at\n",
       "replacement": "        AND s.next_due_at <= greatest(s.due_floor, now_) AND s.next_due_at >= s.armed_at\n",
       "test": {
@@ -424,7 +424,7 @@
     {
       "name": "sched2a-s2-floor-reclaim",
       "claim": "S2: the decided instant is a floor for reclaim too; a clock stepped back still reclaims a lease that expired by it.",
-      "file": "db/migrations/0143_schedule_store.sql",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
       "original": "      WHERE (o.tenant_id, o.environment_id) = (t, e) AND o.state = 'claimed' AND o.lease_until <= greatest(s.due_floor, now_)\n",
       "replacement": "      WHERE (o.tenant_id, o.environment_id) = (t, e) AND o.state = 'claimed' AND o.lease_until <= now_\n",
       "test": {

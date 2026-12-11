@@ -10,8 +10,15 @@ import test from 'node:test';
 import { workflowSchedulerConfig } from '../../packages/postgres-provider/src/workflow-worker.js';
 import { superviseWorkerPolls } from '../../packages/postgres-provider/src/worker-scheduler.js';
 import {
+  isScheduleRefusal,
   runSchedulePass,
+  scheduleCatchUp,
   scheduledWorkBanner,
+  scheduleKindPolicy,
+  scheduleMissedWords,
+  scheduleOccurrencesThrough,
+  ScheduleRefusal,
+  SCHEDULE_BACKLOG_LISTED,
   scheduleIdempotencyKey,
   type ScheduleHandlerDeadline,
   scheduleNextFrom,
@@ -383,4 +390,116 @@ test("the recurrence adapter runs SCHED-1's calendarRecurrence over a dated cale
     next: null,
     unarmed: 'calendar',
   });
+});
+
+// SCHED-2b: catch-up listing, refusal versus transient, policy defaults, words.
+const toronto = [
+  {
+    calendarId: 'cal',
+    version: 1,
+    effectiveFrom: null,
+    timeZone: 'America/Toronto',
+    businessDayBoundary: '00:00:00',
+    weekStart: 1,
+  },
+];
+const rule = { at: '08:00', start: '2027-01-01' };
+
+test('the backlog after a claimed occurrence is every date due by the decision, oldest first (SCHED-2b)', () => {
+  const claimed = {
+    ...occurrence(1),
+    recurrence: rule,
+    occurrenceKey: '2027-01-01',
+    dueAt: new Date('2027-01-01T13:00:00Z'),
+    decidedAt: new Date('2027-01-04T13:00:00Z'),
+  };
+  const answer = scheduleCatchUp(recurrence, claimed, toronto);
+  assert.deepEqual(
+    answer.missed?.map((o) => o.key),
+    ['2027-01-02', '2027-01-03', '2027-01-04'],
+  );
+  assert.equal(answer.notListed, 0);
+  assert.equal(answer.next?.key, '2027-01-05');
+  // Decided at the claimed instant itself: no backlog (SCHED-2a's behaviour).
+  const plain = scheduleCatchUp(
+    recurrence,
+    { ...claimed, decidedAt: undefined },
+    toronto,
+  );
+  assert.deepEqual([plain.missed, plain.next?.key], [[], '2027-01-02']);
+});
+
+test('a long backlog lists the newest 400 and counts the older ones (SCHED-2b)', () => {
+  const listing = scheduleOccurrencesThrough(
+    recurrence,
+    rule,
+    toronto,
+    { key: '2027-01-01', dueAt: new Date('2027-01-01T13:00:00Z') },
+    new Date('2029-01-01T00:00:00Z'),
+  );
+  assert.equal(listing.listed.length, SCHEDULE_BACKLOG_LISTED);
+  assert.equal(listing.listed.length + listing.notListed, 731);
+  assert.equal(listing.listed.at(-1)?.key, '2028-12-31');
+  assert.equal(listing.next.next?.key, '2029-01-01');
+});
+
+test('only a decided refusal steps a schedule past; a timeout or lost connection does not (confirm item 13)', () => {
+  const pgError = (code: string, message: string) =>
+    Object.assign(new Error(message), { code });
+  assert.equal(isScheduleRefusal(new ScheduleRefusal('schedule.x')), true);
+  assert.equal(
+    isScheduleRefusal(pgError('P0001', 'schedule.advanceRefused')),
+    true,
+  );
+  assert.equal(
+    isScheduleRefusal(
+      pgError('55P03', 'canceling statement due to lock timeout'),
+    ),
+    false,
+  );
+  assert.equal(
+    isScheduleRefusal(
+      pgError('57014', 'canceling statement due to statement timeout'),
+    ),
+    false,
+  );
+  assert.equal(isScheduleRefusal(pgError('P0001', 'other.refusal')), false);
+  assert.equal(isScheduleRefusal(new Error('Connection terminated')), false);
+});
+
+test('a kind named without a policy catches up the latest only, bound 3 (SCHED-2b, D7, amendment 15)', () => {
+  assert.deepEqual(scheduleKindPolicy('report.deliver'), {
+    id: 'report.deliver',
+    catchUp: 'latestOnly',
+    staleAfterMinutes: null,
+    backlogLimit: 3,
+  });
+  assert.deepEqual(
+    scheduleKindPolicy({ id: 'record.repeat', catchUp: 'each' }).backlogLimit,
+    3,
+  );
+});
+
+test('missed occurrences are said in words, never silently (design §6)', () => {
+  const o = (state: string, skipReason: string | null = null) => ({
+    state,
+    skipReason,
+  });
+  assert.deepEqual(scheduleMissedWords([o('done')]), []);
+  assert.deepEqual(
+    scheduleMissedWords([
+      o('skipped', 'superseded'),
+      o('skipped', 'superseded'),
+      o('skipped', 'backlog'),
+      o('skipped', 'stale'),
+      o('failed'),
+      o('done'),
+    ]),
+    [
+      'Missed 2 runs while scheduled work was off; ran the latest.',
+      '1 run from while scheduled work was off is waiting for you to run or leave.',
+      '1 run came too late to be useful and did not run.',
+      '1 run failed. You can try it again.',
+    ],
+  );
 });

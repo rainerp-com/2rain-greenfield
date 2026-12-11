@@ -197,9 +197,9 @@ export function postgresScheduleWorkPort(pool: Pool): ScheduleWorkPort {
 
 /** The recorded reason a schedule was stepped past: a refusal code, never free text. */
 function stepPastCode(error: unknown): string {
-  return error instanceof ScheduleRefusal
-    ? error.code
-    : (error as Error).message;
+  if (error instanceof ScheduleRefusal) return error.code;
+  const message = error instanceof Error ? error.message : '';
+  return /^schedule\.[a-zA-Z]{1,55}$/u.exec(message)?.[0] ?? 'advance.threw';
 }
 
 /**
