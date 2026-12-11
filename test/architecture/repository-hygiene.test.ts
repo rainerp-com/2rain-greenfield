@@ -92,6 +92,7 @@ const suiteDefinitions = [
       'test/unit/g16-linked-reads.test.ts',
       'test/unit/inventory-definition.test.ts',
       'test/unit/inventory-valuation.test.ts',
+      'test/unit/item-flow-customize.test.ts',
       'test/unit/language-conformance-ledger.test.ts',
       'test/unit/language-coverage-credit.test.ts',
       'test/unit/ledger-report.test.ts',
