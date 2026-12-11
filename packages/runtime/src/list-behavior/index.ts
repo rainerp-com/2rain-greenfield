@@ -1024,7 +1024,9 @@ function parseViewerFilters(
         assertCanonicalId(hop.queryId, 'viewer filter through queryId');
         // Only the linked-record operand reads a link, here or one away.
         if (entry.operand !== CONTEXT_OPERAND_IDS.currentRecord)
-          throw malformed('a viewer filter through a link reads a linked record');
+          throw malformed(
+            'a viewer filter through a link reads a linked record',
+          );
         through = Object.freeze({
           relationId: hop.relationId as string,
           queryId: hop.queryId as string,

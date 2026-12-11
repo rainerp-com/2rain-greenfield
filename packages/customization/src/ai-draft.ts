@@ -582,11 +582,10 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               (choice) =>
                 `  ${choice.status ? 'Status' : 'Choice'} ${choice.field} "${choice.label}": ${choice.options.map((option) => `${option.value} "${option.label}"`).join(', ')}`,
             ),
-            ...(list.savedView.mine ?? []).map(
-              (link) =>
-                link.through
-                  ? `  Mine link ${link.field} through ${link.through} "${link.label}"`
-                  : `  Mine link ${link.field} "${link.label}"`,
+            ...(list.savedView.mine ?? []).map((link) =>
+              link.through
+                ? `  Mine link ${link.field} through ${link.through} "${link.label}"`
+                : `  Mine link ${link.field} "${link.label}"`,
             ),
           ]
         : [],

@@ -2670,9 +2670,7 @@ async function authorizeSharedListProjection(
   return Object.freeze({
     query,
     relationLabels: Object.freeze(relationLabels),
-    ...(viewerHops.length > 0
-      ? { viewerHops: Object.freeze(viewerHops) }
-      : {}),
+    ...(viewerHops.length > 0 ? { viewerHops: Object.freeze(viewerHops) } : {}),
     ...(query.referenceLabels
       ? { referenceLabels: Object.freeze(referenceLabels) }
       : {}),
