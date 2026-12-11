@@ -1,0 +1,54 @@
+# LEARN-1-S2 — "Show me": guided tours over the real screens, built from the role guide
+
+Status: AMENDED (built; full CI rides an integration train; review owed)
+CI tier: full (pending)
+Tier Standard (renderer attributes and a read-only route; note §6). Branch `packet/LEARN-1-S2` cut from `packet/LEARN-1-S1`
+(instruction; AGENTS §3's "never stacked" is overridden by the owner's slice order, and S1 integrates first). No migration.
+Stops: none. PostgreSQL coverage rides S1's file on shard 72.
+
+**For a shop owner:** every task on a role's guide page has **Show me**. It opens the screen the first step names and puts a
+banner on top: "step 1 of 5 — Open Companies.", with the real link outlined. **Next step**, **Back** and **End tour** move it.
+Leave and come back later: the tour is still there on every screen until you end it. It only points; it never presses anything.
+
+## Claims
+1. Tours are built from the same guide document as S1: each step's anchor (`surfaceId`, `fieldId`, `operationId`) comes from the
+   guide JSON; no selector is made up (note §6).
+2. The renderers put the anchors on the real elements: `data-action-id` on every command button (capability command, lifecycle,
+   record form Save, composition action, linked-step door, custom actions), `data-nav-id` on navigation links, `data-surface-id`
+   on the page grid; `data-field-id` already existed. A conformance test fails for a command button without one (amendment 5).
+3. Resumable and skippable: the place is one `HttpOnly; SameSite=Lax` cookie `northstar-guide-tour=<role>|<task>|<step>`; every
+   shell page and the guide page show the banner while it is set; End tour clears it (`Max-Age=0`).
+4. Never changes data: the tour route is GET-only and answers a redirect; the banner holds links, no form or button; the one
+   script (admitted by its sha256 under the existing CSP, no `unsafe-inline`) only outlines and scrolls, never clicks, focuses,
+   submits or fetches.
+5. The tour route decides through S1's `openRoleGuide` (C2): a role the person may not read is 403, an unknown task or step 404,
+   and neither sets the cookie. A return link must be a same-origin `/?` path.
+
+## Decisions (one line each)
+- State in a cookie rather than the link alone, so a tour survives clicking through the real app (resumable).
+- A step whose anchor is not on the current screen says "This is not on this screen…" instead of guessing.
+- The board's destination `<select>` (`board.ts:528`) is a choice, not a button; it carries no action anchor in S2.
+- "Show me in Practice" waits for S3 (note §6); S2 tours run on the screens the person is on.
+
+## Controls (`test/evidence/LEARN-1-S2.expected-red.json`, 4)
+`learn-tour-script-clicks` · `learn-tour-open-redirect` · `learn-tour-end-keeps-cookie` · `learn-tour-command-button-unanchored`.
+EXPECTED_RED_RESULT
+
+## Gates
+GATES_RESULT
+- Full CI: not dispatched (instruction); rides an integration train after S1.
+
+## Test it yourself
+1. `node --import tsx --test test/unit/learn-tour.test.ts` (6 tests, under a minute).
+2. `corepack pnpm dev`, open `/?guide=admin`, find **Create Legal entity**, press **Show me**: the Companies list opens with the
+   banner and the Companies link outlined. Press **Next step** through the fields to **Press Create**; on the form the Save button
+   is outlined. Nothing is saved unless you press Save yourself.
+3. Open another page, then `/?guide`: the banner is still there at the same step. Press **End tour**: it is gone everywhere.
+4. `/?guideTour=task:northstar.app:operation.legal_entity_create&role=nobody&step=0` answers 403.
+
+## Filed
+- "Show me" opens in Practice once S3 lands; tours for the signed-in pilot route with S1's.
+
+```record-claim
+RECORD_CLAIM
+```
