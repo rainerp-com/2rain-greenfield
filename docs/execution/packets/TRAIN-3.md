@@ -1,7 +1,7 @@
 # TRAIN-3 - integration train: 4 packets (1 migration), stacked on TRAIN-2 (#270)
 
-Status: LOCAL GREEN (CI not yet dispatched)
-CI tier: full (pending)
+Status: CI RUNNING
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48690968127
 
 Branch `packet/TRAIN-3` cut from `origin/packet/TRAIN-2` `72a9839de` (TRAIN-2's
 UI-POLISH-1 revert kept). TRAIN-2 full run
@@ -82,7 +82,7 @@ Pins (PIN RULE):
   `declared-list` (list search total) 2/2.
 - `check-expected-red` (validate): OK, 1912 entries in 150 manifests, including ROLLUPS-S1 (6),
   DRAFTER-COVERAGE-S1 (3), LINK-SET-LATER-S2 (18).
-- Full CI: pending.
+- Full CI: [48690968127](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48690968127) at `00edc24b5`: running. Later commits are records only.
 
 ## Decisions
 - Drops after the first push: `revert -m 1` (no force push), tail first.
