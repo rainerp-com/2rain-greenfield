@@ -927,6 +927,81 @@ test(
               );
             },
           );
+          await t.test(
+            'TRAIN-8 (CLOSE-1 landing 5): Close reads the real count: every missing document is an exception bound by the digest',
+            async () => {
+              // CLOSE-1's findings (0152 ledger_close_findings) over THIS
+              // world's real count, where documents are missing: the count,
+              // the exception keys and the digest Close compares with the
+              // person's acknowledgement come from the real answer's
+              // missing[].count and rows[].seek.
+              const day = offset(0);
+              const client = await pool.connect();
+              try {
+                await client.query(
+                  "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false),set_config('north_star.principal_id',$3,false)",
+                  [...scope, full],
+                );
+                const ask = [COMPANY, ctx.release, ctx.fence, await epoch()];
+                const raw = (
+                  await client.query<{
+                    answer: {
+                      kind: string;
+                      missing: { count: number }[];
+                      rows: { seek: unknown }[];
+                    } | null;
+                  }>(
+                    'SELECT platform.ledger_posting_coverage($1,$2,$3,$4,$5::date,$6::date,NULL,50) AS answer',
+                    [...ask, FROM, day],
+                  )
+                ).rows[0]!.answer;
+                assert.equal(raw?.kind, 'coverage', JSON.stringify(raw));
+                const count = raw!.missing.reduce((n, m) => n + m.count, 0);
+                assert.ok(
+                  count >= 1 && count <= 50,
+                  `the world has ${count} missing documents; the test needs 1 to 50`,
+                );
+                const keys = raw!.rows.map((row) => row.seek);
+                assert.equal(keys.length, count);
+                for (const key of keys)
+                  assert.ok(
+                    Array.isArray(key) && key.length === 2,
+                    `a real seek key is not the two-part key Close binds: ${JSON.stringify(key)}`,
+                  );
+                const findings = (
+                  await client.query<{ findings: Record<string, unknown> }>(
+                    'SELECT north_star_internal.ledger_close_findings($1,$2,$3,$4,NULL,$5::date,$6::date) AS findings',
+                    [...ask, FROM, day],
+                  )
+                ).rows[0]!.findings;
+                assert.equal(
+                  findings.coverage,
+                  'known',
+                  `Close did not read the real count as known: ${JSON.stringify(findings)}`,
+                );
+                assert.equal(findings.exceptionCount, count);
+                assert.deepEqual(
+                  findings.exceptions,
+                  keys,
+                  'Close did not list the real missing documents as its exceptions',
+                );
+                const expected = (
+                  await client.query<{ digest: string }>(
+                    "SELECT encode(sha256(convert_to(jsonb_build_object('company',$1::uuid,'from',$2::date,'through',$3::date,'exceptions',$4::jsonb)::text,'UTF8')),'hex') AS digest",
+                    [COMPANY, FROM, day, JSON.stringify(keys)],
+                  )
+                ).rows[0]!.digest;
+                assert.equal(
+                  findings.digest,
+                  expected,
+                  'the digest Close asks the person to acknowledge does not bind the real exception keys',
+                );
+              } finally {
+                await client.query('RESET ALL').catch(() => undefined);
+                client.release();
+              }
+            },
+          );
         } finally {
           await reader.end();
           await runtime.close();

@@ -386,6 +386,57 @@
           "expected": "the close did not keep the acknowledged exception set on its audit row"
         }
       ]
+    },
+    {
+      "name": "close-one-writer-catalogue",
+      "claim": "CLOSE-1 confirm 5 (TRAIN-8): the route table's catalogue check sees any routine besides the writer that writes journal entries, lines or balances.",
+      "file": "db/migrations/0152_ledger_books_close.sql",
+      "original": "-- The direction of a move, the second guard of Close's and Reopen's own named",
+      "replacement": "CREATE FUNCTION north_star_internal.close_stray_writer() RETURNS void LANGUAGE sql AS $$ DELETE FROM platform.ledger_lines WHERE false $$;\n-- The direction of a move, the second guard of Close's and Reopen's own named",
+      "test": {
+        "files": ["test/postgres/ledger-close.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-close.test.ts",
+          "name": "nothing posts into a closed date: the writer is the one route and refuses every kind",
+          "expected": "a routine other than the writer writes the journal"
+        }
+      ]
+    },
+    {
+      "name": "close-real-coverage-seek",
+      "claim": "CLOSE-1 landing 5 (TRAIN-8): Close binds the real count's rows[].seek keys as its exceptions; read under another name they are lost.",
+      "file": "db/migrations/0152_ledger_books_close.sql",
+      "original": "SELECT coalesce(jsonb_agg(r->'seek' ORDER BY n), '[]') INTO exceptions",
+      "replacement": "SELECT coalesce(jsonb_agg(r->'key' ORDER BY n), '[]') INTO exceptions",
+      "test": {
+        "files": ["test/postgres/ledger-posting-coverage.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-posting-coverage.test.ts",
+          "name": "TRAIN-8 (CLOSE-1 landing 5): Close reads the real count: every missing document is an exception bound by the digest",
+          "expected": "Close did not list the real missing documents as its exceptions"
+        }
+      ]
+    },
+    {
+      "name": "close-real-coverage-count",
+      "claim": "CLOSE-1 landing 5 (TRAIN-8): Close reads the real count's missing[].count; read under another name the count is unknown and Close never works.",
+      "file": "db/migrations/0152_ledger_books_close.sql",
+      "original": "SELECT coalesce(sum((m->>'count')::bigint), 0) INTO missing",
+      "replacement": "SELECT coalesce(sum((m->>'total')::bigint), 0) INTO missing",
+      "test": {
+        "files": ["test/postgres/ledger-posting-coverage.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-posting-coverage.test.ts",
+          "name": "TRAIN-8 (CLOSE-1 landing 5): Close reads the real count: every missing document is an exception bound by the digest",
+          "expected": "Close did not read the real count as known"
+        }
+      ]
     }
   ]
 }

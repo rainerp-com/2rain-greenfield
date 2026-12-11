@@ -255,6 +255,15 @@ test(
                   AND $8 = 50 AND $7 IS NULL
              $$`,
             );
+          // TRAIN-8 (CLOSE-1 landing condition 5): on the merged tree the real
+          // count exists (ACCT-DOC-COVERAGE, 0147); keep its definition so one
+          // subtest closes on it instead of the fixture.
+          const realCoverage = (
+            await pool.query<{ def: string }>(
+              'SELECT pg_get_functiondef($1::regprocedure) AS def',
+              [COVERAGE_SIGNATURE],
+            )
+          ).rows[0]!.def;
           await installCoverage();
           const seek = (day: string) => [
             'CAD',
@@ -1729,6 +1738,49 @@ test(
                   /ledger\.closedBooks/u,
                   `route ${route[0]} is refused for another reason than the date`,
                 );
+              }
+            },
+          );
+          await t.test(
+            'TRAIN-8: close runs on the real posting coverage count: nothing missing, admitted with no exceptions',
+            async () => {
+              const real = await company('2025-01-01');
+              await pool.query(realCoverage);
+              try {
+                const findings = (await review(closer, real, '2025-01-31'))
+                  ?.findings as Record<string, unknown> | undefined;
+                assert.equal(
+                  findings?.coverage,
+                  'known',
+                  `the real count was not read as known: ${JSON.stringify(findings)}`,
+                );
+                assert.equal(findings?.exceptionCount, 0);
+                const outcome = await as(
+                  closer,
+                  async (client) => {
+                    await client.query('BEGIN');
+                    const applied = await applyIn(client, {
+                      who: closer,
+                      company: real,
+                      args: { date: '2025-01-31', expectedPrior: '' },
+                    });
+                    const rows =
+                      applied === 'admitted' ? await events(client, real) : [];
+                    return { applied, rows };
+                  },
+                  owner,
+                );
+                assert.equal(
+                  outcome.applied,
+                  'admitted',
+                  `a close on the real coverage count was refused: ${outcome.applied}`,
+                );
+                assert.deepEqual(
+                  outcome.rows.map(({ count, digest }) => ({ count, digest })),
+                  [{ count: 0, digest: null }],
+                );
+              } finally {
+                await installCoverage();
               }
             },
           );
