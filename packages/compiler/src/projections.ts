@@ -2863,8 +2863,24 @@ function agentDiscoveryPayload(
     schemaVersion: payloadSchemaVersions[PROJECTION_FAMILY_IDS.agentDiscovery],
     surfaces: packageRevision.surfaces.map((surface) => surface.surfaceId),
     toolIds: [...OPERATIONS_AGENT_TOOL_IDS],
+    // The declared marker: each withheld operation by name and reason, so the
+    // activation parity check excludes exactly these (OO-2a round 2). Absent
+    // when nothing is withheld, so other releases' payloads are unchanged.
+    ...(withheld.size > 0
+      ? {
+          withheldOperations: [...withheld]
+            .sort(compare)
+            .map((operationId) => ({
+              operationId,
+              reason: AGENT_WITHHELD_NOT_YET_EXECUTABLE,
+            })),
+        }
+      : {}),
   };
 }
+
+/** The one reason an operation is withheld from agent discovery today. */
+export const AGENT_WITHHELD_NOT_YET_EXECUTABLE = 'notYetExecutable';
 
 /**
  * OO-2a: operations the release declares but no executor runs yet stay out of

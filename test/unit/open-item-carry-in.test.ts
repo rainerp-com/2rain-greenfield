@@ -16,7 +16,10 @@ import {
   OPEN_ITEM_ISSUE_CAPABILITY as ISSUE_CAPABILITY,
 } from '../../packages/canonical-model/src/index.js';
 import { engineTransitionMoves } from '../../packages/canonical-model/src/engine-transition-moves.js';
-import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import {
+  AGENT_WITHHELD_NOT_YET_EXECUTABLE,
+  PROJECTION_FAMILY_IDS,
+} from '../../packages/compiler/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
 import {
@@ -25,6 +28,11 @@ import {
   registeredCapabilityIdsFromOperationCatalog,
 } from '../../packages/postgres-provider/src/capability-operation-executor-factory.js';
 import { pinnedCatalog } from '../../packages/operations-agent/src/catalog.js';
+import {
+  assertAgentOperationsPlannable,
+  parseCompiledApplication,
+  type ParsedRelease,
+} from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import {
   AuthenticatedRequestRuntimeEntryAdapter,
@@ -49,6 +57,7 @@ import {
   NOTE_ORIGINAL_GROSS,
   note,
   operation,
+  installableOpenItems,
   openItemAuthored,
   openItemCustomized,
   type Authored,
@@ -576,5 +585,134 @@ test('the assistant is not offered the carry-in until it can execute (OO-2b)', a
       ({ operationId }) => operationId === CARRY_IN_NOTE,
     ),
     'the declared carry-in left the operation catalog',
+  );
+});
+
+/** The carry-in fixture as activation parses it (install, swap, Customize). */
+const carryInParsed = (): ParsedRelease => {
+  const { authored, bindings } = openItemAuthored({
+    posting: true,
+    carryIn: true,
+  });
+  return parseCompiledApplication(installableOpenItems(authored, bindings))
+    .application;
+};
+/** The release with its agent discovery payload rewritten (unit-only forgery). */
+const withDiscovery = (
+  release: ParsedRelease,
+  edit: (profile: Authored) => void,
+): ParsedRelease => {
+  const { compiled } = release;
+  const family = compiled.bundle.releaseManifest.projections.find(
+    (p) => p.familyId === PROJECTION_FAMILY_IDS.agentDiscovery,
+  )!;
+  const manifest = compiled.bundle.artifacts.find(
+    (a) => a.contentHash === family.artifactRoot,
+  )!;
+  const chunk = (
+    JSON.parse(new TextDecoder().decode(manifest.canonicalBytes)) as {
+      chunks: { contentHash: string }[];
+    }
+  ).chunks[0]!;
+  const artifacts = compiled.bundle.artifacts.map((artifact) => {
+    if (artifact.contentHash !== chunk.contentHash) return artifact;
+    const profile = JSON.parse(
+      new TextDecoder().decode(artifact.canonicalBytes),
+    ) as Authored;
+    edit(profile);
+    return {
+      ...artifact,
+      canonicalBytes: new TextEncoder().encode(JSON.stringify(profile)),
+    };
+  });
+  return {
+    ...release,
+    compiled: { ...compiled, bundle: { ...compiled.bundle, artifacts } },
+  };
+};
+
+test('a release declaring the carry-in passes the activation parity check: the withholding is a declared marker', () => {
+  // Without the marker (the round-1 tree) this refuses activation: the skip
+  // is the marker's, not the operation name's (control oo-2a-withheld-marker).
+  const release = carryInParsed();
+  assert.doesNotThrow(
+    () => assertAgentOperationsPlannable(release),
+    'activation refuses the carry-in release',
+  );
+  const discovery = carryInRelease()('agentDiscoveryPayload');
+  assert.deepEqual(
+    discovery.withheldOperations,
+    [
+      {
+        operationId: CARRY_IN_NOTE,
+        reason: AGENT_WITHHELD_NOT_YET_EXECUTABLE,
+      },
+    ],
+    'agent discovery declares no withholding of the carry-in',
+  );
+  // A release without a carry-in declares no marker: its payload is unchanged.
+  const { authored, bindings } = openItemAuthored({ posting: true });
+  const plain = (
+    compiled(authored, bindings).bundle as unknown as {
+      artifacts: { canonicalBytes: Uint8Array }[];
+    }
+  ).artifacts
+    .map(
+      (artifact) =>
+        JSON.parse(
+          new TextDecoder().decode(artifact.canonicalBytes),
+        ) as Authored,
+    )
+    .find((payload) => payload.kind === 'agentDiscoveryPayload')!;
+  assert.equal(Object.hasOwn(plain, 'withheldOperations'), false);
+});
+
+test('every operation the marker does not name is still checked, and a marker is only a declared not-yet-executable withholding', () => {
+  const release = carryInParsed();
+  // Another operation missing from discovery still refuses activation.
+  assert.throws(
+    () =>
+      assertAgentOperationsPlannable(
+        withDiscovery(release, (profile) => {
+          profile.operations = (profile.operations as Authored[]).filter(
+            ({ operationId }) => operationId !== ISSUE_NOTE,
+          );
+        }),
+      ),
+    new RegExp(
+      `cannot plan and read back declared operation ${ISSUE_NOTE.replaceAll('.', '\\.')}`,
+      'u',
+    ),
+    'an operation outside the marker went unchecked',
+  );
+  // A marker with another reason is refused.
+  assert.throws(
+    () =>
+      assertAgentOperationsPlannable(
+        withDiscovery(release, (profile) => {
+          profile.withheldOperations = [
+            { operationId: CARRY_IN_NOTE, reason: 'hidden' },
+          ];
+        }),
+      ),
+    /not a declared not-yet-executable withholding/u,
+    'a marker with another reason was honoured',
+  );
+  // A marker on an operation the assistant is still offered is refused.
+  assert.throws(
+    () =>
+      assertAgentOperationsPlannable(
+        withDiscovery(release, (profile) => {
+          profile.withheldOperations = [
+            ...((profile.withheldOperations as Authored[] | undefined) ?? []),
+            {
+              operationId: ISSUE_NOTE,
+              reason: AGENT_WITHHELD_NOT_YET_EXECUTABLE,
+            },
+          ];
+        }),
+      ),
+    /not a declared not-yet-executable withholding/u,
+    'a marker on an operation the assistant is offered was honoured',
   );
 });
