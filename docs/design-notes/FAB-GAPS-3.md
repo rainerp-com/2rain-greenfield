@@ -1,5 +1,7 @@
 # FAB-GAPS-3 · Project planning with phases, built entirely in Customize, with the live roll-up
 
+Status: AMENDED (design read applied)
+
 Design note and slice plan only; no product code. Cloud lane, 2026-12-10; **AMENDED 2026-12-11** by the design read
 (`docs/execution/reviews/FAB-GAPS-3-DESIGN-design-read.md`, BUILD WITH AMENDMENTS; amendments A1-A22 folded in place,
 index in §11). Base `origin/main` `aae9fe1a` (migration top `0137`). Record: `docs/execution/packets/FAB-GAPS-3-DESIGN.md`.
@@ -266,7 +268,32 @@ Doors (all re-baselined pre-tenant, ADR-0066; they close at the first tenant): F
 the canonical declaration; F2's `stages` key; F5's `readCost` permission and its grant; F7's member shape and
 `time_line_feeds` table.
 
-## 11. Amendment index (design read 2026-12-11)
+## 11. Amendments applied (design read 2026-12-11)
 
-A1 §1, §9 · A2-A4 §2 · A5-A7 §3 · A8-A12 §5 · A13-A14 §6 · A15-A20 §7 · A21 §8 · A22 §7 · record fixes: §0 item 6,
-§10 doors, citations (Q12 removed; `0101:20-33`; `filtered-aggregates.ts:160-261`, `:42-46`).
+All 22 amendments of `docs/execution/reviews/FAB-GAPS-3-DESIGN-design-read.md` applied.
+
+| Amendment | What | Section |
+| --- | --- | --- |
+| A1 | ROLLUPS-S1 + FAB-GAPS-2 preconditions; base per ruling = integration train | §1, §9 |
+| A2 | Insert table keyed by (capability ID, variant): docgen create vs bill | §2 |
+| A3 | Line fill classified (`none` or `entities {targetLineEntity}`), proven by test | §2 |
+| A4 | Default `unknown` + unit test refuses unclassified; C-F1c; every capability listed | §2 |
+| A5 | Each stage-moving capability proven to lock the parent, else display only | §3 |
+| A6 | Retired stage refused at publish | §3 |
+| A7 | F2 owns `stages` + `childLifecycles`; CROSS-RECORD S2 reuses | §3 |
+| A8 | Closed head revisions only; no void / Q12 / approvedOnly | §5 |
+| A9 | Reuse `timeEntries` catalog; no `timeBlocks` | §5, §7 |
+| A10 | Set-based roll-up read bounded by `maximumLines` | §5 |
+| A11 | Roll-up sums seconds, divides once; rounding control | §5 |
+| A12 | Definer returns NULL; Hidden; roll-up withheld whole; args from release | §5, §6 |
+| A13 | F5 mints `readCost`, gates cost display; control | §6 |
+| A14 | `readCost` owner named (F5) | §6 |
+| A15 | F7 row in F1 table; line-maximum control | §2, §7 |
+| A16 | Fed-once table named | §7 |
+| A17 | Server-only line table enforced | §7 |
+| A18 | Stated-bound entries skipped; TIME-CLOCK slice 2 owns correct | §7 |
+| A19 | Stale-line guard | §7 |
+| A20 | Reader rung, currency, rounding, missing rate | §7 |
+| A21 | In-app assistant limits as owner settings, Recommended preset | §8 |
+| A22 | F8 held (D4 reversal, migration, form/drafter, frozen markup) | §7 |
+| Record fixes | §0 item 6 billing; §10 F4 shape; citations (Q12; 0101:20-33; 160-261; 42-46) | §0, §10, §2-§6 |

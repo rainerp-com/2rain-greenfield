@@ -1,6 +1,6 @@
 # FAB-GAPS-3-DESIGN — project planning with phases through Customize, with the live roll-up, designed
 
-Status: AMENDED (design read BUILD WITH AMENDMENTS, A1-A22 folded; F8 held)
+Status: AMENDED (design read applied)
 CI tier: none (docs only)
 Design only, no product code · no Critical path touched · no migration · stops: none. Base `origin/main` `aae9fe1a`.
 Design note: [`docs/design-notes/FAB-GAPS-3.md`](../../design-notes/FAB-GAPS-3.md). Source: `FAB-PROJECT-GAPS.md` and
