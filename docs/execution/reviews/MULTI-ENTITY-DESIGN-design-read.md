@@ -139,3 +139,7 @@ FOR THE OWNER
 
 ## Orchestrator ruling (2026-12-11)
 GO for ME-1..ME-4 with the amendments; ME-5..ME-8 HOLD until a one-page addendum reconciles them with GL-CLOSE-FX and amendment 20's gates are met (the addendum is written after the owner's FX D1 answer). Wave 1 launched now from origin/packet/TRAIN-3: ME-2a COMPANY-ACCESS-WALK, ME-3a LEDGER-DIMENSIONS (writer slot), ME-1a HOME-CURRENCY (only as far as it needs no exchange rates; if the GL-CLOSE-FX read makes home currency part of an FX packet or the D1 signature, the lane STOPs). Accountant (foreign company translation, intercompany GST, consolidation without posted eliminations) and lawyer (sharing customer records across companies) questions recorded.
+
+## Owner decision addendum (2026-12-11)
+Owner reply 2026-12-11 ~03:03Z, verbatim: "Yes, all as recommended" (answering: "Do you approve converting foreign-currency amounts into Canadian dollars, and the other four calls?").
+D1 SIGNED (see GL-CLOSE-FX-DESIGN ruling addendum). ME-1a HOME-CURRENCY no longer depends on an unsigned decision: build it. The ME-5..ME-8 addendum reconciling with GL-CLOSE-FX may now be written.
