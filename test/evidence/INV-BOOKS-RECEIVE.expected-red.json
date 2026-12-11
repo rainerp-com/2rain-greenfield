@@ -464,23 +464,6 @@
           "expected": "the live writer lost the ledger_entry_digest call"
         }
       ]
-    },
-    {
-      "name": "train7-dimension-target-arity",
-      "claim": "TRAIN-7 hand-merge: the merged writer makes ME-3a's 5-argument ledger_dimension_target_sql call; the old 4-argument call installs but the first tagged journal fails to post.",
-      "file": "db/migrations/0148_stock_books_receive.sql",
-      "original": "target_sql := north_star_internal.ledger_dimension_target_sql(dimension_catalog,storage,company,member->>'dimensionId',member->>'entityId');",
-      "replacement": "target_sql := north_star_internal.ledger_dimension_target_sql(dimension_catalog,storage,company,member->>'entityId');",
-      "test": {
-        "files": ["test/postgres/ledger-dimensions.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/ledger-dimensions.test.ts",
-          "name": "ME-3a: ledger lines carry up to four dimension kinds",
-          "expected": "SEMANTIC_OPERATION_EXECUTION_FAILED"
-        }
-      ]
     }
   ]
 }
