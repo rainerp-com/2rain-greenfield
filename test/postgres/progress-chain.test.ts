@@ -1,4 +1,4 @@
-// postgres-suite: postgres-3 (estimate 60 s)
+// postgres-suite: postgres-64 (estimate 150 s)
 // P2P-2 PROGRESS-CHAIN through the generic operation gateway, on two unrelated
 // declared chains (design read amendment 2): billable = received - returned,
 // a credit gives billed back, a receipt correction never takes received below
@@ -73,11 +73,7 @@ for (const names of [SALES_CHAIN, FABRICATOR_CHAIN] as ChainNames[]) {
                 values,
                 relations,
               });
-              assert.equal(
-                result.outcome,
-                'succeeded',
-                JSON.stringify(result),
-              );
+              assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
               return recordId;
             };
             const header = (type: string, company: string = COMPANY) =>
@@ -186,7 +182,7 @@ for (const names of [SALES_CHAIN, FABRICATOR_CHAIN] as ChainNames[]) {
             };
 
             await t.test(
-              'billable is received less returned (I4)',
+              'billable is received less returned (I4)' + ' / ' + label,
               async () => {
                 const src = await order();
                 await post(kinds.receive, src, '100');
@@ -215,7 +211,9 @@ for (const names of [SALES_CHAIN, FABRICATOR_CHAIN] as ChainNames[]) {
               },
             );
             await t.test(
-              'a receipt correction never takes received below billed (I9)',
+              'a receipt correction never takes received below billed (I9)' +
+                ' / ' +
+                label,
               async () => {
                 const src = await order();
                 await post(kinds.receive, src, '80');
@@ -236,7 +234,7 @@ for (const names of [SALES_CHAIN, FABRICATOR_CHAIN] as ChainNames[]) {
               },
             );
             await t.test(
-              'returned never exceeds received',
+              'returned never exceeds received' + ' / ' + label,
               async () => {
                 const src = await order();
                 await post(kinds.receive, src, '5');
@@ -253,7 +251,7 @@ for (const names of [SALES_CHAIN, FABRICATOR_CHAIN] as ChainNames[]) {
               },
             );
             await t.test(
-              'a credit gives billed back and never below zero',
+              'a credit gives billed back and never below zero' + ' / ' + label,
               async () => {
                 const src = await order();
                 await post(kinds.receive, src, '50');
@@ -264,6 +262,7 @@ for (const names of [SALES_CHAIN, FABRICATOR_CHAIN] as ChainNames[]) {
                 assert.match(
                   await refusedPost(kinds.bill, src, '1'),
                   /PROGRESS_QUANTITY_EXCEEDED/u,
+                  'a bill passed billable',
                 );
                 // Undoing the credit would bill 60 of 50 received.
                 assert.match(
@@ -286,7 +285,9 @@ for (const names of [SALES_CHAIN, FABRICATOR_CHAIN] as ChainNames[]) {
               },
             );
             await t.test(
-              'a return after billing is admitted and shows billed above billable',
+              'a return after billing is admitted and shows billed above billable' +
+                ' / ' +
+                label,
               async () => {
                 const src = await order();
                 await post(kinds.receive, src, '30');
@@ -300,6 +301,7 @@ for (const names of [SALES_CHAIN, FABRICATOR_CHAIN] as ChainNames[]) {
                 assert.match(
                   await refusedPost(kinds.bill, src, '1'),
                   /PROGRESS_QUANTITY_EXCEEDED/u,
+                  'a bill passed billable',
                 );
                 await post(kinds.credit, src, '10');
                 assert.deepEqual(await staged('billed', src), {
@@ -310,7 +312,9 @@ for (const names of [SALES_CHAIN, FABRICATOR_CHAIN] as ChainNames[]) {
               },
             );
             await t.test(
-              'two bills for the last units: exactly one issues',
+              'two bills for the last units: exactly one issues' +
+                ' / ' +
+                label,
               async () => {
                 const src = await order();
                 await post(kinds.receive, src, '5');
@@ -325,7 +329,7 @@ for (const names of [SALES_CHAIN, FABRICATOR_CHAIN] as ChainNames[]) {
                 assert.equal(
                   outcomes.filter((o) => o === null).length,
                   1,
-                  JSON.stringify(outcomes),
+                  'two bills spent the same units',
                 );
                 assert.match(
                   outcomes.find((o) => o !== null) ?? '',
@@ -335,7 +339,7 @@ for (const names of [SALES_CHAIN, FABRICATOR_CHAIN] as ChainNames[]) {
               },
             );
             await t.test(
-              'source edits keep chained consumption coherent',
+              'source edits keep chained consumption coherent' + ' / ' + label,
               async () => {
                 const src = await order('10');
                 await post(kinds.receive, src, '10');
@@ -359,7 +363,9 @@ for (const names of [SALES_CHAIN, FABRICATOR_CHAIN] as ChainNames[]) {
               },
             );
             await t.test(
-              'a foreign source and an unknown source refuse alike',
+              'a foreign source and an unknown source refuse alike' +
+                ' / ' +
+                label,
               async () => {
                 const south = randomUUID();
                 await world.invoke('legal_entity_create', {

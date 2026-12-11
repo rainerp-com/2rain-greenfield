@@ -1,0 +1,144 @@
+{
+  "version": 1,
+  "packet": "P2P-2",
+  "entries": [
+    {
+      "name": "p2p2-reduce-links-lower-the-cap",
+      "claim": "I4: a chained cap subtracts its reduceLinkIds' net, so a returned unit is never billable.",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "cap := base_after - north_star_internal.progress_chain_net(t,e,company,touched.id,measure#>'{cap,reduceLinkIds}',NULL);",
+      "replacement": "cap := base_after;",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "billable is received less returned (I4) / sales chain",
+          "expected": "a returned unit was billed"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "billable is received less returned (I4) / fabricator chain",
+          "expected": "a returned unit was billed"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-floor-below-consumed",
+      "claim": "I9: lowering a chained cap's linkIds net below live consumption is refused (PROGRESS_FLOOR_BELOW_CONSUMED).",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "IF base_after < base_before AND used > cap THEN RAISE EXCEPTION 'PROGRESS_FLOOR_BELOW_CONSUMED'; END IF;",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a receipt correction never takes received below billed (I9) / sales chain",
+          "expected": "a correction left billed above received"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a receipt correction never takes received below billed (I9) / fabricator chain",
+          "expected": "a correction left billed above received"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-chained-cap-enforced",
+      "claim": "Raising consumption of a chained measure above its cap is refused under the source line lock, including an undone credit.",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "IF used > used_before AND used > cap THEN RAISE EXCEPTION 'PROGRESS_QUANTITY_EXCEEDED'; END IF;",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "billable is received less returned (I4) / sales chain",
+          "expected": "a returned unit was billed"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "returned never exceeds received / sales chain",
+          "expected": "more came back than was received"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a credit gives billed back and never below zero / sales chain",
+          "expected": "a bill passed billable"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a return after billing is admitted and shows billed above billable / sales chain",
+          "expected": "a bill passed billable"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "two bills for the last units: exactly one issues / sales chain",
+          "expected": "two bills spent the same units"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "billable is received less returned (I4) / fabricator chain",
+          "expected": "a returned unit was billed"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "returned never exceeds received / fabricator chain",
+          "expected": "more came back than was received"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a credit gives billed back and never below zero / fabricator chain",
+          "expected": "a bill passed billable"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a return after billing is admitted and shows billed above billable / fabricator chain",
+          "expected": "a bill passed billable"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "two bills for the last units: exactly one issues / fabricator chain",
+          "expected": "two bills spent the same units"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-reader-subtracts-returns",
+      "claim": "The staging reader shows the same chained cap the allocation check enforces.",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "IF measure#>'{cap,reduceLinkIds}' ? posted.link_id THEN cap := cap - posted.quantity; END IF;",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "billable is received less returned (I4) / sales chain",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a return after billing is admitted and shows billed above billable / sales chain",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "billable is received less returned (I4) / fabricator chain",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a return after billing is admitted and shows billed above billable / fabricator chain",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    }
+  ]
+}
