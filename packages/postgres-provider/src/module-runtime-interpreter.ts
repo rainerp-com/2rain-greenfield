@@ -1405,13 +1405,25 @@ export class PostgresModuleRuntimeInterpreter
       async (client) => {
         const scope = await this.#openLineFill(client, request);
         return withModuleRuntimeRole(client, async () => {
-          await assertLineFillEmpty(
-            client,
-            scope,
-            request.binding,
-            request.recordId,
-          );
-          return readLineFillPreview(client, request, scope);
+          // BOM-2: an append is refused only by a live fill of this source image.
+          if (request.binding.mode !== 'append')
+            await assertLineFillEmpty(
+              client,
+              scope,
+              request.binding,
+              request.recordId,
+            );
+          const preview = await readLineFillPreview(client, request, scope);
+          if (request.binding.mode === 'append')
+            await assertLineFillEmpty(
+              client,
+              scope,
+              request.binding,
+              request.recordId,
+              null,
+              preview.source,
+            );
+          return { rows: preview.rows, input: preview.input };
         });
       },
     );
@@ -1536,12 +1548,13 @@ export class PostgresModuleRuntimeInterpreter
         if (channel === 'WORKFLOW')
           await assertWorkflowWriteFence(client, writer, this.#workflowRunId);
         return withModuleRuntimeRole(client, async () => {
-          await assertLineFillEmpty(
-            client,
-            scope,
-            request.binding,
-            request.recordId,
-          );
+          if (binding.mode !== 'append')
+            await assertLineFillEmpty(
+              client,
+              scope,
+              request.binding,
+              request.recordId,
+            );
           const preview = await readLineFillPreview(
             client,
             request,
@@ -1563,6 +1576,16 @@ export class PostgresModuleRuntimeInterpreter
           });
           if (canonicalize(preview.input) !== canonicalize(input))
             throw new LineFillRefusal('lineFill.stalePreview');
+          // Read under the target header lock the fill holds (#openLineFill).
+          if (binding.mode === 'append')
+            await assertLineFillEmpty(
+              client,
+              scope,
+              request.binding,
+              request.recordId,
+              null,
+              preview.source,
+            );
           const line = requiredEntity(scope.storage, binding.targetLineEntity);
           const generated: string[] = [];
           for (const row of preview.rows) {
@@ -1648,6 +1671,10 @@ export class PostgresModuleRuntimeInterpreter
             targetId: recordId,
             lineEntity: binding.targetLineEntity,
             lines: generated,
+            // BOM-2: the claim records the source image an append came from.
+            ...(binding.mode === 'append'
+              ? { source: { id: preview.source.id, digest: preview.source.digest } }
+              : {}),
           };
           const command = acceptedCommand(
             {
@@ -3004,6 +3031,12 @@ export class PostgresModuleRuntimeInterpreter
   }
 }
 
+/** BOM-2: the source record and a digest of its header and line revisions. */
+interface LineFillSource {
+  id: string;
+  digest: string;
+}
+
 interface LineFillScope {
   storage: StorageTargetPayloadV1;
   company: string;
@@ -3047,6 +3080,10 @@ async function assertLineFillEmpty(
   fill: { targetEntity: string; id: string },
   targetId: string,
   restoringInvocation: string | null = null,
+  // BOM-2: an append (or a restore of an appended line) is refused only by a
+  // live fill of the same source image, or of an unknown one (an older or
+  // empty-only fill, whose claim records no source).
+  source: LineFillSource | null = null,
 ) {
   // A restore changes its line without updating the header. A transaction-wide
   // snapshot could still see the line as archived after waiting for that header.
@@ -3059,8 +3096,18 @@ async function assertLineFillEmpty(
     `SELECT line_entity, array_agg(line_id) AS ids
        FROM north_star_internal.line_fill_claims($1,$2,$3,$4)
       WHERE invocation_id IS DISTINCT FROM $5::uuid
+        AND ($6::uuid IS NULL OR source_id IS NULL
+          OR (source_id = $6::uuid AND source_digest = $7::text))
       GROUP BY line_entity`,
-    [scope.company, fill.targetEntity, targetId, fill.id, restoringInvocation],
+    [
+      scope.company,
+      fill.targetEntity,
+      targetId,
+      fill.id,
+      restoringInvocation,
+      source?.id ?? null,
+      source?.digest ?? null,
+    ],
   );
   for (const claim of claims.rows) {
     const entity = scope.storage.entities.find(
@@ -3093,6 +3140,8 @@ async function assertRestorableLineFill(
     target_id: string;
     fill_id: string;
     invocation_id: string;
+    source_id: string | null;
+    source_digest: string | null;
   }>('SELECT * FROM north_star_internal.line_fill_generation($1,$2,$3)', [
     company,
     entity.entityId,
@@ -3120,6 +3169,9 @@ async function assertRestorableLineFill(
     { targetEntity: claim.target_entity, id: claim.fill_id },
     claim.target_id,
     claim.invocation_id,
+    claim.source_id && claim.source_digest
+      ? { id: claim.source_id, digest: claim.source_digest }
+      : null,
   );
 }
 
@@ -3127,9 +3179,10 @@ async function readLineFillPreview(
   client: PoolClient,
   request: LineFillRequest,
   scope: LineFillScope,
-): Promise<LineFillPreview> {
+): Promise<LineFillPreview & { source: LineFillSource }> {
   const { binding, recordId } = request;
   const { storage, company, header, template } = scope;
+  const round = binding.round ?? 'halfUp';
   if (
     !binding.allowedStates.some((s) => s === header.values[binding.stateField])
   )
@@ -3140,7 +3193,28 @@ async function readLineFillPreview(
     ? template.values[binding.scale.sourceBatchField]
     : '1';
   // Check the two header operands even for an empty template or an unscaled map.
-  scaledLineValue('0', quantity, batch, 0);
+  scaledLineValue('0', quantity, batch, 0, round);
+  // BOM-2 offset: copied whole numbers continue after the record's live lines.
+  // The target header is held FOR UPDATE, and line writers lock it first.
+  let offset = 0n;
+  if (binding.mode === 'append' && binding.offset) {
+    const lineEntity = requiredEntity(storage, binding.targetLineEntity);
+    const own = storage.relations.find(
+      (r) => r.relationId === binding.targetLines,
+    )!;
+    for (const row of await fillRecords(
+      client,
+      lineEntity,
+      company,
+      own.relationColumn.physicalName,
+      recordId,
+      '',
+    )) {
+      const value = rawRecord(lineEntity, row).values[binding.offset];
+      const n = value == null ? 0n : BigInt(String(value));
+      if (n > offset) offset = n;
+    }
+  }
   const source = requiredEntity(storage, binding.sourceLineEntity);
   const parent = storage.relations.find(
     (r) => r.relationId === binding.sourceLines,
@@ -3197,7 +3271,13 @@ async function readLineFillPreview(
             quantity,
             batch,
             field.bounds.scale ?? 0,
+            round,
           );
+        else if (pair.to === binding.offset && value != null)
+          value =
+            typeof value === 'number'
+              ? Number(BigInt(value) + offset)
+              : String(BigInt(String(value)) + offset);
         else if (
           typeof value === 'string' &&
           ['quantityFieldType', 'exactDecimalFieldType'].includes(
@@ -3235,6 +3315,15 @@ async function readLineFillPreview(
       }),
     )
     .digest('hex');
+  const sourceDigest = createHash('sha256')
+    .update(
+      canonicalize({
+        id: template.recordId,
+        revision: template.revision,
+        lines: sourceImage.map((l) => [l.id, l.revision]),
+      }),
+    )
+    .digest('hex');
   return {
     rows,
     input: {
@@ -3242,6 +3331,7 @@ async function readLineFillPreview(
       expectedRevision: header.revision,
       arguments: { previewDigest },
     },
+    source: { id: template.recordId, digest: sourceDigest },
   };
 }
 
