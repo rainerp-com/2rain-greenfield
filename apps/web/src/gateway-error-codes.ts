@@ -91,6 +91,7 @@ export type OperationMessageRef =
         | 'OPERATION_LEGAL_ENTITY_INACTIVE'
         | 'OPERATION_REFUSED'
         | 'OPERATION_SLIP_WAITING'
+        | 'OPERATION_STOCK_NOT_TAKEN'
         | 'OPERATION_STOCK_NOT_PREPARED'
         | 'OPERATION_STOCK_SHORT'
       >;
@@ -101,6 +102,7 @@ export type OperationMessageRef =
         | 'OPERATION_LEGAL_ENTITY_INACTIVE'
         | 'OPERATION_REFUSED'
         | 'OPERATION_SLIP_WAITING'
+        | 'OPERATION_STOCK_NOT_TAKEN'
         | 'OPERATION_STOCK_NOT_PREPARED'
         | 'OPERATION_STOCK_SHORT';
       readonly subject: string;
@@ -111,6 +113,7 @@ type SubjectlessOperationDiagnosticCode = Exclude<
   | 'OPERATION_LEGAL_ENTITY_INACTIVE'
   | 'OPERATION_REFUSED'
   | 'OPERATION_SLIP_WAITING'
+  | 'OPERATION_STOCK_NOT_TAKEN'
   | 'OPERATION_STOCK_NOT_PREPARED'
   | 'OPERATION_STOCK_SHORT'
 >;
@@ -187,6 +190,8 @@ export function operationMessageRef(error: unknown): OperationMessageRef {
       return { code: 'OPERATION_STOCK_SHORT', subject: error.code };
     if (error.code === 'LINE_STOCK_SLIP_WAITING')
       return { code: 'OPERATION_SLIP_WAITING', subject: error.code };
+    if (error.code === 'LINE_STOCK_NOT_SETTLED')
+      return { code: 'OPERATION_STOCK_NOT_TAKEN', subject: error.code };
     if (error.code === 'LINE_STOCK_DRAFT_REFUSED')
       return { code: 'OPERATION_STOCK_NOT_PREPARED', subject: error.code };
     if (

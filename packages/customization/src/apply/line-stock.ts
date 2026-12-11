@@ -15,6 +15,10 @@
 import { COMPANY_ACCESS_INDEX } from '@north-star/canonical-model';
 import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../../canonical-model/src/inventory-document-posting.js';
 import {
+  machineHasApproval,
+  takeMovesOf,
+} from '../../../canonical-model/src/line-stock.js';
+import {
   LINE_STOCK_DRAFT_CAPABILITY,
   deriveLineStockIds,
   lineEntityOfRelation,
@@ -79,11 +83,21 @@ export const LINE_STOCK_SENTENCES = Object.freeze({
     'These lines already take stock. Change that setting instead of adding another.',
   costObject: (record: string) =>
     `${record} needs a title field before it can carry stock costs.`,
+  // L14 (MFG block 9): the same rule as L11, met from the other order.
+  guardedMachine: (record: string, noun: string) =>
+    `${record}'s lifecycle keeps ${noun} in step with stock ("Lines take stock"), so another block cannot move it.`,
   unguardable: (record: string, block: string) =>
     `${record}'s lifecycle is also moved by ${block}, so stock cannot be kept in step with it. Remove that, or choose another record type.`,
-  // Slice 1 builds the button take, quantity only (design §10).
+  // Slices 1 and S2 build the button and the move take, quantity only.
   takeLater:
-    'Taking stock on a move or per line is coming soon; choose a button for now.',
+    'Taking stock per line is coming soon; choose a button or a move for now.',
+  // S2, L6 and L7 (design §7.1).
+  lifecycle: (noun: string) =>
+    `Add a lifecycle first, or choose to take ${noun} with a button or per line.`,
+  notAMove: (record: string) =>
+    `Choose moves of ${record}'s lifecycle for when stock is taken.`,
+  initialMove: (state: string) =>
+    `Stock cannot move on a move back to ${state}; choose a move forward.`,
   costLater: 'Stock with cost is coming soon; choose quantity only for now.',
   movesLater:
     'Moves that wait for stock are coming soon; leave them out for now.',
@@ -187,8 +201,9 @@ export function declareLineStock(
     )
       return invalid(LINE_STOCK_SENTENCES.unit);
   }
-  // ---- slice 1: the button take, quantity only
-  if (patch.take.when !== 'button')
+  // ---- slices 1 and S2: a button or a move take, quantity only. Cost
+  // (moving average) is INV-VALUATION-DESIGN's: `costLater` is the seam.
+  if (patch.take.when === 'line')
     return invalid(LINE_STOCK_SENTENCES.takeLater);
   if (patch.costing !== 'quantityOnly')
     return invalid(LINE_STOCK_SENTENCES.costLater);
@@ -216,9 +231,24 @@ export function declareLineStock(
     if (mover)
       return invalid(LINE_STOCK_SENTENCES.unguardable(recordLabel, mover));
   }
+  const noun = (patch.noun ?? String(lineEntity.label)).trim().toLowerCase();
+  // ---- S2, L6, L7: the moves that take stock, with their siblings (N7)
+  let takeMoves: string[] | undefined;
+  if (patch.take.when === 'move') {
+    if (!machine) return invalid(LINE_STOCK_SENTENCES.lifecycle(noun));
+    const resolved = resolveMoves(authored, machine, patch.take.moves);
+    if (typeof resolved === 'object' && !Array.isArray(resolved))
+      return resolved;
+    const expanded = takeMovesOf(
+      list(authored, 'operations'),
+      machine,
+      resolved,
+    );
+    if (!expanded) return invalid(LINE_STOCK_SENTENCES.notAMove(recordLabel));
+    takeMoves = expanded;
+  }
   // ---- recorded IDs
   const ids = patch.ids ?? deriveLineStockIds(lineEntityId);
-  const noun = (patch.noun ?? String(lineEntity.label)).trim().toLowerCase();
   const taken = new Set<string>([
     ...entities.map((e) => String(e.entityId)),
     ...list(authored, 'operations').map((o) => String(o.operationId)),
@@ -252,16 +282,63 @@ export function declareLineStock(
     recordLabel,
     scale,
     hostLineLabel: String(lineEntity.label),
+    ...(takeMoves ? { takeMoves } : {}),
   });
   if (outcome) return outcome;
   for (const key of Object.keys(work)) authored[key] = work[key];
   return null;
 }
 
+/**
+ * S2, L6: each chosen move, named by its move operation or its transition,
+ * as the move operation; a move back into the initial state refuses.
+ */
+function resolveMoves(
+  authored: Readonly<Json>,
+  machine: Json,
+  chosen: readonly string[],
+): string[] | Outcome {
+  const transitions = (machine.transitions as Json[] | undefined) ?? [];
+  const states = (machine.states as Json[] | undefined) ?? [];
+  const record = String(
+    list(authored, 'entities').find(
+      (e) => e.entityId === targetOf(machine.entity),
+    )?.label ?? '',
+  );
+  const moves = list(authored, 'operations').filter(
+    (o) =>
+      o.lifecycle !== 'retired' &&
+      (o.effect as Json).kind === 'transitionStateEffect' &&
+      transitions.some(
+        (t) => t.transitionId === targetOf((o.effect as Json).transition),
+      ),
+  );
+  const out: string[] = [];
+  for (const id of chosen) {
+    const move =
+      moves.find((o) => o.operationId === id) ??
+      moves.find((o) => targetOf((o.effect as Json).transition) === id);
+    if (!move) return invalid(LINE_STOCK_SENTENCES.notAMove(record));
+    const transition = transitions.find(
+      (t) => t.transitionId === targetOf((move.effect as Json).transition),
+    )!;
+    if (targetOf(transition.toState) === targetOf(machine.initialState))
+      return invalid(
+        LINE_STOCK_SENTENCES.initialMove(
+          String(
+            states.find((st) => st.stateId === targetOf(transition.toState))
+              ?.label ?? '',
+          ),
+        ),
+      );
+    out.push(String(move.operationId));
+  }
+  return out;
+}
+
 /** The first thing other than the record's own generic moves that moves its machine. */
 function foreignMover(authored: Readonly<Json>, machine: Json): string | null {
-  const transitions = (machine.transitions as Json[] | undefined) ?? [];
-  if (transitions.some((t) => t.approval !== undefined)) return 'an approval';
+  if (machineHasApproval(machine)) return 'an approval';
   const operations = list(authored, 'operations');
   for (const operation of operations) {
     if (operation.lifecycle === 'retired') continue;
@@ -276,6 +353,7 @@ function foreignMover(authored: Readonly<Json>, machine: Json): string | null {
 }
 
 interface MintContext {
+  readonly takeMoves?: readonly string[];
   readonly lineEntityId: string;
   readonly noun: string;
   readonly recordLabel: string;
@@ -679,6 +757,7 @@ function mint(
         ...(patch.unit === undefined ? {} : { unit: patch.unit }),
         location: { on: patch.location.on, relation: patch.location.link },
         reopenMoves: reopenMoves(work, patch.recordType),
+        ...(context.takeMoves ? { takeMoves: [...context.takeMoves] } : {}),
       },
       slip: {
         issueOperation: ids.issueOperationId,

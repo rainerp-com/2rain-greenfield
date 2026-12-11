@@ -1,0 +1,290 @@
+{
+  "version": 1,
+  "packet": "PARTS-FROM-STOCK-S2",
+  "entries": [
+    {
+      "name": "pfs2-move-commits-without-slip",
+      "claim": "Amendment 9 (a move that commits with no slip): a take move commits only after its stock did; with a line not taken, or a slip waiting or held by the stock lock, it refuses and nothing moves.",
+      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "original": "    const takeMove =\n      write.effectKind === 'transitionStateEffect' &&",
+      "replacement": "    const takeMove =\n      false &&",
+      "test": {
+        "files": ["test/postgres/line-stock-move.test.ts"],
+        "namePattern": "^PARTS-FROM-STOCK-S2: \"Parts used\" takes the parts from stock and commits only after them$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-move.test.ts",
+          "name": "with a stocked line not taken, the move refuses by name and nothing moves",
+          "expected": "did not match|Expected values"
+        },
+        {
+          "file": "test/postgres/line-stock-move.test.ts",
+          "name": "while the slip waits, the move refuses by name and nothing moves",
+          "expected": "did not match|Expected values"
+        },
+        {
+          "file": "test/postgres/line-stock-move.test.ts",
+          "name": "the stock lock refuses the confirmation by name; the move stays refused and nothing moves",
+          "expected": "did not match|Expected values"
+        },
+        {
+          "file": "test/postgres/line-stock-move.test.ts",
+          "name": "a quantity raised after the take holds the move until the difference is taken; the total is exact",
+          "expected": "did not match|Expected values"
+        },
+        {
+          "file": "test/postgres/line-stock-move.test.ts",
+          "name": "two companies, one record ID: another company's lines and slips never hold or free the move",
+          "expected": "never frees A's move"
+        }
+      ]
+    },
+    {
+      "name": "pfs2-settled-ignores-under-take",
+      "claim": "Exact to the unit: a line with less taken than its quantity (never taken, or raised after the take) is not settled, so the move waits for the difference.",
+      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "original": "    p.status.kind === 'toTake'\n",
+      "replacement": "    false && p.status.kind === 'toTake'\n",
+      "test": {
+        "files": ["test/postgres/line-stock-move.test.ts"],
+        "namePattern": "^PARTS-FROM-STOCK-S2: \"Parts used\" takes the parts from stock and commits only after them$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-move.test.ts",
+          "name": "with a stocked line not taken, the move refuses by name and nothing moves",
+          "expected": "did not match|Expected values"
+        },
+        {
+          "file": "test/postgres/line-stock-move.test.ts",
+          "name": "a quantity raised after the take holds the move until the difference is taken; the total is exact",
+          "expected": "did not match|Expected values"
+        },
+        {
+          "file": "test/postgres/line-stock-move.test.ts",
+          "name": "two companies, one record ID: another company's lines and slips never hold or free the move",
+          "expected": "never frees A's move"
+        }
+      ]
+    },
+    {
+      "name": "pfs2-n7-sibling-unguarded",
+      "claim": "N7 (a move around the guard): every sibling move into a take move's state is recorded and guarded too.",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "    .filter((m) => into.has(m.to))",
+      "replacement": "    .filter((m) => chosen.includes(m.operationId))",
+      "test": {
+        "files": ["test/unit/line-stock-move.test.ts"],
+        "namePattern": "^S2 \\(N7\\): every sibling move into the same state waits for the stock too$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-move.test.ts",
+          "name": "S2 (N7): every sibling move into the same state waits for the stock too",
+          "expected": "deep-equal|deepStrictEqual|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "pfs2-b9-approval-after-stock-applies",
+      "claim": "MFG block 9 (D01c): an approval added after line stock refuses at apply, as the reverse order (D01a) does.",
+      "file": "packages/customization/src/apply/approval.ts",
+      "original": "    if (lineStockHosts(authored).has(patch.entity)) {",
+      "replacement": "    if (false && lineStockHosts(authored).has(patch.entity)) {",
+      "test": {
+        "files": ["test/unit/line-stock-move.test.ts"],
+        "namePattern": "^MFG block 9: an approval beside line stock refuses in either order, by one rule$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-move.test.ts",
+          "name": "MFG block 9: an approval beside line stock refuses in either order, by one rule",
+          "expected": "Expected values|strictEqual|applied"
+        }
+      ]
+    },
+    {
+      "name": "pfs2-b9-approval-compiles",
+      "claim": "MFG block 9: compile, activation and load refuse an approval on a stocked record however it was written (X3 alone admits it).",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "original": "    if (machine && machineHasApproval(machine))",
+      "replacement": "    if (machine && false && machineHasApproval(machine))",
+      "test": {
+        "files": ["test/unit/line-stock-move.test.ts"],
+        "namePattern": "^MFG block 9: the declaration check refuses an approval on a stocked record, however it was written$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-move.test.ts",
+          "name": "MFG block 9: the declaration check refuses an approval on a stocked record, however it was written",
+          "expected": "Expected values|strictEqual|lineStock.approval"
+        }
+      ]
+    },
+    {
+      "name": "pfs2-overtaken-holds",
+      "claim": "Review finding 1 (nobody stuck): a line taken above its now lower quantity never holds the move (put back is not built).",
+      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "original": "    p.status.kind === 'toTake'\n",
+      "replacement": "    (p.status.kind === 'toTake' || p.status.kind === 'toPutBack')\n",
+      "test": {
+        "files": ["test/postgres/line-stock-move.test.ts"],
+        "namePattern": "^PARTS-FROM-STOCK-S2: \"Parts used\" takes the parts from stock and commits only after them$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-move.test.ts",
+          "name": "a quantity cut after the take never holds the move; the Take button lists the rest as to put back",
+          "expected": "Take the parts from stock first|LINE_STOCK_NOT_SETTLED"
+        }
+      ]
+    },
+    {
+      "name": "pfs2-stray-holds",
+      "claim": "Review findings 1 and 2: a slip line whose line was removed after the take never holds the move.",
+      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "original": "    p.status.kind === 'toTake'\n",
+      "replacement": "    (p.status.kind === 'toTake' || position.strays.length > 0)\n",
+      "test": {
+        "files": ["test/postgres/line-stock-move.test.ts"],
+        "namePattern": "^PARTS-FROM-STOCK-S2: \"Parts used\" takes the parts from stock and commits only after them$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-move.test.ts",
+          "name": "a line removed after the take never holds the move; the Take button lists it as to put back",
+          "expected": "Take the parts from stock first|LINE_STOCK_NOT_SETTLED"
+        }
+      ]
+    },
+    {
+      "name": "pfs2-other-company-lines-hold",
+      "claim": "Review finding 2: the guard reads lines in the record's stored company only, so another company's lines under a reused record ID never hold the move.",
+      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "original": "        AND l.${storage.company(line)} = $3::uuid\n",
+      "replacement": "        AND $3::uuid IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/line-stock-move.test.ts"],
+        "namePattern": "^PARTS-FROM-STOCK-S2: \"Parts used\" takes the parts from stock and commits only after them$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-move.test.ts",
+          "name": "two companies, one record ID: another company's lines and slips never hold or free the move",
+          "expected": "never holds A's move"
+        }
+      ]
+    },
+    {
+      "name": "pfs2-other-company-slips-free",
+      "claim": "Review finding 2: the guard reads Taken slips in the record's stored company only, so another company's slip naming the line never frees the move.",
+      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "original": "        AND s.${storage.company(slip)} = $2::uuid\n",
+      "replacement": "        AND $2::uuid IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/line-stock-move.test.ts"],
+        "namePattern": "^PARTS-FROM-STOCK-S2: \"Parts used\" takes the parts from stock and commits only after them$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-move.test.ts",
+          "name": "two companies, one record ID: another company's lines and slips never hold or free the move",
+          "expected": "never frees A's move"
+        }
+      ]
+    },
+    {
+      "name": "pfs2-refusal-names-lines",
+      "claim": "Review finding 3: the refusal names each line still to take and how much.",
+      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "original": "          .map((s) => `line ${s.number} needs ${s.quantity} more`)\n",
+      "replacement": "          .map(() => 'a line is short')\n",
+      "test": {
+        "files": ["test/postgres/line-stock-move.test.ts"],
+        "namePattern": "^PARTS-FROM-STOCK-S2: \"Parts used\" takes the parts from stock and commits only after them$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-move.test.ts",
+          "name": "with a stocked line not taken, the move refuses by name and nothing moves",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/line-stock-move.test.ts",
+          "name": "a quantity raised after the take holds the move until the difference is taken; the total is exact",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/line-stock-move.test.ts",
+          "name": "two companies, one record ID: another company's lines and slips never hold or free the move",
+          "expected": "never frees A's move"
+        }
+      ]
+    },
+    {
+      "name": "pfs2-waiting-slip-forward-code",
+      "claim": "Review finding 5: a forward take move refused for a waiting slip carries LINE_STOCK_NOT_SETTLED (page: take the lines first), not the reopen/line-edit code.",
+      "file": "packages/postgres-provider/src/line-stock-guard.ts",
+      "original": "        takeMove ? LINE_STOCK_NOT_SETTLED : LINE_STOCK_SLIP_WAITING,\n",
+      "replacement": "        LINE_STOCK_SLIP_WAITING,\n",
+      "test": {
+        "files": ["test/postgres/line-stock-move.test.ts"],
+        "namePattern": "^PARTS-FROM-STOCK-S2: \"Parts used\" takes the parts from stock and commits only after them$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-move.test.ts",
+          "name": "while the slip waits, the move refuses by name and nothing moves",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/line-stock-move.test.ts",
+          "name": "the stock lock refuses the confirmation by name; the move stays refused and nothing moves",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "pfs2-putback-unlisted",
+      "claim": "Review finding 1 (ruling): what is out beyond the lines (a cut quantity, a removed line) is listed on the record's Take answer as to put back.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "      toPutBack.length === 0\n",
+      "replacement": "      true\n",
+      "test": {
+        "files": ["test/postgres/line-stock-move.test.ts"],
+        "namePattern": "^PARTS-FROM-STOCK-S2: \"Parts used\" takes the parts from stock and commits only after them$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-move.test.ts",
+          "name": "a quantity cut after the take never holds the move; the Take button lists the rest as to put back",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/line-stock-move.test.ts",
+          "name": "a line removed after the take never holds the move; the Take button lists it as to put back",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "pfs2-summary-says-lines",
+      "claim": "Review finding 3: the change summary the owner approves says the move names each line still to take and that over-taken lines do not hold it.",
+      "file": "packages/customization/src/render.ts",
+      "original": "each line still to take. A line with more taken than it now needs does not hold it.`,",
+      "replacement": "which lines are left.`,",
+      "test": {
+        "files": ["test/unit/line-stock-move.test.ts"],
+        "namePattern": "^S2: the change summary names the move that waits for the stock$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-move.test.ts",
+          "name": "S2: the change summary names the move that waits for the stock",
+          "expected": "did not match"
+        }
+      ]
+    }
+  ]
+}

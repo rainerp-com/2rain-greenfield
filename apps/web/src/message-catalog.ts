@@ -382,6 +382,18 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     sentence: 'Nothing was taken from stock',
     subject: 'refusalCode',
   },
+  // PARTS-FROM-STOCK-S2: a move that takes the lines from stock waits
+  // until every line is taken (design §4.4).
+  OPERATION_STOCK_NOT_TAKEN: {
+    consequence: 'blocking',
+    detail:
+      'This step takes the lines from stock, and a line is not taken yet or its slip is not confirmed, so the record has not moved.',
+    nextAction:
+      'Take the lines from stock on the record page, confirm the slip, then try the step again.',
+    placements: ['page'],
+    sentence: 'Take the lines from stock first',
+    subject: 'refusalCode',
+  },
   OPERATION_REFUSED: {
     consequence: 'blocking',
     detail:
@@ -685,6 +697,7 @@ export const OPERATION_DIAGNOSTIC_CODES = Object.freeze([
   'OPERATION_RELEASE_MOVED',
   'OPERATION_SLIP_WAITING',
   'OPERATION_STOCK_NOT_PREPARED',
+  'OPERATION_STOCK_NOT_TAKEN',
   'OPERATION_STOCK_SHORT',
   'OPERATION_UNAVAILABLE',
   'OPERATION_UNSUPPORTED',

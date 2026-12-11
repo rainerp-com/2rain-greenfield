@@ -2226,6 +2226,22 @@ function lineStockSentences(
       `Lines of "${host}" take stock: "${takeLabel}" prepares a slip from every line with a stocked item, and a person confirms the slip before anything leaves stock. Quantity only, without cost.`,
       `While a slip waits, the lines of that ${host} cannot be changed${guarded ? ' and it cannot be moved back to where it started' : ''}. Nobody can make or change a slip by hand.`,
     );
+    // S2 (design §4.4, N7): the moves that wait for the stock, each named.
+    const takeMoves =
+      (((take.lineStock as Json | undefined)?.host as Json | undefined)
+        ?.takeMoves as string[] | undefined) ?? [];
+    if (takeMoves.length > 0) {
+      const labels = takeMoves.map(
+        (id) =>
+          `"${String(
+            (to.operations ?? []).find((o) => o.operationId === id)?.label ??
+              id,
+          )}"`,
+      );
+      out.push(
+        `${labels.join(', ')} ${labels.length === 1 ? 'moves' : 'move'} a ${host} on only once every line with a stocked item is taken from stock; until then ${labels.length === 1 ? 'it refuses and names' : 'they refuse and name'} each line still to take. A line with more taken than it now needs does not hold it.`,
+      );
+    }
   }
   return out;
 }

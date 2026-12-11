@@ -102,6 +102,7 @@ const suiteDefinitions = [
       'test/unit/line-logical-field.test.ts',
       'test/unit/line-rows.test.ts',
       'test/unit/line-stock-customize.test.ts',
+      'test/unit/line-stock-move.test.ts',
       'test/unit/line-totals.test.ts',
       'test/unit/link-set-dependents.test.ts',
       'test/unit/link-set-later.test.ts',

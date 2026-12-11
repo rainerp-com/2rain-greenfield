@@ -72,6 +72,7 @@ const CENSUS_SUBJECTS = Object.freeze({
   OPERATION_REFUSED: CENSUS_OPERATION_REFUSAL_SUBJECT,
   OPERATION_SLIP_WAITING: 'LINE_STOCK_SLIP_WAITING',
   OPERATION_STOCK_NOT_PREPARED: 'LINE_STOCK_DRAFT_REFUSED',
+  OPERATION_STOCK_NOT_TAKEN: 'LINE_STOCK_NOT_SETTLED',
   OPERATION_STOCK_SHORT: 'INVENTORY_STOCK_NEGATIVE',
   RELATION_ENUMERATION_UNAVAILABLE: CENSUS_RELATION_SUBJECT,
   REQUEST_RUNTIME_VIEW_REFUSED: CENSUS_RUNTIME_VIEW_REFUSAL_SUBJECT,
@@ -86,6 +87,7 @@ function censusMessageRef(code: SurfaceMessageCode): SurfaceMessageRef {
       return { code, subject: CENSUS_OPERATION_REFUSAL_SUBJECT };
     case 'OPERATION_SLIP_WAITING':
     case 'OPERATION_STOCK_NOT_PREPARED':
+    case 'OPERATION_STOCK_NOT_TAKEN':
     case 'OPERATION_STOCK_SHORT':
       return { code, subject: CENSUS_SUBJECTS[code] };
     case 'RELATION_ENUMERATION_UNAVAILABLE':
@@ -965,6 +967,10 @@ const DECLARED_NO_REAL_PATH_DRIVER: Readonly<
     'Write path. Needs the line_stock_draft capability refusing a Take, which ' +
     'test/postgres/line-stock.test.ts drives (LINE_STOCK_DRAFT_REFUSED); this ' +
     'catalog fixture registers no stock capability.',
+  OPERATION_STOCK_NOT_TAKEN:
+    'Write path. Needs a move that takes the lines from stock refused while a ' +
+    'line is not taken, which test/postgres/line-stock-move.test.ts drives ' +
+    '(LINE_STOCK_NOT_SETTLED); this catalog fixture has no such record.',
   OPERATION_STOCK_SHORT:
     'Write path. Needs a stock posting refused by the kernel ' +
     '(INVENTORY_STOCK_NEGATIVE), which test/postgres/line-stock.test.ts and the ' +

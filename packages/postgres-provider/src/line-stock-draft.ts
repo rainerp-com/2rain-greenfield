@@ -431,8 +431,26 @@ async function draftTake(
     const row = lines.rows.find((r) => r.id === p.lineId)!;
     return [{ ...row, outstanding: p.status.quantity }];
   });
-  if (toTake.length === 0)
-    refuse(`Nothing on this record is left to take from stock.`);
+  if (toTake.length === 0) {
+    // S2 fix round: more out than the lines now need (a cut quantity or a
+    // removed line) never holds a move, so the record lists it here as to
+    // put back; Put back itself is design slice 2.
+    const toPutBack = [
+      ...position.lines.flatMap((p) => {
+        if (p.status.kind !== 'toPutBack') return [];
+        const row = lines.rows.find((r) => r.id === p.lineId)!;
+        return [`line ${row.number}, ${p.status.quantity}`];
+      }),
+      ...position.strays.map(
+        (s) => `${s.quantity} from a removed or changed line`,
+      ),
+    ];
+    refuse(
+      toPutBack.length === 0
+        ? `Nothing on this record is left to take from stock.`
+        : `Nothing on this record is left to take from stock. To put back (coming soon): ${toPutBack.join('; ')}.`,
+    );
+  }
   for (const row of toTake) {
     const location = row.location ?? record.location;
     if (!location)

@@ -40,7 +40,7 @@ export const STATE = {
   taken: `${NS}state.custom_repair_order_lines_stock_slip_taken`,
   discarded: `${NS}state.custom_repair_order_lines_stock_slip_discarded`,
 } as const;
-const SLIP_STATE = `${NS}derived_state_field.machine.custom_repair_order_lines_stock_slip`;
+export const SLIP_STATE = `${NS}derived_state_field.machine.custom_repair_order_lines_stock_slip`;
 
 type Started = Awaited<ReturnType<typeof startComposedApplication>>;
 
@@ -53,7 +53,11 @@ export async function prepareLineStockWorld(
   },
   pool: Pool,
   slug: string,
-  options: { port?: number } = {},
+  options: {
+    port?: number;
+    /** Overrides on the "Lines take stock" member (S2: a move take). */
+    member?: Record<string, unknown>;
+  } = {},
 ) {
   const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
   const app: Started = await startComposedApplication({
@@ -71,7 +75,7 @@ export async function prepareLineStockWorld(
     return drafted;
   };
   await ship(hostChange());
-  await ship(lineStockMember({ noun: 'parts' }));
+  await ship(lineStockMember({ noun: 'parts' }, options.member));
   const world = worldOver(
     app.runtime,
     String(connection.database),
@@ -376,6 +380,8 @@ export async function prepareLineStockWorld(
     column,
     relation,
     query,
+    /** The active release's storage target, as loaded for raw reads. */
+    plan,
     async close() {
       await opened.close();
       await app.close();
