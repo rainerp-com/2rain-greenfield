@@ -23,7 +23,6 @@ import type {
   GuideStep,
   GuideTask,
 } from '../../../packages/customization/src/learn-guide.js';
-import { escapeHtml } from './html.js';
 
 export const GUIDE_TOUR_COOKIE = 'northstar-guide-tour';
 export const GUIDE_TOUR_PARAMETER = 'guideTour';
