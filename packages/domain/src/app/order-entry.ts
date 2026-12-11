@@ -985,7 +985,9 @@ export function orderEntrySurfaces(
         field('bookkeeping_draft_memo', 'Memo', {
           presentation: { kind: 'multiline' },
         }),
-        field('bookkeeping_draft_reverse_on', 'Reverse on (optional)'),
+        // REVERSE-1 fix round 3: no Reverse on here. The plain journal has no
+        // review card, so Post would refuse it (ledger.reverseOnNeedsReview);
+        // only a carded (cost-object) journal may carry the date.
       ],
       lineFields: [
         field('bookkeeping_draft_line_account_code', 'Account code'),

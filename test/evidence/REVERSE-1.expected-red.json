@@ -89,18 +89,18 @@
     },
     {
       "name": "reverse-on-after-date",
-      "claim": "A reverse-on date on or before the journal date is refused at post.",
+      "claim": "A reverse-on date on or before the journal date is refused at post on the carded (reviewed) path, the only path that can schedule a reversal.",
       "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
       "original": "  IF doc.reverse_on IS NOT NULL AND doc.reverse_on::date <= doc.civil::date THEN",
       "replacement": "  IF false THEN",
       "test": {
-        "files": ["test/postgres/ledger-document-post.test.ts"]
+        "files": ["test/postgres/ledger-cost-objects.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/ledger-document-post.test.ts",
-          "name": "a reverse-on date not after the journal date is refused at post",
-          "expected": "a same-day reversal was scheduled"
+          "file": "test/postgres/ledger-cost-objects.test.ts",
+          "name": "a carded journal whose reverse-on date is not after its date is refused by that guard, not posted",
+          "expected": "was not refused by the not-after guard"
         }
       ]
     },
@@ -193,8 +193,8 @@
       "name": "reverse-transient-backoff",
       "claim": "A failed attempt waits its backoff, so a failing obligation never starves the others.",
       "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
-      "original": "        ELSE statement_timestamp() + least(interval '1 minute' * power(2, least(attempts, 9)), interval '6 hours') END",
-      "replacement": "        ELSE statement_timestamp() END",
+      "original": "        ELSE now_ + least(interval '1 minute' * power(2, least(attempts, 9)), interval '6 hours') END",
+      "replacement": "        ELSE now_ END",
       "test": {
         "files": ["test/postgres/ledger-document-post.test.ts"]
       },
@@ -366,6 +366,91 @@
           "file": "test/postgres/ledger-document-post.test.ts",
           "name": "an obligation is never deleted, its date never moves, and a posted one is final",
           "expected": "an obligation date moved"
+        }
+      ]
+    },
+    {
+      "name": "reverse-last-error-stored",
+      "claim": "A fault that is not a named ledger refusal is stored on the due row with its time, so the read shows why the reversal is overdue.",
+      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "original": "      last_error = CASE WHEN fault IS NULL THEN last_error ELSE fault END,\n      last_error_at = CASE WHEN fault IS NULL THEN last_error_at ELSE now_ END,",
+      "replacement": "      last_error = last_error,\n      last_error_at = last_error_at,",
+      "test": {
+        "files": ["test/postgres/ledger-document-post.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "a transient fault never holds: the obligation stays due, waits its backoff, posts once the fault is gone, and never blocks the next",
+          "expected": "the read did not show the last fault of a due reversal"
+        }
+      ]
+    },
+    {
+      "name": "reverse-last-error-read",
+      "claim": "The obligation read returns the stored last fault and its time.",
+      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "original": "      r.last_error, r.last_error_at\n",
+      "replacement": "      NULL::text, NULL::timestamptz\n",
+      "test": {
+        "files": ["test/postgres/ledger-document-post.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "a transient fault never holds: the obligation stays due, waits its backoff, posts once the fault is gone, and never blocks the next",
+          "expected": "the read did not show the last fault of a due reversal"
+        }
+      ]
+    },
+    {
+      "name": "reverse-clock-injected",
+      "claim": "The worker reads every instant from the one owner-replaceable clock, so tests inject time and no wall-clock wait decides a run.",
+      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "original": "now_ timestamptz := north_star_internal.ledger_reversal_clock();",
+      "replacement": "now_ timestamptz := statement_timestamp();",
+      "test": {
+        "files": ["test/postgres/ledger-document-post.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "the writer posts a reversal only from its obligation, only of a manual entry, and at most once",
+          "expected": "the worker did not post on its date by the injected clock"
+        }
+      ]
+    },
+    {
+      "name": "reverse-on-hidden",
+      "claim": "The plain Books journal draft (no review card) does not offer Reverse on.",
+      "file": "packages/domain/src/app/order-entry.ts",
+      "original": "        field('bookkeeping_draft_memo', 'Memo', {\n          presentation: { kind: 'multiline' },\n        }),\n        // REVERSE-1 fix round 3",
+      "replacement": "        field('bookkeeping_draft_memo', 'Memo', {\n          presentation: { kind: 'multiline' },\n        }),\n        field('bookkeeping_draft_reverse_on', 'Reverse on (optional)'),\n        // REVERSE-1 fix round 3",
+      "test": {
+        "files": ["test/unit/reverse-on-surface.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/reverse-on-surface.test.ts",
+          "name": "the shipped Books journal draft does not offer Reverse on",
+          "expected": "the plain Books draft offers Reverse on, which its Post cannot honour"
+        }
+      ]
+    },
+    {
+      "name": "reverse-needs-review-words",
+      "claim": "A Post refused for a reverse-on date without a review card says why in plain words on the page, never the refusal name.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    const ledgerSentence = ledgerRefusalSentence(error);\n",
+      "replacement": "    const ledgerSentence = null as string | null;\n",
+      "test": {
+        "files": ["test/postgres/ledger-document-post.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "Post on the page says in plain words why a reverse-on date without a review card was refused",
+          "expected": "the refusal did not say why in plain words"
         }
       ]
     }

@@ -10,6 +10,8 @@ import {
   registerScheduledReversalWork,
 } from '../../packages/postgres-provider/src/ledger-scheduled-reversals.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { submitSurfaceRuntimeIntent } from '../../apps/web/src/surface-runtime.js';
+import { LEDGER_REFUSAL_SENTENCES } from '../../apps/web/src/ledger-refusals.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -953,6 +955,29 @@ test(
                  WHERE (tenant_id, environment_id, original_entry_id) = ($1,$2,$3) AND retry_after IS NOT NULL`,
               [tenant, environment, original],
             );
+          /**
+           * An injected clock (fix round 3): the worker reads every instant from
+           * ledger_reversal_clock(), which the owner replaces here for `work`
+           * and restores after, so no wall-clock wait or slow host decides the run.
+           */
+          const clockBody = (instant: string | null) =>
+            `CREATE OR REPLACE FUNCTION north_star_internal.ledger_reversal_clock() RETURNS timestamptz
+               LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $f$ SELECT ${
+                 instant === null
+                   ? 'statement_timestamp()'
+                   : `'${instant}'::timestamptz`
+               } $f$`;
+          const withClock = async <T>(
+            instant: string,
+            work: () => Promise<T>,
+          ) => {
+            await pool.query(clockBody(instant));
+            try {
+              return await work();
+            } finally {
+              await pool.query(clockBody(null));
+            }
+          };
           /** A fault on the reversal of one original (or of any), raised as `message`. */
           const withFault = async <T>(
             original: string | null,
@@ -1162,12 +1187,14 @@ test(
                   [tenant, environment, draft],
                 )
               ).rows;
-              // Never before its date: under a named refusal on every reversal, the
-              // worker neither posts, holds, defers nor counts this future obligation.
-              const early = await withFault(
-                null,
-                'ledger.injectedRefusal',
-                () => postDueReversals(worker, scope),
+              // Never before its date: on the day before it (injected clock, so a
+              // red run's backoff lies in 2099 and no later poll can reach it) and
+              // under a named refusal on this reversal, the worker neither posts,
+              // holds, defers nor counts this future obligation.
+              const early = await withClock('2099-06-30T12:00:00Z', () =>
+                withFault(original!.id, 'ledger.injectedRefusal', () =>
+                  postDueReversals(worker, scope),
+                ),
               );
               assert.deepEqual(
                 [
@@ -1240,6 +1267,22 @@ test(
                 /ledger_entries_reversal_key/u,
                 'the journal admitted two reversals of one original',
               );
+              // On its date by the injected clock an obligation posts. A second
+              // one, due 2098-01-01, so the 2099 row stays due for the guard test.
+              const dated = await postReversing('2026-06-30', '2098-01-01');
+              ok(dated.outcome, 'the 2098 reversing journal was not posted');
+              const datedEntry = await entryOf(dated.draft);
+              const onTheDay = await withClock('2098-01-01T12:00:00Z', () =>
+                postDueReversals(worker, scope),
+              );
+              assert.deepEqual(
+                [
+                  onTheDay.map((o) => [o.originalEntryId, o.state]),
+                  await obligationOf(draft),
+                ],
+                [[[datedEntry, 'posted']], [{ state: 'due', reason: null }]],
+                'the worker did not post on its date by the injected clock',
+              );
             },
           );
 
@@ -1278,6 +1321,31 @@ test(
                 );
               });
               const reason = 'ledger.reversalDeferred: P0001 injected fault';
+              // Fix round 3: the read says why the due reversal is overdue.
+              const reader = randomUUID();
+              await member(reader, await policyRole([JOURNAL_READ]), COMPANY);
+              const overdue = await as(
+                reader,
+                async (client) =>
+                  (
+                    await client.query<{
+                      state: string;
+                      reason: string | null;
+                      error: string | null;
+                      stamped: boolean;
+                    }>(
+                      `SELECT state, held_reason AS reason, last_error AS error,
+                              last_error_at BETWEEN now() - interval '1 hour' AND now() AS stamped
+                         FROM platform.ledger_read_reversal_obligations($1) WHERE original_entry_id = $2::uuid`,
+                      [COMPANY, failingEntry],
+                    )
+                  ).rows,
+              );
+              assert.deepEqual(
+                overdue,
+                [{ state: 'due', reason: null, error: reason, stamped: true }],
+                'the read did not show the last fault of a due reversal',
+              );
               assert.deepEqual(
                 reported,
                 [
@@ -1456,6 +1524,72 @@ test(
                 outcome,
                 /ledger\.reverseOnNeedsReview/u,
                 `a reverse-on date posted without a review card: ${outcome}`,
+              );
+              assert.deepEqual(await journalOf(draft), []);
+            },
+          );
+
+          await t.test(
+            'Post on the page says in plain words why a reverse-on date without a review card was refused',
+            async () => {
+              const draft = await draftOf(COMPANY, reversingLines, {
+                [field('bookkeeping_draft_date')]: '2026-11-30',
+                [field('bookkeeping_draft_reverse_on')]: '2026-12-01',
+              });
+              await ready(draft);
+              const pageUrl =
+                '/?' +
+                new URLSearchParams({
+                  surface: `${NS}surface.bookkeeping_draft_detail`,
+                  record: draft,
+                  [`${NS}parameter.bookkeeping_draft_get_legal_entity_scope`]:
+                    COMPANY,
+                });
+              const gateways = {
+                queryGateway: app.runtime.queryGateway,
+                operationGateway: app.runtime.operationGateway,
+                operationMediation: app.runtime.operationMediation,
+              };
+              const submit = (form: Record<string, string>) =>
+                app.runtime.entry.run(local, (view) =>
+                  submitSurfaceRuntimeIntent(view, pageUrl, form, gateways),
+                );
+              const confirm = await submit({
+                operationId: POST,
+                recordId: draft,
+                expectedRevision: String(await revisionOf(draft)),
+                idempotencyKey: randomUUID(),
+              });
+              assert.equal(confirm.statusCode, 200, confirm.html);
+              const confirmed = Object.fromEntries(
+                Array.from(
+                  confirm.html.matchAll(
+                    /<input type="hidden" name="([^"]+)" value="([^"]*)">/gu,
+                  ),
+                  (m) => [
+                    m[1]!,
+                    m[2]!.replace(
+                      /&(quot|#39|lt|gt|amp);/gu,
+                      (_, e: string) =>
+                        ({ quot: '"', '#39': "'", lt: '<', gt: '>', amp: '&' })[
+                          e
+                        ]!,
+                    ),
+                  ],
+                ),
+              );
+              assert.ok(confirmed.confirmationGrant, confirm.html);
+              const refused = await submit(confirmed);
+              assert.deepEqual(
+                [
+                  refused.statusCode,
+                  refused.html.includes(
+                    LEDGER_REFUSAL_SENTENCES['ledger.reverseOnNeedsReview']!,
+                  ),
+                  refused.html.includes('reverseOnNeedsReview'),
+                ],
+                [422, true, false],
+                `the refusal did not say why in plain words: ${refused.html}`,
               );
               assert.deepEqual(await journalOf(draft), []);
             },

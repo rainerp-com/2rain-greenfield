@@ -65,6 +65,11 @@ CREATE TABLE platform.ledger_scheduled_reversals (
   -- Failed attempts so far and the earliest next one (backoff); NULL = now.
   attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
   retry_after timestamptz,
+  -- Fix round 3: the last fault that was not a named ledger refusal, and when
+  -- it happened, so a read shows why a due reversal is overdue.
+  last_error text CHECK (length(last_error) <= 200),
+  last_error_at timestamptz,
+  CHECK ((last_error IS NULL) = (last_error_at IS NULL)),
   PRIMARY KEY (tenant_id, environment_id, company_id, original_entry_id),
   FOREIGN KEY (tenant_id, environment_id, original_entry_id, company_id, currency_code)
     REFERENCES platform.ledger_entries (tenant_id, environment_id, entry_id, company_id, currency_code),
@@ -501,12 +506,20 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
 -- backoff and posts once a person has fixed its cause. Anything else is a
 -- transient fault: the obligation stays due and is retried after a backoff.
 -- A hold is reported once (`held`); a retry that meets the same refusal is
--- `stillHeld`. Backoff: 2^attempts minutes, at most six hours.
+-- `stillHeld`. Backoff: 2^attempts minutes, at most six hours. A transient
+-- fault is stored on the row (`last_error`, `last_error_at`) for the read.
+--
+-- Clock. Every instant the worker reads comes from ledger_reversal_clock(),
+-- which only the database owner can replace (tests inject a clock with it, as
+-- they inject faults); no caller of the worker can name a time.
+CREATE FUNCTION north_star_internal.ledger_reversal_clock() RETURNS timestamptz
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$ SELECT statement_timestamp() $$;
+REVOKE ALL ON FUNCTION north_star_internal.ledger_reversal_clock() FROM PUBLIC;
 CREATE FUNCTION platform.ledger_post_next_reversal() RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   co uuid; days jsonb := '{}'; day_fault jsonb; due platform.ledger_scheduled_reversals; released uuid; entry uuid;
-  refusal text; fault text; BEGIN
+  refusal text; fault text; now_ timestamptz := north_star_internal.ledger_reversal_clock(); BEGIN
   PERFORM north_star_internal.ledger_require_writer();
   IF t IS NULL OR e IS NULL THEN RAISE EXCEPTION 'ledger.companyUnavailable'; END IF;
   SELECT p.release_id INTO released FROM platform.active_release_pointers p
@@ -514,10 +527,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF released IS NULL THEN RETURN NULL; END IF;
   FOR co IN SELECT DISTINCT r.company_id FROM platform.ledger_scheduled_reversals r
       WHERE (r.tenant_id, r.environment_id) = (t, e) AND r.state <> 'posted'
-        AND r.reverse_on <= (statement_timestamp() AT TIME ZONE 'UTC')::date + 2
+        AND r.reverse_on <= (now_ AT TIME ZONE 'UTC')::date + 2
       ORDER BY r.company_id LOOP
     <<business_day>> BEGIN
-      days := days || jsonb_build_object(co::text, north_star_internal.ledger_business_day(co, statement_timestamp()));
+      days := days || jsonb_build_object(co::text, north_star_internal.ledger_business_day(co, now_));
     EXCEPTION WHEN OTHERS THEN
       day_fault := coalesce(day_fault, jsonb_build_object('companyId', co, 'state', 'deferred',
         'reason', left('ledger.reversalDeferred: ' || SQLSTATE || ' ' || SQLERRM, 200))); END; END LOOP;
@@ -525,7 +538,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       JOIN platform.ledger_companies c USING (tenant_id, environment_id, company_id)
     WHERE (r.tenant_id, r.environment_id) = (t, e)
       AND r.reverse_on <= (days->>(r.company_id::text))::date
-      AND (r.retry_after IS NULL OR r.retry_after <= statement_timestamp())
+      AND (r.retry_after IS NULL OR r.retry_after <= now_)
       AND (r.state = 'due' OR (r.state = 'held' AND (r.held_reason NOT LIKE 'ledger.closedBooks%'
         OR r.reverse_on > coalesce(c.closed_through, '-infinity'::date))))
     ORDER BY r.state = 'held', r.reverse_on, r.company_id, r.original_entry_id
@@ -540,15 +553,17 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     ELSE fault := left('ledger.reversalDeferred: ' || SQLSTATE || ' ' || SQLERRM, 200); END IF; END;
   IF entry IS NOT NULL THEN
     UPDATE platform.ledger_scheduled_reversals SET state = 'posted', held_reason = NULL, retry_after = NULL,
-        reversal_entry_id = entry
+        last_error = NULL, last_error_at = NULL, reversal_entry_id = entry
       WHERE (tenant_id, environment_id, company_id, original_entry_id) = (t, e, due.company_id, due.original_entry_id);
     RETURN jsonb_build_object('companyId', due.company_id, 'originalEntryId', due.original_entry_id,
       'state', 'posted', 'entryId', entry); END IF;
   UPDATE platform.ledger_scheduled_reversals SET attempts = attempts + 1,
       state = CASE WHEN refusal IS NULL THEN state ELSE 'held' END,
       held_reason = coalesce(refusal, held_reason),
+      last_error = CASE WHEN fault IS NULL THEN last_error ELSE fault END,
+      last_error_at = CASE WHEN fault IS NULL THEN last_error_at ELSE now_ END,
       retry_after = CASE WHEN refusal LIKE 'ledger.closedBooks%' THEN NULL
-        ELSE statement_timestamp() + least(interval '1 minute' * power(2, least(attempts, 9)), interval '6 hours') END
+        ELSE now_ + least(interval '1 minute' * power(2, least(attempts, 9)), interval '6 hours') END
     WHERE (tenant_id, environment_id, company_id, original_entry_id) = (t, e, due.company_id, due.original_entry_id);
   RETURN jsonb_build_object('companyId', due.company_id, 'originalEntryId', due.original_entry_id,
     'state', CASE WHEN refusal IS NULL THEN 'deferred'
@@ -559,13 +574,16 @@ REVOKE ALL ON FUNCTION north_star_internal.ledger_scheduled_reversal_guard() FRO
 GRANT EXECUTE ON FUNCTION platform.ledger_post_next_reversal() TO north_star_workflow_worker;
 
 -- The person's read of reversals not yet posted: due ones and held ones with the
--- stored reason (a held reversal is never silent). Same authority as the ledger reads.
+-- stored reason (a held reversal is never silent), and a due one's last transient
+-- fault with its time (an overdue reversal says why). Same authority as the ledger reads.
 CREATE FUNCTION platform.ledger_read_reversal_obligations(company uuid)
-RETURNS TABLE (original_entry_id uuid, original_entry_number bigint, reverse_on date, state text, held_reason text)
+RETURNS TABLE (original_entry_id uuid, original_entry_number bigint, reverse_on date, state text, held_reason text,
+  last_error text, last_error_at timestamptz)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
   IF NOT north_star_internal.ledger_may_read(company) THEN RAISE EXCEPTION 'ledger.readUnavailable'; END IF;
-  RETURN QUERY SELECT r.original_entry_id, x.entry_number, r.reverse_on, r.state, r.held_reason
+  RETURN QUERY SELECT r.original_entry_id, x.entry_number, r.reverse_on, r.state, r.held_reason,
+      r.last_error, r.last_error_at
     FROM platform.ledger_scheduled_reversals r JOIN platform.ledger_entries x
       ON (x.tenant_id, x.environment_id, x.company_id, x.entry_id) = (r.tenant_id, r.environment_id, r.company_id, r.original_entry_id)
     WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, company) AND r.state <> 'posted'

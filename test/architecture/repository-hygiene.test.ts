@@ -129,6 +129,7 @@ const suiteDefinitions = [
       'test/unit/rental-customize-discovery.test.ts',
       'test/unit/request-work-meter.test.ts',
       'test/unit/resolved-values.test.ts',
+      'test/unit/reverse-on-surface.test.ts',
       'test/unit/rollups-nested.test.ts',
       'test/unit/sales-definition.test.ts',
       'test/unit/search-key.test.ts',
