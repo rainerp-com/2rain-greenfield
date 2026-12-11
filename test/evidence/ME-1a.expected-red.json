@@ -141,6 +141,11 @@
           "file": "test/postgres/ledger-report-reads.test.ts",
           "name": "the company report shows the home currency, and that an owed one is still owed",
           "expected": "the report does not say the home currency is owed"
+        },
+        {
+          "file": "test/postgres/ledger-report-reads.test.ts",
+          "name": "the company form shows the stored home currency, read-only once postings exist",
+          "expected": "a company without a home currency is not asked for one"
         }
       ]
     },
