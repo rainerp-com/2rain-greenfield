@@ -6,6 +6,7 @@ export * from './unique-scope.js';
 export * from './record-template.js';
 export * from './layout.js';
 export * from './read-model-dependencies.js';
+export * from './document-tolerance.js';
 export {
   ADOPTED_LANGUAGE_VERSION,
   ADOPTED_NORMALIZATION_PROFILE_VERSION,
