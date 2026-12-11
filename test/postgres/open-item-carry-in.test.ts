@@ -900,6 +900,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
             assert.match(
               await refused({ amount: '1.00', sourceKey: 'old:INV-80' }),
               /openItemCarryIn\.sourceKeyTaken/u,
+              'the re-entered source key was not held again',
             );
             // The release fact and the carry-in row change no further.
             assert.match(

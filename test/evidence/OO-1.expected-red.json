@@ -140,6 +140,11 @@
           "file": "test/postgres/open-item-carry-in.test.ts",
           "name": "concurrent carry-ins of one source key make one item and one entry",
           "expected": "two carry-ins took one source key"
+        },
+        {
+          "file": "test/postgres/open-item-carry-in.test.ts",
+          "name": "a pre-seal void mirrors the carry-in as an opening entry dated C, once",
+          "expected": "the re-entered source key was not held again"
         }
       ]
     },
