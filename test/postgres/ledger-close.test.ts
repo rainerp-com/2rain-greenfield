@@ -426,7 +426,11 @@ test(
                 },
                 owner,
               );
-              assert.equal(outcome.applied, 'admitted', outcome.applied);
+              assert.equal(
+                outcome.applied,
+                'admitted',
+                `a close was refused: ${outcome.applied}`,
+              );
               assert.deepEqual(
                 outcome.rows.map(({ principal, ...row }) => ({
                   ...row,
@@ -575,7 +579,11 @@ test(
                 date: '2025-03-31',
                 expectedPrior: '2025-01-31',
               });
-              assert.match(unanswered, /ledger\.closeCoverageUnknown/u);
+              assert.match(
+                unanswered,
+                /ledger\.closeCoverageUnknown/u,
+                `a close the count did not answer was admitted: ${unanswered}`,
+              );
               await pool.query(`DROP FUNCTION ${COVERAGE_SIGNATURE}`);
               try {
                 await coverage(b, '2025-02-01', '2025-02-28');
@@ -778,7 +786,11 @@ test(
                 },
                 owner,
               );
-              assert.equal(outcome.applied, 'admitted', outcome.applied);
+              assert.equal(
+                outcome.applied,
+                'admitted',
+                `close year was refused: ${outcome.applied}`,
+              );
               assert.deepEqual(
                 outcome.rows.map((row) => [row.action, row.span, row.through]),
                 [
@@ -847,7 +859,11 @@ test(
                 },
                 owner,
               );
-              assert.equal(outcome.applied, 'admitted', outcome.applied);
+              assert.equal(
+                outcome.applied,
+                'admitted',
+                `a reopen was refused: ${outcome.applied}`,
+              );
               assert.deepEqual(
                 outcome.rows.at(-1),
                 {
