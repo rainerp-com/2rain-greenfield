@@ -59,10 +59,16 @@ test('issue-with-application binds each leg as its capability’s own binding', 
   assert.equal(combined?.bindingVersion, 'openItem.issueApply/v1');
   if (combined?.bindingVersion !== 'openItem.issueApply/v1') return;
   assert.deepEqual(combined.issue, binding.operations.get(ISSUE_RECEIPT));
-  const { cardCollection: _none, ...apply } = binding.operations.get(
-    APPLY,
-  ) as Extract<typeof combined.apply, object> & { cardCollection?: unknown };
-  assert.deepEqual(combined.apply, apply);
+  const apply = binding.operations.get(APPLY);
+  assert.ok(apply?.bindingVersion === 'openItem.apply/v1');
+  assert.deepEqual(combined.apply, {
+    bindingVersion: apply.bindingVersion,
+    application: apply.application,
+    source: apply.source,
+    target: apply.target,
+    sourceLedger: apply.sourceLedger,
+    targetLedger: apply.targetLedger,
+  });
 });
 
 test('a release declaring neither contract keeps its bindings and reader floor', () => {

@@ -150,7 +150,7 @@ async function bench(
   const draft = async (
     kind: 'receipt' | 'fee_note',
     lines: readonly (readonly [string, string | null, boolean?])[],
-    company = COMPANY,
+    company: string = COMPANY,
   ) => {
     const field = (suffix: string) => `${ns}field.custom_${kind}_${suffix}`;
     const recordId = randomUUID();
@@ -642,7 +642,7 @@ test(
                 'payable: a stock line in an enrolled company refuses every expense counter by name',
                 async () => {
                   const stocked = async (
-                    company = COMPANY,
+                    company: string = COMPANY,
                     counter = role('expense'),
                     stock = true,
                   ) =>
