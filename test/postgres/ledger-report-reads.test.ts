@@ -103,14 +103,15 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
             'SELECT north_star_internal.ledger_provision_company($1)',
             [company],
           );
-          await admin.query(
-            "SELECT north_star_internal.ledger_set_books_start($1,'2026-01-01')",
-            [company],
-          );
           // FX-1: USD and EUR entries convert only into a home currency the
-          // owner named, at a recorded rate of their date.
+          // owner named, at a recorded rate of their date. Named before books
+          // start: naming the stored value later keeps its source (ME-1a round 2).
           await admin.query(
             "SELECT north_star_internal.ledger_set_home_currency($1,'CAD','owner')",
+            [company],
+          );
+          await admin.query(
+            "SELECT north_star_internal.ledger_set_books_start($1,'2026-01-01')",
             [company],
           );
         }
