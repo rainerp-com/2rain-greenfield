@@ -35,13 +35,14 @@ export class RecordImportInputError extends Error {
 export async function readImportCsv(
   source: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
   smallerLimits: Partial<CsvLimits> = {},
+  ceiling: CsvLimits = CSV_LIMITS,
 ): Promise<{
   bytes: Buffer;
   sha256: string;
   headers: string[];
   rows: string[][];
 }> {
-  const limits = { ...CSV_LIMITS };
+  const limits = { ...ceiling };
   for (const key of Object.keys(limits) as (keyof CsvLimits)[]) {
     const value = smallerLimits[key] ?? limits[key];
     if (!Number.isSafeInteger(value) || value < 1 || value > limits[key])
