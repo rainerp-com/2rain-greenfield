@@ -41,7 +41,7 @@
       "claim": "Only a manual entry is reversible; an opening entry is refused even with an obligation.",
       "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
       "original": "x.currency_code,x.entry_kind)=(t,e,company,original_entry,currency,'manual')",
-      "replacement": "x.currency_code)=(t,e,company,original_entry,currency",
+      "replacement": "x.currency_code)=(t,e,company,original_entry,currency)",
       "test": {
         "files": ["test/postgres/ledger-document-post.test.ts"]
       },
@@ -101,6 +101,11 @@
           "file": "test/postgres/ledger-document-post.test.ts",
           "name": "a reverse-on date not after the journal date is refused at post",
           "expected": "a same-day reversal was scheduled"
+        },
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "a reversal due in a closed date is held, not posted, and posts once the date is reopened",
+          "expected": "a reversal due in a closed date was not held"
         }
       ]
     },
