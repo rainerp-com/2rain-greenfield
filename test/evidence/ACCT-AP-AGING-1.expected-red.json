@@ -232,6 +232,11 @@
           "file": "test/postgres/payable-account-balances.test.ts",
           "name": "the supplier balances reconcile to the payables control account",
           "expected": "supplier balances differ from the payables control account"
+        },
+        {
+          "file": "test/postgres/payable-account-balances.test.ts",
+          "name": "an issued payment with no document date is counted, never silently left out",
+          "expected": "\"kind\":\"unavailable\""
         }
       ]
     }
