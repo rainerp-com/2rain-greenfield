@@ -151,15 +151,16 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     EXECUTE 'SELECT count(*) FROM platform.ledger_scheduled_reversals r
       WHERE (r.tenant_id, r.environment_id, r.company_id) = ($1, $2, $3) AND r.state <> ''posted'' AND r.reverse_on <= $4'
       INTO due USING t, e, company, day; END IF;
-  first_month := date_trunc('month', from_day)::date;
-  last_month := date_trunc('month', day)::date;
+  -- The first day of each month by date arithmetic (no cast: ledger date pin).
+  first_month := from_day - (extract(day FROM from_day)::integer - 1);
+  last_month := day - (extract(day FROM day)::integer - 1);
   SELECT count(*) INTO scanned FROM (SELECT FROM platform.ledger_entries x
       JOIN platform.ledger_lines l USING (tenant_id, environment_id, entry_id)
       WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company)
         AND x.accounting_date >= first_month AND x.accounting_date < last_month + interval '1 month'
       LIMIT 50001) capped;
   IF scanned > 50000 THEN projection := 'tooLarge';
-  ELSIF EXISTS (SELECT FROM (SELECT l.account_id, l.currency_code, date_trunc('month', x.accounting_date)::date AS month,
+  ELSIF EXISTS (SELECT FROM (SELECT l.account_id, l.currency_code, x.accounting_date - (extract(day FROM x.accounting_date)::integer - 1) AS month,
           sum(l.amount) FILTER (WHERE l.side = 'D') AS debits, sum(l.amount) FILTER (WHERE l.side = 'C') AS credits
         FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id, environment_id, entry_id)
         WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company)
