@@ -2,7 +2,7 @@
  * ACCT-DOC-CORE: the declared issue-with-application and the declared stock
  * line, on the tenant-named fixture (fee notes, receipts; no first-party name).
  * Opt-in: a release without either declaration binds and floors exactly as
- * before, and a runtime below operation reader 109 refuses one that has it.
+ * before, and a runtime below operation reader 112 refuses one that has it.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -104,7 +104,7 @@ test('a release declaring neither contract keeps its bindings and reader floor',
   );
 });
 
-test('a runtime below reader 109 refuses the new contract by name', () => {
+test('a runtime below reader 112 refuses the new contract by name', () => {
   const { authored, bindings } = openItemAuthored({
     posting: true,
     payable: true,
@@ -263,7 +263,7 @@ test('stock lines bind as one member beside the flag: the lines’ item link, re
     );
 });
 
-test('a release declaring only stock lines is refused by a runtime below reader 109', () => {
+test('a release declaring only stock lines is refused by a runtime below reader 112', () => {
   const { authored, bindings } = openItemAuthored({
     posting: true,
     payable: true,
@@ -273,7 +273,7 @@ test('a release declaring only stock lines is refused by a runtime below reader 
   assert.equal(
     requirement.minimumVersion,
     ISSUE_APPLY_OPERATION_READER,
-    'a release declaring stock lines is served below reader 109',
+    'a release declaring stock lines is served below reader 112',
   );
   const family = PROJECTION_FAMILY_IDS.operationCatalog;
   assert.match(

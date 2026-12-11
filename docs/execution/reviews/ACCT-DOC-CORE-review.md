@@ -13,7 +13,7 @@ P/ = packages/postgres-provider/src/, C/ = packages/canonical-model/src/, M/ = d
 FINDINGS
 
 1. Migration number and reader rung both collide with ME-3a, which is ahead in the writer order. [integration blocker]
-   M/0141_open_item_issue_apply.sql (whole file); C/open-item.ts:72 `ISSUE_APPLY_OPERATION_READER = 109`.
+   M/0149_open_item_issue_apply.sql (whole file); C/open-item.ts:72 `ISSUE_APPLY_OPERATION_READER = 109`.
    ME-3a @ 03e2c698c ships M/0141_ledger_dimensions.sql and C/ledger-dimension.ts:4 `LEDGER_DIMENSION_OPERATION_READER = 109`.
    REVERSE-1 and FX-1 also hold a 0141. The record (line 5) says the migration is "renumbered at integration" but says
    nothing about the rung.

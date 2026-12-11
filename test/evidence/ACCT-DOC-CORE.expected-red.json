@@ -5,7 +5,7 @@
     {
       "name": "acct-doc-core-one-end-alone",
       "claim": "Neither end of an issue-with-application commits alone: the issue leg commits only with its application stored live for the issued total.",
-      "file": "db/migrations/0141_open_item_issue_apply.sql",
+      "file": "db/migrations/0149_open_item_issue_apply.sql",
       "original": "RAISE EXCEPTION 'openItemPost.applicationMissing';",
       "replacement": "PERFORM NULL;",
       "test": {
@@ -81,7 +81,7 @@
     {
       "name": "acct-doc-core-stock-line-expense",
       "claim": "A stock line, in a company enrolled in stock accounting, refuses every expense counter by name, in both directions.",
-      "file": "db/migrations/0141_open_item_issue_apply.sql",
+      "file": "db/migrations/0149_open_item_issue_apply.sql",
       "original": "    IF account_role IS NOT NULL THEN RAISE EXCEPTION 'openItemPost.stockLineExpense: %',account_role; END IF; END IF;",
       "replacement": "    IF account_role IS NOT NULL THEN PERFORM account_role; END IF; END IF;",
       "test": {
@@ -197,7 +197,7 @@
     {
       "name": "acct-doc-core-leg-missing",
       "claim": "An issue leg whose apply leg was never consumed does not commit (openItemPost.legMissing).",
-      "file": "db/migrations/0141_open_item_issue_apply.sql",
+      "file": "db/migrations/0149_open_item_issue_apply.sql",
       "original": "    RAISE EXCEPTION 'openItemPost.legMissing'; END IF;",
       "replacement": "    PERFORM NULL; END IF;",
       "test": {
@@ -219,7 +219,7 @@
     {
       "name": "acct-doc-core-lead-transaction",
       "claim": "platform.open_item_consume_leg consumes a leg only under a lead consumed in the same transaction.",
-      "file": "db/migrations/0141_open_item_issue_apply.sql",
+      "file": "db/migrations/0149_open_item_issue_apply.sql",
       "original": "  IF NOT FOUND OR lead.consumed_xact IS DISTINCT FROM pg_current_xact_id()",
       "replacement": "  IF NOT FOUND",
       "test": {
@@ -236,7 +236,7 @@
     {
       "name": "acct-doc-core-confirmed-application",
       "claim": "The commit check ties the stored application to the target and application ID the person confirmed.",
-      "file": "db/migrations/0141_open_item_issue_apply.sql",
+      "file": "db/migrations/0149_open_item_issue_apply.sql",
       "original": "     OR issue.input#>'{arguments,application}' IS DISTINCT FROM jsonb_build_object('applicationId',line->'applicationId','target',line->'target') THEN",
       "replacement": "     OR false THEN",
       "test": {
@@ -314,7 +314,7 @@
     {
       "name": "acct-doc-core-r5-stocked-item",
       "claim": "R5: in an enrolled company a line naming an item is a stock line whatever its flag (one shared function), so it refuses an expense counter.",
-      "file": "db/migrations/0141_open_item_issue_apply.sql",
+      "file": "db/migrations/0149_open_item_issue_apply.sql",
       "original": "      OR (line->>'item' IS NOT NULL AND (line->'nonStock' IS DISTINCT FROM 'true'::jsonb",
       "replacement": "      OR (false AND (line->'nonStock' IS DISTINCT FROM 'true'::jsonb",
       "test": {
@@ -336,7 +336,7 @@
     {
       "name": "acct-doc-core-undeclared-facts",
       "claim": "A posting rule without stockLines reads no item or receipt key: facts and plan digests are unchanged.",
-      "file": "db/migrations/0141_open_item_issue_apply.sql",
+      "file": "db/migrations/0149_open_item_issue_apply.sql",
       "original": "      || CASE WHEN $12::text IS NULL THEN ''{}''::jsonb ELSE",
       "replacement": "      || CASE WHEN false THEN ''{}''::jsonb ELSE",
       "test": {
@@ -367,8 +367,8 @@
       "kills": [
         {
           "file": "test/unit/open-item-issue-apply.test.ts",
-          "name": "a release declaring only stock lines is refused by a runtime below reader 109",
-          "expected": "a release declaring stock lines is served below reader 109"
+          "name": "a release declaring only stock lines is refused by a runtime below reader 112",
+          "expected": "a release declaring stock lines is served below reader 112"
         }
       ]
     }

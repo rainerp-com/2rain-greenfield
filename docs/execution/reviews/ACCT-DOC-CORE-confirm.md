@@ -1,6 +1,6 @@
 VERDICT: MERGE
 Confirming read of origin/packet/ACCT-DOC-CORE @ 7e378e33c (code head 725feeee4), fix round = 4722199d5..tip (14 files, +1332/-161; main-merge content ignored). Read-only; static read only, nothing executed.
-M/ = db/migrations/0141_open_item_issue_apply.sql, P/ = packages/postgres-provider/src/open-item-capability-executor.ts, C/ = packages/canonical-model/src/, T/ = test/postgres/open-item-issue-apply.test.ts.
+M/ = db/migrations/0149_open_item_issue_apply.sql, P/ = packages/postgres-provider/src/open-item-capability-executor.ts, C/ = packages/canonical-model/src/, T/ = test/postgres/open-item-issue-apply.test.ts.
 
 RULING ITEMS: ALL FIXED IN CODE, EACH WITH A TEST AND A CONTROL
 1. (2) Zero-total combined refuses openItem.amountInvalid before any write. P/:1402-1403; T/:613-664 asserts the name, no entry, no disposition, no application, number counters unchanged, receipt still draft at revision 1, both directions. Control zero-total-issue-apply.

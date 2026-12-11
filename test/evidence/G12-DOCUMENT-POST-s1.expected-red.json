@@ -73,7 +73,7 @@
     {
       "name": "g12-closed",
       "claim": "A closed-period issue refuses even without journal legs.",
-      "file": "db/migrations/0141_open_item_issue_apply.sql",
+      "file": "db/migrations/0149_open_item_issue_apply.sql",
       "original": "IF day <= period.closed_through THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "g12-disposition",
       "claim": "Commit requires the consumed grant’s disposition.",
-      "file": "db/migrations/0141_open_item_issue_apply.sql",
+      "file": "db/migrations/0149_open_item_issue_apply.sql",
       "original": "RAISE EXCEPTION 'openItemPost.missingDisposition';",
       "replacement": "RETURN NULL;",
       "test": {
@@ -107,7 +107,7 @@
     {
       "name": "g12-mixed",
       "claim": "An unposted receipt cannot settle a posted charge.",
-      "file": "db/migrations/0141_open_item_issue_apply.sql",
+      "file": "db/migrations/0149_open_item_issue_apply.sql",
       "original": "THEN RAISE EXCEPTION 'openItemPost.unpostedEnd';",
       "replacement": "THEN RETURN NULL;",
       "test": {
