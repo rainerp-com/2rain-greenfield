@@ -30,7 +30,6 @@ import {
   openRoleGuide,
   type GuideAudience,
 } from '../../../packages/customization/src/learn-guide.js';
-import { renderRoleGuidePage } from './role-guide.js';
 import {
   ASSISTANT_PANEL_CSP_HASH,
   withAssistantPanel,
@@ -55,6 +54,7 @@ import {
   renderApplicationDiagnostic,
   renderSurfaceRuntime,
   renderRecordApprovals,
+  renderRoleGuidePage,
   renderWorkflowApprovals,
   withLocalDemoIdentity,
   withStaffSession,
