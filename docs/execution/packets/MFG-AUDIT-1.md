@@ -39,8 +39,9 @@ handyman businesses. None is a manufacturing-only screen. The table is `docs/exe
    ACCT-TAX-RETURN-1 stop ruling and the ACCT-DOC-POSTING design.
 
 ## Gates
-- Local: typecheck, eslint, prettier --check, `test/unit/mfg-discovery.test.ts` 54/54 (about 15 s), `test:unit` (see
-  the commit message for the run's result). Registered with `node scripts/regen-shared.mjs`.
+- Local: typecheck, eslint, prettier --check, `test/unit/mfg-discovery.test.ts` 54/54 (about 15 s), `test:unit`
+  1596/1596 (a first run in a shallow clone failed 16 `git show <old sha>` fixtures; unshallowed, all pass).
+  Registered with `node scripts/regen-shared.mjs`.
 - Full CI: not dispatched (brief). Line 4 stays pending.
 
 ## Decisions
