@@ -1,4 +1,4 @@
-// postgres-suite: postgres-57 (estimate 170 s)
+// postgres-suite: postgres-57 (estimate 180 s)
 /**
  * OO-1 CARRYIN-KERNEL (OPENING-OPEN-ITEMS note §3-§6, design read amendments
  * 1-10): the SQL kernel of the carry-in, on the tenant-declared fee note and
@@ -13,7 +13,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import type { PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { escapeIdentifier } from 'pg';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/index.js';
@@ -170,9 +170,10 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
           family: string,
           release = ctx.release,
           tenant = scope,
+          db: Pool = pool,
         ) =>
           (
-            await pool.query<{ p: Record<string, unknown> }>(
+            await db.query<{ p: Record<string, unknown> }>(
               "SELECT set_config('north_star.tenant_id',$3,false),set_config('north_star.environment_id',$4,false),north_star_internal.ledger_release_projection($1,$2) AS p",
               [
                 release,
@@ -199,7 +200,14 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
           }[];
         };
         // The tenant the helpers below act in (the payable tenant swaps in once).
-        let active = { scope, release: ctx.release, world, storage, catalog };
+        let active = {
+          scope,
+          release: ctx.release,
+          world,
+          storage,
+          catalog,
+          pool,
+        };
         const layout = (entityId: string, operationId: string) => {
           const entity = active.storage.entities.find(
             (e) => e.entityId === entityId,
@@ -264,10 +272,18 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
           sourceKey?: string;
           counterparty?: string;
           mode?: 'create' | 'adopt';
+          /** The mode the grant names, when it differs from the record's set-up. */
+          grantMode?: string;
+          /** A create whose stored total differs from its balance. */
+          total?: string;
+          /** The draft has one line before it is carried. */
+          line?: boolean;
           recordId?: string;
           /** The grant input's own extra keys (company wall red). */
           extra?: Record<string, unknown>;
           client?: PoolClient;
+          /** Runs in the carry-in transaction before the kernel call. */
+          prepare?: (client: PoolClient, recordId: string) => Promise<void>;
           beforeCommit?: (client: PoolClient) => Promise<void>;
         }
         /**
@@ -289,7 +305,22 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
             kinds[kind].entity,
             kinds[kind].operation,
           );
-          const client = input.client ?? (await pool.connect());
+          if (input.line)
+            await ok(
+              active.world.invoke('custom_fee_note_lines_create', {
+                recordId: randomUUID(),
+                legalEntityId: input.company ?? COMPANY,
+                values: {
+                  [`${ns}field.custom_fee_note_lines_line_number`]: '1',
+                  [`${ns}field.custom_fee_note_lines_amount`]: '5',
+                  [`${ns}field.custom_fee_note_lines_item`]: role('revenue'),
+                },
+                relations: {
+                  [`${ns}relation.custom_fee_note_lines_parent`]: recordId,
+                },
+              }),
+            );
+          const client = input.client ?? (await active.pool.connect());
           try {
             await client.query('BEGIN');
             const principal = randomUUID();
@@ -322,6 +353,11 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
                 ],
               )
             ).rows[0]!.revision;
+            if (input.total !== undefined)
+              await client.query(
+                `UPDATE north_star_module.${escapeIdentifier(table)} SET ${column(item.totalFieldId!)}=$4::numeric WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+                [...active.scope, recordId, input.total],
+              );
             const grant = randomUUID();
             await client.query(
               `INSERT INTO platform.open_item_approval_grants(tenant_id,environment_id,grant_id,capability_id,principal_id,
@@ -338,7 +374,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
                   recordId,
                   expectedRevision: Number(revision) - 1,
                   arguments: {
-                    mode,
+                    mode: input.grantMode ?? mode,
                     outstanding: input.confirmed ?? input.amount,
                     ...(input.sourceKey && { sourceKey: input.sourceKey }),
                   },
@@ -350,6 +386,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
               'UPDATE platform.open_item_approval_grants SET consumed_at=clock_timestamp(),invocation_id=gen_random_uuid(),consumed_xact=pg_current_xact_id() WHERE grant_id=$1',
               [grant],
             );
+            await input.prepare?.(client, recordId);
             await client.query(
               'SELECT platform.open_item_carry_in($1,$2,$3,$4)',
               [grant, active.release, kinds[kind].operation, recordId],
@@ -368,7 +405,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
 
         const lines = async (recordId: string, reason: string) =>
           (
-            await pool.query<{
+            await active.pool.query<{
               role: string;
               side: string;
               amount: string;
@@ -389,7 +426,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
           through = '9999-12-31',
         ) =>
           (
-            await pool.query<{ b: string }>(
+            await active.pool.query<{ b: string }>(
               `SELECT coalesce(sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END),0)::text AS b
                    FROM platform.ledger_lines l JOIN platform.ledger_entries x USING(tenant_id,environment_id,entry_id)
                   WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.company_id=$3 AND l.role_id=$4 AND x.accounting_date<=$5`,
@@ -398,7 +435,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
           ).rows[0]!.b;
         const entryCount = async () =>
           (
-            await pool.query<{ n: string }>(
+            await active.pool.query<{ n: string }>(
               'SELECT count(*)::text AS n FROM platform.ledger_entries WHERE tenant_id=$1 AND environment_id=$2',
               active.scope,
             )
@@ -406,7 +443,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
         const revisionOf = async (kind: keyof typeof kinds, recordId: string) =>
           Number(
             (
-              await pool.query<{ revision: string }>(
+              await active.pool.query<{ revision: string }>(
                 `SELECT revision::text FROM north_star_module.${escapeIdentifier(layout(kinds[kind].entity, kinds[kind].operation).table)} WHERE record_id=$1`,
                 [recordId],
               )
@@ -546,6 +583,15 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
               [{ amount: '10.00', confirmed: '10.01' }, /amountMismatch/u],
               [{ legacy: 'inv-71', amount: '1.00' }, /legacyNumberTaken/u],
               [{ amount: '1.00', sourceKey: 'old:INV-71' }, /sourceKeyTaken/u],
+              // Finding 4: a trailing space is not another invoice.
+              [{ legacy: 'INV-71 ', amount: '1.00' }, /legacyNumberTaken/u],
+              [{ legacy: 'X'.repeat(121), amount: '1.00' }, /numberTooLong/u],
+              [{ amount: '1.00', sourceKey: '   ' }, /sourceKeyInvalid/u],
+              [{ amount: '1.00', grantMode: 'replace' }, /modeInvalid/u],
+              // A create's total is its balance (D2).
+              [{ amount: '10.00', total: '15.00' }, /figuresInvalid/u],
+              // A carried item has no lines.
+              [{ amount: '5.00', line: true }, /linesRefused/u],
             ] as const)
               assert.match(
                 await refused(input),
@@ -640,7 +686,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
             const issued = await draft('fee_note', { day: '2026-02-02' });
             assert.match(
               await refused({ legacy: 'fn-000001', amount: '5.00' }),
-              /openItemCarryIn\.numberInSeriesRange: 0/u,
+              /openItemCarryIn\.numberInSeriesRange: 1/u,
               'a carry-in took a number the series will issue',
             );
             const { column, table, item } = layout(NOTE, CARRY_IN_NOTE);
@@ -695,6 +741,24 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
             );
             // Not the series' own shape: carried.
             await carry({ legacy: 'FN-01', amount: '5.00' });
+            // An issued, posted item is neither created again nor adopted.
+            assert.match(
+              await refused({
+                recordId: issued,
+                mode: 'adopt',
+                amount: '5.00',
+              }),
+              /openItemCarryIn\.alreadyPosted/u,
+            );
+            assert.match(
+              await refused({
+                recordId: issued,
+                mode: 'adopt',
+                grantMode: 'create',
+                amount: '5.00',
+              }),
+              /openItemCarryIn\.modeInvalid/u,
+            );
           },
         );
 
@@ -702,7 +766,11 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
           'a pre-seal void mirrors the carry-in as an opening entry dated C, once',
           async () => {
             const kept = await carry({ legacy: 'INV-120', amount: '120.00' });
-            const wrong = await carry({ legacy: 'INV-80', amount: '80.00' });
+            const wrong = await carry({
+              legacy: 'INV-80',
+              amount: '80.00',
+              sourceKey: 'old:INV-80',
+            });
             const atC = BigInt(await balance(COMPANY, 'receivable', C));
             await ok(voidOf('fee_note', wrong));
             assert.deepEqual(
@@ -729,6 +797,16 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
               'succeeded',
             );
             assert.equal(await entryCount(), before, 'a second void posted');
+            // Ruling 5: the pre-seal void released the number and the source key.
+            await carry({
+              legacy: 'INV-80',
+              amount: '800.00',
+              sourceKey: 'old:INV-80',
+            }).catch((error: unknown) =>
+              assert.fail(
+                `a corrected carry-in could not be re-entered after its pre-seal void: ${String(error)}`,
+              ),
+            );
             assert.ok(kept);
           },
         );
@@ -806,6 +884,14 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
               );
             const invoice = await issue('fee_note', '2025-12-01', '100');
             const early = await issue('receipt', '2025-12-10', '40');
+            // Amendment 8: a stranded invoice with a live tax assessment.
+            const taxed = await issue('fee_note', '2025-12-05', '10');
+            await pool.query(
+              `INSERT INTO platform.document_tax_assessments(tenant_id,environment_id,assessment_id,company_id,document_entity_id,
+                 record_id,invocation_id,direction,effect,currency_code,tax_point,tax_point_source,scale,subtotal,tax_total,grand_total)
+               VALUES ($1,$2,gen_random_uuid(),$3,$4,$5,gen_random_uuid(),'output','charge','CAD','2025-12-05','documentDate',2,10,0,10)`,
+              [...scope, second, NOTE, taxed],
+            );
             await pool.query(
               "UPDATE platform.ledger_companies SET books_start='2026-01-15' WHERE company_id=$1",
               [second],
@@ -831,6 +917,7 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
                 amount: '100.00',
               }),
               /openItemCarryIn\.adoptMismatch/u,
+              'an adopt carried an amount other than the balance the person confirmed',
             );
             await carry({ mode: 'adopt', recordId: invoice, amount: '60.00' });
             assert.deepEqual(
@@ -848,6 +935,43 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
             assert.equal(await apply(later, invoice, '30.00'), 'succeeded');
             // AR = aging: 60.00 carried, 30.00 paid since.
             assert.equal(await balance(second, 'receivable'), '3000');
+            // Finding 2: a second carry-in of one record refuses by name, before the writer.
+            const before = await entryCount();
+            assert.match(
+              await refused({
+                mode: 'adopt',
+                recordId: invoice,
+                amount: '30.00',
+              }),
+              /openItemCarryIn\.alreadyCarried/u,
+              'a second carry-in of one record was not refused by name',
+            );
+            assert.equal(await entryCount(), before);
+            // Amendment 8: the adopted taxed invoice's void withdraws its assessment, posts no tax leg.
+            await carry({ mode: 'adopt', recordId: taxed, amount: '10.00' });
+            await ok(voidOf('fee_note', taxed));
+            assert.deepEqual(
+              (await lines(taxed, 'openItem.carryInVoid')).map((l) => [
+                l.role,
+                l.side,
+                l.amount,
+              ]),
+              [
+                [role('opening_balance'), 'D', '1000'],
+                [role('receivable'), 'C', '1000'],
+              ],
+            );
+            assert.equal(
+              (
+                await pool.query(
+                  `SELECT 1 FROM platform.document_tax_assessments a WHERE a.record_id=$1 AND NOT EXISTS
+                     (SELECT FROM platform.document_tax_withdrawals w WHERE w.assessment_id=a.assessment_id)`,
+                  [taxed],
+                )
+              ).rowCount,
+              0,
+              'an adopted invoice voided with its tax assessment still live',
+            );
           },
         );
 
@@ -1021,6 +1145,16 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
               `a post-seal void was dated ${mirror[0]?.day}`,
             );
             assert.deepEqual(await lines(carried, 'openItem.carryInVoid'), []);
+            assert.equal(
+              (
+                await pool.query(
+                  'SELECT 1 FROM platform.open_item_carry_ins WHERE record_id=$1 AND released_at IS NULL',
+                  [carried],
+                )
+              ).rowCount,
+              1,
+              'a post-seal void released the legacy number',
+            );
             assert.equal(await balance(COMPANY, 'receivable', C), arAtC);
           },
         );
@@ -1028,138 +1162,254 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
         await t.test(
           'payable: a bill and a supplier credit carry with exact signs, a bill number per supplier',
           async () => {
-            const slug = 'open-item-carry-in-payable';
-            const payable = await createComposedApplicationRuntime({
-              capabilityOperationExecutorFactories: [
-                INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
-                RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
-                ...OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES,
-              ],
-              compiledApplication: openItemApplication({
-                posting: true,
-                carryIn: true,
-                carryInReceipt: true,
-                payable: true,
-              }),
-              databaseUrl,
-              tenantSlug: slug,
-              migrationsDirectory,
-              inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
-              localDemoIdentity: true,
-              providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
-              writeInvariants: INVENTORY_WRITE_INVARIANTS,
-            });
-            const first = active;
-            try {
-              const other = (
-                await pool.query<{
-                  tenant: string;
-                  environment: string;
-                  release: string;
-                }>(
-                  'SELECT p.tenant_id AS tenant,p.environment_id AS environment,p.release_id AS release FROM platform.active_release_pointers p JOIN platform.tenants tn ON tn.id=p.tenant_id WHERE tn.slug=$1',
-                  [slug],
-                )
-              ).rows[0]!;
-              const tenant = [other.tenant, other.environment];
-              await pool.query(
-                "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,'2026-01-15')",
-                [...tenant, COMPANY],
-              );
-              await pool.query(
-                'INSERT INTO platform.ledger_entry_counters(tenant_id,environment_id,company_id) VALUES ($1,$2,$3)',
-                [...tenant, COMPANY],
-              );
-              for (const [code, kind] of [
-                ['2000', 'payable'],
-                ['3900', 'opening_balance'],
-              ] as const)
-                await pool.query(
-                  'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,true,$4)',
-                  [...tenant, COMPANY, code, role(kind)],
-                );
-              const payableWorld = worldOver(
-                payable,
-                String(connection.database),
-                databaseUrl,
-                slug,
-              );
-              active = {
-                scope: tenant,
-                release: other.release,
-                world: payableWorld,
-                storage: (await projection(
-                  'storage-target',
-                  other.release,
-                  tenant,
-                )) as typeof storage,
-                catalog: (await projection(
-                  'operation-catalog',
-                  other.release,
-                  tenant,
-                )) as typeof catalog,
-              };
-              for (const [id, name] of [
-                [party, 'Supplier A'],
-                [supplier, 'Supplier B'],
-              ] as const)
-                await ok(
-                  payableWorld.invoke('custom_account_create', {
-                    recordId: id,
-                    values: { [`${ns}field.custom_account_name`]: name },
-                    relations: {},
+            // Its own database: a company-owned counterparty changes the shape
+            // of storage the first tenant's types already registered.
+            await withEphemeralPostgres(
+              'open-item-carry-in-payable',
+              async ({ connection: link, pool: db }) => {
+                const url = `postgresql://${String(link.user)}@${String(link.host)}:${String(link.port)}/${String(link.database)}`;
+                const slug = 'open-item-carry-in-payable';
+                const payable = await createComposedApplicationRuntime({
+                  capabilityOperationExecutorFactories: [
+                    INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY,
+                    RECEIVING_CAPABILITY_EXECUTOR_FACTORY,
+                    ...OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES,
+                  ],
+                  compiledApplication: openItemApplication({
+                    posting: true,
+                    carryIn: true,
+                    carryInReceipt: true,
+                    payable: true,
+                    numberStart: 1000,
+                    companyOwnedAccount: true,
                   }),
-                );
-              const bill = await carry({ legacy: '1001', amount: '70.00' });
-              assert.deepEqual(
-                (await lines(bill, 'openItem.carryIn')).map((l) => [
-                  l.role,
-                  l.side,
-                  l.amount,
-                  l.day,
-                ]),
-                [
-                  [role('opening_balance'), 'D', '7000', C],
-                  [role('payable'), 'C', '7000', C],
-                ],
-                'a carried bill did not credit payables against opening equity',
-              );
-              const credit = await carry({
-                kind: 'receipt',
-                legacy: 'VC-3',
-                amount: '25.00',
-              });
-              assert.deepEqual(
-                (await lines(credit, 'openItem.carryIn')).map((l) => [
-                  l.role,
-                  l.side,
-                  l.amount,
-                ]),
-                [
-                  [role('opening_balance'), 'C', '2500'],
-                  [role('payable'), 'D', '2500'],
-                ],
-                'a carried supplier credit did not debit payables',
-              );
-              assert.equal(await balance(COMPANY, 'payable', C), '-4500');
-              // Two suppliers may both have sent bill 1001 (amendment 6); one may not twice.
-              await carry({
-                legacy: '1001',
-                amount: '5.00',
-                counterparty: supplier,
-              }).catch((error: unknown) =>
-                assert.fail(
-                  `two suppliers could not both carry bill 1001: ${String(error)}`,
-                ),
-              );
-              assert.match(
-                await refused({ legacy: '1001', amount: '5.00' }),
-                /openItemCarryIn\.legacyNumberTaken/u,
-              );
-            } finally {
-              active = first;
-              await payable.close();
-            }
+                  databaseUrl: url,
+                  tenantSlug: slug,
+                  migrationsDirectory,
+                  inventoryScopeProvisioning:
+                    COMPOSED_APPLICATION_INVENTORY_SCOPE,
+                  localDemoIdentity: true,
+                  providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
+                  writeInvariants: INVENTORY_WRITE_INVARIANTS,
+                });
+                const first = active;
+                try {
+                  await db.query(
+                    'ALTER TABLE platform.open_item_approval_grants DISABLE TRIGGER open_item_approval_grants_receipt',
+                  );
+                  const other = (
+                    await db.query<{
+                      tenant: string;
+                      environment: string;
+                      release: string;
+                    }>(
+                      'SELECT p.tenant_id AS tenant,p.environment_id AS environment,p.release_id AS release FROM platform.active_release_pointers p JOIN platform.tenants tn ON tn.id=p.tenant_id WHERE tn.slug=$1',
+                      [slug],
+                    )
+                  ).rows[0]!;
+                  const tenant = [other.tenant, other.environment];
+                  await db.query(
+                    "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,'2026-01-15')",
+                    [...tenant, COMPANY],
+                  );
+                  await db.query(
+                    'INSERT INTO platform.ledger_entry_counters(tenant_id,environment_id,company_id) VALUES ($1,$2,$3)',
+                    [...tenant, COMPANY],
+                  );
+                  for (const [code, kind] of [
+                    ['2000', 'payable'],
+                    ['3900', 'opening_balance'],
+                  ] as const)
+                    await db.query(
+                      'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,true,$4)',
+                      [...tenant, COMPANY, code, role(kind)],
+                    );
+                  const payableWorld = worldOver(
+                    payable,
+                    String(link.database),
+                    url,
+                    slug,
+                  );
+                  active = {
+                    scope: tenant,
+                    release: other.release,
+                    world: payableWorld,
+                    storage: (await projection(
+                      'storage-target',
+                      other.release,
+                      tenant,
+                      db,
+                    )) as typeof storage,
+                    catalog: (await projection(
+                      'operation-catalog',
+                      other.release,
+                      tenant,
+                      db,
+                    )) as typeof catalog,
+                    pool: db,
+                  };
+                  for (const [id, name] of [
+                    [party, 'Supplier A'],
+                    [supplier, 'Supplier B'],
+                  ] as const)
+                    await ok(
+                      payableWorld.invoke('custom_supplier_create', {
+                        recordId: id,
+                        legalEntityId: COMPANY,
+                        values: { [`${ns}field.custom_supplier_name`]: name },
+                        relations: {},
+                      }),
+                    );
+                  const bill = await carry({ legacy: '1001', amount: '70.00' });
+                  assert.deepEqual(
+                    (await lines(bill, 'openItem.carryIn')).map((l) => [
+                      l.role,
+                      l.side,
+                      l.amount,
+                      l.day,
+                    ]),
+                    [
+                      [role('opening_balance'), 'D', '7000', C],
+                      [role('payable'), 'C', '7000', C],
+                    ],
+                    'a carried bill did not credit payables against opening equity',
+                  );
+                  const credit = await carry({
+                    kind: 'receipt',
+                    legacy: 'VC-3',
+                    amount: '25.00',
+                  });
+                  assert.deepEqual(
+                    (await lines(credit, 'openItem.carryIn')).map((l) => [
+                      l.role,
+                      l.side,
+                      l.amount,
+                    ]),
+                    [
+                      [role('opening_balance'), 'C', '2500'],
+                      [role('payable'), 'D', '2500'],
+                    ],
+                    'a carried supplier credit did not debit payables',
+                  );
+                  assert.equal(await balance(COMPANY, 'payable', C), '-4500');
+                  // Two suppliers may both have sent bill 1001 (amendment 6); one may not twice.
+                  await carry({
+                    legacy: '1001',
+                    amount: '5.00',
+                    counterparty: supplier,
+                  }).catch((error: unknown) =>
+                    assert.fail(
+                      `two suppliers could not both carry bill 1001: ${String(error)}`,
+                    ),
+                  );
+                  assert.match(
+                    await refused({ legacy: '1001', amount: '5.00' }),
+                    /openItemCarryIn\.legacyNumberTaken/u,
+                  );
+                  // Finding 1: the series starts at 1000, so FN-000071 was never and will never be issued.
+                  await carry({ legacy: 'FN-000071', amount: '7.10' }).catch(
+                    (error: unknown) =>
+                      assert.fail(
+                        `an old number below the series start could not be carried: ${String(error)}`,
+                      ),
+                  );
+                  assert.match(
+                    await refused({ legacy: 'FN-001000', amount: '1.00' }),
+                    /openItemCarryIn\.numberInSeriesRange: 1000/u,
+                  );
+                  // Claim 8: a counterparty of another company, or archived, is refused.
+                  const elsewhere = randomUUID();
+                  const foreign = randomUUID();
+                  await ok(
+                    payableWorld.invoke('legal_entity_create', {
+                      recordId: elsewhere,
+                      relations: {},
+                      values: {
+                        [`${ns}field.legal_entity_name`]: 'Elsewhere',
+                        [`${ns}field.legal_entity_code`]: 'OO1C',
+                        [`${ns}field.legal_entity_is_default`]: false,
+                        [`${ns}field.legal_entity_status`]: `${ns}option.legal_entity_status_active`,
+                      },
+                    }),
+                  );
+                  await ok(
+                    payableWorld.invoke('custom_supplier_create', {
+                      recordId: foreign,
+                      legalEntityId: elsewhere,
+                      values: {
+                        [`${ns}field.custom_supplier_name`]: 'Foreign',
+                      },
+                      relations: {},
+                    }),
+                  );
+                  let target = foreign;
+                  const pointAtTarget = async (
+                    client: PoolClient,
+                    recordId: string,
+                  ) => {
+                    const relationColumn = (
+                      active.storage as unknown as {
+                        relations: {
+                          relationId: string;
+                          relationColumn: { physicalName: string };
+                        }[];
+                      }
+                    ).relations.find(
+                      (r) =>
+                        r.relationId ===
+                        `${ns}relation.custom_fee_note_account`,
+                    )!.relationColumn.physicalName;
+                    const table = active.storage.entities.find(
+                      (e) => e.entityId === NOTE,
+                    )!.physicalTableName;
+                    await client.query(
+                      'SET LOCAL session_replication_role = replica',
+                    );
+                    await client.query(
+                      `UPDATE north_star_module.${escapeIdentifier(table)} SET ${escapeIdentifier(relationColumn)}=$2 WHERE record_id=$1`,
+                      [recordId, target],
+                    );
+                    await client.query(
+                      'SET LOCAL session_replication_role = origin',
+                    );
+                  };
+                  const before = await entryCount();
+                  assert.match(
+                    await refused({
+                      legacy: 'X-9',
+                      amount: '9.00',
+                      // The stored counterparty is another company's. Storage's company-scoped
+                      // foreign key refuses that first; it is bypassed for this one write so the
+                      // kernel's own wall is what is observed.
+                      prepare: pointAtTarget,
+                    }),
+                    /openItemCarryIn\.counterpartyUnavailable/u,
+                    'a carry-in took another company’s counterparty',
+                  );
+                  target = supplier;
+                  const accountTable = active.storage.entities.find(
+                    (e) => e.entityId === `${ns}entity.custom_supplier`,
+                  )!.physicalTableName;
+                  await db.query(
+                    `UPDATE north_star_module.${escapeIdentifier(accountTable)} SET archived_at=clock_timestamp() WHERE record_id=$1 AND tenant_id=$2`,
+                    [supplier, tenant[0]],
+                  );
+                  assert.match(
+                    await refused({
+                      legacy: 'X-10',
+                      amount: '9.00',
+                      prepare: pointAtTarget,
+                    }),
+                    /openItemCarryIn\.counterpartyUnavailable/u,
+                  );
+                  assert.equal(await entryCount(), before);
+                } finally {
+                  active = first;
+                  await payable.close();
+                }
+              },
+              LINEAGE_INSTALL_VOLUME,
+            );
           },
         );
       } finally {

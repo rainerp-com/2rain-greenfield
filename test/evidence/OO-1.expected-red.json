@@ -164,7 +164,7 @@
       "name": "oo-1-series-range",
       "claim": "A carry-in never takes a number its own series will issue later (amendment 5).",
       "file": "db/migrations/0142_open_item_carry_in.sql",
-      "original": "      RAISE EXCEPTION 'openItemCarryIn.numberInSeriesRange: %', next_value - 1; END IF; END IF;",
+      "original": "      RAISE EXCEPTION 'openItemCarryIn.numberInSeriesRange: %', next_value; END IF; END IF;",
       "replacement": "      NULL; END IF; END IF;",
       "test": {
         "files": ["test/postgres/open-item-carry-in.test.ts"]
@@ -225,6 +225,125 @@
           "file": "test/postgres/open-item-carry-in.test.ts",
           "name": "payable: a bill and a supplier credit carry with exact signs, a bill number per supplier",
           "expected": "two suppliers could not both carry bill 1001"
+        }
+      ]
+    },
+    {
+      "name": "oo-1-below-series-start",
+      "claim": "A legacy number below the series' start is carried: the series never issued it and never will (review finding 1).",
+      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "original": "        AND series::bigint >= (item#>>'{number,start}')::bigint THEN",
+      "replacement": "        AND series::bigint >= 1 THEN",
+      "test": {
+        "files": ["test/postgres/open-item-carry-in.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-carry-in.test.ts",
+          "name": "payable: a bill and a supplier credit carry with exact signs, a bill number per supplier",
+          "expected": "an old number below the series start could not be carried"
+        }
+      ]
+    },
+    {
+      "name": "oo-1-already-carried",
+      "claim": "A second carry-in of one record refuses by name before the writer runs; nothing posts (review finding 2).",
+      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "original": "    RAISE EXCEPTION 'openItemCarryIn.alreadyCarried'; END IF;\n  -- One item, one writer call",
+      "replacement": "    NULL; END IF;\n  -- One item, one writer call",
+      "test": {
+        "files": ["test/postgres/open-item-carry-in.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-carry-in.test.ts",
+          "name": "the stranded payment: an unposted end applies only to unposted ends until it is carried in",
+          "expected": "a second carry-in of one record was not refused by name"
+        }
+      ]
+    },
+    {
+      "name": "oo-1-counterparty-company",
+      "claim": "A carry-in never takes another company's counterparty, even if storage were bypassed (claim 8, the company wall).",
+      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "original": "CASE WHEN party_entity ? 'legalEntity' THEN 'AND p.legal_entity_id=$4' ELSE '' END",
+      "replacement": "CASE WHEN party_entity ? 'legalEntity' THEN 'AND $4::uuid IS NOT NULL' ELSE '' END",
+      "test": {
+        "files": ["test/postgres/open-item-carry-in.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-carry-in.test.ts",
+          "name": "payable: a bill and a supplier credit carry with exact signs, a bill number per supplier",
+          "expected": "a carry-in took another company’s counterparty"
+        }
+      ]
+    },
+    {
+      "name": "oo-1-adopt-confirmed",
+      "claim": "Adopt carries only the exact balance the person confirmed (claim 5, adoptMismatch).",
+      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "original": "  IF (g.input#>>'{arguments,outstanding}')::numeric IS DISTINCT FROM outstanding THEN",
+      "replacement": "  IF mode = 'create' AND (g.input#>>'{arguments,outstanding}')::numeric IS DISTINCT FROM outstanding THEN",
+      "test": {
+        "files": ["test/postgres/open-item-carry-in.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-carry-in.test.ts",
+          "name": "the stranded payment: an unposted end applies only to unposted ends until it is carried in",
+          "expected": "an adopt carried an amount other than the balance the person confirmed"
+        }
+      ]
+    },
+    {
+      "name": "oo-1-pre-seal-release",
+      "claim": "A pre-seal void releases the legacy number and source key, so a correction can be re-entered (ruling 5).",
+      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "original": "      IF entry_kind = 'opening' THEN\n        UPDATE platform.open_item_carry_ins c SET released_at",
+      "replacement": "      IF false THEN\n        UPDATE platform.open_item_carry_ins c SET released_at",
+      "test": {
+        "files": ["test/postgres/open-item-carry-in.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-carry-in.test.ts",
+          "name": "a pre-seal void mirrors the carry-in as an opening entry dated C, once",
+          "expected": "a corrected carry-in could not be re-entered after its pre-seal void"
+        }
+      ]
+    },
+    {
+      "name": "oo-1-adopted-void-tax",
+      "claim": "An adopted taxed invoice's void withdraws its tax assessment (amendment 8).",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "    await client.query('SELECT platform.open_item_withdraw_tax($1,$2,$3)', [",
+      "replacement": "    if (Math.random() > 2) await client.query('SELECT platform.open_item_withdraw_tax($1,$2,$3)', [",
+      "test": {
+        "files": ["test/postgres/open-item-carry-in.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-carry-in.test.ts",
+          "name": "the stranded payment: an unposted end applies only to unposted ends until it is carried in",
+          "expected": "an adopted invoice voided with its tax assessment still live"
+        }
+      ]
+    },
+    {
+      "name": "oo-1-plannable-bridge",
+      "claim": "A release declaring a carry-in boots and activates; only carry-in bindings skip the plannable check (review finding 6).",
+      "file": "packages/postgres-provider/src/composed-application-runtime.ts",
+      "original": "    if (bound?.openItem?.bindingVersion === CARRY_IN_BINDING_VERSION) continue;",
+      "replacement": "    if (bound?.openItem?.bindingVersion === 'never') continue;",
+      "test": {
+        "files": ["test/unit/open-item-carry-in.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "OO-1: a release declaring a carry-in passes the plannable check; an ordinary unexposed operation still refuses",
+          "expected": "cannot plan and read back declared operation northstar\\.app:operation\\.custom_fee_note_action_carry_in"
         }
       ]
     }

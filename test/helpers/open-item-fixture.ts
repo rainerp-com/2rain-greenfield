@@ -48,6 +48,8 @@ export const operation = (local: string) => `${NS}:operation.custom_${local}`;
 export const query = (local: string) => `${NS}:query.custom_${local}`;
 
 export const ACCOUNT = entity('account');
+/** OO-1: the company-owned counterparty type `companyOwnedAccount` builds instead. */
+export const SUPPLIER = entity('supplier');
 export const NOTE = entity('fee_note');
 export const NOTE_LINES = entity('fee_note_lines');
 export const RECEIPT = entity('receipt');
@@ -390,12 +392,16 @@ function patched(
   extra: readonly unknown[] = [],
   counterparty = ACCOUNT,
   authoredBase?: Authored,
+  accountOwnership?: 'entityOwned',
 ): {
   authored: Authored;
   bindings: readonly unknown[];
 } {
   const customized =
-    extra.length > 0 || counterparty !== ACCOUNT || authoredBase !== undefined;
+    extra.length > 0 ||
+    counterparty !== ACCOUNT ||
+    authoredBase !== undefined ||
+    accountOwnership !== undefined;
   if (!cached || customized) {
     const base =
       authoredBase ??
@@ -410,7 +416,16 @@ function patched(
           'target' in patch &&
           patch.target === ACCOUNT
             ? { ...patch, target: counterparty }
-            : patch,
+            : patch.kind === 'addRecordType' &&
+                'label' in patch &&
+                patch.label === 'Account' &&
+                accountOwnership
+              ? {
+                  ...patch,
+                  label: 'Supplier',
+                  companyOwnership: accountOwnership,
+                }
+              : patch,
         ),
         ...extra,
       ].map((patch) => customization.CustomizationPatchSchema.parse(patch)),
@@ -541,6 +556,10 @@ export interface OpenItemOptions {
   readonly carryIn?: boolean | 'originalGross';
   /** OO-1: the receipt declares its carry-in too (needs `carryIn`). */
   readonly carryInReceipt?: boolean;
+  /** OO-1: each item type's number series starts here (default 1). */
+  readonly numberStart?: number;
+  /** OO-1: the counterparty type is a company-owned Supplier, not Account. */
+  readonly companyOwnedAccount?: boolean;
 }
 
 /** The patched package with the open-item role given as data. */
@@ -584,8 +603,9 @@ export function openItemAuthored(
         : []),
       ...(options.extraPatches ?? []),
     ],
-    options.counterparty,
+    options.companyOwnedAccount ? SUPPLIER : options.counterparty,
     authoredBase,
+    options.companyOwnedAccount ? 'entityOwned' : undefined,
   );
   let authored = patchedAuthored;
   let bindings = patchedBindings;
@@ -617,7 +637,7 @@ export function openItemAuthored(
       sequenceId: `${NS}:sequence.custom_${local}_number`,
       prefix: prefix[local],
       minimumDigits: 6,
-      start: 1,
+      start: options.numberStart ?? 1,
       assignOn: { transitionId: `${NS}:transition.custom_${local}_issue` },
       scope: 'legalEntity',
     };
