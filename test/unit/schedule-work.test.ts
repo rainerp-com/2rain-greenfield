@@ -14,6 +14,7 @@ import {
   scheduledWorkBanner,
   scheduleIdempotencyKey,
   type ScheduleHandlerDeadline,
+  scheduleNextFrom,
   scheduleRecurrenceFrom,
   SCHEDULES_NOT_RUNNING,
   type ClaimedOccurrence,
@@ -373,8 +374,13 @@ test("the recurrence adapter runs SCHED-1's calendarRecurrence over a dated cale
       effectiveFrom: new Date('2027-01-01T00:00:00Z') as unknown as string,
     },
   ];
-  assert.ok(
-    'refused' in
-      (sched1(daily, dated, null, new Date('2027-03-14T12:00:00Z')) ?? {}),
+  assert.deepEqual(
+    sched1(daily, dated, null, new Date('2027-03-14T12:00:00Z')),
+    { refused: 'calendar.invalid' },
   );
+  // ...which the store answers by suspending the schedule ('calendar').
+  assert.deepEqual(scheduleNextFrom({ refused: 'calendar.invalid' }), {
+    next: null,
+    unarmed: 'calendar',
+  });
 });

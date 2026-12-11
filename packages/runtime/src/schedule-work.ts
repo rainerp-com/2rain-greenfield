@@ -33,7 +33,10 @@ export interface ScheduleCalendarVersion {
 }
 
 export type RecurrenceRefusal =
-  'recurrence.invalid' | 'calendar.undeclared' | 'calendar.zoneUnknown';
+  | 'recurrence.invalid'
+  | 'calendar.undeclared'
+  | 'calendar.invalid'
+  | 'calendar.zoneUnknown';
 
 /**
  * The §2.1 signature of SCHED-1's recurrence function, generic over its
