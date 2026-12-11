@@ -21,6 +21,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { PoolClient } from 'pg';
+import type { TrustedRequestContext } from '@north-star/runtime';
 import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
@@ -61,7 +62,8 @@ import {
   recordTransitions,
 } from './record-creation-occurrences.js';
 import { assertRecordStateMove } from './record-state-move.js';
-import { withTrustedRequestTransaction } from './request-context.js';
+import { anyHeldTask, withRecordWrite } from './record-writer-transaction.js';
+import { uuidV5 } from './linked-step-runner.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
@@ -180,6 +182,29 @@ interface Drafted {
   readonly discarded: readonly string[];
 }
 
+/** ATOMIC-TASK (note §5.1): what a take on the move will do, read only. */
+export interface PlannedTake {
+  readonly plan: 'take' | 'adopt' | 'nothing';
+  readonly lines: readonly {
+    readonly hostLineId: string | null;
+    readonly itemId: string;
+    readonly locationId: string;
+    readonly quantity: string;
+  }[];
+}
+class Planned {
+  constructor(readonly value: PlannedTake) {}
+}
+
+/** Ids of a slip and its lines derive from the step's request key, so every
+ * attempt of one Task drafts the same identities (read item 1). */
+const slipIdFor = (key: string) =>
+  uuidV5(key, 'northstar.line-stock-slip/v1');
+const slipLineIdFor = (key: string, hostLineId: string) =>
+  uuidV5(key, `northstar.line-stock-slip-line/v1\u0000${hostLineId}`);
+const canonicalQuantity = (value: string) =>
+  value.includes('.') ? value.replace(/\.?0+$/u, '') : value;
+
 /** Steps 1-5 inside the receipt's transaction. */
 async function draftTake(
   client: PoolClient,
@@ -196,6 +221,12 @@ async function draftTake(
     readonly today: string;
     readonly tenantId: string;
     readonly environmentId: string;
+    /** The step's request key: slip and line ids derive from it. */
+    readonly idKey: string;
+    /** Read only: say what a take would do, write nothing (§5.1). */
+    readonly plan?: true;
+    /** Inside a held Task: a waiting Ready slip is adopted, not refused. */
+    readonly inTask?: boolean;
   },
 ): Promise<Drafted> {
   const { storage, binding, machines, company, hostId } = input;
@@ -251,6 +282,7 @@ async function draftTake(
 
   // 2. Stale slips and returns: discarded only from Ready (N8).
   const discarded: string[] = [];
+  const staleReady = new Set<string>();
   for (const [entity, m, at, hostLink, ready, draft, toDiscarded] of [
     [
       slip,
@@ -296,6 +328,10 @@ async function draftTake(
       if (row.state !== ready) continue;
       const day = await businessDay(client, input.tenantId, row.at);
       if (day >= input.today) continue;
+      if (input.plan) {
+        staleReady.add(row.id);
+        continue;
+      }
       const moved = await moveState(
         client,
         input.view,
@@ -310,27 +346,73 @@ async function draftTake(
   }
 
   // 3. One slip waiting at a time.
-  const stillWaiting = await client.query<{ name: string }>(
-    `SELECT ${storage.column(slip, machines.slip.nameFieldId)}::text AS name
+  const stillWaiting = await client.query<{
+    id: string;
+    name: string;
+    kind: 'slip' | 'back';
+  }>(
+    `SELECT ${storage.id(slip)}::text AS id,
+            ${storage.column(slip, machines.slip.nameFieldId)}::text AS name,
+            'slip' AS kind
        FROM ${storage.table(slip)}
       WHERE ${storage.relation(slip, binding.slip.host)} = $1
         AND ${storage.company(slip)} = $4::uuid
         AND ${storage.column(slip, machines.slip.stateFieldId)} = ANY($2::text[])
         AND ${storage.archived(slip)} IS NULL
       UNION ALL
-     SELECT ${storage.column(back, `${machines.back.entityId.replace(':entity.', ':field.')}_name`)}::text
+     SELECT ${storage.id(back)}::text,
+            ${storage.column(back, `${machines.back.entityId.replace(':entity.', ':field.')}_name`)}::text,
+            'back'
        FROM ${storage.table(back)}
       WHERE ${storage.relation(back, binding.return.host)} = $1
         AND ${storage.company(back)} = $4::uuid
         AND ${storage.column(back, machines.back.stateFieldId)} = ANY($3::text[])
         AND ${storage.archived(back)} IS NULL
-      ORDER BY 1`,
+      ORDER BY 2`,
     // Only Ready waits (a hand-made Draft slip is inert).
     [hostId, [machines.slip.ready], [machines.back.ready], company],
   );
-  if (stillWaiting.rows[0])
+  const waitingRows = stillWaiting.rows.filter((row) => !staleReady.has(row.id));
+  const waitingSlip = waitingRows[0];
+  // ATOMIC-TASK (note §5.1, `adopt`): inside a Task, a slip already waiting
+  // from before is confirmed by the Task, then the move; never a second slip.
+  if (
+    waitingSlip &&
+    waitingRows.length === 1 &&
+    waitingSlip.kind === 'slip' &&
+    (input.plan || input.inTask)
+  ) {
+    if (!input.plan)
+      return { slipId: waitingSlip.id, slipName: waitingSlip.name, discarded };
+    const adopted = await client.query<{
+      host_line: string | null;
+      item: string;
+      location: string;
+      quantity: string;
+    }>(
+      `SELECT sl.${storage.relation(slipLine, binding.slip.hostLine)}::text AS host_line,
+              sl.${storage.relation(slipLine, issue.roles.item!)}::text AS item,
+              sl.${storage.relation(slipLine, issue.roles.location!)}::text AS location,
+              trim_scale(sl.${storage.column(slipLine, issue.roles.quantity!)})::text AS quantity
+         FROM ${storage.table(slipLine)} sl
+        WHERE sl.${storage.relation(slipLine, issue.lines.relation)} = $1
+          AND sl.${storage.company(slipLine)} = $2::uuid
+          AND sl.${storage.archived(slipLine)} IS NULL`,
+      [waitingSlip.id, company],
+    );
+    throw new Planned({
+      plan: 'adopt',
+      lines: adopted.rows.map((row) => ({
+        hostLineId: row.host_line,
+        itemId: row.item,
+        locationId: row.location,
+        quantity: canonicalQuantity(row.quantity),
+      })),
+    });
+  }
+  if (waitingSlip)
     refuse(
-      `${sentence(noun)} slip ${stillWaiting.rows[0].name} is waiting. Take or discard it first.`,
+      `${sentence(noun)} slip ${waitingSlip.name} is waiting. Take or discard it first.`,
     );
 
   // 4. The lines and what Taken slips hold (§4.3).
@@ -431,6 +513,8 @@ async function draftTake(
     const row = lines.rows.find((r) => r.id === p.lineId)!;
     return [{ ...row, outstanding: p.status.quantity }];
   });
+  if (toTake.length === 0 && input.plan)
+    throw new Planned({ plan: 'nothing', lines: [] });
   if (toTake.length === 0) {
     // S2 fix round: more out than the lines now need (a cut quantity or a
     // removed line) never holds a move, so the record lists it here as to
@@ -464,6 +548,17 @@ async function draftTake(
       );
   }
 
+  if (input.plan)
+    throw new Planned({
+      plan: 'take',
+      lines: toTake.map((row) => ({
+        hostLineId: row.id,
+        itemId: row.item!,
+        locationId: (row.location ?? record.location)!,
+        quantity: canonicalQuantity(row.outstanding),
+      })),
+    });
+
   // 5. The slip, in Draft, then Ready.
   const count = await client.query<{ n: string }>(
     `SELECT count(*)::text AS n FROM ${storage.table(slip)}
@@ -471,7 +566,7 @@ async function draftTake(
         AND ${storage.company(slip)} = $2::uuid`,
     [hostId, company],
   );
-  const slipId = randomUUID();
+  const slipId = slipIdFor(input.idKey);
   const slipName = `${record.label ?? 'Slip'}/${String(Number(count.rows[0]?.n ?? 0) + 1)}`;
   const scope = [input.tenantId, input.environmentId];
   await client.query(
@@ -496,7 +591,7 @@ async function draftTake(
   await recordCreations(client, slip, company, [slipId]);
   const slipLineIds: string[] = [];
   for (const [index, row] of toTake.entries()) {
-    const lineId = randomUUID();
+    const lineId = slipLineIdFor(input.idKey, row.id);
     slipLineIds.push(lineId);
     await client.query(
       `INSERT INTO ${storage.table(slipLine)}
@@ -555,6 +650,16 @@ function draftExecutor(
       return refuse('Putting things back in stock is coming soon.');
     return definition.lineStock;
   };
+  // ATOMIC-TASK (note §5.1, owner answer A): on a record whose lines are
+  // taken on a move, Take and confirm are done only by that move's Task.
+  const refuseOutsideTask = (
+    view: RequestRuntimeView,
+    binding: LineStockBinding,
+  ) => {
+    const moves = binding.host.takeMoves ?? [];
+    if (!moves.length || anyHeldTask()) return;
+    refuse(takeOnMoveSentence(view, binding));
+  };
   const hostIdOf = (input: unknown): string => {
     if (
       !input ||
@@ -566,39 +671,35 @@ function draftExecutor(
       return refuse('Take from stock needs the record and nothing else.');
     return (input as { recordId: string }).recordId;
   };
-  return {
-    capabilityId: LINE_STOCK_DRAFT_CAPABILITY,
-    async prepareAuthorization(r) {
-      const binding = bindingOf(r.definition);
-      const hostId = hostIdOf(r.input);
-      const query = r.readBackDefinition;
-      if (
-        query.queryType !== 'get' ||
-        query.legalEntityScope?.cardinality !== 'exactlyOne'
-      )
-        return malformed();
-      const host = storage.entity(binding.host.entity);
-      // A record ID may be reused in another company: never take the first
-      // row. A served address pins the company; otherwise exactly one live
-      // row may be one this person can prepare in.
-      const pick = async (owners: string[]): Promise<string | undefined> => {
-        if (r.recordCompanyId !== undefined)
-          return owners.includes(r.recordCompanyId)
-            ? r.recordCompanyId
-            : undefined;
-        const allowed: string[] = [];
-        for (const owner of owners)
-          if (await r.mayPrepareInCompany(owner)) allowed.push(owner);
-        return allowed.length === 1 ? allowed[0] : undefined;
-      };
-      // The company is the record's STORED company, never an input; a
-      // replay reads the company its receipt recorded. The transaction only
-      // reads and ends before any permission probe: the probe opens a
-      // transaction of its own, and a Take never holds two pool connections.
-      const found = await withTrustedRequestTransaction(
-        ctx.pool,
-        r.context,
-        async (client): Promise<{ replayed?: string; owners: string[] }> => {
+  /** The record's stored company, as `prepareAuthorization` resolves it. */
+  const companyFor = async (
+    r: {
+      readonly context: TrustedRequestContext;
+      readonly definition: { operationId: string };
+      readonly idempotencyKey?: string;
+      readonly inputDigest?: string;
+      readonly recordCompanyId?: string;
+      readonly mayPrepareInCompany: (company: string) => Promise<boolean>;
+    },
+    binding: LineStockBinding,
+    hostId: string,
+  ): Promise<string> => {
+    const host = storage.entity(binding.host.entity);
+    const pick = async (owners: string[]): Promise<string | undefined> => {
+      if (r.recordCompanyId !== undefined)
+        return owners.includes(r.recordCompanyId)
+          ? r.recordCompanyId
+          : undefined;
+      const allowed: string[] = [];
+      for (const owner of owners)
+        if (await r.mayPrepareInCompany(owner)) allowed.push(owner);
+      return allowed.length === 1 ? allowed[0] : undefined;
+    };
+    const found = await withRecordWrite(
+      ctx.pool,
+      r.context,
+      async (client): Promise<{ replayed?: string; owners: string[] }> => {
+        if (r.idempotencyKey !== undefined && r.inputDigest !== undefined) {
           const receipt = await client.query<{ company: string }>(
             `SELECT i.metadata->'companyId'->>'value' AS company
                FROM platform.semantic_operation_receipts r
@@ -616,19 +717,86 @@ function draftExecutor(
           );
           if (receipt.rows[0])
             return { replayed: receipt.rows[0].company, owners: [] };
-          const stored = await withModuleRuntimeRole(client, () =>
-            client.query<{ company: string }>(
-              `SELECT ${storage.company(host)}::text AS company
-                 FROM ${storage.table(host)}
-                WHERE ${storage.id(host)} = $1 AND ${storage.archived(host)} IS NULL`,
-              [hostId],
-            ),
-          );
-          return { owners: stored.rows.map((row) => row.company) };
-        },
+        }
+        const stored = await withModuleRuntimeRole(client, () =>
+          client.query<{ company: string }>(
+            `SELECT ${storage.company(host)}::text AS company
+               FROM ${storage.table(host)}
+              WHERE ${storage.id(host)} = $1 AND ${storage.archived(host)} IS NULL`,
+            [hostId],
+          ),
+        );
+        return { owners: stored.rows.map((row) => row.company) };
+      },
+    );
+    const company = found.replayed ?? (await pick(found.owners));
+    if (!company) return refuse('Unavailable');
+    return company;
+  };
+  return {
+    capabilityId: LINE_STOCK_DRAFT_CAPABILITY,
+    joinsTask: true,
+    /** ATOMIC-TASK (note §5.1): what the take will do, read only. */
+    async reviewTaskStep(r) {
+      const binding = bindingOf(r.definition);
+      const hostId = hostIdOf(r.input);
+      const company = await companyFor(r, binding, hostId);
+      const machines = lineStockMachines(
+        r.view.projections.operation.payload,
+        r.definition.operationId,
+        binding,
       );
-      const company = found.replayed ?? (await pick(found.owners));
-      if (!company) return refuse('Unavailable');
+      const now = ctx.currentInstant();
+      const planned = await withRecordWrite(ctx.pool, r.context, (client) =>
+        withModuleRuntimeRole(client, async () => {
+          const today = await businessDay(client, r.context.tenantId, now);
+          try {
+            await draftTake(client, {
+              view: r.view,
+              writer: r.definition,
+              storage,
+              target,
+              binding,
+              machines,
+              company,
+              hostId,
+              now,
+              today,
+              tenantId: r.context.tenantId,
+              environmentId: r.context.environmentId,
+              idKey: hostId,
+              plan: true,
+            });
+          } catch (error) {
+            if (error instanceof Planned) return error.value;
+            throw error;
+          }
+          return malformed();
+        }),
+      );
+      return {
+        plan: planned.plan,
+        reviewed: planned.lines.map((line) => ({ ...line })),
+        identities: planned.lines.map((line) => ({
+          legalEntityId: company,
+          itemId: line.itemId,
+          locationId: line.locationId,
+        })),
+      };
+    },
+    async prepareAuthorization(r) {
+      const binding = bindingOf(r.definition);
+      refuseOutsideTask(r.view, binding);
+      const hostId = hostIdOf(r.input);
+      const query = r.readBackDefinition;
+      if (
+        query.queryType !== 'get' ||
+        query.legalEntityScope?.cardinality !== 'exactlyOne'
+      )
+        return malformed();
+      // A record ID may be reused in another company: never take the first
+      // row (the stored company, never an input; a replay reads its receipt).
+      const company = await companyFor(r, binding, hostId);
       return {
         decisionInput: { legalEntityId: company },
         legalEntityReadScopeIds: [company],
@@ -640,6 +808,7 @@ function draftExecutor(
     },
     async execute(r) {
       const binding = bindingOf(r.definition);
+      refuseOutsideTask(r.view, binding);
       const hostId = hostIdOf(r.input);
       const company = r.authorization.legalEntityReadScopeIds[0];
       if (!company) return malformed();
@@ -706,6 +875,8 @@ function draftExecutor(
               today,
               tenantId: r.context.tenantId,
               environmentId: r.context.environmentId,
+              idKey: r.idempotencyKey,
+              inTask: anyHeldTask() !== undefined,
             }),
           );
           const metadata = {
@@ -812,6 +983,23 @@ function draftExecutor(
       };
     },
   };
+}
+
+/** The refusal of a standalone Take or confirm on a take-on-move record. */
+export function takeOnMoveSentence(
+  view: RequestRuntimeView,
+  binding: LineStockBinding,
+): string {
+  const operations =
+    (
+      view.projections.operation.payload as {
+        operations?: readonly { operationId?: string; label?: string }[];
+      }
+    ).operations ?? [];
+  const label =
+    operations.find((op) => op.operationId === binding.host.takeMoves?.[0])
+      ?.label ?? 'the move';
+  return `Use ${label}; it takes the ${binding.noun} and moves the record together.`;
 }
 
 /** Registered at product assembly (apps/api), never by import. */

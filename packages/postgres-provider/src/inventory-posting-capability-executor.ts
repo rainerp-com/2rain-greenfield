@@ -2,6 +2,7 @@ import { canonicalizeAndHash } from '@north-star/canonical-model';
 import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting.js';
 import { approvalRequired, unavailable } from './document-stock.js';
 import { legacyStockApproval } from './stock-accounting-approval.js';
+import { anyHeldTask } from './record-writer-transaction.js';
 import { DocumentStockExecutor } from './document-stock-executor.js';
 import { legacyInventoryRoute } from '../../canonical-model/src/inventory-document-posting.js';
 import {
@@ -610,12 +611,20 @@ export const INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY = Object.freeze({
         projection.contentHash,
       ));
     }
+    // ATOMIC-TASK S1: only a document issue joins a Task; the transfer post
+    // joins in S2. A Task step reaching the other route refuses, never runs.
+    const joinable = (definition: RegisteredCapabilityOperationDefinition) => {
+      if (anyHeldTask() && !Object.hasOwn(definition, 'documentPosting'))
+        throw new Error('TASK_STEP_NOT_ENLISTABLE');
+    };
     return {
       capabilityId: INVENTORY_POSTING_CAPABILITY_ID,
+      joinsTask: true,
       prepareIssueReview(request) {
         return executorFor(request.definition).prepareIssueReview(request);
       },
       async prepareAuthorization(request) {
+        joinable(request.definition);
         return executorFor(request.definition).prepareAuthorization(request);
       },
       async execute(request) {

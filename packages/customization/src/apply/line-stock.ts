@@ -798,7 +798,13 @@ function mint(
   const actions = composition.actions as Json[];
   if (actions.length + 2 > RECORD_ACTION_DISPLAY_LIMIT)
     return invalid(LINE_STOCK_SENTENCES.tooManyActions(recordLabel));
-  actions.push({
+  // ATOMIC-TASK S1 (note §5.1, owner answer A): a take on the move is ONE
+  // Task per take move -- take, confirm the slip, move -- committed together
+  // or not at all. No standalone Take button: Take and confirm alone are
+  // refused on such a record.
+  const takeMoves = context.takeMoves ?? [];
+  if (takeMoves.length === 0)
+    actions.push({
     actionId: ids.takeOperationId.replace(':operation.', ':action.'),
     label: sentenceCase(`take ${noun} from stock`),
     description: `Prepare a slip of the ${noun} on these lines. Nothing leaves stock until a person confirms the slip.`,
@@ -818,6 +824,72 @@ function mint(
       },
     ],
   });
+  for (const moveId of takeMoves) {
+    const move = list(work, 'operations').find((o) => o.operationId === moveId);
+    if (!move) return invalid(LINE_STOCK_SENTENCES.notAMove(recordLabel));
+    const precondition = move.precondition as Json | undefined;
+    const stateField = (precondition?.field as Json | undefined)?.targetId;
+    const fromState = (precondition?.value as Json | undefined)?.value;
+    const moveLocal = localOf(moveId);
+    actions.push({
+      actionId: id('action', `${moveLocal}_together`),
+      label: String(move.label),
+      description: `${String(move.label)} takes the ${noun} on these lines from stock and moves the ${recordLabel.toLowerCase()} together; if either cannot be done, neither is done.`,
+      orderKey: nextOrder(actions),
+      commit: 'together',
+      conditions:
+        typeof stateField === 'string' && typeof fromState === 'string'
+          ? [
+              {
+                value: { source: 'record', field: stateField },
+                operator: 'equals',
+                compare: fromState,
+              },
+            ]
+          : [],
+      inputs: [],
+      steps: [
+        {
+          stepId: id('step', `${moveLocal}_take`),
+          operation: ref('operationReference', ids.takeOperationId),
+          bindings: [
+            {
+              path: ['recordId'],
+              value: { source: 'record', field: 'recordId' },
+            },
+          ],
+        },
+        {
+          stepId: id('step', `${moveLocal}_confirm`),
+          operation: ref('operationReference', ids.issueOperationId),
+          bindings: [
+            {
+              path: ['recordId'],
+              value: {
+                source: 'step',
+                stepId: id('step', `${moveLocal}_take`),
+                field: 'recordId',
+              },
+            },
+          ],
+        },
+        {
+          stepId: id('step', `${moveLocal}_move`),
+          operation: ref('operationReference', moveId),
+          bindings: [
+            {
+              path: ['recordId'],
+              value: { source: 'record', field: 'recordId' },
+            },
+            {
+              path: ['expectedRevision'],
+              value: { source: 'record', field: 'revision' },
+            },
+          ],
+        },
+      ],
+    });
+  }
   // Each slip row opens the slip's page, where a person confirms it.
   actions.push({
     actionId: id('action', `${slipLocal}_open`),

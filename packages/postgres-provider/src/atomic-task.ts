@@ -33,6 +33,8 @@ import {
   assertRuntimeLoginRole,
   setTransactionDeadline,
   setTrustedIdentity,
+  withoutReadSnapshot,
+  withTrustedRequestTransaction,
 } from './request-context.js';
 import { requestDeadline } from '../../runtime/src/request-deadline.js';
 import {
@@ -165,6 +167,13 @@ async function storedFactRelations(client: PoolClient): Promise<Set<string>> {
  * any refusal (a non-succeeded step result is a refusal, note §4.1 step 7).
  */
 export async function runTaskTogether(
+  run: TaskRun,
+  steps: () => Promise<TaskRunResult>,
+): Promise<TaskOutcome> {
+  return withoutReadSnapshot(() => runTaskAttempts(run, steps));
+}
+
+async function runTaskAttempts(
   run: TaskRun,
   steps: () => Promise<TaskRunResult>,
 ): Promise<TaskOutcome> {
@@ -323,4 +332,58 @@ async function attemptTask(
       client.release();
     }
   }
+}
+
+/** §4.1 step 1: the committed Task receipt for `K`, read before any
+ * pre-check can word a refusal. A short read; the authority is the locked
+ * lookup inside the Task. */
+export async function findTaskReceipt(
+  pool: Pool,
+  context: TrustedRequestContext,
+  actionId: string,
+  idempotencyKey: string,
+): Promise<{
+  readonly inputDigest: string;
+  readonly principalId: string;
+  readonly steps: TaskRunResult['steps'];
+  readonly trust: {
+    readonly invocationId: string;
+    readonly changeDocumentId: string;
+    readonly domainEventId: string;
+    readonly outboxId: string;
+  };
+} | null> {
+  return withoutReadSnapshot(() =>
+    withTrustedRequestTransaction(pool, context, async (client) => {
+      const { rows } = await client.query<{
+        principal_id: string;
+        input_digest: string;
+        mutation_result: TaskRunResult;
+        invocation_id: string;
+        change_document_id: string;
+        domain_event_id: string;
+        outbox_id: string;
+      }>(
+        `SELECT principal_id::text, input_digest, mutation_result, invocation_id::text,
+                change_document_id::text, domain_event_id::text, outbox_id::text
+           FROM platform.semantic_operation_receipts
+          WHERE tenant_id = $1 AND environment_id = $2
+            AND action_id = $3 AND idempotency_key = $4`,
+        [context.tenantId, context.environmentId, actionId, idempotencyKey],
+      );
+      const row = rows[0];
+      if (!row) return null;
+      return {
+        inputDigest: row.input_digest,
+        principalId: row.principal_id,
+        steps: row.mutation_result.steps,
+        trust: {
+          invocationId: row.invocation_id,
+          changeDocumentId: row.change_document_id,
+          domainEventId: row.domain_event_id,
+          outboxId: row.outbox_id,
+        },
+      };
+    }),
+  );
 }

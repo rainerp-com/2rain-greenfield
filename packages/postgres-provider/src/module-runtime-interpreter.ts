@@ -1,5 +1,11 @@
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import { requireNothingWaiting } from './line-stock-guard.js';
+import { findTaskReceipt, runTaskTogether } from './atomic-task.js';
+import type {
+  TaskRunReceipt,
+  TaskRunRequest,
+  TaskStepOutcome,
+} from '../../runtime/src/atomic-task-contract.js';
 import {
   buildSearchKeyPredicate,
   keyReads,
@@ -1047,6 +1053,66 @@ export class PostgresModuleRuntimeInterpreter
       );
     }
     return result;
+  }
+
+  /** ATOMIC-TASK S1 (note §4.1): one held transaction for a whole Task. */
+  async runTask(
+    request: TaskRunRequest,
+    steps: () => Promise<readonly TaskStepOutcome[]>,
+  ): Promise<TaskRunReceipt> {
+    const context = trustedContextForRequestRuntimeView(request.view);
+    const outcome = await runTaskTogether(
+      {
+        pool: this.pool,
+        context,
+        actor: await this.actorIssuer.issue(context),
+        actionId: request.actionId,
+        idempotencyKey: request.idempotencyKey,
+        inputDigest: request.inputDigest,
+        release: {
+          releaseId: request.view.release.releaseId,
+          contentHash: request.view.release.contentHash,
+          pointerId: request.view.pointer.pointerId,
+          fence: request.view.pointer.fence,
+        },
+        channel: request.channel,
+        policyVersion: request.policyVersion,
+        policyEvaluatorVersion: request.policyEvaluatorVersion,
+        record: request.record,
+        identities: request.identities.map((identity) => ({
+          tenantId: context.tenantId.toLowerCase(),
+          environmentId: context.environmentId.toLowerCase(),
+          legalEntityId: identity.legalEntityId.toLowerCase(),
+          itemId: identity.itemId.toLowerCase(),
+          locationId: identity.locationId.toLowerCase(),
+        })),
+      },
+      async () => ({ steps: await steps() }),
+    );
+    return {
+      replayed: outcome.replayed,
+      steps: outcome.receipt.mutationResult.steps,
+      trust: {
+        invocationId: outcome.receipt.invocationId,
+        changeDocumentId: outcome.receipt.changeDocumentId,
+        domainEventId: outcome.receipt.domainEventId,
+        outboxId: outcome.receipt.outboxId,
+      },
+    };
+  }
+
+  /** ATOMIC-TASK S1 (note §4.1 step 1): the Task receipt, read first. */
+  async findTaskReceipt(
+    view: TaskRunRequest['view'],
+    actionId: string,
+    idempotencyKey: string,
+  ) {
+    return findTaskReceipt(
+      this.pool,
+      trustedContextForRequestRuntimeView(view),
+      actionId,
+      idempotencyKey,
+    );
   }
 
   async recordNonAccepted(

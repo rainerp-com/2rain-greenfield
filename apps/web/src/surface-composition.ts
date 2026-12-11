@@ -15,9 +15,16 @@ import {
   parsePinnedOperationCatalog,
   requiresIssueReview,
   SEMANTIC_OPERATION_REQUEST_VERSION,
+  SemanticOperationConfirmationStaleError,
+  SemanticOperationPolicyDeniedError,
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import {
+  TASK_REQUEST_VERSION,
+  TaskRefusedError,
+  type TaskReview,
+} from '../../../packages/runtime/src/atomic-task-contract.js';
 import {
   SHARED_LIST_QUERY_VERSION,
   requireSharedListResult,
@@ -2477,6 +2484,10 @@ interface TaskSession {
   created: number;
   busy: boolean;
   committedWithheld: boolean;
+  /** ATOMIC-TASK: the one Task key `K`, fixed at the first review. */
+  taskKey?: string;
+  /** ATOMIC-TASK: the reviewed plan and its one grant. */
+  taskReview?: TaskReview;
 }
 
 /** Advisory changes are calculated from current governed stock reads. */
@@ -3383,6 +3394,99 @@ export async function submitCompositionAction(
           current.rowInputs[rowId]![input.inputId] = value;
       }
   }
+  /** One run's input from its bindings (a run of the plan, by index). */
+  const resolveRunInput = (
+    runIndex: number,
+  ): Record<string, ImmutableJsonValue> => {
+    const run = current.plan![runIndex]!;
+    const step = current.action.steps[run.step]!;
+    const operation = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).find((candidate) => candidate.operationId === step.operation.targetId);
+    if (!operation) throw new Error('The declared operation is unavailable.');
+    // A per-row run reads its row as the selection and its row's values.
+    const row = run.row === null ? undefined : frozenRow(run.row);
+    if (run.row !== null && (!row || !taskRowsDeclared))
+      throw new Error('A task row is unavailable.');
+    const context = row
+      ? withRow(current.data, taskRowsDeclared!.datasetId, row.record)
+      : current.data;
+    const values =
+      run.row === null
+        ? current.inputs
+        : { ...current.inputs, ...current.rowInputs[run.row] };
+    const object: Record<string, ImmutableJsonValue> = {};
+    for (const binding of step.bindings) {
+      let target = object;
+      for (const part of binding.path.slice(0, -1)) {
+        if (['__proto__', 'constructor', 'prototype'].includes(part))
+          throw new Error('Invalid input path');
+        target[part] ??= {};
+        target = target[part] as Record<string, ImmutableJsonValue>;
+      }
+      const key = binding.path.at(-1)!;
+      if (['__proto__', 'constructor', 'prototype'].includes(key))
+        throw new Error('Invalid input path');
+      const resolved = resolveValue(
+        binding.value,
+        context,
+        values,
+        run.row === null
+          ? current.results
+          : { ...current.results, ...current.rowResults[run.row] },
+        current.generated,
+        `${step.stepId}${run.row === null ? '' : `@${run.row}`}:${binding.path.join('.')}`,
+      );
+      // T1: an interval input is bound whole, as booking takes it.
+      const intervalInput =
+        binding.value.source === 'input'
+          ? current.action.inputs.find(
+              (candidate) =>
+                binding.value.source === 'input' &&
+                candidate.inputId === binding.value.inputId &&
+                candidate.type === 'interval',
+            )
+          : undefined;
+      const value: ImmutableJsonValue =
+        intervalInput && typeof resolved === 'string'
+          ? (JSON.parse(resolved) as ImmutableJsonValue)
+          : resolved;
+      // A create binds an optional relation only when a target was chosen.
+      if (
+        value === null &&
+        binding.path.length === 2 &&
+        binding.path[0] === 'relations' &&
+        operation.inputContract?.relationInputs.some(
+          (relation) => relation.relationId === key && !relation.required,
+        )
+      )
+        continue;
+      // An integer field's value is its canonical decimal string; a
+      // bound record revision arrives as a number and is written as one.
+      const boundKind =
+        binding.path.length === 2 &&
+        (binding.path[0] === 'values' || binding.path[0] === 'patch')
+          ? operation.inputContract?.fields.find(
+              (field) => field.fieldId === key,
+            )?.fieldKind
+          : undefined;
+      // A decimal field takes its canonical form, as a typed one does:
+      // a stored decimal read back from a record -- a receipt line's
+      // cost -- arrives at its column's scale ("2.500000000000000000"),
+      // which the provider refuses as input.
+      target[key] =
+        boundKind === 'integerFieldType' &&
+        typeof value === 'number' &&
+        Number.isSafeInteger(value)
+          ? String(value)
+          : boundKind &&
+              DECIMAL_KINDS.includes(boundKind) &&
+              typeof value === 'string'
+            ? (canonicalDecimal(value) ?? value)
+            : value;
+    }
+    return object;
+  };
   if ((submission.taskStage === 'prepare' && !current.confirmed) || apply) {
     const generation = ++current.preparation;
     current.prepared = null;
@@ -3576,11 +3680,43 @@ export async function submitCompositionAction(
         ),
       });
       current.prepared = prepared;
+      // ATOMIC-TASK (note §5.1, §6): a together Task is reviewed as one plan
+      // and confirmed once. A step this person may not do hides the button.
+      let togetherReview = '';
+      if (current.action.commit === 'together') {
+        current.inputs = prepared.inputs;
+        current.plan ??= Object.freeze(
+          current.action.steps.map((_, step) => ({ step, row: null })),
+        );
+        current.stepInputs = current.plan.map((_, index) =>
+          resolveRunInput(index),
+        );
+        current.taskKey ??= randomUUID();
+        try {
+          current.taskReview = await gateways.operationGateway.prepareTaskReview(
+            view,
+            gateways.operationMediation.issueInvocation(
+              view,
+              'UI',
+              current.data.scope,
+            ),
+            current.action.actionId,
+            current.data.record.recordId,
+            togetherSteps(current),
+          );
+        } catch (failure) {
+          return taskDocument(
+            () =>
+              `<div role="alert" data-task-together-refusal><p>${h(togetherRefusalSentence(current.action.label, failure, true))}</p></div>${back}`,
+          );
+        }
+        togetherReview = renderTogetherReview(current.taskReview);
+      }
       if (apply) applyPrepared = true;
       else
         return taskDocument(
           () =>
-            `<section data-task-prepared><div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
+            `<section data-task-prepared>${togetherReview}<div data-task-review-summary${taskRowsDeclared && current.action.stockImpacts ? ' data-task-row-review' : ''}>${previewInputs()}</div>${current.action.stockImpacts ? `<section class="composition-task-after" aria-label="After you post"><p class="eyebrow">After you post</p>${impactRows}</section>` : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<input type="hidden" name="preparedId" value="${h(prepared.id)}"><button class="secondary-action" name="taskStage" value="edit">Edit inputs</button><button name="taskStage" value="confirm">${h(confirmLabel())}</button>${requestApprovalButton}</form></section>${back}`,
           inputs,
           prepared,
         );
@@ -3627,6 +3763,49 @@ export async function submitCompositionAction(
     current.confirmed = true;
     current.busy = true;
     let runningOperationId: string | null = null;
+    // ATOMIC-TASK: a together Task runs as ONE request; nothing is kept
+    // unless every step is done, and Retry resends the same key and inputs.
+    if (current.action.commit === 'together') {
+      try {
+        if (!current.taskReview || !current.taskKey || current.requestingApproval)
+          throw new Error('COMPOSITION_TASK_UNAVAILABLE');
+        const result = await gateways.operationGateway.invokeTask(
+          view,
+          {
+            schemaVersion: TASK_REQUEST_VERSION,
+            actionId: current.action.actionId,
+            recordId: current.data.record.recordId,
+            idempotencyKey: current.taskKey,
+            confirmationGrant: current.taskReview.grant,
+            steps: togetherSteps(current),
+          },
+          gateways.operationMediation.issueInvocation(
+            view,
+            'UI',
+            current.data.scope,
+          ),
+        );
+        current.next = current.plan!.length;
+        current.receipt = JSON.stringify(result.trust);
+        const done = () =>
+          `<section class="composition-task-result" data-task-result data-task-together role="status" aria-label="Result" tabindex="-1"><h3>${h(taskLabel(current.action, current.data))}: ${result.replayed ? 'already done' : 'done'}</h3>${previewInputs(false)}</section><details class="composition-task-support"><summary>Status and recovery receipt</summary><pre>${h(current.receipt ?? "")}</pre></details>`;
+        return taskDocument(
+          () => `${done()}${back}`,
+          current.inputs,
+          null,
+          done,
+        );
+      } catch (failure) {
+        const uncertain =
+          failure instanceof TaskRefusedError && failure.commitUncertain;
+        return taskDocument(
+          () =>
+            `<div role="alert" data-task-together-refusal><p>${h(togetherRefusalSentence(current.action.label, failure, false))}</p></div>${previewInputs()}${uncertain || isRetryableTaskFailure(failure) ? `<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button name="taskStage" value="retry">Retry</button></form>` : ''}${back}`,
+        );
+      } finally {
+        current.busy = false;
+      }
+    }
     try {
       const catalog = parsePinnedOperationCatalog(
         view.projections.operation.payload,
@@ -3642,88 +3821,7 @@ export async function submitCompositionAction(
           throw new Error('The declared operation is unavailable.');
         let input = current.stepInputs[current.next];
         if (!input) {
-          // A per-row run reads its row as the selection and its row's values.
-          const row = run.row === null ? undefined : frozenRow(run.row);
-          if (run.row !== null && (!row || !taskRowsDeclared))
-            throw new Error('A task row is unavailable.');
-          const context = row
-            ? withRow(current.data, taskRowsDeclared!.datasetId, row.record)
-            : current.data;
-          const values =
-            run.row === null
-              ? current.inputs
-              : { ...current.inputs, ...current.rowInputs[run.row] };
-          const object: Record<string, ImmutableJsonValue> = {};
-          for (const binding of step.bindings) {
-            let target = object;
-            for (const part of binding.path.slice(0, -1)) {
-              if (['__proto__', 'constructor', 'prototype'].includes(part))
-                throw new Error('Invalid input path');
-              target[part] ??= {};
-              target = target[part] as Record<string, ImmutableJsonValue>;
-            }
-            const key = binding.path.at(-1)!;
-            if (['__proto__', 'constructor', 'prototype'].includes(key))
-              throw new Error('Invalid input path');
-            const resolved = resolveValue(
-              binding.value,
-              context,
-              values,
-              run.row === null
-                ? current.results
-                : { ...current.results, ...current.rowResults[run.row] },
-              current.generated,
-              `${step.stepId}${run.row === null ? '' : `@${run.row}`}:${binding.path.join('.')}`,
-            );
-            // T1: an interval input is bound whole, as booking takes it.
-            const intervalInput =
-              binding.value.source === 'input'
-                ? current.action.inputs.find(
-                    (candidate) =>
-                      binding.value.source === 'input' &&
-                      candidate.inputId === binding.value.inputId &&
-                      candidate.type === 'interval',
-                  )
-                : undefined;
-            const value: ImmutableJsonValue =
-              intervalInput && typeof resolved === 'string'
-                ? (JSON.parse(resolved) as ImmutableJsonValue)
-                : resolved;
-            // A create binds an optional relation only when a target was chosen.
-            if (
-              value === null &&
-              binding.path.length === 2 &&
-              binding.path[0] === 'relations' &&
-              operation.inputContract?.relationInputs.some(
-                (relation) => relation.relationId === key && !relation.required,
-              )
-            )
-              continue;
-            // An integer field's value is its canonical decimal string; a
-            // bound record revision arrives as a number and is written as one.
-            const boundKind =
-              binding.path.length === 2 &&
-              (binding.path[0] === 'values' || binding.path[0] === 'patch')
-                ? operation.inputContract?.fields.find(
-                    (field) => field.fieldId === key,
-                  )?.fieldKind
-                : undefined;
-            // A decimal field takes its canonical form, as a typed one does:
-            // a stored decimal read back from a record -- a receipt line's
-            // cost -- arrives at its column's scale ("2.500000000000000000"),
-            // which the provider refuses as input.
-            target[key] =
-              boundKind === 'integerFieldType' &&
-              typeof value === 'number' &&
-              Number.isSafeInteger(value)
-                ? String(value)
-                : boundKind &&
-                    DECIMAL_KINDS.includes(boundKind) &&
-                    typeof value === 'string'
-                  ? (canonicalDecimal(value) ?? value)
-                  : value;
-          }
-          input = object;
+          input = resolveRunInput(current.next);
           current.stepInputs[current.next] = input;
         }
         if (current.requestingApproval) {
@@ -4311,4 +4409,93 @@ export async function withTimeClockIndicator<
         html: page.html.slice(0, end) + indicator + page.html.slice(end),
       }
     : page;
+}
+
+/** ATOMIC-TASK: the page-resolved input of every step, in declared order. */
+function togetherSteps(current: TaskSession) {
+  return current.action.steps.map((step, index) => ({
+    stepId: step.stepId,
+    input: (current.stepInputs[index] ?? {}) as Readonly<
+      Record<string, ImmutableJsonValue>
+    >,
+  }));
+}
+
+/** ATOMIC-TASK (note §5.1): what the Task will take from stock, or nothing. */
+function renderTogetherReview(review: TaskReview): string {
+  const lines = review.steps.flatMap((step) =>
+    step.plan === 'take' || step.plan === 'adopt'
+      ? (Array.isArray(step.reviewed) ? step.reviewed : []).map(
+          (line) => (line as { quantity?: unknown }).quantity,
+        )
+      : [],
+  );
+  return `<section class="composition-task-together" data-task-together-review><p class="eyebrow">Done together</p><p>${
+    lines.length
+      ? `Takes ${lines.length === 1 ? 'one line' : `${String(lines.length)} lines`} from stock (${lines.map((q) => h(String(q))).join(', ')}) and moves the record, together. If either cannot be done, neither is done.`
+      : 'Nothing is left to take from stock; only the move is done.'
+  }</p></section>`;
+}
+
+const RETRYABLE_TASK_CODES = new Set(['40P01', '55P03']);
+function isRetryableTaskFailure(failure: unknown): boolean {
+  if (!(failure instanceof TaskRefusedError)) return false;
+  const cause = failure.cause as { code?: unknown } | null;
+  return (
+    failure.commitUncertain ||
+    RETRYABLE_TASK_CODES.has(String(cause?.code ?? '')) ||
+    failure.code === 'TASK_STEP_FAILED'
+  );
+}
+
+/**
+ * ATOMIC-TASK (note §9): one sentence -- what was not done, why, and that
+ * nothing was changed. Never "Earlier steps may have committed".
+ */
+export function togetherRefusalSentence(
+  label: string,
+  failure: unknown,
+  atReview: boolean,
+): string {
+  const cause =
+    failure instanceof TaskRefusedError ? (failure.cause ?? failure) : failure;
+  const code =
+    failure instanceof TaskRefusedError
+      ? failure.code
+      : String((failure as { code?: unknown } | null)?.code ?? '');
+  const causeCode = String((cause as { code?: unknown } | null)?.code ?? '');
+  if (failure instanceof TaskRefusedError && failure.commitUncertain)
+    return 'We could not confirm it was saved. Press Retry; it will not be done twice.';
+  if (atReview && cause instanceof SemanticOperationPolicyDeniedError)
+    return `You can't do ${label} here, so it is not offered.`;
+  let why: string;
+  if (cause instanceof SemanticOperationPolicyDeniedError)
+    why = `you are not allowed to do every step of ${label}`;
+  else if (code === 'TASK_KEY_REUSED')
+    why = 'this request was already used for something else';
+  else if (RETRYABLE_TASK_CODES.has(causeCode))
+    return 'Something changed while you confirmed; try again. Nothing was changed.';
+  else if (
+    cause instanceof Error &&
+    cause.name === 'LineStockDraftRefusal' &&
+    cause.message
+  )
+    why = cause.message.replace(/\.$/u, '');
+  else if (
+    cause instanceof SemanticOperationConfirmationStaleError ||
+    /REVIEW_CHANGED|REVISION|STALE|CONFLICT|NOT_PLANNED/u.test(
+      `${code} ${causeCode}`,
+    )
+  )
+    why = 'the record changed since you opened it; check and confirm again';
+  else if (/NOT_FOUND|UNAVAILABLE/u.test(`${code} ${causeCode}`))
+    why = "the record can't be found";
+  else if (/NEGATIVE|INSUFFICIENT|SHORT/u.test(`${code} ${causeCode}`))
+    why = 'there is not enough in stock';
+  else if (/PERIOD/u.test(`${code} ${causeCode}`))
+    why = 'that day is closed for stock';
+  else if (/NOT_SETTLED|STOCK_NOT_TAKEN/u.test(`${code} ${causeCode}`))
+    why = 'the parts are not taken from stock';
+  else why = 'one of its steps was refused';
+  return `${label} was not done: ${why}. Nothing was changed.`;
 }

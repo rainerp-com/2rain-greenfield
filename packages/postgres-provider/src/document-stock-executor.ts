@@ -33,7 +33,9 @@ import {
   INVENTORY_POSTING_CAPABILITY_ID,
   INVENTORY_POSTING_CAPABILITY_VERSION,
 } from './inventory-posting-service.js';
-import { withTrustedRequestTransaction } from './request-context.js';
+import { anyHeldTask, withRecordWrite } from './record-writer-transaction.js';
+import { LineStockDraftRefusal, takeOnMoveSentence } from './line-stock-draft.js';
+import type { LineStockBinding } from '../../canonical-model/src/line-stock.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 
 const object = (v: unknown): v is Record<string, unknown> =>
@@ -46,7 +48,33 @@ type ReadRequest = Pick<
   'context' | 'definition' | 'readBackDefinition' | 'view'
 >;
 
+/**
+ * ATOMIC-TASK (note §5.1, owner answer A): the slip of a record whose lines
+ * are taken on a move is confirmed only by that move's Task.
+ */
+function refuseConfirmOutsideTask(
+  view: Preparation['view'],
+  definition: RegisteredCapabilityOperationDefinition,
+): void {
+  if (anyHeldTask()) return;
+  const operations =
+    (
+      view.projections.operation.payload as {
+        operations?: readonly { lineStock?: LineStockBinding }[];
+      }
+    ).operations ?? [];
+  const binding = operations.find(
+    (op) =>
+      op.lineStock?.slip.issueOperation === definition.operationId &&
+      (op.lineStock.host.takeMoves?.length ?? 0) > 0,
+  )?.lineStock;
+  if (binding)
+    throw new LineStockDraftRefusal(takeOnMoveSentence(view, binding));
+}
+
 export class DocumentStockExecutor {
+  /** ATOMIC-TASK: every read, decision and the kernel join a held Task. */
+  readonly joinsTask = true as const;
   readonly #prepared = new WeakMap<
     Authorization,
     {
@@ -119,7 +147,7 @@ export class DocumentStockExecutor {
       }
     };
     let visible = await get(header, record);
-    const image = await withTrustedRequestTransaction(
+    const image = await withRecordWrite(
       this.service.pool,
       request.context,
       (client) =>
@@ -169,6 +197,7 @@ export class DocumentStockExecutor {
   async prepareIssueReview(
     request: IssueReviewRequest,
   ): Promise<OperationReview> {
+    refuseConfirmOutsideTask(request.view, request.definition);
     const binding = this.#binding(request.definition);
     const { image } = await this.#discover(
       request,
@@ -205,7 +234,7 @@ export class DocumentStockExecutor {
         role: binding.block.effect,
         reversal: l.originalMovementId ?? null,
       }));
-      return withTrustedRequestTransaction(
+      return withRecordWrite(
         this.service.pool,
         request.context,
         (client) =>
@@ -284,6 +313,7 @@ export class DocumentStockExecutor {
     };
   }
   async prepareAuthorization(request: Preparation): Promise<Authorization> {
+    refuseConfirmOutsideTask(request.view, request.definition);
     const binding = this.#binding(request.definition);
     const v = request.input;
     if (
