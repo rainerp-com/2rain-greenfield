@@ -120,6 +120,24 @@ test('release admission refuses an analysed report or a named measure whose rele
       ],
     }),
   );
+  // RB-1: a pivot (sites by outcome) needs the v4 reader.
+  const pivot = draftReport(
+    target,
+    'Inspections by site and outcome',
+    ReportChoicesSchema.parse({
+      filters: aging.body.filters,
+      measures: aging.body.measures,
+      outputs: aging.body.outputs,
+      dimensions: linked.body.dimensions,
+      columns: {
+        kind: 'direct',
+        fieldId: 'northstar.app:field.custom_inspection_outcome',
+      },
+    }),
+  );
+  assert.equal(pivot.body.version, 'grouped-report/v4');
+  const { REPORT_PIVOT_SURFACE_READER } =
+    await import('../../packages/canonical-model/src/report-pivot.js');
   const trial = draftMeasure(target, 'Inspections', 'trial', {
     kind: 'count',
   });
@@ -148,6 +166,12 @@ test('release admission refuses an analysed report or a named measure whose rele
       linked,
       REPORT_LINK_GROUP_SURFACE_READER,
       REPORT_LINK_GROUP_SURFACE_READER - 1,
+      'REPORT_ANALYSIS_READER_MISMATCH',
+    ],
+    [
+      pivot,
+      REPORT_PIVOT_SURFACE_READER,
+      REPORT_PIVOT_SURFACE_READER - 1,
       'REPORT_ANALYSIS_READER_MISMATCH',
     ],
   ] as const) {
