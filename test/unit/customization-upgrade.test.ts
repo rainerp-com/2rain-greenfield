@@ -487,6 +487,10 @@ const taxableFeeNotes = openItemAuthored().authored as Base;
 (taxableFeeNotes.openItems as Base[]).find(
   (entry) => entry.entityId === FEE_NOTE,
 )!.documentDateFieldId = id('field.custom_fee_note_document_date');
+// OO-2a: posted fee notes, and the same with the carry-in already declared.
+const postedFeeNotes = openItemAuthored({ posting: true }).authored as Base;
+const carriedFeeNotes = openItemAuthored({ posting: true, carryIn: true })
+  .authored as Base;
 const retiredFeeNotes = structuredClone(taxableFeeNotes);
 declaration(retiredFeeNotes, 'entities', 'entityId', FEE_NOTE).lifecycle =
   'retired';
@@ -1270,6 +1274,17 @@ const cases = {
     ),
     code: 'INCOMPATIBLE_TYPE',
     subject: FEE_NOTE,
+  },
+  // OO-2a: the carry-in replays onto posted fee notes; a destination that
+  // already declares one collides on its action.
+  declareOpenItemCarryIn: {
+    source: postedFeeNotes,
+    conflict: carriedFeeNotes,
+    change: customization.preparePatchForRecording(
+      patch({ kind: 'declareOpenItemCarryIn', entity: FEE_NOTE }),
+    ),
+    code: 'ID_COLLISION',
+    subject: openItemFixture.CARRY_IN_NOTE,
   },
   // BILLING-BINDINGS 1a: the recorded binding replays verbatim; a
   // destination that retired the billed type identifies it.

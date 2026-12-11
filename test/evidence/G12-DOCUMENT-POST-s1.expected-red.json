@@ -22,7 +22,7 @@
     {
       "name": "g12-mirror",
       "claim": "A void cancels the actual issued lines.",
-      "file": "db/migrations/0146_stock_books_receive.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "'side',CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END,'amount',l.amount) ||",
       "replacement": "'side',l.side,'amount',l.amount) ||",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "g12-closed",
       "claim": "A closed-period issue refuses even without journal legs.",
-      "file": "db/migrations/0103_ledger_stock_gates.sql",
+      "file": "db/migrations/0149_open_item_issue_apply.sql",
       "original": "IF day <= period.closed_through THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "g12-disposition",
       "claim": "Commit requires the consumed grant’s disposition.",
-      "file": "db/migrations/0083_ledger_open_item_post.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "RAISE EXCEPTION 'openItemPost.missingDisposition';",
       "replacement": "RETURN NULL;",
       "test": {
@@ -107,9 +107,9 @@
     {
       "name": "g12-mixed",
       "claim": "An unposted receipt cannot settle a posted charge.",
-      "file": "db/migrations/0083_ledger_open_item_post.sql",
-      "original": "THEN RAISE EXCEPTION 'openItemPost.unpostedEnd';",
-      "replacement": "THEN RETURN NULL;",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
+      "original": "THEN\n      RAISE EXCEPTION 'openItemPost.carryInRequired';",
+      "replacement": "THEN\n      RETURN NULL;",
       "test": {
         "files": ["test/postgres/open-item-posting.test.ts"]
       },

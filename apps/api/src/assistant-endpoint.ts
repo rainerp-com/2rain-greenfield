@@ -32,6 +32,11 @@ import {
   type PlanForApproval,
 } from '@north-star/operations-agent';
 import type { ComposedApplicationRuntime } from '../../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  AI_APPROVED_BY_PERSON_ARGUMENT,
+  type AiEmployeeDirectory,
+  type AiEmployeeSession,
+} from '../../../packages/postgres-provider/src/ai-employees.js';
 
 /** USD per conversation (AGENT-3: at or below the charter's 2.00). */
 export const ASSISTANT_CONVERSATION_CAP_USD = 1.5;
@@ -104,6 +109,18 @@ export interface AssistantEndpointOptions {
   readonly mintId?: () => string;
   /** The clock conversations idle by; a test moves it. */
   readonly now?: () => number;
+  /**
+   * AI-EMPLOYEE-S1: AI employees the person may ask instead of the assistant
+   * acting as themself. Absent, the panel offers none.
+   */
+  readonly aiEmployees?: AiEmployeeDirectory;
+  /**
+   * Where a dropped AI-employee conversation reports an issuance it could not
+   * end (the person's session lapsed, the database was away). Default: one
+   * line on stderr. Ending stale issuances on restart is S2's (runs replace
+   * issuances); every use of a live one re-authenticates the person.
+   */
+  readonly issuanceEndFailed?: (issuanceId: string, error: unknown) => void;
 }
 
 /** The one call the panel makes into the customization lane. */
@@ -138,6 +155,8 @@ interface Conversation {
   readonly company: { readonly companyId: string; readonly label: string };
   readonly cookie: string;
   readonly session: OperationsAgentSession;
+  /** AI-EMPLOYEE-S1: the AI employee this conversation acts as, if any. */
+  readonly employee: AiEmployeeSession | null;
   readonly meter: SpendMeter;
   history: readonly ConversationEntry[];
   /** The system prompt `history` was produced under (AI-RELY-1). */
@@ -173,15 +192,30 @@ export function createAssistantEndpoint(
   const capUsd = options.capUsd ?? ASSISTANT_CONVERSATION_CAP_USD;
   const now = options.now ?? Date.now;
   const limits = ASSISTANT_CONVERSATION_LIMITS;
+  const issuanceEndFailed =
+    options.issuanceEndFailed ??
+    ((issuanceId: string) => {
+      process.stderr.write(`AI_EMPLOYEE_ISSUANCE_END_FAILED ${issuanceId}\n`);
+    });
   const working = (conversation: Conversation) =>
     conversation.running !== null || conversation.pending !== null;
 
   /** Drops idle conversations; nothing working is ever dropped. */
+  const drop = (id: string) => {
+    const conversation = conversations.get(id);
+    conversations.delete(id);
+    // A dropped AI-employee conversation ends its issuance: nothing more is
+    // written under it (SQL refuses). A failed end is reported, never hidden.
+    const employee = conversation?.employee;
+    if (employee)
+      void employee.end().catch((error: unknown) => {
+        issuanceEndFailed(employee.issuanceId, error);
+      });
+  };
   const sweep = () => {
     const cutoff = now() - limits.idleMs;
     for (const [id, conversation] of conversations)
-      if (!working(conversation) && conversation.lastUsed < cutoff)
-        conversations.delete(id);
+      if (!working(conversation) && conversation.lastUsed < cutoff) drop(id);
   };
 
   /**
@@ -200,12 +234,12 @@ export function createAssistantEndpoint(
     while (count(theirs) >= limits.perPrincipal) {
       const victim = oldestIdle(theirs);
       if (!victim) return false;
-      conversations.delete(victim.id);
+      drop(victim.id);
     }
     while (conversations.size >= limits.total) {
       const victim = oldestIdle(() => true);
       if (!victim) return false;
-      conversations.delete(victim.id);
+      drop(victim.id);
     }
     return true;
   };
@@ -220,6 +254,7 @@ export function createAssistantEndpoint(
     principalId: string,
     company: Conversation['company'],
     startId: unknown,
+    employee: AiEmployeeSession | null = null,
   ) => {
     const conversation: Conversation = {
       id:
@@ -232,6 +267,7 @@ export function createAssistantEndpoint(
           : randomUUID(),
       principalId,
       company,
+      employee,
       cookie: String(request.headers.cookie ?? ''),
       meter: new SpendMeter(prices, capUsd),
       history: [],
@@ -243,7 +279,20 @@ export function createAssistantEndpoint(
       pending: null,
       emit: () => undefined,
       session: new OperationsAgentSession({
-        runtime: options.runtime,
+        // An AI-employee conversation acts as the AI employee: its views come
+        // from the issuance's entry, and the owner's settings decide each plan.
+        runtime: employee
+          ? { ...options.runtime, entry: employee.entry }
+          : options.runtime,
+        ...(employee
+          ? {
+              aiEmployee: {
+                confirmation: async () =>
+                  (await employee.settings()).settings.confirmation,
+                approvedArgument: AI_APPROVED_BY_PERSON_ARGUMENT,
+              },
+            }
+          : {}),
         personHeaders: { cookie: String(request.headers.cookie ?? '') },
         companyId: company.companyId,
         ...(options.businessCalendar
@@ -440,6 +489,102 @@ export function createAssistantEndpoint(
         );
         return true;
       }
+      if (action === 'employee-admin') {
+        // AI-EMPLOYEE-S1: the owner's admin operations (the settings screen is
+        // S6). SQL refuses anyone but a human owner, and always an AI.
+        response.setHeader('content-type', 'application/json; charset=utf-8');
+        const directory = options.aiEmployees;
+        const asker = { headers: request.headers };
+        const employee =
+          typeof body.employee === 'string' ? body.employee : null;
+        const company =
+          typeof body.companyId === 'string' ? body.companyId : null;
+        try {
+          if (!directory) throw new Error('unavailable');
+          const result =
+            body.op === 'create' && typeof body.name === 'string'
+              ? { employee: await directory.create(asker, body.name) }
+              : body.op === 'assignRole' &&
+                  employee &&
+                  typeof body.roleKey === 'string'
+                ? {
+                    membership: await directory.assignRole(
+                      asker,
+                      employee,
+                      body.roleKey,
+                      company,
+                    ),
+                  }
+                : body.op === 'revokeRole' &&
+                    employee &&
+                    typeof body.roleKey === 'string'
+                  ? {
+                      revoked: await directory.revokeRole(
+                        asker,
+                        employee,
+                        body.roleKey,
+                        company,
+                      ),
+                    }
+                  : (body.op === 'stop' ||
+                        body.op === 'resume' ||
+                        body.op === 'retire') &&
+                      employee
+                    ? (await directory.setState(asker, employee, body.op),
+                      { state: body.op })
+                    : body.op === 'settings' &&
+                        (body.preset === 'recommended' ||
+                          body.preset === 'default')
+                      ? {
+                          version: await directory.setSettings(
+                            asker,
+                            employee,
+                            body.preset,
+                          ),
+                        }
+                      : body.op === 'list'
+                        ? { employees: await directory.list(asker) }
+                        : null;
+          if (!result) {
+            response.statusCode = 400;
+            response.end(
+              JSON.stringify({ outcome: 'refused', code: 'unknown-op' }),
+            );
+            return true;
+          }
+          response.end(JSON.stringify({ outcome: 'done', ...result }));
+        } catch (error) {
+          response.statusCode = 403;
+          response.end(
+            JSON.stringify({
+              outcome: 'refused',
+              code:
+                error instanceof Error && 'code' in error
+                  ? String(error.code)
+                  : 'refused',
+            }),
+          );
+        }
+        return true;
+      }
+      if (action === 'employees') {
+        // The AI employees this person may ask (active and not stopped).
+        response.setHeader('content-type', 'application/json; charset=utf-8');
+        response.setHeader('cache-control', 'no-store');
+        const employees = options.aiEmployees
+          ? await options.aiEmployees
+              .list({ headers: request.headers })
+              .catch(() => [])
+          : [];
+        response.end(
+          JSON.stringify({
+            employees: employees
+              .filter((e) => e.status === 'active' && !e.stopped)
+              .map((e) => ({ id: e.principalId, name: e.displayName })),
+          }),
+        );
+        return true;
+      }
       if (action === 'stop') {
         mine?.running?.abort();
         mine?.pending?.decide(false);
@@ -477,10 +622,15 @@ export function createAssistantEndpoint(
         );
         return true;
       }
+      const asked =
+        typeof body.employee === 'string' && body.employee !== ''
+          ? body.employee
+          : null;
       const same =
         mine &&
         conversations.get(mine.id) === mine &&
-        mine.company.companyId === company.companyId
+        mine.company.companyId === company.companyId &&
+        (mine.employee?.principalId ?? null) === asked
           ? mine
           : undefined;
       if (!same && !makeRoom(principalId)) {
@@ -488,8 +638,34 @@ export function createAssistantEndpoint(
         response.end();
         return true;
       }
+      let employee: AiEmployeeSession | null = null;
+      if (!same && asked) {
+        employee = options.aiEmployees
+          ? await options.aiEmployees
+              .open({ headers: request.headers }, asked, company.companyId)
+              .catch(() => null)
+          : null;
+        if (!employee) {
+          response.statusCode = 200;
+          response.setHeader(
+            'content-type',
+            'application/x-ndjson; charset=utf-8',
+          );
+          response.end(
+            `${JSON.stringify({
+              type: 'answer',
+              text: 'That AI employee cannot work for you here now: it may be stopped, or you may not work in this company. Ask an owner.',
+              stop: 'ai-employee-unavailable',
+              links: [],
+              usd: 0,
+              spentUsd: 0,
+            })}\n`,
+          );
+          return true;
+        }
+      }
       const conversation =
-        same ?? open(request, principalId, company, body.startId);
+        same ?? open(request, principalId, company, body.startId, employee);
       if (conversation.running) {
         response.statusCode = 409;
         response.end();

@@ -101,6 +101,7 @@ import {
   FILTERED_AGGREGATE_QUERY_READER,
   validatesAggregates,
   DERIVED_CHAIN_OPERATION_READER,
+  type CompiledHeaderDependent,
   DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
   ROLLUP_QUERY_READER,
@@ -117,6 +118,7 @@ import {
 import {
   bindOpenItems,
   declaresOpenItems,
+  isOpenItemCarryIn,
   LEDGER_MAP_PUT_CAPABILITY,
   OPEN_ITEM_OPERATION_READER,
   type BoundOpenItems,
@@ -686,6 +688,7 @@ export function lowerBaseProjectionPayloads(
         verificationPackageRevision,
         confirmationRequiredFor,
         reversibility,
+        notYetExecutable(verificationPackageRevision),
       ),
       undefined,
       agentFloor > agentCapability.minimumVersion
@@ -1708,6 +1711,8 @@ function operationCatalogPayload(
                         totalled: lineTotals.totalled.get(entityId),
                         transitionLocked:
                           lineTotals.transitionLocked.get(entityId),
+                        headerDependents:
+                          lineTotals.headerDependents?.get(entityId),
                         protectedIds: openItems.protectedFields.get(entityId),
                       }
                     : {},
@@ -2782,6 +2787,7 @@ function agentDiscoveryPayload(
   original: VersionedNormalizedApplicationPackage,
   confirmationRequiredFor: readonly string[],
   reversibility: ReversibilityDeclaration | undefined,
+  withheld: ReadonlySet<string>,
 ): unknown {
   const declared = new Map(
     original.queries.map((query) => [String(query.queryId), query]),
@@ -2812,10 +2818,12 @@ function agentDiscoveryPayload(
     kind: 'agentDiscoveryPayload',
     ...(confirmationRequiredFor.length ? { confirmationRequiredFor } : {}),
     operations: [
-      ...packageRevision.operations.map((operation) => ({
-        operationId: operation.operationId,
-        readBackQueryId: operation.readBack.targetId,
-      })),
+      ...packageRevision.operations
+        .filter((operation) => !withheld.has(operation.operationId))
+        .map((operation) => ({
+          operationId: operation.operationId,
+          readBackQueryId: operation.readBack.targetId,
+        })),
       ...lineFillOperations(original).map(
         ({ operationId, readBackQueryId }) => ({
           operationId,
@@ -2845,11 +2853,51 @@ function agentDiscoveryPayload(
     })),
     ...(listPresets.length > 0 ? { listPresets } : {}),
     ...(metricCards.length > 0 ? { metricCards } : {}),
-    ...(reversibility ? { reversibility } : {}),
+    ...(reversibility
+      ? {
+          reversibility: {
+            ...reversibility,
+            operations: reversibility.operations.filter(
+              ({ operationId }) => !withheld.has(operationId),
+            ),
+          },
+        }
+      : {}),
     schemaVersion: payloadSchemaVersions[PROJECTION_FAMILY_IDS.agentDiscovery],
     surfaces: packageRevision.surfaces.map((surface) => surface.surfaceId),
     toolIds: [...OPERATIONS_AGENT_TOOL_IDS],
+    // The declared marker: each withheld operation by name and reason, so the
+    // activation parity check excludes exactly these (OO-2a round 2). Absent
+    // when nothing is withheld, so other releases' payloads are unchanged.
+    ...(withheld.size > 0
+      ? {
+          withheldOperations: [...withheld]
+            .sort(compare)
+            .map((operationId) => ({
+              operationId,
+              reason: AGENT_WITHHELD_NOT_YET_EXECUTABLE,
+            })),
+        }
+      : {}),
   };
+}
+
+/** The one reason an operation is withheld from agent discovery today. */
+export const AGENT_WITHHELD_NOT_YET_EXECUTABLE = 'notYetExecutable';
+
+/**
+ * OO-2a: operations the release declares but no executor runs yet stay out of
+ * agent discovery, so the assistant is never offered a dead action. The
+ * declared carry-in is withheld until OO-2b registers its executor.
+ */
+function notYetExecutable(
+  revision: VersionedNormalizedApplicationPackage,
+): ReadonlySet<string> {
+  return new Set(
+    [...openItemsOf(revision).operations].flatMap(([operationId, binding]) =>
+      isOpenItemCarryIn(binding) ? [operationId] : [],
+    ),
+  );
 }
 
 function hasSavedListLayouts(original: VersionedNormalizedApplicationPackage) {
@@ -3484,6 +3532,8 @@ function operationInputContract(
     readonly totalled?: readonly CompiledTotalledRelation[] | undefined;
     /** G13: a child transition under a widened aggregate locks its parent. */
     readonly transitionLocked?: readonly CompiledTotalledRelation[] | undefined;
+    /** G16-LINKED-READS-S2: the lines a header write re-derives. */
+    readonly headerDependents?: readonly CompiledHeaderDependent[] | undefined;
     /** OPEN-ITEM-1: core-written role fields, out of every input. */
     readonly quantityEntries?: readonly QuantityEntry[];
     readonly protectedIds?: ReadonlySet<string> | undefined;
@@ -3690,6 +3740,13 @@ function operationInputContract(
           lineTotals.transitionLocked?.length
         ? { totalledRelations: lineTotals.transitionLocked }
         : {}),
+    // G16-LINKED-READS-S2: a header write that changes a field its lines'
+    // stored values read re-derives them (update, or a move with a patch).
+    ...(writesFields &&
+    effectKind !== 'createRecordEffect' &&
+    lineTotals.headerDependents?.length
+      ? { headerDependents: lineTotals.headerDependents }
+      : {}),
     writableFieldIds: writesFields
       ? fields.map((field) => field.fieldId).sort(compare)
       : [],

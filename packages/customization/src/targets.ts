@@ -770,6 +770,55 @@ export function customizationTargets(definition: {
                 : [];
             }),
           ];
+          // G16-LINKED-READS-S2: a stored value reads a number of the
+          // record's own header (its parent link) and no other link.
+          const computedTotals = new Set(
+            [
+              ...(((definition as { rollups?: readonly Json[] }).rollups ??
+                []) as readonly Json[]),
+              ...(((definition as { derivedTotals?: readonly Json[] })
+                .derivedTotals ?? []) as readonly Json[]),
+            ].map((total) => String(total.fieldId)),
+          );
+          const headerFields = (definition.relations ?? []).flatMap(
+            (relation) => {
+              if (
+                (relation.sourceEntity as Json | undefined)?.targetId !==
+                  entityId ||
+                relation.ownership !== 'parentScopedChild' ||
+                relation.lifecycle !== 'active'
+              )
+                return [];
+              const headerId = (relation.targetEntity as Json | undefined)
+                ?.targetId;
+              if (headerId === entityId) return [];
+              return definition.fields.flatMap((field) => {
+                if (
+                  (field.entity as Json | undefined)?.targetId !== headerId ||
+                  field.lifecycle !== 'active' ||
+                  (field.classification !== 'public' &&
+                    field.classification !== 'internal') ||
+                  computedTotals.has(String(field.fieldId))
+                )
+                  return [];
+                const type = decimalOperandType(
+                  definition as unknown as Parameters<
+                    typeof decimalOperandType
+                  >[0],
+                  field as unknown as Parameters<typeof decimalOperandType>[1],
+                );
+                return type && type.currency === null
+                  ? [
+                      {
+                        relationId: String(relation.relationId),
+                        fieldId: String(field.fieldId),
+                        label: String(field.label),
+                      },
+                    ]
+                  : [];
+              });
+            },
+          );
           return fields.length
             ? [
                 {
@@ -779,6 +828,7 @@ export function customizationTargets(definition: {
                   fields,
                   ratioOperands,
                   ...(relatedFields.length ? { relatedFields } : {}),
+                  ...(headerFields.length ? { headerFields } : {}),
                   ...(totals.length ? { totals } : {}),
                 },
               ]

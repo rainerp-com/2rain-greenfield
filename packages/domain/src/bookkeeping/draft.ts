@@ -1,6 +1,7 @@
 /**
  * DOCUMENT-POSTING slice 1: the staged manual journal (ADR-0093). A person
- * enters a draft -- kind, currency, date, memo -- and its lines -- number,
+ * enters a draft -- kind, currency, date, memo, optional reverse-on date --
+ * and its lines -- number,
  * account code, side, amount -- marks it Ready, which freezes it, and Posts
  * it. The post is the ledger engine's `general_ledger` capability, bound by
  * the general document-posting block: the ledger resolves every table and
@@ -50,6 +51,7 @@ export function bookkeepingDraftIds(namespace: string) {
       currency: id('field', 'bookkeeping_draft_currency'),
       date: id('field', 'bookkeeping_draft_date'),
       memo: id('field', 'bookkeeping_draft_memo'),
+      reverseOn: id('field', 'bookkeeping_draft_reverse_on'),
       lineNumber: id('field', 'bookkeeping_draft_line_number'),
       lineAccountCode: id('field', 'bookkeeping_draft_line_account_code'),
       lineSide: id('field', 'bookkeeping_draft_line_side'),
@@ -339,6 +341,7 @@ export function bookkeepingDraftDeclarations(
     ids.fieldIds.currency,
     ids.fieldIds.date,
     ids.fieldIds.memo,
+    ids.fieldIds.reverseOn,
   ];
   const lineFields = [
     ids.fieldIds.lineNumber,
@@ -408,6 +411,20 @@ export function bookkeepingDraftDeclarations(
         timezoneSemantics: 'calendarDate',
       }),
       field(draft, ids.fieldIds.memo, 'Memo', 40, textType(1000), true, true),
+      // REVERSE-1: on this later day the posted entry's exact mirror posts once.
+      field(
+        draft,
+        ids.fieldIds.reverseOn,
+        'Reverse on',
+        50,
+        {
+          calendar: 'iso8601',
+          kind: 'dateFieldType',
+          schemaVersion: version,
+          timezoneSemantics: 'calendarDate',
+        },
+        true,
+      ),
       field(line, ids.fieldIds.lineNumber, 'Line', 10, {
         kind: 'integerFieldType',
         representation: 'canonicalString',
@@ -536,6 +553,7 @@ export function bookkeepingDraftDeclarations(
             currency: ids.fieldIds.currency,
             date: ids.fieldIds.date,
             memo: ids.fieldIds.memo,
+            reverseOn: ids.fieldIds.reverseOn,
             number: ids.fieldIds.lineNumber,
             account: ids.fieldIds.lineAccountCode,
             side: ids.fieldIds.lineSide,

@@ -54,6 +54,7 @@ import type {
   StorageTransitionEnvelope,
 } from '@north-star/compiler';
 import {
+  AGENT_WITHHELD_NOT_YET_EXECUTABLE,
   PROJECTION_FAMILY_IDS,
   STORAGE_TRANSITION_ENVELOPE_VERSION,
 } from '@north-star/compiler';
@@ -121,12 +122,17 @@ import {
 } from './release-verification-service.js';
 import { PostgresRequestRuntimeViewService } from './request-runtime-view-service.js';
 import {
+  createAiEmployeeDirectory,
+  type AiEmployeeDirectory,
+} from './ai-employees.js';
+import {
   withReadSnapshot,
   withTrustedRequestTransaction,
 } from './request-context.js';
 import {
   CURRENT_POLICY_RUNTIME_BINDINGS,
   ADDRESS_CONNECTOR_CONFIGURE_BINDING,
+  AI_EMPLOYEE_MANAGE_BINDING,
   type CurrentPolicyPermissionBinding,
 } from './current-policy.js';
 import { localDemoActor } from '../../runtime/src/local-demo-actor.js';
@@ -235,6 +241,8 @@ export interface ComposedApplicationRuntime {
   readonly customizationUpgrade: UpgradePreparation | null;
   readonly activeReleaseId: MintedUuid;
   readonly entry: AuthenticatedRequestRuntimeEntryAdapter;
+  /** AI-EMPLOYEE-S1: AI employee accounts, the owner's decisions, issuance. */
+  readonly aiEmployees: AiEmployeeDirectory;
   companyCivilDays(
     view: RequestRuntimeView,
     company: string,
@@ -514,16 +522,24 @@ export async function createComposedApplicationRuntime(
         ? { scanner: options.documents.stagedScanner ?? scanner, scannerPool }
         : undefined,
     );
+    const authenticate: AuthenticateRequest = options.localDemoIdentity
+      ? async (request) =>
+          localDemoActor(request.headers?.cookie) === 'manager'
+            ? identities.manager
+            : identities.runtime
+      : (options.authenticateRequest ?? (async () => null));
     const entry = new AuthenticatedRequestRuntimeEntryAdapter(
-      new AuthenticatedRequestEntryAdapter(
-        options.localDemoIdentity
-          ? async (request) =>
-              localDemoActor(request.headers?.cookie) === 'manager'
-                ? identities.manager
-                : identities.runtime
-          : (options.authenticateRequest ?? (async () => null)),
-      ),
+      new AuthenticatedRequestEntryAdapter(async (request) => {
+        const identity = await authenticate(request);
+        // AI-EMPLOYEE-S1: an AI delegation is issued only by aiEmployees.open.
+        return identity && !identity.agent ? identity : null;
+      }),
       new PostgresRequestRuntimeViewService(runtimePool),
+      policy,
+    );
+    const aiEmployees = createAiEmployeeDirectory(
+      runtimePool,
+      authenticate,
       policy,
     );
     const pools = [
@@ -546,6 +562,7 @@ export async function createComposedApplicationRuntime(
         await Promise.all(pools.map((pool) => pool.end()));
       },
       entry,
+      aiEmployees,
       addresses,
       recordTemplates,
       recordApprovals,
@@ -1183,6 +1200,8 @@ export async function provisionLocalDemoReleaseAuthorization(
       resourceId: 'northstar.runtime:customization.application',
     },
     ADDRESS_CONNECTOR_CONFIGURE_BINDING,
+    // AI-EMPLOYEE-S1: the demo manager is the owner who manages AI employees.
+    AI_EMPLOYEE_MANAGE_BINDING,
     // TAX-2: the local demo's full role holds the tax catalog permissions.
     ...TAX_CATALOG_BINDINGS,
   ];
@@ -1193,6 +1212,7 @@ export async function provisionLocalDemoReleaseAuthorization(
       bindings.filter(
         (binding) =>
           binding !== ADDRESS_CONNECTOR_CONFIGURE_BINDING &&
+          binding !== AI_EMPLOYEE_MANAGE_BINDING &&
           !/:permission\.template_(?:publish|assign|disclose)_/u.test(
             binding.permissionId,
           ) &&
@@ -1900,7 +1920,23 @@ export function assertAgentOperationsPlannable(release: ParsedRelease): void {
   const profile = payload(PROJECTION_FAMILY_IDS.agentDiscovery) as {
     operations: { operationId: string; readBackQueryId: string }[];
     queries: { queryId: string }[];
+    withheldOperations?: { operationId: string; reason: string }[];
   };
+  // OO-2a: an operation the release declares withheld from the assistant (by
+  // name and reason, in its agent discovery) is excluded from this parity
+  // check, and only such an operation. Any other reason, or a withheld
+  // operation the assistant is still offered, refuses the release.
+  const withheld = new Set<string>();
+  for (const entry of profile.withheldOperations ?? []) {
+    if (
+      entry.reason !== AGENT_WITHHELD_NOT_YET_EXECUTABLE ||
+      profile.operations.some((op) => op.operationId === entry.operationId)
+    )
+      throw new Error(
+        `Assistant withholding of operation ${String(entry.operationId)} is not a declared not-yet-executable withholding`,
+      );
+    withheld.add(entry.operationId);
+  }
   const operations = new Map(
     parsePinnedOperationCatalog(payload(PROJECTION_FAMILY_IDS.operationCatalog))
       .filter((op) => op.lifecycle === 'active')
@@ -1925,6 +1961,7 @@ export function assertAgentOperationsPlannable(release: ParsedRelease): void {
   const readBacks = new Map(gets.map((q) => [q.queryId, q.sourceEntityId]));
   const readableEntities = new Set(readBacks.values());
   for (const action of actions) {
+    if (withheld.has(action.operationId)) continue;
     const op = operations.get(action.operationId);
     const query = action.readBack.targetId;
     const entity = readBacks.get(query);

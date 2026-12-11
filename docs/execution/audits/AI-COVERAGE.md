@@ -556,6 +556,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | addUploadCategory | yes (choice) | yes | - |
 | declareOpenItem | yes (schema) | yes | - |
 | declareOpenItemApplication | yes (schema) | yes | - |
+| declareOpenItemCarryIn | no | - | 2026-12-11 OO-2b |
 | declareCustomerLink | yes (schema) | yes | - |
 | addDocumentTemplateRevision | no, in flight (DRAFTER-COVERAGE-S1) | - | 2026-11-21 AI-BUILD-1 slice 3 |
 | retireDocumentTemplate | no, in flight (DRAFTER-COVERAGE-S1) | - | 2026-11-21 AI-BUILD-1 slice 3 |

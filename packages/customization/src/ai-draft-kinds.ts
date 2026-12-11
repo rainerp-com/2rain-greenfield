@@ -507,6 +507,12 @@ export const DRAFTER_KINDS = {
 export const DRAFTER_EXCEPTIONS: Readonly<
   Partial<Record<CustomizationPatchKind, DrafterException>>
 > = Object.freeze({
+  declareOpenItemCarryIn: {
+    since: '2026-12-11',
+    owner: 'OO-2b',
+    reason:
+      'OO-2a lands the carry-in declaration through Customize; OO-2b adds the executor and the capability-children entry (the assistant prepares, a person confirms), and with it the choice draft over listed posted open-item types and their money fields, so the model never names an ID it was not offered (OPENING-OPEN-ITEMS design read amendment 11).',
+  },
   addBookingSlotTasks: {
     since: '2026-12-06',
     owner: 'BOOKING-SLOT-UI slice 3',

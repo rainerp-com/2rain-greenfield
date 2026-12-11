@@ -146,6 +146,21 @@ const DOCUMENT_POST: LedgerAction = Object.freeze({
   target: 'document',
 });
 
+/**
+ * REVERSE-1: the person confirms the automatic reversal with the original, so
+ * the review names its date (D9 has no second confirm).
+ */
+export function manualJournalSummary(plan: {
+  readonly date: string;
+  readonly reverseOn?: string | null;
+}): string {
+  return (
+    'Post manual journal dated ' +
+    plan.date +
+    (plan.reverseOn ? ', reversing automatically on ' + plan.reverseOn : '')
+  );
+}
+
 function refused(reason = 'ledger.invalidOperation'): never {
   throw Object.assign(new Error(reason), {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
@@ -204,6 +219,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
               currency: string;
               rows: string[][];
               postingDigest: string;
+              reverseOn?: string;
             };
           }>('SELECT platform.ledger_manual_review($1,$2,$3,$4) AS plan', [
             request.view.release.releaseId,
@@ -219,7 +235,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         expectedRevision: plan.revision,
         arguments: { postingDigest: plan.postingDigest },
       },
-      summary: 'Post manual journal dated ' + plan.date,
+      summary: manualJournalSummary(plan),
       columns: [
         'Account',
         'Debit ' + plan.currency,

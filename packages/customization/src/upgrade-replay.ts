@@ -36,7 +36,10 @@ import {
   type BoardCheck,
 } from './board-revision.js';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
-import { OPEN_ITEM_ROLE_DECLARED } from './open-item-role.js';
+import {
+  OPEN_ITEM_CARRY_IN_DECLARED,
+  OPEN_ITEM_ROLE_DECLARED,
+} from './open-item-role.js';
 import {
   UPGRADE_PATCH_KINDS,
   type EditLocation,
@@ -639,11 +642,13 @@ function applyRefusal(
   // (a collision), or lacks a field, state or action the role names.
   if (
     patch.kind === 'declareOpenItem' ||
-    patch.kind === 'declareOpenItemApplication'
+    patch.kind === 'declareOpenItemApplication' ||
+    patch.kind === 'declareOpenItemCarryIn'
   )
     return {
       code:
-        outcome.message === OPEN_ITEM_ROLE_DECLARED
+        outcome.message === OPEN_ITEM_ROLE_DECLARED ||
+        outcome.message === OPEN_ITEM_CARRY_IN_DECLARED
           ? 'ID_COLLISION'
           : 'RETIRED_TARGET',
       subject: patch.entity,

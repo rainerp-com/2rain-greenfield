@@ -5,7 +5,7 @@
     {
       "name": "g12-s3-payable-side",
       "claim": "The bill credits supplier control and the supplier credit debits it.",
-      "file": "db/migrations/0103_ledger_stock_gates.sql",
+      "file": "db/migrations/0149_open_item_issue_apply.sql",
       "original": "IF payable THEN control := CASE control WHEN 'D' THEN 'C' WHEN 'C' THEN 'D' END; END IF;",
       "replacement": "-- Use the document side directly for supplier control.",
       "test": {
@@ -32,7 +32,7 @@
     {
       "name": "g12-s3-recoverable-component",
       "claim": "Positive input recovery needs a qualified component binding.",
-      "file": "db/migrations/0103_ledger_stock_gates.sql",
+      "file": "db/migrations/0149_open_item_issue_apply.sql",
       "original": "      IF account IS NULL AND leg.qualifier IS NULL THEN",
       "replacement": "      IF account IS NULL AND leg.role_id='northstar.ledger:role.tax_recoverable' THEN\n        SELECT b.account_id INTO account FROM platform.ledger_account_bindings b\n          WHERE (b.tenant_id,b.environment_id,b.company_id,b.role_id)=(t,e,company,leg.role_id) AND b.qualifier IS NULL\n          AND (b.currency_code=currency OR b.currency_code IS NULL) ORDER BY b.currency_code NULLS LAST LIMIT 1; END IF;\n      IF account IS NULL AND leg.qualifier IS NULL THEN",
       "test": {

@@ -33,6 +33,7 @@ import {
   aggregateShape,
   bindAggregateFilter,
   bindAggregateWindow,
+  directlyWrittenEntityIds,
   type CompiledAggregateFilter,
   type CompiledAggregateWindow,
 } from './filtered-aggregates.js';
@@ -154,6 +155,51 @@ export interface CompiledDerivedField {
   readonly valueType?: 'date' | 'dateTime';
 }
 
+/**
+ * G16-LINKED-READS-S2: the lines whose stored derived values read this
+ * header (one hop through `relationId`), and the header fields they read. A
+ * header write that changes one of `fieldIds` re-derives every live line of
+ * the header in the same transaction (`headerDependents` on the header's
+ * update and transition contracts).
+ */
+export interface CompiledHeaderDependent {
+  readonly lineEntityId: string;
+  readonly relationId: string;
+  readonly fieldIds: readonly string[];
+}
+
+/** The pinned `headerDependents` key, read exactly; `null` when malformed. */
+export function parseCompiledHeaderDependents(
+  value: unknown,
+): readonly CompiledHeaderDependent[] | null {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const out: CompiledHeaderDependent[] = [];
+  const seen = new Set<string>();
+  for (const entry of value) {
+    if (
+      !isRecord(entry) ||
+      !exactKeys(entry, ['fieldIds', 'lineEntityId', 'relationId']) ||
+      !isId(entry.lineEntityId) ||
+      !isId(entry.relationId) ||
+      !Array.isArray(entry.fieldIds) ||
+      entry.fieldIds.length === 0 ||
+      !entry.fieldIds.every(isId) ||
+      new Set(entry.fieldIds).size !== entry.fieldIds.length ||
+      seen.has(`${entry.lineEntityId} ${entry.relationId}`)
+    )
+      return null;
+    seen.add(`${entry.lineEntityId} ${entry.relationId}`);
+    out.push(
+      Object.freeze({
+        lineEntityId: entry.lineEntityId,
+        relationId: entry.relationId,
+        fieldIds: Object.freeze([...(entry.fieldIds as string[])]),
+      }),
+    );
+  }
+  return Object.freeze(out);
+}
+
 /** A line write's totalled parent: the header lock and the line maximum. */
 export interface CompiledTotalledRelation {
   readonly relationId: string;
@@ -221,6 +267,21 @@ const isScale = (value: unknown, maximum: number): value is number =>
 
 function parseTerm(value: unknown, depth: number): DerivedTerm | null {
   if (!isRecord(value) || depth > MAXIMUM_DERIVED_DEPTH) return null;
+  // G16-LINKED-READS-S2: one hop to the line's own header.
+  if (value.kind === 'path')
+    return exactKeys(value, ['kind', 'relationIds', 'fieldId']) &&
+      Array.isArray(value.relationIds) &&
+      value.relationIds.length === 1 &&
+      isId(value.relationIds[0]) &&
+      isId(value.fieldId)
+      ? Object.freeze({
+          kind: 'path',
+          relationIds: Object.freeze([value.relationIds[0]]) as readonly [
+            string,
+          ],
+          fieldId: value.fieldId,
+        })
+      : null;
   if (value.kind === 'field')
     return exactKeys(value, ['kind', 'fieldId']) && isId(value.fieldId)
       ? Object.freeze({ kind: 'field', fieldId: value.fieldId })
@@ -935,6 +996,16 @@ export function evaluateDerivedField(
       }
       case 'decimalLiteral':
         return exactOf(term.value);
+      // G16-LINKED-READS-S2: the header's value, read under the header lock
+      // into `values` by its own field ID (distinct from every line field).
+      case 'path': {
+        const value = read(term.fieldId);
+        if (value === undefined)
+          throw new TypeError(
+            `derived operand ${term.fieldId} is not a decimal`,
+          );
+        return value;
+      }
       case 'shift':
         throw new TypeError('a shifted date is not a decimal');
       case 'duration': {
@@ -1127,6 +1198,14 @@ export interface BoundLineTotals {
   readonly derivedTotals: ReadonlyMap<string, readonly CompiledDerivedTotal[]>;
   /** X12: some derived value reads another derived value of its row. */
   readonly chained: boolean;
+  /**
+   * G16-LINKED-READS-S2: by header entity, the lines that read it (absent
+   * when nothing reads a header, so earlier bytes are unchanged).
+   */
+  readonly headerDependents?: ReadonlyMap<
+    string,
+    readonly CompiledHeaderDependent[]
+  >;
   /** X7: some derived value reads or writes a date or date-time. */
   readonly dateMaths: boolean;
   /**
@@ -1482,9 +1561,43 @@ function termDepth(term: DerivedTerm): number {
 }
 
 function termFields(term: DerivedTerm, out = new Set<string>()): Set<string> {
-  if (term.kind === 'field') out.add(term.fieldId);
+  // G16-LINKED-READS-S2: a header operand is named by its own field ID, so
+  // X12's staleness refusals (a total, a derived total, a core-written
+  // figure) apply across the hop exactly as on the row.
+  if (term.kind === 'field' || term.kind === 'path') out.add(term.fieldId);
   for (const child of termChildren(term)) termFields(child, out);
   return out;
+}
+
+/** G16-LINKED-READS-S2: the header operands a derivation reads, by relation. */
+export function termHeaderReads(
+  term: DerivedTerm,
+  out: { relationId: string; fieldId: string }[] = [],
+): { relationId: string; fieldId: string }[] {
+  if (
+    term.kind === 'path' &&
+    !out.some(
+      (read) =>
+        read.relationId === term.relationIds[0] &&
+        read.fieldId === term.fieldId,
+    )
+  )
+    out.push({ relationId: term.relationIds[0], fieldId: term.fieldId });
+  for (const child of termChildren(term)) termHeaderReads(child, out);
+  return out;
+}
+
+/**
+ * G16-LINKED-READS-S2 fix round (finding 2): a query filter that compares
+ * the field (by its field reference) reads it.
+ */
+function queryFilterReads(value: unknown, fieldId: string): boolean {
+  if (Array.isArray(value))
+    return value.some((entry) => queryFilterReads(entry, fieldId));
+  if (!isRecord(value)) return false;
+  if (value.kind === 'fieldReference' && value.targetId === fieldId)
+    return true;
+  return Object.values(value).some((entry) => queryFilterReads(entry, fieldId));
 }
 
 /** The field IDs a derivation reads. */
@@ -2002,6 +2115,152 @@ export function bindLineTotals(
         : null;
   let dateMaths = false;
 
+  // G16-LINKED-READS-S2: a stored derived value on a line may read a field
+  // of the line's own header, one hop through the line table's parent
+  // relation, and nothing else. The same function refuses at apply
+  // (customization `addDerivedValue`), so compile and apply cannot drift.
+  const headerReads = new Map<string, Map<string, Set<string>>>();
+  let written: ReadonlySet<string> | null = null;
+  // G16-LINKED-READS-S2 fix round (findings 1, 2): what a stored value that
+  // shows a header field owes, whether it reads the field directly or
+  // through other stored values of its row (`headerExposed` below).
+  const exposureRefusal = (
+    lineEntityId: string,
+    target: Field,
+    source: Field,
+    header: PackageV6['entities'][number],
+  ): string | null => {
+    const name = String(source.label);
+    // I6: the stored copy is classified no lower than its source.
+    if (
+      source.classification === 'internal' &&
+      target.classification === 'public'
+    )
+      return `${String(target.label)} would show ${name}, which is internal; classify ${String(target.label)} as internal too.`;
+    const headerId = header.entityId;
+    // Amendment 6: whoever reads the stored copy reads the header field:
+    // every role that holds a read of the line's value holds a full read of
+    // the header that shows the field.
+    const permissionOf = (query: PackageV6['queries'][number]) =>
+      query.permission.targetId;
+    // Fix round (finding 2): a sum of the value, and a filter that reads it,
+    // read it as surely as a selection does.
+    const lineReads = v6.queries
+      .filter(
+        (query) =>
+          query.lifecycle === 'active' &&
+          query.sourceEntity.targetId === lineEntityId &&
+          (('selections' in query &&
+            query.selections.some(
+              (selection) => selection.field.targetId === target.fieldId,
+            )) ||
+            ('aggregate' in query &&
+              query.aggregate.field.targetId === target.fieldId) ||
+            queryFilterReads(query.filter, target.fieldId)),
+      )
+      .map(permissionOf);
+    const headerReadPermissions = new Set(
+      v6.queries
+        .filter(
+          (query) =>
+            query.lifecycle === 'active' &&
+            query.tier === 'q0' &&
+            query.sourceEntity.targetId === headerId &&
+            !('readModel' in query && query.readModel) &&
+            query.filter?.kind === 'booleanPredicate' &&
+            query.filter.value &&
+            'selections' in query &&
+            query.selections.some(
+              (selection) => selection.field.targetId === source.fieldId,
+            ),
+        )
+        .map(permissionOf),
+    );
+    const roles = (
+      v6 as PackageV6 & {
+        staffRoles?: readonly {
+          readonly applicationPermissions: 'all' | readonly string[];
+        }[];
+      }
+    ).staffRoles;
+    const holds = roles
+      ? roles.every(({ applicationPermissions: granted }) =>
+          granted === 'all'
+            ? headerReadPermissions.size > 0
+            : !lineReads.some((id) => granted.includes(id)) ||
+              [...headerReadPermissions].some((id) => granted.includes(id)),
+        )
+      : lineReads.every((id) => headerReadPermissions.has(id));
+    if (!holds || !headerReadPermissions.size)
+      return `Everyone who can see ${String(target.label)} must be able to see ${name} on ${String(header.label)}; give every role that reads the lines a read of ${String(header.label)} first.`;
+    return null;
+  };
+  const headerReadRefusal = (
+    lineEntityId: string,
+    target: Field,
+    read: { readonly relationId: string; readonly fieldId: string },
+  ): string | null => {
+    const source = fields.get(read.fieldId);
+    const name = source ? String(source.label) : read.fieldId;
+    const headerOnly = `Show ${name} as a column instead; a stored value can only read this record's own header.`;
+    const relation = v6.relations.find(
+      (candidate) =>
+        candidate.relationId === read.relationId &&
+        candidate.lifecycle === 'active',
+    );
+    if (
+      !relation ||
+      relation.ownership !== 'parentScopedChild' ||
+      relation.cardinality !== 'manyToOne' ||
+      relation.sourceEntity.targetId !== lineEntityId ||
+      relation.targetEntity.targetId === lineEntityId
+    )
+      return headerOnly;
+    const headerId = relation.targetEntity.targetId;
+    const header = entities.get(headerId);
+    if (
+      !header ||
+      header.lifecycle !== 'active' ||
+      !source ||
+      source.entity.targetId !== headerId ||
+      source.lifecycle !== 'active'
+    )
+      return headerOnly;
+    if (
+      source.classification !== 'public' &&
+      source.classification !== 'internal'
+    )
+      return `${name} is restricted, so a stored value cannot read it.`;
+    if (temporalTypeOf(source))
+      return `A stored value reads a number or quantity from its header; ${name} is a date.`;
+    const type = decimalTypeOf(v6, source);
+    if (!type)
+      return `A stored value reads a number or quantity from its header; ${name} is not one.`;
+    if (type.currency !== null)
+      return `A stored value cannot read money from its header yet; ${name} is money. Show it as a column instead.`;
+    // Amendment 3: every header writer must re-derive and every line
+    // inserter read the header; a server writer does neither.
+    written ??= directlyWrittenEntityIds(v6);
+    if (written.has(headerId) || written.has(lineEntityId))
+      return `A stored value cannot read its header when the server writes ${String(header.label)} or its lines itself; show ${name} as a column instead.`;
+    if (
+      !v6.operations.some(
+        (operation) =>
+          operation.lifecycle === 'active' &&
+          operation.effect.kind === 'updateRecordEffect' &&
+          operation.effect.entity.targetId === lineEntityId,
+      )
+    )
+      return 'A line whose stored value reads its header needs an edit action, so a header change can re-derive it.';
+    const exposed = exposureRefusal(lineEntityId, target, source, header);
+    if (exposed) return exposed;
+    const byLine = headerReads.get(headerId) ?? new Map<string, Set<string>>();
+    const key = `${lineEntityId} ${read.relationId}`;
+    byLine.set(key, (byLine.get(key) ?? new Set()).add(read.fieldId));
+    headerReads.set(headerId, byLine);
+    return null;
+  };
+
   // Derived decimals.
   let derived = new Map<string, CompiledDerivedField[]>();
   const derivedTypes = new Map<string, Typed>();
@@ -2064,6 +2323,14 @@ export function bindLineTotals(
           id,
           `A derivation cannot read itself: ${id} -> ${id}.`,
         );
+    }
+    // G16-LINKED-READS-S2: a header operand is checked before its type is
+    // read, so a path through any other link is refused by name. X12 above
+    // is the one refusal of a total, on the row and across the hop alike
+    // (`termFields` names a header operand by its own field ID).
+    for (const read of termHeaderReads(declaration.expression)) {
+      const message = headerReadRefusal(declaration.entityId, target, read);
+      if (message) return refuse(path, id, message);
     }
     let refusal: string | null = null;
     // X7: a date or date-time operand: a date or logical date-time field, or
@@ -2146,6 +2413,15 @@ export function bindLineTotals(
           currency: null,
           unit: null,
         };
+      }
+      // G16-LINKED-READS-S2: admitted by `headerReadRefusal` above.
+      if (term.kind === 'path') {
+        const source = fields.get(term.fieldId);
+        const type = source && decimalTypeOf(v6, source);
+        if (!type)
+          refusal =
+            'A stored value reads a number or quantity from its header.';
+        return type ?? null;
       }
       if (term.kind === 'field') {
         const field = fieldOf(declaration.entityId, term.fieldId);
@@ -2353,6 +2629,55 @@ export function bindLineTotals(
     derived = ordered;
   }
 
+  // G16-LINKED-READS-S2 fix round (finding 1): a stored value that reads
+  // another stored value of its row which shows a header field shows that
+  // field too. Walk each line type's values in evaluation order, carrying the
+  // header fields each one shows; every value in that closure owes I6 and the
+  // reader proof, by the same sentence as a direct read.
+  const headerExposed = new Map<
+    string,
+    {
+      readonly headerId: string;
+      readonly relationId: string;
+      readonly sourceIds: ReadonlySet<string>;
+    }
+  >();
+  for (const [entityId, list] of derived)
+    for (const entry of list) {
+      const reads = termHeaderReads(entry.expression);
+      const sourceIds = new Set(reads.map(({ fieldId }) => fieldId));
+      let relationId = reads[0]?.relationId;
+      for (const operand of termFields(entry.expression)) {
+        const carried = headerExposed.get(operand);
+        if (!carried) continue;
+        relationId ??= carried.relationId;
+        for (const sourceId of carried.sourceIds) sourceIds.add(sourceId);
+      }
+      if (!sourceIds.size || relationId === undefined) continue;
+      const relation = v6.relations.find(
+        (candidate) => candidate.relationId === relationId,
+      );
+      const header = relation && entities.get(relation.targetEntity.targetId);
+      const target = fieldOf(entityId, entry.fieldId);
+      if (!header || !target)
+        return refuse(
+          '$.derivedDecimals',
+          entry.fieldId,
+          'Invalid derivation.',
+        );
+      for (const sourceId of sourceIds) {
+        const source = fields.get(sourceId);
+        const message =
+          source && exposureRefusal(entityId, target, source, header);
+        if (message) return refuse('$.derivedDecimals', entry.fieldId, message);
+      }
+      headerExposed.set(entry.fieldId, {
+        headerId: header.entityId,
+        relationId,
+        sourceIds,
+      });
+    }
+
   // No validation watches a derived target: its witnesses would have to be
   // sent as input, and a derived value is nobody's input.
   for (const rule of v6.formulaRules ?? [])
@@ -2424,6 +2749,10 @@ export function bindLineTotals(
   const readsTotal = (declaration: RollupDeclaration) =>
     declaration.aggregandFieldId !== undefined &&
     rollupFields.has(declaration.aggregandFieldId);
+  const exposedTotals = new Map<
+    string,
+    { readonly headerId: string; readonly relationId: string }
+  >();
   for (const declaration of [
     ...declarations.rollups.filter((entry) => !readsTotal(entry)),
     ...declarations.rollups.filter(readsTotal),
@@ -2449,6 +2778,29 @@ export function bindLineTotals(
     if ('status' in shape) return refuse(path, id, shape.message);
     if (shape.widened) filteredAggregates = true;
     const lineEntityId = shape.childEntityId;
+    // G16-LINKED-READS-S2 fix round (finding 2): a total of a value that
+    // shows a header field (or of such a total) shows it to whoever reads
+    // the record it is on; only that header, through its own lines, is read
+    // by the readers the proof already holds to the header read.
+    const shown =
+      declaration.aggregandFieldId === undefined
+        ? undefined
+        : (headerExposed.get(declaration.aggregandFieldId) ??
+          exposedTotals.get(declaration.aggregandFieldId));
+    if (shown) {
+      if (
+        declaration.relationId !== shown.relationId ||
+        declaration.entityId !== shown.headerId
+      ) {
+        const header = String(entities.get(shown.headerId)?.label);
+        return refuse(
+          path,
+          id,
+          `A total of a value that shows ${header}'s numbers can only be shown on ${header}, over its own lines.`,
+        );
+      }
+      exposedTotals.set(id, shown);
+    }
     const lineEntity = entities.get(lineEntityId);
     if (!lineEntity || lineEntity.lifecycle !== 'active')
       return refuse(
@@ -2868,6 +3220,8 @@ export function bindLineTotals(
         if (term.kind === 'duration' || term.kind === 'shift')
           return 'A derived total reads totals and numbers; compute a duration or a moved date as a stored derived value of the record.';
         if (term.kind === 'field') return operandType(term.fieldId, seen);
+        if (term.kind === 'path')
+          return "A derived total reads its own record; a stored value can only read this record's own header.";
         const left = walk(term.left);
         if (typeof left === 'string') return left;
         const right = walk(term.right);
@@ -2968,9 +3322,45 @@ export function bindLineTotals(
         ),
       ]),
     );
+  // G16-LINKED-READS-S2 (amendment 1): a line that reads its header locks
+  // it on every write and counts its live lines, as a totalled line does;
+  // the bound is the relation's declared maximum (a total's), else 1,000.
+  const headerDependents = new Map<string, CompiledHeaderDependent[]>();
+  for (const [headerId, byLine] of [...headerReads].sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  )) {
+    const list: CompiledHeaderDependent[] = [];
+    for (const [key, fieldIds] of [...byLine].sort(([a], [b]) =>
+      a < b ? -1 : a > b ? 1 : 0,
+    )) {
+      const [lineEntityId = '', relationId = ''] = key.split(' ');
+      list.push(
+        Object.freeze({
+          lineEntityId,
+          relationId,
+          fieldIds: Object.freeze([...fieldIds].sort()),
+        }),
+      );
+      const relations = totalled.get(lineEntityId) ?? [];
+      if (!relations.some((entry) => entry.relationId === relationId))
+        totalled.set(lineEntityId, [
+          ...relations,
+          Object.freeze({ relationId, maximumLines: DEFAULT_MAXIMUM_LINES }),
+        ]);
+    }
+    headerDependents.set(headerId, list);
+  }
   return {
     status: 'bound',
     binding: {
+      ...(headerDependents.size
+        ? {
+            headerDependents: headerDependents as ReadonlyMap<
+              string,
+              readonly CompiledHeaderDependent[]
+            >,
+          }
+        : {}),
       // X12: in evaluation order (field-ID order when nothing chains).
       resolved,
       derived: new Map(
