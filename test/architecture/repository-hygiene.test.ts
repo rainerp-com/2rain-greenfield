@@ -30,6 +30,7 @@ const suiteDefinitions = [
   {
     discoveryPattern: 'test/unit/**/*.test.ts',
     expectedFiles: [
+      'test/unit/acct-doc-baseline.test.ts',
       'test/unit/address-connector.test.ts',
       'test/unit/ai-coverage-reachability.test.ts',
       'test/unit/ai-import-corpus.test.ts',
