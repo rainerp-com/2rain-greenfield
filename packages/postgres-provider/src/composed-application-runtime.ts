@@ -1,4 +1,6 @@
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
+import { PostgresFileReadStore } from './file-read-store.js';
+import type { FileReadStore } from '../../runtime/src/file-read.js';
 import { PostgresRecordImportGateway } from './record-import-jobs.js';
 import type { RecordImportGateway } from '../../runtime/src/record-import.js';
 import type { RecordApprovalGateway } from '../../runtime/src/record-approvals.js';
@@ -258,6 +260,8 @@ export interface ComposedApplicationRuntime {
   /** WORK-LOG: the viewer's display name. */
   readonly viewer: { displayName(view: never): Promise<string | null> };
   readonly documents: DocumentGateway | null;
+  /** FILL-FROM-FILE: `read` stages and the fill log; null without a scanner. */
+  readonly fileReads: FileReadStore | null;
   readonly freshTenantInstallEvidence: FreshTenantInstallEvidence | null;
   readonly identity: AuthenticatedIdentity;
   readonly identityMode: 'FAIL_CLOSED' | 'LOCAL_DEMO' | 'VERIFIED_EXTERNAL';
@@ -569,6 +573,14 @@ export async function createComposedApplicationRuntime(
       timeClock,
       viewer,
       documents,
+      fileReads:
+        options.documents && scanner
+          ? new PostgresFileReadStore(
+              runtimePool,
+              options.documents.stagedScanner ?? scanner,
+              scannerPool,
+            )
+          : null,
       recordImports:
         scanner && scannerPool
           ? new PostgresRecordImportGateway(
