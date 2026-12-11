@@ -1420,6 +1420,20 @@ test(
                 /ledger\.chartCodeTaken/u,
                 `a chart setup over an account in use was not refused by name: ${outcome}`,
               );
+              // LEDGER-STARTER-3 claim 3: re-running Set up chart with v3 over
+              // an existing chart refuses the same way (v3 holds every v2 code).
+              const v3 = chartOutcome(
+                await tryChart({
+                  who: unscoped,
+                  company: companyC,
+                  version: '3',
+                }),
+              );
+              assert.match(
+                v3,
+                /ledger\.chartCodeTaken/u,
+                `a starter v3 setup over an existing chart was not refused by name: ${v3}`,
+              );
             },
           );
           await t.test(

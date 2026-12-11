@@ -15,8 +15,8 @@ INSERT INTO platform.ledger_core_roles (role_id, role_class, normal_balance, con
   ('northstar.ledger:role.production_variance','expense','either',NULL),
   ('northstar.ledger:role.inventory_adjustment','expense','either',NULL),
   ('northstar.ledger:role.depreciation_expense','expense','D',NULL),
-  ('northstar.ledger:role.exchange_realised','expense','either',NULL),
-  ('northstar.ledger:role.exchange_unrealised','expense','either',NULL);
+  ('northstar.ledger:role.exchange_realized','expense','either',NULL),
+  ('northstar.ledger:role.exchange_unrealized','expense','either',NULL);
 
 -- Starter v3 = v2 plus one account per new role. v1 and v2 rows are untouched;
 -- a company set up from v1 or v2 keeps its chart and adds any of these with
@@ -33,8 +33,8 @@ INSERT INTO platform.ledger_chart_starter_accounts (starter_id, starter_version,
   ('northstar.ledger:starter.canada', 3, '5300', 'northstar.ledger:role.production_variance', 'Production variance', 'CA'),
   ('northstar.ledger:starter.canada', 3, '5400', 'northstar.ledger:role.inventory_adjustment', 'Inventory adjustments', 'CA'),
   ('northstar.ledger:starter.canada', 3, '6200', 'northstar.ledger:role.depreciation_expense', 'Depreciation', 'CA'),
-  ('northstar.ledger:starter.canada', 3, '6800', 'northstar.ledger:role.exchange_realised', 'Realised exchange gain or loss', 'CA'),
-  ('northstar.ledger:starter.canada', 3, '6810', 'northstar.ledger:role.exchange_unrealised', 'Unrealised exchange gain or loss', 'CA');
+  ('northstar.ledger:starter.canada', 3, '6800', 'northstar.ledger:role.exchange_realized', 'Realized exchange gain or loss', 'CA'),
+  ('northstar.ledger:starter.canada', 3, '6810', 'northstar.ledger:role.exchange_unrealized', 'Unrealized exchange gain or loss', 'CA');
 
 -- Work-in-progress protection (INV-VALUATION read amendment 11): by designated
 -- account of an enrolled company, never by a role refusal. A row here names an

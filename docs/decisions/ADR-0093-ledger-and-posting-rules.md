@@ -16,7 +16,7 @@ admission. It is self-contained: the charter is cited for reasons, never for a b
 
 **Owner answers (2026-11-24/25), binding:** QBO receives journal entries only. Receivable and payable go to QBO
 clearing accounts (option A, question N1). Canada first, GST+PST provinces (BC, SK, MB) first (question N2). No
-inventory value and no cost of goods sold (COGS) by default. The 2026-11-29 amendment admits both for an enrolled company. Currencies stay separate in v1, with no conversion.
+inventory value and no cost of goods sold (COGS) by default. The 2026-11-29 amendment admits both for an enrolled company. Currencies stay separate in v1, with no conversion. **Reversed 2026-12-11 by the owner (GL-CLOSE-FX D1):** conversion into the company home currency is admitted; see the 2026-12-11 amendment.
 
 ## Decision
 
@@ -104,7 +104,7 @@ Control owners: receivable, customer_credit and customer_deposits belong to Rece
 payable, supplier_prepayments and supplier_credit belong to Payables and its supplier mirror. Manual journals cannot
 post to a control role. Qualifiers come from a stored field: `tax_payable[component]`, `tax_recoverable[component]`.
 
-**Amended 2026-12-11 (LEDGER-STARTER-3; door 2, owner ratification of these ten names owed before merge).** Additive
+**Amended 2026-12-11 (LEDGER-STARTER-3; door 2: merged only after the owner approved these ten names with their class and normal side; approval table in the packet record).** Additive
 only; no row above changes. Sources: INV-VALUATION §3 (stock), REVREC-ASSETS §4 Q2 and read amendment 11 (assets),
 GL-CLOSE-FX D3 (exchange). Starter v3 carries one account for each.
 
@@ -112,7 +112,7 @@ GL-CLOSE-FX D3 (exchange). Starter v3 carries one account for each.
 | --- | --- |
 | Asset | work_in_progress (Dr), accumulated_depreciation (Cr, contra-asset) |
 | Income | asset_disposal (either sign) |
-| Expense | purchase_price_variance (either sign), labour_applied (Cr, contra-expense), production_variance (either sign), inventory_adjustment (either sign), depreciation_expense (Dr), exchange_realised (either sign), exchange_unrealised (either sign) |
+| Expense | purchase_price_variance (either sign), labour_applied (Cr, contra-expense), production_variance (either sign), inventory_adjustment (either sign), depreciation_expense (Dr), exchange_realized (either sign), exchange_unrealized (either sign) |
 
 None is a control role (the control column admits only the customer and supplier subledgers). A work-in-progress
 account is protected by designation of an enrolled company (`ledger_origin_accounts`), never by a role refusal; the
@@ -380,7 +380,7 @@ that rules post to; your account map says which real account each role means. Th
 `northstar.ledger:role.tax_payable`), its class and its normal side are permanent, because every posted line stores
 it. Labels on screen, and which account a role maps to, can change any time. The list in §3 includes the supplier-side
 roles (supplier_prepayments, supplier_credit) and other_expense. Adding roles later is always possible; renaming or
-removing one is not. The §3 list is ratified as written.
+removing one is not. The §3 list is ratified as written. *(Amended 2026-12-11, LEDGER-STARTER-3:* §3's 2026-12-11 amendment adds ten roles under this door, including `exchange_realized` and `exchange_unrealized`; it merged only on the owner's approval of their names, classes and normal sides.)
 
 ## Evidence
 

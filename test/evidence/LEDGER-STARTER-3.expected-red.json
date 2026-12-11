@@ -85,7 +85,7 @@
     },
     {
       "name": "wip-designation-enrolled",
-      "claim": "Only an enrolled company carries a WIP designation; a non-enrolled company's WIP and cost-of-sales journals are untouched.",
+      "claim": "Only an enrolled company carries a WIP designation.",
       "file": "db/migrations/0141_ledger_starter_roles.sql",
       "original": "REFERENCES platform.stock_accounting_companies,",
       "replacement": "REFERENCES platform.ledger_companies,",
@@ -97,6 +97,91 @@
           "file": "test/postgres/ledger-starter-roles.test.ts",
           "name": "a WIP designation names a designated work-in-progress account of an enrolled company",
           "expected": "a non-enrolled company designated a WIP account"
+        }
+      ]
+    },
+    {
+      "name": "starter-v3-copies-v2-labels",
+      "claim": "Starter v3 copies every v2 row with its role, label and jurisdiction unchanged.",
+      "file": "db/migrations/0141_ledger_starter_roles.sql",
+      "original": "SELECT starter_id, 3, account_code, kind_role_id, default_label, jurisdiction",
+      "replacement": "SELECT starter_id, 3, account_code, kind_role_id, default_label||' (old)', jurisdiction",
+      "test": {
+        "files": ["test/postgres/ledger-starter-roles.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-starter-roles.test.ts",
+          "name": "starter v3 is v2 plus one account per new role",
+          "expected": "starter v3 did not copy starter v2 unchanged"
+        }
+      ]
+    },
+    {
+      "name": "starter-v3-new-labels",
+      "claim": "Each new starter v3 account carries its own label; realized and unrealized exchange are not confused.",
+      "file": "db/migrations/0141_ledger_starter_roles.sql",
+      "original": "'Realized exchange gain or loss'",
+      "replacement": "'Unrealized exchange gain or loss'",
+      "test": {
+        "files": ["test/postgres/ledger-starter-roles.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-starter-roles.test.ts",
+          "name": "starter v3 is v2 plus one account per new role",
+          "expected": "starter v3 does not add exactly one account per new role"
+        }
+      ]
+    },
+    {
+      "name": "wip-forced-rls",
+      "claim": "The WIP designation table forces row-level security.",
+      "file": "db/migrations/0141_ledger_starter_roles.sql",
+      "original": "ALTER TABLE platform.stock_wip_accounts FORCE ROW LEVEL SECURITY;",
+      "replacement": "ALTER TABLE platform.stock_wip_accounts NO FORCE ROW LEVEL SECURITY;",
+      "test": {
+        "files": ["test/postgres/ledger-starter-roles.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-starter-roles.test.ts",
+          "name": "the WIP designation table forces row-level security and grants no role",
+          "expected": "the WIP designation table does not force row-level security"
+        }
+      ]
+    },
+    {
+      "name": "wip-no-table-grant",
+      "claim": "No non-owner role, the staff runtime included, holds any privilege on the WIP designation table.",
+      "file": "db/migrations/0141_ledger_starter_roles.sql",
+      "original": "REVOKE ALL ON platform.stock_wip_accounts FROM PUBLIC,north_star_runtime,north_star_module_runtime;",
+      "replacement": "REVOKE ALL ON platform.stock_wip_accounts FROM PUBLIC,north_star_runtime,north_star_module_runtime;\nGRANT INSERT ON platform.stock_wip_accounts TO north_star_runtime;",
+      "test": {
+        "files": ["test/postgres/ledger-starter-roles.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-starter-roles.test.ts",
+          "name": "the WIP designation table forces row-level security and grants no role",
+          "expected": "a non-owner role holds a privilege on the WIP designation table"
+        }
+      ]
+    },
+    {
+      "name": "wip-insert-only",
+      "claim": "A WIP designation can never be updated, deleted or truncated.",
+      "file": "db/migrations/0141_ledger_starter_roles.sql",
+      "original": "CREATE TRIGGER immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.stock_wip_accounts\n  FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.inventory_document_immutable();\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/ledger-starter-roles.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-starter-roles.test.ts",
+          "name": "a WIP designation is insert-only: update, delete and truncate refuse",
+          "expected": "Missing expected rejection: a WIP designation was changed: UPDATE"
         }
       ]
     }

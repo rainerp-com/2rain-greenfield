@@ -808,7 +808,7 @@ export function repositoryClassified(): number {
 }
 
 /** Classified migration-targeted entries on this tip. */
-const CLASSIFIED = 694;
+const CLASSIFIED = 697;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -830,7 +830,9 @@ const PINNED_UNCLASSIFIED = [
   'ledger-put-execute', // GRANT (0074)
   'role-sign-pinned', // INSERT seed (0141 core roles; last ledger migration)
   'sign-slot-floor-grant', // GRANT (0138 consent floor and waiting count to the Customize login only)
+  'starter-v3-copies-v2-labels', // INSERT seed (0141 starter v3 copy of v2)
   'starter-v3-leaves-v2', // INSERT seed (0141 starter v3; last ledger migration)
+  'starter-v3-new-labels', // INSERT seed (0141 starter v3 new rows)
   'tax-forced-rls', // DO-block dynamic SQL (0072)
   'tax-function-execute', // DO-block dynamic SQL (0072)
   'tax-no-table-grant', // DO-block dynamic SQL (0072)
