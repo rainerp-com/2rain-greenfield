@@ -81,8 +81,8 @@
       "name": "budget-fiscal-year-bounded",
       "claim": "A budget names a fiscal year from 2000 to 2099 and no other: a year outside the range is refused at the gateway (MODULE_ENUM_VALUE_INVALID).",
       "file": "packages/domain/src/bookkeeping/budget.ts",
-      "original": "export const BUDGET_FIRST_FISCAL_YEAR = 2000;",
-      "replacement": "export const BUDGET_FIRST_FISCAL_YEAR = 1900;",
+      "original": "Array.from({ length: 100 }, (_, index) => BUDGET_FIRST_FISCAL_YEAR + index),",
+      "replacement": "Array.from({ length: 101 }, (_, index) => BUDGET_FIRST_FISCAL_YEAR + index),",
       "test": {
         "files": [
           "test/unit/bookkeeping-budget.test.ts",
@@ -93,7 +93,7 @@
         {
           "file": "test/unit/bookkeeping-budget.test.ts",
           "name": "BUDGET-1: the fiscal year is one of 2000-2099 and a budget carries no currency of its own",
-          "expected": "the first fiscal year is not 2000"
+          "expected": "the last fiscal year is not 2099"
         },
         {
           "file": "test/postgres/ledger-budget.test.ts",

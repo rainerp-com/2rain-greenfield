@@ -89,7 +89,7 @@ test('BUDGET-1: the fiscal year is one of 2000-2099 and a budget carries no curr
   assert.equal(year.kind, 'enumFieldType');
   const labels = (year.options as Json[]).map((option) => option.label);
   assert.equal(labels[0], '2000', 'the first fiscal year is not 2000');
-  assert.equal(labels.at(-1), '2099');
+  assert.equal(labels.at(-1), '2099', 'the last fiscal year is not 2099');
   assert.deepEqual(labels, BUDGET_FISCAL_YEARS.map(String));
   // Amounts are in the company's home currency (design §4 M-BUDGET, D10):
   // no budget field is a currency a person could set to something else.
