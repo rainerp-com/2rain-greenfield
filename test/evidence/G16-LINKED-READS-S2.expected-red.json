@@ -41,6 +41,11 @@
           "file": "test/postgres/g16-linked-reads-s2.test.ts",
           "name": "amendment 8: at the line maximum, one header edit re-derives every line inside its lock",
           "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/g16-linked-reads-s2.test.ts",
+          "name": "fix round 2, item 4: an approved change of the header, applied, re-derives every live line in the same commit",
+          "expected": "an approved change of the header left its lines stale"
         }
       ]
     },
