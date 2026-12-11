@@ -1,6 +1,6 @@
 # BOM-6a — an item carries a lead time and a preferred supplier for planning, with no screen changed
 
-Status: STOP (fix round: findings 1-3 and the supplier reference fixed; the negative-lead-time refusal of finding 4 needs an orchestrator ruling; full CI rides a train)
+Status: AMENDED (fix round done; finding 4 ruled by the orchestrator 2026-12-11: the negative-lead-time refusal moves to BOM-6b, as filed; full CI rides a train)
 CI tier: full (pending)
 Mount chain: catalog definition, `builder.ts`, release lineage (one entry, 4 -> 5). No migration, no rung, no Critical path. Stops: none.
 Base `origin/packet/TRAIN-3` `5ea65f0fd`. Charter: design read amendments 15 (mount-chain slot) and §3 (item fields through the materializer, pre-tenant, allowed) on `packet/BOM-PLANNING-DESIGN`; note §6.1, D13.

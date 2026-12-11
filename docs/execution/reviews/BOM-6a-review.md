@@ -77,3 +77,6 @@ Decide now whether the supplier's internal code should stay out of item search (
 
 ## Orchestrator ruling (2026-12-11)
 FIX (small): findings 1-3 as written. (4) Follow the design: Preferred supplier is a link to Party, not free text; negative lead time is refused with a named refusal; the record's Filed line names what BOM-6b/7a take over. Reviewer: Fable 5.2.
+
+## Orchestrator ruling on the fix-round STOP (2026-12-11)
+Finding 4 is accepted as deferred. A negative lead time can be stored, but nothing reads it until BOM-6b's planner, and BOM-6b refuses it by name ("Lead time cannot be negative."). The refusal is a BOM-6b claim with a test and a control. A generic minimum on integer fields, if one exists, is preferred over a one-off check. Status: AMENDED.
