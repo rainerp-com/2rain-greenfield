@@ -212,7 +212,7 @@
       "claim": "C5: a checklist item's versions are append-only, so every change is kept with who made it. Without the trigger an owner statement rewrites a version in place.",
       "file": "db/migrations/0142_close_readiness.sql",
       "original": "  RAISE EXCEPTION 'readiness.appendOnly'; END $$;\n",
-      "replacement": "  RETURN NULL; END $$;\n",
+      "replacement": "  RETURN NULL; END $$$$;\n",
       "test": {
         "files": ["test/postgres/close-readiness.test.ts"]
       },
