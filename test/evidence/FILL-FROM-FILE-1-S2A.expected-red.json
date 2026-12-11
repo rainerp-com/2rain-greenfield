@@ -467,6 +467,11 @@
           "file": "test/postgres/form-fill-sheet.test.ts",
           "name": "a spreadsheet’s number is the cell’s, never the model’s",
           "expected": "the model’s number reached the form instead of the cell’s"
+        },
+        {
+          "file": "test/postgres/form-fill-sheet.test.ts",
+          "name": "a CSV fills the same way, and a refused spreadsheet is refused by name before it is staged",
+          "expected": "a CSV number reached the form from the model, not the cell"
         }
       ]
     },

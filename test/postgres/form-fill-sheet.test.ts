@@ -303,6 +303,7 @@ test(FORM_FILL_SHEET_TEST, { timeout: 900_000 }, async (t) => {
             assert.equal(
               run.events.find((e) => e.type === 'field')?.value,
               '1234.56',
+              'a CSV number reached the form from the model, not the cell',
             );
             const long = await stage(
               Buffer.from('n\n'.repeat(501)),
