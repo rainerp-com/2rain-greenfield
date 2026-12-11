@@ -632,11 +632,16 @@ function operationWords(definition: GuideDefinition, operationId: string) {
 }
 
 /**
- * The words the shell prints on the button: the declared label, else the
- * last word of the operation id (`surface-contract.ts` `operationLabel`).
+ * The words the shell prints on the button: the declared label; Save for a
+ * record form; else the last word of the operation id (`surface-contract.ts`
+ * `operationLabel`).
  */
 function buttonWords(operation: Json): string {
   if (typeof operation.label === 'string') return operation.label;
+  // A create or update runs from the record form, whose one button is Save.
+  const effect = (operation.effect as Json | undefined)?.kind;
+  if (effect === 'createRecordEffect' || effect === 'updateRecordEffect')
+    return 'Save';
   const operationId = String(operation.operationId);
   const local = operationId.slice(operationId.lastIndexOf('.') + 1);
   const action = local.slice(local.lastIndexOf('_') + 1);
