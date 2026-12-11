@@ -9757,7 +9757,7 @@ test('PURCHASING-PARITY: Expected receipts sums, counts and marks late orders in
   ] as const) {
     const marked = [
       ...page.matchAll(
-        /<a href="\/\?surface=northstar\.app%3Asurface\.([a-z_]+)[^"]*" aria-current="page">/gu,
+        /<a href="\/\?surface=northstar\.app%3Asurface\.([a-z_]+)[^"]*" aria-current="page"(?: data-nav-id="[^"]+")?>/gu,
       ),
     ].map((match) => match[1]);
     assert.deepEqual(marked, [current]);

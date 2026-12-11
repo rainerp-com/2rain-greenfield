@@ -201,7 +201,7 @@ test('LEARN-1 S2 conformance: every command button carries data-action-id (amend
   );
   assert.match(
     runtime,
-    /<a href="\/\?\$\{parameters\.toString\(\)\}" data-nav-id=/u,
+    /<a href="\/\?\$\{parameters\.toString\(\)\}"\$\{current \? ' aria-current="page"' : ''\} data-nav-id=/u,
   );
   assert.match(runtime, /class="surface-grid"[^`]*data-surface-id=/u);
 });

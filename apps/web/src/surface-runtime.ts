@@ -5358,7 +5358,7 @@ function navigationLink(
       // never guesses a parameter id when the pinned artifact is malformed.
     }
   }
-  return `<a href="/?${parameters.toString()}" data-nav-id="${escapeHtml(surface.surfaceId)}"${current ? ' aria-current="page"' : ''}><span class="nav-icon" aria-hidden="true">${navigationIcon(surface)}</span><span>${escapeHtml(label)}</span><span class="nav-arrow" aria-hidden="true">›</span></a>`;
+  return `<a href="/?${parameters.toString()}"${current ? ' aria-current="page"' : ''} data-nav-id="${escapeHtml(surface.surfaceId)}"><span class="nav-icon" aria-hidden="true">${navigationIcon(surface)}</span><span>${escapeHtml(label)}</span><span class="nav-arrow" aria-hidden="true">›</span></a>`;
 }
 
 function renderWorkspaceContextBar(context: WorkspaceContextBar): string {
