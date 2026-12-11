@@ -58,6 +58,13 @@ export const LineStockBinding = z.strictObject({
     }),
     /** Every active move into the record's initial state: each refuses while a slip waits. */
     reopenMoves: z.array(id).max(64),
+    /**
+     * PARTS-FROM-STOCK-S2 (take on a move, design §4.4): the moves that take
+     * the lines from stock, with every sibling move into the same states
+     * (N7). Each refuses until every line is settled and nothing waits.
+     * Absent for a button take.
+     */
+    takeMoves: z.array(id).min(1).max(64).optional(),
   }),
   slip: z.strictObject({
     issueOperation: id,
@@ -355,6 +362,24 @@ export function lineStockDeclarationProblem(
       : [];
     if (machine && !guardable.has(String(machine.machineId)))
       return fail('lineStock.unguardable');
+    // MFG block 9 (L11/L14, one rule in either order): a stocked record's
+    // moves never need an approval. A Take on the move would post before
+    // the move is approved, so the record and its stock would disagree.
+    if (machine && machineHasApproval(machine))
+      return fail('lineStock.approval');
+    // S2: the take moves are generic moves of the machine, none back into
+    // the initial state, listed with every sibling into the same states.
+    if (b.host.takeMoves !== undefined) {
+      const expectedTake = machine
+        ? takeMovesOf(operations, machine, b.host.takeMoves)
+        : null;
+      if (
+        expectedTake === null ||
+        JSON.stringify([...b.host.takeMoves].sort()) !==
+          JSON.stringify(expectedTake)
+      )
+        return fail('lineStock.takeMoves');
+    }
     if (
       JSON.stringify([...b.host.reopenMoves].sort()) !==
       JSON.stringify(expected)
@@ -362,6 +387,66 @@ export function lineStockDeclarationProblem(
       return fail('lineStock.reopenMoves');
   }
   return null;
+}
+
+/** Whether a lifecycle has a move that needs an approval (X30). */
+export function machineHasApproval(machine: unknown): boolean {
+  return rows(machine, 'transitions').some(
+    (t) => t.approval !== undefined && t.approval !== null,
+  );
+}
+
+/**
+ * The record types whose lines take stock under an active block: the one
+ * fact both orders of "approval beside stock" read (MFG block 9).
+ */
+export function lineStockHosts(value: unknown): ReadonlySet<string> {
+  const out = new Set<string>();
+  for (const operation of rows(value, 'operations')) {
+    if (
+      operation.lifecycle === 'retired' ||
+      !record(operation.lineStock) ||
+      !record(operation.lineStock.host)
+    )
+      continue;
+    const entity = operation.lineStock.host.entity;
+    if (typeof entity === 'string') out.add(entity);
+  }
+  return out;
+}
+
+/**
+ * The take moves a binding must list for the chosen moves (S2, N7): every
+ * active generic move into a state one of `chosen` leads to, sorted. Null
+ * when a chosen ID is not an active generic move of the machine, or leads
+ * back into its initial state (L6).
+ */
+export function takeMovesOf(
+  operations: readonly Record<string, unknown>[],
+  machine: unknown,
+  chosen: readonly string[],
+): string[] | null {
+  const transitions = rows(machine, 'transitions');
+  const initial = record(machine) ? target(machine.initialState) : undefined;
+  const moves = operations.flatMap((o) => {
+    const e = record(o.effect) ? o.effect : {};
+    if (o.lifecycle === 'retired' || e.kind !== 'transitionStateEffect')
+      return [];
+    const t = transitions.find((x) => x.transitionId === target(e.transition));
+    return t
+      ? [{ operationId: String(o.operationId), to: target(t.toState) }]
+      : [];
+  });
+  const into = new Set<string | undefined>();
+  for (const operationId of chosen) {
+    const move = moves.find((m) => m.operationId === operationId);
+    if (!move || move.to === initial) return null;
+    into.add(move.to);
+  }
+  return moves
+    .filter((m) => into.has(m.to))
+    .map((m) => m.operationId)
+    .sort();
 }
 
 // ------------------------------------------------------------ arithmetic

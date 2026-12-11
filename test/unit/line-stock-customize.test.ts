@@ -360,15 +360,6 @@ test('§7.1: each cause refuses in a plain sentence', () => {
       S.location,
     ],
     [{ unit: fld('repair_order_lines_qty') }, S.unit],
-    [
-      {
-        take: {
-          when: 'move',
-          moves: [id('operation', 'repair_order_action_parts_used')],
-        },
-      },
-      S.takeLater,
-    ],
     [{ take: { when: 'line' } }, S.takeLater],
     [{ costing: 'withCost' }, S.costLater],
     [

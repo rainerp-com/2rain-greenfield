@@ -15,7 +15,12 @@
  * lifecycle another writer moves (X5). The minted permission is retired, not
  * deleted, when the block is taken off, so turning it back on reuses it.
  */
+import {
+  lineStockBindings,
+  lineStockHosts,
+} from '../../../canonical-model/src/line-stock.js';
 import type { SingleCustomizationPatch } from '../patch.js';
+import { LINE_STOCK_SENTENCES } from './line-stock.js';
 import { unsupported } from '../patch.js';
 import {
   type Json,
@@ -103,6 +108,24 @@ export function requireApproval(authored: Json, patch: Patch): Outcome | null {
       if (decider.targetId === permissionId)
         retirePermission(authored, permissionId);
       return null;
+    }
+    // MFG block 9 (L14): the rule "Lines take stock" refuses from the other
+    // order (L11), met here first; the declaration check repeats both.
+    if (lineStockHosts(authored).has(patch.entity)) {
+      const entity = list(authored, 'entities').find(
+        (candidate) => candidate.entityId === patch.entity,
+      );
+      const noun =
+        lineStockBindings(authored).find(
+          ({ binding }) => binding.host.entity === patch.entity,
+        )?.binding.noun ?? 'stock';
+      return refusal(
+        'CUSTOMIZE_LINE_STOCK_INVALID',
+        LINE_STOCK_SENTENCES.guardedMachine(
+          String(entity?.label ?? patch.entity),
+          noun,
+        ),
+      );
     }
     if (transition.approval)
       return unsupported(
