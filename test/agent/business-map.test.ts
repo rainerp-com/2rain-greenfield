@@ -27,6 +27,8 @@ import {
   confirmationClassOf,
   operationRisk,
   planConfirmationClass,
+  planRunsBySetting,
+  type ConfirmationSettings,
 } from '../../packages/operations-agent/src/risk.js';
 import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
@@ -326,6 +328,46 @@ test('AI-EMPLOYEE-S1: the confirmation class comes from the compiled operation; 
     ),
     'createUpdate',
   );
+});
+
+test('AI-EMPLOYEE-S1: a plan asks when ANY class it carries is set to ask, not only its riskiest', () => {
+  const settings: ConfirmationSettings = {
+    read: 'run',
+    reversibleEdit: 'runWithUndo',
+    createUpdate: 'run',
+    bulk: 'ask',
+    deleteRetire: 'run',
+    customize: 'ask',
+    permissions: 'ask',
+    signForBusiness: 'ask',
+    outwardSend: 'ask',
+    moneyMoving: 'run',
+  };
+  const large = Array.from(
+    { length: BULK_PLAN_STEPS + 1 },
+    () => 'createUpdate' as const,
+  );
+  // Riskiest is money-moving (run), but the plan is also bulk (ask).
+  assert.equal(planConfirmationClass([...large, 'moneyMoving']), 'moneyMoving');
+  assert.equal(
+    planRunsBySetting([...large, 'moneyMoving'], settings),
+    false,
+    'a mixed plan skipped the ask of a lower class',
+  );
+  // A lower class set to ask, under a higher class set to run.
+  assert.equal(
+    planRunsBySetting(['createUpdate', 'moneyMoving'], {
+      ...settings,
+      createUpdate: 'ask',
+    }),
+    false,
+    'a mixed plan skipped the ask of a lower class',
+  );
+  assert.equal(
+    planRunsBySetting(['createUpdate', 'moneyMoving'], settings),
+    true,
+  );
+  assert.equal(planRunsBySetting(large.slice(1), settings), true);
 });
 
 test('the compiled catalog auto-run snapshot covers every O0 update field', () => {

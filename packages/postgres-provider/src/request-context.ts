@@ -5,6 +5,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   AuthenticationRequiredError,
   AuthenticatedRequestEntryAdapter,
+  agentDelegationOf,
   assertTrustedRequestContext,
 } from '@north-star/runtime';
 import { Client, type Pool, type PoolClient } from 'pg';
@@ -989,16 +990,20 @@ export async function setTrustedIdentity(
   }
   // ADR-0015 keeps legal entity as explicit business scope. Only tenancy,
   // environment, and request identity are ambient database context axes.
+  // AI-EMPLOYEE-S1: an AI employee's request also names its issuance, so SQL
+  // records the issuance's person as requester of record (0138).
   await client.query(
     `SELECT set_config('north_star.tenant_id', $1, true),
               set_config('north_star.environment_id', $2, true),
               set_config('north_star.principal_id', $3, true),
-              set_config('north_star.request_id', $4, true)`,
+              set_config('north_star.request_id', $4, true),
+              set_config('north_star.ai_issuance_id', $5, true)`,
     [
       context.tenantId,
       context.environmentId,
       context.principalId,
       context.requestId,
+      agentDelegationOf(context)?.issuanceId ?? '',
     ],
   );
 }

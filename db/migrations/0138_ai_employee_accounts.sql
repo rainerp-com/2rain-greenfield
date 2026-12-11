@@ -396,32 +396,48 @@ DO $$ DECLARE fn text; BEGIN
     EXECUTE format('REVOKE ALL ON FUNCTION platform.%s FROM PUBLIC', fn);
     EXECUTE format('GRANT EXECUTE ON FUNCTION platform.%s TO north_star_runtime', fn); END LOOP; END $$;
 
+-- An AI employee is never recorded as a person: not as a non-AGENT executor, and never as
+-- the initiating or approving human or the delegator, whatever kind of principal the row
+-- names (an AGENT row of another agent included).
+CREATE FUNCTION north_star_internal.ai_named_as_person(t uuid, e uuid, kind text, executor uuid,
+  initiating uuid, approving uuid, delegator uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT (kind <> 'AGENT' AND platform.is_ai_employee(t, e, executor))
+    OR platform.is_ai_employee(t, e, initiating)
+    OR platform.is_ai_employee(t, e, approving)
+    OR platform.is_ai_employee(t, e, delegator)
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.ai_named_as_person(uuid,uuid,text,uuid,uuid,uuid,uuid) FROM PUBLIC;
+
 -- Attribution and the off switch at the write. A trust row naming an AGENT must be an AI
 -- employee of this scope, delegated by the issuance's person (initiating human; the
--- approving human, when there is one, is that person), in the issuance's company. A
--- SUCCEEDED row (an accepted write) also needs the AI active, not stopped, and the
--- issuance open: the off switch refuses the write in its own transaction. An AI employee
--- is never recorded as anything but AGENT.
+-- approving human, when there is one, is that person), in the issuance's company when the
+-- write names one (policy_inputs.legalEntityId is a VALUE; a write with no company input,
+-- such as booking evidence, is company-bound by the host gateway only). A SUCCEEDED row
+-- (an accepted write) also needs the AI active, not stopped, and the issuance open. The
+-- account and issuance rows are read FOR SHARE, so a stop or an end waits for a write
+-- already past this check and a write after a committed stop sees it: the off switch
+-- refuses the write in its own transaction.
 CREATE FUNCTION north_star_internal.ai_attribution_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE a platform.ai_employee_accounts; i platform.ai_employee_issuances; written text; BEGIN
-  IF NEW.execution_principal_kind <> 'AGENT' THEN
-    IF platform.is_ai_employee(NEW.tenant_id, NEW.environment_id, NEW.execution_principal_id)
-      OR platform.is_ai_employee(NEW.tenant_id, NEW.environment_id, NEW.initiating_human_id)
-      OR platform.is_ai_employee(NEW.tenant_id, NEW.environment_id, NEW.approving_human_id)
-      THEN RAISE EXCEPTION 'ai_employee.attribution'; END IF;
-    RETURN NEW; END IF;
+  IF north_star_internal.ai_named_as_person(NEW.tenant_id, NEW.environment_id, NEW.execution_principal_kind,
+      NEW.execution_principal_id, NEW.initiating_human_id, NEW.approving_human_id, NEW.delegating_principal_id)
+    THEN RAISE EXCEPTION 'ai_employee.attribution'; END IF;
+  IF NEW.execution_principal_kind <> 'AGENT' THEN RETURN NEW; END IF;
   SELECT * INTO a FROM platform.ai_employee_accounts x
-   WHERE (x.tenant_id, x.environment_id, x.principal_id) = (NEW.tenant_id, NEW.environment_id, NEW.execution_principal_id);
+   WHERE (x.tenant_id, x.environment_id, x.principal_id) = (NEW.tenant_id, NEW.environment_id, NEW.execution_principal_id)
+   FOR SHARE;
   -- An AGENT that is not an AI employee keeps the trust substrate's own rules. An AI
   -- employee's write always names it (RLS binds the execution principal to the trusted one).
   IF a.principal_id IS NULL THEN RETURN NEW; END IF;
   SELECT * INTO i FROM platform.ai_employee_issuances x
    WHERE (x.tenant_id, x.environment_id, x.issuance_id, x.principal_id) =
-     (NEW.tenant_id, NEW.environment_id, NEW.delegation_id, NEW.execution_principal_id);
+     (NEW.tenant_id, NEW.environment_id, NEW.delegation_id, NEW.execution_principal_id)
+   FOR SHARE;
   written := CASE WHEN NEW.policy_inputs #>> '{legalEntityId,representation}' = 'VALUE'
     THEN NEW.policy_inputs #>> '{legalEntityId,value}' END;
-  IF a.principal_id IS NULL OR i.issuance_id IS NULL
+  IF i.issuance_id IS NULL
     OR NEW.delegating_principal_kind IS DISTINCT FROM 'HUMAN' OR NEW.delegating_principal_id IS DISTINCT FROM i.human_id
     OR NEW.initiating_human_id IS DISTINCT FROM i.human_id
     OR (NEW.approving_human_id IS NOT NULL AND NEW.approving_human_id <> i.human_id)
@@ -433,6 +449,19 @@ DECLARE a platform.ai_employee_accounts; i platform.ai_employee_issuances; writt
 REVOKE ALL ON FUNCTION north_star_internal.ai_attribution_guard() FROM PUBLIC;
 CREATE TRIGGER ai_attribution_guard BEFORE INSERT ON platform.trust_action_invocations
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.ai_attribution_guard();
+
+-- The business change document carries its own principal columns: an AI employee is never
+-- recorded there as a person either (its invocation row, which it must reference, carries
+-- the full attribution and off-switch check above).
+CREATE FUNCTION north_star_internal.ai_change_document_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF north_star_internal.ai_named_as_person(NEW.tenant_id, NEW.environment_id, NEW.execution_principal_kind,
+      NEW.execution_principal_id, NEW.initiating_human_id, NEW.approving_human_id, NEW.delegating_principal_id)
+    THEN RAISE EXCEPTION 'ai_employee.attribution'; END IF;
+  RETURN NEW; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.ai_change_document_guard() FROM PUBLIC;
+CREATE TRIGGER ai_change_document_guard BEFORE INSERT ON platform.trust_business_change_documents
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.ai_change_document_guard();
 
 -- Kind-keyed bars (§2, A 6): an AI employee never writes policy (roles, grants or
 -- memberships, its own or anyone's) and never decides an approval. Its role changes only
@@ -461,3 +490,42 @@ CREATE TRIGGER ai_refuse_ai_decider BEFORE INSERT OR UPDATE OF decided_by ON pla
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.ai_refuse_ai_decider();
 CREATE TRIGGER ai_refuse_ai_decider BEFORE INSERT OR UPDATE OF decided_by ON platform.workflow_pending_approvals
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.ai_refuse_ai_decider();
+CREATE TRIGGER ai_refuse_ai_decider BEFORE INSERT OR UPDATE OF decided_by ON platform.workflow_retry_decisions
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.ai_refuse_ai_decider();
+
+-- The requester of record for anything an AI employee submits is the person of the
+-- issuance it acts under (the host names it in north_star.ai_issuance_id), never the AI:
+-- the decider <> requester bar (0119) then holds, so a person cannot approve their own
+-- request by having the AI submit it. No open issuance of a live AI: refused.
+CREATE FUNCTION north_star_internal.ai_requester_is_the_person() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE person uuid; BEGIN
+  IF NOT platform.is_ai_employee(NEW.tenant_id, NEW.environment_id, NEW.requested_by) THEN RETURN NEW; END IF;
+  SELECT i.human_id INTO person FROM platform.ai_employee_issuances i
+    JOIN platform.ai_employee_accounts a USING (tenant_id, environment_id, principal_id)
+   WHERE (i.tenant_id, i.environment_id, i.principal_id) = (NEW.tenant_id, NEW.environment_id, NEW.requested_by)
+     AND i.issuance_id = nullif(current_setting('north_star.ai_issuance_id', true), '')::uuid
+     AND i.ended_at IS NULL AND a.status = 'active' AND NOT a.stopped
+   FOR SHARE;
+  IF person IS NULL THEN RAISE EXCEPTION 'ai_employee.attribution'; END IF;
+  NEW.requested_by := person;
+  RETURN NEW; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.ai_requester_is_the_person() FROM PUBLIC;
+CREATE TRIGGER ai_requester_is_the_person BEFORE INSERT OR UPDATE OF requested_by ON platform.record_move_approvals
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.ai_requester_is_the_person();
+
+-- Staff decision authority (0055): an AI employee never holds it, whatever eligibility
+-- event or membership names it (the same bar as for workflow automations).
+CREATE OR REPLACE FUNCTION north_star_internal.staff_require_decision_authority(t uuid,e uuid,p uuid,company uuid)
+RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('northstar.release-approval-authority:'||t::text,0));
+  PERFORM 1 FROM platform.current_policy_epochs WHERE tenant_id=t AND environment_id=e FOR SHARE;
+  IF NOT EXISTS (SELECT FROM platform.current_policy_memberships m JOIN platform.current_policy_roles role
+      USING(tenant_id,environment_id,role_id) WHERE m.tenant_id=t AND m.environment_id=e AND m.principal_id=p
+      AND m.revoked_at IS NULL AND role.revoked_at IS NULL AND (m.legal_entity_id IS NULL OR m.legal_entity_id=company))
+    OR (SELECT eligible FROM platform.release_approver_eligibility_events WHERE tenant_id=t AND principal_id=p
+        ORDER BY policy_version DESC LIMIT 1) IS DISTINCT FROM true
+    OR EXISTS (SELECT FROM platform.workflow_definitions WHERE tenant_id=t AND automation_principal_id=p)
+    OR platform.is_ai_employee(t,e,p)
+    THEN RAISE EXCEPTION 'decision authority refused'; END IF; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.staff_require_decision_authority(uuid,uuid,uuid,uuid) FROM PUBLIC;

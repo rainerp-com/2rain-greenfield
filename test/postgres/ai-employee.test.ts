@@ -151,6 +151,45 @@ async function asPrincipal<T>(
   }
 }
 
+/** Runs `sql` under a savepoint, so a refusal leaves the transaction usable. */
+async function underSavepoint(
+  client: pg.PoolClient,
+  sql: string,
+  values: unknown[] = [],
+): Promise<pg.QueryResult> {
+  await client.query('SAVEPOINT attempt');
+  try {
+    const result = await client.query(sql, values);
+    await client.query('RELEASE SAVEPOINT attempt');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK TO SAVEPOINT attempt');
+    throw error;
+  }
+}
+
+/** Runs `work` in a transaction on its own connection, always rolled back. */
+async function rolledBack<T>(
+  admin: pg.Pool,
+  work: (client: pg.PoolClient) => Promise<T>,
+): Promise<T> {
+  const client = await admin.connect();
+  try {
+    await client.query('BEGIN');
+    return await work(client);
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+}
+
+/** A copy of one of the AI's SUCCEEDED trust rows, with `changes` applied. */
+const CLONE_TRUST_ROW = `INSERT INTO platform.trust_action_invocations
+  SELECT (jsonb_populate_record(NULL::platform.trust_action_invocations,
+    to_jsonb(i) || jsonb_build_object('invocation_id', gen_random_uuid()) || $2::jsonb)).*
+    FROM platform.trust_action_invocations i
+   WHERE execution_principal_id = $1 AND outcome = 'SUCCEEDED' LIMIT 1`;
+
 test('AI-EMPLOYEE-S1: an AI employee acts across operations, attributed, under the owner settings, with an off switch', async (t) => {
   await withAgentWorlds('ai-employee', async (worlds) => {
     const world = await worlds.fresh('ai-employee');
@@ -284,6 +323,28 @@ test('AI-EMPLOYEE-S1: an AI employee acts across operations, attributed, under t
             ),
             /ai_employee\.attribution/u,
             'an AI employee was recorded as a person',
+          );
+          // The business change document carries its own principal columns.
+          const documents = await admin.query(
+            'SELECT 1 FROM platform.trust_business_change_documents WHERE execution_principal_id = $1',
+            [rae],
+          );
+          assert.ok(documents.rowCount, 'the AI wrote no change document');
+          await assert.rejects(
+            admin.query(
+              `INSERT INTO platform.trust_business_change_documents
+               SELECT (jsonb_populate_record(NULL::platform.trust_business_change_documents,
+                 to_jsonb(d) || jsonb_build_object('change_document_id', gen_random_uuid(),
+                   'invocation_id', gen_random_uuid(),
+                   'execution_principal_kind', 'HUMAN', 'delegation_id', NULL,
+                   'delegating_principal_kind', NULL, 'delegating_principal_id', NULL,
+                   'delegated_to_principal_kind', NULL, 'delegated_to_principal_id', NULL))).*
+                 FROM platform.trust_business_change_documents d
+                WHERE execution_principal_id = $1 LIMIT 1`,
+              [rae],
+            ),
+            /ai_employee\.attribution/u,
+            'an AI employee was recorded as a person on a change document',
           );
         },
       );
@@ -473,6 +534,19 @@ test('AI-EMPLOYEE-S1: an AI employee acts across operations, attributed, under t
         async () => {
           const employee = await ai.open(BUYER, rae, COMPANY);
           await ai.setState(OWNER, rae, 'stop');
+          // The host path: the policy gateway asks may_act, which reads the
+          // switch, on the issuance opened before the stop.
+          assert.equal(
+            await employee.entry.run(BUYER, (view) =>
+              world.runtime.operationGateway.previewTaskEligibility(
+                view,
+                [op('purchase_order_line_create')],
+                COMPANY,
+              ),
+            ),
+            'ineligible',
+            'a stopped AI employee was still eligible on the host path',
+          );
           await assert.rejects(
             ai.open(BUYER, rae, COMPANY),
             /ai_employee\.stopped/u,
@@ -495,6 +569,313 @@ test('AI-EMPLOYEE-S1: an AI employee acts across operations, attributed, under t
           );
           await ai.setState(OWNER, rae, 'resume');
           await ai.open(BUYER, rae, COMPANY);
+        },
+      );
+
+      await t.test(
+        'S1 approvals: what the AI submits is requested by the person, who cannot approve it; an AI never decides',
+        async () => {
+          const employee = await ai.open(BUYER, rae, COMPANY);
+          const [source] = (
+            await admin.query<{ release_id: string }>(
+              'SELECT release_id FROM platform.trust_action_invocations WHERE execution_principal_id = $1 LIMIT 1',
+              [rae],
+            )
+          ).rows;
+          assert.ok(source);
+          const request = `INSERT INTO platform.record_move_approvals (tenant_id, environment_id, approval_id,
+              approval_kind, record_type, record_id, legal_entity_id, operation_id, transition_id,
+              arguments_digest, release_id, pointer_fence, decider_permission_id, decider_resource_id,
+              requester_may_decide, image_digest, requested_by)
+            VALUES ($1, $2, gen_random_uuid(), 'move', 'northstar.app:entity.purchase_order', gen_random_uuid(),
+              $3, 'northstar.app:operation.purchase_order_release', 'northstar.app:transition.release',
+              repeat('a', 64), $4, 0, 'northstar.app:permission.purchase_order_release',
+              'northstar.app:entity.purchase_order', false, repeat('b', 64), $5)
+            RETURNING approval_id, requested_by`;
+          const values = [
+            scope.tenantId,
+            scope.environmentId,
+            COMPANY,
+            source.release_id,
+            rae,
+          ];
+          await rolledBack(admin, async (client) => {
+            await client.query(
+              "SELECT set_config('north_star.ai_issuance_id', $1, true)",
+              [employee.issuanceId],
+            );
+            const [row] = (
+              await client.query<{ approval_id: string; requested_by: string }>(
+                request,
+                values,
+              )
+            ).rows;
+            assert.equal(
+              row?.requested_by,
+              buyer,
+              'the AI was recorded as requester',
+            );
+            await assert.rejects(
+              underSavepoint(
+                client,
+                `UPDATE platform.record_move_approvals SET status = 'APPROVED', decided_by = $2,
+                        decided_at = clock_timestamp() WHERE approval_id = $1`,
+                [row.approval_id, buyer],
+              ),
+              /check constraint/u,
+              'the person approved their own request through the AI',
+            );
+            await assert.rejects(
+              underSavepoint(
+                client,
+                `UPDATE platform.record_move_approvals SET status = 'APPROVED', decided_by = $2,
+                        decided_at = clock_timestamp() WHERE approval_id = $1`,
+                [row.approval_id, rae],
+              ),
+              /ai_employee\.notADecider/u,
+              'an AI employee decided an approval',
+            );
+            await assert.rejects(
+              underSavepoint(
+                client,
+                `INSERT INTO platform.workflow_retry_decisions
+                   (tenant_id, environment_id, run_id, fence, previous_fence, decided_by, request_id)
+                 VALUES ($1, $2, gen_random_uuid(), 2, 1, $3, gen_random_uuid())`,
+                [scope.tenantId, scope.environmentId, rae],
+              ),
+              /ai_employee\.notADecider/u,
+              'an AI employee decided a workflow retry',
+            );
+          });
+          // Without an open issuance of a live AI named, the AI requests nothing.
+          await rolledBack(admin, async (client) => {
+            await assert.rejects(
+              client.query(request, values),
+              /ai_employee\.attribution/u,
+              'the AI requested without an issuance',
+            );
+          });
+        },
+      );
+
+      await t.test(
+        'S1 decision authority: an AI employee never holds staff decision authority',
+        async () => {
+          await rolledBack(admin, async (client) => {
+            for (const principal of [buyer, rae])
+              await client.query(
+                'SELECT platform.set_release_approver_eligibility($1, $2, true, $3, gen_random_uuid())',
+                [scope.tenantId, principal, buyer],
+              );
+            const authority =
+              'SELECT north_star_internal.staff_require_decision_authority($1, $2, $3, $4)';
+            await underSavepoint(client, authority, [
+              scope.tenantId,
+              scope.environmentId,
+              buyer,
+              COMPANY,
+            ]);
+            await assert.rejects(
+              underSavepoint(client, authority, [
+                scope.tenantId,
+                scope.environmentId,
+                rae,
+                COMPANY,
+              ]),
+              /decision authority refused/u,
+              'an AI employee held staff decision authority',
+            );
+          });
+        },
+      );
+
+      await t.test(
+        "S1 trust trigger: an AI named as a human on another agent's row is refused, and a write in flight holds the off switch",
+        async () => {
+          const employee = await ai.open(BUYER, rae, COMPANY);
+          const other = randomUUID();
+          const otherAgent = {
+            execution_principal_id: other,
+            delegated_to_principal_id: other,
+            delegation_id: randomUUID(),
+          };
+          for (const [named, change] of [
+            ['initiating human', { initiating_human_id: rae }],
+            ['approving human', { approving_human_id: rae }],
+            ['delegator', { delegating_principal_id: rae }],
+          ] as const)
+            await assert.rejects(
+              admin.query(CLONE_TRUST_ROW, [
+                rae,
+                JSON.stringify({ ...otherAgent, ...change }),
+              ]),
+              /ai_employee\.attribution/u,
+              `an AI employee was named as the ${named} on another agent's row`,
+            );
+          // A write past the trigger holds the account: a stop waits for it.
+          const writer = await admin.connect();
+          try {
+            await writer.query('BEGIN');
+            await writer.query(CLONE_TRUST_ROW, [
+              rae,
+              JSON.stringify({
+                delegation_id: employee.issuanceId,
+                approving_human_id: null,
+              }),
+            ]);
+            await assert.rejects(
+              rolledBack(admin, async (client) => {
+                await client.query("SET LOCAL lock_timeout = '300ms'");
+                await client.query(
+                  'UPDATE platform.ai_employee_accounts SET stopped = true WHERE principal_id = $1',
+                  [rae],
+                );
+              }),
+              /lock timeout/u,
+              'a stop did not wait for a write in flight',
+            );
+          } finally {
+            await writer.query('ROLLBACK');
+            writer.release();
+          }
+        },
+      );
+
+      await t.test(
+        'S1 attribution in SQL: another company, another approving human, and an ended issuance are refused',
+        async () => {
+          const employee = await ai.open(BUYER, rae, COMPANY);
+          const under = { delegation_id: employee.issuanceId };
+          await assert.rejects(
+            admin.query(CLONE_TRUST_ROW, [
+              rae,
+              JSON.stringify({ ...under, approving_human_id: randomUUID() }),
+            ]),
+            /ai_employee\.attribution/u,
+            'an approving human other than the person was accepted',
+          );
+          const [{ inputs } = { inputs: null }] = (
+            await admin.query<{ inputs: unknown }>(
+              `SELECT jsonb_set(policy_inputs, '{legalEntityId}',
+                        jsonb_build_object('representation', 'VALUE', 'value', $2::text)) AS inputs
+                 FROM platform.trust_action_invocations
+                WHERE execution_principal_id = $1 AND outcome = 'SUCCEEDED' LIMIT 1`,
+              [rae, randomUUID()],
+            )
+          ).rows;
+          await assert.rejects(
+            admin.query(CLONE_TRUST_ROW, [
+              rae,
+              JSON.stringify({
+                ...under,
+                approving_human_id: null,
+                policy_inputs: inputs,
+              }),
+            ]),
+            /ai_employee\.attribution/u,
+            'a write into another company was accepted',
+          );
+          await employee.end();
+          const [after] = await asPrincipal<{ live: boolean }>(
+            admin,
+            scope,
+            rae,
+            'SELECT platform.ai_employee_may_act($1,$2,$3) AS live',
+            [employee.issuanceId, buyer, COMPANY],
+          );
+          assert.equal(after?.live, false, 'an ended issuance may still act');
+          await assert.rejects(
+            admin.query(CLONE_TRUST_ROW, [
+              rae,
+              JSON.stringify({ ...under, approving_human_id: null }),
+            ]),
+            /ai_employee\.stopped/u,
+            'a write was accepted under an ended issuance',
+          );
+        },
+      );
+
+      await t.test(
+        'S1 accounts: never a staff account either way, issued only in a company of the person, and retire is final',
+        async () => {
+          const handle = "decode(repeat('ab', 32), 'hex')";
+          await rolledBack(admin, async (client) => {
+            await assert.rejects(
+              underSavepoint(
+                client,
+                `INSERT INTO platform.staff_accounts (tenant_id, environment_id, principal_id, user_handle,
+                   display_name, recovery_contact, status) VALUES ($1, $2, $3, ${handle}, 'Rae', 'rae', 'active')`,
+                [scope.tenantId, scope.environmentId, rae],
+              ),
+              /ai_employee\.notAPerson/u,
+              'an AI employee became a staff account',
+            );
+            const person = randomUUID();
+            await client.query(
+              `INSERT INTO platform.staff_accounts (tenant_id, environment_id, principal_id, user_handle,
+                 display_name, recovery_contact, status) VALUES ($1, $2, $3, ${handle}, 'Pat', 'pat', 'active')`,
+              [scope.tenantId, scope.environmentId, person],
+            );
+            await assert.rejects(
+              underSavepoint(
+                client,
+                `INSERT INTO platform.ai_employee_accounts (tenant_id, environment_id, principal_id, display_name, created_by)
+                 VALUES ($1, $2, $3, 'Pat', $4)`,
+                [scope.tenantId, scope.environmentId, person, buyer],
+              ),
+              /ai_employee\.notAPerson/u,
+              'a staff account became an AI employee',
+            );
+          });
+          // A person whose only membership is in another company is not issued here.
+          const elsewhere = randomUUID();
+          const outsider = randomUUID();
+          await admin.query(
+            `INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
+             SELECT tenant_id, environment_id, gen_random_uuid(), $1, role_id, $2 FROM platform.current_policy_roles
+              WHERE (tenant_id, environment_id, role_key) = ($3, $4, 'local-demo-full-release')`,
+            [outsider, elsewhere, scope.tenantId, scope.environmentId],
+          );
+          await assert.rejects(
+            asPrincipal(
+              admin,
+              scope,
+              outsider,
+              'SELECT platform.ai_employee_issue($1, $2)',
+              [rae, COMPANY],
+            ),
+            /ai_employee\.issuanceRefused/u,
+            'an AI employee was issued in a company the person does not work in',
+          );
+          await asPrincipal(
+            admin,
+            scope,
+            outsider,
+            'SELECT platform.ai_employee_issue($1, $2)',
+            [rae, elsewhere],
+          );
+          // Retire: final, and it stops the issuances already open.
+          const sam = await ai.create(OWNER, 'Sam');
+          await ai.assignRole(OWNER, sam, 'local-demo-full-release', null);
+          const working = await ai.open(BUYER, sam, COMPANY);
+          await ai.setState(OWNER, sam, 'retire');
+          await assert.rejects(
+            ai.open(BUYER, sam, COMPANY),
+            /ai_employee\.stopped/u,
+          );
+          await assert.rejects(
+            ai.setState(OWNER, sam, 'resume'),
+            /ai_employee\.unknown/u,
+            'a retired AI employee was resumed',
+          );
+          const [retired] = await asPrincipal<{ live: boolean }>(
+            admin,
+            scope,
+            sam,
+            'SELECT platform.ai_employee_may_act($1,$2,$3) AS live',
+            [working.issuanceId, buyer, COMPANY],
+          );
+          assert.equal(retired?.live, false, 'a retired AI employee may act');
         },
       );
     } finally {

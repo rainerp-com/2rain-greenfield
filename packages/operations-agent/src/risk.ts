@@ -241,14 +241,34 @@ export function confirmationClassOf(
   return risk.riskClass === 'reversible' ? 'reversibleEdit' : 'createUpdate';
 }
 
+/** Every class a plan carries: its steps' classes, plus bulk for a large plan. */
+export function planConfirmationClasses(
+  classes: readonly ConfirmationClass[],
+): readonly ConfirmationClass[] {
+  return classes.length > BULK_PLAN_STEPS ? [...classes, 'bulk'] : [...classes];
+}
+
+/**
+ * Whether the owner's settings run a plan without asking: only when no class
+ * the plan carries is set to `ask`. Reading the riskiest class alone would let
+ * a non-monotone setting (bulk `ask`, money `run`) skip the ask.
+ */
+export function planRunsBySetting(
+  classes: readonly ConfirmationClass[],
+  settings: ConfirmationSettings,
+): boolean {
+  return planConfirmationClasses(classes).every(
+    (value) => settings[value] !== 'ask',
+  );
+}
+
 /** The riskiest class of a plan, counting a large plan as bulk. */
 export function planConfirmationClass(
   classes: readonly ConfirmationClass[],
 ): ConfirmationClass {
   const rank = (value: ConfirmationClass) =>
     CONFIRMATION_CLASSES.indexOf(value);
-  const counted: ConfirmationClass[] =
-    classes.length > BULK_PLAN_STEPS ? [...classes, 'bulk'] : [...classes];
+  const counted = planConfirmationClasses(classes);
   return counted.reduce<ConfirmationClass>(
     (riskiest, value) => (rank(value) > rank(riskiest) ? value : riskiest),
     'read',
