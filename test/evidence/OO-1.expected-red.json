@@ -347,7 +347,8 @@
       "original": "    if (withheld.has(action.operationId)) continue;",
       "replacement": "    if (withheld.has(action.operationId) && false) continue;",
       "test": {
-        "files": ["test/unit/open-item-carry-in.test.ts"]
+        "files": ["test/unit/open-item-carry-in.test.ts"],
+        "namePattern": "^OO-1: a release declaring a carry-in passes the plannable check"
       },
       "kills": [
         {
