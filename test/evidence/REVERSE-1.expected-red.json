@@ -128,6 +128,16 @@
           "file": "test/postgres/ledger-document-post.test.ts",
           "name": "a reversal due in a closed date is held, not posted, and posts once the date is reopened",
           "expected": "a reversal due in a closed date was not held"
+        },
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "one failing obligation is held with its reason, reported, shown on the read, and never blocks the next",
+          "expected": "a failing obligation was not held with its reason"
+        },
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "an obligation is never deleted, its date never moves, and a posted one is final",
+          "expected": "a posted obligation changed"
         }
       ]
     },
