@@ -496,17 +496,21 @@ test('RB-3a card and AI paths: the list and aggregate readers never answer a rep
   // A Today card reads a list count or sum and the AI's erp_query reads
   // registered queries; neither may reach report data around the report gate.
   const w = world(report());
-  for (const read of ['invoke', 'invokeAggregate'] as const)
+  const request = {
+    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+    queryId: REPORT,
+    arguments: {},
+  } as const;
+  const reads = {
+    invoke: (view: RequestRuntimeView) => w.gateway.invoke(view, request),
+    invokeAggregate: (view: RequestRuntimeView) =>
+      w.gateway.invokeAggregate(view, request),
+  };
+  for (const [name, read] of Object.entries(reads))
     await assert.rejects(
-      w.as((view) =>
-        w.gateway[read](view, {
-          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-          queryId: REPORT,
-          arguments: {},
-        }),
-      ),
+      w.as(read as (view: RequestRuntimeView) => Promise<unknown>),
       (error: unknown) => error instanceof NoSuchRegisteredQueryError,
-      read + ' answered a report query',
+      name + ' answered a report query',
     );
   assert.equal(w.executed.length, 0);
 });

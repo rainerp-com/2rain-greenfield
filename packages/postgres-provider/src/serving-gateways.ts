@@ -55,6 +55,9 @@ import {
 import type { DocumentFieldAuthority } from './document-template-sources.js';
 import { PostgresDocumentPublication } from './document-publication.js';
 import type pg from 'pg';
+import { createHash } from 'node:crypto';
+import { releaseReportOffers } from '../../canonical-model/src/release-report-offers.js';
+import type { ReportCatalogSource } from '../../canonical-model/src/declared-report.js';
 import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
 import {
   SUPPORTED_STORAGE_TARGET_PAYLOAD_VERSIONS,
@@ -1045,7 +1048,21 @@ export function releasePolicyBindings(
           },
         ]
       : []),
-    ...[...new Set(aggregates.flatMap((a) => a.fields))].map((fieldId) => ({
+    // RB-3a: a report field permission exists for every field a released
+    // report reads AND every field any report source offers, so a report not
+    // yet released (saved, ad hoc) has a permission to check. A binding is not
+    // a grant: who holds it is decided by the grants, unchanged here.
+    ...[
+      ...new Set([
+        ...aggregates.flatMap((a) => a.fields),
+        ...(definition.languageVersion === 'v6'
+          ? releaseReportOffers(
+              definition as unknown as ReportCatalogSource,
+              createHash('sha256').update(definitionBytes).digest('hex'),
+            ).fieldIds
+          : []),
+      ]),
+    ].map((fieldId) => ({
       action: 'read',
       permissionId: reportColumnPermission(fieldId),
       resourceId: fieldId,
