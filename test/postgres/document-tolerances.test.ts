@@ -43,6 +43,7 @@ const ROUNDING = 'example.fabrication:setting.rounding_probe';
 const OVERSIZE = 'example.fabrication:setting.oversize_probe';
 const NEGATIVE = 'example.sales:setting.negative_total_probe';
 const LABEL = 'example.fabrication:setting.preset_label';
+const REVISION = 'example.fabrication:setting.revision_probe';
 const TOTAL = 'example.sales:setting.document_total_tolerance';
 const off: DocumentToleranceValue = {
   pricePercent: null,
@@ -285,6 +286,8 @@ test('document tolerance settings', { timeout: 600_000 }, async (t) => {
               'the runtime role read the tolerance table directly',
             );
             // Only platform.document_tolerance_put writes: no table INSERT grant.
+            // With INSERT granted, row security still refuses this row; the
+            // changed refusal text is what reveals the widened grant.
             await assert.rejects(
               as(owner, (c) =>
                 c.query(
@@ -295,7 +298,7 @@ test('document tolerance settings', { timeout: 600_000 }, async (t) => {
                 ),
               ),
               /permission denied for table document_tolerances/u,
-              'the runtime role wrote the tolerance table directly',
+              'the runtime role holds a direct INSERT grant on the tolerance table',
             );
           },
         );
@@ -592,6 +595,22 @@ test('document tolerance settings', { timeout: 600_000 }, async (t) => {
               { ...cad, overReceiptPercent: '100', holdFavourable: false },
               { ...DOCUMENT_TOLERANCE_STORED_DEFAULT, holdFavourable: false },
               { ...DOCUMENT_TOLERANCE_STORED_DEFAULT, overReceiptPercent: '5' },
+              // One condition of the label each: drop it from the SQL and its
+              // row reads as a preset it is not.
+              { ...DOCUMENT_TOLERANCE_STORED_DEFAULT, pricePercent: null },
+              {
+                ...DOCUMENT_TOLERANCE_STORED_DEFAULT,
+                lineAbsoluteMinor: 0n,
+                absoluteCurrency: 'CAD',
+              },
+              {
+                ...DOCUMENT_TOLERANCE_STORED_DEFAULT,
+                documentAbsoluteMinor: 0n,
+                absoluteCurrency: 'CAD',
+              },
+              { ...cad, overReceiptPercent: '5' },
+              { ...cad, holdFavourable: false },
+              { ...cad, absoluteCurrency: 'EUR' },
               DOCUMENT_TOLERANCE_STORED_DEFAULT,
             ];
             for (const [index, value] of puts.entries())
@@ -606,15 +625,36 @@ test('document tolerance settings', { timeout: 600_000 }, async (t) => {
               history.map((row) => row.preset),
               [
                 ...currencies.map(() => 'recommended'),
-                'custom',
-                'custom',
-                'custom',
-                'custom',
-                'custom',
-                'custom',
+                ...puts.slice(currencies.length, -1).map(() => 'custom'),
                 'storedDefault',
               ],
               'the change record labels a change with a preset its values are not',
+            );
+          },
+        );
+
+        await t.test(
+          'an edited revision that is not a whole number is refused by name, never by a raw database error',
+          async () => {
+            for (const revision of [1.5, 2 ** 63])
+              await assert.rejects(
+                put(owner, companyB, REVISION, revision, off),
+                refusal('DOCUMENT_TOLERANCE_INVALID'),
+                `an edited revision of ${revision} was refused by a raw database error`,
+              );
+            assert.equal(
+              (await read(owner, companyB, REVISION)).revision,
+              0,
+              'a refused revision stored a tolerance',
+            );
+            assert.equal(
+              (
+                await as(owner, (c) =>
+                  documentToleranceHistory(c, companyB, REVISION),
+                )
+              ).length,
+              0,
+              'a refused revision stored a tolerance',
             );
           },
         );

@@ -245,7 +245,7 @@
     },
     {
       "name": "p2p0-runtime-no-insert",
-      "claim": "Only platform.document_tolerance_put writes: the runtime role holds no table INSERT.",
+      "claim": "The runtime role holds no table INSERT grant. With one granted, row security still refuses the insert; the widened grant shows as a refusal other than permission denied.",
       "file": "db/migrations/0150_document_tolerances.sql",
       "original": "REVOKE ALL ON platform.document_tolerances FROM PUBLIC, north_star_runtime;",
       "replacement": "REVOKE ALL ON platform.document_tolerances FROM PUBLIC, north_star_runtime;\nGRANT INSERT ON platform.document_tolerances TO north_star_runtime;",
@@ -256,7 +256,7 @@
         {
           "file": "test/postgres/document-tolerances.test.ts",
           "name": "the runtime role has no direct access to the rows",
-          "expected": "the runtime role wrote the tolerance table directly"
+          "expected": "the runtime role holds a direct INSERT grant on the tolerance table"
         }
       ]
     },
@@ -342,6 +342,91 @@
       "file": "db/migrations/0150_document_tolerances.sql",
       "original": "AND requested_over_receipt_percent = 0 AND requested_hold_favourable THEN 'storedDefault'",
       "replacement": "AND requested_over_receipt_percent = 0 THEN 'storedDefault'",
+      "test": {
+        "files": ["test/postgres/document-tolerances.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tolerances.test.ts",
+          "name": "the preset label follows the stored values, never the caller",
+          "expected": "the change record labels a change with a preset its values are not"
+        }
+      ]
+    },
+    {
+      "name": "p2p0-preset-default-price-on",
+      "claim": "storedDefault is never stored for a company that turned the price check off.",
+      "file": "db/migrations/0150_document_tolerances.sql",
+      "original": "WHEN requested_price_percent = 0 AND requested_line_absolute_minor IS NULL",
+      "replacement": "WHEN requested_line_absolute_minor IS NULL",
+      "test": {
+        "files": ["test/postgres/document-tolerances.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tolerances.test.ts",
+          "name": "the preset label follows the stored values, never the caller",
+          "expected": "the change record labels a change with a preset its values are not"
+        }
+      ]
+    },
+    {
+      "name": "p2p0-preset-default-no-amount",
+      "claim": "storedDefault is never stored with an amount limit (line or document) set.",
+      "file": "db/migrations/0150_document_tolerances.sql",
+      "original": "AND requested_document_absolute_minor IS NULL AND requested_absolute_currency IS NULL",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/document-tolerances.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tolerances.test.ts",
+          "name": "the preset label follows the stored values, never the caller",
+          "expected": "the change record labels a change with a preset its values are not"
+        }
+      ]
+    },
+    {
+      "name": "p2p0-preset-recommended-over-receipt",
+      "claim": "recommended is never stored with an over-receipt allowance.",
+      "file": "db/migrations/0150_document_tolerances.sql",
+      "original": "AND requested_over_receipt_percent = 0 AND requested_hold_favourable THEN 'recommended'",
+      "replacement": "AND requested_hold_favourable THEN 'recommended'",
+      "test": {
+        "files": ["test/postgres/document-tolerances.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tolerances.test.ts",
+          "name": "the preset label follows the stored values, never the caller",
+          "expected": "the change record labels a change with a preset its values are not"
+        }
+      ]
+    },
+    {
+      "name": "p2p0-preset-recommended-favourable",
+      "claim": "recommended is never stored with favourable differences passed.",
+      "file": "db/migrations/0150_document_tolerances.sql",
+      "original": "AND requested_over_receipt_percent = 0 AND requested_hold_favourable THEN 'recommended'",
+      "replacement": "AND requested_over_receipt_percent = 0 THEN 'recommended'",
+      "test": {
+        "files": ["test/postgres/document-tolerances.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tolerances.test.ts",
+          "name": "the preset label follows the stored values, never the caller",
+          "expected": "the change record labels a change with a preset its values are not"
+        }
+      ]
+    },
+    {
+      "name": "p2p0-preset-recommended-currency",
+      "claim": "recommended is never stored for a currency outside CURRENCY_MINOR_UNITS_V0.",
+      "file": "db/migrations/0150_document_tolerances.sql",
+      "original": "AND requested_absolute_currency IN ('CAD', 'USD') ",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/document-tolerances.test.ts"]
       },

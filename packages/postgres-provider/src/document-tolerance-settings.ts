@@ -147,13 +147,18 @@ export interface DocumentTolerancePut {
  * The governed put: appends the next revision and returns it. The stored preset
  * label is derived from the values by the SQL, never sent. Refuses by name:
  * DENIED (no live configure grant covering the company), STALE (another put
- * landed after the edited revision), INVALID (a value storage refuses).
+ * landed after the edited revision), INVALID (a value storage refuses, or an
+ * edited revision that is not a whole number from 0).
  */
 export async function putDocumentTolerance(
   client: PoolClient,
   put: DocumentTolerancePut,
 ): Promise<number> {
-  const problems = documentToleranceProblems(put.settingId, put.value);
+  const problems = [...documentToleranceProblems(put.settingId, put.value)];
+  // A revision is a whole number SQL bigint holds exactly; 1.5 or 2**63 would
+  // otherwise reach the cast and fail as a raw database error.
+  if (!Number.isSafeInteger(put.expectedRevision) || put.expectedRevision < 0)
+    problems.push('The edited revision is a whole number from 0.');
   if (problems.length > 0)
     throw new DocumentToleranceRefusal('DOCUMENT_TOLERANCE_INVALID', problems);
   const { value } = put;
