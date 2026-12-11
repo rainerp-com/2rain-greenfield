@@ -48,3 +48,10 @@ Next step: send findings 1-3 back to the INV-BINS-1 lane, rule finding 4 as fix-
 
 ## Orchestrator ruling (2026-12-11)
 FIX: findings 1-6. (1) Blocking: stock at a location missing from the live index (an archived bin still holding stock) is counted under its warehouse or shown as "Unplaced", never dropped; archiving a location that holds stock refuses. (2) Test and control for the company scope; restore the refusal of an unscoped stock dependency. (3) Tests for withheld reads and the real actor. (4) The read is bounded to the item's locations, not every location in the tenant; no throw past 5,000. (5) A refused put-away leaves no draft transfer and no lineless header (one transaction), with a test. (6) Add a warehouse-inside-a-yard case. Reviewer: Fable 5.2.
+
+## Orchestrator ruling on the fix-round STOP (2026-12-11)
+Finding 5 was a note. One transaction is not required in this packet. Instead:
+(a) A retry reuses the same draft, keyed by the put-away request, so drafts never pile up.
+(b) When Post or the line is refused, the task's final step cancels the draft it created, so no lineless header and no postable draft is left behind. This uses the existing transfer cancel path, never a delete.
+(c) Tests and controls cover both.
+The real fix, an atomic multi-step Task in the composition runtime, is a generic building block that PARTS-FROM-STOCK-S2 also needs; it is filed for the owner's morning list. Status returns to BUILT-pending-fix; a short lane applies (a)-(c).
