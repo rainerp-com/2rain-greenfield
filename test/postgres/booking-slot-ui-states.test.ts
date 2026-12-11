@@ -3,7 +3,7 @@
  * BOOKING-SLOT-UI slice 3 (docs/design-notes/BOOKING-SLOT-UI.md §3.6, §4):
  * the business decides when a role may be booked. The Visit -> Equipment role
  * is limited to Contract (Quote -> Order -> Contract, Reopen back to Quote) by
- * `limitBookingStates`. The booking writer (migration 0142) refuses a Hold or
+ * `limitBookingStates`. The booking writer (migration 0141) refuses a Hold or
  * Confirm outside Contract on every channel, after the receipt replay and the
  * owner revision check; Cancel is never limited; the record page offers Hold
  * only at Contract (T5) and a forged or stale Task gets the plain sentence.

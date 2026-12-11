@@ -267,7 +267,7 @@ test('the compiler admits a limit on Hold, Confirm and Change hours only', () =>
     String(op(limited, 'cancel').operationId),
   );
   // Fix round 1: a pool (and a class) role is limited like a unit role; the
-  // writer checks every kind (0142).
+  // writer checks every kind (0141).
   const pool = structuredClone(normalized(limited)) as unknown as Row;
   for (const o of pool.operations as Row[])
     if ((o.booking as Row | undefined)?.slotId === SLOT)
