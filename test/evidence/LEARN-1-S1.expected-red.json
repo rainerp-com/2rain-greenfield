@@ -16,7 +16,7 @@
         {
           "file": "test/postgres/learn-guide.test.ts",
           "name": "LEARN-1 S1: the guide role filter equals staff_role_catalog, and /?guide serves it",
-          "expected": "Expected values to be strictly equal"
+          "expected": "admin"
         }
       ]
     },
