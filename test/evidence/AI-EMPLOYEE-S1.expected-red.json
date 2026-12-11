@@ -5,7 +5,7 @@
     {
       "name": "ai-own-settings-owner-only",
       "claim": "The AI cannot change the settings that govern it: ai_require_owner refuses an AI employee caller even when it holds the manager role (and with it the manage permission).",
-      "file": "db/migrations/0140_ai_employee_accounts.sql",
+      "file": "db/migrations/0141_ai_employee_accounts.sql",
       "original": "  IF p IS NULL OR platform.is_ai_employee(t, e, p)\n",
       "replacement": "  IF p IS NULL\n",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "ai-no-policy-write",
       "claim": "The AI cannot change its own role or anyone's: no policy row (membership, role, grant) is written while the trusted principal is an AI employee.",
-      "file": "db/migrations/0140_ai_employee_accounts.sql",
+      "file": "db/migrations/0141_ai_employee_accounts.sql",
       "original": "  IF platform.is_ai_employee(north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(),\n",
       "replacement": "  IF false AND platform.is_ai_employee(north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(),\n",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "ai-never-recorded-as-person",
       "claim": "A write by the AI is attributed to the AI account: a trust row recording an AI employee as a person (HUMAN) is refused in SQL.",
-      "file": "db/migrations/0140_ai_employee_accounts.sql",
+      "file": "db/migrations/0141_ai_employee_accounts.sql",
       "original": "    IF platform.is_ai_employee(NEW.tenant_id, NEW.environment_id, NEW.execution_principal_id)\n      THEN RAISE EXCEPTION 'ai_employee.attribution'; END IF;\n    RETURN NEW; END IF;",
       "replacement": "    IF false\n      THEN RAISE EXCEPTION 'ai_employee.attribution'; END IF;\n    RETURN NEW; END IF;",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "ai-attribution-names-the-person",
       "claim": "An AGENT trust row names the issuance's person as initiating human; a row naming anyone else is refused in SQL.",
-      "file": "db/migrations/0140_ai_employee_accounts.sql",
+      "file": "db/migrations/0141_ai_employee_accounts.sql",
       "original": "    OR NEW.initiating_human_id IS DISTINCT FROM i.human_id\n",
       "replacement": "",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "ai-off-switch-issuance",
       "claim": "The off switch stops issuance: a stopped AI employee is never issued to anyone.",
-      "file": "db/migrations/0140_ai_employee_accounts.sql",
+      "file": "db/migrations/0141_ai_employee_accounts.sql",
       "original": "    AND a.status = 'active' AND NOT a.stopped FOR SHARE;",
       "replacement": "    AND a.status = 'active' FOR SHARE;",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "ai-off-switch-write",
       "claim": "The off switch refuses the next write in SQL, in the write's own transaction, whatever the host does.",
-      "file": "db/migrations/0140_ai_employee_accounts.sql",
+      "file": "db/migrations/0141_ai_employee_accounts.sql",
       "original": "OR a.stopped OR i.ended_at IS NOT NULL)",
       "replacement": "OR i.ended_at IS NOT NULL)",
       "test": {
@@ -107,7 +107,7 @@
     {
       "name": "ai-tenant-isolation",
       "claim": "Tenant isolation of the account: under another tenant's trusted context the AI employee's issuance cannot act.",
-      "file": "db/migrations/0140_ai_employee_accounts.sql",
+      "file": "db/migrations/0141_ai_employee_accounts.sql",
       "original": "    WHERE (i.tenant_id, i.environment_id, i.issuance_id) =\n        (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), issuance)\n      AND i.principal_id",
       "replacement": "    WHERE i.issuance_id = issuance\n      AND i.principal_id",
       "test": {
@@ -158,7 +158,7 @@
     {
       "name": "ai-requester-is-the-person",
       "claim": "Review fix 1: what an AI employee submits for approval is requested by the issuance's person, so the person cannot approve it themself.",
-      "file": "db/migrations/0140_ai_employee_accounts.sql",
+      "file": "db/migrations/0141_ai_employee_accounts.sql",
       "original": "    NEW.requested_by := person; END IF;",
       "replacement": "    PERFORM person; END IF;",
       "test": {
@@ -175,7 +175,7 @@
     {
       "name": "ai-no-staff-decision-authority",
       "claim": "Review fix 1: an AI employee never holds staff decision authority, even with the manager role and an eligibility event.",
-      "file": "db/migrations/0140_ai_employee_accounts.sql",
+      "file": "db/migrations/0141_ai_employee_accounts.sql",
       "original": "    OR platform.is_ai_employee(t,e,p)\n",
       "replacement": "",
       "test": {
@@ -192,7 +192,7 @@
     {
       "name": "ai-no-retry-decider",
       "claim": "Review fix 1: an AI employee never decides a workflow retry.",
-      "file": "db/migrations/0140_ai_employee_accounts.sql",
+      "file": "db/migrations/0141_ai_employee_accounts.sql",
       "original": "CREATE TRIGGER ai_refuse_ai_decider BEFORE INSERT OR UPDATE OF decided_by ON platform.workflow_retry_decisions\n  FOR EACH ROW EXECUTE FUNCTION north_star_internal.ai_refuse_ai_decider();\n",
       "replacement": "",
       "test": {
@@ -209,7 +209,7 @@
     {
       "name": "ai-no-approval-decider",
       "claim": "Kind-keyed bar: an AI employee never decides a record-move approval.",
-      "file": "db/migrations/0140_ai_employee_accounts.sql",
+      "file": "db/migrations/0141_ai_employee_accounts.sql",
       "original": "CREATE TRIGGER ai_refuse_ai_decider BEFORE INSERT OR UPDATE OF decided_by ON platform.record_move_approvals\n  FOR EACH ROW EXECUTE FUNCTION north_star_internal.ai_refuse_ai_decider();\n",
       "replacement": "",
       "test": {
@@ -243,7 +243,7 @@
     {
       "name": "ai-never-anyones-person",
       "claim": "Review fix 4a: no trust row, of any kind, names an AI employee as its initiating, approving or delegating person.",
-      "file": "db/migrations/0140_ai_employee_accounts.sql",
+      "file": "db/migrations/0141_ai_employee_accounts.sql",
       "original": "  IF platform.is_ai_employee(NEW.tenant_id, NEW.environment_id, NEW.initiating_human_id)\n",
       "replacement": "  IF false AND platform.is_ai_employee(NEW.tenant_id, NEW.environment_id, NEW.initiating_human_id)\n",
       "test": {
@@ -260,7 +260,7 @@
     {
       "name": "ai-stop-waits-for-write",
       "claim": "Review fix 4b: the trust trigger holds the AI account FOR SHARE, so a stop cannot commit under a write already past the off-switch check.",
-      "file": "db/migrations/0140_ai_employee_accounts.sql",
+      "file": "db/migrations/0141_ai_employee_accounts.sql",
       "original": "(NEW.tenant_id, NEW.environment_id, NEW.execution_principal_id)\n   FOR SHARE;",
       "replacement": "(NEW.tenant_id, NEW.environment_id, NEW.execution_principal_id);",
       "test": {
@@ -277,7 +277,7 @@
     {
       "name": "ai-write-in-issuance-company",
       "claim": "An AI write naming a company in its policy inputs must be in its issuance's company.",
-      "file": "db/migrations/0140_ai_employee_accounts.sql",
+      "file": "db/migrations/0141_ai_employee_accounts.sql",
       "original": "    OR (written IS NOT NULL AND written IS DISTINCT FROM i.company_id::text)\n",
       "replacement": "",
       "test": {
@@ -294,7 +294,7 @@
     {
       "name": "ai-ended-issuance-writes-nothing",
       "claim": "An ended issuance writes nothing: the trust trigger refuses an accepted write under it.",
-      "file": "db/migrations/0140_ai_employee_accounts.sql",
+      "file": "db/migrations/0141_ai_employee_accounts.sql",
       "original": "OR a.stopped OR i.ended_at IS NOT NULL)",
       "replacement": "OR a.stopped)",
       "test": {

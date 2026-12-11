@@ -311,7 +311,7 @@ const STEPS: readonly Step[] = [
   { id: 'S22 "Generate charges" drafting invoice lines from the rate plan (bindRatePlan with drafts)', kind: 'bindRatePlan', drafter: false, expect: 'accepted', text: '', keep: false,
     build: () => bindOrder({ drafts: { documentType: ent('invoice') } }) },
   // ---- 6. Customer links, documents, signature ----------------------------
-  { id: 'S23 quote document template', kind: 'addDocumentTemplateRevision', drafter: false, expect: 'accepted', text: '',
+  { id: 'S23 quote document template', kind: 'addDocumentTemplateRevision', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'addDocumentTemplateRevision', schemaVersion: 'northstar.document-template-revision/v1', templateId: linkPurpose.templateId, revisionId: linkPurpose.revisionId, previousRevisionId: null, entityId: ent('rental_order'), label: 'Rental quote', documentKind: 'quote', headerQueryId: `${NS}:query.custom_rental_order_get`, identityFieldId: fld('rental_order_name'), currencyFieldId: null, format: { locale: 'en-CA', timeZone: 'America/Edmonton', currency: 'CAD', dateStyle: 'medium', numberGrouping: true, pageSize: 'LETTER' }, layout: [{ kind: 'heading', text: 'Quote' }, { kind: 'field', label: 'Name', fieldId: fld('rental_order_name') }], pageNumbers: true }) },
   { id: 'S24 customer view link on the quote', kind: 'declareCustomerLink (view)', drafter: true, expect: 'accepted', text: '',
     build: () => ({ ...linkBase, purpose: { kind: 'view', ...linkPurpose } }) },

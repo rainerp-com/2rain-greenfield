@@ -3,8 +3,8 @@
 Status: STOP — CI red only on the secret scan of another branch (packet/INT-1b `40ee14f1`); needs an owner/orchestrator call
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48713567330
 
-Tier Critical (migration `0140`, identity, permissions, RLS/grant SQL). Design `docs/design-notes/AI-EMPLOYEE.md` §14 S1
-(`packet/AI-EMPLOYEE-DESIGN`, capability-first amendment). Base `origin/main` `f7375bdf2` (merged at `25b9e99cb`, then after TRAIN-2; migration renumbered to 0140). Five tools
+Tier Critical (migration `0141`, identity, permissions, RLS/grant SQL). Design `docs/design-notes/AI-EMPLOYEE.md` §14 S1
+(`packet/AI-EMPLOYEE-DESIGN`, capability-first amendment). Base `origin/main` `f7375bdf2` (merged at `25b9e99cb`, then after TRAIN-2; migration renumbered to 0141). Five tools
 kept. Demo-only until sign-in closes. PR #265. Review: `docs/execution/reviews/AI-EMPLOYEE-S1-review.md` (FIX 7, ruled in S1).
 
 ## Claims
@@ -43,7 +43,7 @@ PostgreSQL 16): `expected-red: OK (18 expected red(s) reproduced and restored)`.
 
 ## Gates
 
-- `test/postgres/ai-employee.test.ts` (10 tests) in shard postgres-73 (estimate 150 s). No new shard.
+- `test/postgres/ai-employee.test.ts` (10 tests) in shard postgres-64 (estimate 150 s; 73 filled by TRAIN-3). No new shard.
 - Full runs: 48609704439 Prettier (fixed); 48631233504 snapshot overload order (evidence 48645415573 diff applied); 48653675377
   shard 3 only (non-AI AGENT row; trigger scoped in `ae824192d`); 48682741566/48702624132 only the two known flakes (composed
   300 s, unit compile limit), green on re-run. Fix round merged a parallel push (`4db7579b6`) in `71e4ed891`.

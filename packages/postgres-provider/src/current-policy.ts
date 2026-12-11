@@ -144,7 +144,7 @@ interface GrantRow {
 
 /**
  * AI-EMPLOYEE-S1: managing AI employees (create, assign a role, stop, edit
- * settings) is checked live in SQL (0140 ai_require_owner), in a tenant-wide
+ * settings) is checked live in SQL (0141 ai_require_owner), in a tenant-wide
  * membership; an AI employee is refused it whatever role it holds. The local
  * demo grants it to the manager.
  */
