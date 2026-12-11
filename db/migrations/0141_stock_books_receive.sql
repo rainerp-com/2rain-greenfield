@@ -302,7 +302,7 @@ DECLARE
     RAISE EXCEPTION 'ledger.projectionMismatch'; END IF;
   RETURN entry; END $$;
 
-REVOKE ALL ON FUNCTION north_star_internal.ledger_write_entry(uuid,uuid,text,jsonb,text,jsonb,jsonb,uuid) FROM PUBLIC;
+-- (CREATE OR REPLACE keeps 0103's REVOKE on the writer.)
 
 -- Books one stock decision: claim, one writer call, entitlements. Fresh legs come from stored components;
 -- a mirror passes only the original entry and the writer copies its stored lines (its retirements are
