@@ -385,6 +385,14 @@ ALTER TABLE platform.boundary_lock_events
   ADD CONSTRAINT boundary_lock_events_checks_kept CHECK (jsonb_typeof(check_exceptions) = 'array'
     AND (checks_digest IS NULL) = (jsonb_array_length(check_exceptions) = 0));
 
+-- The direction of a move (CLOSE-1), restated unchanged beside the live Close
+-- so one control can remove both of its guards, as CLOSE-1 placed it (review 9).
+ALTER TABLE platform.boundary_lock_events DROP CONSTRAINT boundary_lock_events_direction;
+ALTER TABLE platform.boundary_lock_events ADD CONSTRAINT boundary_lock_events_direction CHECK (
+    (action = 'close' AND (prior_through IS NULL OR new_through > prior_through) AND reason IS NULL)
+    OR (action = 'reopen' AND prior_through IS NOT NULL AND new_through < prior_through AND reason IS NOT NULL
+      AND span = 'period'));
+
 -- Close the books through a day (CLOSE-1, replaced). Adds the argument
 -- `acknowledgedChecks` (the readiness digest the person reviewed; empty when
 -- none), the projection scan before the lock with a capped recheck after it,
@@ -432,7 +440,7 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
     WHERE (c.tenant_id, c.environment_id, c.company_id) = (tenant, environment, company);
   SELECT n.last_number INTO scanned_through FROM platform.ledger_entry_counters n
     WHERE (n.tenant_id, n.environment_id, n.company_id) = (tenant, environment, company);
-  IF seen_books IS NOT NULL AND (seen_prior IS NULL OR day > seen_prior) THEN
+  IF seen_books IS NOT NULL THEN
     scanned := north_star_internal.ledger_close_projection(company,
       least(coalesce(seen_prior + 1, seen_books), day), day, NULL);
     checks := north_star_internal.readiness_evaluate('northstar.ledger:capability.ledger_books_close', company, released,
