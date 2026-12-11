@@ -59,7 +59,7 @@ Base `origin/packet/TRAIN-3` `5ea65f0fd`. No migration, no SQL change (no schema
   `structure-read` 11/11 (125 s; postgres-69, 180 s, 480/480), `structure-writers` 6/6 (46 s; postgres-76, 150 s, 450/480).
   Shards checked against main + TRAIN-3 + BOM-1/2/5/6a tags; 77, 80 keep 180 s free. Estimates ≈ local × 1.5 until a full
   run measures them. No migration or storage change: schema snapshots unchanged.
-
+- Train-drop fix (TRAIN-6 drop: 7 `$.operations[].structure*` kinds lacked a coverage decision, reproduced on this tip): added `test/fixtures/g2/language-conformance/decisions/BOM-3a.json` (`unobserved`, the 7 kinds). typecheck, eslint, prettier, `regen-shared --check` green; `test:unit` 1551/1551; `check:language-coverage` PASS (4921 obligations); `preflight`+`build-mode` 17/17. No code change; PostgreSQL not re-run.
 ## Test it yourself
 1. `corepack pnpm dev:reset && corepack pnpm dev`. Customize: record type "Parts list" (Name, Makes number) with lines
    (Description, Qty decimal); "Add a link" on its lines "Sub list" → Parts list. Approve, activate.
