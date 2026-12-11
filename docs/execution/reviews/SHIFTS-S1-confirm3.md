@@ -28,7 +28,7 @@ table found; import commits through the gateway). Other provider files were not 
 =====================================================================
 
 FIX 1 - worker record id stored in two companies: CLOSED.
-  36cd15854: db/migrations/0141_work_schedules.sql, packages/postgres-provider/src/module-runtime-interpreter.ts,
+  36cd15854: db/migrations/0138_work_schedules.sql, packages/postgres-provider/src/module-runtime-interpreter.ts,
   packages/postgres-provider/src/work-schedule-guard.ts. Test f72293ad9 (test/postgres/work-schedule.test.ts).
   Direct answer to "is company always part of the key": NO, and it still is not. Heads, revisions,
   exceptions, the worker lock row and the person lock are keyed (tenant, environment, entity, record id) or

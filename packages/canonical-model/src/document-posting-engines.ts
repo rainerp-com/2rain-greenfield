@@ -92,7 +92,7 @@ export function postingOperationReaderFloors(
   if (hasTimeClock(revision)) declared.push(TIME_CLOCK_OPERATION_READER);
   // WORK-LOG: a runtime below rung 105 would add an entry without its rules.
   if (hasWorkLog(revision)) declared.push(WORK_LOG_OPERATION_READER);
-  // SHIFTS: a runtime below rung 109 would run a schedule command blind.
+  // SHIFTS: a runtime below rung 106 would run a schedule command blind.
   if (hasWorkSchedule(revision)) declared.push(SCHEDULE_OPERATION_READER);
   // LINKED-STEP S1: a runtime below rung 103 would run the move alone.
   if (declaresLinkedSteps(revision))

@@ -34,7 +34,7 @@ record names no controls (evidence.yml) run for round 2 - see RECORD below.
 =====================================================================
 
 Item 1 - CHECK passes on NULL end date: CLOSED.
-  5b9f606f9 + ebaceb26f, db/migrations/0141_work_schedules.sql, both tables:
+  5b9f606f9 + ebaceb26f, db/migrations/0138_work_schedules.sql, both tables:
     CONSTRAINT work_schedule_revisions_last_day / work_schedule_heads_last_day CHECK (CASE state
       WHEN 'withdrawn' THEN effective_to IS NOT NULL AND effective_to = effective_from
       WHEN 'ended'     THEN effective_to IS NOT NULL AND effective_to > effective_from
