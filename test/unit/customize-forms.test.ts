@@ -190,9 +190,12 @@ test('linked step: every listed combination applies and passes admission; an unl
   const { base, before, step, targets } = linkedStepCase();
   const offered = targets.linkedSteps ?? [];
   assert.ok(offered.length > 0);
-  // The linkable operations are read from the catalog, not named here.
+  // The linkable operations are read from the catalog, not named here:
+  // Hand over (S1) and, with LINKED-STEP-S2 on the base, Return.
   assert.ok(
-    offered.every((t) => t.steps.every((s) => s.operation.endsWith('_start'))),
+    offered.every((t) =>
+      t.steps.every((s) => /_(?:start|return)$/u.test(s.operation)),
+    ),
   );
   for (const target of offered)
     for (const move of target.moves)
