@@ -1,4 +1,4 @@
-// postgres-suite: postgres-3 (estimate 8 s)
+// postgres-suite: postgres-64 (estimate 10 s)
 /**
  * ME-2a COMPANY-ACCESS-WALK, part 1 (design read amendment 6): the one shared
  * company-access predicate, `north_star_internal.company_may`, is proved equal

@@ -232,6 +232,7 @@ const suiteDefinitions = [
       'test/architecture/canonical-contracts-purity.test.ts',
       'test/architecture/ci-main-push.test.ts',
       'test/architecture/ci-tiers.test.ts',
+      'test/architecture/company-access-walk.test.ts',
       'test/architecture/compiler-hermeticity.test.ts',
       'test/architecture/customization-sandbox-boundary.test.ts',
       'test/architecture/dependency-boundaries.test.ts',

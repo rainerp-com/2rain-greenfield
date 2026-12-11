@@ -1,4 +1,4 @@
-// postgres-suite: postgres-3 (estimate 60 s)
+// postgres-suite: postgres-64 (estimate 100 s)
 /**
  * ME-2a COMPANY-ACCESS-WALK, part 2 (design read amendment 7; design note §5
  * invariant 1, §7 O1): the generic record path over an entity-owned family,
