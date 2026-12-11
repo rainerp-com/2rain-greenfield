@@ -31,6 +31,7 @@ import {
   aggregateChildFieldIds,
   aggregateReadQuery,
   aggregateShape,
+  aggregateStageField,
   bindAggregateFilter,
   bindAggregateWindow,
   type CompiledAggregateFilter,
@@ -2638,6 +2639,7 @@ export function bindLineTotals(
         childFields,
         dateTimeFieldIds,
         (field) => formulaFieldType(field, v6),
+        aggregateStageField(v6, lineEntityId, declaration.label),
       );
       if (bound.status === 'refused') return refuse(path, id, bound.message);
       filter = bound.filter;

@@ -204,11 +204,28 @@ export function addDerivedValue(
               : 'Choose the field of the lines to add up or compare.',
           );
         // G13: the conditions become the filter, in the validation language.
-        const filter = value.where
+        const where = value.where
           ? aggregateFilter(authored, value.where)
           : null;
-        if (typeof filter === 'string')
-          return refusal('CUSTOMIZE_TARGET_NOT_FOUND', filter);
+        if (typeof where === 'string')
+          return refusal('CUSTOMIZE_TARGET_NOT_FOUND', where);
+        // FAB-GAPS-3 F2: the stages become one more term, by state ID.
+        const stages = value.stages
+          ? stageFilter(authored, value.relationId, value.stages)
+          : null;
+        if (typeof stages === 'string')
+          return refusal('CUSTOMIZE_TARGET_NOT_FOUND', stages);
+        const filter =
+          where && stages
+            ? {
+                ...node,
+                kind: 'all',
+                terms: [
+                  ...(where.kind === 'all' ? (where.terms as Json[]) : [where]),
+                  stages,
+                ],
+              }
+            : (where ?? stages);
         append('rollups', {
           schemaVersion: 'v6',
           fieldId,
@@ -346,6 +363,61 @@ function aggregateFilter(
     });
   }
   return terms.length === 1 ? terms[0]! : { ...node, kind: 'all', terms };
+}
+
+/**
+ * FAB-GAPS-3 F2: "only the records in these stages" as one filter term over
+ * the counted type's derived state field, compared with STATE IDs (a renamed
+ * stage label changes nothing). The counted type is the source of the total's
+ * relation. Refusals name the stages the owner can choose.
+ */
+function stageFilter(
+  authored: Json,
+  relationId: string,
+  labels: readonly string[],
+): Json | string {
+  const relation = list(authored, 'relations').find(
+    (entry) => entry.relationId === relationId,
+  );
+  const counted = relation
+    ? String((relation.sourceEntity as Json).targetId)
+    : undefined;
+  const entity = list(authored, 'entities').find(
+    (entry) => entry.entityId === counted,
+  );
+  const typeLabel = String(entity?.label ?? counted ?? relationId);
+  const machine = list(authored, 'stateMachines').find(
+    (entry) =>
+      (entry.entity as Json).targetId === counted &&
+      entry.lifecycle !== 'retired',
+  );
+  if (!machine) return `${typeLabel} has no stages to count by.`;
+  const states = machine.states as Json[];
+  const fieldId = String(
+    (machine.stateField as Json | undefined)?.fieldId ??
+      String(machine.machineId).replace(':', ':derived_state_field.'),
+  );
+  const terms: Json[] = [];
+  for (const label of new Set(labels)) {
+    const state = states.find(
+      (entry) =>
+        String(entry.label).toLowerCase() === label.trim().toLowerCase(),
+    );
+    if (!state)
+      return `${typeLabel} has no stage "${label}". Its stages are: ${states.map((entry) => String(entry.label)).join(', ')}.`;
+    terms.push({
+      ...node,
+      kind: 'comparison',
+      operator: 'equal',
+      left: { ...node, kind: 'field', fieldId, select: 'value' },
+      right: {
+        ...node,
+        kind: 'literal',
+        scalar: { kind: 'text', value: String(state.stateId) },
+      },
+    });
+  }
+  return terms.length === 1 ? terms[0]! : { ...node, kind: 'any', terms };
 }
 
 function windowEnd(end: {

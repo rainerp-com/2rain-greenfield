@@ -373,6 +373,15 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       (entity) =>
         `- ${entity.entityId} — ${entity.label}${entity.parent ? ` (line table on ${entity.parent.entityId})` : ''}`,
     ),
+    ...(targets.childLifecycles?.length
+      ? [
+          'Stages a total may count by (addDerivedValue total stages, by name):',
+          ...targets.childLifecycles.map(
+            (offer) =>
+              `- ${offer.entityId} — ${offer.label}: ${offer.stages.join(', ')}`,
+          ),
+        ]
+      : []),
     'Linkable record types:',
     ...(targets.linkTargets ?? []).map(
       (target) =>
