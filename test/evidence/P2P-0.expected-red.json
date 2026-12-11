@@ -55,6 +55,11 @@
           "file": "test/postgres/document-tolerances.test.ts",
           "name": "a member without the configure grant is refused",
           "expected": "a member without the grant changed tolerances"
+        },
+        {
+          "file": "test/postgres/document-tolerances.test.ts",
+          "name": "a revoked configure grant is refused live",
+          "expected": "a withdrawn configure grant changed tolerances"
         }
       ]
     },
