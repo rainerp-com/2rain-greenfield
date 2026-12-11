@@ -3,6 +3,8 @@
 Design only. Written 2026-12-10 from `origin/main` `506750fd`. Extends BILLING-BINDINGS §10. No product code.
 
 ## 1. Member shape (generic)
+(As designed; as built see §6: the member key is `saveListView.runningCharge: { plan }`, the column key
+`charge: { query }`.)
 `saveListView` gains a column kind `{ kind: 'billingQuote', planId }` (patch kind stays `saveListView`; the
 old probe name `addRunningChargeColumn` is retired in the discovery row, S34 flips to accepted). Valid on
 any list whose source type is the billed type of a bound plan (`plan.bindings.quoteQueryId` set), else
@@ -39,7 +41,8 @@ A row whose quote refuses shows a blank cell with the refusal reason as tooltip 
 quote grant omits the column. A stale or unpublished-price plan refuses with the plan's own reason text.
 
 ## 5. Tests
-Unit: parser/apply/refusal text, replay, preview, drafter coverage, discovery S34 flip. PG (shard 82):
+(As designed; as built: PostgreSQL shard 96, the red probes and the possession 50-row case are in the
+packet record.) Unit: parser/apply/refusal text, replay, preview, drafter coverage, discovery S34 flip. PG (shard 82):
 "on-rent list shows charge to now; frozen after return equals the bill; hidden without quote grant; row
 refusal blank with reason; 50-row page within budget". Red probe: read under a system role instead of the
 viewer's grants -> "hidden without quote grant" fails.
@@ -48,4 +51,5 @@ viewer's grants -> "hidden without quote grant" fails.
 Built by RUNNING-CHARGE-1 under the orchestrator's ruling of 2026-12-10 (fork A). The column key is
 `charge: { query }` on the list column and the member key is `saveListView.runningCharge: { plan }`;
 the gateway method is `readRunningCharges`. The page renders with its charges in one round trip (no
-lazy route). See `docs/execution/packets/RUNNING-CHARGE-1.md`.
+lazy route). The cell is the charge to date before tax, including amounts already drafted; it equals a
+Generate draft only for a row not yet billed. See `docs/execution/packets/RUNNING-CHARGE-1.md`.
