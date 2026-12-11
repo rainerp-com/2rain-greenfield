@@ -17,7 +17,7 @@ FINDINGS
 
 1. [PRODUCTION, change record] The preset label is not tied to the values, so the history can say "Recommended" or
    "storedDefault" for limits that are neither.
-   db/migrations/0150_document_tolerances.sql:30 (CHECK on the label only), :130-136 (stored as sent);
+   db/migrations/0148_document_tolerances.sql:30 (CHECK on the label only), :130-136 (stored as sent);
    packages/postgres-provider/src/document-tolerance-settings.ts:156-175 (label passed through unchecked).
    Example (run): put price 100 %, over-receipt 100 %, holdFavourable false, preset 'recommended' -> stored as
    revision 2, history reads preset "recommended". Put the Recommended values (1 %, CAD 5.00) with preset
@@ -31,7 +31,7 @@ FINDINGS
 
 2. [PRODUCTION, small: claim 7 false at the edge] Some out-of-range values are refused by PostgreSQL's own error,
    not by name.
-   db/migrations/0150_document_tolerances.sql:137 catches only check_violation and not_null_violation;
+   db/migrations/0148_document_tolerances.sql:137 catches only check_violation and not_null_violation;
    packages/canonical-model/src/document-tolerance.ts:124-129 has no upper bound on the two amount limits;
    packages/postgres-provider/src/document-tolerance-settings.ts:87-96 rethrows anything that is not a named code.
    Examples (run): raw put price 100000 -> "numeric field overflow" 22003; over-receipt 100000 -> same; price
@@ -44,7 +44,7 @@ FINDINGS
 
 3. [EVIDENCE GAP, permissions] "Live, unrevoked" is tested for the membership only. A revoked grant and a revoked
    role have no test and no control.
-   db/migrations/0150_document_tolerances.sql:57 (r.revoked_at) and :61 (g.revoked_at);
+   db/migrations/0148_document_tolerances.sql:57 (r.revoked_at) and :61 (g.revoked_at);
    test/postgres/document-tolerances.test.ts:411-422 revokes the membership only.
    Example (run): replace "AND g.revoked_at IS NULL" with "AND true" -> 15/15 still pass. Drop "AND r.revoked_at IS
    NULL" -> 15/15 still pass. So a later edit that lets an administrator's withdrawn configure grant keep working
@@ -53,7 +53,7 @@ FINDINGS
    Fix: two subtests aimed at the probe setting (revoke the grant row; revoke the role) and two manifest entries.
 
 4. [EVIDENCE GAP, tenant wall] The tenant filter of the history read has no test and no control.
-   db/migrations/0150_document_tolerances.sql:94-95; p2p0-tenant-wall mutates only the current read (:77-78);
+   db/migrations/0148_document_tolerances.sql:94-95; p2p0-tenant-wall mutates only the current read (:77-78);
    test/postgres/document-tolerances.test.ts:366-376 never calls documentToleranceHistory from the other tenant.
    Example (run): replace the history WHERE with "(d.company_id, d.setting_id) = (scope_company, setting)" ->
    15/15 still pass, and a tenant-B owner asking for tenant A's company ID and setting would then read tenant A's
@@ -62,7 +62,7 @@ FINDINGS
    Fix: in the tenant-wall subtest also assert the other tenant's history is []; add a manifest entry.
 
 5. [EVIDENCE GAP, never rounded] The over-receipt half of "refused, never rounded" has no test and no control.
-   db/migrations/0150_document_tolerances.sql:119; test/postgres/document-tolerances.test.ts:448-457 sends only a
+   db/migrations/0148_document_tolerances.sql:119; test/postgres/document-tolerances.test.ts:448-457 sends only a
    five-place price.
    Example (run): delete the "OR requested_over_receipt_percent <> round(...)" line -> 15/15 still pass, and a raw
    put of over-receipt 1.00005 would then be stored as 1.0001 (numeric(9,4) rounds on assignment). Right today
@@ -78,7 +78,7 @@ FINDINGS
 
 7. [EVIDENCE GAP, small] The document-total limit never reaches PostgreSQL in any test.
    test/postgres/document-tolerances.test.ts:210 hard-codes NULL::bigint for it; `off` (:37-44) and the preset both
-   leave it null. db/migrations/0150_document_tolerances.sql:26 and the document half of the pairing CHECK at :35.
+   leave it null. db/migrations/0148_document_tolerances.sql:26 and the document half of the pairing CHECK at :35.
    Example (run): delete "CHECK (document_absolute_minor >= 0)" -> 15/15 still pass; a raw put of -1 would store a
    negative document limit, which P2P-1's engine answers with MATCH_INPUT_INVALID on every bill of that company.
    Fix: one stored round trip with a document limit (0 and a positive value) and one refused negative.

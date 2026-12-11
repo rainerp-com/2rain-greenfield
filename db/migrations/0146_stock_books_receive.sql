@@ -116,7 +116,7 @@ $$;
 -- The one inputs digest (BILL-CLAIM amendment 3), extracted from the writer's inline digest (0103) with its
 -- `accepted` normalisation: line n, the stored account's kind role for a manual or opening entry, the
 -- caller's role otherwise, a cost object only when the line carries one, and ME-3a's dimensions only when
--- the line carries them (0147's accepted normalisation; TRAIN-7 re-cut). The writer and every claim
+-- the line carries them (0145's accepted normalisation; TRAIN-7 re-cut). The writer and every claim
 -- issuer call it, so a claim's digest and the entry's digest cannot drift apart.
 CREATE FUNCTION north_star_internal.ledger_entry_digest(company uuid,kind text,currency text,entry_day date,lines jsonb,provenance jsonb)
 RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -133,7 +133,7 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     'provenance',coalesce(provenance,'{}'))::text,'UTF8')),'hex')
 $$;
 
--- The writer, latest body (0147, ME-3a: dimension sets and the 5-argument ledger_dimension_target_sql call)
+-- The writer, latest body (0145, ME-3a: dimension sets and the 5-argument ledger_dimension_target_sql call)
 -- copied (TRAIN-7 re-cut); the only change is that its digest is ledger_entry_digest.
 CREATE OR REPLACE FUNCTION north_star_internal.ledger_write_entry(
   released uuid, company uuid, kind text, date_basis jsonb, currency text, lines jsonb, provenance jsonb, original_entry uuid

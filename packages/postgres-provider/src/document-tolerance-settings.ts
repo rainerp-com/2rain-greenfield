@@ -11,7 +11,7 @@ import type { CurrentPolicyPermissionBinding } from './current-policy.js';
 
 /**
  * P2P-0: the caller of a company's document tolerance settings (migration
- * 0150). The configure permission is a fixed platform ID that no release
+ * 0148). The configure permission is a fixed platform ID that no release
  * declares and no seed grants: until an administrator grants it, every put is
  * refused, and every company reads the stored default (the built-in behaviour
  * today). The SQL checks the live grant on a membership covering the company.

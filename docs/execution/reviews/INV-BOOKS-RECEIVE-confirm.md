@@ -1,6 +1,6 @@
 VERDICT: MERGE
 Confirming read of origin/packet/INV-BOOKS-RECEIVE @ e9ec8c1b (code tree = af3af9b5; the last 3 commits are record-only) against 62fecac25.
-Read via git archive; nothing checked out, no pnpm, no suite run. M = db/migrations/0148_stock_books_receive.sql, T = test/postgres/
+Read via git archive; nothing checked out, no pnpm, no suite run. M = db/migrations/0146_stock_books_receive.sql, T = test/postgres/
 stock-books-receive.test.ts, P = packages/postgres-provider/src/inventory-posting-service.ts, R = docs/execution/packets/INV-BOOKS-RECEIVE.md.
 FIXED (checked in code, not only in the record)
 1. Finding 1 (stale cost on a re-used confirmation): fixed. M:540-548 re-reads the stored receipt line inside the posting and refuses

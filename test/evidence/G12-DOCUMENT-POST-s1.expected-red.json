@@ -22,7 +22,7 @@
     {
       "name": "g12-mirror",
       "claim": "A void cancels the actual issued lines.",
-      "file": "db/migrations/0148_stock_books_receive.sql",
+      "file": "db/migrations/0146_stock_books_receive.sql",
       "original": "'side',CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END,'amount',l.amount) ||",
       "replacement": "'side',l.side,'amount',l.amount) ||",
       "test": {

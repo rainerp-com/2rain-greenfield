@@ -5,7 +5,7 @@
     {
       "name": "coverage-no-disposition",
       "claim": "Claim 2 (lost posting, design red a): an issued record with no issue disposition at all is counted; without the bucket it reads as posted and the count stays at zero.",
-      "file": "db/migrations/0149_ledger_posting_coverage.sql",
+      "file": "db/migrations/0147_ledger_posting_coverage.sql",
       "original": "            CASE WHEN i.record_id IS NULL THEN 'noDisposition'\n",
       "replacement": "            CASE WHEN i.record_id IS NULL AND false THEN 'noDisposition'\n",
       "test": {
@@ -32,7 +32,7 @@
     {
       "name": "coverage-company-wall",
       "claim": "Claim 3 (crossed company, design red b): the count reads only the asked company; drop the company predicate and company B's unposted record counts in A.",
-      "file": "db/migrations/0149_ledger_posting_coverage.sql",
+      "file": "db/migrations/0147_ledger_posting_coverage.sql",
       "original": "        WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.%8$I=$3 AND h.%6$I::text IN ($7,$8,$9,$10)\n",
       "replacement": "        WHERE h.tenant_id=$1 AND h.environment_id=$2 AND (h.%8$I=$3 OR true) AND h.%6$I::text IN ($7,$8,$9,$10)\n",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "coverage-void-kept",
       "claim": "Claim 4 (design red c, amendment 2): a void record stays in its period; drop void rows and a voided unposted or unreversed document leaves the count.",
-      "file": "db/migrations/0149_ledger_posting_coverage.sql",
+      "file": "db/migrations/0147_ledger_posting_coverage.sql",
       "original": "        WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.%8$I=$3 AND h.%6$I::text IN ($7,$8,$9,$10)\n",
       "replacement": "        WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.%8$I=$3 AND h.%6$I::text IN ($7,$8,$9)\n",
       "test": {
@@ -86,7 +86,7 @@
     {
       "name": "coverage-zero-not-missing",
       "claim": "Claim 1 (design red d): a zero-total document is shown, never counted as missing.",
-      "file": "db/migrations/0149_ledger_posting_coverage.sql",
+      "file": "db/migrations/0147_ledger_posting_coverage.sql",
       "original": "      (SELECT currency,sum(n) AS n FROM totals WHERE reason NOT IN ('posted','zeroTotal') GROUP BY 1) m),'[]'),\n",
       "replacement": "      (SELECT currency,sum(n) AS n FROM totals WHERE reason NOT IN ('posted') GROUP BY 1) m),'[]'),\n",
       "test": {
@@ -103,7 +103,7 @@
     {
       "name": "coverage-void-not-reversed",
       "claim": "Claim 5 (amendment 2): a posted issue whose void has no reversing entry is counted as voided, no reversing entry; a void that leaves the count at zero is red.",
-      "file": "db/migrations/0149_ledger_posting_coverage.sql",
+      "file": "db/migrations/0147_ledger_posting_coverage.sql",
       "original": "              WHEN h.%6$I::text = $10 AND (v.record_id IS NULL OR v.entry_id IS NULL) THEN 'voidNotReversed'\n",
       "replacement": "              WHEN h.%6$I::text = $10 AND (v.record_id IS NULL OR v.entry_id IS NULL) AND false THEN 'voidNotReversed'\n",
       "test": {
@@ -125,7 +125,7 @@
     {
       "name": "coverage-narrow-not-partial",
       "claim": "Claim 7 (amendment 5): past its budget the read answers narrow; it never returns the count of a truncated population.",
-      "file": "db/migrations/0149_ledger_posting_coverage.sql",
+      "file": "db/migrations/0147_ledger_posting_coverage.sql",
       "original": "    IF budget < 0 THEN RETURN '{\"kind\":\"narrow\"}'::jsonb; END IF; END LOOP;\n",
       "replacement": "    IF budget < 0 THEN budget := 0; END IF; END LOOP;\n",
       "test": {
@@ -147,7 +147,7 @@
     {
       "name": "coverage-other-currency",
       "claim": "Claim 6 (amendment 5): a document in another currency is counted under its own currency, never dropped.",
-      "file": "db/migrations/0149_ledger_posting_coverage.sql",
+      "file": "db/migrations/0147_ledger_posting_coverage.sql",
       "original": "        WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.%8$I=$3 AND h.%6$I::text IN ($7,$8,$9,$10)\n",
       "replacement": "        WHERE h.%4$I::text='CAD' AND h.tenant_id=$1 AND h.environment_id=$2 AND h.%8$I=$3 AND h.%6$I::text IN ($7,$8,$9,$10)\n",
       "test": {
@@ -169,7 +169,7 @@
     {
       "name": "coverage-rows-withheld",
       "claim": "Claim 8 (wider grant, amendment 4): a drill-down row names a document only to a reader who may read its type; otherwise it is withheld and still counted.",
-      "file": "db/migrations/0149_ledger_posting_coverage.sql",
+      "file": "db/migrations/0147_ledger_posting_coverage.sql",
       "original": "    'rows',coalesce((SELECT jsonb_agg(CASE WHEN s.visible IS NULL THEN\n",
       "replacement": "    'rows',coalesce((SELECT jsonb_agg(CASE WHEN false THEN\n",
       "test": {
@@ -191,7 +191,7 @@
     {
       "name": "coverage-books-grant",
       "claim": "Claim 8 (wider grant, amendment 4): totals answer only under the Books read grant.",
-      "file": "db/migrations/0149_ledger_posting_coverage.sql",
+      "file": "db/migrations/0147_ledger_posting_coverage.sql",
       "original": "  IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE THEN RETURN NULL; END IF;\n",
       "replacement": "  IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE AND false THEN RETURN NULL; END IF;\n",
       "test": {
@@ -208,7 +208,7 @@
     {
       "name": "coverage-withheld-seek",
       "claim": "Claim 8 (wider grant, review finding 1): a withheld row's cursor names nothing; put the record back into its seek and a reader without the type's read grant learns which document it is.",
-      "file": "db/migrations/0149_ledger_posting_coverage.sql",
+      "file": "db/migrations/0147_ledger_posting_coverage.sql",
       "original": "        jsonb_build_object('currency_code',s.currency,'reason',s.reason,'withheld',true,'seek',jsonb_build_array(coalesce(s.currency,''),s.key))\n",
       "replacement": "        jsonb_build_object('currency_code',s.currency,'reason',s.reason,'withheld',true,'seek',jsonb_build_array(coalesce(s.currency,''),replace(s.record::text,'-','')||repeat('0',32)))\n",
       "test": {
@@ -225,7 +225,7 @@
     {
       "name": "coverage-window-before-budget",
       "claim": "Claim 7 (review finding 2): the budget counts the window's candidates only; apply the window after the LIMIT again and a one-day window of a busy company answers narrow for ever.",
-      "file": "db/migrations/0149_ledger_posting_coverage.sql",
+      "file": "db/migrations/0147_ledger_posting_coverage.sql",
       "original": "        WHERE w.inside LIMIT $11) r$q$,\n",
       "replacement": "        WHERE true LIMIT $11) r$q$,\n",
       "test": {
@@ -242,7 +242,7 @@
     {
       "name": "coverage-undated-every-period",
       "claim": "Claim 4 (review finding 3a, design red a): a record with neither a document date nor an issue day is counted in every period; drop that rule and it vanishes from every window.",
-      "file": "db/migrations/0149_ledger_posting_coverage.sql",
+      "file": "db/migrations/0147_ledger_posting_coverage.sql",
       "original": "        SELECT * FROM (SELECT c.*, (c.day IS NULL OR c.day BETWEEN $4 AND $5) AS inside FROM (\n",
       "replacement": "        SELECT * FROM (SELECT c.*, (c.day BETWEEN $4 AND $5) AS inside FROM (\n",
       "test": {
@@ -264,7 +264,7 @@
     {
       "name": "coverage-window-applied",
       "claim": "Claim 4 (review finding 3b/3c): a document counts in the period of its date (or issue day) and in no other; replace the window with true and it counts everywhere.",
-      "file": "db/migrations/0149_ledger_posting_coverage.sql",
+      "file": "db/migrations/0147_ledger_posting_coverage.sql",
       "original": "        SELECT * FROM (SELECT c.*, (c.day IS NULL OR c.day BETWEEN $4 AND $5) AS inside FROM (\n",
       "replacement": "        SELECT * FROM (SELECT c.*, (c.day IS NULL OR c.day BETWEEN $4 AND $5 OR true) AS inside FROM (\n",
       "test": {
@@ -286,7 +286,7 @@
     {
       "name": "coverage-unrecognised-currency",
       "claim": "Claim 6 (review finding 4): a stored currency that is not a code is counted under null; pass it through and one such record makes the whole company's count unavailable.",
-      "file": "db/migrations/0149_ledger_posting_coverage.sql",
+      "file": "db/migrations/0147_ledger_posting_coverage.sql",
       "original": "            CASE WHEN h.%4$I::text ~ '^[A-Z]{3}$' THEN h.%4$I::text END AS currency,\n",
       "replacement": "            h.%4$I::text AS currency,\n",
       "test": {
@@ -303,7 +303,7 @@
     {
       "name": "coverage-archived-counted",
       "claim": "Claim 2 (review finding 7): archiving never hides an unposted document; skip archived rows and it leaves the count.",
-      "file": "db/migrations/0149_ledger_posting_coverage.sql",
+      "file": "db/migrations/0147_ledger_posting_coverage.sql",
       "original": "        WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.%8$I=$3 AND h.%6$I::text IN ($7,$8,$9,$10)\n",
       "replacement": "        WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.%8$I=$3 AND h.%6$I::text IN ($7,$8,$9,$10) AND h.archived_at IS NULL\n",
       "test": {
@@ -320,7 +320,7 @@
     {
       "name": "coverage-no-calendar",
       "claim": "Claim 9 (review finding 6a): a company with no calendar at an issue instant answers unavailable; re-raise and the read errors instead.",
-      "file": "db/migrations/0149_ledger_posting_coverage.sql",
+      "file": "db/migrations/0147_ledger_posting_coverage.sql",
       "original": "      IF SQLERRM = 'calendar.undeclared' THEN RETURN NULL; END IF; RAISE; END;\n",
       "replacement": "      RAISE; END;\n",
       "test": {

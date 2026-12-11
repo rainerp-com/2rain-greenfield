@@ -425,8 +425,8 @@ test(
           await t.test(
             'TRAIN-7: the merged writer posts a dimension and signs it through ledger_entry_digest',
             async () => {
-              // ME-3a (0147) and INV-BOOKS-RECEIVE (0148) both replaced the
-              // writer from 0103; 0148 is re-cut from 0147. One post through
+              // ME-3a (0145) and INV-BOOKS-RECEIVE (0146) both replaced the
+              // writer from 0103; 0146 is re-cut from 0145. One post through
               // the live writer exercises both: the dimension member reaches
               // the 5-argument ledger_dimension_target_sql read and interns a
               // set, and the stored digest is the one shared derivation,

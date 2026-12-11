@@ -5,7 +5,7 @@
     {
       "name": "p2p0-company-wall",
       "claim": "A membership scoped to one company neither writes nor reads another company's tolerances.",
-      "file": "db/migrations/0150_document_tolerances.sql",
+      "file": "db/migrations/0148_document_tolerances.sql",
       "original": "AND (m.legal_entity_id IS NULL OR m.legal_entity_id = company)",
       "replacement": "AND true",
       "test": {
@@ -27,7 +27,7 @@
     {
       "name": "p2p0-tenant-wall",
       "claim": "A read sees only the trusted tenant and environment's rows.",
-      "file": "db/migrations/0150_document_tolerances.sql",
+      "file": "db/migrations/0148_document_tolerances.sql",
       "original": "WHERE (d.tenant_id, d.environment_id, d.company_id, d.setting_id) = (north_star_internal.trusted_tenant_id(),\n         north_star_internal.trusted_environment_id(), scope_company, setting)\n   ORDER BY d.revision DESC LIMIT 1;",
       "replacement": "WHERE (d.company_id, d.setting_id) = (scope_company, setting)\n   ORDER BY d.revision DESC LIMIT 1;",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "p2p0-configure-grant",
       "claim": "A put needs the live configure grant on the membership that covers the company.",
-      "file": "db/migrations/0150_document_tolerances.sql",
+      "file": "db/migrations/0148_document_tolerances.sql",
       "original": "AND (NOT configure_only OR EXISTS",
       "replacement": "AND (true OR EXISTS",
       "test": {
@@ -66,7 +66,7 @@
     {
       "name": "p2p0-revoked-membership",
       "claim": "A revoked membership is refused at the put, not at the next login.",
-      "file": "db/migrations/0150_document_tolerances.sql",
+      "file": "db/migrations/0148_document_tolerances.sql",
       "original": "AND m.revoked_at IS NULL AND r.revoked_at IS NULL",
       "replacement": "AND r.revoked_at IS NULL",
       "test": {
@@ -83,7 +83,7 @@
     {
       "name": "p2p0-off-is-not-zero",
       "claim": "A limit stored off (null) reads back off, never as zero (amendment 5).",
-      "file": "db/migrations/0150_document_tolerances.sql",
+      "file": "db/migrations/0148_document_tolerances.sql",
       "original": "RETURN QUERY SELECT d.revision, trim_scale(d.price_percent)::text,",
       "replacement": "RETURN QUERY SELECT d.revision, trim_scale(coalesce(d.price_percent, 0))::text,",
       "test": {
@@ -100,7 +100,7 @@
     {
       "name": "p2p0-stale-edit",
       "claim": "An edit of an older revision is refused; no lost update.",
-      "file": "db/migrations/0150_document_tolerances.sql",
+      "file": "db/migrations/0148_document_tolerances.sql",
       "original": "IF expected_revision IS DISTINCT FROM current_revision THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -117,7 +117,7 @@
     {
       "name": "p2p0-never-rounded",
       "claim": "A price limit finer than the stored scale is refused, never silently rounded.",
-      "file": "db/migrations/0150_document_tolerances.sql",
+      "file": "db/migrations/0148_document_tolerances.sql",
       "original": "IF requested_price_percent <> round(requested_price_percent, 4)",
       "replacement": "IF false",
       "test": {
@@ -134,7 +134,7 @@
     {
       "name": "p2p0-append-only",
       "claim": "A stored revision is never updated, deleted or truncated (the change record).",
-      "file": "db/migrations/0150_document_tolerances.sql",
+      "file": "db/migrations/0148_document_tolerances.sql",
       "original": "RAISE EXCEPTION 'DOCUMENT_TOLERANCE_APPEND_ONLY' USING ERRCODE = '55000';",
       "replacement": "RETURN NULL;",
       "test": {
@@ -151,7 +151,7 @@
     {
       "name": "p2p0-stored-default",
       "claim": "A company that never stored a revision reads zero tolerance: today's built-in behaviour.",
-      "file": "db/migrations/0150_document_tolerances.sql",
+      "file": "db/migrations/0148_document_tolerances.sql",
       "original": "NULL::text, '0'::text, true, 'storedDefault'::text;",
       "replacement": "NULL::text, '0'::text, false, 'storedDefault'::text;",
       "test": {
@@ -178,7 +178,7 @@
     {
       "name": "p2p0-never-rounded-over-receipt",
       "claim": "An over-receipt allowance finer than the stored scale is refused, never silently rounded.",
-      "file": "db/migrations/0150_document_tolerances.sql",
+      "file": "db/migrations/0148_document_tolerances.sql",
       "original": "\n     OR requested_over_receipt_percent <> round(requested_over_receipt_percent, 4) THEN",
       "replacement": " THEN",
       "test": {
@@ -195,7 +195,7 @@
     {
       "name": "p2p0-revoked-grant",
       "claim": "A withdrawn configure grant is refused at the put.",
-      "file": "db/migrations/0150_document_tolerances.sql",
+      "file": "db/migrations/0148_document_tolerances.sql",
       "original": "AND g.revoked_at IS NULL",
       "replacement": "AND true",
       "test": {
@@ -212,7 +212,7 @@
     {
       "name": "p2p0-revoked-role",
       "claim": "A member of a revoked role is refused at the put.",
-      "file": "db/migrations/0150_document_tolerances.sql",
+      "file": "db/migrations/0148_document_tolerances.sql",
       "original": "AND m.revoked_at IS NULL AND r.revoked_at IS NULL",
       "replacement": "AND m.revoked_at IS NULL",
       "test": {
@@ -229,7 +229,7 @@
     {
       "name": "p2p0-history-tenant-wall",
       "claim": "The history read sees only the trusted tenant and environment's rows.",
-      "file": "db/migrations/0150_document_tolerances.sql",
+      "file": "db/migrations/0148_document_tolerances.sql",
       "original": "WHERE (d.tenant_id, d.environment_id, d.company_id, d.setting_id) = (north_star_internal.trusted_tenant_id(),\n         north_star_internal.trusted_environment_id(), scope_company, setting)\n     AND north_star_internal.document_tolerance_member(scope_company, false)",
       "replacement": "WHERE (d.company_id, d.setting_id) = (scope_company, setting)\n     AND north_star_internal.document_tolerance_member(scope_company, false)",
       "test": {
@@ -246,7 +246,7 @@
     {
       "name": "p2p0-runtime-no-insert",
       "claim": "The runtime role holds no table INSERT grant. With one granted, row security still refuses the insert; the widened grant shows as a refusal other than permission denied.",
-      "file": "db/migrations/0150_document_tolerances.sql",
+      "file": "db/migrations/0148_document_tolerances.sql",
       "original": "REVOKE ALL ON platform.document_tolerances FROM PUBLIC, north_star_runtime;",
       "replacement": "REVOKE ALL ON platform.document_tolerances FROM PUBLIC, north_star_runtime;\nGRANT INSERT ON platform.document_tolerances TO north_star_runtime;",
       "test": {
@@ -263,7 +263,7 @@
     {
       "name": "p2p0-document-total-check",
       "claim": "A negative document-total limit is refused by storage.",
-      "file": "db/migrations/0150_document_tolerances.sql",
+      "file": "db/migrations/0148_document_tolerances.sql",
       "original": "CHECK (document_absolute_minor >= 0)",
       "replacement": "CHECK (true)",
       "test": {
@@ -280,7 +280,7 @@
     {
       "name": "p2p0-oversized-named",
       "claim": "A percentage too large for numeric(9,4) is refused by name, not by a raw database error.",
-      "file": "db/migrations/0150_document_tolerances.sql",
+      "file": "db/migrations/0148_document_tolerances.sql",
       "original": " OR numeric_value_out_of_range THEN",
       "replacement": " THEN",
       "test": {
@@ -322,7 +322,7 @@
     {
       "name": "p2p0-preset-recommended",
       "claim": "The Recommended label is stored only for the Recommended values.",
-      "file": "db/migrations/0150_document_tolerances.sql",
+      "file": "db/migrations/0148_document_tolerances.sql",
       "original": "WHEN requested_price_percent = 1 AND requested_line_absolute_minor = 500",
       "replacement": "WHEN true",
       "test": {
@@ -339,7 +339,7 @@
     {
       "name": "p2p0-preset-stored-default",
       "claim": "The storedDefault label is stored only for the stored default values.",
-      "file": "db/migrations/0150_document_tolerances.sql",
+      "file": "db/migrations/0148_document_tolerances.sql",
       "original": "AND requested_over_receipt_percent = 0 AND requested_hold_favourable THEN 'storedDefault'",
       "replacement": "AND requested_over_receipt_percent = 0 THEN 'storedDefault'",
       "test": {
@@ -356,7 +356,7 @@
     {
       "name": "p2p0-preset-default-price-on",
       "claim": "storedDefault is never stored for a company that turned the price check off.",
-      "file": "db/migrations/0150_document_tolerances.sql",
+      "file": "db/migrations/0148_document_tolerances.sql",
       "original": "WHEN requested_price_percent = 0 AND requested_line_absolute_minor IS NULL",
       "replacement": "WHEN requested_line_absolute_minor IS NULL",
       "test": {
@@ -373,7 +373,7 @@
     {
       "name": "p2p0-preset-default-no-amount",
       "claim": "storedDefault is never stored with an amount limit (line or document) set.",
-      "file": "db/migrations/0150_document_tolerances.sql",
+      "file": "db/migrations/0148_document_tolerances.sql",
       "original": "AND requested_document_absolute_minor IS NULL AND requested_absolute_currency IS NULL",
       "replacement": "",
       "test": {
@@ -390,7 +390,7 @@
     {
       "name": "p2p0-preset-recommended-over-receipt",
       "claim": "recommended is never stored with an over-receipt allowance.",
-      "file": "db/migrations/0150_document_tolerances.sql",
+      "file": "db/migrations/0148_document_tolerances.sql",
       "original": "AND requested_over_receipt_percent = 0 AND requested_hold_favourable THEN 'recommended'",
       "replacement": "AND requested_hold_favourable THEN 'recommended'",
       "test": {
@@ -407,7 +407,7 @@
     {
       "name": "p2p0-preset-recommended-favourable",
       "claim": "recommended is never stored with favourable differences passed.",
-      "file": "db/migrations/0150_document_tolerances.sql",
+      "file": "db/migrations/0148_document_tolerances.sql",
       "original": "AND requested_over_receipt_percent = 0 AND requested_hold_favourable THEN 'recommended'",
       "replacement": "AND requested_over_receipt_percent = 0 THEN 'recommended'",
       "test": {
@@ -424,7 +424,7 @@
     {
       "name": "p2p0-preset-recommended-currency",
       "claim": "recommended is never stored for a currency outside CURRENCY_MINOR_UNITS_V0.",
-      "file": "db/migrations/0150_document_tolerances.sql",
+      "file": "db/migrations/0148_document_tolerances.sql",
       "original": "AND requested_absolute_currency IN ('CAD', 'USD') ",
       "replacement": "",
       "test": {

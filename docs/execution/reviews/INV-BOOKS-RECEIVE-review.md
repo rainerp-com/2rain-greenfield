@@ -9,7 +9,7 @@ amendments 2, 12, 13, 14 and the 2026-12-11 ruling, X22 note (A7, A8, A12, A13, 
 agree"), migrations 0101, 0103, 0104, 0141, the TS diff, goods-receipt.ts, the gateway grant code, the test, fixture and
 both manifests.
 
-Paths: M = db/migrations/0148_stock_books_receive.sql, P = packages/postgres-provider/src/inventory-posting-service.ts,
+Paths: M = db/migrations/0146_stock_books_receive.sql, P = packages/postgres-provider/src/inventory-posting-service.ts,
 T = test/postgres/stock-books-receive.test.ts.
 
 ------------------------------------------------------------------

@@ -5,7 +5,7 @@
     {
       "name": "me3a-owned-company",
       "claim": "A company-owned kind's target belongs to the entry company (MR-7: the tenant-shared admission never applies to a company-owned kind).",
-      "file": "db/migrations/0147_ledger_dimensions.sql",
+      "file": "db/migrations/0145_ledger_dimensions.sql",
       "original": "AND legal_entity_id=$3 AND %I=$4 AND %I IS NULL',",
       "replacement": "AND $3::uuid IS NOT NULL AND %I=$4 AND %I IS NULL',",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "me3a-target-read",
       "claim": "A fresh dimension member needs the released get permission on its type in the entry company, owned or shared.",
-      "file": "db/migrations/0147_ledger_dimensions.sql",
+      "file": "db/migrations/0145_ledger_dimensions.sql",
       "original": "      AND north_star_internal.ledger_may(company,d#>>'{read,permissionId}',d#>>'{read,resourceId}')",
       "replacement": "      AND company IS NOT NULL",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "me3a-void-members",
       "claim": "A void never reads members->0 as the line's cost object. Mutated, the writer reads the class member as a cost object and throws ledger.costObjectUnavailable: the control kills on that thrown refusal (the void cannot post), not on a bucket assertion.",
-      "file": "db/migrations/0148_stock_books_receive.sql",
+      "file": "db/migrations/0146_stock_books_receive.sql",
       "original": "ELSE north_star_internal.ledger_dimension_split(s.members) END",
       "replacement": "ELSE jsonb_build_object('costObject',s.members->0) END",
       "test": {
@@ -61,7 +61,7 @@
     {
       "name": "me3a-cost-member",
       "claim": "X21's cost-object P&L reads the costObject member of a multi-kind set, wherever it sorts.",
-      "file": "db/migrations/0147_ledger_dimensions.sql",
+      "file": "db/migrations/0145_ledger_dimensions.sql",
       "original": "jsonb_path_query_first(s.members,'$[*] ? (@.dimensionId == \"costObject\")')",
       "replacement": "s.members->0",
       "test": {
@@ -78,7 +78,7 @@
     {
       "name": "me3a-x21-bytes",
       "claim": "A cost-object-only line keeps X21's legs, digest and set; a line keeps every declared kind.",
-      "file": "db/migrations/0148_stock_books_receive.sql",
+      "file": "db/migrations/0146_stock_books_receive.sql",
       "original": "CASE WHEN line ? 'costObject' THEN jsonb_build_object('costObject',line->'costObject') ELSE '{}'::jsonb END ||",
       "replacement": "CASE WHEN line ? 'costObject' THEN jsonb_build_object('dimensions',jsonb_build_array(line->'costObject')) ELSE '{}'::jsonb END ||",
       "test": {
@@ -122,7 +122,7 @@
     {
       "name": "me3a-namesake-kernel",
       "claim": "The writer's target read for a kind is keyed on (dimension ID, entity), never on the dimension ID alone (finding 1, kernel side).",
-      "file": "db/migrations/0147_ledger_dimensions.sql",
+      "file": "db/migrations/0145_ledger_dimensions.sql",
       "original": "WHERE d->>'dimensionId'=dimension AND d->>'entityId'=entity AND dimension <> 'costObject'",
       "replacement": "WHERE d->>'dimensionId'=dimension AND entity IS NOT NULL AND dimension <> 'costObject'",
       "test": {
@@ -139,7 +139,7 @@
     {
       "name": "me3a-void-digest",
       "claim": "A void's legs and inputs_digest carry every dimension member, not only the cost object (amendment 9, finding 2).",
-      "file": "db/migrations/0147_ledger_dimensions.sql",
+      "file": "db/migrations/0145_ledger_dimensions.sql",
       "original": "WHERE m->>'dimensionId' <> 'costObject' HAVING count(*) > 0),'{}'::jsonb)",
       "replacement": "WHERE false HAVING count(*) > 0),'{}'::jsonb)",
       "test": {
@@ -156,7 +156,7 @@
     {
       "name": "me3a-set-order",
       "claim": "A set's members are strictly sorted by dimension ID, so one kind appears once (claim 2).",
-      "file": "db/migrations/0147_ledger_dimensions.sql",
+      "file": "db/migrations/0145_ledger_dimensions.sql",
       "original": "OR (i > 1 AND NOT (members->((i-2)::integer)->>'dimensionId') COLLATE \"C\" < (m->>'dimensionId') COLLATE \"C\")),false)",
       "replacement": "OR (i > 1 AND false)),false)",
       "test": {
@@ -173,7 +173,7 @@
     {
       "name": "me3a-dimension-role",
       "claim": "Only an income or expense line on its own role carries a dimension, refused by name as ledger.dimensionRole (claim 2). With this check removed the 0102 trigger ledger_dimension_role_guard still refuses the line (as ledger.costObjectRole): the control reds on the answer code, not on an admitted line.",
-      "file": "db/migrations/0148_stock_books_receive.sql",
+      "file": "db/migrations/0146_stock_books_receive.sql",
       "original": "IF line ? 'dimensions' AND (acct.role_class NOT IN ('income','expense')",
       "replacement": "IF line ? 'dimensions' AND false AND (acct.role_class NOT IN ('income','expense')",
       "test": {
@@ -190,7 +190,7 @@
     {
       "name": "me3a-kind-entity",
       "claim": "A member's entity must be its declared kind's entity, refused by name as ledger.dimensionKind (finding 3d). Loosened, the keyed target read still refuses (ledger.dimensionUnavailable): the control reds on the answer code, not on an admitted member.",
-      "file": "db/migrations/0148_stock_books_receive.sql",
+      "file": "db/migrations/0146_stock_books_receive.sql",
       "original": "AND d->>'entityId'=member->>'entityId')",
       "replacement": "AND member->>'entityId' IS NOT NULL)",
       "test": {
@@ -207,7 +207,7 @@
     {
       "name": "me3a-intern-order",
       "claim": "Sets intern in member-text order, so opposite line orders never deadlock (claim 6, forced race).",
-      "file": "db/migrations/0148_stock_books_receive.sql",
+      "file": "db/migrations/0146_stock_books_receive.sql",
       "original": "FROM jsonb_array_elements(accepted) leg WHERE leg ? 'costObject' OR leg ? 'dimensions') members ORDER BY m::text COLLATE \"C\" LOOP",
       "replacement": ", (leg->>'n')::integer AS k FROM jsonb_array_elements(accepted) leg WHERE leg ? 'costObject' OR leg ? 'dimensions') members ORDER BY k LOOP",
       "test": {
@@ -224,7 +224,7 @@
     {
       "name": "me3a-preview-digest",
       "claim": "The manual journal's posting digest covers every dimension member (claim 7).",
-      "file": "db/migrations/0147_ledger_dimensions.sql",
+      "file": "db/migrations/0145_ledger_dimensions.sql",
       "original": "jsonb_build_array(company,draft_id,revision,civil,currency,lines)::text",
       "replacement": "jsonb_build_array(company,draft_id,revision,civil,currency,(SELECT jsonb_agg(x - 'dimensions') FROM jsonb_array_elements(lines) x))::text",
       "test": {
@@ -241,7 +241,7 @@
     {
       "name": "me3a-archived-owned",
       "claim": "A company-owned kind's target must be unarchived (amendment 10, finding 3e).",
-      "file": "db/migrations/0147_ledger_dimensions.sql",
+      "file": "db/migrations/0145_ledger_dimensions.sql",
       "original": "AND legal_entity_id=$3 AND %I=$4 AND %I IS NULL',",
       "replacement": "AND legal_entity_id=$3 AND %I=$4 AND (%I IS NULL OR true)',",
       "test": {
@@ -258,7 +258,7 @@
     {
       "name": "me3a-archived-shared",
       "claim": "A tenant-shared kind's target must be unarchived (amendment 10, finding 3e).",
-      "file": "db/migrations/0147_ledger_dimensions.sql",
+      "file": "db/migrations/0145_ledger_dimensions.sql",
       "original": "AND $3::uuid IS NOT NULL AND %I=$4 AND %I IS NULL',",
       "replacement": "AND $3::uuid IS NOT NULL AND %I=$4 AND (%I IS NULL OR true)',",
       "test": {

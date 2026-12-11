@@ -4,7 +4,7 @@ Run in a private git-archive copy, node called directly, one PostgreSQL containe
 all 19 manifest controls replayed by hand, 11 inverse mutations, 25 probes. Scratch tree restored; no container left behind.
 
 FIXED (all seven findings and both ruling items)
-1. Finding 1 / ruling 1 fixed: the caller can no longer send a preset label. db/migrations/0150_document_tolerances.sql:105-108 (no preset
+1. Finding 1 / ruling 1 fixed: the caller can no longer send a preset label. db/migrations/0148_document_tolerances.sql:105-108 (no preset
    parameter), :118-125 (label worked out from the values), :149 (stored). packages/postgres-provider/src/document-tolerance-settings.ts:138-144.
    The lane's own subtest (test:589, :592) shows the old attack values (100 %, over-receipt 100 %) read "custom". My probes: price check off (null) with the rest default reads "custom";
    EUR 500 reads "custom"; "1.0000" reads "recommended"; "0.0" reads "storedDefault". The label matches the values in every case tried.

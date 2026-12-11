@@ -5,7 +5,7 @@ import { CURRENCY_MINOR_UNITS_V0 } from './constants.js';
  * design read's amendment 5): a company's owner limits for one setting ID, the
  * stored default every company reads until it stores a revision, and the
  * one-click Recommended preset. Storage and the governed put are
- * `db/migrations/0150_document_tolerances.sql`; the match engine (P2P-1
+ * `db/migrations/0148_document_tolerances.sql`; the match engine (P2P-1
  * `match-variance.ts`) evaluates them, with the same field names.
  *
  * Meaning of a limit: `null` = the check is off; `'0'` / `0n` = any

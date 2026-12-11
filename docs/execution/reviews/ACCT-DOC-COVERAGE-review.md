@@ -8,7 +8,7 @@ belongs to another branch, so a local run would be mixed-tree evidence). The rec
 FINDINGS
 
 1. MUST FIX. A withheld row still names the document through its seek.
-   db/migrations/0149_ledger_posting_coverage.sql:109-111; packages/postgres-provider/src/ledger-posting-coverage.ts:27-32, 108;
+   db/migrations/0147_ledger_posting_coverage.sql:109-111; packages/postgres-provider/src/ledger-posting-coverage.ts:27-32, 108;
    test/postgres/ledger-posting-coverage.test.ts:608-616.
    Wrong: the withheld branch emits 'seek' = [currency, day, entity, record::text]. That is the type, the record ID and the date,
    the three things claim 8 and amendment 4 say a reader without the type's read grant must not get. The provider passes it through
@@ -26,7 +26,7 @@ FINDINGS
    row; add a control that puts s.record::text back into the withheld seek and bind it to that message.
 
 2. MUST FIX. The 10 000 budget counts every issued document the company ever had, so "narrow" can never be narrowed.
-   db/migrations/0149_ledger_posting_coverage.sql:56, 70-71, 81-83; test :661-693.
+   db/migrations/0147_ledger_posting_coverage.sql:56, 70-71, 81-83; test :661-693.
    Wrong: the inner scan has no date predicate. LIMIT $11 is applied to all issued rows of the type in the company; the window is
    applied afterwards, in the aggregate FILTER on line 56. The comment on line 81 says so. Amendment 5 says "past its limit the
    read answers narrow": an answer that tells the reader to ask for less must be satisfiable by asking for less.
@@ -41,7 +41,7 @@ FINDINGS
    LIMIT. Note in the record that the scan is still per-company (an index on the date column is a later performance packet).
 
 3. FIX. The period rules the record decides have no discriminating test and no control.
-   db/migrations/0149_ledger_posting_coverage.sql:51-52, 56, 58-60; test :630-659; test/evidence/ACCT-DOC-COVERAGE.expected-red.json.
+   db/migrations/0147_ledger_posting_coverage.sql:51-52, 56, 58-60; test :630-659; test/evidence/ACCT-DOC-COVERAGE.expected-red.json.
    a. "A record with neither is counted in every period" (line 56, `r.day IS NULL OR`) is never exercised. The only noDisposition
       subtest (:489-507) uses a fee note, which has a document date. Delete `r.day IS NULL OR` and all 11 subtests stay green;
       an imported credit note with no disposition then vanishes from every window, which is design red (a) again.
