@@ -45,7 +45,7 @@ dated the day before books start, never after the seal; a later payment cannot l
 - Create's confirmed amount differing from the stored balance refuses `openItemCarryIn.amountMismatch` (adopt: `adoptMismatch`).
 - Adopt admits an open or partially settled item (a pre-start payment may already have applied).
 - Tests write the executor's transaction by hand (OO-2b's); only the grant-receipt trigger is off, in that test database.
-- 30 inherited controls whose text 0142 redefines (writer, void path, deferred check) now mutate 0142's copy (as CORE did).
+- 30 inherited controls on text 0142 redefines now mutate 0142's copy (as CORE did); `7b323c82` (after head) is one of them.
 - `stock-ledger-gates` dates its `opening` origin-claim probe C (rule 2b would refuse it first otherwise).
 - Amendment 8 (adopted void withdraws its tax): the void executor's `open_item_withdraw_tax` already does; no kernel change.
 - Amendment 19: own currency only until GL-CLOSE-FX FX-1. Pre-tenant (ADR-0066): additive; a refusal is a re-baseline.
@@ -76,5 +76,5 @@ dated the day before books start, never after the seal; a later payment cannot l
 - OO-4: red 12 (no tax leg) on a taxed built-in type; here the fixture type is untaxed and the entry has two lines by construction.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"OO-1","base":"da16cb7bbf59a12a18391d945a19abd46c4c7559","head":"7b323c82e6cbb8c1cda0cdedc0b60d533c9b59a0","changedPaths":["db/migrations/0142_open_item_carry_in.sql","db/schema.snapshot.json","test/architecture/expected-red-live-target.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/ACCOUNTING-1-s1a-i.expected-red.json","test/evidence/ACCOUNTING-1-s1a-ii.expected-red.json","test/evidence/G12-DOCUMENT-POST-s1.expected-red.json","test/evidence/OO-1.expected-red.json","test/evidence/X2-POSTING-WORKFLOWS.expected-red.json","test/evidence/X21-S1-COST-OBJECT.expected-red.json","test/evidence/X22-S1A-GATES.expected-red.json","test/helpers/open-item-fixture.ts","test/postgres/open-item-carry-in.test.ts","test/postgres/open-item-posting.test.ts","test/postgres/stock-ledger-gates.test.ts"],"symbols":[]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"OO-1","base":"da16cb7bbf59a12a18391d945a19abd46c4c7559","head":"dbe597b3488b7e13d2939e13a9f4c3b527bb9392","changedPaths":["db/migrations/0142_open_item_carry_in.sql","db/schema.snapshot.json","test/architecture/expected-red-live-target.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/ACCOUNTING-1-s1a-i.expected-red.json","test/evidence/ACCOUNTING-1-s1a-ii.expected-red.json","test/evidence/G12-DOCUMENT-POST-s1.expected-red.json","test/evidence/OO-1.expected-red.json","test/evidence/X2-POSTING-WORKFLOWS.expected-red.json","test/evidence/X21-S1-COST-OBJECT.expected-red.json","test/evidence/X22-S1A-GATES.expected-red.json","test/helpers/open-item-fixture.ts","test/postgres/open-item-carry-in.test.ts","test/postgres/open-item-posting.test.ts","test/postgres/stock-ledger-gates.test.ts"],"symbols":[]}
 ```
