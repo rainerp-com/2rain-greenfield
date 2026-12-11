@@ -5,6 +5,7 @@ import test from 'node:test';
 import { COMPANY, type AgentWorld } from '../agent/agent-world.js';
 import { composedApplicationSeed } from '../../packages/domain/src/app/seed.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
+import { stockReceipts } from '../helpers/stock-books-fixture.js';
 
 test(
   'X22 company cutover and stock movement completeness',
@@ -12,20 +13,22 @@ test(
   async (t) => {
     await withStockDocuments(
       false,
-      async ({
-        pool,
-        scope,
-        world,
-        field,
-        review,
-        post,
-        runtime,
-        manager,
-        ns,
-        table,
-        location,
-        item,
-      }) => {
+      async (stockWorld) => {
+        const {
+          pool,
+          scope,
+          world,
+          field,
+          review,
+          post,
+          runtime,
+          manager,
+          ns,
+          table,
+          location,
+          item,
+          master,
+        } = stockWorld;
         const db = await pool.connect(),
           writer = await pool.connect();
         const asset = randomUUID(),
@@ -277,10 +280,12 @@ test(
             ).outcome,
             'succeeded',
           );
-          await db.query(
-            "UPDATE platform.inventory_posting_configurations SET negative_stock='allowWithFlag',revision=revision+1 WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3)",
-            keys,
-          );
+          // An enrolled company keeps negative stock refused (INV-BOOKS-RECEIVE): stock the source by a receipt.
+          const stocked = await stockReceipts(
+            stockWorld,
+            await master('party'),
+          ).receive([{ quantity: '100', unitCost: '1' }], COMPANY);
+          assert.equal(stocked.result.outcome, 'succeeded');
 
           await t.test(
             'a transfer with two facts and no outcome rolls back',
@@ -350,8 +355,8 @@ test(
                 `SELECT o.disposition,array_agg(m.effect ORDER BY m.effect) AS effects,sum(m.quantity_delta)=0 AS neutral
           FROM platform.inventory_movement_facts m JOIN platform.stock_accounting_obligations b USING(tenant_id,environment_id,company_id,transaction_id)
           JOIN platform.stock_accounting_outcomes o USING(tenant_id,environment_id,company_id,transaction_id)
-          WHERE (m.tenant_id,m.environment_id,m.company_id)=($1,$2,$3) GROUP BY o.transaction_id,o.disposition`,
-                keys,
+          WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=($1,$2,$3,$4) GROUP BY o.transaction_id,o.disposition`,
+                [...keys, reviewed.review.input.recordId],
               );
               assert.deepEqual(result.rows, [
                 {
@@ -363,8 +368,8 @@ test(
               assert.equal(
                 (
                   await db.query(
-                    'SELECT FROM platform.ledger_entries WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)',
-                    keys,
+                    'SELECT FROM platform.ledger_entries WHERE (tenant_id,environment_id,company_id,record_id)=($1,$2,$3,$4)',
+                    [...keys, reviewed.review.input.recordId],
                   )
                 ).rowCount,
                 0,

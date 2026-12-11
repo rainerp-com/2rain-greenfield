@@ -1871,6 +1871,23 @@ export class PostgresInventoryPostingService {
                   : line.transactionLineId,
           ]),
         );
+        // INV-BOOKS-RECEIVE: the receipt's actual cost is part of what was confirmed.
+        const receiptCosts = new Map(
+          posting.command.lines.flatMap((line) =>
+            'costStatus' in line
+              ? [
+                  [
+                    line.transactionLineId,
+                    {
+                      costStatus: line.costStatus,
+                      unitCost: line.unitCost,
+                      currency: line.currency,
+                    },
+                  ] as const,
+                ]
+              : [],
+          ),
+        );
         const review = {
           transaction: parsed.transactionId,
           sourceId: parsed.sourceId,
@@ -1901,6 +1918,7 @@ export class PostgresInventoryPostingService {
                 location: m.locationId,
                 quantity: m.quantityDelta,
                 reversal: m.reversalOfMovementId,
+                ...receiptCosts.get(m.transactionLineId),
               },
             ]),
           ),
@@ -10764,6 +10782,18 @@ function baseUnitImmutableDetails(
   });
 }
 
+/** INV-BOOKS-RECEIVE refusals: nothing commits, and the person reads why. */
+const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
+  'stockAccounting.costHoldRefused':
+    'Enter the actual unit cost and one known currency for every line before receiving into the books.',
+  'stockAccounting.partialReversal':
+    'Reverse the whole original receipt, every line at its full quantity.',
+  'stockAccounting.heldReversal':
+    'Release the original receipt into the books before reversing it.',
+  'stockAccounting.costOrder':
+    'A later valued stock movement of this item is already in the books.',
+};
+
 export function translateInventoryPostingError(error: unknown): unknown {
   if (error instanceof InventoryPostingError) return error;
   const code = postgresCode(error);
@@ -10784,6 +10814,12 @@ export function translateInventoryPostingError(error: unknown): unknown {
       'This company has enrolled in stock accounting. Valued stock posting is unavailable.',
     );
   }
+  const booksRefusal =
+    code === 'P0001'
+      ? STOCK_BOOKS_REFUSALS[String(postgresErrorProperty(error, 'message'))]
+      : undefined;
+  if (booksRefusal)
+    return postingError('INVENTORY_STOCK_ACCOUNTING_REFUSED', booksRefusal);
   if (
     code === 'P0001' &&
     postgresErrorProperty(error, 'message') === 'INVENTORY_BASE_UNIT_IMMUTABLE'
