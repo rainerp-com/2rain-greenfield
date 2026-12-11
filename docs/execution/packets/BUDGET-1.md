@@ -3,12 +3,10 @@
 Status: STOP (c) — surface-grammar debt ratchet red (Books 23 -> 43); everything else BUILT (review owed; full CI rides a train)
 CI tier: full (pending)
 
-Record half only (GL-CLOSE-FX design note §4 M-BUDGET; design read amendments 1-3 and 21; orchestrator ruling 2026-12-11).
-Branch `packet/BUDGET-1` from `origin/packet/TRAIN-3` `5ea65f0fd`. No migration, no rung, no kernel slot, no Critical path
-(`db/migrations/**`, the names baseline and engines manifest untouched). Composed release: one additive lineage entry.
+Record half (GL-CLOSE-FX §4 M-BUDGET; design read amendments 1-3, 21; ruling 2026-12-11). From `packet/TRAIN-3` `5ea65f0fd`.
+No migration, rung, kernel slot or Critical path. Composed release: one additive lineage entry.
 
 ## Stop (one, on the STOP list (c): a red the lane cannot make green honestly)
-
 `test/architecture/surface-grammar-conformance.test.ts` "compiled production modules match the reviewed surface-grammar
 debt baseline" (and its two ratchet reds) read Books 43 against baseline 23. The +20 are all SG003/SG009 on the budget's
 six generic surfaces: `childTables` and `activity` missing on detail and form, `savedViews` on the two lists — the same
@@ -40,9 +38,8 @@ Books' surfaces, which changes runtime rendering (activity/contact access, child
 
 - Period is a 12-option choice relative to the fiscal year (the integer year it starts; the company's fiscal start
   month places period 1): bounded and exact, no free date to validate.
-- Currency is a header field (3 letters, as the journal draft's); the "actual" reader that ties it to home currency is
-  the read half (amendment 21). Scale 2 is the minor unit of every catalog currency (CAD, EUR, USD).
-- Amounts are signed (a planned credit is negative); duplicate (account, cost object, period) lines are allowed and sum.
+- Currency is a header field (as the journal draft's); tying it to home currency is the read half. Scale 2 = the minor
+  unit of every catalog currency (CAD, EUR, USD). Amounts are signed; duplicate lines are allowed and sum.
 - Revision is a new Draft budget; the old one is Superseded by hand. Copy-on-revise and import are not built: DocGen
   copies tenant-built types only and record import is a surface binding no first-party record uses yet; each would raise
   a reader rung on the composed release. Filed below.
@@ -50,13 +47,9 @@ Books' surfaces, which changes runtime rendering (activity/contact access, child
 - `budget.ts` registered in the predicate-dispatch tripwire beside `draft.ts` (it builds guards, evaluates none).
 - Re-pinned measurements: composed-app digests (booking-slot v1/v2 fixtures, X9 release root), machine list, census
   184 operations / 226 plain edits / classes, inventory-contract golden, surfaces 128, navigation destinations 25.
-- AI limits (amendment 3): budget approval by the assistant follows the generic rules (Approve is o0/none); an owner
-  setting waits for AI-EMPLOYEE `ai_settings`. Filed.
 
 ## Controls (`test/evidence/BUDGET-1.expected-red.json`, all four killed and restored locally)
-
-- budget-amount-cent -> claim 2 · budget-approved-frozen -> claim 4 · budget-never-posts -> claim 3 ·
-  budget-approve-permission -> claim 5.
+budget-amount-cent -> 2 · budget-approved-frozen -> 4 · budget-never-posts -> 3 · budget-approve-permission -> 5.
 
 ## Gates (local, this sandbox)
 
@@ -70,16 +63,16 @@ Books' surfaces, which changes runtime rendering (activity/contact access, child
 
 ## Test it yourself
 
-1. `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/ledger-budget.test.ts` — 5 passing.
-2. `node --import tsx --test test/unit/bookkeeping-budget.test.ts` — 6 passing.
-3. `node test/helpers/expected-red.mjs run --manifest test/evidence/BUDGET-1.expected-red.json` — 4 killed, restored.
-4. In the app: Books -> Budgets -> New: name, fiscal year 2026, CAD; add a line 5100, Period 1, 1200.55; try 10.005
+1. `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/ledger-budget.test.ts` — 5 passing; and
+   `node --import tsx --test test/unit/bookkeeping-budget.test.ts` — 6 passing.
+2. `node test/helpers/expected-red.mjs run --manifest test/evidence/BUDGET-1.expected-red.json` — 4 killed, restored.
+3. In the app: Books -> Budgets -> New: name, fiscal year 2026, CAD; add a line 5100, Period 1, 1200.55; try 10.005
    (refused); Approve; editing the name or a line is now refused.
 
 ## Filed
 
 - Revise-by-copy and budget import (amendment 21) need a first-party copy and import binding; not built here.
-- Budget approval by the assistant as an owner setting waits for AI-EMPLOYEE `ai_settings` (amendment 3).
+- Budget approval by the assistant (today generic o0/none) as an owner setting waits for AI-EMPLOYEE `ai_settings`.
 - Plan vs actual (the read half) waits for ACCT-STATEMENTS-1's general report form (amendment 21).
 
 ```record-claim
