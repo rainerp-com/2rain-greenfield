@@ -117,6 +117,11 @@
         },
         {
           "file": "test/unit/match-variance.test.ts",
+          "name": "the digest moves with each field it binds, one field at a time",
+          "expected": "the edit did not reach expectedDiscountPercent"
+        },
+        {
+          "file": "test/unit/match-variance.test.ts",
           "name": "property: 10,000 random documents agree with the oracle line by line, and the sum identity holds exactly",
           "expected": "expected l"
         }
@@ -312,8 +317,8 @@
         },
         {
           "file": "test/unit/match-variance.test.ts",
-          "name": "property: 10,000 random documents agree with the oracle line by line, and the sum identity holds exactly",
-          "expected": "document limit hold at the limit"
+          "name": "the document limit never nets: an undercharge does not offset an overcharge, whatever the favourable setting",
+          "expected": "each sum exactly at the document limit held"
         }
       ]
     },

@@ -288,6 +288,7 @@ test('the document limit never nets: an undercharge does not offset an overcharg
       }),
     ).outcome,
     'within',
+    'each sum exactly at the document limit held',
   );
   // Favourable holds on: an undercharge beyond the limit holds on its own sum.
   assert.deepEqual(
@@ -722,32 +723,52 @@ test('the digest moves with each field it binds, one field at a time', () => {
   // rounded amount, so only the edited field moves.
   const tiny = (extra: Partial<Draft> = {}, lineId = 't') =>
     goods(lineId, '0.001', '1.00', '1.00', extra);
-  const alone = (draft: Draft) => {
+
+  type Shown =
+    | 'lineId'
+    | 'quantity'
+    | 'unitPrice'
+    | 'discountPercent'
+    | 'expectedUnit'
+    | 'expectedDiscountPercent';
+  const alone = (draft: Draft, field?: Shown, value?: string) => {
     const result = evaluated(doc([draft]));
+    const [line] = result.lines;
     assert.deepEqual(
-      [result.lines[0]!.chargedMinor, result.lines[0]!.expectedMinor],
+      [line!.chargedMinor, line!.expectedMinor],
       [0n, 0n],
       'the tiny line moved a rounded amount',
     );
+    // The edit reached the result: only the digest is under test below.
+    if (field !== undefined)
+      assert.equal(line![field], value, `the edit did not reach ${field}`);
     return result.varianceDigest;
   };
   const tinyBase = alone(tiny());
-  const edits: readonly [Draft, string][] = [
-    [tiny({}, 'u'), 'a line ID edit kept the approved digest'],
+  const edits: readonly [Draft, Shown, string, string][] = [
+    [tiny({}, 'u'), 'lineId', 'u', 'a line ID edit kept the approved digest'],
     [
       { ...tiny(), quantity: '0.002' },
+      'quantity',
+      '0.002',
       'a lone quantity edit kept the approved digest',
     ],
     [
       tiny({ unitPrice: '1.01' }),
+      'unitPrice',
+      '1.01',
       'a lone line price edit kept the approved digest',
     ],
     [
       tiny({ discountPercent: '1' }),
+      'discountPercent',
+      '1',
       'a line discount edit kept the approved digest',
     ],
     [
       tiny({ order: { lineId: 'o-t', unitPrice: '1.01', currency: 'CAD' } }),
+      'expectedUnit',
+      '1.01',
       'an expected price edit kept the approved digest',
     ],
     [
@@ -759,11 +780,13 @@ test('the digest moves with each field it binds, one field at a time', () => {
           currency: 'CAD',
         },
       }),
+      'expectedDiscountPercent',
+      '1',
       'an order discount edit kept the approved digest',
     ],
   ];
-  for (const [draft, message] of edits)
-    assert.notEqual(alone(draft), tinyBase, message);
+  for (const [draft, field, value, message] of edits)
+    assert.notEqual(alone(draft, field, value), tinyBase, message);
   // Only the line variances differ: the same lines at 2 and 3 minor digits.
   const pair = [
     goods('a', '1', '1.0051', '1.0049'),
