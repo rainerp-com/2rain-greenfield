@@ -1,7 +1,7 @@
 # CUSTOMIZE-FORMS-1 — the owner wires a linked step, lines that take stock and a rate plan binding by screen form or by asking the AI drafter
 
-Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48622158474 (green on 9fdc4dfa)
+Status: AMENDED (on TRAIN-3; full CI rides an integration train)
+CI tier: full (pending)
 
 LIGHT mode (one code review after). Not Critical by pathspec: no migration, no grant SQL, no new runtime behaviour, no new rung. Closes item 4 of `RENTAL-CUSTOMIZE-GAPS.md` ("What still blocks the walkthrough", packet/WALKTHROUGH-REAUDIT-1) for the three members on the walkthrough's path. Stops taken: none.
 
@@ -46,6 +46,19 @@ None: no silent-harm claim (the catalog only narrows what apply and the compiler
 - `declareDocumentGeneration` and `addBookingSlotTasks` keep their dated exceptions (item 4's other two, not chartered here).
 - A capped live eval run for the three kinds; no browser walkthrough or screenshots in this packet.
 - Removing a linked step (`remove: true`) has no form or drafter entry.
+
+## Integration onto TRAIN-3
+
+- `origin/packet/TRAIN-3` `c3910fd26` merged (two parents); the train's drop `c1b5c1d1c` reverted back. Before TRAIN-3:
+  full CI 48622158474 green on `9fdc4dfa`.
+- Re-recorded fab-project-discovery B15, B15b (`declareLineStock`) and B26 (`bindRatePlan`): drafter coverage false ->
+  true. Cause: CUSTOMIZE-FORMS-1 (its own drafter entries). `FAB-PROJECT-GAPS.md` drafter column follows.
+- `customize-forms` linked-step pin admits `_return` beside `_start`. Cause: LINKED-STEP-S2 (TRAIN-2) makes Return a
+  linkable operation; the catalog reads it through `linkableBooking`, as claim 2 says.
+- DIST S08, I04 (drafter coverage, same cause): `dist-discovery` is not on this base (DIST-AUDIT-1 was dropped from
+  TRAIN-3), so they are owed by the train that carries both packets.
+- Gates on TRAIN-3 (local): typecheck, eslint, prettier, regen-shared --check; test:unit 1552/1552; fab-project 49/49;
+  customize-forms 10/10; rental-customize-discovery 52/52, slowest step 43.6 s (limit 90 s). No PostgreSQL file owned.
 
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"CUSTOMIZE-FORMS-1","base":"931bf915821b857dbbb973df0be6e1b4deb64cfd","head":"f43e9c53e7dac8297b18331e4ee3471c47a3818b","changedPaths":["apps/web/src/customize-screen.ts","docs/execution/audits/RENTAL-CUSTOMIZE-GAPS.md","package.json","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/ai-draft.ts","packages/customization/src/billing-binding-draft.ts","packages/customization/src/index.ts","packages/customization/src/line-stock-draft.ts","packages/customization/src/linked-step.ts","packages/customization/src/relation-labels.ts","packages/customization/src/targets.ts","test/agent/build-eval-cases.ts","test/architecture/repository-hygiene.test.ts","test/helpers/reachability-producers.ts","test/unit/customization-ai-draft-gates.test.ts","test/unit/customize-forms.test.ts","test/unit/rental-customize-discovery.test.ts"],"symbols":[{"path":"packages/customization/src/linked-step.ts","name":"linkedStepTargets"},{"path":"packages/customization/src/linked-step.ts","name":"draftLinkedStep"},{"path":"packages/customization/src/line-stock-draft.ts","name":"lineStockTargets"},{"path":"packages/customization/src/line-stock-draft.ts","name":"draftLineStock"},{"path":"packages/customization/src/billing-binding-draft.ts","name":"ratePlanBindingTargets"},{"path":"packages/customization/src/billing-binding-draft.ts","name":"draftRatePlanBinding"},{"path":"packages/customization/src/relation-labels.ts","name":"relationLabels"}]}
