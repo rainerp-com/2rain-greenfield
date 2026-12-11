@@ -82,7 +82,18 @@ export function declareStructure(
   if (isLineEntity(authored, patch.recordType))
     return invalid(STRUCTURE_APPLY_SENTENCES.isLineTable);
   const recordLabel = String(host.label);
-  const parent = relations.find((r) => r.relationId === patch.lines);
+  // `lines` absent (the drafter's shape): the lines table the child link sits on.
+  const childSource = targetOf(
+    relations.find((r) => r.relationId === patch.child)?.sourceEntity,
+  );
+  const parent = relations.find((r) =>
+    patch.lines !== undefined
+      ? r.relationId === patch.lines
+      : r.ownership === 'parentScopedChild' &&
+        targetOf(r.sourceEntity) === childSource &&
+        targetOf(r.targetEntity) === patch.recordType &&
+        active(r),
+  );
   if (
     !active(parent) ||
     parent.ownership !== 'parentScopedChild' ||
@@ -162,7 +173,7 @@ export function declareStructure(
     bindingVersion: STRUCTURE_BINDING_VERSION,
     entity: patch.recordType,
     lineEntity: lineEntityId,
-    lines: patch.lines,
+    lines: String(parent.relationId),
     child: patch.child,
     title: title.fieldId,
     quantity: patch.quantity,

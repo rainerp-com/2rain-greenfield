@@ -298,7 +298,8 @@ export const DRAFTER_KINDS = {
   declareStructure: {
     input: member('declareStructure'),
     guidance: STRUCTURE_DRAFTER_GUIDANCE,
-    hidden: ['rollUp'],
+    // `lines` is an object in another kind's member: one key, one type.
+    hidden: ['lines', 'rollUp'],
   },
   addRecordTemplateBindingRevision: {
     input: z.strictObject({

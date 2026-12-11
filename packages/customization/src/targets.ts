@@ -10,6 +10,7 @@ import {
   type TimeClockRulesChoices,
 } from './time-clock.js';
 import { workLogTargets, type WorkLogTarget } from './work-log.js';
+import { structureTargets, type StructureTarget } from './structure.js';
 import type { CustomizationPatch } from './patch.js';
 import {
   customerUploadTargets,
@@ -131,6 +132,8 @@ export interface TimeEntriesOffer {
 export interface CustomizationTargets {
   /** WORK-LOG §5.3: record types that may carry a work log. */
   readonly workLogs?: readonly WorkLogTarget[];
+  /** BOM-3a: record types whose lines can contain another list. */
+  readonly structures?: readonly StructureTarget[];
   /** TIME-CLOCK: record types that may record time, and the rules in force. */
   readonly timeEntries?: readonly TimeEntriesOffer[];
   readonly timeClockRules?: TimeClockRulesChoices | null;
@@ -1232,6 +1235,7 @@ export function customizationTargets(definition: {
     ...(customerLinkTargets.length ? { customerLinkTargets } : {}),
     ...timeClockOffers(definition),
     ...workLogOffers(definition),
+    ...structureOffers(definition),
     ...uploadTargets(definition),
     ...(documentTemplateTargets.length > 0 ? { documentTemplateTargets } : {}),
     ...(metricLists.length ? { metricLists } : {}),
@@ -1346,6 +1350,14 @@ function timeClockOffers(definition: unknown): {
         }
       : null,
   };
+}
+
+/** BOM-3a: the record types "Lines can contain another list" offers. */
+function structureOffers(definition: unknown): {
+  structures?: readonly StructureTarget[];
+} {
+  const offered = structureTargets(definition);
+  return offered.length ? { structures: offered } : {};
 }
 
 /** WORK-LOG §5.3: the Customize entries for a work log, from the definition. */

@@ -132,6 +132,7 @@ interface CustomizationStatus {
 }
 interface CustomizationTargets {
   readonly workLogs?: ServiceTargets['workLogs'];
+  readonly structures?: ServiceTargets['structures'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
   readonly timeClockRules?: ServiceTargets['timeClockRules'];
   readonly journalCostObjectTargets?: NonNullable<
@@ -470,6 +471,12 @@ export async function renderCustomizeScreen(
         return page(
           'Add validation',
           validationForm(await loadTargets(), validation),
+        );
+      const structure = url.searchParams.get('structure');
+      if (structure)
+        return page(
+          'Lines can contain another list',
+          structureForm(await loadTargets(), structure),
         );
       const ratio = url.searchParams.get('ratio');
       if (ratio)
@@ -936,6 +943,7 @@ function overviewGroups(
         metricPicker(targets),
         calculatedDisplaySelector(targets),
         ratioSelector(targets),
+        structureSelector(targets),
       ].join(''),
     },
     {
@@ -1292,6 +1300,44 @@ function calculatedDisplayForm(
     )
     .join('');
   return `${pageHeading('Add a calculated display field to ' + target.label)}<form class="panel" method="post" data-customize-form="calculatedDisplay"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addCalculatedDisplayField"><input type="hidden" name="surface" value="${escapeHtml(surface)}"><label>Field name <input name="label" required maxlength="80"></label><label for="calculated-first">First field</label> <select id="calculated-first" name="leftFieldId" required>${fields}</select><label for="calculated-operation">Operation</label> <select id="calculated-operation" name="operator" required>${operations}</select><label for="calculated-second">Second field</label> <select id="calculated-second" name="rightFieldId" required>${fields}</select>${lists ? `<label for="calculated-list">Also show on a list</label> <select id="calculated-list" name="listSurfaceId"><option value="">Record page only</option>${lists}</select>` : ''}<p><button class="primary-action">Draft calculation</button></p></form>${backLink()}`;
+}
+
+/** BOM-3a: "Lines can contain another list" (declareStructure), the picker. */
+function structureSelector(targets: CustomizationTargets): string {
+  const options = (targets.structures ?? [])
+    .map(
+      (target) =>
+        `<option value="${escapeHtml(target.entityId)}">${escapeHtml(target.label)}</option>`,
+    )
+    .join('');
+  if (!options) return '';
+  return `<form method="get" data-customize-form="structurePicker"><fieldset class="panel"><legend>Lines can contain another list</legend><p>A line can name another record of the same type, such as a sub-assembly in a parts list. A list can never contain itself.</p><input type="hidden" name="customize" value=""><label>Record type <select name="structure" required>${options}</select></label><p><button class="primary-action">Set up</button></p></fieldset></form>`;
+}
+
+/** BOM-3a: the form for one offered record type. */
+function structureForm(
+  targets: CustomizationTargets,
+  entityId: string,
+): string {
+  const found = (targets.structures ?? []).find(
+    (target) => target.entityId === entityId,
+  );
+  if (!found)
+    return `<p class="refusal" role="alert">This record type cannot contain another list. Add an optional link on its lines to the same record type first.</p>${backLink()}`;
+  const options = (
+    choices: readonly { id: string; label: string }[],
+    none?: string,
+  ) =>
+    (none === undefined
+      ? ''
+      : `<option value="">${escapeHtml(none)}</option>`) +
+    choices
+      .map(
+        (choice) =>
+          `<option value="${escapeHtml(choice.id)}">${escapeHtml(choice.label)}</option>`,
+      )
+      .join('');
+  return `${pageHeading('Lines can contain another list on ' + found.label)}<form class="panel" method="post" data-customize-form="structure"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareStructure"><input type="hidden" name="entity" value="${escapeHtml(found.entityId)}"><input type="hidden" name="lines" value="${escapeHtml(found.lines)}"><label>The line names another ${escapeHtml(found.label)} in <select name="child" required>${options(found.children)}</select></label><label>How many <select name="quantity" required>${options(found.quantities)}</select></label><label>One ${escapeHtml(found.label)} makes <select name="batch">${options(found.batches, 'One')}</select></label><label>Item on the line <select name="item">${options(found.items, 'None')}</select></label><p>Quantities multiply through every level (at most 8) and are rounded once. A line that would make a list contain itself is refused, naming the path.</p><p><button class="primary-action">Draft</button></p></form>${backLink()}`;
 }
 
 /** FAB-GAPS-2 (row 5): a record type with at least two numbers to divide. */
@@ -1735,6 +1781,17 @@ export function patchFromForm(
         places: String(form.places ?? ''),
         percent: form.percent === 'on',
       });
+    case 'declareStructure':
+      return {
+        kind: 'declareStructure',
+        schemaVersion: 'v6',
+        recordType: String(form.entity ?? ''),
+        lines: String(form.lines ?? ''),
+        child: String(form.child ?? ''),
+        quantity: String(form.quantity ?? ''),
+        ...(form.batch ? { batch: String(form.batch) } : {}),
+        ...(form.item ? { item: String(form.item) } : {}),
+      };
     case 'addLink':
       return {
         kind: 'addLink',
@@ -1986,6 +2043,8 @@ function describe(patch: PatchSummary): string {
       return 'Rate plan binding (prices and Generate charges)';
     case 'declareLineStock':
       return 'Lines take stock';
+    case 'declareStructure':
+      return 'Lines can contain another list';
     case 'declareDocumentGeneration':
       return `Button that creates one record from another “${label}”`;
     case 'addRecordType':

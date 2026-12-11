@@ -20,6 +20,11 @@ import {
   renderReleaseDiff,
 } from '../../packages/customization/src/index.js';
 import { STRUCTURE_APPLY_SENTENCES } from '../../packages/customization/src/apply/structure.js';
+import { structureTargets } from '../../packages/customization/src/structure.js';
+import {
+  patchFromForm,
+  renderCustomizeScreen,
+} from '../../apps/web/src/customize-screen.js';
 import {
   STRUCTURE_OPERATION_READER,
   decimalFraction,
@@ -92,6 +97,15 @@ test('the member puts the binding on the lines create, and nowhere else', () => 
     item: rel('parts_list_lines_item'),
   });
   assert.equal(structureDeclarationProblem(a), null);
+  // The drafter's shape names no lines table: the child link's is used.
+  const { lines: _lines, ...drafted } = structureMember();
+  void _lines;
+  assert.deepEqual(
+    operations(applied([listChange(), drafted])).find(
+      (o) => o.operationId === LINE_CREATE,
+    )!.structure,
+    carrying[0]!.structure,
+  );
   assert.deepEqual(
     postingOperationReaderFloors(a).at(-1),
     STRUCTURE_OPERATION_READER,
@@ -269,4 +283,45 @@ test('rounding is once and half away from zero: 3 × 1/3 is 1, not 0.99…', () 
   assert.equal(roundedDecimal(-2n, 3n, 2), '-0.67');
   assert.equal(roundedDecimal(1n, 8n, 2), '0.13');
   assert.equal(new Fraction(1n, 8n).round(2), '0.13');
+});
+
+test('the Customize screen offers the form, and the form drafts a member that applies', async () => {
+  const authored = applied([listChange()]);
+  const offered = structureTargets(authored);
+  assert.deepEqual(
+    offered.map((t) => [t.entityId, t.children, t.quantities.map((q) => q.id)]),
+    [[LIST, [{ id: CHILD, label: 'Sub list' }], [QTY]]],
+  );
+  const service = {
+    targets: () =>
+      Promise.resolve({
+        choiceFields: [],
+        lists: [],
+        recordTypes: [],
+        structures: offered,
+      }),
+  } as never;
+  const page = await renderCustomizeScreen(
+    service,
+    `http://local/?customize&structure=${encodeURIComponent(LIST)}`,
+    null,
+  );
+  assert.match(page.html, /data-customize-form="structure"/u);
+  assert.match(page.html, /The line names another Parts list in/u);
+  const member = patchFromForm({
+    action: 'draft',
+    kind: 'declareStructure',
+    entity: LIST,
+    lines: PARENT,
+    child: CHILD,
+    quantity: QTY,
+    batch: fld('parts_list_makes'),
+    item: '',
+  } as never);
+  const after = applied([listChange(), member]);
+  assert.equal(
+    operations(after).filter((o) => o.structure !== undefined).length,
+    1,
+  );
+  assert.deepEqual(structureTargets(after), [], 'declared: offered no more');
 });
