@@ -116,6 +116,11 @@
           "file": "test/postgres/ledger-cost-objects.test.ts",
           "name": "the mirror copies stored sets after target access is lost",
           "expected": "mirror lost original attribution"
+        },
+        {
+          "file": "test/postgres/ledger-cost-objects.test.ts",
+          "name": "the scheduled reversal copies the original cost-object sets (kills original_sets on kind reversal)",
+          "expected": "the reversal left the cost on the unit"
         }
       ]
     },

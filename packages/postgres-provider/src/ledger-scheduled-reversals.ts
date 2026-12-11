@@ -45,13 +45,22 @@ export async function postDueReversals(
   return outcomes;
 }
 
-export function registerScheduledReversalWork(pool: Pool) {
+/** One line per obligation a pass held; the row keeps the reason for the read. */
+export function heldReversalLine(outcome: ScheduledReversalOutcome): string {
+  return `LEDGER_REVERSAL_HELD company=${outcome.companyId} original=${outcome.originalEntryId} reason=${JSON.stringify(outcome.reason ?? '')}\n`;
+}
+
+export function registerScheduledReversalWork(
+  pool: Pool,
+  report: (line: string) => void = (line) => process.stderr.write(line),
+) {
   return {
     async poll() {
       const failures: unknown[] = [];
       for (const scope of await workerScopes(pool)) {
         try {
-          await postDueReversals(pool, scope);
+          for (const outcome of await postDueReversals(pool, scope))
+            if (outcome.state === 'held') report(heldReversalLine(outcome));
         } catch (error) {
           failures.push(error);
         }

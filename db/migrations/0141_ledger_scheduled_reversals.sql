@@ -1,4 +1,5 @@
--- REVERSE-1 (docs/design-notes/GL-CLOSE-FX.md M-REVERSE; design read amendments 1-3, 15, 24, 25):
+-- REVERSE-1 (design note GL-CLOSE-FX.md M-REVERSE, on packet/GL-CLOSE-FX-DESIGN @ 43255970e and not on
+-- main; design read amendments 1-3, 15, 24, 25):
 -- a confirmed manual journal may name a later reverse-on date; on that date the
 -- worker posts the exact mirror of the original, once.
 --
@@ -12,7 +13,14 @@
 -- Originals are kind `manual` only (accrual and fxRevaluation do not exist yet);
 -- manual entries carry no control-account line, and the writer checks the mirror
 -- the way it checks a manual entry. A reversal due on or before closed_through is
--- held, never posted; after a reopen it is retried.
+-- held, never posted; after a reopen it is retried. Any other failure of one
+-- obligation holds that obligation with its reason (never blocks the others);
+-- platform.ledger_read_reversal_obligations shows every due and held row.
+--
+-- Refusal names differ from design section 8: a second reversal is the
+-- unique-index violation ledger_entries_reversal_key (amendment 15: "once" lives
+-- in the journal), and a non-manual original (opening included) is
+-- ledger.reversalOriginalRefused (originals are manual only).
 --
 -- Kernel functions replaced here: north_star_internal.ledger_write_entry (0103),
 -- north_star_internal.ledger_manual_plan + platform.ledger_manual_review (0102),
@@ -392,7 +400,7 @@ CREATE OR REPLACE FUNCTION platform.ledger_apply_document_post(grant_key uuid, r
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid := north_star_internal.trusted_environment_id();
   draft_id uuid; invocation uuid; locked text; b record; company uuid; doc record; entry uuid; entry_no bigint; changed integer;
-  violated text; state_col text; revision_col text; archived_col text; identity_col text; closed date; BEGIN
+  violated text; state_col text; revision_col text; archived_col text; identity_col text; BEGIN
   PERFORM north_star_internal.ledger_require_writer();
   IF jsonb_typeof(input) IS DISTINCT FROM 'object' OR input - 'recordId' - 'expectedRevision' - 'arguments' <> '{}'
      OR coalesce(input->>'recordId', '') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
@@ -439,11 +447,9 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
     IF violated = 'ledger_entries_document_key' THEN RAISE EXCEPTION 'ledger.documentPosted'; END IF;
     RAISE; END;
   -- REVERSE-1: the obligation is a row in the original's transaction, never a second entry.
-  -- The writer holds the company row FOR SHARE (lock 3); the date stays open.
+  -- No closed-books check here: the plan refused reverse_on <= date, the writer refused
+  -- date <= closed_through, and it holds the company row FOR SHARE (lock 3) until commit.
   IF doc.reverse_on IS NOT NULL THEN
-    SELECT p.closed_through INTO closed FROM platform.ledger_companies p
-      WHERE (p.tenant_id, p.environment_id, p.company_id) = (tenant, environment, company);
-    IF doc.reverse_on::date <= closed THEN RAISE EXCEPTION 'ledger.closedBooks: %', closed; END IF;
     INSERT INTO platform.ledger_scheduled_reversals (tenant_id, environment_id, company_id, original_entry_id,
         currency_code, reverse_on, state)
       VALUES (tenant, environment, company, entry, doc.currency, doc.reverse_on::date, 'due'); END IF;
@@ -473,34 +479,49 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
 -- most one obligation in this tenant and environment, so each reversal is its own
 -- transaction (R4). It takes no business input: nothing a caller passes can name
 -- an original, a date or a line. Returns NULL when nothing is due.
+--
+-- Isolation: each obligation's due check and post run in their own
+-- subtransaction. A failure there holds THAT obligation with its reason (a named
+-- ledger refusal, or ledger.reversalFailed with the SQLSTATE) and returns it, so
+-- the next call moves on. Only transient classes (40 rollback, 53 resources,
+-- 55P03 lock, 57014 cancel) roll the call back to be retried on the next poll.
 CREATE FUNCTION platform.ledger_post_next_reversal() RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  due platform.ledger_scheduled_reversals; released uuid; entry uuid; refusal text; BEGIN
+  cand record; due platform.ledger_scheduled_reversals; released uuid; entry uuid; refusal text; BEGIN
   PERFORM north_star_internal.ledger_require_writer();
   IF t IS NULL OR e IS NULL THEN RAISE EXCEPTION 'ledger.companyUnavailable'; END IF;
   SELECT p.release_id INTO released FROM platform.active_release_pointers p
     WHERE (p.tenant_id, p.environment_id) = (t, e);
   IF released IS NULL THEN RETURN NULL; END IF;
-  -- Lock 2 analogue: the obligation row, before the writer's company row.
-  SELECT r.* INTO due FROM platform.ledger_scheduled_reversals r
-    JOIN platform.ledger_companies c USING (tenant_id, environment_id, company_id)
-    WHERE (r.tenant_id, r.environment_id) = (t, e)
-      AND (r.state = 'due' OR (r.state = 'held' AND r.held_reason LIKE 'ledger.closedBooks%'
-        AND r.reverse_on > coalesce(c.closed_through, '-infinity'::date)))
-      AND r.reverse_on <= north_star_internal.ledger_business_day(r.company_id, statement_timestamp())
-    ORDER BY r.reverse_on, r.company_id, r.original_entry_id
-    LIMIT 1 FOR UPDATE OF r SKIP LOCKED;
-  IF NOT FOUND THEN RETURN NULL; END IF;
-  -- The writer's closed-books refusal is the one check: a reversal due in a
-  -- closed date (or any other named ledger refusal) is held with the reason.
-  <<mirror>> BEGIN
-    entry := north_star_internal.ledger_write_entry(released, due.company_id, 'reversal',
-      jsonb_build_object('civil', to_char(due.reverse_on, 'YYYY-MM-DD')), due.currency_code, NULL,
-      jsonb_build_object('reversesEntryId', due.original_entry_id), due.original_entry_id);
-  EXCEPTION WHEN raise_exception THEN
-    IF SQLERRM NOT LIKE 'ledger.%' THEN RAISE; END IF;
-    refusal := left(SQLERRM, 200); END;
+  FOR cand IN SELECT r.company_id, r.original_entry_id FROM platform.ledger_scheduled_reversals r
+      JOIN platform.ledger_companies c USING (tenant_id, environment_id, company_id)
+      WHERE (r.tenant_id, r.environment_id) = (t, e)
+        AND (r.state = 'due' OR (r.state = 'held' AND r.held_reason LIKE 'ledger.closedBooks%'
+          AND r.reverse_on > coalesce(c.closed_through, '-infinity'::date)))
+      ORDER BY r.reverse_on, r.company_id, r.original_entry_id LOOP
+    -- Lock 2 analogue: the obligation row, before the writer's company row.
+    SELECT r.* INTO due FROM platform.ledger_scheduled_reversals r
+      WHERE (r.tenant_id, r.environment_id, r.company_id, r.original_entry_id) = (t, e, cand.company_id, cand.original_entry_id)
+        AND r.state <> 'posted'
+      FOR UPDATE SKIP LOCKED;
+    IF NOT FOUND THEN CONTINUE; END IF;
+    refusal := NULL; entry := NULL;
+    -- The writer's closed-books refusal is the one closed check: a reversal due
+    -- in a closed date (or any other refusal) is held with the reason.
+    <<mirror>> BEGIN
+      -- Never before its date: not yet due in the company's business day.
+      IF due.reverse_on > north_star_internal.ledger_business_day(due.company_id, statement_timestamp()) THEN
+        CONTINUE; END IF;
+      entry := north_star_internal.ledger_write_entry(released, due.company_id, 'reversal',
+        jsonb_build_object('civil', to_char(due.reverse_on, 'YYYY-MM-DD')), due.currency_code, NULL,
+        jsonb_build_object('reversesEntryId', due.original_entry_id), due.original_entry_id);
+    EXCEPTION WHEN OTHERS THEN
+      IF SQLSTATE ~ '^(40|53|55P03|57014)' THEN RAISE; END IF;
+      refusal := left(CASE WHEN SQLERRM LIKE 'ledger.%' THEN SQLERRM
+        ELSE 'ledger.reversalFailed: ' || SQLSTATE || ' ' || SQLERRM END, 200); END;
+    EXIT; END LOOP;
+  IF due.original_entry_id IS NULL OR (entry IS NULL AND refusal IS NULL) THEN RETURN NULL; END IF;
   IF refusal IS NOT NULL THEN
     UPDATE platform.ledger_scheduled_reversals SET state = 'held', held_reason = refusal
       WHERE (tenant_id, environment_id, company_id, original_entry_id) = (t, e, due.company_id, due.original_entry_id);
@@ -513,3 +534,18 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 REVOKE ALL ON FUNCTION platform.ledger_post_next_reversal() FROM PUBLIC;
 REVOKE ALL ON FUNCTION north_star_internal.ledger_scheduled_reversal_guard() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.ledger_post_next_reversal() TO north_star_workflow_worker;
+
+-- The person's read of reversals not yet posted: due ones and held ones with the
+-- stored reason (a held reversal is never silent). Same authority as the ledger reads.
+CREATE FUNCTION platform.ledger_read_reversal_obligations(company uuid)
+RETURNS TABLE (original_entry_id uuid, original_entry_number bigint, reverse_on date, state text, held_reason text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
+  IF NOT north_star_internal.ledger_may_read(company) THEN RAISE EXCEPTION 'ledger.readUnavailable'; END IF;
+  RETURN QUERY SELECT r.original_entry_id, x.entry_number, r.reverse_on, r.state, r.held_reason
+    FROM platform.ledger_scheduled_reversals r JOIN platform.ledger_entries x
+      ON (x.tenant_id, x.environment_id, x.company_id, x.entry_id) = (r.tenant_id, r.environment_id, r.company_id, r.original_entry_id)
+    WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, company) AND r.state <> 'posted'
+    ORDER BY r.reverse_on, x.entry_number; END $$;
+REVOKE ALL ON FUNCTION platform.ledger_read_reversal_obligations(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.ledger_read_reversal_obligations(uuid) TO north_star_runtime;

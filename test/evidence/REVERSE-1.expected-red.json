@@ -113,8 +113,8 @@
       "name": "reverse-obligation-written",
       "claim": "The confirmed post writes the obligation in its own transaction; a reverse-on date is never lost.",
       "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
-      "original": "  IF doc.reverse_on IS NOT NULL THEN\n    SELECT p.closed_through",
-      "replacement": "  IF false THEN\n    SELECT p.closed_through",
+      "original": "  IF doc.reverse_on IS NOT NULL THEN\n    INSERT INTO platform.ledger_scheduled_reversals",
+      "replacement": "  IF false THEN\n    INSERT INTO platform.ledger_scheduled_reversals",
       "test": {
         "files": ["test/postgres/ledger-document-post.test.ts"]
       },
@@ -128,6 +128,142 @@
           "file": "test/postgres/ledger-document-post.test.ts",
           "name": "a reversal due in a closed date is held, not posted, and posts once the date is reopened",
           "expected": "a reversal due in a closed date was not held"
+        }
+      ]
+    },
+    {
+      "name": "reverse-not-before-date",
+      "claim": "The worker never posts a reversal before its date in the company business day.",
+      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "original": "      IF due.reverse_on > north_star_internal.ledger_business_day(due.company_id, statement_timestamp()) THEN",
+      "replacement": "      IF false THEN",
+      "test": {
+        "files": ["test/postgres/ledger-document-post.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "the writer posts a reversal only from its obligation, only of a manual entry, and at most once",
+          "expected": "a reversal posted before its date"
+        }
+      ]
+    },
+    {
+      "name": "reverse-mirror-cost-sets",
+      "claim": "A reversal copies each original line's stored cost-object set, so it takes the cost back off the job.",
+      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "original": "CASE WHEN original_entry IS NOT NULL THEN (original_sets",
+      "replacement": "CASE WHEN original_entry IS NOT NULL AND kind = 'posting' THEN (original_sets",
+      "test": {
+        "files": ["test/postgres/ledger-cost-objects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-cost-objects.test.ts",
+          "name": "the scheduled reversal copies the original cost-object sets (kills original_sets on kind reversal)",
+          "expected": "the reversal left the cost on the unit"
+        }
+      ]
+    },
+    {
+      "name": "reverse-review-names-date",
+      "claim": "The posting review of a reversing journal names the automatic reversal date.",
+      "file": "packages/postgres-provider/src/ledger-capability-executor.ts",
+      "original": "      summary: manualJournalSummary(plan),",
+      "replacement": "      summary: 'Post manual journal dated ' + plan.date,",
+      "test": {
+        "files": ["test/postgres/ledger-cost-objects.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-cost-objects.test.ts",
+          "name": "the posting review names the automatic reversal date",
+          "expected": "the posting review did not name the automatic reversal"
+        }
+      ]
+    },
+    {
+      "name": "reverse-failure-isolated",
+      "claim": "A non-ledger failure holds only its own obligation; later obligations still post.",
+      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "original": "      IF SQLSTATE ~ '^(40|53|55P03|57014)' THEN RAISE; END IF;",
+      "replacement": "      IF SQLERRM NOT LIKE 'ledger.%' THEN RAISE; END IF;",
+      "test": {
+        "files": ["test/postgres/ledger-document-post.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "one failing obligation is held with its reason, reported, shown on the read, and never blocks the next",
+          "expected": "Scheduled reversal poll failed"
+        }
+      ]
+    },
+    {
+      "name": "reverse-held-read",
+      "claim": "A held reversal and its reason are shown on the obligation read.",
+      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "original": "    WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, company) AND r.state <> 'posted'",
+      "replacement": "    WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, company) AND r.state = 'due'",
+      "test": {
+        "files": ["test/postgres/ledger-document-post.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "one failing obligation is held with its reason, reported, shown on the read, and never blocks the next",
+          "expected": "a held reversal is not shown on the read"
+        }
+      ]
+    },
+    {
+      "name": "reverse-held-reported",
+      "claim": "The poll writes one line for each obligation it held.",
+      "file": "packages/postgres-provider/src/ledger-scheduled-reversals.ts",
+      "original": "            if (outcome.state === 'held') report(heldReversalLine(outcome));",
+      "replacement": "            if (outcome.state === 'held') void heldReversalLine(outcome);",
+      "test": {
+        "files": ["test/postgres/ledger-document-post.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "one failing obligation is held with its reason, reported, shown on the read, and never blocks the next",
+          "expected": "the poll did not report the held reversal"
+        }
+      ]
+    },
+    {
+      "name": "reverse-obligation-final",
+      "claim": "A posted obligation is final.",
+      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "original": "  IF TG_OP = 'DELETE' OR OLD.state = 'posted'",
+      "replacement": "  IF TG_OP = 'DELETE'",
+      "test": {
+        "files": ["test/postgres/ledger-document-post.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "an obligation is never deleted, its date never moves, and a posted one is final",
+          "expected": "a posted obligation changed"
+        }
+      ]
+    },
+    {
+      "name": "reverse-obligation-date-fixed",
+      "claim": "An obligation's date never moves.",
+      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "original": "NEW.currency_code, NEW.reverse_on)",
+      "replacement": "NEW.currency_code, OLD.reverse_on)",
+      "test": {
+        "files": ["test/postgres/ledger-document-post.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "an obligation is never deleted, its date never moves, and a posted one is final",
+          "expected": "an obligation date moved"
         }
       ]
     }
