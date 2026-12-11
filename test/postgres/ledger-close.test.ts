@@ -491,6 +491,8 @@ test(
             'close refuses a date that does not move forward, a stale prior, a future day and a day before books start',
             async () => {
               await coverage(b, '2025-02-01', '2025-02-28');
+              // The future day's window answers, so only the calendar refuses it.
+              await coverage(b, '2025-02-01', '2099-01-31');
               const cases: [Record<string, unknown>, RegExp][] = [
                 [
                   { date: '2025-01-31', expectedPrior: '2025-01-31' },
