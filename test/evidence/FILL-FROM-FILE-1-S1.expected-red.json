@@ -117,11 +117,6 @@
           "file": "test/postgres/form-fill.test.ts",
           "name": "an edit fill reads the record as this person first",
           "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/form-fill.test.ts",
-          "name": "the company is the page’s, never one the request names",
-          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
