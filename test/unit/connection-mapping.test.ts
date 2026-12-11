@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -250,9 +251,11 @@ const decimal = (text: string, id = 'f.amount') =>
   );
 
 test('INT-3: an amount is carried exactly, as text, never through a float', () => {
-  assert.deepEqual(decimal('90071992547409.93'), {
-    value: '90071992547409.93',
-  });
+  assert.deepEqual(
+    decimal('90071992547409.93'),
+    { value: '90071992547409.93' },
+    'an amount went through a float',
+  );
   assert.deepEqual(decimal('-0012.50'), { value: '-12.5' });
   assert.deepEqual(decimal('-0.00'), { value: '0' });
   assert.deepEqual(
@@ -351,7 +354,10 @@ test('INT-3: dates, times, yes/no and choices read exactly or not at all', () =>
   assert.deepEqual(tier('G'), { value: 'gold' });
   assert.deepEqual(tier('silver'), { value: 'silver' });
   const unknown = tier('Bronze');
-  assert.ok(unknown && 'problem' in unknown);
+  assert.ok(
+    unknown && 'problem' in unknown,
+    'an unknown choice was guessed as an option',
+  );
   assert.equal(unknown.problem.code, 'mapping.choiceUnknown');
   const long = convertValue(
     { source: 'n', target: 'f.name', converter: 'text' },
@@ -500,7 +506,11 @@ test('INT-3: a confirmed mapping whose field was retired, retyped or narrowed is
   });
   const without = (id: string) => targets.filter((t) => t.id !== id);
   const retired = checkMappingFence(revision, { targets: without('f.amount') });
-  assert.equal(retired.status, 'stale');
+  assert.equal(
+    retired.status,
+    'stale',
+    'a retired field left the mapping current',
+  );
   assert.deepEqual(retired.status === 'stale' && retired.targets, ['f.amount']);
   const retyped = targets.map((t) =>
     t.id === 'f.amount' ? { ...t, kind: 'integerFieldType' as const } : t,
@@ -1001,4 +1011,21 @@ test('INT-3: the mapping table shows every row with its reason and confidence, a
   assert.equal(back[1]!.target, null);
   assert.equal(back[2]!.proposedBy, 'person');
   assert.deepEqual(back[2]!.options, { format: 'mdy' });
+});
+
+test('INT-3: the proposer cannot store or confirm: it reaches no store and no database', () => {
+  const source = readFileSync(
+    'packages/postgres-provider/src/connection-mapping-proposer.ts',
+    'utf8',
+  );
+  const imports = [...source.matchAll(/(?:from|import) '([^']+)'/gu)].map(
+    (m) => m[1],
+  );
+  assert.ok(
+    imports.every(
+      (path) =>
+        !/connection-mapping-store|^pg$|postgres|request-context/u.test(path!),
+    ),
+    `the proposer can reach the mapping store: ${imports.join(', ')}`,
+  );
 });

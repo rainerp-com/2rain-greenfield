@@ -1,0 +1,209 @@
+{
+  "version": 1,
+  "packet": "INT-3",
+  "entries": [
+    {
+      "name": "target-set-keeps-assigned-field",
+      "claim": "Claim 1 (design I5, \u00a73.3): a mapping reaches only fields a person could type into. If the target set kept a server-assigned field (a document number), an import would overwrite what the server owns.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "    ...(contract.assignedFields ?? []).map((field) => field.fieldId),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ the\\ target\\ set\\ is\\ what\\ a\\ person\\ could\\ type\\ into,\\ nothing\\ the\\ server\\ owns)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: the target set is what a person could type into, nothing the server owns",
+          "expected": "an assigned field became a mapping target"
+        }
+      ]
+    },
+    {
+      "name": "rule-outside-target-set-accepted",
+      "claim": "Claim 1: 0142 checks a rule's target only against the list the revision itself names, so this check is the only one that keeps a confirmed mapping inside the target set.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "    if (!target) {\n      issues.push(",
+      "replacement": "    if (!target) {\n      continue;\n      issues.push(",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ a\\ rule\\ may\\ only\\ fill\\ a\\ listed\\ target\\ through\\ a\\ converter\\ it\\ can\\ take)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: a rule may only fill a listed target through a converter it can take",
+          "expected": "a mapping reached a field a person could not type into"
+        }
+      ]
+    },
+    {
+      "name": "decimal-through-float",
+      "claim": "Claim 2 (I2): amounts are carried as exact decimal text. Through Number, 90071992547409.93 becomes 90071992547409.94.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "      const zero = parsed.integer === '0' && parsed.fraction === '';\n",
+      "replacement": "      return { value: String(Number(text)) };\n      const zero = parsed.integer === '0' && parsed.fraction === '';\n",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ an\\ amount\\ is\\ carried\\ exactly,\\ as\\ text,\\ never\\ through\\ a\\ float)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: an amount is carried exactly, as text, never through a float",
+          "expected": "an amount went through a float"
+        }
+      ]
+    },
+    {
+      "name": "extra-decimals-accepted",
+      "claim": "Claim 2 (import.amountScale): a value with more decimals than the field keeps is refused, never rounded by a later write.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "      if (parsed.fraction.length > scale)",
+      "replacement": "      if (false)",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ more\\ decimals\\ than\\ the\\ field\\ keeps\\ is\\ refused,\\ never\\ rounded)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: more decimals than the field keeps is refused, never rounded",
+          "expected": "an amount with too many decimals was rounded"
+        }
+      ]
+    },
+    {
+      "name": "staleness-fence-open",
+      "claim": "Claim 4 (mapping.stale): a confirmed revision whose field was retired, retyped or narrowed holds the run; it never writes a guess.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "  if (issues.length === 0) return { status: 'current' };",
+      "replacement": "  return { status: 'current' };",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ a\\ confirmed\\ mapping\\ whose\\ field\\ was\\ retired,\\ retyped\\ or\\ narrowed\\ is\\ stale|INT\\-3:\\ retire\\ a\\ mapped\\ field\\ after\\ confirmation:\\ the\\ run\\ holds\\ and\\ writes\\ nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: a confirmed mapping whose field was retired, retyped or narrowed is stale",
+          "expected": "a retired field left the mapping current"
+        },
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: retire a mapped field after confirmation: the run holds and writes nothing",
+          "expected": "a stale mapping wrote records"
+        }
+      ]
+    },
+    {
+      "name": "unknown-choice-guessed",
+      "claim": "Claim 2: a source value that is not one of the field's choices is a problem for a person, never the first option.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "          ? text\n          : undefined;",
+      "replacement": "          ? text\n          : target.optionIds?.[0];",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ dates,\\ times,\\ yes/no\\ and\\ choices\\ read\\ exactly\\ or\\ not\\ at\\ all)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: dates, times, yes/no and choices read exactly or not at all",
+          "expected": "an unknown choice was guessed as an option"
+        }
+      ]
+    },
+    {
+      "name": "confirm-without-run-grant",
+      "claim": "Claim 3 (I5, mapping.targetNotWritable): only a person who may run the target's operation in the company can confirm a mapping onto it; otherwise the connection would write what the person could not.",
+      "file": "packages/postgres-provider/src/connection-mapping-store.ts",
+      "original": "  if (!input.mayRun)",
+      "replacement": "  if (false)",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ a\\ person\\ who\\ cannot\\ create\\ these\\ records\\ cannot\\ confirm\\ a\\ mapping\\ onto\\ them)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: a person who cannot create these records cannot confirm a mapping onto them",
+          "expected": "a person who cannot create these records confirmed a mapping onto them"
+        }
+      ]
+    },
+    {
+      "name": "credential-name-not-stripped",
+      "claim": "Claim 5 (I3): a column named like a credential never reaches the model request.",
+      "file": "packages/postgres-provider/src/connection-mapping-proposer.ts",
+      "original": "  if (words.some((word) => CREDENTIAL_WORDS.has(word))) return true;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ a\\ credential\\-shaped\\ column\\ never\\ reaches\\ the\\ model)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: a credential-shaped column never reaches the model",
+          "expected": "a column named like a password reached the model request"
+        }
+      ]
+    },
+    {
+      "name": "credential-value-not-stripped",
+      "claim": "Claim 5 (I3): a column whose sample looks like a credential never reaches the model request, whatever its name.",
+      "file": "packages/postgres-provider/src/connection-mapping-proposer.ts",
+      "original": "  return column.samples.some((sample) => looksLikeCredential(sample));",
+      "replacement": "  return false;",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ a\\ credential\\-shaped\\ column\\ never\\ reaches\\ the\\ model)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: a credential-shaped column never reaches the model",
+          "expected": "a token-shaped value reached the model request"
+        }
+      ]
+    },
+    {
+      "name": "spend-cap-not-checked",
+      "claim": "Claim 6 (amendment 10): the one proposal call is refused before it starts when its worst case passes the stated cap.",
+      "file": "packages/postgres-provider/src/connection-mapping-proposer.ts",
+      "original": "  if (worstCaseUsd > settings.spendCapUsd)",
+      "replacement": "  if (false)",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ a\\ proposal\\ whose\\ worst\\ case\\ passes\\ the\\ spend\\ cap\\ makes\\ no\\ call)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: a proposal whose worst case passes the spend cap makes no call",
+          "expected": "a call over the spend cap was made"
+        }
+      ]
+    },
+    {
+      "name": "proposer-reaches-store",
+      "claim": "Claim 3 (the AI never activates a mapping): the proposer module reaches no store, no database client and no request transaction.",
+      "file": "packages/postgres-provider/src/connection-mapping-proposer.ts",
+      "original": "import { suggestImportMapping } from './record-import-mapping.js';",
+      "replacement": "import { suggestImportMapping } from './record-import-mapping.js';\nimport './connection-mapping-store.js';",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ the\\ proposer\\ cannot\\ store\\ or\\ confirm:\\ it\\ reaches\\ no\\ store\\ and\\ no\\ database)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: the proposer cannot store or confirm: it reaches no store and no database",
+          "expected": "the proposer can reach the mapping store"
+        }
+      ]
+    }
+  ]
+}
