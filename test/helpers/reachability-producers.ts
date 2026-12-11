@@ -165,7 +165,6 @@ export const reachabilityProducers = [
     'test/unit/dated-factor-oracle.test.ts',
     'test/unit/schedule-work.test.ts',
     'test/unit/calendar-recurrence.test.ts',
-    'test/unit/company-access-walk-gateway.test.ts',
     'test/unit/ledger-dimensions.test.ts',
     'test/unit/ledger-posting-coverage.test.ts',
     'test/unit/document-tolerance.test.ts',

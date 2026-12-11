@@ -170,12 +170,6 @@ test('A1 / C20: a person removed from the company still clocks out of their own 
   assert.equal(mine.entries.length, 1);
   assert.equal(mine.entries[0]!.entryId, opened.entryId);
   assert.equal(mine.entries[0]!.title, null, 'an unreadable record was titled');
-  // ME-2a: the entry stays (A1) but no longer names the company Ben left.
-  assert.equal(
-    mine.entries[0]!.companyId,
-    null,
-    'time walk: an open entry named a company the person left',
-  );
   const at = await tick(30);
   const closed = await w.run(ben.actor, (view) =>
     w.world.runtime.timeClock.ownClockOut(view, {

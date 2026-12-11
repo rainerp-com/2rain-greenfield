@@ -365,7 +365,7 @@
     {
       "name": "time-indicator-own-entries",
       "claim": "C14: the indicator's read resolves the person from the trusted request context and shows only their own entries.",
-      "file": "db/migrations/0146_company_walk_fixes.sql",
+      "file": "db/migrations/0133_time_entries.sql",
       "original": "(h.tenant_id,h.environment_id,h.principal_id,h.state)=(t,e,p,'open')",
       "replacement": "(h.tenant_id,h.environment_id,h.state)=(t,e,'open')",
       "test": {
