@@ -111,6 +111,8 @@ export const CUSTOM_FIELD_TYPES = [
   'quantity',
   'longText',
   'currency',
+  // SDG-S4: a wall-clock time of day (no date, no zone), HH:MM.
+  'timeOfDay',
 ] as const;
 export type CustomFieldType = (typeof CUSTOM_FIELD_TYPES)[number];
 /** The currencies a stored money field accepts (the REPORTS-1 binding). */
@@ -158,7 +160,7 @@ export const CustomFieldSchema = z
     type: z
       .enum(CUSTOM_FIELD_TYPES)
       .describe(
-        'text is one line; longText is paragraphs; number is a whole number; decimal is an exact number with a scale; money is an exact amount with a currency; quantity is an exact amount in a unit; currency is a three-letter currency code (CAD, USD or EUR) that a stored money field reads.',
+        'text is one line; longText is paragraphs; number is a whole number; decimal is an exact number with a scale; money is an exact amount with a currency; quantity is an exact amount in a unit; currency is a three-letter currency code (CAD, USD or EUR) that a stored money field reads; timeOfDay is a time of day on a 24-hour clock (HH:MM, no date, no time zone), such as an opening time.',
       ),
     required: z.boolean().optional(),
     unique: UniqueScopeSchema.optional().describe(

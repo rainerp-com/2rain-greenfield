@@ -273,6 +273,18 @@ export function deriveLogicalFieldBindings(
           );
         bindings.push({ ...base, allowedValues: declaration.allowedValues });
         break;
+      case 'timeOfDay':
+        // SDG-S4: the canonical wall-clock time, never an instant or a date.
+        if (
+          type.kind !== 'timeFieldType' ||
+          type.precision !== 'second' ||
+          type.timezoneSemantics !== 'localWallTime'
+        )
+          return refuse(
+            'a time of day stores a second-precision wall-clock time.',
+          );
+        bindings.push(base);
+        break;
     }
   }
   bindings.sort((a, b) =>

@@ -170,6 +170,19 @@ export function fieldDefinition(
           schemaVersion: version,
         },
       };
+    case 'timeOfDay':
+      // SDG-S4: the canonical wall-clock time (time(0) without time zone),
+      // never an instant: it has no date and no zone and is never converted.
+      return {
+        ...common,
+        collation: 'binary',
+        fieldType: {
+          kind: 'timeFieldType',
+          precision: 'second',
+          schemaVersion: version,
+          timezoneSemantics: 'localWallTime',
+        },
+      };
   }
 }
 
@@ -187,6 +200,7 @@ export const LOGICAL_TYPES = {
   quantity: 'quantity',
   longText: 'longText',
   currency: 'currencyCode',
+  timeOfDay: 'timeOfDay',
 } as const;
 
 /**

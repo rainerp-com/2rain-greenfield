@@ -325,6 +325,8 @@ const FIELD_TYPES = [
   ['date', 'Date'],
   ['yesNo', 'Yes or no'],
   ['choice', 'Choice'],
+  // SDG-S4: a wall-clock time at the place, HH:MM.
+  ['timeOfDay', 'Time of day'],
 ] as const;
 
 export async function renderCustomizeScreen(

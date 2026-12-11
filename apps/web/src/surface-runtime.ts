@@ -100,6 +100,10 @@ import type {
 } from '../../../packages/runtime/src/record-approvals.js';
 import { LineFillRefusal } from '../../../packages/canonical-model/src/line-fill.js';
 import {
+  TIME_OF_DAY_REFUSAL,
+  timeOfDayStoredValue,
+} from '../../../packages/canonical-model/src/time-of-day.js';
+import {
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
   requiresIssueReview,
@@ -3020,17 +3024,18 @@ async function submitSurfaceRuntimeIntentInContext(
             binding,
             new URL(requestUrl, 'http://surface-runtime.local'),
           );
-          moveArguments = linkedMoveArguments(
-            fieldInput(
-              selection.selected,
-              operation,
-              intent,
-              submission,
-              dateTimeBindings(view.projections.surface.payload),
-              company,
-            ),
-            operation.inputFields,
+          const posted = fieldInput(
+            selection.selected,
+            operation,
+            intent,
+            submission,
+            dateTimeBindings(view.projections.surface.payload),
+            company,
           );
+          // SDG-S4: a move's time of day is HH:MM too.
+          if (timeOfDayRefusal(selection.selected, { values: posted }))
+            invalidFormSubmission();
+          moveArguments = linkedMoveArguments(posted, operation.inputFields);
         } catch (error) {
           if (error instanceof InvalidSurfaceSubmissionError)
             return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
@@ -3082,6 +3087,20 @@ async function submitSurfaceRuntimeIntentInContext(
       requestUrl,
       gateways,
       { validation: blankRequired },
+    );
+    return { ...page, statusCode: 422 };
+  }
+  // SDG-S4: a time of day that is not HH:MM is refused before anything is
+  // invoked; the canonical field would admit seconds the owner never sees.
+  const timeOfDay = timeOfDayRefusal(selection.selected, input);
+  if (timeOfDay) {
+    if (selection.selected.surfaceRole !== 'form')
+      return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+    const page = await renderSurfaceRuntimeWithData(
+      view,
+      requestUrl,
+      gateways,
+      { validation: timeOfDay },
     );
     return { ...page, statusCode: 422 };
   }
@@ -4392,6 +4411,7 @@ function fieldInput(
   const fields = new Map(
     (operation.inputFields ?? []).map((field) => [field.fieldId, field]),
   );
+  const timeOfDay = timeOfDayFieldIds(surface);
   const entries: Array<
     readonly [string, RuntimeViewContract.ImmutableJsonValue]
   > = [];
@@ -4431,6 +4451,19 @@ function fieldInput(
       } catch {
         invalidFormSubmission();
       }
+      continue;
+    }
+    // SDG-S4: HH:MM is stored with zero seconds; anything else is kept as
+    // typed so the form refuses it beside the field.
+    if (
+      timeOfDay.has(fieldId) &&
+      mutation.kind === 'set' &&
+      typeof mutation.value === 'string'
+    ) {
+      entries.push([
+        fieldId,
+        timeOfDayStoredValue(mutation.value) ?? mutation.value,
+      ]);
       continue;
     }
     entries.push([fieldId, mutation.kind === 'clear' ? null : mutation.value]);
@@ -4565,6 +4598,36 @@ function formFieldRefusal(
       ? { proposedRelations: relations as Readonly<Record<string, unknown>> }
       : {}),
   };
+}
+
+/** The surface's time-of-day fields (SDG-S4), by their logical binding. */
+function timeOfDayFieldIds(
+  surface: CompiledSurfaceDefinition,
+): ReadonlySet<string> {
+  return new Set(
+    (surface.fields ?? [])
+      .filter((field) => field.logical?.logicalType === 'timeOfDay')
+      .map((field) => field.fieldId),
+  );
+}
+
+/** A time of day that is not HH:MM, refused beside its field with the sentence. */
+export function timeOfDayRefusal(
+  surface: CompiledSurfaceDefinition,
+  input: SurfaceOperationInput,
+): FormFieldRefusal | null {
+  const values = (input.values ?? input.patch) as
+    Readonly<Record<string, unknown>> | undefined;
+  const refused = [...timeOfDayFieldIds(surface)].filter((fieldId) => {
+    const value = values?.[fieldId];
+    return typeof value === 'string' && timeOfDayStoredValue(value) !== value;
+  });
+  return refused.length
+    ? {
+        ...formFieldRefusal(refused, input),
+        message: TIME_OF_DAY_REFUSAL,
+      }
+    : null;
 }
 
 /** The required text fields a create states as blank, refused by name. */

@@ -35,6 +35,9 @@ export const LOGICAL_FIELD_TYPES = [
   'currencyCode',
   // A plain text field whose value is one of its declared allowed values.
   'text',
+  // SDG-S4: a wall-clock time at the place (no date, no zone), entered and
+  // shown HH:MM, stored in the canonical second-precision time field.
+  'timeOfDay',
 ] as const;
 export type LogicalFieldType = (typeof LOGICAL_FIELD_TYPES)[number];
 /** The codes a stored currency field may hold (the REPORTS-1 stored list). */
@@ -104,6 +107,7 @@ export const LogicalFieldDeclarationSchema = z.discriminatedUnion(
       logicalType: z.literal('text'),
       allowedValues: AllowedValuesSchema,
     }),
+    z.strictObject({ ...common, logicalType: z.literal('timeOfDay') }),
   ],
 );
 export type LogicalFieldDeclaration = z.infer<

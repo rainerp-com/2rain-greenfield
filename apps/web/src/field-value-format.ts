@@ -1,4 +1,5 @@
 import { SavedAddressSchema } from '@north-star/canonical-model';
+import { timeOfDayText } from '../../../packages/canonical-model/src/time-of-day.js';
 import { readCivilDate } from '../../../packages/runtime/src/civil-date.js';
 import type {
   ImmutableJsonValue,
@@ -112,6 +113,9 @@ export function displayFieldValue(
         : value.replace(/(\.\d*?[1-9])0+$|\.0+$/u, '$1');
     return suffix ? `${shown} ${suffix}` : shown;
   }
+  // SDG-S4: a time of day reads HH:MM.
+  if (logical?.logicalType === 'timeOfDay' && typeof value === 'string')
+    return timeOfDayText(value);
   const result = record.displayValues?.[fieldId] ?? text(value);
   if (
     field &&

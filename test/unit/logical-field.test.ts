@@ -11,9 +11,12 @@ import { acknowledgementForBase } from '../helpers/reports-preceding-release.js'
 import { applicationBeforeStockCountWorkflow } from '../helpers/application-before-stock-count-workflow.js';
 import {
   LOGICAL_FIELD_READER,
+  TIME_OF_DAY_REFUSAL,
   canonicalize,
   deriveLogicalFieldBindings,
   normalizeApplicationPackage,
+  timeOfDayStoredValue,
+  timeOfDayText,
 } from '../../packages/canonical-model/src/index.js';
 import { formulaFieldType } from '../../packages/canonical-model/src/formula-validation-bindings.js';
 import { displayTypeForField } from '../../packages/canonical-model/src/calculated-display-bindings.js';
@@ -27,6 +30,7 @@ import { literalValidationDraft } from '../../packages/customization/src/validat
 import { compileLiteralFormulaRules } from '../../packages/compiler/src/formula-validation-plan.js';
 import { renderValueControl } from '../../apps/web/src/editor-controls.js';
 import { captureDraftFields } from '../../apps/web/src/document-editor.js';
+import { timeOfDayRefusal } from '../../apps/web/src/surface-runtime.js';
 import type {
   CompiledLogicalField,
   CompiledSurfaceField,
@@ -863,4 +867,243 @@ test('verification witnesses for a rule on a currency field hold only its declar
         ['CAD', 'USD', 'EUR'].includes(String(value)),
       `a witness writes a value the field does not allow: ${JSON.stringify(value)}`,
     );
+});
+
+// SDG-S4: a time-of-day field (a wall-clock time at the place, no date, no
+// zone, HH:MM) from the patch through the compiler's storage, the serving
+// check, the drafter and the web form. Each refusal names the check whose
+// removal reds it (test/evidence/SDG-S4.expected-red.json).
+const site = `${NS}:entity.custom_site`;
+const opens = `${NS}:field.custom_site_opens`;
+const siteType = {
+  kind: 'addRecordType',
+  label: 'Site',
+  fields: [{ label: 'Name', type: 'text', required: true }],
+};
+const opensField = {
+  kind: 'addField',
+  entity: site,
+  field: { label: 'Opens', type: 'timeOfDay' },
+};
+
+async function compiledS4(chain: unknown[]) {
+  const result = await customization.compileInSandbox({
+    acknowledgement,
+    base,
+    chain: chain.map(patch),
+    tip: customization.serializeRelease(tip),
+  });
+  assert.ok(
+    result.status === 'compiled',
+    JSON.stringify(result).slice(0, 1500),
+  );
+  const bundle = customization.parseSerializedRelease(
+    result.steps.at(-1)!.release,
+  ).compiled.bundle;
+  const read = (familyId: string) => {
+    const projection = bundle.releaseManifest.projections.find(
+      (p) => p.familyId === familyId,
+    )!;
+    const manifest = bundle.artifacts.find(
+      (a) => a.contentHash === projection.artifactRoot,
+    )!;
+    const chunk = JSON.parse(
+      new TextDecoder().decode(manifest.canonicalBytes),
+    ) as { chunks: { contentHash: string }[] };
+    const artifact = bundle.artifacts.find(
+      (a) => a.contentHash === chunk.chunks[0]!.contentHash,
+    )!;
+    return {
+      floor: projection.requiredRuntimeCapability.minimumVersion,
+      payload: JSON.parse(
+        new TextDecoder().decode(artifact.canonicalBytes),
+      ) as Forged,
+    };
+  };
+  return {
+    storage: read(PROJECTION_FAMILY_IDS.storageTarget),
+    surface: read(PROJECTION_FAMILY_IDS.surfaceManifest),
+  };
+}
+
+/** The one storage column object naming a field, wherever it sits. */
+function s4ColumnOf(node: unknown, fieldId: string): Forged | undefined {
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = s4ColumnOf(item, fieldId);
+      if (found) return found;
+    }
+  } else if (node && typeof node === 'object') {
+    const record = node as Forged;
+    if (record.canonicalFieldId === fieldId && 'postgresqlType' in record)
+      return record;
+    for (const value of Object.values(record)) {
+      const found = s4ColumnOf(value, fieldId);
+      if (found) return found;
+    }
+  }
+  return undefined;
+}
+
+test('addField timeOfDay is accepted and maps to the canonical second-precision wall-clock time', () => {
+  // Before S4: `field.type: Invalid option` (logistics discovery L04).
+  const parsed = customization.CustomizationPatchSchema.safeParse(opensField);
+  assert.ok(parsed.success, JSON.stringify(parsed.error?.issues));
+  const authored = applied([siteType, opensField]);
+  const field = (authored.fields as Forged[]).find((x) => x.fieldId === opens)!;
+  assert.deepEqual(
+    field.fieldType,
+    {
+      kind: 'timeFieldType',
+      precision: 'second',
+      schemaVersion: 'v6',
+      timezoneSemantics: 'localWallTime',
+    },
+    'S4: a time of day maps to timeFieldType.second, wall-clock',
+  );
+  assert.deepEqual(
+    (authored.logicalFields as Forged[]).find((d) => d.fieldId === opens),
+    {
+      schemaVersion: 'v6',
+      fieldId: opens,
+      entityId: site,
+      logicalType: 'timeOfDay',
+    },
+  );
+});
+
+test('a time-of-day field compiles to time(0) storage and binds at the logical rung', async () => {
+  const { storage, surface } = await compiledS4([siteType, opensField]);
+  const column = s4ColumnOf(storage.payload, opens);
+  assert.ok(column, 'the time-of-day column is in the storage target');
+  assert.equal(column.postgresqlType, 'time(0) without time zone');
+  assert.deepEqual(column.fieldContract.temporal, {
+    precision: 'second',
+    timezoneSemantics: 'localWallTime',
+  });
+  assert.deepEqual(
+    (surface.payload.logicalFieldBindings as Forged[]).filter(
+      (b) => b.fieldId === opens,
+    ),
+    [{ fieldId: opens, entityId: site, logicalType: 'timeOfDay' }],
+  );
+  assert.ok(surface.floor >= LOGICAL_FIELD_READER);
+});
+
+test('a time-of-day declaration on anything but a second-precision wall-clock time is refused', () => {
+  const authored = structuredClone(applied([siteType, opensField]));
+  const field = (authored.fields as Forged[]).find((x) => x.fieldId === opens)!;
+  assert.equal(deriveLogicalFieldBindings(authored as never).status, 'bound');
+  field.fieldType = { ...field.fieldType, precision: 'millisecond' };
+  const outcome = deriveLogicalFieldBindings(authored as never);
+  assert.equal(
+    outcome.status,
+    'refused',
+    'S4: a time of day on a millisecond time field is refused',
+  );
+  assert.match(
+    (outcome as { message: string }).message,
+    /a time of day stores a second-precision wall-clock time/u,
+  );
+});
+
+test('a time of day on a built-in record type is a named gap', () => {
+  const result = customization.applyCustomizationPatches(base, [
+    patch({
+      kind: 'addField',
+      entity: (base.entities as Forged[])[0]!.entityId,
+      field: { label: 'Opens', type: 'timeOfDay' },
+    }),
+  ]);
+  assert.equal(result.status, 'unsupported');
+  assert.match(JSON.stringify(result), /time-of-day fields on built-in/u);
+});
+
+test('a time of day is entered HH:MM and stored with zero seconds; anything else is refused', () => {
+  assert.equal(timeOfDayStoredValue('07:00'), '07:00:00');
+  assert.equal(timeOfDayStoredValue('09:30'), '09:30:00');
+  assert.equal(timeOfDayStoredValue('23:59'), '23:59:00');
+  assert.equal(timeOfDayStoredValue('07:00:00'), '07:00:00');
+  assert.equal(timeOfDayText('07:00:00'), '07:00');
+  assert.equal(timeOfDayText(timeOfDayStoredValue('17:30')!), '17:30');
+  assert.equal(
+    timeOfDayStoredValue('07:00:30'),
+    null,
+    'S4: a time of day with seconds is refused',
+  );
+  for (const refused of ['25:00', '24:00', '07:60', '7:00', '0700', ''])
+    assert.equal(timeOfDayStoredValue(refused), null, refused);
+  assert.equal(
+    TIME_OF_DAY_REFUSAL,
+    'Enter a time of day as HH:MM on a 24-hour clock, such as 07:00 or 17:30.',
+  );
+});
+
+const s4Logical = {
+  fieldId: opens,
+  entityId: site,
+  logicalType: 'timeOfDay',
+} as const;
+const timeField: CompiledSurfaceField = {
+  fieldId: opens,
+  kind: 'timeFieldType',
+  required: false,
+  temporal: { precision: 'second', timezoneSemantics: 'localWallTime' },
+  logical: s4Logical,
+} as CompiledSurfaceField;
+
+test('the form shows a time of day as HH:MM in minute steps', () => {
+  const control = renderFormControl(timeField, undefined, opens, 0, '07:00:00');
+  assert.equal(control.storedValueUnavailable, false);
+  assert.match(
+    control.html,
+    /<input type="time" step="60"[^>]*value="07:00"[^>]*data-logical-field="timeOfDay">/u,
+  );
+});
+
+test('a form refuses a time of day that is not HH:MM by its sentence', () => {
+  const surface = { fields: [timeField] } as never;
+  assert.equal(
+    timeOfDayRefusal(surface, { values: { [opens]: '07:00:00' } }),
+    null,
+  );
+  assert.equal(timeOfDayRefusal(surface, { values: { [opens]: null } }), null);
+  for (const value of ['07:00:30', '25:00']) {
+    const refusal = timeOfDayRefusal(surface, { values: { [opens]: value } });
+    assert.ok(refusal, `S4: the form refuses ${value}`);
+    assert.deepEqual(refusal.fieldIds, [opens]);
+    assert.equal(refusal.message, TIME_OF_DAY_REFUSAL);
+  }
+});
+
+test('the document editor stores HH:MM and refuses seconds by label', () => {
+  const input = {
+    fieldId: opens,
+    kind: 'timeFieldType',
+    required: false,
+  } as never;
+  const field = { fieldId: opens, label: 'Opens' } as never;
+  const capture = (value: string) => {
+    const row = { id: 'r1', values: {} as Record<string, unknown> };
+    const refused: string[] = [];
+    captureDraftFields(
+      row as never,
+      [field] as never,
+      new Map([[opens, input]]) as never,
+      { [`draft:r1:${opens}`]: value } as never,
+      { fieldIds: new Set([opens]), refused },
+    );
+    return { row, refused };
+  };
+  const ok = capture('07:30');
+  assert.equal(ok.row.values[opens], '07:30:00');
+  assert.deepEqual(ok.refused, []);
+  assert.deepEqual(capture('07:00:30').refused, ['Opens']);
+});
+
+test('the drafter offers a time of day', () => {
+  const schema = JSON.stringify(customization.drafterToolSchema());
+  assert.ok(schema.includes('timeOfDay'), 'the field type enum offers it');
+  const lines = customization.drafterKindLines().join('\n');
+  assert.match(lines, /timeOfDay is a time of day on a 24-hour clock/u);
 });

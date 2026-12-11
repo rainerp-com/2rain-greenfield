@@ -79,6 +79,10 @@ import {
 } from '@north-star/canonical-model';
 import type { CompiledResolvedValue } from '../../../packages/canonical-model/src/line-totals.js';
 import { figuresArgument } from './list-declaration.js';
+import {
+  TIME_OF_DAY_REFUSAL,
+  timeOfDayStoredValue,
+} from '../../../packages/canonical-model/src/time-of-day.js';
 import { validationRefusalForOperation } from './validation-refusal.js';
 import { operationMessageRef } from './gateway-error-codes.js';
 import {
@@ -2873,12 +2877,22 @@ async function editorResponse(
           );
           const headerInputs = inputsOf(definition.headerFormSurfaceId);
           const lineInputs = inputsOf(definition.lineFormSurfaceId);
+          // SDG-S4: a time of day that is not HH:MM is refused by its sentence.
+          const timeOfDay = new Set(
+            surfaces.flatMap((surface) =>
+              (surface.fields ?? [])
+                .filter((field) => field.logical?.logicalType === 'timeOfDay')
+                .map((field) => field.fieldId),
+            ),
+          );
+          const refusedTimes: string[] = [];
           const refusedLabels = [
             ...captureDraftFields(
               buffer.header,
               headerFields,
               headerInputs,
               submission,
+              { fieldIds: timeOfDay, refused: refusedTimes },
             ),
           ];
           for (const line of buffer.lines)
@@ -2889,6 +2903,7 @@ async function editorResponse(
                   lineFieldsOf(line),
                   lineInputs,
                   submission,
+                  { fieldIds: timeOfDay, refused: refusedTimes },
                 ),
               );
           for (const line of buffer.lines)
@@ -2907,11 +2922,21 @@ async function editorResponse(
               )
                 (line.enteredValues ??= new Set()).add(rule.fieldId);
             }
-          if (refusedLabels.length) {
+          if (refusedLabels.length || refusedTimes.length) {
             refused = true;
-            buffer.notice = `<div role="alert" class="draft-note draft-note--problem" data-editor-refused><p>${h(
-              [...new Set(refusedLabels)].join(', '),
-            )}: choose one of the offered values.</p></div>`;
+            buffer.notice = `<div role="alert" class="draft-note draft-note--problem" data-editor-refused>${
+              refusedLabels.length
+                ? `<p>${h(
+                    [...new Set(refusedLabels)].join(', '),
+                  )}: choose one of the offered values.</p>`
+                : ''
+            }${
+              refusedTimes.length
+                ? `<p>${h(
+                    [...new Set(refusedTimes)].join(', '),
+                  )}: ${h(TIME_OF_DAY_REFUSAL)}</p>`
+                : ''
+            }</div>`;
             statusCode = 422;
           }
           // A reference changed by the form itself -- not by select or create
@@ -3692,6 +3717,8 @@ export function captureDraftFields(
   fields: SurfaceDocumentEditor['headerFields'],
   inputs: ReadonlyMap<string, CompiledSurfaceInputField>,
   submission: SurfaceRuntimeSubmission,
+  /** SDG-S4: time-of-day fields, and the labels of those refused. */
+  timeOfDay?: { fieldIds: ReadonlySet<string>; refused: string[] },
 ): string[] {
   const refused: string[] = [];
   for (const field of fields) {
@@ -3700,6 +3727,12 @@ export function captureDraftFields(
     if (value === undefined) continue;
     if (!choiceAdmits(field, row, value)) {
       refused.push(field.label);
+      continue;
+    }
+    if (timeOfDay?.fieldIds.has(field.fieldId) && value !== '') {
+      const stored = timeOfDayStoredValue(value);
+      if (stored === null) timeOfDay.refused.push(field.label);
+      else row.values[field.fieldId] = stored;
       continue;
     }
     // A decimal is kept in canonical spelling when it is one; anything else is

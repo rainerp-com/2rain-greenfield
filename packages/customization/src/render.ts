@@ -1760,6 +1760,8 @@ function describeField(field: Json, to?: DiffDefinition): string {
         return `${label} (one of ${(logical.allowedValues ?? []).join(', ')}${required})`;
       case 'currencyCode':
         return `${label} (currency: one of ${(logical.allowedValues ?? []).join(', ')}${required})`;
+      case 'timeOfDay':
+        return `${label} (time of day, HH:MM${required})`;
     }
   }
   switch (fieldType.kind) {

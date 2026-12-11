@@ -12,6 +12,7 @@ import { calendarRecordDates } from '../../../packages/runtime/src/calendar-wind
 import type { ImportTaskState } from '../../../packages/runtime/src/record-import.js';
 import type { ReleasedRecordImport } from '../../../packages/canonical-model/src/schemas.js';
 import { LONG_TEXT_MAXIMUM_LENGTH } from '../../../packages/canonical-model/src/logical-field.js';
+import { timeOfDayText } from '../../../packages/canonical-model/src/time-of-day.js';
 import {
   effectiveMeasures,
   filterParameterId,
@@ -3518,6 +3519,10 @@ export function renderFormControl(
       // The newline after the start tag keeps a leading blank line: HTML
       // drops the first newline of a text area's content.
       return `<textarea${kind} name="${name}" rows="4" maxlength="${String(LONG_TEXT_MAXIMUM_LENGTH)}" data-logical-field="longText">\n${current}</textarea>`;
+    // SDG-S4: a time of day is entered and shown HH:MM (minute steps); the
+    // stored zero seconds are dropped from the control's value.
+    if (logical?.logicalType === 'timeOfDay')
+      return `<input type="time" step="60"${kind} name="${name}" value="${typeof renderedValue === 'string' ? renderInputValue(timeOfDayText(renderedValue)) : current}" autocomplete="off" data-logical-field="timeOfDay">`;
     if (logical?.currencyCodes)
       return renderEnumControl(
         (logical.currencyCodes ?? []).map((code) => ({

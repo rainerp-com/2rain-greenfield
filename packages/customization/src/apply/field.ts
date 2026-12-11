@@ -120,7 +120,7 @@ export function addField(
     // by its own report source and storage, and line fields follow lines.
     if (!isTenantId(entityId))
       return unsupported(
-        'decimal, money, quantity, currency and long-text fields on built-in record types',
+        'decimal, money, quantity, currency, long-text and time-of-day fields on built-in record types',
         'Add these fields to your own record types for now.',
       );
   }
