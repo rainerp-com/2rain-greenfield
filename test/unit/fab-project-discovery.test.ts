@@ -166,7 +166,8 @@ const STEPS: readonly Step[] = [
   // FAB-GAPS-2 (row 11): an optional link on the lines of a published line table the owner built.
   { id: 'A03 a link added to the phase line table later (owner forgot "Assigned to")', kind: 'addLink', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => ({ kind: 'addLink', entity: ent('job_lines'), label: 'Foreman', target: PARTY, required: false }) },
-  { id: 'A04 materials as a line table ON a phase line (a line table on a line table)', kind: 'addLineTable', drafter: true, expect: 'accepted', text: '', compile: 'CANON_RELATION_PARENT_TOPOLOGY_INVALID', keep: false,
+  // ROLLUPS-S1 (row 1): refused at apply in the owner's words instead of at compile (CANON_RELATION_PARENT_TOPOLOGY_INVALID).
+  { id: 'A04 materials as a line table ON a phase line (a line table on a line table)', kind: 'addLineTable', drafter: true, expect: 'unsupported', text: 'A line table cannot have its own line table: make it a record type that links here, and add its lines there.', keep: false,
     build: () => ({ kind: 'addLineTable', entity: ent('job_lines'), label: 'Materials', fields: [{ label: 'Part', type: 'text' }, dec('Qty'), dec('Unit cost'), decOpt('Line cost')] }) },
   { id: 'A05 Job total of the phases planned hours (sum over its lines)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => total(ent('job'), { kind: 'total', label: 'Planned hours', relationId: rel('job_lines_parent'), operator: 'sum', aggregandFieldId: fld('job_lines_planned_hours') }) },
