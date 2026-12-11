@@ -1,4 +1,8 @@
 import { confirmedFactEntities } from '../../canonical-model/src/custody.js';
+import {
+  compileShiftPatterns,
+  type ShiftPatternDeclaration,
+} from '../../canonical-model/src/work-schedule.js';
 import { hasStockAccounting } from '../../canonical-model/src/stock-accounting.js';
 import {
   stockDocumentMembers,
@@ -293,6 +297,13 @@ export interface StorageTargetPayloadV1 {
    * from the pinned release; release load verifies this member equals
    * compileTimeClockRules(definition).
    */
+  /**
+   * SHIFTS (§4.1, §5 M1): the release's shift patterns, an exact copy of the
+   * package's `shiftPatterns`. The writer freezes the chosen pattern into the
+   * schedule row; release load verifies this member equals
+   * compileShiftPatterns(definition).
+   */
+  shiftPatterns?: ShiftPatternDeclaration[];
   timeClockRules?: {
     revision: string;
     overlap: 'refuse' | 'switch' | 'allow';
@@ -1688,6 +1699,7 @@ export function lowerStorageTargetV1(
 
   const accountLinkTarget = compileAccountLinkTarget(declaredRevision);
   const timeClockRules = compileTimeClockRules(declaredRevision);
+  const shiftPatterns = compileShiftPatterns(declaredRevision);
   return {
     ...(accountLinkTarget ? { accountLinkTarget } : {}),
     backfillInvariant: {
@@ -1731,6 +1743,7 @@ export function lowerStorageTargetV1(
     ),
     rendererPolicyVersion: STORAGE_RENDERER_POLICY_VERSION,
     rlsGrantTemplate: MODULE_RLS_GRANT_TEMPLATE,
+    ...(shiftPatterns ? { shiftPatterns } : {}),
     ...(timeClockRules ? { timeClockRules } : {}),
     schemaVersion: entities.some((entity) => entity.factStorage !== undefined)
       ? STORAGE_TARGET_PAYLOAD_V3_VERSION

@@ -30,8 +30,10 @@ import type {
 import {
   type CompiledSurfaceDefinition,
   type CompiledSurfaceInputField,
+  readCompiledSurfaceDataBinding,
   readCompiledSurfaceManifest,
   surfaceSourceEntityId,
+  type CompiledSurfaceDataBinding,
 } from './surface-contract.js';
 import {
   displayFieldValue,
@@ -105,6 +107,25 @@ import {
   WORK_LOG_READ_BINDING,
   type WorkLogReadRow,
 } from '../../../packages/canonical-model/src/work-log.js';
+import {
+  changeLine,
+  declaresSchedules,
+  MY_SHIFTS_QUERY,
+  SCHEDULE_ENTRY_STEP_REFUSALS,
+  scheduleCode,
+  scheduleLine,
+  scheduleOtherRecord,
+  scheduleSentence,
+  shiftLine,
+  SHIFTS_HEADING,
+  type MyShiftsPageGateway,
+  type MyShiftsRead,
+  type ShiftsSectionView,
+} from './work-schedule.js';
+import {
+  SCHEDULE_READ_BINDING,
+  type ScheduleReadView,
+} from '../../../packages/canonical-model/src/work-schedule.js';
 import { messageAttributes, messageBody } from './message-render.js';
 import type { SurfaceMessageCode } from './message-catalog.js';
 import type {
@@ -219,6 +240,8 @@ export interface CompositionData {
   viewer?: { readonly name: string | null } | 'failed';
   /** WORK-LOG §6.3: the record's work log, when its type declares one. */
   workLog?: WorkLogSectionView;
+  /** SHIFTS: the record's Shifts list, when its type declares shifts. */
+  shifts?: ShiftsSectionView;
 }
 const ordered = <T extends { orderKey: number }>(values: readonly T[]): T[] =>
   [...values].sort((a, b) => a.orderKey - b.orderKey);
@@ -525,6 +548,8 @@ export async function loadSurfaceComposition(
       : 'failed';
   const workLog = await loadWorkLog(view, record, scope, gateways);
   if (workLog) data.workLog = workLog;
+  const shifts = await loadShifts(view, record, scope, gateways);
+  if (shifts) data.shifts = shifts;
   // A6: a composed action whose step is a move with a linked step is not
   // offered as a one-click action; where it was, the page offers the move's
   // review (a person confirms it there), never nothing.
@@ -1034,6 +1059,75 @@ async function loadWorkLog(
     // A viewer without the log's read permission sees no section (§6.3).
     if (error instanceof SemanticQueryPolicyDeniedError) return undefined;
     return { label, rows: null };
+  }
+}
+/** The record type's Shifts read, when its type declares shifts. */
+async function loadShifts(
+  view: RequestRuntimeView,
+  record: SemanticRecordDto,
+  scope: string | null,
+  gateways: CompositionGateways,
+): Promise<ShiftsSectionView | undefined> {
+  const queries = (
+    view.projections.query.payload as {
+      queries?: readonly {
+        queryId: string;
+        sourceEntityId: string;
+        lifecycle?: string;
+        readModel?: { binding: string; resultFields: Record<string, string> };
+        legalEntityScope?: {
+          cardinality: string;
+          operand: { parameterId: string };
+        };
+      }[];
+    }
+  ).queries;
+  const query = queries?.find(
+    (q) =>
+      q.lifecycle !== 'retired' &&
+      q.sourceEntityId === record.entityId &&
+      q.readModel?.binding === SCHEDULE_READ_BINDING,
+  );
+  if (!query) return undefined;
+  const binding = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find(
+    (op) =>
+      (op as { workSchedule?: { entityId?: string } }).workSchedule
+        ?.entityId === record.entityId,
+  ) as { workSchedule?: { sectionLabel?: unknown } } | undefined;
+  const stored = binding?.workSchedule?.sectionLabel;
+  const label =
+    typeof stored === 'string' && stored.trim() ? stored : SHIFTS_HEADING;
+  const metric = query.readModel?.resultFields.shifts;
+  try {
+    const companyScope = query.legalEntityScope;
+    if (companyScope && !scope) return { label, shifts: null };
+    const read = await gateways.queryGateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: query.queryId,
+      arguments: {
+        recordId: record.recordId,
+        ...(companyScope && scope
+          ? {
+              [companyScope.operand.parameterId]:
+                companyScope.cardinality === 'exactlyOne' ? scope : [scope],
+            }
+          : {}),
+      },
+    } as never);
+    const value = metric ? read.records[0]?.values[metric] : undefined;
+    return {
+      label,
+      shifts:
+        value && typeof value === 'object' && !Array.isArray(value)
+          ? (value as unknown as ScheduleReadView)
+          : null,
+    };
+  } catch (error) {
+    // A viewer without See shifts sees no section (A11).
+    if (error instanceof SemanticQueryPolicyDeniedError) return undefined;
+    return { label, shifts: null };
   }
 }
 /** The Work log section of a record page (empty when the type has none). */
@@ -2082,7 +2176,9 @@ export function renderCompositionChildren(
     datasets +
     (region === 'rail'
       ? ''
-      : renderCompositionTimeEntries(data) + renderCompositionWorkLog(data));
+      : renderCompositionTimeEntries(data) +
+        renderCompositionWorkLog(data) +
+        (data.shifts ? renderShifts(data.shifts) : ''));
   return rail.length > 0
     ? `${children}<section class="panel composition-rail" aria-labelledby="composition-rail-title"><h2 id="composition-rail-title" class="composition-rail__title">Linked documents</h2>${rail.join('')}</section>`
     : children;
@@ -3896,8 +3992,42 @@ export async function submitCompositionAction(
             returnsToEntry: workLogReturnsToEntry(logCode),
           }
         : null;
+      // SHIFTS: a schedule refusal speaks in plain words naming the worker.
+      const shiftCode =
+        current.next === 0 &&
+        (firstOperation as { workSchedule?: unknown } | undefined)?.workSchedule
+          ? scheduleCode(failure)
+          : null;
+      // Ruling 6b: the other record of the same person is named only when
+      // the viewer can read it (its own record read); otherwise anonymous.
+      const otherShifts =
+        shiftCode === 'schedule.personHasSchedule'
+          ? scheduleOtherRecord(failure)
+          : null;
+      const otherName = otherShifts
+        ? await recordDisplayName(
+            view,
+            readCompiledSurfaceManifest(view).surfaces,
+            gateways,
+            otherShifts.entityId,
+            otherShifts.recordId,
+            otherShifts.companyId ?? '',
+          )
+        : null;
+      const shiftRefusal = shiftCode
+        ? {
+            sentence: scheduleSentence(shiftCode, {
+              other:
+                otherShifts && otherName
+                  ? `${entityWords(otherShifts.entityId)} ${otherName}`
+                  : null,
+            }),
+            returnsToEntry: SCHEDULE_ENTRY_STEP_REFUSALS.has(shiftCode),
+          }
+        : null;
       const refusal =
         logRefusal ??
+        shiftRefusal ??
         (code && slot
           ? bookingRefusal(
               code,
@@ -4207,6 +4337,8 @@ interface CompositionGateways {
   readonly timeClock?: TimeClockPageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
   readonly viewer?: ViewerPageGateway;
+  /** SHIFTS: the signed-in person's own shifts (My shifts). */
+  readonly myShifts?: MyShiftsPageGateway;
   readonly queryGateway: SemanticQueryGateway;
   readonly operationGateway: SemanticOperationGateway;
   readonly operationMediation: SemanticOperationMediationAuthority;
@@ -4311,6 +4443,74 @@ export function renderTimeEntries(
  * shown in the top bar with a Clock out button each. Only a release that
  * declares a time block reads it; an unreadable clock shows nothing.
  */
+/**
+ * A record's display name through the entity's own record read (its get
+ * query and declared display field), under the viewer's grants; null when
+ * the viewer cannot read it or the type declares no display field.
+ */
+export async function recordDisplayName(
+  view: RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  gateways: { readonly queryGateway: SemanticQueryGateway },
+  entityId: string,
+  recordId: string,
+  company: string,
+): Promise<string | null> {
+  for (const surface of surfaces) {
+    let binding: CompiledSurfaceDataBinding;
+    try {
+      binding = readCompiledSurfaceDataBinding(view, surface);
+    } catch {
+      continue;
+    }
+    const display = binding.displayFieldId;
+    if (
+      binding.query.queryType !== 'get' ||
+      binding.query.sourceEntityId !== entityId ||
+      !display
+    )
+      continue;
+    const scope = binding.query.legalEntityScope;
+    try {
+      const result = await gateways.queryGateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: binding.query.queryId,
+        arguments: {
+          includeArchived: false,
+          recordId,
+          ...(scope && {
+            [scope.operand.parameterId]:
+              scope.cardinality === 'exactlyOne' ? company : [company],
+          }),
+        },
+      });
+      const row = result.records[0];
+      const value = row
+        ? (row.displayValues?.[display] ?? row.values[display])
+        : null;
+      return typeof value === 'string' && value.trim() !== '' ? value : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Where the shell's top bar closes, when its opening tag carries `marker`
+ * (each top-bar feature has its own attribute); else -1.
+ */
+export function topbarEnd(html: string, marker: string): number {
+  const at = html.indexOf('<header class="topbar"');
+  const open = at < 0 ? -1 : html.indexOf('>', at);
+  if (open < 0) return -1;
+  const attributes = html
+    .slice(at + '<header class="topbar"'.length, open)
+    .trim()
+    .split(/\s+/u);
+  return attributes.includes(marker) ? html.indexOf('</header>', open) : -1;
+}
+
 export async function withTimeClockIndicator<
   Page extends { readonly html: string; readonly statusCode: number },
 >(
@@ -4321,9 +4521,7 @@ export async function withTimeClockIndicator<
   /** The outcome of this browser's last clock-out post (a cookie), never a link. */
   outcome: string | null = null,
 ): Promise<Page> {
-  const marker = '<header class="topbar" data-time-clock>';
-  const at = page.html.indexOf(marker);
-  const end = at < 0 ? -1 : page.html.indexOf('</header>', at);
+  const end = topbarEnd(page.html, 'data-time-clock');
   if (page.statusCode !== 200 || end < 0) return page;
   let indicator = '';
   try {
@@ -4355,4 +4553,93 @@ export async function withTimeClockIndicator<
         html: page.html.slice(0, end) + indicator + page.html.slice(end),
       }
     : page;
+}
+
+// SHIFTS slice 1: the Shifts list and My shifts (markup is SurfaceRuntime's).
+function shiftsBody(view: ScheduleReadView): string {
+  const schedules = view.schedules.length
+    ? `<ul class="shifts-schedules">${view.schedules.map((s) => `<li>${h(scheduleLine(s))}</li>`).join('')}</ul>`
+    : '<p>No schedule yet.</p>';
+  const coming = view.shifts.length
+    ? `<h3>Next two weeks</h3><ul class="shifts-days">${view.shifts.map((s) => `<li>${h(shiftLine(s))}</li>`).join('')}</ul>`
+    : '<p>No shifts in the next two weeks.</p>';
+  const changes = view.changes.length
+    ? `<h3>Shift changes</h3><ul class="shifts-changes">${view.changes.map((c) => `<li>${h(changeLine(c))}</li>`).join('')}</ul>`
+    : '';
+  return schedules + coming + changes;
+}
+
+/** The record page's Shifts list, rendered from the read's figure. */
+export function renderShifts(section: ShiftsSectionView): string {
+  const label = h(section.label);
+  if (section.shifts === null)
+    return `<section class="panel shifts" data-shifts><h2>${label}</h2><p>The shifts could not be read. Try again.</p></section>`;
+  return `<section class="panel shifts" data-shifts><h2>${label}</h2>${shiftsBody(section.shifts)}</section>`;
+}
+
+/** My shifts: the signed-in person's own coming shifts. */
+export function renderMyShifts(read: MyShiftsRead | null): string {
+  const heading = '<h1>My shifts</h1>';
+  if (read === null)
+    return `<section class="panel my-shifts" data-my-shifts>${heading}<p>Your shifts could not be read. Try again.</p></section>`;
+  if (!read.linked)
+    return `<section class="panel my-shifts" data-my-shifts>${heading}<p>Your sign-in is not linked to a worker, so no shifts are shown. Ask an owner to link it on the Staff page.</p></section>`;
+  if (!read.people.length)
+    return `<section class="panel my-shifts" data-my-shifts>${heading}<p>No schedule names you yet.</p></section>`;
+  return `<section class="panel my-shifts" data-my-shifts>${heading}${read.people.map((p) => shiftsBody(p)).join('')}</section>`;
+}
+
+/**
+ * My shifts in the page shell: a "My shifts" link in the top bar when the
+ * release declares shifts, and on `?myShifts=1` the person's own shifts at
+ * the top of the page. One read, only on that page.
+ */
+export async function withMyShifts<
+  Page extends { readonly html: string; readonly statusCode: number },
+>(
+  page: Page,
+  url: URL,
+  gateway: MyShiftsPageGateway,
+  run: (
+    read: (view: {
+      readonly projections: {
+        readonly operation: { readonly payload: unknown };
+      };
+    }) => Promise<string>,
+  ) => Promise<string>,
+): Promise<Page> {
+  const end = topbarEnd(page.html, 'data-my-shifts');
+  if (page.statusCode !== 200 || end < 0) return page;
+  const wanted = url.searchParams.get(MY_SHIFTS_QUERY) === '1';
+  let link = '';
+  let panel = '';
+  try {
+    const out = await run(async (view) => {
+      if (!declaresSchedules(view.projections.operation.payload)) return '';
+      const linkHtml = `<a class="my-shifts-link" href="/?${MY_SHIFTS_QUERY}=1">My shifts</a>`;
+      if (!wanted) return linkHtml;
+      let read: MyShiftsRead | null = null;
+      try {
+        read = (await gateway.myShifts(view as never)) as MyShiftsRead;
+      } catch {
+        read = null;
+      }
+      return linkHtml + '\u0000' + renderMyShifts(read);
+    });
+    const parts = out.split('\u0000');
+    link = parts[0] ?? '';
+    panel = parts[1] ?? '';
+  } catch {
+    return page;
+  }
+  if (!link) return page;
+  let html = page.html.slice(0, end) + link + page.html.slice(end);
+  if (panel) {
+    const main = html.indexOf('<main id="surface-content" tabindex="-1">');
+    if (main >= 0) {
+      const open = main + '<main id="surface-content" tabindex="-1">'.length;
+      html = html.slice(0, open) + panel + html.slice(open);
+    }
+  }
+  return { ...page, html };
 }

@@ -158,6 +158,8 @@ export const reachabilityProducers = [
     'test/unit/regen-shared.test.ts',
     'test/unit/ai-coverage-reachability.test.ts',
     'test/unit/customization-timeline-view.test.ts',
+    'test/unit/work-schedule-customize.test.ts',
+    'test/unit/work-schedule-web.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
@@ -259,6 +261,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-80', 'postgres', 'test:postgres:80'),
   // TIMELINE-VIEW-S1: shard 81.
   postgresSuiteProducer('postgres-81', 'postgres', 'test:postgres:81'),
+  // SHIFTS-S1: shard 82.
+  postgresSuiteProducer('postgres-82', 'postgres', 'test:postgres:82'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

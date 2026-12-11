@@ -613,6 +613,7 @@ jobs:
         # are held by parallel lanes).
         # LINKED-STEP-S2: linked-step-return (about 300 s), shard 80.
         # TIMELINE-VIEW-S1: timeline-view-tenant-shared (100 s), shard 81 (76 at its pin).
+        # SHIFTS-S1: work-schedule (200 s), shard 82 (88 at its pin).
         shard:
           [
             1,
@@ -693,6 +694,7 @@ jobs:
             79,
             80,
             81,
+            82,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -953,6 +955,9 @@ jobs:
       - name: Run PostgreSQL shard 81
         if: matrix.shard == 81
         run: corepack pnpm test:postgres:81
+      - name: Run PostgreSQL shard 82
+        if: matrix.shard == 82
+        run: corepack pnpm test:postgres:82
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale

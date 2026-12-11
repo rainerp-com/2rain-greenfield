@@ -31,6 +31,10 @@ import {
   TimeClockRulesSchema,
 } from './time-clock.js';
 import { VIEWER_VALUE_FIELDS, WorkLogOperationBinding } from './work-log.js';
+import {
+  ShiftPatternsSchema,
+  WorkScheduleOperationBinding,
+} from './work-schedule.js';
 import { LinkedStepDefinition } from './linked-step.js';
 import { DocumentPostingBinding } from './document-posting-schema.js';
 import { SurfaceLayoutSchema } from './layout.js';
@@ -3179,6 +3183,8 @@ const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   timeClock: TimeClockOperationBinding.optional(),
   // WORK-LOG: the Add log entry of one work-log block.
   workLog: WorkLogOperationBinding.optional(),
+  // SHIFTS: one command of one work-schedule block.
+  workSchedule: WorkScheduleOperationBinding.optional(),
 });
 const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   label: operationLabel,
@@ -3194,6 +3200,8 @@ const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   timeClock: TimeClockOperationBinding.optional(),
   // WORK-LOG: the Add log entry of one work-log block.
   workLog: WorkLogOperationBinding.optional(),
+  // SHIFTS: one command of one work-schedule block.
+  workSchedule: WorkScheduleOperationBinding.optional(),
 });
 // A whole settings record, or one policy field, can require the person's yes.
 const assistantConfirmation = {
@@ -3814,6 +3822,8 @@ const v6NormalizedShape = {
   billingPlans: BillingPlansSchema.optional(),
   // TIME-CLOCK (§5.2): the business's tenant-wide time rules.
   timeClockRules: TimeClockRulesSchema.optional(),
+  // SHIFTS (§4.1): the release's shift patterns.
+  shiftPatterns: ShiftPatternsSchema.optional(),
   documentFields,
   documentCategories,
   documentTemplateRevisions,
@@ -3994,6 +4004,8 @@ const v6AuthoredShape = {
   billingPlans: BillingPlansSchema.optional(),
   // TIME-CLOCK (§5.2): the business's tenant-wide time rules.
   timeClockRules: TimeClockRulesSchema.optional(),
+  // SHIFTS (§4.1): the release's shift patterns.
+  shiftPatterns: ShiftPatternsSchema.optional(),
   documentFields,
   documentCategories,
   documentTemplateRevisions,

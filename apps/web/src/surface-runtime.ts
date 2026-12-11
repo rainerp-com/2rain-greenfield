@@ -1,6 +1,7 @@
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
 import type { TimeClockPageGateway } from './time-clock.js';
 import type { ViewerPageGateway } from './work-log.js';
+import type { MyShiftsPageGateway } from './work-schedule.js';
 import type { CompanyCivilDays } from '../../../packages/runtime/src/civil-date.js';
 import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.js';
 import { hostedBindings, hostedReviewReason } from './hosted-card.js';
@@ -59,6 +60,7 @@ import {
   DECIMAL_KINDS,
   canonicalDecimal,
   compositionValueResolver,
+  recordDisplayName,
   type CompositionData,
 } from './surface-composition.js';
 import {
@@ -291,6 +293,8 @@ export interface SurfaceRuntimeGateways {
   readonly timeClock?: TimeClockPageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
   readonly viewer?: ViewerPageGateway;
+  /** SHIFTS: the signed-in person's own shifts (My shifts). */
+  readonly myShifts?: MyShiftsPageGateway;
   readonly hostedCards?: HostedCardGateway;
   readonly recordImports?: RecordImportGateway;
   readonly viewportNavigation?: boolean;
@@ -5122,6 +5126,14 @@ function shellDocument(
   // every group stays open.
   const enhance =
     enhanceTaskDialog || sidebarHtml.includes('class="navigation-group"');
+  // SHIFTS: the top bar carries its own marker for the My shifts link, so a
+  // release with Shifts and no time block still offers it.
+  const myShifts = shellCatalog.some(
+    (operation) =>
+      operation.lifecycle === 'active' &&
+      'workSchedule' in operation &&
+      operation.workSchedule !== undefined,
+  );
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -5145,7 +5157,7 @@ function shellDocument(
         <div class="side-foot" data-shell-region="principal"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span><span class="side-foot__who"><strong>Signed in</strong></span></div>
       </aside>
       <div class="workspace">
-        <header class="topbar"${timeClock ? ' data-time-clock' : ''}>
+        <header class="topbar"${timeClock ? ' data-time-clock' : ''}${myShifts ? ' data-my-shifts' : ''}>
           <strong class="topbar__context">${escapeHtml(worklistTitle ?? activeDestination ?? selected?.label ?? 'Workspace')}</strong>
           ${launcher ? renderShellSearch(view, launcher, workspaceContext) : ''}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
@@ -6210,58 +6222,7 @@ export function linkedMoveArguments(
   return Object.keys(picked).length ? Object.freeze(picked) : undefined;
 }
 
-/**
- * A record's display name through the entity's own record read (its get
- * query and declared display field), under the viewer's grants; null when
- * the viewer cannot read it or the type declares no display field.
- */
-export async function recordDisplayName(
-  view: RuntimeViewContract.RequestRuntimeView,
-  surfaces: readonly CompiledSurfaceDefinition[],
-  gateways: Pick<SurfaceRuntimeGateways, 'queryGateway'>,
-  entityId: string,
-  recordId: string,
-  company: string,
-): Promise<string | null> {
-  for (const surface of surfaces) {
-    let binding: CompiledSurfaceDataBinding;
-    try {
-      binding = readCompiledSurfaceDataBinding(view, surface);
-    } catch {
-      continue;
-    }
-    const display = binding.displayFieldId;
-    if (
-      binding.query.queryType !== 'get' ||
-      binding.query.sourceEntityId !== entityId ||
-      !display
-    )
-      continue;
-    const scope = binding.query.legalEntityScope;
-    try {
-      const result = await gateways.queryGateway.invoke(view, {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: binding.query.queryId,
-        arguments: {
-          includeArchived: false,
-          recordId,
-          ...(scope && {
-            [scope.operand.parameterId]:
-              scope.cardinality === 'exactlyOne' ? company : [company],
-          }),
-        },
-      });
-      const row = result.records[0];
-      const value = row
-        ? (row.displayValues?.[display] ?? row.values[display])
-        : null;
-      return typeof value === 'string' && value.trim() !== '' ? value : null;
-    } catch {
-      return null;
-    }
-  }
-  return null;
-}
+export { recordDisplayName } from './surface-composition.js';
 
 /** B's block: a titled list, or nothing when no run names this record. */
 export function renderLinkedStepRuns(lines: readonly string[]): string {
@@ -6998,3 +6959,4 @@ export function renderSignaturesSection(
 
 /** TIME-CLOCK §6.4: the top-bar indicator, delegated to the composition interpreter. */
 export { withTimeClockIndicator } from './surface-composition.js';
+export { withMyShifts } from './surface-composition.js';

@@ -67,4 +67,5 @@ export * from './line-stock.js';
 export * from './time-clock.js';
 export * from './work-log.js';
 export * from './guard-move.js';
+export * from './work-schedule.js';
 export * from './document-generation.js';

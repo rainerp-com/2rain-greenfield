@@ -184,6 +184,7 @@ import {
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { timeClockDeclarationProblem } from '../../canonical-model/src/time-clock.js';
 import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js';
+import { workScheduleDeclarationProblem } from '../../canonical-model/src/work-schedule.js';
 import { linkedStepProblem } from './linked-step-admission.js';
 import {
   compileLiteralFormulaRules,
@@ -663,6 +664,23 @@ function compileApplicationInternal(
             workLogProblem.subject,
           ),
           rule: workLogProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // SHIFTS: the release's shift patterns and its schedule blocks.
+  const scheduleProblem = workScheduleDeclarationProblem(packageRevision);
+  if (scheduleProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.operations',
+            scheduleProblem.subject,
+          ),
+          rule: scheduleProblem.rule,
         },
       ],
       maximumDiagnostics,

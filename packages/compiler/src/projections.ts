@@ -1614,6 +1614,10 @@ function operationCatalogPayload(
         ...('workLog' in operation && operation.workLog
           ? { workLog: operation.workLog }
           : {}),
+        // SHIFTS: one command of a work-schedule block.
+        ...('workSchedule' in operation && operation.workSchedule
+          ? { workSchedule: operation.workSchedule }
+          : {}),
         // X30-APPROVAL-BLOCK: a declared move approval travels in the compiled
         // effect, with the decider's resource resolved here so the runtime
         // never walks permissions; a change approval on the operation itself.
@@ -1693,6 +1697,8 @@ function operationCatalogPayload(
                     'timeClock' in operation ||
                     // WORK-LOG: add carries no entry id.
                     'workLog' in operation ||
+                    // SHIFTS: no schedule command carries a record revision.
+                    'workSchedule' in operation ||
                     openItems.operations.has(operation.operationId) ||
                     (operation.effect.kind === 'registeredCapabilityEffect' &&
                       operation.effect.capability.targetId ===

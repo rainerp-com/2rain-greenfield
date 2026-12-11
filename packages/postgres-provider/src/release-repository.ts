@@ -222,6 +222,7 @@ import {
   type ReleaseManifestEnvelope,
 } from '@north-star/compiler';
 import { bindCalculatedDisplayField } from '../../canonical-model/src/calculated-display-bindings.js';
+import { compileShiftPatterns } from '../../canonical-model/src/work-schedule.js';
 import {
   declaresOptionalReadModelDependency,
   OPTIONAL_DEPENDENCY_QUERY_READER,
@@ -874,6 +875,10 @@ function verifyCompiledRelease(
   const hasTimeClockRules =
     isRecord(layoutDefinition) &&
     Object.hasOwn(layoutDefinition, 'timeClockRules');
+  // SHIFTS (§5 M1): the shift patterns ride the storage target payload.
+  const hasShiftPatterns =
+    isRecord(layoutDefinition) &&
+    Object.hasOwn(layoutDefinition, 'shiftPatterns');
   const modelFloor =
     manifest.projections.find(
       (ref) => ref.familyId === PROJECTION_FAMILY_IDS.semanticModel,
@@ -1186,6 +1191,25 @@ function verifyCompiledRelease(
           throw integrity(
             'TIME_CLOCK_RULES_BINDING_MISMATCH',
             'The storage target must carry exactly the released time rules.',
+          );
+      }
+      if (
+        reference.familyId === PROJECTION_FAMILY_IDS.storageTarget &&
+        (hasShiftPatterns || Object.hasOwn(payload, 'shiftPatterns'))
+      ) {
+        const expected = compileShiftPatterns(
+          parseNormalizedApplicationPackageJson(revision.desiredState),
+        );
+        if (
+          projectionManifest.chunks.length !== 1 ||
+          Object.hasOwn(payload, 'shiftPatterns') !==
+            (expected !== undefined) ||
+          canonicalize(expected ?? null) !==
+            canonicalize(payload.shiftPatterns ?? null)
+        )
+          throw integrity(
+            'SHIFT_PATTERNS_BINDING_MISMATCH',
+            'The storage target must carry exactly the released shift patterns.',
           );
       }
       projectionPayloadBytes.push(chunkArtifact.canonicalBytes);
