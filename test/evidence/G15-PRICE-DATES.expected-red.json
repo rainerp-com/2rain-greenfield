@@ -222,8 +222,8 @@
       "name": "g15-deferred-overlap",
       "claim": "Progress floor updates validate the physical image before commit.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "                await validateSelectionSources(\n                  client,\n                  currentStorage,\n                  currentEntity,",
-      "replacement": "                if (!writeSource) await validateSelectionSources(\n                  client,\n                  currentStorage,\n                  currentEntity,",
+      "original": "                  await validateSelectionSources(\n                    client,\n                    currentStorage,\n                    currentEntity,",
+      "replacement": "                  if (!writeSource) await validateSelectionSources(\n                    client,\n                    currentStorage,\n                    currentEntity,",
       "test": {
         "files": ["test/postgres/price-lists.test.ts"],
         "namePattern": "^a deferred progress source update checks the stored dated entry and rolls back its receipt$"
