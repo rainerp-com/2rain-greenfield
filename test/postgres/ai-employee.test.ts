@@ -473,27 +473,31 @@ test('AI-EMPLOYEE-S1: an AI employee acts across operations, attributed, under t
         async () => {
           const employee = await ai.open(BUYER, rae, COMPANY);
           await ai.setState(OWNER, rae, 'stop');
-          await assert.rejects(
-            ai.open(BUYER, rae, COMPANY),
-            /ai_employee\.stopped/u,
-            'a stopped AI employee was issued',
-          );
-          // In SQL, whatever the host does: an accepted write naming the
-          // stopped AI is refused in its own transaction.
-          await assert.rejects(
-            admin.query(
-              `INSERT INTO platform.trust_action_invocations
+          // Rae is resumed whatever this test finds, so a red here stays here.
+          try {
+            await assert.rejects(
+              ai.open(BUYER, rae, COMPANY),
+              /ai_employee\.stopped/u,
+              'a stopped AI employee was issued',
+            );
+            // In SQL, whatever the host does: an accepted write naming the
+            // stopped AI is refused in its own transaction.
+            await assert.rejects(
+              admin.query(
+                `INSERT INTO platform.trust_action_invocations
                SELECT (jsonb_populate_record(NULL::platform.trust_action_invocations,
                  to_jsonb(i) || jsonb_build_object('invocation_id', gen_random_uuid(),
                    'delegation_id', $2::uuid, 'approving_human_id', NULL))).*
                  FROM platform.trust_action_invocations i
                 WHERE execution_principal_id = $1 AND outcome = 'SUCCEEDED' LIMIT 1`,
-              [rae, employee.issuanceId],
-            ),
-            /ai_employee\.stopped/u,
-            'a write was accepted after the off switch',
-          );
-          await ai.setState(OWNER, rae, 'resume');
+                [rae, employee.issuanceId],
+              ),
+              /ai_employee\.stopped/u,
+              'a write was accepted after the off switch',
+            );
+          } finally {
+            await ai.setState(OWNER, rae, 'resume');
+          }
           await ai.open(BUYER, rae, COMPANY);
         },
       );
