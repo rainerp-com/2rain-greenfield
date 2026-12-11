@@ -84,6 +84,7 @@ export {
   type CustomizationRefusalCode,
   type CustomizationRefusal,
   isTenantId,
+  linkLabel,
   LIST_COLUMN_DISPLAY_LIMIT,
   RECORD_FIELD_DISPLAY_LIMIT,
   RECORD_ACTION_DISPLAY_LIMIT,

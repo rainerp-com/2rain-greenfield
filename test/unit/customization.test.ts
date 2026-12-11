@@ -23,6 +23,7 @@ import type { CompiledSurfaceDefinition } from '../../apps/web/src/surface-contr
 import {
   canonicalize,
   CanonicalModelError,
+  declaredLinkIds,
   LIST_FILTER_SURFACE_READER,
   listNeedsListFilterReader,
   normalizeApplicationPackage,
@@ -3236,14 +3237,46 @@ test("LIST-FILTERS-1: the canonical rule refuses what apply would also refuse, a
     }),
     CanonicalModelError,
   );
-  // The link must be a column of the list (the reader floor is judged from it).
+  // SDG-S3a: the link need not be a column of the list (the reader floor is
+  // judged from the filter), but it must stay an active link: archiving or
+  // removing it while a view filters on it is refused.
+  const dropColumn = (list: Record<string, unknown>) => {
+    const gone = (list.columns as { columnId: string; field: string }[])
+      .filter((column) => column.field === technician)
+      .map((column) => column.columnId);
+    list.columns = (list.columns as { field: string }[]).filter(
+      (column) => column.field !== technician,
+    );
+    for (const v of list.views as { layout?: { columns: string[] } }[])
+      if (v.layout)
+        v.layout.columns = v.layout.columns.filter((id) => !gone.includes(id));
+  };
+  assert.doesNotThrow(normalized([mine], dropColumn));
   assert.throws(
-    normalized([mine], (list) => {
-      list.columns = (list.columns as { field: string }[]).filter(
-        (column) => column.field !== technician,
+    normalized([mine], (list, whole) => {
+      dropColumn(list);
+      (
+        whole.relations.find(
+          (relation) => relation.relationId === technician,
+        )! as { lifecycle?: string }
+      ).lifecycle = 'retired';
+    }),
+    (error: unknown) =>
+      error instanceof CanonicalModelError &&
+      /stays an active reference link while a view filters on it/u.test(
+        JSON.stringify(error.diagnostics),
+      ),
+    'S3a-C2: archiving a link a "mine" view filters on must be refused',
+  );
+  assert.throws(
+    normalized([mine], (list, whole) => {
+      dropColumn(list);
+      whole.relations = whole.relations.filter(
+        (relation) => relation.relationId !== technician,
       );
     }),
     CanonicalModelError,
+    'removing a link a "mine" view filters on must be refused',
   );
   // P2: three declared filters plus two pins the list does not declare is five
   // exact filters in one request, which the gateway refuses.
@@ -3279,7 +3312,7 @@ test("LIST-FILTERS-1: the canonical rule refuses what apply would also refuse, a
   );
 });
 
-test('LIST-FILTERS-1: the live (normalized) release offers each choice once, a link a view reads as mine cannot be hidden (W4), and the drafter is told "mine" is not a permission (W5)', () => {
+test('LIST-FILTERS-1: the live (normalized) release offers each choice once, a link a view reads as mine may leave the columns (W4, SDG-S3a), and the drafter is told "mine" is not a permission (W5)', () => {
   const applied = applyCustomizationPatches(authored, jobSetup);
   assert.equal(applied.status, 'applied');
   const live = normalizeApplicationPackage(
@@ -3305,14 +3338,13 @@ test('LIST-FILTERS-1: the live (normalized) release offers each choice once, a l
   assert.ok(
     !location.choices?.some((choice) => choice.field.endsWith('location_type')),
   );
-  // W4: hiding the link column behind a saved "mine" view is refused.
+  // W4, replaced by SDG-S3a: the link column may leave the list behind a saved
+  // "mine" view; the view still filters on the link.
   const technician = 'northstar.app:relation.custom_job_technician';
   const hide = applyCustomizationPatches(authored, [
     ...jobSetup,
     patch({
       ...jobView('My jobs', [{ field: technician, viewer: 'linkedRecord' }]),
-      // The view omits the Technician column, so the older "keep the columns
-      // used by" guard does not apply; only the link-column guard can refuse.
       columns: view.columns
         .filter((column) => column.label !== 'Technician')
         .map((column) => column.columnId),
@@ -3323,10 +3355,26 @@ test('LIST-FILTERS-1: the live (normalized) release offers each choice once, a l
       hide: [technician],
     }),
   ]);
-  assert.equal(
-    hide.status === 'refused' ? hide.message : JSON.stringify(hide),
-    'Keep the link column used by the "My jobs" view.',
-    'W4: hiding a link column behind a "mine" view must say so',
+  assert.equal(hide.status, 'applied', JSON.stringify(hide));
+  const hidden = normalizeApplicationPackage(
+    (hide as unknown as { authored: never }).authored,
+  ) as unknown as {
+    surfaces: {
+      surfaceId: string;
+      list?: {
+        columns: { field: string }[];
+        views: { label: string; filters: { field: string }[] }[];
+      };
+    }[];
+  };
+  const jobList = hidden.surfaces.find(
+    (s) => s.surfaceId === 'northstar.app:surface.custom_job_list',
+  )!.list!;
+  assert.ok(!jobList.columns.some((column) => column.field === technician));
+  assert.ok(
+    jobList.views
+      .find((v) => v.label === 'My jobs')!
+      .filters.some((filter) => filter.field === technician),
   );
   // W5: the drafter sees the mine link and the rule that a view is no permission.
   const prompt = draftingSystemPrompt(targets);
@@ -3354,22 +3402,155 @@ test('LIST-FILTERS-1: a standard view bound to a link lifts the reader floor lik
     field: 'r:technician',
     value: CONTEXT_OPERAND_IDS.currentRecord,
   };
+  const links = new Set(['r:technician']);
   // No layout: the view is a standard tab, not a saved one.
   assert.equal(
-    listNeedsListFilterReader(list({ filters: [bound] })),
+    listNeedsListFilterReader(list({ filters: [bound] }), links),
     true,
     'C11: a standard link view must lift the reader to the list-filter rung',
   );
   assert.equal(
-    listNeedsListFilterReader(list({ filters: [bound], layout: {} })),
+    listNeedsListFilterReader(list({ filters: [bound], layout: {} }), links),
     true,
+  );
+  // SDG-S3a: the floor is judged from the filter's link, column or not.
+  assert.equal(
+    listNeedsListFilterReader(
+      {
+        columns: [{ field: 'f:status' }],
+        filters: [],
+        views: [{ filters: [bound], layout: {} }],
+      },
+      links,
+    ),
+    true,
+    'S3a-C1: a mine view whose link is not a column must lift the reader to the list-filter rung',
   );
   // A standard undeclared pin is allowed by older readers; it does not lift.
   assert.equal(
     listNeedsListFilterReader(
       list({ filters: [{ field: 'f:status', value: 'x' }] }),
+      links,
     ),
     false,
   );
   assert.ok(LIST_FILTER_SURFACE_READER > 0);
+});
+
+// ---- SDG-S3a: "mine" without a column ----
+test('SDG-S3a: a "mine" view without its link column saves, compiles at the same reader floor and read set as with it, and still names the link', async () => {
+  const technician = 'northstar.app:relation.custom_job_technician';
+  const surface = 'northstar.app:surface.custom_job_list';
+  const shown = jobView('My jobs', [
+    { field: technician, viewer: 'linkedRecord' },
+  ]);
+  const target = customizationTargets(
+    (
+      applyCustomizationPatches(authored, jobSetup) as unknown as {
+        authored: never;
+      }
+    ).authored,
+  ).lists.find((list) => list.surfaceId === surface)!.savedView!;
+  const withoutColumn = {
+    ...shown,
+    columns: target.columns
+      .filter((column) => column.label !== 'Technician')
+      .map((column) => column.columnId),
+  };
+  const hideColumn = {
+    kind: 'arrangeLayout',
+    surface,
+    hide: [technician],
+  };
+  const compiled = async (chain: unknown[]) => {
+    const result = await compileInSandbox(
+      sandboxRequest([...jobSetup, ...chain.map((p) => patch(p))]),
+    );
+    assert.equal(
+      result.status,
+      'compiled',
+      JSON.stringify(result).slice(0, 1500),
+    );
+    if (result.status !== 'compiled') throw new Error('not compiled');
+    const last = result.steps.at(-1)!;
+    const { projections } = parseSerializedRelease(last.release).compiled.bundle
+      .releaseManifest;
+    return {
+      floor: projections.find(
+        (projection) =>
+          projection.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+      )!.requiredRuntimeCapability.minimumVersion,
+      text: last.rendered.text,
+    };
+  };
+  // Shown: the view over the list as it is. Hidden: the column leaves the
+  // list first, then the view is saved over a list that does not show it.
+  const withColumn = await compiled([shown]);
+  const hidden = await compiled([hideColumn, withoutColumn]);
+  assert.equal(withColumn.floor, LIST_FILTER_SURFACE_READER);
+  assert.equal(
+    hidden.floor,
+    withColumn.floor,
+    'S3a-C1: hiding the link column changed the reader floor of a "mine" view',
+  );
+  // The read set: the stored List names the link in the view's filter whether
+  // or not it is a column, and the floor question reads it from there.
+  const applied = applyCustomizationPatches(authored, [
+    ...jobSetup,
+    patch(hideColumn),
+    patch(withoutColumn),
+  ]);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  const live = normalizeApplicationPackage(
+    (applied as unknown as { authored: never }).authored,
+  ) as unknown as {
+    relations: unknown[];
+    surfaces: { surfaceId: string; list?: unknown }[];
+  };
+  const stored = live.surfaces.find((s) => s.surfaceId === surface)!.list;
+  assert.ok(
+    !(stored as { columns: { field: string }[] }).columns.some(
+      (column) => column.field === technician,
+    ),
+  );
+  assert.equal(listNeedsListFilterReader(stored, declaredLinkIds(live)), true);
+  // The change summary names the link in words, never by its id.
+  assert.match(
+    hidden.text,
+    /Filter: Technician is the person looking \(the signed-in person's linked record\)\./u,
+  );
+  // The form and the drafter offer a worker link that is not a column.
+  const offered = customizationTargets(live as never).lists.find(
+    (list) => list.surfaceId === surface,
+  )!.savedView!;
+  assert.deepEqual(offered.mine?.map((link) => link.label).sort(), [
+    'Driver',
+    'Technician',
+  ]);
+  assert.match(
+    draftingSystemPrompt(customizationTargets(live as never)),
+    /Mine link northstar\.app:relation\.custom_job_technician "Technician"/u,
+  );
+});
+
+test('SDG-S3a: a "mine" view refuses an archived link in plain words', () => {
+  const technician = 'northstar.app:relation.custom_job_technician';
+  const applied = applyCustomizationPatches(authored, jobSetup);
+  assert.equal(applied.status, 'applied');
+  const base = structuredClone(
+    (
+      applied as unknown as {
+        authored: { relations: Record<string, unknown>[] };
+      }
+    ).authored,
+  );
+  base.relations.find((r) => r.relationId === technician)!.lifecycle =
+    'retired';
+  const result = applyCustomizationPatches(base as never, [
+    patch(jobView('My jobs', [{ field: technician, viewer: 'linkedRecord' }])),
+  ]);
+  assert.equal(
+    result.status === 'refused' ? result.message : JSON.stringify(result),
+    "Technician is archived. 'Mine' needs a link that is in use.",
+  );
 });

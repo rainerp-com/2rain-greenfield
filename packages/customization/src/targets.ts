@@ -75,6 +75,7 @@ import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-valid
 import {
   CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS,
   isTenantId,
+  linkLabel,
   linkTarget,
   listColumnId,
 } from './apply.js';
@@ -942,21 +943,22 @@ export function customizationTargets(definition: {
             : [];
         }),
       ].filter((choice) => !declaredFilterFields.has(choice.field));
-      const mine = ((declaredColumns ?? []) as Json[]).flatMap((column) => {
-        const relation = (definition.relations ?? []).find(
-          (r) => r.relationId === column.field,
+      // SDG-S3a: every active worker link of the listed record type may mean
+      // 'mine', whether or not the list shows it as a column.
+      const mine = (definition.relations ?? []).flatMap((relation) => {
+        const target = definition.entities.find(
+          (e) => e.entityId === (relation.targetEntity as Json).targetId,
         );
-        const target = relation
-          ? definition.entities.find(
-              (e) => e.entityId === (relation.targetEntity as Json).targetId,
-            )
-          : undefined;
-        return column.relation === true &&
-          relation &&
-          (relation.sourceEntity as Json).targetId === entity &&
+        return (relation.sourceEntity as Json).targetId === entity &&
           relation.cardinality === 'manyToOne' &&
+          relation.lifecycle !== 'retired' &&
           target?.accountLinkTarget
-          ? [{ field: String(column.field), label: String(column.label) }]
+          ? [
+              {
+                field: String(relation.relationId),
+                label: linkLabel(definition, String(relation.relationId)),
+              },
+            ]
           : [];
       });
       return {

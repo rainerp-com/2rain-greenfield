@@ -3,6 +3,7 @@ import {
   bookingWindowIds,
 } from './resource-rows-revision.js';
 import { lifecycleStateField } from './booking-rules.js';
+import { linkLabel } from './apply/shared.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import type { DocumentGenerationDeclaration } from '@north-star/canonical-model';
 import { canonicalize, CONTEXT_OPERAND_IDS } from '@north-star/canonical-model';
@@ -1612,8 +1613,14 @@ export function renderReleaseDiff(input: {
             ((to as unknown as Json).stateMachines as Json[] | undefined)
               ?.flatMap((machine) => machine.states as Json[])
               .find((state) => state.stateId === value)?.label;
+          // SDG-S3a: a 'mine' link need not be a column; it is still named.
           const fieldLabel =
-            declared?.label ?? heading ?? stored?.label ?? field;
+            declared?.label ??
+            heading ??
+            stored?.label ??
+            (viewerOperandLabel(value) !== undefined
+              ? linkLabel(to as unknown as Json, field)
+              : field);
           lines.push(
             viewerOperandLabel(value) !== undefined
               ? `  Filter: ${String(fieldLabel)} is ${viewerOperandLabel(value)!}.`

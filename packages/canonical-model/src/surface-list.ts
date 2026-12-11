@@ -28,12 +28,20 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 
 /**
  * LIST-FILTERS (rung 94): whether a declared List needs the list-filter reader.
- * A saved view needs it when it binds the viewer to a link column of the list,
- * or pins a value that none of the List's declared filters offers. Written over
- * the stored JSON shape so the compiler and the release repository ask the same
- * question of the same bytes.
+ * A saved view needs it when it binds the viewer to a link of the listed record
+ * type, or pins a value that none of the List's declared filters offers. Written
+ * over the stored JSON shape so the compiler and the release repository ask the
+ * same question of the same bytes.
+ *
+ * SDG-S3a: the link is judged from the view's FILTER, not from a column. A
+ * "mine" view may leave the link's column off the List; the link is still in
+ * the list's read set (`linkIds`, every relation the package declares), so the
+ * floor is the same with the column shown or hidden.
  */
-export function listNeedsListFilterReader(list: unknown): boolean {
+export function listNeedsListFilterReader(
+  list: unknown,
+  linkIds: ReadonlySet<string>,
+): boolean {
   if (!isObject(list) || !Array.isArray(list.views)) return false;
   const columns = Array.isArray(list.columns) ? list.columns : [];
   const declared = Array.isArray(list.filters) ? list.filters : [];
@@ -54,16 +62,32 @@ export function listNeedsListFilterReader(list: unknown): boolean {
       view.filters.some((filter) => {
         if (!isObject(filter) || typeof filter.value !== 'string') return false;
         if (isViewerOperand(filter.value))
-          return columns.some(
-            (column) =>
-              isObject(column) &&
-              column.field === filter.field &&
-              column.relation === true,
+          return (
+            (typeof filter.field === 'string' && linkIds.has(filter.field)) ||
+            columns.some(
+              (column) =>
+                isObject(column) &&
+                column.field === filter.field &&
+                column.relation === true,
+            )
           );
         // Standard views have always been allowed undeclared pins; only a
         // saved (layout) view needs the reader for one.
         return isObject(view.layout) && !offered(filter.field, filter.value);
       }),
+  );
+}
+
+/** SDG-S3a: the relation ids a stored package declares (the lists' link read set). */
+export function declaredLinkIds(definition: unknown): ReadonlySet<string> {
+  return new Set(
+    isObject(definition) && Array.isArray(definition.relations)
+      ? definition.relations.flatMap((relation) =>
+          isObject(relation) && typeof relation.relationId === 'string'
+            ? [relation.relationId]
+            : [],
+        )
+      : [],
   );
 }
 
@@ -357,12 +381,14 @@ export function validateSurfaceLists(
       if (link && isViewerOperand(value)) {
         if (value !== CONTEXT_OPERAND_IDS.currentRecord)
           fail(subject, 'a link is compared to the linked record only');
-        if (
-          !list.columns.some(
-            (column) => column.field === field && column.relation === true,
-          )
-        )
-          fail(subject, 'a viewer-bound link is a column of the List');
+        // SDG-S3a: the link need not be a column (the reader floor is judged
+        // from the filter); it must stay an active reference link while a
+        // view filters on it, so archiving or removing it is refused here.
+        if (link.lifecycle !== 'active' || link.ownership !== 'reference')
+          fail(
+            subject,
+            'a viewer-bound link stays an active reference link while a view filters on it',
+          );
         if (!isViewerLink(link, String(query.sourceEntity.targetId), model))
           fail(
             subject,

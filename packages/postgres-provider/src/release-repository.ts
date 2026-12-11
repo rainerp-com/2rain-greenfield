@@ -188,6 +188,7 @@ import {
   VIEWER_FILTER_SURFACE_READER,
   LIST_FILTER_SURFACE_READER,
   listNeedsListFilterReader,
+  declaredLinkIds,
   isViewerOperand,
   UNIQUE_SCOPE_SURFACE_READER,
   REPORT_SOURCE_READER,
@@ -838,12 +839,14 @@ function verifyCompiledRelease(
     );
   // LIST-FILTERS: a viewer-bound link or an undeclared pin needs the reader
   // that compares a link column and a pin the List declares no filter for.
+  // SDG-S3a: the link is judged from the filter, whether or not it is a column.
+  const linkIds = declaredLinkIds(layoutDefinition);
   const hasListFilters =
     isRecord(layoutDefinition) &&
     Array.isArray(layoutDefinition.surfaces) &&
     layoutDefinition.surfaces.some(
       (surface: unknown) =>
-        isRecord(surface) && listNeedsListFilterReader(surface.list),
+        isRecord(surface) && listNeedsListFilterReader(surface.list, linkIds),
     );
   if (
     hasListFilters

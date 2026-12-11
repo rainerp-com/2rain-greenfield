@@ -241,7 +241,7 @@ export {
   type DocumentTemplateRevision,
 } from './document-template-schema.js';
 export * from './surface-presentation-schema.js';
-export { listNeedsListFilterReader } from './surface-list.js';
+export { declaredLinkIds, listNeedsListFilterReader } from './surface-list.js';
 export * from './surface-presentation.js';
 export {
   SurfacePresentationRevisionSchema,

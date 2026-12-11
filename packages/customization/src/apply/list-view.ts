@@ -14,6 +14,7 @@ import {
   type Outcome,
   firstDuplicate,
   isTenantId,
+  linkLabel,
   list,
   localOf,
   namespaceOf,
@@ -210,23 +211,10 @@ export function arrangeLayout(
       'CUSTOMIZE_LIST_VIEW_INVALID',
       `Keep the columns used by the "${String(affected.label)}" view.`,
     );
-  // LIST-FILTERS: a view that says 'mine' through a link needs that link's
-  // column on the list (the reader floor is judged from it).
-  const mineView = (declared.views as Json[]).find((view) =>
-    (view.filters as { field: string; value: string }[]).some(
-      (filter) =>
-        isViewerOperand(filter.value) &&
-        columns.some((column) => column.field === filter.field) &&
-        !(declared.columns as Json[]).some(
-          (column) => column.field === filter.field,
-        ),
-    ),
-  );
-  if (mineView)
-    return refusal(
-      'CUSTOMIZE_LIST_VIEW_INVALID',
-      `Keep the link column used by the "${String(mineView.label)}" view.`,
-    );
+  // SDG-S3a: a view that says 'mine' through a link no longer needs the
+  // link's column (the reader floor is judged from the view's filter), so the
+  // column may leave the list. The link itself may not leave while a view
+  // filters on it: that is refused by the canonical List rule.
   declared.defaultSort = (declared.defaultSort as Json[]).filter((sort) =>
     keptIds.has(String(sort.columnId)),
   );
@@ -450,13 +438,10 @@ function resolveViewFilters(
         return bad(
           `Only a link to your workers can mean 'mine'. ${String(target?.label ?? 'That link')} is not one.`,
         );
-      if (
-        !(declared.columns as Json[]).some(
-          (column) => column.field === field && column.relation === true,
-        )
-      )
+      // SDG-S3a: the link need not be a column of the list; it must be in use.
+      if (relation.lifecycle === 'retired')
         return bad(
-          `${String(surface.label)} does not show that link. Show the link as a column first.`,
+          `${linkLabel(authored, field)} is archived. 'Mine' needs a link that is in use.`,
         );
       out.push({ field, value: CONTEXT_OPERAND_IDS.currentRecord });
       continue;

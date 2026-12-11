@@ -152,6 +152,47 @@ export function list(authored: Readonly<Json>, name: string): Json[] {
   return value as Json[];
 }
 
+/**
+ * SDG-S3a: the owner's name for a link, wherever it is shown. A link has no
+ * label of its own: it is named by the column or record field that shows it,
+ * and a link shown nowhere (past the display limits, or hidden) is named from
+ * its id after the record type ("custom_job_technician" -> "Technician").
+ */
+export function linkLabel(
+  definition: { readonly surfaces?: unknown; readonly relations?: unknown },
+  relationId: string,
+): string {
+  const found: string[] = [];
+  const visit = (value: unknown): void => {
+    if (found.length > 0 || typeof value !== 'object' || value === null) return;
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item);
+      return;
+    }
+    const record = value as Json;
+    if (record.field === relationId && typeof record.label === 'string') {
+      found.push(record.label);
+      return;
+    }
+    for (const item of Object.values(record)) visit(item);
+  };
+  visit(definition.surfaces);
+  if (found[0]) return found[0];
+  const relation = (
+    Array.isArray(definition.relations) ? (definition.relations as Json[]) : []
+  ).find((candidate) => candidate.relationId === relationId);
+  const source = String(
+    ((relation?.sourceEntity as Json | undefined)?.targetId as string) ?? '',
+  ).split(':entity.')[1];
+  const local = relationId.split(':relation.')[1] ?? relationId;
+  const name =
+    source && local.startsWith(`${source}_`)
+      ? local.slice(source.length + 1)
+      : local;
+  const words = name.replaceAll('_', ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 export function push(authored: Json, name: string, ...values: Json[]): void {
   list(authored, name).push(...values);
 }

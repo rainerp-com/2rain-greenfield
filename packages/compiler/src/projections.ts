@@ -168,6 +168,7 @@ import {
   VIEWER_FILTER_SURFACE_READER,
   LIST_FILTER_SURFACE_READER,
   listNeedsListFilterReader,
+  declaredLinkIds,
   isViewerBoundView,
   UNIQUE_SCOPE_SURFACE_READER,
   uniqueScope,
@@ -2002,9 +2003,13 @@ function surfaceManifestPayload(
     )
       ? VIEWER_FILTER_SURFACE_READER
       : 0,
-    // LIST-FILTERS: a viewer-bound link, or a pin the List declares no filter for.
+    // LIST-FILTERS: a viewer-bound link, or a pin the List declares no filter
+    // for. SDG-S3a: the link is judged from the filter, shown or not.
     original.surfaces.some((surface) =>
-      listNeedsListFilterReader((surface as { list?: unknown }).list),
+      listNeedsListFilterReader(
+        (surface as { list?: unknown }).list,
+        declaredLinkIds(original),
+      ),
     )
       ? LIST_FILTER_SURFACE_READER
       : 0,
