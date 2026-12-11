@@ -4,8 +4,8 @@ Status: BUILT (Critical review owed; full CI rides a train)
 CI tier: full (pending)
 
 Tier Critical (money: the open-item binding the kernel will post by). No Critical pathspec touched: no migration, no SQL,
-no `release-verification-service.ts`. Built on `packet/ACCT-DOC-CORE` at **`4236596f`** (CORE did not move while this
-ran; never pushed to). Charter: OPENING-OPEN-ITEMS design read amendment 11 (OO-2a), with 19 and 20 (All); orchestrator
+no `release-verification-service.ts`. Built on `packet/ACCT-DOC-CORE` at **`4236596f`**; CORE moved to `73d63f62` (one evidence
+manifest) and was merged in (`615de2761`, no rebase; never pushed to CORE). Charter: OPENING-OPEN-ITEMS design read amendment 11 (OO-2a), with 19 and 20 (All); orchestrator
 ruling D1 (opening entries dated books start - 1) and D7 (unseal with a reason until the first close) bind OO-1/OO-3, not
 this half. Stops: none.
 
@@ -43,8 +43,11 @@ compiled into the release, but it does nothing until OO-2b: invoking it is refus
   `oo-2a-older-reader` -> claim 5 (two kills). Claim 7's executor refusal is shadowed by the kind check (not a control).
 
 ## Gates
-- Local (Node 22.23.5): typecheck, eslint (full, exit 0), prettier, `regen-shared --check`; unit `open-item-carry-in` 10/10,
-  `customization-upgrade` (incl. the new replay case); `test:unit` and PostgreSQL results below.
+- Local (Node 22.23.5): typecheck, eslint (full), prettier, `regen-shared --check`, expected-red validate (all manifests).
+- `test:unit` 1558/1559; the one red is pre-existing on CORE `4236596f` (reproduced there): `workflow-triggers` "an
+  open-item machine admits all nine bound moves" now sees CORE's zero-total `settled -> void`. CORE's to fix, not OO-2a's.
+- `rental-customize-discovery` green under the unchanged 90 s limit. PostgreSQL (sandbox recipe): `open-items` 17/17
+  (53 s), `open-item-issue-apply` 10/10 (84 s). No new PostgreSQL file, so no shard registration.
 - No SQL changed: no schema snapshot regenerated. Full CI: pending (rides a train; no PR from this lane).
 - `check-records`: no OO-2a claim finding; line 4 is the charter's wording, which the checker warns on (report-only).
 
@@ -58,5 +61,5 @@ compiled into the release, but it does nothing until OO-2b: invoking it is refus
 - OO-2b: the carry-in's review preview and executor must refuse a type whose posting rule is gone at run time (binding read, not re-checked).
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"OO-2a","base":"4236596fef059e941f7c60ae87c933a1182ae50e","head":"8303184571ab7c085861159e7b3122271e94d6a3","changedPaths":["package.json","packages/canonical-model/src/document-posting-engines.ts","packages/canonical-model/src/engine-transition-moves.ts","packages/canonical-model/src/open-item-schema.ts","packages/canonical-model/src/open-item.ts","packages/canonical-model/src/reader-rungs.ts","packages/customization/src/apply.ts","packages/customization/src/apply/open-item.ts","packages/customization/src/open-item-role.ts","packages/customization/src/patch.ts","packages/customization/src/upgrade-diagnostics.ts","packages/customization/src/upgrade-replay.ts","packages/postgres-provider/src/open-item-capability-executor.ts","test/architecture/repository-hygiene.test.ts","test/evidence/OO-2a.expected-red.json","test/helpers/open-item-fixture.ts","test/helpers/reachability-producers.ts","test/unit/customization-upgrade.test.ts","test/unit/open-item-carry-in.test.ts"],"symbols":[{"path":"packages/canonical-model/src/open-item.ts","name":"declaresCarryIn"},{"path":"packages/canonical-model/src/open-item.ts","name":"isOpenItemCarryIn"},{"path":"packages/canonical-model/src/open-item.ts","name":"bindOpenItems"},{"path":"packages/customization/src/open-item-role.ts","name":"applyDeclareOpenItemCarryIn"},{"path":"packages/customization/src/open-item-role.ts","name":"DeclareOpenItemCarryInSchema"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"OO-2a","base":"4236596fef059e941f7c60ae87c933a1182ae50e","head":"701cb30bb9d0a878cc35c9af71e0c035f8c67d91","changedPaths":["docs/execution/audits/AI-COVERAGE.md","docs/execution/packets/OO-2a.md","package.json","packages/canonical-model/src/document-posting-engines.ts","packages/canonical-model/src/engine-transition-moves.ts","packages/canonical-model/src/open-item-schema.ts","packages/canonical-model/src/open-item.ts","packages/canonical-model/src/reader-rungs.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/apply.ts","packages/customization/src/apply/open-item.ts","packages/customization/src/open-item-role.ts","packages/customization/src/patch.ts","packages/customization/src/upgrade-diagnostics.ts","packages/customization/src/upgrade-replay.ts","packages/postgres-provider/src/open-item-capability-executor.ts","test/architecture/repository-hygiene.test.ts","test/evidence/OO-2a.expected-red.json","test/helpers/open-item-fixture.ts","test/helpers/reachability-producers.ts","test/unit/customization-upgrade.test.ts","test/unit/open-item-carry-in.test.ts"],"symbols":[{"path":"packages/canonical-model/src/open-item.ts","name":"declaresCarryIn"},{"path":"packages/canonical-model/src/open-item.ts","name":"isOpenItemCarryIn"},{"path":"packages/canonical-model/src/open-item.ts","name":"bindOpenItems"},{"path":"packages/customization/src/open-item-role.ts","name":"applyDeclareOpenItemCarryIn"},{"path":"packages/customization/src/open-item-role.ts","name":"DeclareOpenItemCarryInSchema"}]}
 ```
