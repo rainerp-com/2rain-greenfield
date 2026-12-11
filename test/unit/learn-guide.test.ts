@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
-import { renderRoleGuidePage } from '../../apps/web/src/role-guide.js';
+import { renderRoleGuidePage } from '../../apps/web/src/surface-runtime.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   buildRoleGuide,

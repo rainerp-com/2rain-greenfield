@@ -2,8 +2,9 @@
 
 Status: AMENDED (fix round done; full CI rides a train)
 CI tier: pending full
+Train-drop fix (TRAIN-6): merged origin/main; the guide's markup moved behind the seam (`renderRoleGuidePage` in `surface-runtime.ts`, the approvals-page way; `role-guide.ts` keeps the link and type), SURF001 clear; `learn-guide` moved from full shard 72 (610 s) to 64 (270+150=420 s); no assertion changed. Gates: below.
 Tier **Critical** (reads permission data: grants, memberships, role versions; note §6). Base `origin/main` `aae9fe1a`; design
-`packet/LEARN-1-DESIGN` `054e5c4a` (amendments 1-20 applied). No migration. Stops: none. Shard **72** (PostgreSQL file).
+`packet/LEARN-1-DESIGN` `054e5c4a` (amendments 1-20 applied). No migration. Stops: none. Shard **64** (PostgreSQL file).
 
 **For a shop owner:** open `/?guide` and pick a role. The page lists, in plain words, what that role can open, which records it
 works with, and each thing it can do as numbered steps, with *What changed since the last release* first. It is rebuilt from the
