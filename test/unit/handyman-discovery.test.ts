@@ -323,7 +323,7 @@ const STEPS: readonly Step[] = [
       { kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Order part', source: ent('job'), target: { kind: 'create', entity: ent('parts_order'), backLink: rel('parts_order_job'), header: [{ from: fld('job_name'), to: fld('parts_order_name') }], repeat: 'eachPress' } },
     ] }) },
   // Re-recorded: CUSTOMIZE-FORMS-1/2 put declareDocumentGeneration in the drafter; this variant is not drafted (the drafter creates only a listed company-owned record type).
-  { id: 'H27 the same order is a real purchase order to the supplier (create into the built-in purchase order)', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a company-owned record type you built as the record to create.', keep: false,
+  { id: 'H27 the same order is a real purchase order to the supplier (create into the built-in purchase order)', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a link on Purchase order to Job, so the new record points back.', keep: false,
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise purchase order', source: ent('job'), target: { kind: 'create', entity: `${NS}:entity.purchase_order`, backLink: rel('job_take_from'), header: [] } }) },
   // Re-recorded: CUSTOMIZE-FORMS-1/2 put declareLineStock in the drafter, and it drafts this variant.
   { id: 'H28 Counter sale record type (parts sold over the counter): customer optional, Item lines, location, stock taken on a slip', kind: 'declareLineStock (with addRecordType + addLineTable + addLink)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
@@ -379,7 +379,7 @@ const STEPS: readonly Step[] = [
       { kind: 'declareOpenItemPosting', entity: ent('invoice'), defaultRoleId: 'northstar.ledger:role.revenue', allowedRoleIds: ['northstar.ledger:role.revenue'], lineChoosesAccount: false },
     ] }) },
   // Re-recorded: CUSTOMIZE-FORMS-1/2 put declareDocumentGeneration in the drafter; this variant is not drafted (the drafter does not bill lines onto an invoice).
-  { id: 'H37 invoice the Job: its parts and clocked labour billed onto the invoice (declareDocumentGeneration bill)', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Billing lines onto an invoice is not available yet; a later version adds it.', keep: false,
+  { id: 'H37 invoice the Job: its parts and clocked labour billed onto the invoice (declareDocumentGeneration bill)', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose an amount of Parts to bill: a stored amount in a currency.', keep: false,
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Invoice job', source: ent('job'),
       target: { kind: 'bill', document: ent('invoice'), counterparty: rel('job_customer'), currency: { fieldId: fld('job_currency') }, lines: { kind: 'relation', relation: rel('job_lines_parent'), amount: fld('job_lines_line_total') }, earned: { kind: 'pressDay' } } }) },
   // Re-recorded: CUSTOMIZE-FORMS-1/2 put declareDocumentGeneration in the drafter, and it drafts this variant.

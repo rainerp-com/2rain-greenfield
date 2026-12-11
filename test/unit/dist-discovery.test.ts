@@ -297,7 +297,7 @@ const STEPS: readonly Step[] = [
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise purchase order', source: SO,
       target: { kind: 'create', entity: PO, backLink: rel('x'), header: [] } }) },
   // Re-recorded: CUSTOMIZE-FORMS-1/2 put declareDocumentGeneration in the drafter; this variant is not drafted (the drafter creates only a listed company-owned record type).
-  { id: 'S11 special order: a custom Special order record raises a purchase order', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a company-owned record type you built as the record to create.', keep: false,
+  { id: 'S11 special order: a custom Special order record raises a purchase order', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a link on Purchase order to Release, so the new record points back.', keep: false,
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise purchase order', source: ent('release'),
       target: { kind: 'create', entity: PO, backLink: rel('release_agreement'), header: [] } }) },
   // ======== 5. BUYING: the purchase order the owner already has, adapted ========
@@ -332,7 +332,7 @@ const STEPS: readonly Step[] = [
       lifecycle(ent('receiving_exception'), ['Open', 'Claimed', 'Closed'], [['Claim', 'Open', 'Claimed'], ['Close', 'Claimed', 'Closed']]),
     ] }) },
   // Re-recorded: CUSTOMIZE-FORMS-1/2 put declareDocumentGeneration in the drafter; this variant is not drafted (the drafter creates only a listed company-owned record type).
-  { id: 'P08 a supplier release raises the purchase order (Supplier release -> purchase order)', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a company-owned record type you built as the record to create.', keep: false,
+  { id: 'P08 a supplier release raises the purchase order (Supplier release -> purchase order)', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a link on Purchase order to Supplier release, so the new record points back.', keep: false,
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise purchase order', source: ent('supplier_release'),
       target: { kind: 'create', entity: PO, backLink: rel('supplier_release_purchase_order'), header: [] } }) },
   // ======== 6. STOCK ========

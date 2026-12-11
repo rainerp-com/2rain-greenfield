@@ -38,7 +38,7 @@ Gap discovery, 2026-12-10, from `origin/main` `1875077fb`. **No product code cha
    - Also: rental+repair, fabrication, distribution.
 7. **Bill the job: parts and clocked labour (H37, H38).**
    - Tries: "Invoice job" putting the parts and the clocked hours at a rate onto the invoice.
-   - Refusal: `CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Billing lines onto an invoice is not available yet; a later version adds it.` Hours at a rate: `roles.start: ... | source.kind: Invalid discriminator value. Expected 'agreedInterval' | 'bookingPossession'`. A draft invoice *record* can be raised (H37b, drafted since CUSTOMIZE-FORMS-2); it does not tax or bill.
+   - Refusal (TRAIN-9, with X5-DOCGEN-2 "Bill" merged): `CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose an amount of Parts to bill: a stored amount in a currency.` Hours at a rate: `roles.start: ... | source.kind: Invalid discriminator value. Expected 'agreedInterval' | 'bookingPossession'`. A draft invoice *record* can be raised (H37b, drafted since CUSTOMIZE-FORMS-2); it does not tax or bill.
    - Closes: **X5-DOCGEN-2** "Bill" (PR #234), plus a time-entries source for the rate plan. Size L. Critical.
    - Also: fabrication (rows 8, 9 of FAB-PROJECT-GAPS), rental+repair, logistics.
 8. **Warranty and callback jobs at no charge (H30, H31).**
@@ -70,7 +70,7 @@ Gap discovery, 2026-12-10, from `origin/main` `1875077fb`. **No product code cha
 ### Smaller blocks
 
 - **Photos required before "Finish" (H19):** `This version does not support patch kind "requireFilesForMove".` Closes: **CROSS-RECORD-RULES** (design PR #239, slice 1 PR #260) extended to files. Size S. Not Critical.
-- **A real purchase order to the supplier (H27):** `CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a company-owned record type you built as the record to create.` The Parts order *record* works (H26); the built-in purchase order cannot be raised from a Job. Closes: docgen into a built-in type (X26-PURCHASING). Size M. Not Critical.
+- **A real purchase order to the supplier (H27):** `CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a link on Purchase order to Job, so the new record points back.` (TRAIN-9: X5-DOCGEN-3b admits the built-in purchase order; the declared back link does not exist on it.) The Parts order *record* works (H26); the built-in purchase order cannot be raised from a Job. Closes: docgen into a built-in type (X26-PURCHASING). Size M. Not Critical.
 - **A link added later to the Parts lines (H07):** `A link can be added when a record type is first created, ...` The owner must make the Item link in the same change as the line table (the test does, H04). **FAB-GAPS-2** (PR #256) admits an optional link later on a line table: accepted on TRAIN-3.
 - **Public booking needs the customer record first:** nothing in the vocabulary finds or creates a customer from a request; part of item 1.
 
