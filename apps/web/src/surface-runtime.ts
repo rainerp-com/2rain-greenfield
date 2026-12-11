@@ -6919,8 +6919,15 @@ export function renderSignaturesSection(
         o.kind === 'voided' && o.voids ? [[o.voids, o] as const] : [],
       ),
     );
+    // SIGN-SLOT-CUSTOMIZE §6 (A5, K3): an open line tells the truth about
+    // its invitation. Any activation, an expiry or a re-issued account ends
+    // it; status alone said "Awaiting signature" on a dead invitation.
     if (line.status === 'open')
-      items.push(`Awaiting signature — v${line.pointerRevision}`);
+      items.push(
+        line.invitationLive === false
+          ? 'The invitation has ended. Request the signature again.'
+          : `Awaiting signature — v${line.pointerRevision}${line.consentRevision === undefined ? '' : `, under consent revision ${String(line.consentRevision)}`}.`,
+      );
     for (const o of line.outcomes) {
       if (o.kind === 'voided') {
         items.push(

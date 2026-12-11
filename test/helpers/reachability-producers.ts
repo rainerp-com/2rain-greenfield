@@ -152,6 +152,7 @@ export const reachabilityProducers = [
     'test/unit/signature-slot-admission.test.ts',
     'test/unit/signature-slot-customize.test.ts',
     'test/unit/signature-slot-consent-plan.test.ts',
+    'test/unit/signature-slot-form.test.ts',
     'test/unit/contract-signing-http.test.ts',
     'test/unit/search-key.test.ts',
     'test/unit/regen-shared.test.ts',

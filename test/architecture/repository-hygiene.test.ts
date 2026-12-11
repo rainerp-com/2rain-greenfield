@@ -138,6 +138,7 @@ const suiteDefinitions = [
       'test/unit/signature-slot-admission.test.ts',
       'test/unit/signature-slot-consent-plan.test.ts',
       'test/unit/signature-slot-customize.test.ts',
+      'test/unit/signature-slot-form.test.ts',
       'test/unit/surface-assets.test.ts',
       'test/unit/surface-presentation.test.ts',
       'test/unit/tax-catalog-bindings.test.ts',

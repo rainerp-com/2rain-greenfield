@@ -61,6 +61,7 @@ import {
   arrangeableLayoutFields,
   type LayoutTarget,
   recordTypeEntityId,
+  CONSENT_LOCALES,
 } from '@north-star/customization';
 import {
   canReviseTemplateInForm,
@@ -152,6 +153,8 @@ interface CustomizationTargets {
   readonly reports?: readonly ReportTarget[];
   readonly popupActions?: readonly PopupOption[];
   readonly customerLinkTargets?: readonly CustomerLinkTarget[];
+  readonly signatureTargets?: ServiceTargets['signatureTargets'];
+  readonly signatureSlots?: ServiceTargets['signatureSlots'];
   readonly customerUploadTargets?: readonly CustomerUploadTarget[];
   readonly documentTemplateTargets?: readonly DocumentTemplateTarget[];
   readonly templateBindings?: readonly RecordTemplateOffer[];
@@ -311,6 +314,28 @@ export interface CustomizeScreenService {
   draft(
     input: unknown,
     channel: 'visualBuilder' | 'conversationalAi',
+    signal?: AbortSignal,
+    actor?: TrustedRequestContext,
+  ): Promise<DraftOutcome>;
+  /** SIGN-SLOT-CUSTOMIZE S2/S3 (§5.4): invitations a publish would end. */
+  liveSignInvitationCount?(
+    actor?: TrustedRequestContext,
+  ): Promise<number | null>;
+  /** SIGN-SLOT-CUSTOMIZE S3 (§5.3): retire a signature slot and its links. */
+  draftSlotRetire?(
+    fieldId: string,
+    signal?: AbortSignal,
+    actor?: TrustedRequestContext,
+  ): Promise<DraftOutcome>;
+  /** SIGN-SLOT-CUSTOMIZE S3 (§5.2): Change consent wording. */
+  draftConsentChange?(
+    value: unknown,
+    signal?: AbortSignal,
+    actor?: TrustedRequestContext,
+  ): Promise<DraftOutcome>;
+  /** SIGN-SLOT-CUSTOMIZE S3: a signature slot and its sign link, one change. */
+  draftSignatureSlot?(
+    value: unknown,
     signal?: AbortSignal,
     actor?: TrustedRequestContext,
   ): Promise<DraftOutcome>;
@@ -700,6 +725,41 @@ export async function renderCustomizeScreen(
           );
         }
 
+        // SIGN-SLOT-CUSTOMIZE S3 (§5.1): the slot and its sign link, one
+        // change; the server picks the consent revision.
+        if (submission.kind === 'retireSignatureSlot') {
+          if (!service.draftSlotRetire)
+            return failure('Signature slots are unavailable here.');
+          return drafted(
+            await service.draftSlotRetire(
+              String(submission.fieldId ?? ''),
+              undefined,
+              actor,
+            ),
+          );
+        }
+        if (submission.kind === 'amendSignatureConsent') {
+          if (!service.draftConsentChange)
+            return failure('Signature slots are unavailable here.');
+          return drafted(
+            await service.draftConsentChange(
+              consentChangeSubmission(submission),
+              undefined,
+              actor,
+            ),
+          );
+        }
+        if (submission.kind === 'addSignatureSlot') {
+          if (!service.draftSignatureSlot)
+            return failure('Signature slots are unavailable here.');
+          return drafted(
+            await service.draftSignatureSlot(
+              signatureSlotSubmission(submission),
+              undefined,
+              actor,
+            ),
+          );
+        }
         if (submission.kind === 'declareCustomerLink' && submission.fieldId)
           return drafted(
             await service.draft(
@@ -826,7 +886,7 @@ export async function renderCustomizeScreen(
         );
         return page(
           'Approved',
-          `${pageHeading('Approved', 'Approved — not live yet')}${diffBlock(approved.renderedDiff)}${approved.deferredStartsToDiscard ? `<p role="status">Activation would discard ${approved.deferredStartsToDiscard} waiting workflow ${approved.deferredStartsToDiscard === 1 ? 'start' : 'starts'} at the current count.</p>` : ''}${button('activate', 'Activate now', { patchId: String(submission.patchId) })}${backLink()}`,
+          `${pageHeading('Approved', 'Approved — not live yet')}${diffBlock(approved.renderedDiff)}${approved.deferredStartsToDiscard ? `<p role="status">Activation would discard ${approved.deferredStartsToDiscard} waiting workflow ${approved.deferredStartsToDiscard === 1 ? 'start' : 'starts'} at the current count.</p>` : ''}${await invitationWarning(service, actor, 'publishing')}${button('activate', 'Activate now', { patchId: String(submission.patchId) })}${backLink()}`,
         );
       }
       case 'activate': {
@@ -948,7 +1008,7 @@ async function overview(
         : status.historyUnavailable
           ? '<p>The verified release is live. Its customization history is unavailable.</p>'
           : '<p>The standard application, with no customizations.</p>'
-    }${status.rollbackAvailable ? button('rollback', 'Roll back the latest change', { releaseId: status.activeReleaseId, fence: String(status.activeFence) }) : ''}</section>`,
+    }${status.rollbackAvailable ? (await invitationWarning(service, actor, 'rolling back')) + button('rollback', 'Roll back the latest change', { releaseId: status.activeReleaseId, fence: String(status.activeFence) }) : ''}</section>`,
     workflows.length
       ? `<section data-customize-workflows class="panel"><h2>Live workflows</h2>${workflows.map(renderLiveWorkflow).join('')}</section>`
       : '',
@@ -1036,6 +1096,8 @@ function overviewGroups(
       title: 'Documents and reports',
       content: [
         documentFieldForm(targets),
+        signatureSlotForms(targets),
+        consentChangeForms(targets),
         ...(targets.customerUploadTargets ?? []).map(customerUploadForm),
         documentTemplateSelector(targets.documentTemplateTargets ?? []),
         ...(targets.customerLinkTargets ?? []).map(
@@ -1284,6 +1346,166 @@ function addressFieldForms(targets: CustomizationTargets) {
     dateTimeForm +
     `<form method="post"><fieldset class="panel"><legend>New address field</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addAddressField"><label>Record type<select required name="entity">${entities}</select></label><label>Field name<input name="label" required maxlength="80"></label><label><input type="checkbox" name="required"> Required</label><button class="primary-action">Draft address field</button></fieldset></form>`
   );
+}
+
+/**
+ * SIGN-SLOT-CUSTOMIZE §5.4 (A5): any activation ends every live sign
+ * invitation, whatever the change is, so publish and Roll back say so.
+ */
+export function invitationWarningText(
+  count: number | null,
+  verb: 'publishing' | 'rolling back',
+): string {
+  if (count === 0) return '';
+  if (count === null)
+    return `Signature invitations waiting for a contact, if any, end when ${verb === 'publishing' ? 'this is published' : 'you roll back'}; staff will then need to request those signatures again.`;
+  return `${String(count)} signature ${count === 1 ? 'invitation is' : 'invitations are'} waiting for a contact; ${verb} ends ${count === 1 ? 'it' : 'them'}, and staff will need to request ${count === 1 ? 'that signature' : 'those signatures'} again.`;
+}
+
+async function invitationWarning(
+  service: CustomizeScreenService,
+  actor: TrustedRequestContext | undefined,
+  verb: 'publishing' | 'rolling back',
+): Promise<string> {
+  if (!service.liveSignInvitationCount) return '';
+  const count = await service.liveSignInvitationCount(actor).catch(() => null);
+  const text = invitationWarningText(count, verb);
+  return text ? `<p role="status">${escapeHtml(text)}</p>` : '';
+}
+
+/**
+ * SIGN-SLOT-CUSTOMIZE S3 (§5.1): Ask a contact to sign. One form per record
+ * type a published slot can be signed on; it drafts the slot and its sign
+ * link together. The consent revision is the server's, never typed here.
+ */
+export function signatureSlotForms(targets: CustomizationTargets): string {
+  const list = targets.signatureTargets ?? [];
+  if (!list.length)
+    return targets.documentTargets?.length
+      ? '<section class="panel"><h2>Ask a contact to sign</h2><p>Signing needs a record type with a document template and a link to a contact. Add a document template first.</p></section>'
+      : '';
+  const option = (value: string, label: string, chosen = false) =>
+    `<option value="${escapeHtml(value)}"${chosen ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+  // Fix round 1 F1, P3, P4: with more than one document or contact link
+  // nothing is preselected (the empty choice is refused by the draft, never
+  // guessed); each contact link is named by its own label; the language and
+  // the link name default on the server from the chosen document and the
+  // record type's free link names.
+  const choose = <T>(
+    items: readonly T[],
+    value: (item: T) => string,
+    label: (item: T) => string,
+    what: string,
+  ) =>
+    (items.length > 1 ? option('', `Choose ${what}`, true) : '') +
+    items.map((item) => option(value(item), label(item))).join('');
+  return list
+    .map((t) => {
+      const one = t.templates.length === 1 ? t.templates[0] : undefined;
+      const locales =
+        option(
+          '',
+          one
+            ? `The document’s language (${one.locale})`
+            : 'The chosen document’s language',
+          true,
+        ) + CONSENT_LOCALES.map((l) => option(l, l)).join('');
+      const key = escapeHtml(t.entityId);
+      return `<form method="post" data-customize-form="addSignatureSlot"><fieldset class="panel"><legend>Ask a contact to sign · ${escapeHtml(t.label)}</legend>
+<input type="hidden" name="kind" value="addSignatureSlot"><input type="hidden" name="action" value="draft"><input type="hidden" name="entityId" value="${key}">
+<label>Document to sign <select name="revisionId"${t.templates.length > 1 ? ' required' : ''}>${choose(
+        t.templates,
+        (d) => d.revisionId,
+        (d) => `${d.label} (${d.locale})`,
+        'a document',
+      )}</select></label>
+<label>Who signs <select name="contactRelationId"${t.signers.length > 1 ? ' required' : ''}>${choose(
+        t.signers,
+        (r) => r.relationId,
+        (r) => `The ${r.contactLabel.toLocaleLowerCase()} in “${r.label}”`,
+        'the link that names the signer',
+      )}</select></label>
+<label>Slot name <input name="label" maxlength="80" value="Signature" required></label>
+<label>Signer is shown as <input name="signerLabel" maxlength="80" placeholder="The chosen link’s name"></label>
+<label>Signs as <input name="capacityLabel" maxlength="80" value="Authorized representative" required></label>
+<label>Consent title <input name="consentTitle" maxlength="120" placeholder="${escapeHtml(one ? one.label + ' consent' : 'The document’s name and “consent”')}"></label>
+<label>Consent text <textarea name="consentText" rows="5" required aria-describedby="consent-count-${key}"></textarea></label>
+<p id="consent-count-${key}">20 to 4000 characters, counted as the server stores them (an accented letter or an emoji is one). The contact accepts these exact words.</p>
+<label>Language <select name="locale">${locales}</select></label>
+<label>Link name <input name="linkLabel" maxlength="80" placeholder="Send for signature"></label>
+<p>Left empty, the link is named “Send for signature”, or after the slot when the record type already has a link of that name.</p>
+<p>Words saved under a consent revision never change; to change them later, use Change consent wording. The next free revision is chosen for you.</p>
+<p><button class="primary-action">Draft signature slot</button></p></fieldset></form>`;
+    })
+    .join('');
+}
+
+/**
+ * SIGN-SLOT-CUSTOMIZE S3 (§5.2): Change consent wording, one form per active
+ * slot, pre-filled with the current words; it carries the revision it was
+ * opened at, so a form opened before another change is refused (C6).
+ */
+export function consentChangeForms(targets: CustomizationTargets): string {
+  const option = (value: string, chosen: boolean) =>
+    `<option value="${escapeHtml(value)}"${chosen ? ' selected' : ''}>${escapeHtml(value)}</option>`;
+  return (targets.signatureSlots ?? [])
+    .map((slot) => {
+      // Fix round 1 P2: every form names the record type, so two slots of
+      // one name on two record types are told apart.
+      const name = `${escapeHtml(slot.label)} on ${escapeHtml(slot.entityLabel)}`;
+      return `<form method="post" data-customize-form="amendSignatureConsent"><fieldset class="panel"><legend>Change consent wording · ${name}</legend>
+<p>${name} — “${escapeHtml(slot.consentTitle)}”, revision ${String(slot.revision)}, ${escapeHtml(slot.locale)}. Signatures already given keep their revision.</p>
+<input type="hidden" name="kind" value="amendSignatureConsent"><input type="hidden" name="action" value="draft"><input type="hidden" name="fieldId" value="${escapeHtml(slot.fieldId)}"><input type="hidden" name="fromRevision" value="${String(slot.revision)}">
+<label>Consent title <input name="consentTitle" maxlength="120" value="${escapeHtml(slot.consentTitle)}"></label>
+<label>Consent text <textarea name="consentText" rows="5" required>${escapeHtml(slot.consentText)}</textarea></label>
+<p>20 to 4000 characters, counted as the server stores them.</p>
+<label>Language <select name="locale">${CONSENT_LOCALES.map((l) => option(l, l === slot.locale)).join('')}</select></label>
+<p>The new words are saved under the next free revision.</p>
+<p><button class="primary-action">Draft consent change</button></p></fieldset></form>
+<form method="post" data-customize-form="retireSignatureSlot"><fieldset class="panel"><legend>Retire · ${name}</legend>
+<input type="hidden" name="kind" value="retireSignatureSlot"><input type="hidden" name="action" value="draft"><input type="hidden" name="fieldId" value="${escapeHtml(slot.fieldId)}">
+<p>Its sign links are retired with it. Signatures already given stay on each record and can still be downloaded and voided. No new signature can be requested for this slot.</p>
+<p><button>Draft retire</button></p></fieldset></form>`;
+    })
+    .join('');
+}
+
+/** The Change consent wording form's fields as the service's choices. */
+export function consentChangeSubmission(
+  form: Readonly<Record<string, string>>,
+) {
+  const title = (form.consentTitle ?? '').trim();
+  return {
+    kind: 'amendSignatureConsent',
+    fieldId: form.fieldId ?? '',
+    fromRevision: Number(form.fromRevision),
+    ...(title ? { consentTitle: title } : {}),
+    consentText: (form.consentText ?? '').replace(/\r\n/gu, '\n').trim(),
+    ...(form.locale ? { locale: form.locale } : {}),
+  };
+}
+
+/** The New signature slot form's fields as the service's choices. */
+export function signatureSlotSubmission(
+  form: Readonly<Record<string, string>>,
+) {
+  const optional = (name: string) => {
+    const value = (form[name] ?? '').trim();
+    return value ? { [name]: value } : {};
+  };
+  return {
+    kind: 'addSignatureSlot',
+    entityId: form.entityId ?? '',
+    ...optional('revisionId'),
+    ...optional('contactRelationId'),
+    ...optional('label'),
+    ...optional('signerLabel'),
+    ...optional('capacityLabel'),
+    ...optional('consentTitle'),
+    consentText: (form.consentText ?? '').replace(/\r\n/gu, '\n').trim(),
+    ...optional('locale'),
+    ...optional('linkLabel'),
+  };
 }
 
 function documentFieldForm(targets: CustomizationTargets): string {

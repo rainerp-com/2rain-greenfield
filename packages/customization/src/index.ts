@@ -1,5 +1,6 @@
 export * from './upgrade-diagnostics.js';
 export * from './signature-consent.js';
+export * from './signature-slot-draft.js';
 export { finalFormulaConflict } from './upgrade-replay.js';
 export * from './board-revision.js';
 export * from './calendar-revision.js';
