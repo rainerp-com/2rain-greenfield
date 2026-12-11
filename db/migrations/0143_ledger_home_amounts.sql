@@ -6,11 +6,18 @@
 -- half-even, residue on one rounding line (D5).
 --
 -- Replaces (train integrator: ME-3a and REVERSE-1 also replace the writer;
--- this body is main's 0103 body plus the FX-1 parts, marked "FX-1"):
+-- FX-1 lands after them and is re-cut on their bodies, docs/execution/packets/FX-1.md):
 --   north_star_internal.ledger_write_entry(uuid,uuid,text,jsonb,text,jsonb,jsonb,uuid)  (latest: 0103)
+--     The body is 0103's body with a marked patch: each FX-1 hunk is
+--     "-- FX-1 {" ... "-- FX-1 }", preceded by the 0103 lines it replaces as
+--     "-- FX-1 was: <line>". Dropping the blocks and un-commenting the "was"
+--     lines gives 0103's body byte for byte (test/architecture/ledger-writer-patch.test.ts),
+--     so the same hunks re-apply onto ME-3a's and REVERSE-1's bodies.
 --   north_star_internal.ledger_entry_balanced()                                        (latest: 0071, definer by 0074)
 --   constraints ledger_lines_amount_positive (0071), ledger_entries_kind_shape (0071),
---   ledger_entries_entry_kind_check (0071, unnamed in its CREATE TABLE).
+--   ledger_entries_entry_kind_check (0071, unnamed in its CREATE TABLE). REVERSE-1
+--   also replaces the last two: union them (keep `reversal` and its kind_shape
+--   branch; add `exchange` to the first branch and `revaluation` to the second).
 -- Adds: ledger_home_amount, ledger_rounding_account, the columns below, two
 -- unique keys for the reserved FX kinds. Consumes ME-1a's home_currency and
 -- FX-RATES' dated_factor_on; edits neither.
@@ -30,7 +37,7 @@
 --     mapped rounding_difference account; |residue| <= ceil(ordinary lines / 2).
 --   * A mirror (open-item void) copies the original's rate, home amounts and
 --     rounding line, flipped; never today's rate (amendment 14).
---   * Kinds exchange and fxRevaluation are reserved here with their shapes and
+--   * Kinds exchange and revaluation are reserved here with their shapes and
 --     keys (amendment 10); the writer accepts neither until FX-3b / FX-4.
 --     Home-only lines exist only on those kinds.
 --
@@ -87,17 +94,21 @@ ALTER TABLE platform.ledger_entries
   -- entry names where its rate came from.
   ADD CONSTRAINT ledger_entries_home_rate CHECK (
     (currency_code = home_currency AND rate = 1 AND rate_source IS NULL AND rate_date IS NULL AND rate_factor_id IS NULL)
-    OR (currency_code <> home_currency AND rate_source IS NOT NULL AND rate_date IS NOT NULL AND rate_date <= accounting_date)),
+    OR (currency_code <> home_currency AND rate_source IS NOT NULL AND rate_date IS NOT NULL AND rate_date <= accounting_date
+      AND rate_factor_id IS NOT NULL)),
+  -- The frozen rate names its stored rate row (FX-1-review finding 7, ruling 7).
+  ADD CONSTRAINT ledger_entries_rate_factor FOREIGN KEY (tenant_id, environment_id, rate_factor_id) REFERENCES platform.dated_factors (tenant_id, environment_id, factor_id),
+  -- FX-1: union with REVERSE-1's two replacements of these (keep `reversal`).
   DROP CONSTRAINT ledger_entries_entry_kind_check,
   ADD CONSTRAINT ledger_entries_entry_kind_check CHECK (entry_kind IN
-    ('posting','recognition','repost','reclass','opening','manual','exchange','fxRevaluation')),
+    ('posting','recognition','repost','reclass','opening','manual','exchange','revaluation')),
   DROP CONSTRAINT ledger_entries_kind_shape,
   ADD CONSTRAINT ledger_entries_kind_shape CHECK (
     (entry_kind IN ('posting','recognition','exchange') AND source_type_id IS NOT NULL AND record_id IS NOT NULL
       AND source_header_revision IS NOT NULL AND source_line_set_version IS NOT NULL
       AND rule_id IS NOT NULL AND rule_version IS NOT NULL
       AND operation_receipt_id IS NULL AND entry_ordinal IS NULL)
-    OR (entry_kind IN ('repost','reclass','opening','manual','fxRevaluation')
+    OR (entry_kind IN ('repost','reclass','opening','manual','revaluation')
       AND operation_receipt_id IS NOT NULL AND entry_ordinal IS NOT NULL));
 -- The reserved FX kinds' keys: one realised exchange entry per settled source
 -- revision (a retried settlement posts once), one revaluation entry per
@@ -106,18 +117,19 @@ CREATE UNIQUE INDEX ledger_entries_exchange_key ON platform.ledger_entries
   (tenant_id, environment_id, company_id, record_id, rule_id, rule_version, source_header_revision,
    source_line_set_version, currency_code, accounting_date)
   NULLS NOT DISTINCT WHERE entry_kind = 'exchange';
-CREATE UNIQUE INDEX ledger_entries_fx_revaluation_key ON platform.ledger_entries
+CREATE UNIQUE INDEX ledger_entries_revaluation_key ON platform.ledger_entries
   (tenant_id, environment_id, company_id, operation_receipt_id, entry_ordinal)
-  NULLS NOT DISTINCT WHERE entry_kind = 'fxRevaluation';
+  NULLS NOT DISTINCT WHERE entry_kind = 'revaluation';
 
 ALTER TABLE platform.ledger_lines
   ALTER COLUMN home_amount SET NOT NULL,
   ADD CONSTRAINT ledger_lines_line_kind CHECK (line_kind IN ('ordinary','rounding','homeOnly')),
   DROP CONSTRAINT ledger_lines_amount_positive,
   -- Door 1 holds for every ordinary line; a rounding or home-only line has no
-  -- transaction amount and a positive home amount.
+  -- transaction amount. Every posted line carries a nonzero home amount
+  -- (ADR-0093 D1 amendment, fix round 2; FX-1-review finding 5, ruling 5).
   ADD CONSTRAINT ledger_lines_amount_positive CHECK (
-    (line_kind = 'ordinary' AND amount > 0 AND home_amount >= 0)
+    (line_kind = 'ordinary' AND amount > 0 AND home_amount > 0)
     OR (line_kind <> 'ordinary' AND amount = 0 AND home_amount > 0));
 ALTER TABLE platform.ledger_balances
   ALTER COLUMN home_debit_total DROP DEFAULT,
@@ -178,7 +190,7 @@ DECLARE x platform.ledger_entries; exponent integer; line_count bigint; debits n
   IF debits <> credits THEN RAISE EXCEPTION 'ledger.unbalanced'; END IF;
   -- I5: home-only lines on the two FX kinds only; a rounding line only on an
   -- entry in another currency, one at most, on the rounding role.
-  IF home_only_count > 0 AND x.entry_kind NOT IN ('exchange','fxRevaluation') THEN
+  IF home_only_count > 0 AND x.entry_kind NOT IN ('exchange','revaluation') THEN
     RAISE EXCEPTION 'ledger.homeOnlyRefused'; END IF;
   IF rounding_count > 0 AND (x.currency_code = x.home_currency OR rounding_count > 1 OR EXISTS (
       SELECT FROM platform.ledger_lines l WHERE (l.tenant_id, l.environment_id, l.entry_id) = (x.tenant_id, x.environment_id, x.entry_id)
@@ -212,11 +224,14 @@ DECLARE
   entry_day date; entry_month date; entry_no bigint; digest text;
   member jsonb; stored_set uuid; set_ids jsonb := '{}'; original_sets jsonb; cost_catalog jsonb;
   storage jsonb; target_sql text; live boolean;
+  -- FX-1 was: line jsonb; n bigint; account uuid; line_role text; line_class text; acct record; accepted jsonb := '[]'; BEGIN
+  -- FX-1 {
   line jsonb; n bigint; account uuid; line_role text; line_class text; acct record; accepted jsonb := '[]';
   -- FX-1: the entry's home currency, its frozen rate and the rounding line.
   home text; converts boolean; exponent integer; rate numeric(24,12) := 1; rate_source text; rate_date date;
   rate_factor uuid; pinned platform.dated_factors; source_entry platform.ledger_entries; original_homes jsonb;
   original_rounding jsonb; residue bigint := 0; rounding_account uuid; BEGIN
+  -- FX-1 }
   PERFORM north_star_internal.ledger_require_writer();
   -- R4 tripwire, before lock 3: one writer call per transaction (see header).
   IF current_setting('north_star.ledger_entry_written', true) = 'yes' THEN
@@ -229,12 +244,20 @@ DECLARE
              'side',CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END,'amount',l.amount) ||
              CASE WHEN s.set_id IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('costObject',s.members->0) END
              ORDER BY l.line_number),
+           -- FX-1 was: jsonb_agg(l.dimension_set_id ORDER BY l.line_number)
+      -- FX-1 was: INTO lines,original_sets FROM platform.ledger_lines l LEFT JOIN platform.ledger_dimension_sets s
+           -- FX-1 {
            jsonb_agg(l.dimension_set_id ORDER BY l.line_number), jsonb_agg(l.home_amount ORDER BY l.line_number)
       INTO lines,original_sets,original_homes FROM platform.ledger_lines l LEFT JOIN platform.ledger_dimension_sets s
+           -- FX-1 }
         ON (s.tenant_id,s.environment_id,s.company_id,s.set_id)=(l.tenant_id,l.environment_id,l.company_id,l.dimension_set_id)
+      -- FX-1 was: WHERE (l.tenant_id,l.environment_id,l.company_id,l.entry_id,l.currency_code)=(t,e,company,original_entry,currency);
+      -- FX-1 {
       WHERE (l.tenant_id,l.environment_id,l.company_id,l.entry_id,l.currency_code)=(t,e,company,original_entry,currency)
         AND l.line_kind = 'ordinary';
+      -- FX-1 }
     IF lines IS NULL THEN RAISE EXCEPTION 'ledger.invalidEntry'; END IF;
+    -- FX-1 {
     -- FX-1 (design read amendment 14): a mirror copies the original's rate,
     -- its home amounts and its rounding line, flipped; it never re-converts.
     SELECT * INTO source_entry FROM platform.ledger_entries x
@@ -245,6 +268,7 @@ DECLARE
              'homeAmount',l.home_amount)
       INTO original_rounding FROM platform.ledger_lines l
       WHERE (l.tenant_id,l.environment_id,l.entry_id)=(t,e,original_entry) AND l.line_kind = 'rounding';
+    -- FX-1 }
   ELSIF provenance->>'reasonCode'='openItem.void' THEN RAISE EXCEPTION 'ledger.invalidEntry'; END IF;
   IF kind IS NULL OR kind NOT IN ('posting','recognition','repost','reclass','opening','manual')
      OR jsonb_typeof(lines) IS DISTINCT FROM 'array' OR jsonb_typeof(date_basis) IS DISTINCT FROM 'object'
@@ -269,6 +293,7 @@ DECLARE
   IF period.books_start IS NULL THEN RAISE EXCEPTION 'ledger.booksNotStarted'; END IF;
   IF period.closed_through IS NOT NULL AND entry_day <= period.closed_through THEN RAISE EXCEPTION 'ledger.closedBooks: %', period.closed_through; END IF;
   IF entry_day < period.books_start AND kind <> 'opening' THEN RAISE EXCEPTION 'ledger.beforeBooksStart'; END IF;
+  -- FX-1 {
   -- FX-1: every entry carries its company's home currency (ME-1a's column).
   -- A company whose home currency is owed posts nothing until it is named.
   home := period.home_currency;
@@ -299,6 +324,11 @@ DECLARE
     IF original_entry IS NOT NULL THEN
       rounding_account := (original_rounding->>'accountId')::uuid;
     ELSE
+      -- Every posted line carries a nonzero home amount (ADR-0093 D1, fix round
+      -- 2): a line too small to convert is refused, never stored at 0.
+      IF EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE (l->>'amount')::bigint > 0
+          AND north_star_internal.ledger_home_amount((l->>'amount')::bigint, rate, exponent) = 0) THEN
+        RAISE EXCEPTION 'ledger.homeAmountZero'; END IF;
       SELECT coalesce(sum(CASE WHEN l->>'side' = 'D' THEN 1 ELSE -1 END
           * north_star_internal.ledger_home_amount((l->>'amount')::bigint, rate, exponent)), 0)
         INTO residue FROM jsonb_array_elements(lines) l;
@@ -308,12 +338,16 @@ DECLARE
           WHERE (m.tenant_id, m.environment_id, m.company_id) = (t, e, company) FOR SHARE OF m;
         IF NOT FOUND THEN RAISE EXCEPTION 'ledger.companyUnavailable'; END IF;
         rounding_account := north_star_internal.ledger_rounding_account(company, currency); END IF; END IF; END IF;
+  -- FX-1 }
   entry_month := entry_day - (extract(day FROM entry_day)::integer - 1);
   -- Lock 5: the entry's accounts, ascending. Lock 4 (the map row) joins in 1a-iii.
   PERFORM FROM platform.ledger_accounts a
     WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, company)
+      -- FX-1 was: AND a.account_id IN (SELECT (l->>'accountId')::uuid FROM jsonb_array_elements(lines) l)
+      -- FX-1 {
       AND (a.account_id IN (SELECT (l->>'accountId')::uuid FROM jsonb_array_elements(lines) l)
         OR a.account_id = rounding_account)
+      -- FX-1 }
     ORDER BY a.account_id FOR SHARE;
   FOR line, n IN SELECT value, ordinality FROM jsonb_array_elements(lines) WITH ORDINALITY LOOP
     IF jsonb_typeof(line) IS DISTINCT FROM 'object' OR line - ARRAY['accountId','roleId','qualifier','side','amount','costObject','expectedRoleId'] <> '{}'
@@ -349,6 +383,8 @@ DECLARE
       THEN RAISE EXCEPTION 'ledger.costObjectUnavailable'; END IF;
     accepted := accepted || jsonb_build_array(jsonb_build_object('n', n, 'accountId', account, 'roleId', line_role,
       'qualifier', line->'qualifier', 'side', line->>'side', 'amount', (line->>'amount')::bigint) ||
+      -- FX-1 was: CASE WHEN line ? 'costObject' THEN jsonb_build_object('costObject',line->'costObject') ELSE '{}'::jsonb END); END LOOP;
+      -- FX-1 {
       CASE WHEN line ? 'costObject' THEN jsonb_build_object('costObject',line->'costObject') ELSE '{}'::jsonb END ||
       CASE WHEN NOT converts THEN '{}'::jsonb WHEN original_entry IS NOT NULL
         THEN jsonb_build_object('homeAmount', (original_homes->>(n::integer - 1))::bigint)
@@ -367,14 +403,21 @@ DECLARE
       'side', CASE WHEN original_entry IS NOT NULL THEN original_rounding->>'side' WHEN residue > 0 THEN 'C' ELSE 'D' END,
       'amount', 0, 'lineKind', 'rounding', 'homeAmount',
       CASE WHEN original_entry IS NOT NULL THEN (original_rounding->>'homeAmount')::bigint ELSE abs(residue) END)); END IF;
+      -- FX-1 }
   -- IDs and amounts only: labels never enter the digest.
+  -- FX-1 was: digest := encode(sha256(convert_to(jsonb_build_object('company', company, 'kind', kind, 'currency', currency,
+  -- FX-1 {
   -- A home-currency entry's digest is byte-identical to before FX-1; a foreign
   -- entry's adds its rate, the rate's source, date and row, and home amounts.
   digest := encode(sha256(convert_to((jsonb_build_object('company', company, 'kind', kind, 'currency', currency,
+  -- FX-1 }
     'accountingDate', to_char(entry_day, 'YYYY-MM-DD'), 'lines', accepted,
+    -- FX-1 was: 'provenance', coalesce(provenance, '{}'))::text, 'UTF8')), 'hex');
+    -- FX-1 {
     'provenance', coalesce(provenance, '{}')) || CASE WHEN converts THEN jsonb_build_object('homeCurrency', home,
     'rate', rate::text, 'rateSource', rate_source, 'rateDate', to_char(rate_date, 'YYYY-MM-DD'),
     'rateFactorId', rate_factor) ELSE '{}'::jsonb END)::text, 'UTF8')), 'hex');
+    -- FX-1 }
   IF EXISTS (SELECT FROM jsonb_array_elements(accepted) l JOIN platform.ledger_origin_accounts d
       ON (d.tenant_id,d.environment_id,d.company_id,d.account_id)=(t,e,company,(l->>'accountId')::uuid))
     AND NOT EXISTS (SELECT FROM north_star_internal.ledger_claimed_origins c
@@ -403,38 +446,59 @@ DECLARE
       set_ids := set_ids || jsonb_build_object(member::text,stored_set); END LOOP; END IF;
   -- Lock 6: balance rows, ascending, missing rows included.
   INSERT INTO platform.ledger_balances AS b (tenant_id, environment_id, company_id, account_id, currency_code,
+      -- FX-1 was: accounting_month, debit_total, credit_total, recorded_horizon)
+      -- FX-1 {
       accounting_month, debit_total, credit_total, recorded_horizon, home_debit_total, home_credit_total)
+      -- FX-1 }
     SELECT t, e, company, (a->>'accountId')::uuid, currency, entry_month,
       coalesce(sum((a->>'amount')::bigint) FILTER (WHERE a->>'side' = 'D'), 0),
+      -- FX-1 was: coalesce(sum((a->>'amount')::bigint) FILTER (WHERE a->>'side' = 'C'), 0), recorded
+      -- FX-1 {
       coalesce(sum((a->>'amount')::bigint) FILTER (WHERE a->>'side' = 'C'), 0), recorded,
       coalesce(sum(coalesce((a->>'homeAmount')::bigint, (a->>'amount')::bigint)) FILTER (WHERE a->>'side' = 'D'), 0),
       coalesce(sum(coalesce((a->>'homeAmount')::bigint, (a->>'amount')::bigint)) FILTER (WHERE a->>'side' = 'C'), 0)
+      -- FX-1 }
       FROM jsonb_array_elements(accepted) a GROUP BY (a->>'accountId')::uuid
       ORDER BY (a->>'accountId')::uuid
     ON CONFLICT (tenant_id, environment_id, company_id, account_id, currency_code, accounting_month) DO UPDATE
       SET debit_total = b.debit_total + EXCLUDED.debit_total, credit_total = b.credit_total + EXCLUDED.credit_total,
+          -- FX-1 was: recorded_horizon = greatest(b.recorded_horizon, EXCLUDED.recorded_horizon);
+          -- FX-1 {
           recorded_horizon = greatest(b.recorded_horizon, EXCLUDED.recorded_horizon),
           home_debit_total = b.home_debit_total + EXCLUDED.home_debit_total,
           home_credit_total = b.home_credit_total + EXCLUDED.home_credit_total;
+          -- FX-1 }
   -- Lock 7: the per-company entry-number counter, last.
   UPDATE platform.ledger_entry_counters SET last_number = last_number + 1
     WHERE (tenant_id, environment_id, company_id) = (t, e, company) RETURNING last_number INTO entry_no;
   IF entry_no IS NULL THEN RAISE EXCEPTION 'ledger.companyUnavailable'; END IF;
   INSERT INTO platform.ledger_entries (tenant_id, environment_id, entry_id, company_id, currency_code, accounting_date,
       recorded_at, entry_kind, source_type_id, record_id, source_header_revision, source_line_set_version, rule_id,
+      -- FX-1 was: rule_version, map_version, recognized_through, operation_receipt_id, entry_ordinal, reason_code, entry_number, inputs_digest)
+      -- FX-1 {
       rule_version, map_version, recognized_through, operation_receipt_id, entry_ordinal, reason_code, entry_number, inputs_digest,
       home_currency, rate, rate_source, rate_date, rate_factor_id)
+      -- FX-1 }
     VALUES (t, e, entry, company, currency, entry_day, recorded, kind, provenance->>'sourceTypeId',
       (provenance->>'recordId')::uuid, (provenance->>'sourceHeaderRevision')::bigint,
       (provenance->>'sourceLineSetVersion')::bigint, provenance->>'ruleId', (provenance->>'ruleVersion')::integer,
       (provenance->>'mapVersion')::bigint, north_star_internal.ledger_civil_date(provenance->>'recognizedThrough'),
       (provenance->>'operationReceiptId')::uuid, (provenance->>'entryOrdinal')::integer, provenance->>'reasonCode',
+      -- FX-1 was: entry_no, digest);
+      -- FX-1 {
       entry_no, digest, home, rate, rate_source, rate_date, rate_factor);
+      -- FX-1 }
   INSERT INTO platform.ledger_lines (tenant_id, environment_id, entry_id, line_number, company_id, account_id, role_id,
+      -- FX-1 was: qualifier, side, currency_code, amount, dimension_set_id)
+      -- FX-1 {
       qualifier, side, currency_code, amount, home_amount, line_kind, dimension_set_id)
+      -- FX-1 }
     SELECT t, e, entry, (a->>'n')::integer, company, (a->>'accountId')::uuid, a->>'roleId', a->>'qualifier', a->>'side',
+      -- FX-1 was: currency, (a->>'amount')::bigint, CASE WHEN original_entry IS NOT NULL THEN (original_sets->>((a->>'n')::integer-1))::uuid
+      -- FX-1 {
       currency, (a->>'amount')::bigint, coalesce((a->>'homeAmount')::bigint, (a->>'amount')::bigint),
       coalesce(a->>'lineKind', 'ordinary'), CASE WHEN original_entry IS NOT NULL THEN (original_sets->>((a->>'n')::integer-1))::uuid
+      -- FX-1 }
         ELSE (set_ids->>((a->'costObject')::text))::uuid END FROM jsonb_array_elements(accepted) a;
   -- The projection equals the sum of lines and their greatest recorded_at,
   -- recomputed in this transaction for every row this entry touched.
@@ -444,16 +508,23 @@ DECLARE
         AND b.account_id IN (SELECT (a->>'accountId')::uuid FROM jsonb_array_elements(accepted) a)
         AND NOT EXISTS (SELECT FROM (
           SELECT coalesce(sum(l.amount) FILTER (WHERE l.side = 'D'), 0) AS debits,
+                 -- FX-1 was: coalesce(sum(l.amount) FILTER (WHERE l.side = 'C'), 0) AS credits, max(x.recorded_at) AS horizon
+                 -- FX-1 {
                  coalesce(sum(l.amount) FILTER (WHERE l.side = 'C'), 0) AS credits, max(x.recorded_at) AS horizon,
                  coalesce(sum(l.home_amount) FILTER (WHERE l.side = 'D'), 0) AS home_debits,
                  coalesce(sum(l.home_amount) FILTER (WHERE l.side = 'C'), 0) AS home_credits
+                 -- FX-1 }
             FROM platform.ledger_lines l JOIN platform.ledger_entries x USING (tenant_id, environment_id, entry_id)
             WHERE (l.tenant_id, l.environment_id, l.company_id, l.account_id, l.currency_code) =
                   (b.tenant_id, b.environment_id, b.company_id, b.account_id, b.currency_code)
               AND x.accounting_date >= b.accounting_month
               AND x.accounting_date < b.accounting_month + interval '1 month') summed
+          -- FX-1 was: WHERE (summed.debits, summed.credits, summed.horizon) IS NOT DISTINCT FROM
+                -- FX-1 was: (b.debit_total, b.credit_total, b.recorded_horizon))) THEN
+          -- FX-1 {
           WHERE (summed.debits, summed.credits, summed.horizon, summed.home_debits, summed.home_credits) IS NOT DISTINCT FROM
                 (b.debit_total, b.credit_total, b.recorded_horizon, b.home_debit_total, b.home_credit_total))) THEN
+          -- FX-1 }
     RAISE EXCEPTION 'ledger.projectionMismatch'; END IF;
   RETURN entry; END $$;
 

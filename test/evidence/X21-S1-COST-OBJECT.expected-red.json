@@ -106,8 +106,8 @@
       "name": "x21-mirror",
       "claim": "A historical reversal keeps the stored dimension on each line.",
       "file": "db/migrations/0143_ledger_home_amounts.sql",
-      "original": "THEN (original_sets->>((a->>'n')::integer-1))::uuid",
-      "replacement": "THEN NULL::uuid",
+      "original": "coalesce(a->>'lineKind', 'ordinary'), CASE WHEN original_entry IS NOT NULL THEN (original_sets->>((a->>'n')::integer-1))::uuid",
+      "replacement": "coalesce(a->>'lineKind', 'ordinary'), CASE WHEN original_entry IS NOT NULL THEN NULL::uuid",
       "test": {
         "files": ["test/postgres/ledger-cost-objects.test.ts"]
       },

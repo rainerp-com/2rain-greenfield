@@ -74,8 +74,8 @@
       "name": "ledger-amount-positive",
       "claim": "Every stored amount is a positive count of minor units.",
       "file": "db/migrations/0143_ledger_home_amounts.sql",
-      "original": "(line_kind = 'ordinary' AND amount > 0 AND home_amount >= 0)",
-      "replacement": "(line_kind = 'ordinary' AND (amount > 0 OR amount <= 0) AND home_amount >= 0)",
+      "original": "(line_kind = 'ordinary' AND amount > 0 AND home_amount > 0)",
+      "replacement": "(line_kind = 'ordinary' AND (amount > 0 OR amount <= 0) AND home_amount > 0)",
       "test": {
         "files": ["test/postgres/ledger-journal-core.test.ts"]
       },

@@ -13,6 +13,7 @@ import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
 import { readValetObservations } from '../helpers/dated-factor-oracle.js';
 import {
   convertEntry,
+  homeAmount,
   type OracleLine,
   type Side,
 } from '../helpers/ledger-fx-oracle.js';
@@ -274,8 +275,9 @@ test('FX-1: the writer converts every entry into its home currency, checked in b
         input: OracleLine[],
         factor: string,
         message: string,
+        exponent = 0,
       ) => {
-        const converted = convertEntry(input, factor, 0);
+        const converted = convertEntry(input, factor, exponent);
         const ordinary = stored.filter((l) => l.line_kind === 'ordinary');
         assert.deepEqual(
           ordinary.map((l) => [
@@ -321,14 +323,22 @@ test('FX-1: the writer converts every entry into its home currency, checked in b
           date: '2026-02-02',
           ...header,
         };
+        // A foreign entry names its stored rate row (ruling 7): the 1.35 row
+        // unless the header names another; an entry without a source has none.
+        const factor =
+          'factor' in header
+            ? header.factor
+            : h.source === null
+              ? null
+              : usdFactor;
         await w3.query('BEGIN');
         try {
           await w3.query(
             `INSERT INTO platform.ledger_entries(tenant_id,environment_id,entry_id,company_id,currency_code,accounting_date,
                recorded_at,entry_kind,operation_receipt_id,entry_ordinal,entry_number,inputs_digest,home_currency,rate,
-               rate_source,rate_date)
+               rate_source,rate_date,rate_factor_id)
              VALUES ($1,$2,$3,$4,$5,'2026-02-03',clock_timestamp(),'manual',gen_random_uuid(),1,$6,repeat('b',64),$7,
-               $8::numeric,$9,$10::date)`,
+               $8::numeric,$9,$10::date,$11::uuid)`,
             [
               tenant,
               environment,
@@ -340,6 +350,7 @@ test('FX-1: the writer converts every entry into its home currency, checked in b
               h.rate,
               h.source,
               h.date,
+              factor,
             ],
           );
           let n = 0;
@@ -372,7 +383,7 @@ test('FX-1: the writer converts every entry into its home currency, checked in b
         }
       };
 
-      await rate('USD', '2026-02-02', '1.35');
+      const usdFactor = await rate('USD', '2026-02-02', '1.35');
       const usd = await company();
 
       // ------------------------------------------------------------- home unit
@@ -854,7 +865,7 @@ test('FX-1: the writer converts every entry into its home currency, checked in b
           assert.equal(
             await settled(
               write(usd, '2026-02-03', 'USD', pair(usd, 100), {
-                kind: 'fxRevaluation',
+                kind: 'revaluation',
               }),
             ),
             'ledger.invalidEntry',
@@ -888,24 +899,24 @@ test('FX-1: the writer converts every entry into its home currency, checked in b
           w3.query(
             `INSERT INTO platform.ledger_entries(tenant_id,environment_id,entry_id,company_id,currency_code,accounting_date,
                  recorded_at,entry_kind,source_type_id,record_id,source_header_revision,source_line_set_version,rule_id,
-                 rule_version,entry_number,inputs_digest,home_currency,rate,rate_source,rate_date)
+                 rule_version,entry_number,inputs_digest,home_currency,rate,rate_source,rate_date,rate_factor_id)
                VALUES ($1,$2,gen_random_uuid(),$3,'USD','2026-02-03',clock_timestamp(),'exchange','example.sales:entity.invoice',
                  $4,3,1,'example.sales:posting.settled',1,700000 + (random()*99999)::int,repeat('c',64),'CAD',1.35,
-                 'bankOfCanada','2026-02-02')`,
-            [tenant, environment, usd.id, record],
+                 'bankOfCanada','2026-02-02',$5)`,
+            [tenant, environment, usd.id, record, usdFactor],
           );
         const revaluation = async () =>
           w3.query(
             `INSERT INTO platform.ledger_entries(tenant_id,environment_id,entry_id,company_id,currency_code,accounting_date,
                  recorded_at,entry_kind,operation_receipt_id,entry_ordinal,entry_number,inputs_digest,home_currency,rate,
-                 rate_source,rate_date)
-               VALUES ($1,$2,gen_random_uuid(),$3,'USD','2026-02-03',clock_timestamp(),'fxRevaluation',$4,1,
-                 700000 + (random()*99999)::int,repeat('c',64),'CAD',1.35,'bankOfCanada','2026-02-02')`,
-            [tenant, environment, usd.id, record],
+                 rate_source,rate_date,rate_factor_id)
+               VALUES ($1,$2,gen_random_uuid(),$3,'USD','2026-02-03',clock_timestamp(),'revaluation',$4,1,
+                 700000 + (random()*99999)::int,repeat('c',64),'CAD',1.35,'bankOfCanada','2026-02-02',$5)`,
+            [tenant, environment, usd.id, record, usdFactor],
           );
         for (const [insert, key] of [
           [exchange, 'ledger_entries_exchange_key'],
-          [revaluation, 'ledger_entries_fx_revaluation_key'],
+          [revaluation, 'ledger_entries_revaluation_key'],
         ] as const) {
           await w3.query('BEGIN');
           try {
@@ -920,6 +931,136 @@ test('FX-1: the writer converts every entry into its home currency, checked in b
           }
         }
       });
+
+      // ---------------------------------------------- fix round (FX-1-review)
+      await t.test(
+        'the conversion is exact at non-zero exponents (test currencies of 0 and 3 decimals)',
+        async () => {
+          // Test-only catalog rows: every shipped currency has 2 decimals, so
+          // without these every PostgreSQL test runs exponent 0 (finding 3).
+          await admin.query(
+            "INSERT INTO platform.ledger_currencies(currency_code,minor_unit) VALUES ('XTA',0),('XTB',3)",
+          );
+          const exponentOf = async (from: string, to: string) =>
+            (
+              await admin.query<{ exponent: number }>(
+                `SELECT h.minor_unit - c.minor_unit AS exponent FROM platform.ledger_currencies h, platform.ledger_currencies c
+                  WHERE (h.currency_code, c.currency_code) = ($1, $2)`,
+                [to, from],
+              )
+            ).rows[0]!.exponent;
+          const cases: [string, string, number, string, bigint][] = [
+            // from, to, amount, rate, the home amount by hand
+            ['XTA', 'CAD', 100, '0.0093', 93n], // 0.93
+            ['CAD', 'XTA', 1250, '3', 38n], // 37.5 -> 38
+            ['CAD', 'XTA', 1150, '3', 34n], // 34.5 -> 34
+            ['CAD', 'XTA', 50, '1', 0n], // 0.5 -> 0, the half at -2
+            ['CAD', 'XTA', 150, '1', 2n], // 1.5 -> 2
+            ['XTB', 'CAD', 12345, '1', 1234n], // 1234.5 -> 1234
+            ['XTB', 'CAD', 12355, '1', 1236n], // 1235.5 -> 1236
+            ['XTB', 'XTA', 2500, '1', 2n], // 2.5 -> 2
+            ['XTB', 'XTA', 3500, '1', 4n], // 3.5 -> 4
+          ];
+          for (const [from, to, amount, factor, byHand] of cases) {
+            const exponent = await exponentOf(from, to);
+            const stored = (
+              await admin.query<{ home: string }>(
+                'SELECT north_star_internal.ledger_home_amount($1,$2::numeric,$3)::text AS home',
+                [amount, factor, exponent],
+              )
+            ).rows[0]!.home;
+            assert.deepEqual(
+              [exponent, BigInt(stored)],
+              [exponent, homeAmount(BigInt(amount), factor, exponent)],
+              `${from} ${amount} at ${factor} into ${to} (exponent ${exponent}) is not the oracle's`,
+            );
+            assert.equal(BigInt(stored), byHand);
+          }
+          // The writer end to end at exponent 2: XTA 100, 1250 and 1350 at 0.0093.
+          await rate('XTA', '2026-02-02', '0.0093');
+          const c = await company();
+          const id = await write(c, '2026-02-03', 'XTA', [
+            { accountId: c.cash, side: 'D', amount: 100 },
+            { accountId: c.bank, side: 'D', amount: 1250 },
+            { accountId: c.revenue, side: 'C', amount: 1350 },
+          ]);
+          assertOracle(
+            await lines(id),
+            [
+              { side: 'D', amount: 100n },
+              { side: 'D', amount: 1250n },
+              { side: 'C', amount: 1350n },
+            ],
+            '0.0093',
+            'XTA at exponent 2',
+            2,
+          );
+        },
+      );
+
+      await t.test(
+        'every posted line carries a nonzero home amount',
+        async () => {
+          const c = await company();
+          await rate('USD', '2026-08-03', '0.4');
+          // 0.01 x 0.4 = 0.004 CAD -> 0: refused, never stored at 0 (ruling 5).
+          assert.equal(
+            await settled(
+              write(c, '2026-08-03', 'USD', [
+                { accountId: c.cash, side: 'D', amount: 1 },
+                { accountId: c.bank, side: 'D', amount: 10000 },
+                { accountId: c.revenue, side: 'C', amount: 10001 },
+              ]),
+            ),
+            'ledger.homeAmountZero',
+            'a line whose home amount rounds to 0 was posted',
+          );
+          assert.equal(await entryCount(c), 0);
+          assert.match(
+            await settled(
+              direct(usd, [
+                { accountId: usd.cash, side: 'D', amount: 10000, home: 0 },
+                { accountId: usd.revenue, side: 'C', amount: 10000, home: 0 },
+              ]),
+            ),
+            /ledger_lines_amount_positive/u,
+            'storage admitted an ordinary line with home amount 0',
+          );
+        },
+      );
+
+      await t.test(
+        'a foreign entry names its stored rate row, by key',
+        async () => {
+          const c = await company();
+          const balanced = [
+            {
+              accountId: c.cash,
+              side: 'D' as const,
+              amount: 10000,
+              home: 13500,
+            },
+            {
+              accountId: c.revenue,
+              side: 'C' as const,
+              amount: 10000,
+              home: 13500,
+            },
+          ];
+          assert.match(
+            await settled(direct(c, balanced, { factor: null })),
+            /ledger_entries_home_rate/u,
+            'a foreign entry was stored without its rate row',
+          );
+          assert.match(
+            await settled(direct(c, balanced, { factor: randomUUID() })),
+            /ledger_entries_rate_factor/u,
+            'a foreign entry named a rate row that does not exist',
+          );
+          // The same rows with the stored 1.35 row commit (the refusals above are the key's).
+          assert.equal(await settled(direct(c, balanced)), 'admitted');
+        },
+      );
 
       // ------------------------------------------------------------- refusals
       await t.test(

@@ -60,7 +60,7 @@
       "name": "fx1-home-only-on-fx-kinds",
       "claim": "I5 (design read control 28): a home-only line is refused on every kind but exchange and fxRevaluation; on a manual entry it never commits.",
       "file": "db/migrations/0143_ledger_home_amounts.sql",
-      "original": "  IF home_only_count > 0 AND x.entry_kind NOT IN ('exchange','fxRevaluation') THEN",
+      "original": "  IF home_only_count > 0 AND x.entry_kind NOT IN ('exchange','revaluation') THEN",
       "replacement": "  IF home_only_count > 0 AND false THEN",
       "test": {
         "files": ["test/postgres/ledger-home-amounts.test.ts"],
@@ -297,10 +297,10 @@
     },
     {
       "name": "fx1-revaluation-key",
-      "claim": "Amendment 10: one fxRevaluation entry per operation ordinal (ledger_entries_fx_revaluation_key).",
+      "claim": "Amendment 10 (kind named `revaluation` per ADR-0093's D1 amendment, ruling 5): one revaluation entry per operation ordinal (ledger_entries_revaluation_key).",
       "file": "db/migrations/0143_ledger_home_amounts.sql",
-      "original": "  NULLS NOT DISTINCT WHERE entry_kind = 'fxRevaluation';",
-      "replacement": "  NULLS NOT DISTINCT WHERE entry_kind = 'fxRevaluation' AND false;",
+      "original": "  NULLS NOT DISTINCT WHERE entry_kind = 'revaluation';",
+      "replacement": "  NULLS NOT DISTINCT WHERE entry_kind = 'revaluation' AND false;",
       "test": {
         "files": ["test/postgres/ledger-home-amounts.test.ts"],
         "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
@@ -309,7 +309,7 @@
         {
           "file": "test/postgres/ledger-home-amounts.test.ts",
           "name": "the reserved FX kinds keep one entry per key",
-          "expected": "a second ledger_entries_fx_revaluation_key entry was stored"
+          "expected": "a second ledger_entries_revaluation_key entry was stored"
         }
       ]
     },
@@ -382,6 +382,132 @@
           "file": "test/postgres/ledger-home-amounts.test.ts",
           "name": "every home-currency entry backfills at rate 1 with home = amount, balances included",
           "expected": "the backfill did not reproduce a home-currency entry exactly"
+        }
+      ]
+    },
+    {
+      "name": "fx1-writer-patch-marked",
+      "claim": "Ruling 1: the 0143 writer is 0103's body plus marked FX-1 hunks only; an unmarked edit to the writer is caught before the hand-merge onto ME-3a and REVERSE-1.",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "  IF released IS NULL THEN RAISE EXCEPTION 'ledger.staleRelease'; END IF;",
+      "replacement": "  IF released IS NULL THEN RAISE EXCEPTION 'ledger.staleRelease: %', company; END IF;",
+      "test": {
+        "files": ["test/architecture/ledger-writer-patch.test.ts"],
+        "namePattern": "^FX-1: the 0143 writer is the 0103 writer plus marked FX-1 hunks only$"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/ledger-writer-patch.test.ts",
+          "name": "FX-1: the 0143 writer is the 0103 writer plus marked FX-1 hunks only",
+          "expected": "the 0143 writer carries an unmarked change to the 0103 body"
+        }
+      ]
+    },
+    {
+      "name": "fx1-untouched-not-owner",
+      "claim": "Ruling 2: a Home currency the owner never touched (form sends the field empty) is never the owner's choice; a USD company's USD entries are not converted into CAD after it. The mutation restores the preselect: an empty field reads as CAD named by the owner.",
+      "file": "db/migrations/0141_ledger_home_currency.sql",
+      "original": "  named := upper(nullif(args->>'homeCurrency', ''));",
+      "replacement": "  named := upper(coalesce(nullif(args->>'homeCurrency', ''), 'CAD'));",
+      "test": {
+        "files": ["test/postgres/ledger-books-by-hand.test.ts"],
+        "namePattern": "^ledger books by hand: books start through the gateway, attested and consumed once$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "FX-1: an untouched form on a USD company does not convert its USD entries into CAD",
+          "expected": "an untouched form converted a USD entry into CAD"
+        }
+      ]
+    },
+    {
+      "name": "fx1-home-amount-exponent",
+      "claim": "Ruling 3: ledger_home_amount applies 10^(home exp - currency exp) exactly; at exponents 2, -1, -2 and -3 (test currencies of 0 and 3 decimals) it equals the BigInt oracle.",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "DECLARE exact numeric := amount::numeric * rate * power(10::numeric, exponent); whole numeric := floor(exact); BEGIN",
+      "replacement": "DECLARE exact numeric := amount::numeric * rate * power(10::numeric, 0 * exponent); whole numeric := floor(exact); BEGIN",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "the conversion is exact at non-zero exponents (test currencies of 0 and 3 decimals)",
+          "expected": "XTA 100 at 0.0093 into CAD (exponent 2) is not the oracle's"
+        }
+      ]
+    },
+    {
+      "name": "fx1-home-zero-refused",
+      "claim": "Ruling 5 (ADR-0093 D1 as written): the writer refuses a line whose home amount rounds to 0 (ledger.homeAmountZero); nothing is posted.",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "        RAISE EXCEPTION 'ledger.homeAmountZero'; END IF;",
+      "replacement": "        NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "every posted line carries a nonzero home amount",
+          "expected": "a line whose home amount rounds to 0 was posted"
+        }
+      ]
+    },
+    {
+      "name": "fx1-home-zero-storage",
+      "claim": "Ruling 5: storage refuses an ordinary line with home amount 0 (ledger_lines_amount_positive).",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "    (line_kind = 'ordinary' AND amount > 0 AND home_amount > 0)",
+      "replacement": "    (line_kind = 'ordinary' AND amount > 0 AND home_amount >= 0)",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "every posted line carries a nonzero home amount",
+          "expected": "storage admitted an ordinary line with home amount 0"
+        }
+      ]
+    },
+    {
+      "name": "fx1-rate-row-required",
+      "claim": "Ruling 7: a foreign-currency entry names its rate row (rate_factor_id NOT NULL in ledger_entries_home_rate).",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "      AND rate_factor_id IS NOT NULL)),",
+      "replacement": "      AND true)),",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "a foreign entry names its stored rate row, by key",
+          "expected": "a foreign entry was stored without its rate row"
+        }
+      ]
+    },
+    {
+      "name": "fx1-rate-row-key",
+      "claim": "Ruling 7: the rate row an entry names exists in platform.dated_factors (foreign key ledger_entries_rate_factor).",
+      "file": "db/migrations/0143_ledger_home_amounts.sql",
+      "original": "  ADD CONSTRAINT ledger_entries_rate_factor FOREIGN KEY (tenant_id, environment_id, rate_factor_id) REFERENCES platform.dated_factors (tenant_id, environment_id, factor_id),",
+      "replacement": "  ADD CONSTRAINT ledger_entries_rate_factor CHECK (rate_factor_id IS NOT DISTINCT FROM rate_factor_id),",
+      "test": {
+        "files": ["test/postgres/ledger-home-amounts.test.ts"],
+        "namePattern": "^FX-1: the writer converts every entry into its home currency, checked in both units$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-home-amounts.test.ts",
+          "name": "a foreign entry names its stored rate row, by key",
+          "expected": "a foreign entry named a rate row that does not exist"
         }
       ]
     }

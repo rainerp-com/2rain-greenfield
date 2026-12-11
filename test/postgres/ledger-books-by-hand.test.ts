@@ -1327,6 +1327,109 @@ test(
               );
             },
           );
+          // FX-1 fix round, ruling item 2 (FX-1-review finding 2): a currency the
+          // owner never touched never counts as the owner's choice, so FX-1 does
+          // not convert a USD company's USD entries into CAD after the form.
+          await t.test(
+            'FX-1: an untouched form on a USD company does not convert its USD entries into CAD',
+            async () => {
+              const company = await seededCompany(
+                'LEDGERFXKEEP',
+                { home: 'USD', owed: false, source: 'backfill' },
+                [],
+              );
+              const owner = await pool.connect();
+              try {
+                await owner.query(
+                  "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false)",
+                  [tenant, environment],
+                );
+                // A USD -> CAD rate exists, so a CAD home would convert, not refuse.
+                await owner.query(
+                  "SELECT north_star_internal.dated_factor_record(NULL,'currency','USD','CAD','2026-02-02','1.35','bankOfCanada',NULL,$1)",
+                  [randomUUID()],
+                );
+                await owner.query(
+                  'SELECT north_star_internal.ledger_provision_company($1)',
+                  [company],
+                );
+                const [cash, revenue] = [randomUUID(), randomUUID()];
+                for (const [account, code, kind] of [
+                  [cash, '1000', 'cash'],
+                  [revenue, '4000', 'revenue'],
+                ] as const)
+                  await owner.query(
+                    'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$5,true)',
+                    [
+                      company,
+                      account,
+                      code,
+                      `northstar.ledger:role.${kind}`,
+                      `Account ${code}`,
+                    ],
+                  );
+                for (const homeCurrency of [null, ''])
+                  assert.equal(
+                    await viaGateway('2026-02-01', company, {
+                      date: '2026-02-01',
+                      expectedPrior: await booksStart(company),
+                      homeCurrency,
+                    }),
+                    'succeeded',
+                  );
+                const posted = (
+                  await owner.query<{ id: string }>(
+                    'SELECT north_star_internal.ledger_write_entry(gen_random_uuid(),$1,$2,$3,$4,$5,$6,NULL) AS id',
+                    [
+                      company,
+                      'manual',
+                      JSON.stringify({ civil: '2026-02-03' }),
+                      'USD',
+                      JSON.stringify([
+                        { accountId: cash, side: 'D', amount: 10000 },
+                        { accountId: revenue, side: 'C', amount: 10000 },
+                      ]),
+                      JSON.stringify({
+                        operationReceiptId: randomUUID(),
+                        entryOrdinal: 1,
+                      }),
+                    ],
+                  )
+                ).rows[0]!.id;
+                const stored = (
+                  await owner.query<{
+                    home: string;
+                    rate: string;
+                    factor: string | null;
+                    homes: string[];
+                  }>(
+                    `SELECT x.home_currency AS home, x.rate::text AS rate, x.rate_factor_id AS factor,
+                            (SELECT array_agg(l.home_amount::text ORDER BY l.line_number) FROM platform.ledger_lines l
+                              WHERE (l.tenant_id, l.environment_id, l.entry_id) = (x.tenant_id, x.environment_id, x.entry_id)) AS homes
+                       FROM platform.ledger_entries x WHERE (x.tenant_id, x.environment_id, x.entry_id) = ($1,$2,$3)`,
+                    [tenant, environment, posted],
+                  )
+                ).rows[0];
+                assert.deepEqual(
+                  stored,
+                  {
+                    home: 'USD',
+                    rate: '1.000000000000',
+                    factor: null,
+                    homes: ['10000', '10000'],
+                  },
+                  'an untouched form converted a USD entry into CAD',
+                );
+                assert.deepEqual(await homeOf(company), {
+                  home: 'USD',
+                  owed: false,
+                  source: 'backfill',
+                });
+              } finally {
+                owner.release();
+              }
+            },
+          );
           await t.test(
             'renaming the stored home currency after postings is a fact and keeps its source',
             async () => {
