@@ -8,7 +8,10 @@ export {
   BookingResourceBlocks,
   BookingResourceEligibility,
 } from './booking-binding-schema.js';
-import { inspectPredicateForExecution } from './predicate-kernel.js';
+import {
+  anyOfTextEqualities,
+  inspectPredicateForExecution,
+} from './predicate-kernel.js';
 import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
 import { isTimeEntriesRead } from './time-clock.js';
 import { isWorkLogRead } from './work-log.js';
@@ -62,6 +65,46 @@ export const BOOKING_ELIGIBILITY_OPERATION_READER = 23;
 export const BOOKING_ELIGIBILITY_QUERY_READER = 12;
 
 export const BOOKING_EXACT_SET_OPERATION_READER = 44;
+/** BOOKING-SLOT-UI slice 3 (§2.1 reader floor 3, §3.6): a booking operation
+ * that carries a state limit needs the executor and `booking_apply` that
+ * evaluate it; an older reader would ignore the limit silently. */
+export const BOOKING_STATE_LIMIT_OPERATION_READER = 110;
+/** The commands a state limit applies to; Cancel is never limited (C1). */
+export const BOOKING_LIMITED_COMMANDS: readonly string[] = Object.freeze([
+  'hold',
+  'confirm',
+  'changeInterval',
+]);
+
+/**
+ * BOOKING-SLOT-UI §3.6.2: the one precondition shape a booking operation may
+ * carry besides `true`: any of a list of states of one lifecycle field. Read
+ * by the predicate kernel (the one owner of predicate dispatch); `null` is
+ * `true`, `undefined` is any other shape (refused by the compiler and, in SQL,
+ * `booking.unsupportedBinding`).
+ */
+export function bookingStateLimit(
+  precondition: unknown,
+):
+  | { readonly fieldId: string; readonly states: readonly string[] }
+  | null
+  | undefined {
+  const read = anyOfTextEqualities(precondition);
+  return read && { fieldId: read.fieldId, states: read.values };
+}
+
+/** Any booking operation (a retired one too: a preceding reader still
+ * strict-parses it) of a definition or catalog that carries a state limit. */
+export function hasBookingStateLimit(value: unknown): boolean {
+  if (!record(value) || !Array.isArray(value.operations)) return false;
+  return (value.operations as unknown[]).some(
+    (op) =>
+      record(op) &&
+      record(op.booking) &&
+      op.precondition !== undefined &&
+      bookingStateLimit(op.precondition) !== null,
+  );
+}
 export function hasBookingExactSet(value: unknown): boolean {
   return bookingCatalogTerms(value).some(
     ([, b]) => record(b) && b.bindingVersion === 'booking.exactSet/v1',
@@ -700,9 +743,28 @@ export function bookingDeclarationProblem(
     )
       return operation.operationId;
     // Rules on these operations acquire their own satisfying and refusing witnesses with Customize.
+    // BOOKING-SLOT-UI slice 3 (§3.6.2): the one admitted precondition is a
+    // state limit on a role's Hold, Confirm or Change hours (unit, class or
+    // pool: `booking_apply` reads it for every kind), over the owner's own
+    // active lifecycle field, listing states that machine has.
+    const limit = bookingStateLimit(operation.precondition);
+    const machine =
+      limit &&
+      pkg.stateMachines.find(
+        (m) =>
+          m.lifecycle === 'active' &&
+          m.entity.targetId === b.ownerEntity &&
+          m.stateField.fieldId === limit.fieldId,
+      );
     if (
-      operation.precondition.kind !== 'booleanPredicate' ||
-      operation.precondition.value !== true ||
+      limit === undefined ||
+      (limit &&
+        (b.bindingVersion !== 'booking.commitment/v1' ||
+          !BOOKING_LIMITED_COMMANDS.includes(b.operation) ||
+          !machine ||
+          !limit.states.every((state) =>
+            machine.states.some((s) => s.stateId === state),
+          ))) ||
       pkg.formulaRules?.some((rule) =>
         rule.boundOperationIds.includes(operation.operationId),
       )

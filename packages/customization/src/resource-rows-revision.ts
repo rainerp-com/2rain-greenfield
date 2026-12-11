@@ -858,47 +858,8 @@ export function applyResourceRowsRevision(
       declaredEffects: ['read'],
       requiredProjections: ['operation', 'policy', 'query', 'storage'],
     });
-  // The surface: the bytes of `applyCalendarRevision`, rows in place of calendar.
-  const list = source.surfaces.find((s) => s.surfaceId === body.listSurfaceId);
-  const slotContent = (surface: Row | undefined) =>
-    (surface?.slots as { content: unknown }[] | undefined)?.[0]?.content;
-  const content = slotContent(list) ?? slotContent(current);
-  if (!content) return { cause: 'noList', subject: body.listSurfaceId, words };
-  const local = surfaceId.split(':surface.')[1];
-  const entry = (
-    (list ?? current)?.workspace as { entry?: unknown } | undefined
-  )?.entry;
-  const next = {
-    kind: 'surfaceDefinition',
-    schemaVersion: 'v6',
-    archetype: 'calendar',
-    surfaceId,
-    label: patch.label,
-    lifecycle: patch.lifecycle,
-    module: list?.module ?? current?.module,
-    dataSource: {
-      kind: 'queryReference',
-      schemaVersion: 'v6',
-      targetId: body.listQuery.queryId,
-    },
-    workspace: {
-      membership: 'contextual',
-      ownerSurfaceId: body.listSurfaceId,
-      ...(entry ? { entry } : {}),
-    },
-    slots: SURFACE_SLOTS.calendar.map((slot, index) => ({
-      kind: 'surfaceSlot',
-      schemaVersion: 'v6',
-      slot,
-      orderKey: 10 * (index + 1),
-      slotId: ns(surfaceId) + ':slot.' + local + '_' + slot.toLowerCase(),
-      content,
-    })),
-    statusRoles: [],
-    calendarResourceRows: { body, revisionId, predecessor, resultDigest },
-  };
-  if (current) source.surfaces[source.surfaces.indexOf(current)] = next;
-  else source.surfaces.push(next);
+  if (!writeRowsSurface(source, patch, current))
+    return { cause: 'noList', subject: body.listSurfaceId, words };
   // The final gate: the compiler's own check (§1.4).
   if (full) {
     // The compiler's own check, on the normalized model (authored rows omit
@@ -935,4 +896,66 @@ export function applyResourceRowsRevision(
     }
   }
   return null;
+}
+
+/**
+ * The surface: the bytes of `applyCalendarRevision`, rows in place of
+ * calendar. Shared with `addTimelineViewRevision` (TIMELINE-VIEW slice 1).
+ * False when neither the owner List nor the current surface has content.
+ */
+export function writeRowsSurface(
+  source: { surfaces: Row[] },
+  patch: {
+    surfaceId: string;
+    label: string;
+    lifecycle: string;
+    revisionId: string;
+    predecessor: string | null;
+    resultDigest: string;
+    body: TimelineBody;
+  },
+  current: Row | undefined,
+): boolean {
+  const { surfaceId, revisionId, predecessor, resultDigest, body } = patch;
+  const list = source.surfaces.find((s) => s.surfaceId === body.listSurfaceId);
+  const slotContent = (surface: Row | undefined) =>
+    (surface?.slots as { content: unknown }[] | undefined)?.[0]?.content;
+  const content = slotContent(list) ?? slotContent(current);
+  if (!content) return false;
+  const local = surfaceId.split(':surface.')[1];
+  const entry = (
+    (list ?? current)?.workspace as { entry?: unknown } | undefined
+  )?.entry;
+  const next = {
+    kind: 'surfaceDefinition',
+    schemaVersion: 'v6',
+    archetype: 'calendar',
+    surfaceId,
+    label: patch.label,
+    lifecycle: patch.lifecycle,
+    module: list?.module ?? current?.module,
+    dataSource: {
+      kind: 'queryReference',
+      schemaVersion: 'v6',
+      targetId: body.listQuery.queryId,
+    },
+    workspace: {
+      membership: 'contextual',
+      ownerSurfaceId: body.listSurfaceId,
+      ...(entry ? { entry } : {}),
+    },
+    slots: SURFACE_SLOTS.calendar.map((slot, index) => ({
+      kind: 'surfaceSlot',
+      schemaVersion: 'v6',
+      slot,
+      orderKey: 10 * (index + 1),
+      slotId: ns(surfaceId) + ':slot.' + local + '_' + slot.toLowerCase(),
+      content,
+    })),
+    statusRoles: [],
+    calendarResourceRows: { body, revisionId, predecessor, resultDigest },
+  };
+  if (current) source.surfaces[source.surfaces.indexOf(current)] = next;
+  else source.surfaces.push(next);
+  return true;
 }

@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { applyOne } from '../../packages/customization/src/apply.js';
@@ -28,14 +29,18 @@ import {
   applyCustomizationPatches,
   calendarTargets,
   compileInSandbox,
+  consentAmendMembers,
+  consentRevisionPlan,
   customizationTargets,
   draftBookableResource,
   draftBookingClass,
   draftBookingSet,
   draftBookingSlot,
+  draftBookingStates,
   draftCalendarRevision,
   draftResourceBlock,
   draftResourceRowsRevision,
+  draftSignatureSlot,
   isDrafterKind,
   parseCustomizationPatch,
   serializeRelease,
@@ -259,6 +264,18 @@ const STEPS: readonly Step[] = [
       const slot = draftBookingSlot(targets.bookableResources!, targets.bookingOwners!, { kind: 'declareBookingSlot', bookingSlot: { action: 'declare', ownerEntityId: ent('rental_order'), resourceEntityId: ent('truck'), role: 'truck', roleLabel: 'Truck' } }, [resource]);
       return { kind: 'changeSet', patches: [resource, slot] };
     } },
+  // BOOKING-SLOT-UI-3 (owner rule 2026-12-06): the business decides when booking
+  // happens; a rental books only at contract (the signed order is Reserved),
+  // never at quote. Hold, Confirm and Change hours of every role the order
+  // books (the Unit, the Truck, and the Equipment type and Crew class roles:
+  // fix round 1) are limited to Reserved; Cancel is always allowed.
+  { id: 'S13b rental books only at contract: Unit, Truck and the class roles limited to Reserved (limitBookingStates) - BOOKING-SLOT-UI-3', kind: 'limitBookingStates', drafter: true, expect: 'accepted', text: '',
+    build: (a) => {
+      const offers = customizationTargets(a as never).bookingStates!.filter((t) => t.ownerEntity === ent('rental_order'));
+      assert.deepEqual(offers.map((t) => t.roleLabel).sort(), ['Crew', 'Equipment type', 'Truck', 'Unit']);
+      const limit = (slotId: string) => draftBookingStates(offers, { kind: 'limitBookingStates', bookingStates: { action: 'limit', slotId, states: ['Reserved'] } })[0]!;
+      return { kind: 'changeSet', patches: offers.map((t) => limit(t.slotId)) };
+    } },
   // X17-S4b1: a set of scheduled roles is accepted (the order's truck and a
   // second, escort truck, with the calendar that shows them); the tracked
   // Unit cannot join a set (owner ruling, H18). A probe: S31 builds its own.
@@ -335,9 +352,9 @@ const STEPS: readonly Step[] = [
     text: 'purpose.fieldId: Invalid input: expected string, received undefined | purpose.position: Invalid input: expected number, received undefined',
     build: () => ({ ...linkBase, definitionId: `${NS}:customer_link.custom_contract_sign`, purpose: { kind: 'sign', ...linkPurpose } }) },
   // X14-SIGN-4A1: the slot carries its own consent words (no separate consent member).
-  // The slot patch is accepted, but NO Customize screen form and NO drafter entry builds it
-  // (the screen's files-field form and the drafter's addDocumentField are files only).
-  { id: 'S29 contract signature slot with its consent words (addDocumentField type signature)', kind: 'addDocumentField (signature)', drafter: false, registered: true, expect: 'accepted', text: '',
+  // SIGN-SLOT-CUSTOMIZE-S3: the Customize screen (Ask a contact to sign) and the
+  // drafter (addDocumentField with type "signature") build it; S29c is the screen's change.
+  { id: 'S29 contract signature slot with its consent words (addDocumentField type signature)', kind: 'addDocumentField (signature)', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'addDocumentField', schemaVersion: 'northstar.document-field/v1', type: 'signature', entityId: ent('rental_order'), fieldId: fld('rental_order_contract_signature'), label: 'Customer signature',
       source: { kind: 'template', templateId: linkPurpose.templateId },
       consent: { consentId: `${NS}:consent.custom_rental_order`, revision: 1, locale: 'en-CA', title: 'Rental contract consent', text: 'By typing my name and pressing Sign I agree to the attached rental contract.' },
@@ -346,6 +363,22 @@ const STEPS: readonly Step[] = [
       completion: { kind: 'none' } }) },
   { id: 'S29b customer e-signs the contract through a link (declareCustomerLink sign, the screen form offers it once a slot exists)', kind: 'declareCustomerLink (sign)', drafter: false, registered: true, expect: 'accepted', text: '',
     build: () => ({ ...linkBase, definitionId: `${NS}:customer_link.custom_contract_sign`, purpose: { kind: 'sign', ...linkPurpose, fieldId: fld('rental_order_contract_signature'), position: 1 } }) },
+  // SIGN-SLOT-CUSTOMIZE-S3: the screen's change, slot and sign link together; the
+  // server picks the consent revision (1 on a fresh tenant). A probe: S29 is the kept slot.
+  { id: 'S29c a second slot and its sign link from the Customize screen - SIGN-SLOT-CUSTOMIZE-S3', kind: 'addDocumentField (signature) + declareCustomerLink (sign)', drafter: true, expect: 'accepted', text: '', keep: false,
+    build: (a) => {
+      const normalized = normalizeApplicationPackage(a);
+      const targets = customizationTargets(normalized as never);
+      return draftSignatureSlot(normalized as never, targets.signatureTargets ?? [], targets.customerLinkTargets ?? [], { kind: 'addSignatureSlot', entityId: ent('rental_order'), revisionId: linkPurpose.revisionId, contactRelationId: linkBase.contactRelationId, label: 'Guarantor signature', consentText: 'By typing my name and pressing Sign I guarantee the attached rental terms and rates.' }, 1);
+    } },
+  // The consent is the slot's own; a change of words is a new revision (screen form and drafter).
+  // A probe, like S29c: the chain stays main's length, since every later compile replays it
+  // and the BILLING-BINDINGS probe runs near the sandbox's 90 s limit on CI.
+  { id: 'S29d consent words changed later - SIGN-SLOT-CUSTOMIZE-S3', kind: 'amendSignatureConsent', drafter: true, expect: 'accepted', text: '', keep: false,
+    build: (a) => {
+      const slot = (customizationTargets(normalizeApplicationPackage(a) as never).signatureSlots ?? []).find((s) => s.label === 'Customer signature')!;
+      return consentAmendMembers(slot.fieldId, slot.revision, consentRevisionPlan(slot.revision, 0)!, { locale: slot.locale, title: slot.consentTitle, text: 'By typing my name and pressing Sign I agree to the attached rental contract and damage waiver.' })[0];
+    } },
   // ---- 7. Views ------------------------------------------------------------
   { id: 'S30 dispatch calendar, one dated point per job', kind: 'addCalendarViewRevision', drafter: true, expect: 'accepted', text: '',
     build: (a) => {

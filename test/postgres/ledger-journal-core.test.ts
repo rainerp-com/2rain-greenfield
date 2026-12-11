@@ -562,6 +562,19 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
                 ],
                 receipt,
               );
+              // The role first: a role taken from caller input also moves the digest (INV-BOOKS-RECEIVE).
+              const lines = await admin.query<{
+                role_id: string;
+                amount: string;
+              }>(
+                'SELECT role_id, amount FROM platform.ledger_lines WHERE entry_id=$1 ORDER BY line_number',
+                [id],
+              );
+              assert.deepEqual(
+                lines.rows.map((row) => row.role_id),
+                [role('cash'), role('revenue')],
+                'a manual line took its role from caller input',
+              );
               const {
                 rows: [check],
               } = await admin.query<{ matches: boolean }>(
@@ -578,18 +591,6 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
                 check?.matches,
                 true,
                 'untagged journal digest changed',
-              );
-              const lines = await admin.query<{
-                role_id: string;
-                amount: string;
-              }>(
-                'SELECT role_id, amount FROM platform.ledger_lines WHERE entry_id=$1 ORDER BY line_number',
-                [id],
-              );
-              assert.deepEqual(
-                lines.rows.map((row) => row.role_id),
-                [role('cash'), role('revenue')],
-                'a manual line took its role from caller input',
               );
               const entry = await admin.query<{
                 entry_number: string;

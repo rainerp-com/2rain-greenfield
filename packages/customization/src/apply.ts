@@ -19,7 +19,9 @@ import type {
 } from './patch.js';
 import { addCalendarViewRevision } from './apply/calendar.js';
 import { addCalendarResourceRowsRevision } from './apply/resource-rows.js';
+import { addTimelineViewRevision } from './apply/timeline-view.js';
 import { declareBookingSet } from './apply/booking-set.js';
+import { applyBookingStates, bookingStatesMessage } from './booking-states.js';
 import { addBoardViewRevision } from './apply/board.js';
 import { declareBookingClass } from './apply/booking-class.js';
 import {
@@ -39,6 +41,7 @@ import {
 import { addDerivedValue } from './apply/derived-value.js';
 import { declareOpenItemPosting } from './apply/open-item-posting.js';
 import { declareDocumentTax } from './apply/document-tax.js';
+import { declareDocumentMatch } from './apply/document-match.js';
 import { addDateTimeField, addField } from './apply/field.js';
 import { addLayoutRevision } from './apply/layout.js';
 import { declareLifecycle, extendLifecycle } from './apply/lifecycle.js';
@@ -76,8 +79,10 @@ import {
   type Outcome,
   isTenantId,
   list,
+  refusal,
 } from './apply/shared.js';
 import { addValidation } from './apply/validation.js';
+import { applyGuardMove } from './guard-move.js';
 import { saveWorkflow } from './apply/workflow.js';
 export {
   TENANT_LOCAL_PREFIX,
@@ -102,6 +107,7 @@ export {
 } from './apply/link.js';
 export { isLineEntity, linkTarget, listColumnId } from './apply/editor.js';
 export { DOCUMENT_TAX_CREDIT_TAX_POINT_CAPABILITY } from './apply/document-tax.js';
+export { DOCUMENT_MATCH_TARGET_CAPABILITY } from './apply/document-match.js';
 
 /**
  * Patch application: an ordered patch chain applied to the first-party
@@ -156,6 +162,7 @@ export function applyCustomizationPatches(
   const superseded = {
     addCalendarViewRevision: supersededBoardRevisions(patches),
     addCalendarResourceRowsRevision: supersededBoardRevisions(patches),
+    addTimelineViewRevision: supersededBoardRevisions(patches),
     addBoardViewRevision: supersededBoardRevisions(patches),
     addMapViewRevision: supersededBoardRevisions(patches),
     addRecordTemplateBindingRevision: supersededBoardRevisions(
@@ -201,6 +208,7 @@ export function applyCustomizationPatches(
       const board =
         patch.kind === 'addCalendarViewRevision' ||
         patch.kind === 'addCalendarResourceRowsRevision' ||
+        patch.kind === 'addTimelineViewRevision' ||
         patch.kind === 'addBoardViewRevision' ||
         patch.kind === 'addRecordTemplateBindingRevision' ||
         patch.kind === 'addMapViewRevision'
@@ -336,10 +344,22 @@ export function applyOne(
       return declareBookingSlot(authored, patch, previous);
     case 'addBookingSlotTasks':
       return addBookingSlotTasks(authored, patch, previous);
+    case 'limitBookingStates': {
+      // BOOKING-SLOT-UI slice 3 (§3.6): the role's state limit.
+      const problem = applyBookingStates(authored, patch, previous);
+      return problem
+        ? refusal(
+            'CUSTOMIZE_BOOKING_STATES_CONFLICT',
+            bookingStatesMessage(problem),
+          )
+        : null;
+    }
     case 'declareBookingSet':
       return declareBookingSet(authored, patch);
     case 'declareDocumentTax':
       return declareDocumentTax(authored, patch, previous);
+    case 'declareDocumentMatch':
+      return declareDocumentMatch(authored, patch);
     case 'addRecordTemplateBindingRevision':
       return addRecordTemplateBindingRevision(authored, patch, previous, board);
     case 'addMapViewRevision':
@@ -356,6 +376,8 @@ export function applyOne(
       return addCalendarViewRevision(authored, patch, previous, board);
     case 'addCalendarResourceRowsRevision':
       return addCalendarResourceRowsRevision(authored, patch, previous, board);
+    case 'addTimelineViewRevision':
+      return addTimelineViewRevision(authored, patch, previous, board);
     case 'addBoardViewRevision':
       return addBoardViewRevision(authored, patch, previous, board);
     case 'addLayoutRevision':
@@ -390,6 +412,8 @@ export function applyOne(
       return addCalculatedDisplayField(authored, patch);
     case 'addValidation':
       return addValidation(authored, patch);
+    case 'guardMove':
+      return applyGuardMove(authored, patch);
     case 'narrowPermission':
     case 'unNarrowPermission':
       return narrowPermission(authored, patch);

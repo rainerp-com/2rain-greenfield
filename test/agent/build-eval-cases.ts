@@ -3611,6 +3611,12 @@ const noCase = (reason: string): EvalCaseException => ({
 export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
   Object.freeze({
     addChoice: noCase('No request adds an option to an existing choice field.'),
+    addTimelineViewRevision: {
+      since: '2026-12-10',
+      owner: 'TIMELINE-VIEW slice 2',
+      reason:
+        'No request asks for a timeline yet; a scored case with a timeline outcome lands with the % done slice.',
+    },
     arrangeLayout: noCase('No request orders, hides or relabels list columns.'),
     saveListView: noCase('No request saves a filtered or sorted list view.'),
     addMetricCard: noCase('No request adds a metric card to Today.'),
@@ -3641,6 +3647,12 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       'Only the hostile probe H01 names it, as a kind that must not be drafted.',
     ),
     unNarrowPermission: noCase('No request removes an action restriction.'),
+    guardMove: {
+      since: '2026-12-10',
+      owner: 'CROSS-RECORD-RULES S2',
+      reason:
+        'S1 drafts guardMove (linkedIn) as a choice of listed IDs and proves it with a scripted model (test/unit/guard-move-customize.test.ts: Assembly after Fabrication, an unknown stage and an unlisted link refused). A live-scored case needs a guardMove scorer in build-eval; S2 adds it with everyIn/noneIn ("no open defect before Ship").',
+    },
     // Rule 12 debt handed back to its owner (AI-RELY-1 s1 review, item 5).
     addMeasureRevision: {
       since: '2026-11-25',
@@ -3666,17 +3678,35 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'O01-O02 are written (OPEN_ITEM_CASES) but not yet in BUILD_CASES; they need a capped live run.',
     },
+    limitBookingStates: {
+      since: '2026-12-10',
+      owner: 'BOOKING-SLOT-UI slice 4',
+      reason:
+        'BS06 ("Equipment is booked only once the visit is under contract") is scored with a scripted model in test/unit/booking-slot-ui-states.test.ts, against the screen form; a BUILD_CASES entry needs a scorer outcome for a state limit and a capped live run.',
+    },
     declareCustomerLink: {
       since: '2026-11-30',
       owner: 'X14-CUSTOMER-LINKS',
       reason:
         'The five-business two-stage fixture scores the relation, template revision, disclosed fields and deadline with a scripted model. BUILD_CASES has no published template and named contact fixture.',
     },
+    declareDocumentMatch: {
+      since: '2026-12-11',
+      owner: 'P2P-10 AI-BILL',
+      reason:
+        'Scored offline with a scripted model over the two match fixtures (test/unit/document-match-customize.test.ts); a BUILD_CASES base needs an installed matchable document and a capped live run, which P2P-10 adds with the bill draft.',
+    },
     declareDocumentTax: {
       since: '2026-11-28',
       owner: 'TAX-2 (open-item Customize member)',
       reason:
         'DT01-DT02 are written (DOCUMENT_TAX_CASES) and scored offline with a scripted model; their open-item base cannot be installed until a Customize member declares the open-item role.',
+    },
+    amendSignatureConsent: {
+      since: '2026-12-10',
+      owner: 'SIGN-SLOT-CUSTOMIZE slice S3b',
+      reason:
+        'Scored offline with a scripted model (test/unit/signature-slot-form.test.ts: the step-up and C10). BUILD_CASES has no published template, contact link and signature slot fixture; the five-business eval (held-out labels, a non-customer signer) needs one.',
     },
     addRecordTemplateBindingRevision: {
       since: '2026-11-22',

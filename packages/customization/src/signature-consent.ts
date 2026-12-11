@@ -11,6 +11,9 @@ import { MAX_CUSTOMIZATION_CHANGE_PATCHES } from './patch.js';
 /** C17: an amend rises by at most this much (apply/document.ts). */
 export const CONSENT_REVISION_MAX_RISE = 1000;
 
+/** ConsentRevisionSchema's maximum. */
+const CONSENT_REVISION_CEILING = 1_000_000;
+
 /** C10, shown by the S3 form when the stored maximum cannot be read. */
 export const CONSENT_REVISION_UNREAD =
   'The next consent revision could not be checked, so nothing was drafted; try again.';
@@ -45,6 +48,9 @@ export function consentRevisionPlan(
   )
     return null;
   const next = Math.max(current, storedMaximum) + 1;
+  // Fix round 1 P10: past the schema's ceiling the form shows C10, not the
+  // schema's sentence.
+  if (next > CONSENT_REVISION_CEILING) return null;
   if (current === 0) return { next, steps: [next] };
   const steps: number[] = [];
   for (let from = current; from < next;) {

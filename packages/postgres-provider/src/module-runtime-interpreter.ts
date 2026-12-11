@@ -13,6 +13,12 @@ import { compareCodeUnits } from '../../canonical-model/src/diagnostics.js';
 import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
 import { parseNormalizedApplicationPackageJson } from '../../canonical-model/src/index.js';
 import {
+  actionInWords,
+  guardMoveDefaultMessage,
+  linkedInGuardShape,
+  stagesInWords,
+} from '../../customization/src/guard-move.js';
+import {
   CONTEXT_OPERAND_IDS,
   isViewerOperand,
 } from '../../canonical-model/src/surface-presentation-schema.js';
@@ -3247,6 +3253,8 @@ async function readLineFillPreview(
 
 interface PinnedStorageTarget extends StorageTargetPayloadV1 {
   retiredDateTimeFields: ReadonlySet<string>;
+  /** CROSS-RECORD-RULES S1: present when a guard guardMove wrote is pinned. */
+  guardLabels?: GuardMoveLabels;
 }
 
 export interface PinnedStorageTargetCacheKey {
@@ -4924,16 +4932,229 @@ async function requireFormulaValidation(
       prior ?? aggregateRecord,
     ),
   })[0];
-  if (first)
+  if (first) {
+    // CROSS-RECORD-RULES S1 (note §2.5): a guard guardMove wrote names the
+    // blocking record, only to a person who may read it (A8); otherwise the
+    // sentence names no record and no count. The code stays one (X3).
+    const named =
+      transitionGuard && prior
+        ? await guardMoveRefusal(
+            client,
+            request,
+            storage,
+            entity,
+            input,
+            bindings.find(({ rule }) => rule.ruleId === first.ruleId),
+            prior,
+            authorizedValidationReads,
+          )
+        : null;
     throw failure(
       // X3: false, unknown, unreadable and malformed all refuse the move
       // with one code, so an unreadable linked operand never passes and the
       // refusal tells nothing about another company's row.
       transitionGuard ? 'MODULE_TRANSITION_GUARD_REFUSED' : first.code,
-      first.message,
+      named?.message ?? first.message,
       first.ruleId,
-      { fieldAnchors: JSON.stringify(first.fieldAnchors) },
+      {
+        fieldAnchors: JSON.stringify(first.fieldAnchors),
+        ...(named?.blocking
+          ? { blocking: JSON.stringify(named.blocking) }
+          : {}),
+      },
     );
+  }
+}
+
+/**
+ * CROSS-RECORD-RULES S1 (note §2.5, A8, A9): the refusal sentence of a guard
+ * guardMove wrote. The blocking record is read only when the person may read
+ * it: the target's get is authorized for them in the row's company (the same
+ * decision the guard's own read used), and readability is part of the naming
+ * query itself (company, archive), never a filter on its result. Anything
+ * else (no grant, other company, archived, dangling, empty link) gives the
+ * sentence that names no record and no count. Null keeps the rule's message.
+ */
+async function guardMoveRefusal(
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  storage: StorageTargetPayloadV1,
+  source: StorageEntity,
+  input: MutationInput,
+  binding: BoundFormulaValidation | undefined,
+  prior: RawRecord,
+  authorizedQueries: ReadonlySet<string>,
+): Promise<{
+  message: string;
+  blocking?: { title: string; stage: string; more: boolean };
+} | null> {
+  const shape = binding ? linkedInGuardShape(binding.rule) : null;
+  if (!binding || !shape) return null;
+  const path = (binding.paths ?? []).find(
+    (candidate) =>
+      candidate.relationId === shape.relationId &&
+      candidate.fieldId === shape.fieldId,
+  );
+  const relation = storage.relations.find(
+    (r) =>
+      r.relationId === shape.relationId && r.sourceEntityId === source.entityId,
+  );
+  if (!path || !relation) return null;
+  const target = requiredEntity(storage, relation.targetEntityId);
+  const definition = (storage as Partial<PinnedStorageTarget>).guardLabels;
+  if (!definition) return null;
+  const rows = (name: keyof GuardMoveLabels) => definition[name];
+  const ref = (value: unknown) =>
+    isRecord(value) ? String(value.targetId) : '';
+  const typeLabel = (entityId: string) =>
+    String(rows('entities').find((e) => e.entityId === entityId)?.label ?? '');
+  const machineOf = (entityId: string) =>
+    rows('stateMachines').find(
+      (m) => m.lifecycle !== 'retired' && ref(m.entity) === entityId,
+    );
+  const ownMachine = machineOf(source.entityId);
+  const targetMachine = machineOf(target.entityId);
+  if (!ownMachine || !targetMachine) return null;
+  const transitionLabel = (operationId: string) => {
+    const operation = rows('operations').find(
+      (o) => o.operationId === operationId,
+    );
+    const effect = operation?.effect;
+    const transition = (
+      (ownMachine.transitions ?? []) as Record<string, unknown>[]
+    ).find(
+      (t) => isRecord(effect) && t.transitionId === ref(effect.transition),
+    );
+    return transition ? String(transition.label) : null;
+  };
+  const stateLabel = (stateId: unknown) =>
+    String(
+      ((targetMachine.states ?? []) as Record<string, unknown>[]).find(
+        (state) => state.stateId === stateId,
+      )?.label ?? '',
+    );
+  const action = transitionLabel(request.definition.operationId);
+  const ownType = typeLabel(source.entityId);
+  const targetType = typeLabel(target.entityId);
+  const wanted = shape.stateIds.map(stateLabel);
+  if (!action || !ownType || !targetType || wanted.some((label) => !label))
+    return null;
+  // The owner's sentence replaces the default; the default is the one apply
+  // wrote for any action bound to the rule (the name may differ by alias).
+  const isDefault = binding.rule.boundOperationIds.some((operationId) => {
+    const label = transitionLabel(operationId);
+    return (
+      label !== null &&
+      binding.rule.message ===
+        guardMoveDefaultMessage(ownType, label, targetType, wanted)
+    );
+  });
+  // A record's title is its list's title column, a text field its get
+  // selects (A8: never a field the reader's get does not show).
+  const titleColumn = (entity: StorageEntity, readQueryId?: string) => {
+    const getQuery = rows('queries').find(
+      (q) =>
+        (readQueryId
+          ? q.queryId === readQueryId
+          : q.lifecycle !== 'retired' && q.queryType === 'get') &&
+        ref(q.sourceEntity) === entity.entityId,
+    );
+    const selected = new Set(
+      ((getQuery?.selections ?? []) as Record<string, unknown>[]).map((s) =>
+        ref(s.field),
+      ),
+    );
+    const listed = rows('surfaces').flatMap((surface) => {
+      const list = surface.list;
+      const query = rows('queries').find(
+        (q) => q.queryId === ref(surface.dataSource),
+      );
+      return surface.lifecycle !== 'retired' &&
+        isRecord(list) &&
+        Array.isArray(list.columns) &&
+        query &&
+        ref(query.sourceEntity) === entity.entityId
+        ? (list.columns as Record<string, unknown>[]).flatMap((column) =>
+            column.role === 'title' ? [String(column.field)] : [],
+          )
+        : [];
+    });
+    const fieldId = listed.find((id) => selected.has(id));
+    return entity.columns.find(
+      (column) =>
+        column.canonicalFieldId === fieldId &&
+        column.fieldContract.fieldKind === 'textFieldType',
+    );
+  };
+  const ownTitleColumn = titleColumn(source);
+  const ownTitle = ownTitleColumn
+    ? ((
+        await client.query<{ title: string | null }>(
+          `SELECT ${quoted(ownTitleColumn.physicalName)}::text AS title
+             FROM north_star_module.${quoted(source.physicalTableName)}
+            WHERE ${quoted(source.recordIdentity.column)} = $1`,
+          [prior.recordId],
+        )
+      ).rows[0]?.title ?? '')
+    : '';
+  const subject = ownTitle.trim() || ownType;
+  const verb = actionInWords(action);
+  const unnamed = {
+    message: isDefault
+      ? `${subject} cannot ${verb} yet: it needs the linked ${targetType} to be ${stagesInWords(wanted)}.`
+      : binding.rule.message,
+  };
+  // A8: the person's grant on the target's get (the guard's own decision).
+  if (!authorizedQueries.has(path.readQueryId)) return unnamed;
+  const targetTitle = titleColumn(target, path.readQueryId);
+  const stateColumn = target.columns.find(
+    (column) => column.canonicalFieldId === shape.fieldId,
+  );
+  if (!targetTitle || !stateColumn) return unnamed;
+  // G16: a company-owned target is read in the source record's company,
+  // over a link whose foreign key carries the company; otherwise unnamed.
+  const targetScope = legalEntityReadScopeRequirement(target);
+  const values: unknown[] = [prior.recordId];
+  let company: string | null = null;
+  if (targetScope) {
+    if (
+      !source.legalEntity ||
+      !relation.foreignKey.sourceColumns.includes(targetScope.column) ||
+      !relation.foreignKey.targetColumns.includes(targetScope.column)
+    )
+      return unnamed;
+    company = await readRecordCompany(client, source, prior.recordId, {
+      pinnedCompany: input.editCompany,
+    });
+  }
+  // C-a2: the naming read's own company predicate (the record's company).
+  const guardNamingCompanyTest = '=';
+  const sameCompany = targetScope
+    ? ` AND (${qualified('t', targetScope.column)} ${guardNamingCompanyTest} $${String(values.push(company))}::uuid)`
+    : '';
+  const blocker = await client.query<{ title: string | null; state: string }>(
+    `SELECT ${qualified('t', targetTitle.physicalName)}::text AS title,
+            ${qualified('t', stateColumn.physicalName)}::text AS state
+       FROM north_star_module.${quoted(target.physicalTableName)} AS t
+      WHERE ${qualified('t', target.recordIdentity.column)} = (
+              SELECT ${qualified('s', relation.relationColumn.physicalName)}
+                FROM north_star_module.${quoted(source.physicalTableName)} AS s
+               WHERE ${qualified('s', source.recordIdentity.column)} = $1)
+        AND ${qualified('t', target.archive.archivedAtColumn)} IS NULL${sameCompany}
+      LIMIT 2`,
+    values,
+  );
+  const row = blocker.rows[0];
+  const title = row?.title?.trim();
+  if (!row || !title || shape.stateIds.includes(row.state)) return unnamed;
+  const stage = stateLabel(row.state);
+  if (!stage) return unnamed;
+  return {
+    message: isDefault
+      ? `${subject} cannot ${verb} yet: ${targetType} ${title} is ${stage}, not ${stagesInWords(wanted)}.`
+      : `${binding.rule.message} (${targetType} ${title} is ${stage}.)`,
+    blocking: { title, stage, more: false },
+  };
 }
 
 /**
@@ -12924,10 +13145,39 @@ export async function loadPinnedStorageTarget(
       'inputContract' in op &&
       Boolean(op.inputContract?.quantityEntries?.length),
   );
-  if (
-    measured ||
-    validated.entities.some((entity) => dateTimeChecks(entity).length)
-  ) {
+  // CROSS-RECORD-RULES S1: a guard guardMove wrote names its blocking record
+  // in words, so the labels it needs are read here, as the runtime login and
+  // once per pinned release, never by the module role inside a write.
+  const guarded =
+    request.view.projections.formulaRule !== undefined &&
+    parseFormulaValidationBindings(
+      request.view.projections.formulaRule.payload,
+    ).some((binding) => linkedInGuardShape(binding.rule) !== null);
+  const dated = validated.entities.some(
+    (entity) => dateTimeChecks(entity).length,
+  );
+  let guardLabels: GuardMoveLabels | undefined;
+  if (guarded && !measured && !dated) {
+    const { rows } = await client.query<{ desired_state: Buffer }>(
+      `SELECT revision.desired_state FROM platform.tenant_releases AS release
+         JOIN platform.app_package_revisions AS revision
+           ON revision.tenant_id = release.tenant_id AND revision.revision_id = release.app_package_revision_id
+        WHERE release.tenant_id = $1 AND release.environment_id = $2 AND release.release_id = $3`,
+      [
+        request.context.tenantId,
+        request.context.environmentId,
+        request.view.release.releaseId,
+      ],
+    );
+    const bytes = rows[0]?.desired_state;
+    if (
+      bytes &&
+      hashBytes(CONTENT_HASH_DOMAIN, bytes) ===
+        manifest.normalizedDefinitionDigest
+    )
+      guardLabels = guardMoveLabels(bytes);
+  }
+  if (measured || dated) {
     const { rows } = await client.query<{ desired_state: Buffer }>(
       `SELECT revision.desired_state FROM platform.tenant_releases AS release
          JOIN platform.app_package_revisions AS revision
@@ -12961,9 +13211,40 @@ export async function loadPinnedStorageTarget(
         'Measured storage disagrees with the release',
       );
     retired = declaredDateTimeFields(bytes).retired;
+    if (guarded) guardLabels = guardMoveLabels(bytes);
   }
   observeValidation('schemaValidated');
-  return { ...validated, retiredDateTimeFields: retired };
+  return {
+    ...validated,
+    retiredDateTimeFields: retired,
+    ...(guardLabels ? { guardLabels } : {}),
+  };
+}
+
+/** CROSS-RECORD-RULES S1: the slice of the pinned definition a guard names with. */
+type GuardMoveLabels = Readonly<
+  Record<
+    'entities' | 'stateMachines' | 'operations' | 'queries' | 'surfaces',
+    readonly Record<string, unknown>[]
+  >
+>;
+function guardMoveLabels(bytes: Uint8Array): GuardMoveLabels | undefined {
+  const parsed = JSON.parse(Buffer.from(bytes).toString('utf8')) as unknown;
+  if (!isRecord(parsed)) return undefined;
+  const rows = (name: string) =>
+    Object.freeze(
+      (Array.isArray(parsed[name]) ? parsed[name] : []) as Record<
+        string,
+        unknown
+      >[],
+    );
+  return Object.freeze({
+    entities: rows('entities'),
+    stateMachines: rows('stateMachines'),
+    operations: rows('operations'),
+    queries: rows('queries'),
+    surfaces: rows('surfaces'),
+  });
 }
 
 export function assertSupportedStorageTargetArtifactVersions(versions: {

@@ -1,12 +1,25 @@
 import { draftCustomerLink } from './customer-link.js';
 import { draftTemplateBinding } from './record-template-binding.js';
 import {
+  CONSENT_REVISION_UNREAD,
+  consentAmendMembers,
+  consentRevisionPlan,
+} from './signature-consent.js';
+import {
+  consentWords,
+  draftSignatureSlot,
+  findSignatureSlot,
+  resolveSignatureSlot,
+} from './signature-slot-draft.js';
+import {
   draftResourceBlock,
   draftResourceEligibility,
 } from './booking-rules.js';
 import { draftBookingClass } from './booking-class.js';
 import { draftBookableResource, draftBookingSlot } from './booking-slot.js';
+import { draftBookingStates } from './booking-states.js';
 import { draftResourceRowsRevision } from './resource-rows-revision.js';
+import { draftTimelineViewFromInput } from './timeline-view-revision.js';
 import { draftBookingSet } from './booking-set.js';
 import { draftReport } from './report-revision.js';
 import {
@@ -168,6 +181,7 @@ function draftingTool(
       ...authoringRuleLines().map((rule) => `- ${rule}`),
       '- A calculated display needs its own draft. If a request combines it with another patch, report missingCapability "calculated displays in a grouped draft".',
       '- Validation needs its own draft. If a request combines validation with another patch, report missingCapability "validation in a grouped draft".',
+      '- A rule on an action (guardMove) needs its own draft. If a request combines one with another patch, report missingCapability "move rules in a grouped draft".',
       '- Action permission patches need their own draft. If a request combines one with any other patch, report missingCapability "action permission changes in a grouped draft".',
       `- A link added to a record type that already exists must be optional (records saved before it keep it empty and cannot be given it yet); for a required one report missingCapability "${REQUIRED_LINK_LATER_CAPABILITY}"; the lines of a line table the owner built take an optional later link the same way; for a link on a built-in record type report missingCapability "${ADD_LINK_LATER_CAPABILITY}".`,
       '- If any requested part needs an unsupported capability, call the tool with {kind: "unsupported", missingCapability: "<name the exact missing capability>"}. Never omit or approximate part of a request.',
@@ -275,6 +289,15 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ),
         ]
       : []),
+    ...(targets.guardMoves?.length
+      ? [
+          'Move rule targets (guardMove): record type, its actions, its links to record types with stages:',
+          ...targets.guardMoves.map(
+            ({ entityId, label, moves, linkedLifecycles }) =>
+              `- ${entityId} — ${label}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}`,
+          ),
+        ]
+      : []),
     ...(targets.journalCostObjectTargets?.length
       ? [
           'Manual journal operations for a cost object',
@@ -298,6 +321,14 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ...targets.documentTaxTargets.map(
             (target) =>
               `- ${target.entityId} — ${target.label} (${target.side === 'credit' ? 'a credit: set taxPoint true' : 'a charge'}; ${target.direction === 'payable' ? 'input tax' : 'output tax'})`,
+          ),
+        ]
+      : []),
+    ...(targets.documentMatchTargets?.length
+      ? [
+          'Matchable document types (declareDocumentMatch), with the IDs it may name:',
+          ...targets.documentMatchTargets.map((target) =>
+            JSON.stringify(target),
           ),
         ]
       : []),
@@ -360,10 +391,57 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ...targets.bookingOwners.map((o) => JSON.stringify(o)),
         ]
       : []),
+    ...(targets.bookingStates?.length
+      ? [
+          'Booking roles whose owner has states, for limitBookingStates (slotId, owner states by label, current limit or null when open):',
+          ...targets.bookingStates.map((o) =>
+            JSON.stringify({
+              slotId: o.slotId,
+              role: o.roleLabel,
+              owner: o.ownerLabel,
+              states: o.states.map((s) => s.label),
+              current:
+                o.current?.map(
+                  (c) => o.states.find((s) => s.stateId === c)?.label ?? c,
+                ) ?? null,
+            }),
+          ),
+        ]
+      : []),
     ...(targets.bookingSets?.length
       ? [
           'Owners with declared booking roles, for a booking set (roles in slot order with scheduled or tracked, existing sets):',
           ...targets.bookingSets.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.timelines?.length
+      ? [
+          'Record types for a timeline grouped by a link (links, start and finish fields with their kind, facts, existing timelines):',
+          ...targets.timelines.map((t) =>
+            JSON.stringify({
+              entity: t.entityId,
+              type: t.ownerLabel,
+              links: t.links.map((l) => ({
+                relationId: l.relationId,
+                label: l.label,
+                rows: l.rowLabel,
+              })),
+              dates: t.points.map((p) => ({
+                fieldId: p.point.fieldId,
+                label: p.label,
+                kind: p.point.granularity,
+              })),
+              facts: t.facts.map((f) => ({
+                fieldId: f.fieldId,
+                label: f.label,
+              })),
+              timelines: t.views.map((v) => ({
+                surface: v.surfaceId,
+                label: v.label,
+                lifecycle: v.lifecycle,
+              })),
+            }),
+          ),
         ]
       : []),
     ...(targets.resourceRows?.length
@@ -610,6 +688,24 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ),
         ]
       : []),
+    ...(targets.signatureTargets?.length
+      ? [
+          'Signature targets (record types a signature slot can be signed on):',
+          ...targets.signatureTargets.map(
+            (t) =>
+              `- ${t.entityId} — ${t.label}; templates ${t.templates.map((d) => `${d.revisionId} "${d.label}" (${d.locale})`).join(', ')}; signers ${t.signers.map((r) => `${r.relationId} "${r.label}" (a ${r.contactLabel})`).join(', ')}`,
+          ),
+        ]
+      : []),
+    ...(targets.signatureSlots?.length
+      ? [
+          'Signature slots (their consent wording can change):',
+          ...targets.signatureSlots.map(
+            (slot) =>
+              `- ${slot.fieldId} — ${slot.label} on ${slot.entityId} (${slot.entityLabel}); consent "${slot.consentTitle}" revision ${String(slot.revision)} (${slot.locale})`,
+          ),
+        ]
+      : []),
   ].join('\n');
 }
 
@@ -650,6 +746,12 @@ export interface DraftingOptions<T> {
   readonly definition?: Readonly<Record<string, unknown>>;
   /** Rules generated from the workflow compiler, stated with the SDK. */
   readonly workflowRules?: readonly string[];
+  /**
+   * SIGN-SLOT-CUSTOMIZE S3: the highest stored revision of a consent in the
+   * session's tenant (platform.consent_revision_floor); null when unreadable.
+   * Without it no signature slot or consent change is drafted (C10).
+   */
+  readonly consentRevisionFloor?: (consentId: string) => Promise<number | null>;
   readonly signal?: AbortSignal;
 }
 
@@ -985,6 +1087,8 @@ async function draftWithKinds<T>(
     definitionAfter: options.definition
       ? definitionAfter(options.definition)
       : undefined,
+    definition: options.definition,
+    consentFloors: new Map(),
   };
   const calls = 1 + (options.maximumRepairs ?? MAXIMUM_DRAFT_REPAIRS);
   const conversation: DraftingConversationEntry[] = [{ role: 'user', text }];
@@ -1047,7 +1151,8 @@ async function draftWithKinds<T>(
                 `${notOffered.map((kind) => JSON.stringify(kind)).join(', ')} ${notOffered.length === 1 ? 'is' : 'are'} not offered for this request; use only ${offered.join(', ')}${askable.length ? `, or ask for another kind with kind "${NEED_KINDS}"` : ''}.`,
               ],
             }
-          : readToolInput(call.input, targets, context);
+          : (await readConsentFloors(call.input, targets, context, options),
+            readToolInput(call.input, targets, context));
     // A refusal is the model's (or the platform's) judgement: never repaired.
     if (outcome.status === 'unsupported') return outcome;
     let diagnostics: readonly string[];
@@ -1100,6 +1205,41 @@ interface DraftContext {
   readonly definitionAfter?:
     | ((prior: readonly unknown[]) => Readonly<Record<string, unknown>> | null)
     | undefined;
+  /** S3: the live definition, for a signature slot's minted IDs. */
+  readonly definition?: Readonly<Record<string, unknown>> | undefined;
+  /** S3: stored consent maxima read before this turn's selections expand. */
+  readonly consentFloors?: Map<string, number | null>;
+}
+
+/**
+ * CROSS-RECORD-RULES §2.4: a drafted move rule is a choice of listed IDs; it
+ * becomes the member by labels, so the model never types a label or an ID it
+ * was not offered.
+ */
+function guardMoveMember(
+  req: Record<string, unknown>,
+  targets: CustomizationTargets,
+): unknown {
+  const target = targets.guardMoves?.find((t) => t.entityId === req.entity);
+  const move = target?.moves.find((m) => m.operationId === req.action);
+  const link = target?.linkedLifecycles.find((l) => l.link === req.link);
+  const states = Array.isArray(req.states) ? req.states.map(String) : [];
+  const labels = states.map(
+    (stateId) => link?.states.find((s) => s.stateId === stateId)?.label,
+  );
+  if (!target || !move || !link || !labels.length || labels.some((l) => !l))
+    throw new Error(
+      'Choose a listed record type, one of its listed actions and links, and stages listed for that link.',
+    );
+  return {
+    kind: 'guardMove',
+    entity: target.entityId,
+    action: move.label,
+    requires: { kind: 'linkedIn', link: link.link, states: labels },
+    ...(typeof req.message === 'string' && req.message.trim()
+      ? { message: req.message.trim() }
+      : {}),
+  };
 }
 
 function definitionAfter(definition: Readonly<Record<string, unknown>>) {
@@ -1161,6 +1301,8 @@ function convertMember(
   switch (kindOf(input)) {
     case 'addValidation':
       return [validationMember(req, base)];
+    case 'guardMove':
+      return [guardMoveMember(req, base)];
     case 'addCalculatedDisplayField':
       return [calculatedDisplayMember(req, base)];
     case 'addLayoutRevision': {
@@ -1209,6 +1351,9 @@ function convertMember(
       return [draftBookingClass(local().bookingClasses ?? [], input)];
     case 'declareBookableResource':
       return [draftBookableResource(local().bookableResources ?? [], input)];
+    // BOOKING-SLOT-UI slice 3: when a listed role may be booked.
+    case 'limitBookingStates':
+      return draftBookingStates(local().bookingStates ?? [], input);
     case 'declareBookingSlot':
       return [
         draftBookingSlot(
@@ -1285,6 +1430,18 @@ function convertMember(
           input,
         ),
       ];
+    case 'addTimelineViewRevision':
+      return [
+        draftTimelineViewFromInput(
+          context.definitionAfter?.(prior) ??
+            (() => {
+              throw new Error(
+                'A timeline is drafted against the published app.',
+              );
+            })(),
+          input,
+        ),
+      ];
     case 'declareBookingSet':
       return [
         draftBookingSet(
@@ -1321,7 +1478,11 @@ function convertMember(
       return [mapViewMember(req, base)];
     case 'declareCustomerLink':
       return [draftCustomerLink(local().customerLinkTargets ?? [], input)];
+    case 'amendSignatureConsent':
+      return consentChangeMembers(req, base, context);
     case 'addDocumentField': {
+      if (req.type === 'signature')
+        return signatureSlotMembers(req, base, context, prior);
       if (typeof req.entity !== 'string' || typeof req.label !== 'string')
         throw new Error('A files field names a record type and a label.');
       return documentFieldMembers(req.entity, req.label, {
@@ -1516,6 +1677,151 @@ function calculatedDisplayMember(
     leftFieldId: String(choice.leftFieldId ?? ''),
     rightFieldId: String(choice.rightFieldId ?? ''),
     listSurfaceId: String(choice.listSurfaceId ?? ''),
+  });
+}
+
+// ------------------------------------------------- SIGN-SLOT-CUSTOMIZE S3
+
+/** The selection as the New signature slot choices (§5.5). */
+function signatureChoice(req: Record<string, unknown>) {
+  const pick = (from: string, to: string) =>
+    typeof req[from] === 'string' ? { [to]: req[from] } : {};
+  return {
+    kind: 'addSignatureSlot',
+    entityId: String(req.entity ?? ''),
+    ...pick('template', 'revisionId'),
+    ...pick('signer', 'contactRelationId'),
+    ...pick('label', 'label'),
+    ...pick('signerLabel', 'signerLabel'),
+    ...pick('capacityLabel', 'capacityLabel'),
+    ...pick('consentTitle', 'consentTitle'),
+    consentText: String(req.consentText ?? ''),
+    ...pick('locale', 'locale'),
+    ...pick('linkLabel', 'linkLabel'),
+  };
+}
+
+/** The consent IDs this turn's selections need a stored maximum for. */
+function wantedConsentIds(
+  input: unknown,
+  targets: CustomizationTargets,
+  definition: Readonly<Record<string, unknown>> | undefined,
+): string[] {
+  const patches = (input as { patches?: unknown } | null)?.patches;
+  const members: unknown[] =
+    kindOf(input) === 'changeSet' && Array.isArray(patches) ? patches : [input];
+  const ids: string[] = [];
+  for (const member of members) {
+    const req = (member ?? {}) as Record<string, unknown>;
+    try {
+      if (kindOf(member) === 'addDocumentField' && req.type === 'signature')
+        ids.push(
+          resolveSignatureSlot(
+            (definition ?? {}) as never,
+            targets.signatureTargets ?? [],
+            signatureChoice(req),
+          ).ids.consentId,
+        );
+      else if (kindOf(member) === 'amendSignatureConsent') {
+        const slot = findSignatureSlot(
+          targets.signatureSlots ?? [],
+          req.slot,
+          req.entity,
+        );
+        if (slot) ids.push(slot.consentId);
+      }
+    } catch {
+      // The expansion refuses it with its own sentence.
+    }
+  }
+  return ids;
+}
+
+async function readConsentFloors<T>(
+  input: unknown,
+  targets: CustomizationTargets,
+  context: DraftContext,
+  options: DraftingOptions<T>,
+): Promise<void> {
+  for (const consentId of wantedConsentIds(
+    input,
+    targets,
+    context.definition,
+  )) {
+    if (context.consentFloors?.has(consentId)) continue;
+    context.consentFloors?.set(
+      consentId,
+      options.consentRevisionFloor
+        ? await options.consentRevisionFloor(consentId)
+        : null,
+    );
+  }
+}
+
+function signatureSlotMembers(
+  req: Record<string, unknown>,
+  base: CustomizationTargets,
+  context: DraftContext,
+  prior: readonly unknown[],
+): unknown[] {
+  const live = (context.definition ?? {}) as Parameters<
+    typeof resolveSignatureSlot
+  >[0];
+  // Fix round 1 P7: a sign link drafted earlier in this change set holds its
+  // name too, so a second slot's default link name is its own.
+  const drafted = prior.filter(
+    (member) => kindOf(member) === 'declareCustomerLink',
+  ) as Record<string, unknown>[];
+  const definition = drafted.length
+    ? { ...live, customerLinks: [...(live.customerLinks ?? []), ...drafted] }
+    : live;
+  const choice = signatureChoice(req);
+  const { ids } = resolveSignatureSlot(
+    definition,
+    base.signatureTargets ?? [],
+    choice,
+  );
+  const plan = consentRevisionPlan(
+    0,
+    context.consentFloors?.get(ids.consentId) ?? null,
+  );
+  if (!plan) throw new Error(CONSENT_REVISION_UNREAD);
+  const change = draftSignatureSlot(
+    definition,
+    base.signatureTargets ?? [],
+    base.customerLinkTargets ?? [],
+    choice,
+    plan.next,
+  ) as { patches: unknown[] };
+  return change.patches;
+}
+
+function consentChangeMembers(
+  req: Record<string, unknown>,
+  base: CustomizationTargets,
+  context: DraftContext,
+): unknown[] {
+  const slot = findSignatureSlot(
+    base.signatureSlots ?? [],
+    req.slot,
+    req.entity,
+  );
+  if (!slot || typeof req.consentText !== 'string')
+    throw new Error(
+      'Choose a listed signature slot and write the new consent text.',
+    );
+  const plan = consentRevisionPlan(
+    slot.revision,
+    context.consentFloors?.get(slot.consentId) ?? null,
+  );
+  if (!plan) throw new Error(CONSENT_REVISION_UNREAD);
+  return consentAmendMembers(slot.fieldId, slot.revision, plan, {
+    locale: typeof req.locale === 'string' ? req.locale : slot.locale,
+    title: (typeof req.consentTitle === 'string'
+      ? req.consentTitle
+      : slot.consentTitle
+    ).normalize('NFC'),
+    text: consentWords(req.consentText),
   });
 }
 

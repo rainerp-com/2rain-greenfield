@@ -10,7 +10,9 @@ import {
 } from './booking-rules.js';
 import { BookingClassDraft } from './booking-class.js';
 import { BookableResourceDraft, BookingSlotDraft } from './booking-slot.js';
+import { BookingStatesDraft } from './booking-states.js';
 import { ResourceRowsDraft } from './resource-rows-revision.js';
+import { TimelineViewDraft } from './timeline-view-revision.js';
 import { BookingSetDraft } from './booking-set.js';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
@@ -66,6 +68,18 @@ export interface DrafterException {
 
 const id = z.string().min(1).max(180).meta({ description: 'ID' });
 const name = z.string().trim().min(1).max(80);
+/**
+ * Consent words, counted in code points as the server counts them
+ * (ConsentTextSchema), so a draft the server would take is never refused
+ * here, nor one it would refuse let through (fix round 1 P9).
+ */
+const consentText = z
+  .string()
+  .max(16_000)
+  .refine((text) => {
+    const count = [...text.normalize('NFC')].length;
+    return count >= 20 && count <= 4000;
+  }, 'Consent text is 20 to 4000 characters.');
 const member = (kind: string): z.ZodType => {
   const schema = CUSTOMIZATION_MEMBER_SCHEMAS[kind];
   if (!schema) throw new Error(`no patch schema for ${kind}`);
@@ -155,14 +169,51 @@ export const DRAFTER_SELECTION_SCHEMAS = {
     sectionId: z.string().min(1).max(512).optional(),
   }),
   addMapViewRevision: MapDraftSchema,
-  addDocumentField: z.strictObject({
-    kind: z.literal('addDocumentField'),
+  addDocumentField: z.union([
+    z.strictObject({
+      kind: z.literal('addDocumentField'),
+      entity: id,
+      label: name,
+      required: z.boolean().optional(),
+      maxCount: z.number().int().min(1).max(20).optional(),
+      categories: z.array(name).max(20).optional(),
+      accepted: z.enum(['files', 'images']).optional(),
+    }),
+    // SIGN-SLOT-CUSTOMIZE S3 (§5.5): a signature slot and its sign link.
+    z.strictObject({
+      kind: z.literal('addDocumentField'),
+      type: z.literal('signature'),
+      entity: id,
+      template: id.optional(),
+      signer: id.optional(),
+      label: name.optional(),
+      signerLabel: name.optional(),
+      capacityLabel: name.optional(),
+      consentTitle: z.string().trim().min(1).max(120).optional(),
+      consentText,
+      locale: z.enum(['en-CA', 'en-US', 'fr-CA']).optional(),
+      linkLabel: name.optional(),
+    }),
+  ]),
+  amendSignatureConsent: z.strictObject({
+    kind: z.literal('amendSignatureConsent'),
+    slot: id,
+    /** The slot's record type, when two record types share a slot name. */
+    entity: id.optional(),
+    consentTitle: z.string().trim().min(1).max(120).optional(),
+    consentText,
+    locale: z.enum(['en-CA', 'en-US', 'fr-CA']).optional(),
+  }),
+  guardMove: z.strictObject({
+    kind: z.literal('guardMove'),
     entity: id,
-    label: name,
-    required: z.boolean().optional(),
-    maxCount: z.number().int().min(1).max(20).optional(),
-    categories: z.array(name).max(20).optional(),
-    accepted: z.enum(['files', 'images']).optional(),
+    /** A listed move (operation ID) of that record type. */
+    action: id,
+    /** A listed link of that record type to a record type with stages. */
+    link: id,
+    /** Listed stage IDs of the linked record type. */
+    states: z.array(id).min(1).max(12),
+    message: z.string().min(1).max(240).optional(),
   }),
   addUploadCategory: z.strictObject({
     kind: z.literal('addUploadCategory'),
@@ -197,7 +248,12 @@ export const DRAFTER_KINDS = {
   declareBookingSlot: {
     input: BookingSlotDraft,
     guidance:
-      "Let one company-owned owner record book one named resource in a role (a rental order books one unit; a visit books a van and two installers: two roles). Declare the resource bookable earlier in the same change set unless it already is. role is a lowercase key (letters, digits, underscores) and roleLabel its name. Each role gets Hold, Confirm, Cancel and Change hours; anyone who may edit the owner record may hold. fulfilment tracked means the business records each hand-over and return (a person confirms each; billing from possession needs it); scheduled (the default) means the booking simply ends. maxBackdateDays (0-31, default 0) is how many days late a hand-over or return may be recorded. When booking happens (quote, order or contract) is each business's choice; this member does not decide it. A role name and its fulfilment are permanent.",
+      "Let one company-owned owner record book one named resource in a role (a rental order books one unit; a visit books a van and two installers: two roles). Declare the resource bookable earlier in the same change set unless it already is. role is a lowercase key (letters, digits, underscores) and roleLabel its name. Each role gets Hold, Confirm, Cancel and Change hours; anyone who may edit the owner record may hold. fulfilment tracked means the business records each hand-over and return (a person confirms each; billing from possession needs it); scheduled (the default) means the booking simply ends. maxBackdateDays (0-31, default 0) is how many days late a hand-over or return may be recorded. When booking happens (quote, order or contract) is each business's choice: set it with limitBookingStates. A role name and its fulfilment are permanent.",
+  },
+  limitBookingStates: {
+    input: BookingStatesDraft,
+    guidance:
+      "Say when a listed booking role may be booked: the owner record's states (by their listed labels), for example a rental books its unit only once the rental order is Reserved, never at quote. action limit lists the states in which Hold, Confirm and Change hours are allowed; action open allows booking in every state again. Cancel is always allowed. A booking made earlier is kept when the record moves to another state. Only listed roles and states.",
   },
   addRatePlanVersion: {
     input: member('addRatePlanVersion'),
@@ -259,6 +315,11 @@ export const DRAFTER_KINDS = {
     guidance:
       'Allow one named contact to read one published update, or to approve or decline it. Choose a listed publication revision and stored recipient relation, a label and a lifetime of at most 24 hours. Only when the owner asks for the customer to approve or decline, also set approveOperationId and declineOperationId to two different moves listed for that publication; otherwise omit both.',
   },
+  declareDocumentMatch: {
+    input: member('declareDocumentMatch'),
+    guidance:
+      "Check a listed matchable document's prices against its order (and, for goods, its delivery) to the cent, so a price difference beyond the owner's tolerance holds the document for approval. Name only IDs listed for that document type: its line quantity, unit price and optional discount and unit fields; one order link with that order line's unit price, quantity, optional discount and unit fields, its parentRelationId and a header currency field; optionally one progress link as the delivery with a delivery unit cost and header currency field; a decider. Use priceBasis order unless a delivery unit cost is named. Never compute prices, tolerances or variances yourself. For any other record type return unsupported.",
+  },
   declareDocumentTax: {
     input: member('declareDocumentTax'),
     guidance:
@@ -283,6 +344,11 @@ export const DRAFTER_KINDS = {
     input: DRAFTER_SELECTION_SCHEMAS.addValidation,
     guidance:
       'Guard create and changes to watched fields of a record type listed under validation. For a literal bound give limit as a string; for compareFields give operator and otherFieldId (a listed total may be otherFieldId); use relationId only for a listed related field. message is shown when saving. Needs its own draft.',
+  },
+  guardMove: {
+    input: DRAFTER_SELECTION_SCHEMAS.guardMove,
+    guidance:
+      'Make an action of a record type wait until the record it links to is in a stage ("Start on Assembly waits for the linked Fabrication to be Done"), from the Move rule targets: entity, one of its listed actions, one of its listed links, and stage IDs listed for that link. Every action into the same stage waits too. If no record is linked the action is refused. Omit message unless the person gave their own sentence. Needs its own draft.',
   },
   addCalculatedDisplayField: {
     input: DRAFTER_SELECTION_SCHEMAS.addCalculatedDisplayField,
@@ -334,6 +400,11 @@ export const DRAFTER_KINDS = {
     guidance:
       'Show each owner record (a job, order or visit) on a day timeline with one row per booked resource (unit, truck, person), a bar for its agreed hours. Choose the owner by entity ID; slotIds are its declared booking roles (default: all). Declare the roles earlier in the same change set or before. To show a new role, revise the existing calendar (surface) rather than adding a second. lifecycle retired removes a listed calendar. Publishing adds no bookings and no permissions.',
   },
+  addTimelineViewRevision: {
+    input: TimelineViewDraft,
+    guidance:
+      'Show the records of a type as bars from a start to a finish (a Gantt or project timeline), one row per record a single link of that type points to (a project, site or customer). Choose the type by entity ID; relationId is one of its listed links (default: the first); start and finish are two listed dates, or two listed date and times (default: the first two). Up to three facts. Naming an existing timeline (surface) revises it; lifecycle retired removes it. Publishing adds no permissions and changes no records.',
+  },
   declareBookingSet: {
     input: BookingSetDraft,
     guidance:
@@ -371,7 +442,12 @@ export const DRAFTER_KINDS = {
   addDocumentField: {
     input: DRAFTER_SELECTION_SCHEMAS.addDocumentField,
     guidance:
-      'A files field (attachments: PDF, JPEG or PNG) on a record type listed under files targets, or on one created earlier in the change set. maxCount defaults to 1; categories name internal upload categories. accepted is "images" for pictures only (JPEG, PNG; shown as a photo square), default "files" (PDF, JPEG, PNG).',
+      'A files field (attachments: PDF, JPEG or PNG) on a record type listed under files targets, or on one created earlier in the change set. maxCount defaults to 1; categories name internal upload categories. accepted is "images" for pictures only (JPEG, PNG; shown as a photo square), default "files" (PDF, JPEG, PNG). With type "signature": a signature slot on a record type listed under signature targets: the contact named on the record signs one generated document by typing their name and confirming with a passkey. template is a listed revision ID and signer a listed contact link ID of that record type (each may be left out when only one is listed); consentText is the plain-text agreement the signer accepts; write it for the business, at least 20 characters. It drafts the slot and its sign link together; the platform picks the consent revision.',
+  },
+  amendSignatureConsent: {
+    input: DRAFTER_SELECTION_SCHEMAS.amendSignatureConsent,
+    guidance:
+      'Change the consent wording of a listed signature slot (slot: its field ID or label; entity: its record type when two record types have a slot of that name); the platform picks the next revision. consentTitle and locale default to the current ones; signatures already given keep their revision.',
   },
   addDocumentTemplateRevision: {
     input: DocumentTemplateDraftSchema,
@@ -478,12 +554,6 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     owner: 'LINKED-STEP drafter (after slice 2)',
     reason:
       'LINKED-STEP slices 1 and 2 land the member by hand (Hand over, then Return). The drafter needs a choice draft over listed actions, their single stored links and the linkable operations of each linked type (rule 10), so the model never names a link or operation ID it was not offered.',
-  },
-  amendSignatureConsent: {
-    since: '2026-12-06',
-    owner: 'SIGN-SLOT-CUSTOMIZE slice 4',
-    reason:
-      'The drafter takes fromRevision from the base and the next revision from the targets catalogue (design note 5.5), which needs the S2 stored floor and the S3 catalogue; S4 drafts it and deletes this entry.',
   },
   retireSignatureSlot: {
     since: '2026-12-06',
