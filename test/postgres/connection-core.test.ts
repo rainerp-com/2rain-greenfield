@@ -22,7 +22,6 @@ import { withEphemeralPostgres } from '../helpers/postgres.js';
 // subtest reads: each expected-red control kills exactly its own subtest.
 
 const CORE = '0141_connection_core.sql';
-const MAPPINGS = '0142_connection_mappings.sql';
 const CONFIGURE = 'northstar.runtime:permission.connector_configure';
 const CONNECTIONS = 'northstar.runtime:connector.connections';
 const ENTITY = 'example.office:entity.customer';
