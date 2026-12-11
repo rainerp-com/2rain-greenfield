@@ -199,6 +199,11 @@ export interface BillingDraftsWorld {
   ) => Promise<void>;
   /** Publish the active plan's rate table (a new digest needs its own). */
   readonly publishRates: () => Promise<void>;
+  /** RUNNING-CHARGE-1: a customer's own rate table for the active plan. */
+  readonly overrideRates: (
+    customer: string,
+    values: Record<string, string>,
+  ) => Promise<void>;
   /** Activate a successor release with other options, over the same database. */
   readonly activateOptions: (
     changes: Partial<BillingDraftsOptions>,
@@ -421,6 +426,29 @@ export async function withBillingDraftsWorld(
           );
         };
         await publishRates();
+        const overrideRates = async (
+          customer: string,
+          values: Record<string, string>,
+        ) => {
+          const proposer = await agreement({
+            customer: await account(`Override for ${customer}`),
+            proposal: {
+              schemaVersion: 'northstar.billing-rate-table/v1',
+              version: `customer-${customer}`,
+              currency: 'CAD',
+              selector: { kind: 'customer', customerId: customer },
+              planDigest: compileRatePlan(planOf(active)).digest,
+              effectiveFrom: '2020-01-01T00:00:00.000Z',
+              values,
+            },
+          });
+          succeeded(
+            await world.invoke('custom_agreement_billing_override', {
+              recordId: proposer.recordId,
+              expectedRevision: proposer.revision,
+            }),
+          );
+        };
         await body({
           pool,
           tenant,
@@ -429,6 +457,7 @@ export async function withBillingDraftsWorld(
             return world;
           },
           publishRates,
+          overrideRates,
           activateOptions: async (changes) => {
             active = { ...active, ...changes };
             const next = billingDraftsApplication(

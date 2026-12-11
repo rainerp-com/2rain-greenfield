@@ -276,6 +276,6 @@ test('a release with a running charge column lifts the surface reader; one witho
   }).text;
   assert.match(
     preview,
-    /Running charge \(before tax\) is the "agreement-weekly" rate plan's quote for each row shown, read with each person's own access\. It is shown only, never posted; people who cannot see the quote do not see the column\. Pages show at most \d+ rows\./u,
+    /Running charge \(before tax\) is the "agreement-weekly" rate plan's quote for each row shown: the charge to date, including amounts already drafted, read with each person's own access\. It is shown only, never posted; people who cannot see the quote do not see the column\. Pages show at most \d+ rows\./u,
   );
 });

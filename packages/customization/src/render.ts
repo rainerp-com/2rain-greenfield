@@ -1628,7 +1628,7 @@ export function renderReleaseDiff(input: {
               quoteId,
           );
           lines.push(
-            `  ${String(column.label)} is the ${plan ? `"${String(plan.id).split(':').pop()!}" rate plan's ` : ''}quote for each row shown, read with each person's own access. It is shown only, never posted; people who cannot see the quote do not see the column. Pages show at most ${String(list!.pageSize)} rows.`,
+            `  ${String(column.label)} is the ${plan ? `"${String(plan.id).split(':').pop()!}" rate plan's ` : ''}quote for each row shown: the charge to date, including amounts already drafted, read with each person's own access. It is shown only, never posted; people who cannot see the quote do not see the column. Pages show at most ${String(list!.pageSize)} rows.`,
           );
         }
         for (const { field, value } of view.filters as {
