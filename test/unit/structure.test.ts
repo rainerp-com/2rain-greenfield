@@ -4,7 +4,7 @@
  *
  * - The member puts the `structure/v1` binding on the lines' create and
  *   compiles; the release check and the gateway refuse a malformed or moved
- *   binding; a release that declares one asks for operation rung 109.
+ *   binding; a release that declares one asks for operation rung 110.
  * - Apply refusals in plain words; the roll-up waits for BOM-3b.
  * - Pure TypeScript O1 on 200 random graphs: the runtime's exact carry and
  *   single rounding equal the oracle's reduced fractions.

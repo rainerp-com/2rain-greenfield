@@ -135,7 +135,7 @@
     },
     {
       "name": "bom3a-rung-not-raised",
-      "claim": "Claim 2: a release that declares a structure asks for operation rung 109, so an older runtime that would skip the check refuses it.",
+      "claim": "Claim 2: a release that declares a structure asks for operation rung 110, so an older runtime that would skip the check refuses it.",
       "file": "packages/canonical-model/src/document-posting-engines.ts",
       "original": "  if (declaresStructure(revision)) declared.push(STRUCTURE_OPERATION_READER);",
       "replacement": "  if (declaresStructure(revision)) declared.push(0);",
