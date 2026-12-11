@@ -257,8 +257,8 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
           try {
             await w3.query(
               `INSERT INTO platform.ledger_entries(tenant_id,environment_id,entry_id,company_id,currency_code,accounting_date,
-               recorded_at,entry_kind,record_id,operation_receipt_id,entry_ordinal,entry_number,inputs_digest)
-             VALUES ($1,$2,$3,$4,$5,'2026-02-01',clock_timestamp(),$6,$7,$8,$9,$10,repeat('a',64))`,
+               recorded_at,entry_kind,record_id,operation_receipt_id,entry_ordinal,entry_number,inputs_digest,home_currency,rate)
+             VALUES ($1,$2,$3,$4,$5,'2026-02-01',clock_timestamp(),$6,$7,$8,$9,$10,repeat('a',64),'CAD',1)`,
               [
                 tenant,
                 environment,
@@ -277,8 +277,8 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
               n++;
               await w3.query(
                 `INSERT INTO platform.ledger_lines(tenant_id,environment_id,entry_id,line_number,company_id,account_id,role_id,
-                 side,currency_code,amount,counterparty_party_id,dimension_set_id)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+                 side,currency_code,amount,counterparty_party_id,dimension_set_id,home_amount)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$10)`,
                 [
                   tenant,
                   environment,
