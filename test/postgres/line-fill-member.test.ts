@@ -158,8 +158,10 @@ test(
           // ---- the press copies the source's live lines as they are now
           const frame = await pattern();
           const strip = await line(frame.recordId, 1, 'Strip', '2.5', 'A');
-          await line(frame.recordId, 2, 'Bolt', '1', 'B');
-          await line(frame.recordId, 3, 'Plate', '0.4', 'C');
+          const kept = [
+            await line(frame.recordId, 2, 'Bolt', '1', 'B'),
+            await line(frame.recordId, 3, 'Plate', '0.4', 'C'),
+          ];
           const gone = await line(frame.recordId, 4, 'Old part', '3', 'D');
           await world.invoke('custom_pattern_lines_archive', {
             recordId: gone.recordId,
@@ -222,10 +224,22 @@ test(
             expectedRevision: frame.revision,
             patch: { [field('pattern_batch')]: '1' },
           });
-          await world.invoke('custom_pattern_archive', {
-            recordId: frame.recordId,
-            expectedRevision: frame.revision + 1,
-          });
+          // Every source line archived; the header stays, as the Sheet links it.
+          for (const source of [
+            { recordId: strip.recordId, revision: strip.revision + 1 },
+            ...kept,
+          ])
+            await world.invoke('custom_pattern_lines_archive', {
+              recordId: source.recordId,
+              expectedRevision: source.revision,
+            });
+          await assert.rejects(
+            world.invoke('custom_pattern_archive', {
+              recordId: frame.recordId,
+              expectedRevision: frame.revision + 1,
+            }),
+            { code: 'MODULE_ARCHIVE_RESTRICTED' },
+          );
           assert.deepEqual(
             await rows(pool, filled),
             before,
