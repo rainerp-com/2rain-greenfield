@@ -53,6 +53,10 @@ import {
   bookkeepingModuleDefinition,
 } from '../../packages/domain/src/bookkeeping/index.js';
 import { inventoryModuleDefinition } from '../../packages/domain/src/inventory/index.js';
+import {
+  INTEGRATION_HUB_NAMESPACE,
+  integrationHubModuleDefinition,
+} from '../../packages/domain/src/integrations/index.js';
 import { withoutStockCountWorkflow } from '../helpers/application-before-stock-count-workflow.js';
 import { withoutStatedTotal } from '../helpers/without-stated-total.js';
 import { purchasingModuleDefinition } from '../../packages/domain/src/purchasing/index.js';
@@ -96,6 +100,10 @@ const productModuleDefinitions = [
   { create: purchasingModuleDefinition, sourceDirectory: 'purchasing' },
   { create: salesModuleDefinition, sourceDirectory: 'sales' },
   { create: bookkeepingStandaloneIdentity, sourceDirectory: 'bookkeeping' },
+  {
+    create: () => integrationHubModuleDefinition(INTEGRATION_HUB_NAMESPACE),
+    sourceDirectory: 'integrations',
+  },
 ] as const;
 
 test('compiled production modules match the reviewed surface-grammar debt baseline', () => {
@@ -112,7 +120,7 @@ test('compiled production modules match the reviewed surface-grammar debt baseli
   );
 
   console.log(formatProductSurfaceGrammarRatchet(result));
-  assert.equal(result.modulesRead, 8);
+  assert.equal(result.modulesRead, 9);
   assert.deepEqual(
     result.observations.map((observation) => ({
       moduleId: observation.moduleId,
@@ -896,8 +904,11 @@ function compileProductSurfaceGrammarObservations(): ProductSurfaceGrammarObserv
     // Purchasing and Sales declare registered Inventory boundaries and cannot
     // compile as false standalone modules. Compile either in the real composed
     // dependency context, then select exactly its authored surface locals.
+    // Connections (INT-1a) declares nothing yet, so it compiles only beside
+    // the modules it will serve.
     const needsComposedContext = [
       'bookkeeping',
+      'integrations',
       'purchasing',
       'sales',
     ].includes(sourceDirectory);

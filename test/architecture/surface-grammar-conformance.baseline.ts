@@ -121,4 +121,13 @@ export const PRODUCT_SURFACE_GRAMMAR_BASELINE = Object.freeze([
     // entity, which measures 13 for one entity.
     violationCount: 23,
   }),
+  Object.freeze({
+    moduleId: 'northstar.integration_hub:module.integration_hub',
+    packageId: 'northstar.integration_hub:package.integration_hub',
+    sourceDirectory: 'integrations',
+    // MEASURED at INT-1a, which mounts the Connections module with no
+    // surface: SG001 plus SG002 per archetype, as Books measured 6 before it
+    // declared one.
+    violationCount: 6,
+  }),
 ] as const satisfies readonly ProductSurfaceGrammarBaselineEntry[]);
