@@ -417,8 +417,10 @@ DECLARE a platform.ai_employee_accounts; i platform.ai_employee_issuances; writt
     IF platform.is_ai_employee(NEW.tenant_id, NEW.environment_id, NEW.execution_principal_id)
       THEN RAISE EXCEPTION 'ai_employee.attribution'; END IF;
     RETURN NEW; END IF;
-  -- FOR SHARE: a stop waits for this write, and a write waits for a stop that came first,
-  -- so "refused in the write's own transaction" is exact.
+  -- FOR SHARE (account and issuance): a stop or an end waits for this write, and a write
+  -- waits for a stop or an end that came first, so "refused in the write's own
+  -- transaction" is exact. TRAIN-10 restored the issuance lock (4db7579b6, dropped by
+  -- merge 71e4ed891; AI-EMPLOYEE-S1 confirm ruling 1).
   SELECT * INTO a FROM platform.ai_employee_accounts x
    WHERE (x.tenant_id, x.environment_id, x.principal_id) = (NEW.tenant_id, NEW.environment_id, NEW.execution_principal_id)
    FOR SHARE;
@@ -427,7 +429,8 @@ DECLARE a platform.ai_employee_accounts; i platform.ai_employee_issuances; writt
   IF a.principal_id IS NULL THEN RETURN NEW; END IF;
   SELECT * INTO i FROM platform.ai_employee_issuances x
    WHERE (x.tenant_id, x.environment_id, x.issuance_id, x.principal_id) =
-     (NEW.tenant_id, NEW.environment_id, NEW.delegation_id, NEW.execution_principal_id);
+     (NEW.tenant_id, NEW.environment_id, NEW.delegation_id, NEW.execution_principal_id)
+   FOR SHARE;
   written := CASE WHEN NEW.policy_inputs #>> '{legalEntityId,representation}' = 'VALUE'
     THEN NEW.policy_inputs #>> '{legalEntityId,value}' END;
   IF a.principal_id IS NULL OR i.issuance_id IS NULL
@@ -490,7 +493,9 @@ CREATE TRIGGER ai_change_attribution_guard BEFORE INSERT ON platform.trust_busin
 -- Self-approval through the AI (review fix 1): what an AI employee submits for approval is
 -- requested by the issuance's person, so the existing requester-is-not-the-decider bar holds
 -- for that person. The host names the issuance in north_star.ai_issuance_id; an AI request
--- with no open issuance of its own is refused.
+-- with no open issuance of its own, or under an issuance of another company than the
+-- request's (TRAIN-10, confirm ruling 6), is refused. A request naming no company (a
+-- tenant-shared record) is bound to its company by the policy gateway only.
 CREATE FUNCTION north_star_internal.ai_requester_is_the_person() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE person uuid; BEGIN
@@ -498,7 +503,8 @@ DECLARE person uuid; BEGIN
     SELECT i.human_id INTO person FROM platform.ai_employee_issuances i
      WHERE (i.tenant_id, i.environment_id, i.principal_id) = (NEW.tenant_id, NEW.environment_id, NEW.requested_by)
        AND i.issuance_id = nullif(current_setting('north_star.ai_issuance_id', true), '')::uuid
-       AND i.ended_at IS NULL;
+       AND i.ended_at IS NULL
+       AND (NEW.legal_entity_id IS NULL OR i.company_id = NEW.legal_entity_id);
     IF person IS NULL THEN RAISE EXCEPTION 'ai_employee.requesterUnknown'; END IF;
     NEW.requested_by := person; END IF;
   RETURN NEW; END $$;

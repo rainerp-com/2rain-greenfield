@@ -307,6 +307,74 @@
           "expected": "a write was accepted under an ended issuance"
         }
       ]
+    },
+    {
+      "name": "ai-end-waits-for-write",
+      "claim": "Confirm ruling 1 (TRAIN-10): the trust trigger also holds the issuance FOR SHARE, so ending the issuance cannot commit under a write already past the check.",
+      "file": "db/migrations/0152_ai_employee_accounts.sql",
+      "original": "     (NEW.tenant_id, NEW.environment_id, NEW.delegation_id, NEW.execution_principal_id)\n   FOR SHARE;",
+      "replacement": "     (NEW.tenant_id, NEW.environment_id, NEW.delegation_id, NEW.execution_principal_id);",
+      "test": {
+        "files": ["test/postgres/ai-employee.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 confirm rulings 1, 2, 3, 6 (TRAIN-10): an end waits for a write in flight; an AI never decides a workflow approval; the change-document guard; a request in another company",
+          "expected": "an issuance ended while a write under it was past the check"
+        }
+      ]
+    },
+    {
+      "name": "ai-no-workflow-approval-decider",
+      "claim": "Confirm ruling 2 (TRAIN-10): an AI employee never decides a workflow approval.",
+      "file": "db/migrations/0152_ai_employee_accounts.sql",
+      "original": "CREATE TRIGGER ai_refuse_ai_decider BEFORE INSERT OR UPDATE OF decided_by ON platform.workflow_pending_approvals\n  FOR EACH ROW EXECUTE FUNCTION north_star_internal.ai_refuse_ai_decider();\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/ai-employee.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 confirm rulings 1, 2, 3, 6 (TRAIN-10): an end waits for a write in flight; an AI never decides a workflow approval; the change-document guard; a request in another company",
+          "expected": "an AI decided a workflow approval"
+        }
+      ]
+    },
+    {
+      "name": "ai-change-document-guard",
+      "claim": "Confirm ruling 3 (TRAIN-10): a business change document never records an AI employee as a person.",
+      "file": "db/migrations/0152_ai_employee_accounts.sql",
+      "original": "  IF (NEW.execution_principal_kind <> 'AGENT'\n      AND platform.is_ai_employee(NEW.tenant_id, NEW.environment_id, NEW.execution_principal_id))",
+      "replacement": "  IF (false\n      AND platform.is_ai_employee(NEW.tenant_id, NEW.environment_id, NEW.execution_principal_id))",
+      "test": {
+        "files": ["test/postgres/ai-employee.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 confirm rulings 1, 2, 3, 6 (TRAIN-10): an end waits for a write in flight; an AI never decides a workflow approval; the change-document guard; a request in another company",
+          "expected": "a change document recorded an AI employee as a person"
+        }
+      ]
+    },
+    {
+      "name": "ai-request-in-issuance-company",
+      "claim": "Confirm ruling 6 (TRAIN-10): what an AI submits is requested by its person only in the issuance's company.",
+      "file": "db/migrations/0152_ai_employee_accounts.sql",
+      "original": "       AND (NEW.legal_entity_id IS NULL OR i.company_id = NEW.legal_entity_id);",
+      "replacement": "       AND (NEW.legal_entity_id IS NULL OR i.company_id IS NOT NULL);",
+      "test": {
+        "files": ["test/postgres/ai-employee.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 confirm rulings 1, 2, 3, 6 (TRAIN-10): an end waits for a write in flight; an AI never decides a workflow approval; the change-document guard; a request in another company",
+          "expected": "an AI submission outside its issuance's company was accepted"
+        }
+      ]
     }
   ]
 }

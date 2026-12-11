@@ -694,6 +694,145 @@ test('AI-EMPLOYEE-S1: an AI employee acts across operations, attributed, under t
       );
 
       await t.test(
+        'S1 confirm rulings 1, 2, 3, 6 (TRAIN-10): an end waits for a write in flight; an AI never decides a workflow approval; the change-document guard; a request in another company',
+        async () => {
+          const employee = await ai.open(BUYER, rae, COMPANY);
+          // Ruling 1: the write holds its issuance FOR SHARE, so ending the
+          // issuance waits for it (a write past the check never commits after
+          // its issuance ends).
+          const writer = await admin.connect();
+          try {
+            await writer.query('BEGIN');
+            await cloneRaeRow(writer, {
+              delegation_id: employee.issuanceId,
+              approving_human_id: null,
+            });
+            await assert.rejects(
+              rolledBack(async (client) => {
+                await client.query("SET LOCAL lock_timeout = '500ms'");
+                await client.query(
+                  'SELECT platform.ai_employee_end_issuance($1)',
+                  [employee.issuanceId],
+                );
+              }, trustSettings(buyer)),
+              /lock timeout/u,
+              'an issuance ended while a write under it was past the check',
+            );
+          } finally {
+            await writer.query('ROLLBACK');
+            writer.release();
+          }
+          // Ruling 2: the decider bar on workflow approvals. The run foreign
+          // key is dropped inside the rolled-back transaction, so a person's
+          // decision is admitted and only the AI's is refused, by name.
+          const pendingApproval = (decidedBy: string) =>
+            rolledBack(async (client) => {
+              const fk = await client.query<{ conname: string }>(
+                `SELECT conname FROM pg_catalog.pg_constraint
+                  WHERE conrelid = 'platform.workflow_pending_approvals'::regclass AND contype = 'f'`,
+              );
+              for (const { conname } of fk.rows)
+                await client.query(
+                  `ALTER TABLE platform.workflow_pending_approvals DROP CONSTRAINT ${pg.escapeIdentifier(conname)}`,
+                );
+              await client.query(
+                `INSERT INTO platform.workflow_pending_approvals
+                   (tenant_id, environment_id, run_id, cursor, fence, plan, plan_digest, status, decided_by, decided_at,
+                    decision_request_id)
+                 VALUES ($1, $2, gen_random_uuid(), 0, 1, '\\x7b7d'::bytea, encode(sha256('\\x7b7d'::bytea), 'hex'),
+                   'APPROVED', $3, clock_timestamp(), gen_random_uuid())`,
+                [scope.tenantId, scope.environmentId, decidedBy],
+              );
+            });
+          await pendingApproval(buyer);
+          await assert.rejects(
+            pendingApproval(rae),
+            /ai_employee\.notADecider/u,
+            'an AI decided a workflow approval',
+          );
+          // Ruling 3: the change-document guard. The same copy recorded with a
+          // person as executor is admitted; with the AI as a person, refused.
+          // A change document names its own invocation (one each), so the copy
+          // gets a copy of that invocation under a fresh ID.
+          const changeDocument = (executor: string) =>
+            rolledBack(async (client) => {
+              const invocation = randomUUID();
+              await client.query(
+                `INSERT INTO platform.trust_action_invocations
+                 SELECT (jsonb_populate_record(NULL::platform.trust_action_invocations,
+                   to_jsonb(i) || jsonb_build_object('invocation_id', $1::uuid))).*
+                   FROM platform.trust_action_invocations i
+                  WHERE i.invocation_id = (SELECT d.invocation_id FROM platform.trust_business_change_documents d
+                    WHERE d.execution_principal_kind = 'HUMAN' LIMIT 1)`,
+                [invocation],
+              );
+              await client.query(
+                `INSERT INTO platform.trust_business_change_documents
+                 SELECT (jsonb_populate_record(NULL::platform.trust_business_change_documents,
+                   to_jsonb(d) || jsonb_build_object('change_document_id', gen_random_uuid(),
+                     'invocation_id', $2::uuid,
+                     'execution_principal_kind', 'HUMAN', 'execution_principal_id', $1::uuid))).*
+                   FROM platform.trust_business_change_documents d
+                  WHERE d.execution_principal_kind = 'HUMAN' LIMIT 1`,
+                [executor, invocation],
+              );
+            });
+          await changeDocument(buyer);
+          await assert.rejects(
+            changeDocument(rae),
+            /ai_employee\.attribution/u,
+            'a change document recorded an AI employee as a person',
+          );
+          // Ruling 6: the issuance's company is the request's company.
+          const [release] = (
+            await admin.query<{ release_id: string }>(
+              'SELECT release_id FROM platform.tenant_releases WHERE tenant_id = $1 AND environment_id = $2 LIMIT 1',
+              [scope.tenantId, scope.environmentId],
+            )
+          ).rows;
+          assert.ok(release);
+          const hex = 'b'.repeat(64);
+          const aiRequest = (company: string) =>
+            rolledBack(
+              (client) =>
+                client.query<{ requested_by: string }>(
+                  `INSERT INTO platform.record_move_approvals (tenant_id, environment_id, approval_id, approval_kind,
+                     record_type, record_id, legal_entity_id, operation_id, transition_id, arguments_digest, release_id,
+                     pointer_fence, decider_permission_id, decider_resource_id, requester_may_decide, image_digest,
+                     requested_by, status)
+                   VALUES ($1, $2, gen_random_uuid(), 'move', 'northstar.app:entity.purchase_order', gen_random_uuid(),
+                     $3, 'northstar.app:operation.purchase_order_release', 'northstar.app:transition.release', $4,
+                     $5, 0, 'northstar.app:permission.purchase_order_approve', 'northstar.app:entity.purchase_order',
+                     false, $4, $6, 'PENDING')
+                   RETURNING requested_by`,
+                  [
+                    scope.tenantId,
+                    scope.environmentId,
+                    company,
+                    hex,
+                    release.release_id,
+                    rae,
+                  ],
+                ),
+              {
+                ...trustSettings(rae),
+                'north_star.ai_issuance_id': employee.issuanceId,
+              },
+            );
+          assert.equal(
+            (await aiRequest(COMPANY)).rows[0]?.requested_by,
+            buyer,
+            "an AI submission in the issuance's company was not its person's request",
+          );
+          await assert.rejects(
+            aiRequest(randomUUID()),
+            /ai_employee\.requesterUnknown/u,
+            "an AI submission outside its issuance's company was accepted",
+          );
+        },
+      );
+
+      await t.test(
         'S1 fix 5: company, ended issuance, approving person, disjoint accounts, retire, issuance without membership',
         async () => {
           const employee = await ai.open(BUYER, rae, COMPANY);
