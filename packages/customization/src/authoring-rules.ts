@@ -101,6 +101,7 @@ export const AUTHORING_RULES: Readonly<
   ],
   CUSTOMIZE_LINE_FILL_INVALID: [
     "declareLineFill lets a company-owned record type you built fill its lines from the lines of the record one of its links names: the record type, its lines table, the link, that record type's lines table, a number field on the record for how many to make, optionally a number field on the source for how many it makes, the line fields or links to copy (scaled: true multiplies a number), and the lifecycle states where the button is offered. One fill per link. Never supply ids.",
+  ],
   CUSTOMIZE_STRUCTURE_INVALID: [
     'declareStructure lets the lines of a company-owned record type you built name another record of the same type: a lines table, an optional link on the lines to that same record type (add it with addLink first), and a number field on the lines for the quantity; batch, item, makes, isDefault and explode are optional. Leave rollUp out for now.',
   ],
