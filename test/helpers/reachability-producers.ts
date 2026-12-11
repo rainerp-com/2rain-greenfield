@@ -124,6 +124,7 @@ export const reachabilityProducers = [
     'test/unit/rental-customize-discovery.test.ts',
     'test/unit/fab-project-discovery.test.ts',
     'test/unit/fab-gaps-2.test.ts',
+    'test/unit/handyman-discovery.test.ts',
     'test/unit/request-work-meter.test.ts',
     'test/unit/resolved-values.test.ts',
     'test/unit/sales-definition.test.ts',
