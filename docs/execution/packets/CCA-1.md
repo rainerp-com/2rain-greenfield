@@ -46,8 +46,8 @@ Design, on `origin/packet/REVREC-ASSETS-DESIGN`: `docs/design-notes/REVREC-ASSET
 - `cca-own-rule-classes-refused` → claim 6: given pool rows for the refused classes, 10.1 computes instead of being refused.
 
 ## Gates (local, at head; fix round 2026-12-11)
-typecheck, eslint, prettier green; `test:unit` UNITCOUNT; `regen-shared` nothing to regenerate; expected-red 9/9.
-No PostgreSQL file. Full CI rides a train: no PR run URL yet, so not queue-eligible until one is added (AGENTS §5).
+typecheck, eslint, prettier green; `test:unit` 1563/1563 (two old commits fetched into the shallow clone); regen-shared current;
+expected-red 9/9. No PostgreSQL file. Full CI rides a train: no PR run URL yet, so not queue-eligible until one is added (AGENTS §5).
 
 ## Test it yourself
 1. `node --import tsx --test test/unit/cca-pool.test.ts` → 21 pass, including oracle D.
