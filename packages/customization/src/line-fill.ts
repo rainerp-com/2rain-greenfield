@@ -10,10 +10,11 @@ import { z } from 'zod';
  * its links names, each multiplied number scaled by the record's quantity
  * divided by the source's batch, exactly, rounded once half-up.
  *
- * One level. BOM-2 adds `mode: 'append'` and `round: 'up'` (binding keys
- * `mode`, `round`, `offset` at rung 109); left at their defaults they write
- * no key, so such a fill stays byte-identical to the same fill written by
- * hand (design read, amendment 4). `depth` arrives with BOM-4.
+ * This version is the X29 shape only: one level, an empty target, half-up.
+ * The design's `mode`, `round` and `depth` keys arrive with their own
+ * packets (BOM-2, BOM-4) and their own reader floor; until then the member
+ * has no key the runtime would not serve, so a member-built fill is
+ * byte-identical to the same fill written by hand (design read, amendment 4).
  *
  * The member names no operation ID: the fill's ID is derived from its link
  * and recorded once, before the change is saved (`ids`), as
@@ -50,14 +51,6 @@ export const DeclareLineFillSchema = z.strictObject({
     .max(24),
   /** The record's lifecycle states in which the button is offered. */
   states: z.array(id).min(1).max(12),
-  /**
-   * BOM-2: `append` adds after the record's lines (its copied line number
-   * continues after the last one); the same source is not added twice until
-   * it changes. Absent or `emptyOnly`: only a record with no filled lines.
-   */
-  mode: z.enum(['emptyOnly', 'append']).optional(),
-  /** BOM-2: `up` rounds away from zero once (whole bolts); absent: half-up. */
-  round: z.enum(['halfUp', 'up']).optional(),
   /** Recorded once before the change is saved; never authored. */
   ids: RecordedLineFillIdsSchema.optional(),
 });
@@ -137,8 +130,6 @@ export const LINE_FILL_SENTENCES = Object.freeze({
   lifecycle:
     'Fill is offered in states of a lifecycle: give this record type one first.',
   states: 'Choose states of this record type’s lifecycle.',
-  appendLineNumber:
-    'When lines are added after existing ones, the line number is copied and continues after the last one: it cannot be multiplied.',
   duplicate:
     'This link already fills lines. Change that fill instead of adding another.',
   catalog: 'The recorded fill ID does not match this link.',
@@ -402,22 +393,15 @@ export function lineFillSentences(input: {
   readonly copied: readonly string[];
   readonly multiplied: readonly string[];
   readonly stateLabels: readonly string[];
-  /** BOM-2: added after the record's lines, not only into an empty record. */
-  readonly append?: boolean;
-  /** BOM-2: rounded up to whole units (away from zero) instead of half-up. */
-  readonly roundUp?: boolean;
 }): string[] {
   const scale = input.batchLabel
     ? `“${input.quantityLabel}” ÷ the ${input.sourceLabel}’s “${input.batchLabel}”`
     : `“${input.quantityLabel}”`;
-  const states = input.stateLabels.map((s) => `“${s}”`).join(' or ');
   return [
-    input.append
-      ? `A ${input.recordLabel} in ${states} can add the lines of its ${input.sourceLabel} after the lines it already has. The same ${input.sourceLabel} cannot be added twice until it changes.`
-      : `A ${input.recordLabel} in ${states} with no filled lines can fill its lines from the lines of its ${input.sourceLabel}.`,
+    `A ${input.recordLabel} in ${input.stateLabels.map((s) => `“${s}”`).join(' or ')} with no filled lines can fill its lines from the lines of its ${input.sourceLabel}.`,
     ...(input.multiplied.length
       ? [
-          `${input.multiplied.map((s) => `“${s}”`).join(', ')} ${input.multiplied.length === 1 ? 'is' : 'are'} multiplied by ${scale}, exactly, ${input.roundUp ? 'rounded up once to whole units (away from zero)' : 'rounded once'}.`,
+          `${input.multiplied.map((s) => `“${s}”`).join(', ')} ${input.multiplied.length === 1 ? 'is' : 'are'} multiplied by ${scale}, exactly, rounded once.`,
         ]
       : []),
     ...(input.copied.length

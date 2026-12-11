@@ -2326,8 +2326,6 @@ function lineFillChangeSentences(
         stateLabels: (fill.allowedStates as readonly string[]).map((s) =>
           label(machine?.states as Json[] | undefined, 'stateId', s),
         ),
-        append: fill.mode === 'append',
-        roundUp: fill.round === 'up',
       }),
     );
   }

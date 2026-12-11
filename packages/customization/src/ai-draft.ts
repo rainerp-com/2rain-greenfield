@@ -1521,8 +1521,6 @@ function lineFillMember(
     ...(input.batch === undefined ? {} : { batch: input.batch }),
     map,
     states,
-    ...(input.append === true ? { mode: 'append' } : {}),
-    ...(input.roundUp === true ? { round: 'up' } : {}),
   };
 }
 

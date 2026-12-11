@@ -24,8 +24,8 @@
       "name": "bom1-repeat-press",
       "claim": "A repeat press never doubles the filled lines.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "if (live.rowCount)\n      throw new LineFillRefusal(\n        !source\n",
-      "replacement": "if (live.rowCount && !live.rowCount)\n      throw new LineFillRefusal(\n        !source\n",
+      "original": "if (live.rowCount) throw new LineFillRefusal('lineFill.targetNotEmpty');",
+      "replacement": "if (live.rowCount && !live.rowCount) throw new LineFillRefusal('lineFill.targetNotEmpty');",
       "test": {
         "files": ["test/postgres/line-fill-member.test.ts"],
         "namePattern": "^a Customize-built fill copies live lines once, as a snapshot, all or nothing$"
@@ -42,8 +42,8 @@
       "name": "bom1-snapshot-live-lines",
       "claim": "The press copies the source's live lines as they are at the press (an archived source line is never filled).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "...archivePredicate(entity, includeArchived),",
-      "replacement": "...(suffix.startsWith('ORDER BY') ? [] : archivePredicate(entity, includeArchived)),",
+      "original": "...archivePredicate(entity, false),",
+      "replacement": "...(suffix.startsWith('ORDER BY') ? [] : archivePredicate(entity, false)),",
       "test": {
         "files": ["test/postgres/line-fill-member.test.ts"],
         "namePattern": "^a Customize-built fill copies live lines once, as a snapshot, all or nothing$"

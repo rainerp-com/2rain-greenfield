@@ -156,7 +156,6 @@ export const reachabilityProducers = [
     'test/unit/regen-shared.test.ts',
     'test/unit/ai-coverage-reachability.test.ts',
     'test/unit/line-fill-member.test.ts',
-    'test/unit/line-fill-append.test.ts',
     'test/unit/catalog-planning-fields.test.ts',
     'test/unit/schedule-spread.test.ts',
     'test/unit/cca-pool.test.ts',

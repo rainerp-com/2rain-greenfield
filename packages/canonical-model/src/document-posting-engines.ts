@@ -23,10 +23,6 @@ import {
   declaresLinkedReturn,
 } from './linked-step.js';
 import {
-  declaresLineFillOptions,
-  LINE_FILL_APPEND_OPERATION_READER,
-} from './line-fill.js';
-import {
   declaresSetRelation,
   SET_RELATION_OPERATION_READER,
 } from './link-set.js';
@@ -102,8 +98,5 @@ export function postingOperationReaderFloors(
   // LINKED-STEP S2: a runtime below rung 108 would refuse a Return step.
   if (declaresLinkedReturn(revision))
     declared.push(LINKED_STEP_RETURN_OPERATION_READER);
-  // BOM-2: a runtime below rung 109 would ignore append and round up.
-  if (declaresLineFillOptions(revision))
-    declared.push(LINE_FILL_APPEND_OPERATION_READER);
   return declared.length ? [Math.max(...declared, ...floors)] : floors;
 }
