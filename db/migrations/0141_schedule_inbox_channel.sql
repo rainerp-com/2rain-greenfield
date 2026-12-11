@@ -1,7 +1,7 @@
 -- SCHED-4a: the scheduler's channel on the one personal inbox (0066; ADR-0088
 -- "the inbox is a scoped List per signed-in person"). A scheduled result or a
 -- draft waiting for a person lands here as one row per (schedule, occurrence,
--- recipient). No second inbox, no text: a row holds a fixed template code and a
+-- recipient, kind). No second inbox, no text: a row holds a template code and a
 -- subject locator; the subject's own channel decides, live, who may read it.
 -- Existing staffDiscussion/v1 rows, writers and readers are unchanged.
 ALTER TABLE platform.personal_inbox
@@ -17,11 +17,10 @@ ALTER TABLE platform.personal_inbox ADD CONSTRAINT personal_inbox_channel_shape 
     AND subject_id IS NULL AND template IS NULL)
   OR (channel='schedule/v1' AND thread_id IS NULL AND message_id IS NULL
     AND schedule_id IS NOT NULL AND occurrence_key IS NOT NULL AND subject_id IS NOT NULL
+    AND subject_kind IS NOT NULL AND template IS NOT NULL
     AND subject_kind IN ('notice','delivery','record')
-    AND template ~ '^[a-z]+\.[a-zA-Z]+$' AND length(template)<=64 AND reasons='{scheduled}'));
--- Never twice: one entry per occurrence and recipient, whatever the replay.
-CREATE UNIQUE INDEX personal_inbox_schedule_once ON platform.personal_inbox
-  (tenant_id,environment_id,company_id,schedule_id,occurrence_key,recipient_id) WHERE channel='schedule/v1';
+    AND template ~ '^[a-z]+\.[a-zA-Z]+$'
+    AND length(template)<=64 AND reasons='{scheduled}'));
 
 -- The schedule channel's visibility line: an active member of the company, and
 -- the subject's owner says this person may read it now. Each subject kind's
@@ -42,32 +41,44 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     RETURN north_star_internal.schedule_record_readable_v1(t,e,c,subject,person) IS TRUE; END IF;
   RETURN false; END $$;
 
--- The worker's one write. It refuses before any row when the recipient may not
--- see the subject ('withheld'), bounds fan-out per occurrence, and replays to the
--- same row. A different subject for the same occurrence and recipient is refused.
+-- Never twice: one entry per occurrence, recipient and kind, whatever the
+-- replay. A holder's notice and their delivery for the same run both land
+-- (design 4.3, amendment 32).
+CREATE UNIQUE INDEX personal_inbox_schedule_once ON platform.personal_inbox
+  (tenant_id,environment_id,company_id,schedule_id,occurrence_key,recipient_id,subject_kind) WHERE channel='schedule/v1';
+-- The worker's one write. A replay returns the stored outcome ('delivered')
+-- without re-checking access: access is checked at read, never by rewriting the
+-- outcome. A different subject or template for that key is refused. A new entry
+-- is refused before any row when the recipient may not see the subject
+-- ('withheld'), and fan-out per occurrence is bounded.
 CREATE FUNCTION platform.deliver_schedule_inbox_entry(c uuid, schedule uuid, occurrence date,
   kind text, subject uuid, template_code text, recipient uuid) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); BEGIN
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
+  prior record; BEGIN
   PERFORM north_star_internal.inbox_require_writer();
-  IF NOT north_star_internal.schedule_inbox_readable(c,kind,subject,recipient) THEN RETURN 'withheld'; END IF;
-  -- Serialize one occurrence's fan-out so the bound below is exact.
+  -- Serialize one occurrence's fan-out so the replay and the bound below are exact.
   PERFORM pg_advisory_xact_lock(hashtextextended('northstar.schedule-inbox/v1:'||t||'/'||e||'/'||schedule||'/'||occurrence,0));
-  IF (SELECT count(*) FROM platform.personal_inbox WHERE (tenant_id,environment_id,company_id,channel,schedule_id,occurrence_key)=
+  SELECT i.subject_id,i.template INTO prior FROM platform.personal_inbox i
+    WHERE (i.tenant_id,i.environment_id,i.company_id,i.channel,i.schedule_id,i.occurrence_key,i.recipient_id,i.subject_kind)=
+      (t,e,c,'schedule/v1',schedule,occurrence,recipient,kind);
+  IF FOUND THEN
+    IF (prior.subject_id,prior.template) IS DISTINCT FROM (subject,template_code) THEN
+      RAISE EXCEPTION 'inbox.occurrenceConflict'; END IF;
+    RETURN 'delivered'; END IF;
+  IF NOT north_star_internal.schedule_inbox_readable(c,kind,subject,recipient) THEN RETURN 'withheld'; END IF;
+  IF (SELECT count(DISTINCT recipient_id) FROM platform.personal_inbox WHERE (tenant_id,environment_id,company_id,channel,schedule_id,occurrence_key)=
       (t,e,c,'schedule/v1',schedule,occurrence) AND recipient_id<>recipient)>=25 THEN
     RAISE EXCEPTION 'inbox.recipientLimit'; END IF;
   INSERT INTO platform.personal_inbox(tenant_id,environment_id,company_id,channel,recipient_id,reasons,
       schedule_id,occurrence_key,subject_kind,subject_id,template)
-    VALUES(t,e,c,'schedule/v1',recipient,'{scheduled}',schedule,occurrence,kind,subject,template_code)
-    ON CONFLICT (tenant_id,environment_id,company_id,schedule_id,occurrence_key,recipient_id)
-      WHERE channel='schedule/v1' DO NOTHING;
-  IF NOT EXISTS (SELECT FROM platform.personal_inbox WHERE (tenant_id,environment_id,company_id,channel,schedule_id,
-      occurrence_key,recipient_id,subject_kind,subject_id,template)=(t,e,c,'schedule/v1',schedule,occurrence,recipient,kind,subject,template_code))
-    THEN RAISE EXCEPTION 'inbox.occurrenceConflict'; END IF;
+    VALUES(t,e,c,'schedule/v1',recipient,'{scheduled}',schedule,occurrence,kind,subject,template_code);
   RETURN 'delivered'; END $$;
 
--- Every read, including a copied ID, a cursor and the count, is the caller's own
--- row in this company, re-checked against the subject's reader now.
+-- Every read, including a copied ID and the count, is the caller's own row in
+-- this company, re-checked against the subject's reader now. The cursor is the
+-- caller's own row by ID alone: an entry archived or hidden since the last page
+-- still marks the place, and it is never itself returned.
 CREATE FUNCTION north_star_internal.schedule_inbox_rows(c uuid, before_id uuid, exact_id uuid, unread_only boolean, row_limit integer)
 RETURNS TABLE(entry_id uuid,schedule_id uuid,occurrence_key date,subject_kind text,subject_id uuid,template text,unread boolean)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
@@ -75,8 +86,6 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     SELECT b.entry_number FROM platform.personal_inbox b
     WHERE (b.tenant_id,b.environment_id,b.company_id,b.recipient_id,b.channel,b.entry_id)=
       (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,north_star_internal.address_principal(),'schedule/v1',before_id)
-      AND b.archived_at IS NULL
-      AND north_star_internal.schedule_inbox_readable(c,b.subject_kind,b.subject_id,b.recipient_id)
   )
   SELECT n.entry_id,n.schedule_id,n.occurrence_key,n.subject_kind,n.subject_id,n.template,n.read_at IS NULL
   FROM platform.personal_inbox n

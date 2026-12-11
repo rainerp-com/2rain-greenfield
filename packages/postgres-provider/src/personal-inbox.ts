@@ -311,8 +311,9 @@ export const SCHEDULE_INBOX_CHANNEL = 'schedule/v1';
 
 export type ScheduleInboxSubjectKind = 'notice' | 'delivery' | 'record';
 
-/** Fixed sentences only: an entry never carries text, figures or field values.
- * A template this build does not know reads as the generic sentence. */
+/** Fixed sentences only. The database admits any `word.Word` code of up to 64
+ * letters (no digits, spaces or punctuation); a code this build does not know
+ * reads as the generic sentence, never as its own text. */
 const SCHEDULE_TEMPLATES: Readonly<Record<string, string>> = {
   'report.ready': 'Your scheduled report is ready.',
   'draft.waiting': 'A scheduled draft is waiting for you.',
@@ -384,7 +385,9 @@ export interface ScheduledInboxDelivery {
 }
 
 /** The scheduler's one inbox write, inside the worker's own transaction.
- * 'withheld' means the recipient may not see the subject now; nothing was written. */
+ * 'withheld' means the recipient may not see the subject now; nothing was written.
+ * A replay of a stored entry returns 'delivered', whatever the recipient may see
+ * now: access is checked when the entry is read. */
 export async function deliverScheduledInboxEntry(
   client: PoolClient,
   delivery: ScheduledInboxDelivery,
