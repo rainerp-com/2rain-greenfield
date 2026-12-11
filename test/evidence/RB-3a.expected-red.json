@@ -1,0 +1,155 @@
+{
+  "version": 1,
+  "packet": "RB-3a",
+  "entries": [
+    {
+      "name": "rb3a-every-field-permission",
+      "claim": "A report run, listing or file needs the report permission of every field the body reads; a viewer without one gets nothing.",
+      "file": "packages/runtime/src/report-authorization.ts",
+      "original": "    ...reportBodyFields(report).flatMap((f) =>\n      restrictedField(f) ? [] : [reportColumnPermission(f.fieldId)],\n    ),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/report-authorization.test.ts"],
+        "namePattern": "^RB-3a"
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-authorization.test.ts",
+          "name": "RB-3a L1: a viewer without the report permission of a measured field never gets the report, its listing or its file",
+          "expected": "a viewer without Margin was served the report"
+        },
+        {
+          "file": "test/unit/report-authorization.test.ts",
+          "name": "RB-3a L2: a filter-only field is a dependency, even when a stored body omits it from its operand list",
+          "expected": "a viewer without Salary was served a report filtered by Salary"
+        }
+      ]
+    },
+    {
+      "name": "rb3a-filter-field-from-choices",
+      "claim": "A filter-only field is a dependency even when a stored body omits it from its operand list.",
+      "file": "packages/runtime/src/report-authorization.ts",
+      "original": "    ...body.filters,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/report-authorization.test.ts"],
+        "namePattern": "^RB-3a"
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-authorization.test.ts",
+          "name": "RB-3a L2: a filter-only field is a dependency, even when a stored body omits it from its operand list",
+          "expected": "a body that omits its filter field from operands leaked the filter"
+        }
+      ]
+    },
+    {
+      "name": "rb3a-live-epoch",
+      "claim": "Each page is authorized live at the epoch its view was issued at; a decision from another epoch withholds the page.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "        decision.decision !== 'ALLOW' ||\n        decision.policyVersion !== view.entryPolicyVersion\n      )\n        return null;\n    }\n    for (const link of linkLists) {",
+      "replacement": "        decision.decision !== 'ALLOW'\n      )\n        return null;\n    }\n    for (const link of linkLists) {",
+      "test": {
+        "files": ["test/unit/report-authorization.test.ts"],
+        "namePattern": "^RB-3a"
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-authorization.test.ts",
+          "name": "RB-3a L10: grants are live per page; a revocation or a moved epoch withholds the next page",
+          "expected": "a page was served on a decision from another policy epoch"
+        }
+      ]
+    },
+    {
+      "name": "rb3a-export-grant",
+      "claim": "A report file needs the export grant on top of every field permission.",
+      "file": "packages/runtime/src/report-authorization.ts",
+      "original": "    ...(options.exporting ? [REPORT_EXPORT_PERMISSION] : []),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/report-authorization.test.ts"],
+        "namePattern": "^RB-3a"
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-authorization.test.ts",
+          "name": "RB-3a export: the file needs the export grant on top of every field",
+          "expected": "a viewer without the export grant downloaded the file"
+        }
+      ]
+    },
+    {
+      "name": "rb3a-restricted-v3-or-later",
+      "claim": "A group-only link the viewer cannot read is one Restricted group in v3 and every later body version, not withheld and never joined open.",
+      "file": "packages/runtime/src/report-authorization.ts",
+      "original": "Number(n) >= 3",
+      "replacement": "Number(n) === 3",
+      "test": {
+        "files": ["test/unit/report-authorization.test.ts"],
+        "namePattern": "^RB-3a"
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-authorization.test.ts",
+          "name": "RB-3a v3 or later: a group-only hidden link is one Restricted group, never open",
+          "expected": "grouped-report/v4: a group-only hidden link must be Restricted, not withheld"
+        }
+      ]
+    },
+    {
+      "name": "rb3a-link-supplying-filter-required",
+      "claim": "A hidden link that also supplies a filter withholds the whole report; it is never treated as a Restricted group.",
+      "file": "packages/runtime/src/report-authorization.ts",
+      "original": "const otherPaths: readonly (readonly string[])[] = restricted",
+      "replacement": "const otherPaths: readonly (readonly string[])[] = false && restricted",
+      "test": {
+        "files": ["test/unit/report-authorization.test.ts"],
+        "namePattern": "^RB-3a"
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-authorization.test.ts",
+          "name": "RB-3a: a hidden link that also supplies a filter withholds the whole report in v3 and later",
+          "expected": "grouped-report/v3: a hidden link filtered the rows as a Restricted group"
+        }
+      ]
+    },
+    {
+      "name": "rb3a-offered-field-bindings",
+      "claim": "Every field any report source offers has a report permission binding, so an unreleased report has a permission to check.",
+      "file": "packages/postgres-provider/src/serving-gateways.ts",
+      "original": "            ).fieldIds\n          : []),",
+      "replacement": "            ).fieldIds.slice(0, 0)\n          : []),",
+      "test": {
+        "files": ["test/unit/report-field-bindings.test.ts"],
+        "namePattern": "^RB-3a"
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-field-bindings.test.ts",
+          "name": "RB-3a D3: every offered field has a report permission; released fields keep theirs; nothing unoffered is bound",
+          "expected": "no report permission for"
+        }
+      ]
+    },
+    {
+      "name": "rb3a-report-read-only",
+      "claim": "Every report fact read runs in a READ ONLY snapshot; a write inside it fails at the database (I0).",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "          : 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY',",
+      "replacement": "          : 'BEGIN ISOLATION LEVEL REPEATABLE READ',",
+      "test": {
+        "files": ["test/postgres/report-read-only.test.ts"],
+        "namePattern": "^RB-3a"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-read-only.test.ts",
+          "name": "RB-3a I0: the report read is a read-only snapshot; a write inside it fails, the same write outside it commits",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    }
+  ]
+}
