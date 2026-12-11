@@ -539,6 +539,10 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | addCalendarViewRevision | yes (choice) | yes | - |
 | addCalendarResourceRowsRevision | yes (schema) | yes | - |
 | declareBookingSet | yes (schema) | yes | - |
+| addTimelineViewRevision | yes (schema) | yes | - |
+| guardMove | yes (choice) | no | - |
+| declareShiftPattern | no | - | 2026-12-10 SHIFTS slice 1b |
+| addWorkSchedule | no | - | 2026-12-10 SHIFTS slice 1b |
 | addRecordTemplateBindingRevision | yes (schema) | yes | - |
 | addReportRevision | yes (choice) | yes | - |
 | addMeasureRevision | yes (choice) | yes | - |
