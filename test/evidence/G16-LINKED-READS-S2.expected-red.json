@@ -179,17 +179,17 @@
         {
           "file": "test/unit/g16-linked-reads-s2.test.ts",
           "name": "G16-S2 binder: a line value reads its own header through the parent link; the header edit names its dependents and the line its header lock",
-          "expected": "Expected values to be strictly equal"
+          "expected": "Expected values to be strictly deep-equal"
         },
         {
           "file": "test/unit/g16-linked-reads-s2.test.ts",
           "name": "G16-S2 compiler: the header edit carries its dependents, the line its header read and lock, and the release takes rung 109",
-          "expected": "Expected values to be strictly equal"
+          "expected": "Expected values to be strictly deep-equal"
         },
         {
           "file": "test/postgres/g16-linked-reads-s2.test.ts",
           "name": "amendment 8: at the line maximum, one header edit re-derives every line inside its lock",
-          "expected": "Expected values to be strictly equal"
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
