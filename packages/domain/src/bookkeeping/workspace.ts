@@ -16,8 +16,10 @@ export const HOME_CURRENCIES = Object.freeze(['CAD', 'EUR', 'USD'] as const);
  * adds the ledger's Tasks, "Set books start", "Put account" and "Set up
  * chart", whose inputs
  * are the operations' `arguments`. The person types the books start they expect to replace
- * (empty the first time): there is no ledger read model yet, so a different
- * stored value is refused by name rather than shown (1a-iv adds the read).
+ * (empty the first time): a different stored books start is refused by name
+ * rather than shown. The stored home currency is shown (ME-1a): the page reads
+ * the company through bookkeeping_company_get, a fact shows it, and the
+ * books-start choice starts at it.
  */
 export function bookkeepingCompanyWorkspace(
   namespace: string,
