@@ -4,6 +4,7 @@ import {
   BOOKING_TASK_SURFACE_READER,
 } from '../../canonical-model/src/booking-binding-schema.js';
 import {
+  DOCGEN_BILL_SURFACE_READER,
   DOCGEN_SURFACE_READER,
   documentGenerationsOf,
 } from '../../canonical-model/src/document-generation.js';
@@ -1113,7 +1114,10 @@ export function lowerBaseProjectionPayloads(
     surface.requiredRuntimeCapability = {
       ...surface.requiredRuntimeCapability,
       minimumVersion: Math.max(
-        DOCGEN_SURFACE_READER,
+        // Slice 2: a `bill` generation needs the reader that parses it.
+        generations.some((g) => g.target.kind === 'bill')
+          ? DOCGEN_BILL_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),
     };

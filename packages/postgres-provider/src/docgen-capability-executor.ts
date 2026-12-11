@@ -35,6 +35,7 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
+import { executeBill, sourceStateFieldId } from './docgen-bill.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
@@ -218,6 +219,19 @@ function docgenExecutor(
         r.definition.operationId,
         r.readBackDefinition.sourceEntityId,
       );
+      // X5-DOCGEN slice 2: a bill generation drafts invoice lines.
+      if (generation.target.kind === 'bill')
+        return executeBill(
+          ctx,
+          r,
+          generation,
+          generation.target,
+          storage,
+          company,
+          sourceId,
+          expectedRevision,
+          unbound,
+        );
       const target = generation.target;
       const source = entityOf(generation.sourceEntityId);
       const created = entityOf(target.entityId);
@@ -268,9 +282,15 @@ function docgenExecutor(
             const headerColumns = target.header.map(({ from }) =>
               isRelation(from) ? relationColumn(from) : column(source, from),
             );
-            const gate = generation.gateStateIds?.length
-              ? source.derivedStateFields[0]
+            // The lifecycle state is the column its moves write (a
+            // Customize lifecycle stores it as a plain field).
+            const gateField = generation.gateStateIds?.length
+              ? sourceStateFieldId(
+                  r.view.projections.operation.payload,
+                  source.entityId,
+                )
               : undefined;
+            const gate = gateField && column(source, gateField);
             if (generation.gateStateIds?.length && !gate) throw unbound();
             const header = await client.query<{
               revision: string;
@@ -278,7 +298,7 @@ function docgenExecutor(
               values: (string | null)[];
             }>(
               `SELECT revision::text AS revision,
-                      ${gate ? `${identifier(gate.physicalName)}::text` : 'NULL::text'} AS state,
+                      ${gate ? `${gate}::text` : 'NULL::text'} AS state,
                       ARRAY[${headerColumns.map((c) => `${c}::text`).join(',') || 'NULL'}]::text[] AS values
                  FROM ${sourceTable}
                 WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3

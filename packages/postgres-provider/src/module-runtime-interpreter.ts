@@ -1,4 +1,5 @@
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
+import { requireNotInvoiced } from './docgen-invoiced-guard.js';
 import { requireNothingWaiting } from './line-stock-guard.js';
 import {
   buildSearchKeyPredicate,
@@ -4399,6 +4400,20 @@ async function prepareMutationOnClient(
         (entity.legalEntity && kind !== 'createRecordEffect'
           ? await readRecordCompany(client, entity, input.recordId)
           : null),
+    },
+    (code, message) => failure(code, message, request.definition.operationId),
+  );
+  // X5-DOCGEN slice 2 (A7): a billed line with a declared lock cannot be
+  // updated or archived while it is on an invoice (or an issued one).
+  await requireNotInvoiced(
+    client,
+    storage,
+    request.view.projections.surface.payload,
+    request.view.projections.operation.payload,
+    {
+      effectKind: kind,
+      entityId: entity.entityId,
+      recordId: input.recordId,
     },
     (code, message) => failure(code, message, request.definition.operationId),
   );

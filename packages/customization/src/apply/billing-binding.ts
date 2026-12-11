@@ -517,21 +517,7 @@ export function bindRatePlan(
   // 6. Generate charges: the two relaxed fields (§1.1), the dedicated grant
   // and the person-confirmed action that reads back the quote.
   if (patch.drafts && document) {
-    const nameField = rows(work, 'fields')
-      .filter(
-        (f) =>
-          targetOf(f.entity) === document.entityId &&
-          String(f.fieldId).includes(':field.'),
-      )
-      .sort((a, b) => Number(a.orderKey) - Number(b.orderKey))[0];
-    const lineNumberId =
-      document.lineEntityId.replace(':entity.', ':field.') + '_line_number';
-    for (const f of rows(work, 'fields'))
-      if (
-        (f === nameField || f.fieldId === lineNumberId) &&
-        f.presence === 'required'
-      )
-        f.presence = 'optional';
+    relaxDraftedDocumentFields(work, document.entityId, document.lineEntityId);
     const create = permissions.find(
       (p) =>
         p.permissionId ===
@@ -716,4 +702,33 @@ export function bindRatePlan(
   }
   for (const key of Object.keys(work)) authored[key] = work[key];
   return null;
+}
+
+/**
+ * The two invoice fields a supplier's draft cannot fill (BILLING-BINDINGS
+ * §1.1, door D2): the invoice's first field (its name) and its line number
+ * become optional. One function for every supplier: Generate charges
+ * (`bindRatePlan`) and a billed generation (X5-DOCGEN slice 2, W4) relax the
+ * same two fields, never a second rule.
+ */
+export function relaxDraftedDocumentFields(
+  work: Json,
+  documentEntityId: string,
+  lineEntityId: string,
+): void {
+  const nameField = rows(work, 'fields')
+    .filter(
+      (f) =>
+        targetOf(f.entity) === documentEntityId &&
+        String(f.fieldId).includes(':field.'),
+    )
+    .sort((a, b) => Number(a.orderKey) - Number(b.orderKey))[0];
+  const lineNumberId =
+    lineEntityId.replace(':entity.', ':field.') + '_line_number';
+  for (const f of rows(work, 'fields'))
+    if (
+      (f === nameField || f.fieldId === lineNumberId) &&
+      f.presence === 'required'
+    )
+      f.presence = 'optional';
 }
