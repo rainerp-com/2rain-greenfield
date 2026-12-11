@@ -75,6 +75,29 @@ export const MEMBERS = [
   derived(LINES, PLANNED_REQUIRED, times(f(QUANTITY_PER), path(PLANNED))),
 ];
 
+/**
+ * Fix round (finding 3): the header's other writer, a move that carries a
+ * reviewed argument (the quantity). An approved change never writes a header
+ * with lines: its edit holds only in the first state, where no change
+ * approval may be declared (unit test, fix round 3).
+ */
+export const HEADER_WRITERS = [
+  {
+    kind: 'declareLifecycle',
+    entity: CONTRACT,
+    initial: 'Draft',
+    states: [{ label: 'Draft' }, { label: 'Released' }],
+    transitions: [{ label: 'Release', from: 'Draft', to: 'Released' }],
+  },
+  {
+    kind: 'requireApproval',
+    entity: CONTRACT,
+    action: 'Release',
+    argumentFields: [QUANTITY],
+    requesterMayDecide: true,
+  },
+];
+
 let cached: Authored | undefined;
 /** The two patches with the extra header and line numbers, no values yet. */
 export function linkedReadsPatched(): Authored {
@@ -142,4 +165,16 @@ export function linkedReadsAuthored(
   const result = applyMembers(members);
   assert.ok(result.status === 'applied', JSON.stringify(result));
   return result.authored as Authored;
+}
+
+/** Fix round (finding 3): the fixture with the header's move and approvals. */
+export function linkedReadsWithWriters(): {
+  authored: Authored;
+  permissionBindings: readonly unknown[];
+} {
+  const authored = linkedReadsAuthored([...HEADER_WRITERS, ...MEMBERS]);
+  return {
+    authored,
+    permissionBindings: customization.customPermissionBindings(authored),
+  };
 }

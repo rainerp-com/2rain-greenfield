@@ -2192,7 +2192,10 @@ export class PostgresModuleRuntimeInterpreter
               const effectKind = request.definition.effect.kind;
               if (
                 writeSource &&
-                request.definition.inputContract?.headerDependents?.length
+                progressEditTouchesHeaderRead(
+                  request.definition.inputContract?.headerDependents,
+                  input.patch,
+                )
               )
                 throw failure(
                   'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
@@ -4355,6 +4358,20 @@ export const HEADER_LINES_BUSY = 'MODULE_HEADER_LINES_BUSY';
  * the one line it brings back (`rederiveRestoredLine`). The bound is the
  * relation's line maximum, held on every line create under the header lock.
  */
+/**
+ * G16-LINKED-READS-S2 fix round (finding 4): a progress edit refuses only
+ * when its patch holds a header field a line reads (the same test the
+ * re-derive applies), never for an edit of anything else.
+ */
+export function progressEditTouchesHeaderRead(
+  dependents: readonly { readonly fieldIds: readonly string[] }[] | undefined,
+  patch: Readonly<Record<string, unknown>>,
+): boolean {
+  return (dependents ?? []).some((dependent) =>
+    dependent.fieldIds.some((fieldId) => Object.hasOwn(patch, fieldId)),
+  );
+}
+
 async function rederiveHeaderLines(
   client: PoolClient,
   storage: StorageTargetPayloadV1,

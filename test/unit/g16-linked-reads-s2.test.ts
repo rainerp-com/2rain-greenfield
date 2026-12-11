@@ -7,6 +7,8 @@
  * (test/evidence/G16-LINKED-READS-S2.expected-red.json).
  */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
@@ -24,6 +26,7 @@ import {
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { derivedPinsMismatch } from '../../packages/postgres-provider/src/release-repository.js';
+import { progressEditTouchesHeaderRead } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import {
   draftWorkLog,
   SUGGESTED_WORK_LOG_CHOICES,
@@ -44,6 +47,7 @@ import {
   LINES,
   linkedReadsAuthored,
   linkedReadsPatched,
+  linkedReadsWithWriters,
   MEMBERS,
   PARENT,
   PLANNED,
@@ -195,6 +199,7 @@ test('G16-S2 amendment 4: a header total, money or restricted field is never rea
       totalled.authored as Authored,
     ),
     'A stored derived value cannot read a total; compute it as a derived total of the record instead.',
+    'a header total was read through the hop',
   );
   assert.equal(
     applyRefusal(required(times(f(QUANTITY_PER), headerPath(COST_RATE)))),
@@ -460,4 +465,371 @@ test('G16-S2 MFG C05: quantity required = quantity per x the header quantity is 
     ).toString(),
     [PLANNED, REQUIRED, PLANNED_REQUIRED].toString(),
   );
+});
+
+// ---------------------------------------------------------------------------
+// Fix round (docs/execution/reviews/G16-LINKED-READS-S2-review.md, 1-7).
+// ---------------------------------------------------------------------------
+
+const one = { kind: 'decimalLiteral', value: '1' };
+const fieldOf = (authored: Authored, fieldId: string) =>
+  (authored.fields as Json[]).find((field) => field.fieldId === fieldId)!;
+/** The package with the line value that reads the header quantity placed. */
+function withRequired(authored: Authored = linkedReadsPatched()): Authored {
+  const result = applyMembers(
+    [required(times(f(QUANTITY_PER), headerPath(QUANTITY)))],
+    authored,
+  );
+  assert.ok(result.status === 'applied', JSON.stringify(result));
+  return result.authored as Authored;
+}
+/** A copy of the header-reading value: Planned required = Required x 1. */
+const copied = derived(LINES, PLANNED_REQUIRED, times(f(REQUIRED), one));
+/** A role whose only grant is one new query of the lines. */
+function withLineQuery(
+  authored: Authored,
+  query: { selections: readonly string[]; filterOn?: string } | { sum: string },
+): Authored {
+  const permission = `${NS}:permission.custom_rental_contract_lines_narrow_read`;
+  const queryId = `${NS}:query.custom_rental_contract_lines_narrow`;
+  const reference = (targetId: string) => ({
+    kind: 'fieldReference',
+    schemaVersion: 'v6',
+    targetId,
+  });
+  const list = (authored.queries as Json[]).find(
+    (entry) =>
+      entry.queryId === `${NS}:query.custom_rental_contract_lines_list`,
+  )!;
+  (authored.permissions as Json[]).push({
+    action: 'read',
+    kind: 'permissionDefinition',
+    label: 'Narrow lines read',
+    permissionId: permission,
+    resource: { kind: 'entityReference', schemaVersion: 'v6', targetId: LINES },
+    schemaVersion: 'v6',
+  });
+  (authored.queries as Json[]).push(
+    'selections' in query
+      ? {
+          ...structuredClone(list),
+          queryId,
+          permission: { ...(list.permission as Json), targetId: permission },
+          ...(query.filterOn
+            ? {
+                filter: {
+                  field: reference(query.filterOn),
+                  kind: 'fieldComparisonPredicate',
+                  operator: 'greaterThanOrEqual',
+                  schemaVersion: 'v6',
+                  value: {
+                    kind: 'exactDecimalValue',
+                    schemaVersion: 'v6',
+                    value: '10',
+                  },
+                },
+              }
+            : {}),
+          selections: query.selections.map((fieldId, index) => ({
+            field: reference(fieldId),
+            kind: 'querySelection',
+            orderKey: 10 * (index + 1),
+            schemaVersion: 'v6',
+            selectionId: `${NS}:selection.custom_rental_contract_lines_narrow_${String(index + 1)}`,
+          })),
+        }
+      : {
+          aggregate: {
+            field: reference(query.sum),
+            kind: 'queryAggregateSelection',
+            operator: 'sum',
+            schemaVersion: 'v6',
+            selectionId: `${NS}:selection.custom_rental_contract_lines_narrow_sum`,
+          },
+          kind: 'queryDefinition',
+          maximumResultCount: 1,
+          module: list.module,
+          parameters: [],
+          permission: { ...(list.permission as Json), targetId: permission },
+          queryId,
+          queryType: 'aggregate',
+          schemaVersion: 'v6',
+          sourceEntity: list.sourceEntity,
+          tier: 'q1',
+        },
+  );
+  (authored.staffRoles as Json[]).push({
+    roleKey: 'narrow-reader',
+    label: 'Narrow reader',
+    applicationPermissions: [permission],
+    manageStaff: false,
+  });
+  return authored;
+}
+
+test('G16-S2 fix round 1: a public value copying a header-reading value is refused (I6 through the row)', () => {
+  const authored = linkedReadsPatched();
+  fieldOf(authored, PLANNED_REQUIRED).classification = 'public';
+  const placed = withRequired(authored);
+  const sentence =
+    'Planned required would show Quantity, which is internal; classify Planned required as internal too.';
+  assert.equal(
+    compileRefusal(copied, placed),
+    sentence,
+    'the compile admitted a public copy of a header-reading value',
+  );
+  assert.equal(
+    applyRefusal(copied, placed),
+    sentence,
+    'a public value copying the header through another line value was accepted',
+  );
+  // Classified internal, the same copy is placed.
+  assert.equal(applyRefusal(copied, withRequired()), null);
+});
+
+test('G16-S2 fix round 1: a role reading only the copy of a header-reading value must read the header', () => {
+  const placed = withRequired(
+    withLineQuery(linkedReadsPatched(), {
+      selections: [QUANTITY_PER, PLANNED_REQUIRED],
+    }),
+  );
+  const sentence =
+    'Everyone who can see Planned required must be able to see Quantity on Rental contract; give every role that reads the lines a read of Rental contract first.';
+  assert.equal(
+    compileRefusal(copied, placed),
+    sentence,
+    'the compile admitted a reader of the copy without the header read',
+  );
+  assert.equal(
+    applyRefusal(copied, placed),
+    sentence,
+    'a reader of the copy, without the header read, was admitted',
+  );
+});
+
+test('G16-S2 fix round 2: a sum of the value is never a read (a stored value is optional); a filter on it is a read', () => {
+  // A derived value is optional, and an aggregate query sums only a
+  // required field, so no role can hold a sum of the value at all.
+  assert.throws(
+    () =>
+      normalizeApplicationPackage(
+        withLineQuery(linkedReadsPatched(), { sum: REQUIRED }),
+      ),
+    /CANON_QUERY_AGGREGATE_OPTIONAL_UNSUPPORTED/u,
+    'an aggregate query summed an optional (derived) value',
+  );
+  // A role whose query selects only the line's inputs but keeps the lines
+  // whose value passes a bound learns the value's range: that is a read.
+  const member = required(times(f(QUANTITY_PER), headerPath(QUANTITY)));
+  const authored = withLineQuery(linkedReadsPatched(), {
+    selections: [QUANTITY_PER],
+    filterOn: REQUIRED,
+  });
+  const sentence =
+    'Everyone who can see Required must be able to see Quantity on Rental contract; give every role that reads the lines a read of Rental contract first.';
+  assert.equal(
+    compileRefusal(member, authored),
+    sentence,
+    'the compile admitted a role filtering on the value without the header read',
+  );
+  assert.equal(
+    applyRefusal(member, authored),
+    sentence,
+    'a role filtering on the value, without the header read, was admitted',
+  );
+});
+
+test('G16-S2 fix round 2: a total of the value on any record but its header, over its own lines, is refused', () => {
+  const { authored, relationId } = withReferenceLink();
+  const total = (relation: string, aggregand = REQUIRED) => ({
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: CONTRACT,
+    value: {
+      kind: 'total',
+      label: 'Required total',
+      relationId: relation,
+      aggregandFieldId: aggregand,
+    },
+  });
+  const sentence =
+    "A total of a value that shows Rental contract's numbers can only be shown on Rental contract, over its own lines.";
+  const placed = withRequired(authored);
+  // At save, after the value is placed.
+  assert.equal(
+    applyRefusal(total(relationId), placed),
+    sentence,
+    "a total over another link showed the header's number to that record's readers",
+  );
+  // At save and at compile, when a total of a copy was there first.
+  const first = applyMembers(
+    [copied, total(relationId, PLANNED_REQUIRED)],
+    authored,
+  );
+  assert.ok(first.status === 'applied', JSON.stringify(first));
+  const member = required(times(f(QUANTITY_PER), headerPath(QUANTITY)));
+  assert.equal(
+    compileRefusal(member, first.authored as Authored),
+    sentence,
+    'the compile admitted a total that shows the header elsewhere',
+  );
+  assert.equal(
+    applyRefusal(member, first.authored as Authored),
+    sentence,
+    'a header read was accepted under a total that shows it elsewhere',
+  );
+  // On the header, over its own lines, the total is placed.
+  assert.equal(applyRefusal(total(PARENT), placed), null);
+});
+
+test('G16-S2 fix round 6: a later change that breaks a bound header read is refused at save', () => {
+  const placed = withRequired();
+  const logged = customization.applyCustomizationPatches(placed, [
+    draftWorkLog(normalizeApplicationPackage(placed) as never, {
+      entityId: CONTRACT,
+      ...SUGGESTED_WORK_LOG_CHOICES,
+    }),
+  ]);
+  assert.deepEqual(
+    logged.status === 'refused' ? logged.message : logged.status,
+    'A stored value cannot read its header when the server writes Rental contract or its lines itself; show Quantity as a column instead.',
+    'a work log on a header its lines read was accepted at save',
+  );
+  // A change that keeps the read bound is accepted.
+  assert.equal(
+    applyMembers(
+      [
+        {
+          kind: 'addField',
+          entity: CONTRACT,
+          field: { label: 'Notes', type: 'text' },
+        },
+      ],
+      placed,
+    ).status,
+    'applied',
+  );
+});
+
+test('G16-S2 I4: a header value never reads its lines, so no line -> header -> line circle can form', () => {
+  assert.equal(
+    applyRefusal(
+      derived(CONTRACT, PLANNED, times(f(QUANTITY), headerPath(QUANTITY_PER))),
+    ),
+    "Show Quantity per as a column instead; a stored value can only read this record's own header.",
+  );
+});
+
+test('G16-S2 I5: a header field named as a bare field (no link) stays refused at compile', () => {
+  assert.equal(
+    compileRefusal(required(times(f(QUANTITY_PER), f(QUANTITY)))),
+    'An operand is a decimal, money or quantity field of the same record with a declared currency.',
+  );
+});
+
+test('G16-S2 fix round 4: a progress edit refuses only when it holds a field its lines read', () => {
+  const dependents = [{ fieldIds: [QUANTITY] }];
+  assert.equal(
+    progressEditTouchesHeaderRead(dependents, { [`${NS}:field.notes`]: 'x' }),
+    false,
+    'a progress edit of a field no line reads was refused',
+  );
+  assert.equal(
+    progressEditTouchesHeaderRead(dependents, { [QUANTITY]: '3' }),
+    true,
+  );
+  assert.equal(
+    progressEditTouchesHeaderRead(undefined, { [QUANTITY]: '3' }),
+    false,
+  );
+});
+
+test('G16-S2 fix round 7: no reader of a change document reads its values but the workflow condition reader, by declared field', () => {
+  // Re-derived line values ride on the header's change document as
+  // `line.<id>.<field>`. The TypeScript readers of that table take only its
+  // keys and principal; the one function that returns values
+  // (workflow_condition_documents) keeps the fields a condition declares,
+  // and is granted to the workflow worker alone.
+  const files = execFileSync(
+    'git',
+    ['grep', '-l', 'trust_business_change_documents', '--', 'packages', 'apps'],
+    { encoding: 'utf8' },
+  )
+    .trim()
+    .split('\n')
+    .filter((file) => /^(?:packages|apps)\/[^/]+\/src\//u.test(file))
+    .sort();
+  assert.deepEqual(files, [
+    'packages/postgres-provider/src/inventory-posting-service.ts',
+    'packages/postgres-provider/src/trust/postgres-trust-service.ts',
+    'packages/postgres-provider/src/workflow-consumer.ts',
+    'packages/postgres-provider/src/workflow-execution.ts',
+  ]);
+  const keys = new Set([
+    'tenant_id',
+    'environment_id',
+    'change_document_id',
+    'invocation_id',
+    'release_id',
+    'release_content_hash',
+    'domain_event_id',
+    'outbox_id',
+    'action_id',
+    'record_type',
+    'record_id',
+    'execution_principal_id',
+  ]);
+  for (const file of files.slice(2)) {
+    const read = [
+      ...readFileSync(file, 'utf8').matchAll(
+        /\bchange\.([a-z_]+)\b(?!\s*\()/gu,
+      ),
+    ]
+      .map((match) => match[1]!)
+      .filter((column) => !['old', 'new'].includes(column));
+    assert.deepEqual(
+      read.filter((column) => !keys.has(column)),
+      [],
+      `a change document's values reach a reader in ${file}`,
+    );
+  }
+  const condition = readFileSync(
+    'db/migrations/0098_condition_trigger_states.sql',
+    'utf8',
+  );
+  assert.match(condition, /WHERE audit \? \(change->>'fieldId'\)\)/u);
+  assert.match(
+    condition,
+    /GRANT EXECUTE ON FUNCTION platform\.workflow_condition_documents\(text, uuid, uuid, bigint, uuid, bigint\)\n {2}TO north_star_workflow_worker;/u,
+  );
+});
+
+test('G16-S2 fix round 3: no approved change writes a header with lines (its edit holds only in the first state, where no change approval applies)', () => {
+  const { authored } = linkedReadsWithWriters();
+  const update = (authored.operations as Json[]).find(
+    (operation) => operation.operationId === op('update'),
+  )!;
+  assert.deepEqual(
+    ((update.precondition as Json).value as Json).value,
+    `${NS}:state.custom_rental_contract_draft`,
+  );
+  const gate = (whileIn: string) =>
+    applyMembers(
+      [
+        {
+          kind: 'requireApproval',
+          entity: CONTRACT,
+          changes: true,
+          whileIn: [whileIn],
+        },
+      ],
+      authored,
+    );
+  const first = gate('Draft');
+  assert.equal(
+    first.status === 'refused' && first.message,
+    'Name the lifecycle states, other than the first, in which edits need an approval.',
+  );
+  // A later state may be named, but no edit of the header holds there.
+  assert.equal(gate('Released').status, 'applied');
 });

@@ -36,7 +36,7 @@ import {
   retireSignatureSlot,
   applyCustomerLink,
 } from './apply/document.js';
-import { addDerivedValue } from './apply/derived-value.js';
+import { addDerivedValue, headerReadsStatus } from './apply/derived-value.js';
 import { declareOpenItemPosting } from './apply/open-item-posting.js';
 import { declareDocumentTax } from './apply/document-tax.js';
 import { addDateTimeField, addField } from './apply/field.js';
@@ -167,6 +167,11 @@ export function applyCustomizationPatches(
   const retiredRules = retiredBookingRules(patches);
   const retiredClasses = retiredBookingClasses(patches);
   const retiredResources = retiredBookableResources(patches);
+  // G16-LINKED-READS-S2 fix round (finding 6): once a package's header reads
+  // bind, any later member that breaks them (a reclassified field, a new
+  // reader of the lines, a server writer of the header) is refused at save
+  // with the compile's sentence, not first at compile.
+  let headerReads = headerReadsStatus(authored).status;
   for (const [index, change] of patches.entries()) {
     const members = change.kind === 'changeSet' ? change.patches : [change];
     if (
@@ -231,6 +236,15 @@ export function applyCustomizationPatches(
         members.slice(0, memberIndex),
       );
       if (outcome) return Object.freeze({ ...outcome, patchIndex: index });
+      const after = headerReadsStatus(authored);
+      if (after.status === 'refused' && headerReads === 'bound')
+        return Object.freeze({
+          status: 'refused' as const,
+          code: 'CUSTOMIZE_TARGET_NOT_FOUND' as const,
+          message: after.message,
+          patchIndex: index,
+        });
+      headerReads = after.status;
       previous.push(effectivePatch);
     }
   }

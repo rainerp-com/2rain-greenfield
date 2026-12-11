@@ -4,10 +4,10 @@
   "entries": [
     {
       "name": "header-write-rederives-lines",
-      "claim": "A header edit re-derives every live line that reads it in the same commit; without it every line keeps the old quantity required (C1).",
+      "claim": "A header edit re-derives every live line that reads it in the same commit; without the update branch every line keeps the old quantity required (C1). The move branch is its own control (fix round 3).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "                effectKind === 'updateRecordEffect' ||\n                effectKind === 'transitionStateEffect'\n                  ? await rederiveHeaderLines(",
-      "replacement": "                false &&\n                effectKind === 'transitionStateEffect'\n                  ? await rederiveHeaderLines(",
+      "replacement": "                false ||\n                effectKind === 'transitionStateEffect'\n                  ? await rederiveHeaderLines(",
       "test": {
         "files": ["test/postgres/g16-linked-reads-s2.test.ts"]
       },
@@ -41,6 +41,23 @@
           "file": "test/postgres/g16-linked-reads-s2.test.ts",
           "name": "amendment 8: at the line maximum, one header edit re-derives every line inside its lock",
           "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "move-with-patch-rederives-lines",
+      "claim": "A move that carries a patch of a read header field re-derives every live line in the same commit; without the move branch the lines keep the old value (fix round 3, claim 2).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "                effectKind === 'updateRecordEffect' ||\n                effectKind === 'transitionStateEffect'\n                  ? await rederiveHeaderLines(",
+      "replacement": "                effectKind === 'updateRecordEffect' ||\n                false\n                  ? await rederiveHeaderLines(",
+      "test": {
+        "files": ["test/postgres/g16-linked-reads-s2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/g16-linked-reads-s2.test.ts",
+          "name": "fix round 3: a move with a patch re-derives every live line in the same commit",
+          "expected": "a move with a patch left its lines stale"
         }
       ]
     },
@@ -197,8 +214,8 @@
       "name": "apply-refuses-as-compile",
       "claim": "A header read the compile refuses is refused at save with the compile's exact sentence, never accepted first (C4; the MFG read's accepted-then-fails bug, for this operand).",
       "file": "packages/customization/src/apply/derived-value.ts",
-      "original": "      if (readsHeader(value.expression)) {",
-      "replacement": "      if (false && readsHeader(value.expression)) {",
+      "original": "      const before = readsHeader(value.expression)\n        ? bindStatus(authored)\n        : null;",
+      "replacement": "      const before = false\n        ? bindStatus(authored)\n        : null;",
       "test": {
         "files": ["test/unit/g16-linked-reads-s2.test.ts"]
       },
@@ -266,10 +283,10 @@
     },
     {
       "name": "header-total-not-read",
-      "claim": "A header total is never read through the hop: it changes when lines change, which never rewrites the line (amendment 4, X12).",
+      "claim": "A header total is never read through the hop; X12's operand loop is the one refusal, reached because a header operand is named by its own field ID (amendment 4; fix round 5).",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "    if (rollupFields.has(read.fieldId) || derivedTotalIds.has(read.fieldId))",
-      "replacement": "    if (false)",
+      "original": "  if (term.kind === 'field' || term.kind === 'path') out.add(term.fieldId);",
+      "replacement": "  if (term.kind === 'field') out.add(term.fieldId);",
       "test": {
         "files": ["test/unit/g16-linked-reads-s2.test.ts"]
       },
@@ -277,7 +294,7 @@
         {
           "file": "test/unit/g16-linked-reads-s2.test.ts",
           "name": "G16-S2 amendment 4: a header total, money or restricted field is never read through the hop",
-          "expected": "Expected values to be strictly equal"
+          "expected": "a header total was read through the hop"
         }
       ]
     },
@@ -329,6 +346,130 @@
           "file": "test/unit/g16-linked-reads-s2.test.ts",
           "name": "G16-S2 compiler: the header edit carries its dependents, the line its header read and lock, and the release takes rung 109",
           "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "header-read-closure",
+      "claim": "A stored value that reads another stored value of its row which shows a header field shows that field too, and owes I6 and the reader proof (fix round 1).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "        for (const sourceId of carried.sourceIds) sourceIds.add(sourceId);",
+      "replacement": "        void carried.sourceIds;",
+      "test": {
+        "files": ["test/unit/g16-linked-reads-s2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 1: a public value copying a header-reading value is refused (I6 through the row)",
+          "expected": "the compile admitted a public copy of a header-reading value"
+        },
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 1: a role reading only the copy of a header-reading value must read the header",
+          "expected": "the compile admitted a reader of the copy without the header read"
+        }
+      ]
+    },
+    {
+      "name": "filter-readers-counted",
+      "claim": "A role whose line query filters on the stored value reads it, and must read the header (fix round 2).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "            queryFilterReads(query.filter, target.fieldId)),",
+      "replacement": "            false),",
+      "test": {
+        "files": ["test/unit/g16-linked-reads-s2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 2: a sum of the value is never a read (a stored value is optional); a filter on it is a read",
+          "expected": "the compile admitted a role filtering on the value without the header read"
+        }
+      ]
+    },
+    {
+      "name": "no-sum-of-a-stored-value",
+      "claim": "No role can hold a sum of a stored value: an aggregate query sums only a required field, and a stored derived value is optional (fix round 2, aggregate readers).",
+      "file": "packages/canonical-model/src/normalize.ts",
+      "original": "    if (source.presence !== 'required') {",
+      "replacement": "    if (false) {",
+      "test": {
+        "files": ["test/unit/g16-linked-reads-s2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 2: a sum of the value is never a read (a stored value is optional); a filter on it is a read",
+          "expected": "an aggregate query summed an optional \\(derived\\) value"
+        }
+      ]
+    },
+    {
+      "name": "exposed-total-on-header-only",
+      "claim": "A total of a value that shows a header field is shown only on that header over its own lines; over any other link it would show the header number to that record's readers (fix round 2).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "        declaration.relationId !== shown.relationId ||",
+      "replacement": "        false &&",
+      "test": {
+        "files": ["test/unit/g16-linked-reads-s2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 2: a total of the value on any record but its header, over its own lines, is refused",
+          "expected": "a total over another link showed the header's number to that record's readers"
+        }
+      ]
+    },
+    {
+      "name": "rechecked-at-save",
+      "claim": "Once a package's header reads bind, a later Customize change that breaks them is refused at save with the compile's sentence (fix round 6).",
+      "file": "packages/customization/src/apply.ts",
+      "original": "      if (after.status === 'refused' && headerReads === 'bound')",
+      "replacement": "      if (false)",
+      "test": {
+        "files": ["test/unit/g16-linked-reads-s2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 6: a later change that breaks a bound header read is refused at save",
+          "expected": "a work log on a header its lines read was accepted at save"
+        }
+      ]
+    },
+    {
+      "name": "progress-edit-narrowed",
+      "claim": "A progress edit refuses only when its patch holds a header field a line reads (fix round 4).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    dependent.fieldIds.some((fieldId) => Object.hasOwn(patch, fieldId)),",
+      "replacement": "    dependent.fieldIds.length > 0,",
+      "test": {
+        "files": ["test/unit/g16-linked-reads-s2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 4: a progress edit refuses only when it holds a field its lines read",
+          "expected": "a progress edit of a field no line reads was refused"
+        }
+      ]
+    },
+    {
+      "name": "change-document-values-unread",
+      "claim": "Re-derived line values on the header's change document reach no reader: the TypeScript readers take its keys and principal only (fix round 7).",
+      "file": "packages/postgres-provider/src/workflow-execution.ts",
+      "original": "'trigger_principal_id', change.execution_principal_id,",
+      "replacement": "'trigger_principal_id', change.changes,",
+      "test": {
+        "files": ["test/unit/g16-linked-reads-s2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 7: no reader of a change document reads its values but the workflow condition reader, by declared field",
+          "expected": "a change document's values reach a reader"
         }
       ]
     }

@@ -9,15 +9,18 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import pg from 'pg';
 
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { PostgresMoveApprovalService } from '../../packages/postgres-provider/src/move-approval-service.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { startRuntime } from '../helpers/customization-fixture.js';
 import { h, l, NS, rentalApplication } from '../helpers/line-totals-fixture.js';
 import {
   CONTRACT,
   LINES,
-  linkedReadsAuthored,
+  linkedReadsWithWriters,
   PARENT,
   PLANNED_REQUIRED,
   QUANTITY,
@@ -43,8 +46,14 @@ test(
       'g16-linked-reads-s2',
       async ({ connection, pool }) => {
         const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
+        const { authored, permissionBindings } = linkedReadsWithWriters();
         const runtime = await startRuntime(databaseUrl, 'g16-linked-reads-s2', {
-          compiledApplication: rentalApplication(linkedReadsAuthored()),
+          compiledApplication: rentalApplication(authored, permissionBindings),
+        });
+        const runtimePool = new pg.Pool({
+          ...connection,
+          max: 4,
+          user: 'north_star_runtime',
         });
         try {
           const world = worldOver(runtime, String(connection.database));
@@ -392,6 +401,90 @@ test(
             },
           );
 
+          // Fix round (finding 3): the header's other two writers. The
+          // manager requests and decides (requesterMayDecide).
+          const approvals = new PostgresMoveApprovalService(runtimePool);
+          const asManager = <T>(
+            run: (
+              view: Parameters<Parameters<typeof runtime.entry.run>[1]>[0],
+            ) => Promise<T>,
+          ) =>
+            runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              run,
+            );
+          const contextOf = (view: {
+            tenantId: string;
+            environmentId: string;
+            principalId: string;
+          }) =>
+            new AuthenticatedRequestEntryAdapter(async () => ({
+              tenantId: view.tenantId,
+              environmentId: view.environmentId,
+              principalId: view.principalId,
+            })).enter({});
+          const release = `${NS}:operation.custom_rental_contract_action_release`;
+          const releaseWith = async (recordId: string, quantity: string) => {
+            const current = await world.read(
+              'custom_rental_contract',
+              recordId,
+            );
+            const args = { [QUANTITY]: quantity };
+            const approvalId = await asManager(async (view) =>
+              approvals.request(view, await contextOf(view), {
+                operationId: release,
+                recordId,
+                expectedRevision: current.revision,
+                arguments: args,
+              }),
+            );
+            assert.equal(
+              await asManager(async (view) =>
+                approvals.decide(view, await contextOf(view), {
+                  operationId: release,
+                  recordId,
+                  approvalId,
+                  decision: 'APPROVED',
+                  arguments: args,
+                }),
+              ),
+              'decided',
+            );
+            const moved = await world.invoke(
+              'custom_rental_contract_action_release',
+              {
+                recordId,
+                expectedRevision: current.revision,
+                arguments: args,
+              },
+            );
+            assert.equal(moved.outcome, 'succeeded', JSON.stringify(moved));
+          };
+
+          await t.test(
+            'fix round 3: a move with a patch re-derives every live line in the same commit',
+            async () => {
+              const target = await header('2');
+              const moved = [
+                await addLine(target.recordId, '1'),
+                await addLine(target.recordId, '3'),
+              ];
+              await releaseWith(target.recordId, '6');
+              assert.deepEqual(
+                (
+                  await Promise.all(
+                    moved.map((entry) => lineRow(entry.recordId)),
+                  )
+                ).map(({ required, revision }) => [required, revision]),
+                [
+                  ['6', 2],
+                  ['18', 2],
+                ],
+                'a move with a patch left its lines stale',
+              );
+            },
+          );
+
           await t.test(
             'amendment 8: at the line maximum, one header edit re-derives every line inside its lock',
             async () => {
@@ -440,6 +533,7 @@ test(
             },
           );
         } finally {
+          await runtimePool.end();
           await runtime.close();
         }
       },
