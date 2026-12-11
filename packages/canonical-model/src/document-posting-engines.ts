@@ -105,7 +105,7 @@ export function postingOperationReaderFloors(
   // LINKED-STEP S2: a runtime below rung 108 would refuse a Return step.
   if (declaresLinkedReturn(revision))
     declared.push(LINKED_STEP_RETURN_OPERATION_READER);
-  // BOOKING-SLOT-UI slice 3: a runtime below rung 109 would ignore a
+  // BOOKING-SLOT-UI slice 3: a runtime below rung 110 would ignore a
   // booking state limit (§2.1 reader floor 3).
   if (hasBookingStateLimit(revision))
     declared.push(BOOKING_STATE_LIMIT_OPERATION_READER);

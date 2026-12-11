@@ -3,7 +3,7 @@
  * BOOKING-SLOT-UI slice 3 (docs/design-notes/BOOKING-SLOT-UI.md §3.6.3, S8):
  * an exact set cannot bypass a member role's state limit; booking_apply_kit
  * checks each member's own precondition at its own owner row. Split from
- * booking-slot-ui-states (shard 92) for the shard time budget. Control:
+ * booking-slot-ui-states (shard 83) for the shard time budget. Control:
  * test/evidence/BOOKING-SLOT-UI-3.expected-red.json booking-state-limit-kit-members.
  */
 import assert from 'node:assert/strict';

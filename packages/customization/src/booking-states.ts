@@ -20,7 +20,7 @@ import type { SingleCustomizationPatch } from './patch.js';
  * booking in every state again. With no member, nothing is limited, so every
  * existing release keeps its behaviour until the owner sets one.
  *
- * Enforcement is the booking writer's (migration 0140, `booking_apply` and
+ * Enforcement is the booking writer's (migration 0142, `booking_apply` and
  * `booking_apply_kit` read the precondition from the pinned catalog); the
  * record page hides the Tasks outside those states (T5). A booking made in an
  * allowed state is kept when the record later moves to another state: it can
@@ -76,7 +76,7 @@ const target = (value: unknown) =>
   String((value as Row | undefined)?.targetId ?? '');
 
 /** The role's operations by command: every commitment role (unit, class or
- * pool), as `booking_apply` checks the limit for each kind (0140). */
+ * pool), as `booking_apply` checks the limit for each kind (0142). */
 function roleOperations(source: unknown, slotId: string) {
   return rows(source, 'operations').filter((op) => {
     const b = op.booking as Row | undefined;
