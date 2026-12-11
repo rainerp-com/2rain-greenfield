@@ -169,6 +169,11 @@
           "file": "test/postgres/ai-employee.test.ts",
           "name": "S1 fix 1: an AI submission is requested by its person; an AI never has staff decision authority nor decides an approval or a retry",
           "expected": "an AI submission was not recorded as its person's request"
+        },
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 confirm rulings 1, 2, 3, 6 (TRAIN-10): an end waits for a write in flight; an AI never decides a workflow approval; the change-document guard; a request in another company",
+          "expected": "an AI submission in the issuance's company was not its person's request"
         }
       ]
     },
@@ -356,6 +361,11 @@
           "file": "test/postgres/ai-employee.test.ts",
           "name": "S1 confirm rulings 1, 2, 3, 6 (TRAIN-10): an end waits for a write in flight; an AI never decides a workflow approval; the change-document guard; a request in another company",
           "expected": "a change document recorded an AI employee as a person"
+        },
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 fix 4: no row names an AI as its person, whatever the kind; a stop waits for a write in flight",
+          "expected": "trust_business_change_documents_invocation_unique"
         }
       ]
     },
