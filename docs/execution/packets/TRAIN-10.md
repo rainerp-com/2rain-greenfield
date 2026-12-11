@@ -1,4 +1,4 @@
-# TRAIN-10 - integration train: 7 Critical packets on TRAIN-7, draft PR #278
+# TRAIN-10 - integration train: 6 Critical packets on TRAIN-7 (FILL-FROM-FILE-1-S1 dropped), draft PR #278
 
 Status: CI RUNNING (full run 48890313456 at 877f42a63; record pending)
 CI tier: pending full
@@ -12,15 +12,17 @@ lands later renumbers mechanically. Each review, confirm (Fable, MERGE) and orch
 | Packet | Tip | Train merge | Integrator items done |
 |---|---|---|---|
 | ACCT-DOC-CORE | `d1681f95e` | `1e00be9cb` | 0141 -> 0149, rung 109 -> 112, every reference; unit non-passing checked (below) |
-| REVERSE-1 | `286cc7462` | `a7b972cb6` | writer + plan re-cut (below); CLOSE-1 trap recorded (below) |
+| REVERSE-1 | `286cc7462` | `a7b972cb6` | writer + plan re-cut (below); CLOSE-1 trap recorded; date pin and census (Gate fixes) |
 | G16-LINKED-READS-S2 | `05ff50567` | `155764279` | rung 109 -> 113; G13 control re-pointed past its second loop |
 | OO-2a | `cfcdd30c9` | `49ea48789` | (10) postgres-57 split, limit unchanged; (9) record names engines.manifest Critical |
 | OO-1 | `ae9d1015e` | `3c2cb55bd` | re-merges OO-2a's tip here; (7) writer re-cut; (11) trimming decided (below) |
 | AI-EMPLOYEE-S1 | `78345fff4` | `bd9564587` | (1) issuance lock; (2) decider-bar test; (3) change-document control; (6) company; 22 controls run |
-| FILL-FROM-FILE-1-S1 | `3ca361045` | `253549c7e` | (1) C3 control; (5) pop-up never-fill control; (6) real company/record test; (7) read stages only |
 
 ## Dropped
-- none so far.
+- FILL-FROM-FILE-1-S1 (`3ca361045`): merged `253549c7e`, reverted `ba26b35e8`. `form-fill.ts` delegates to the composition
+  interpreter, reads the component registry and draws markup, and `surface-client.ts` gains markup, outside SurfaceRuntime
+  (SURF001, surface-runtime-seam + surface-grammar-conformance); a seam exception is an owner ruling. Its four integrator items
+  were built and green (form-fill 15/15) and left with the revert; the branch stays for its lane.
 
 ## Ledger writer order (ME-3a -> ACCT-DOC-CORE -> REVERSE-1, then OO-1; binding)
 - ACCT-DOC-CORE replaces no ledger function (its 0149 bodies are open_item_post_plan/facts/binding/verify_post, last cut 0083-0103).
@@ -34,22 +36,28 @@ lands later renumbers mechanically. Each review, confirm (Fable, MERGE) and orch
   three-kind journal through 0151 keeps every set, swaps every side, is signed by `ledger_entry_digest`; an unscheduled one and an
   opening entry off C refuse. Controls `train10-writer-reversal-obligation`, `train10-writer-opening-date` (OO-1 manifest).
 - 20 controls on replaced bodies follow the live definition (expected-red-live-target): 6 ME-3a/TRAIN-7 and 5 REVERSE-1 -> 0151,
-  `me3a-preview-digest` -> 0150, 8 FILES-STAGING -> 0153; ledger-civil-basis-kinds, ledger-control-refusal, g12-mixed take the merged text.
+  `me3a-preview-digest` -> 0150; ledger-civil-basis-kinds, ledger-control-refusal, g12-mixed take the merged text.
 - CLOSE-1 is not on this tree (it rides TRAIN-8). Whichever of TRAIN-8 and TRAIN-10 lands second changes REVERSE-1's
   `test/postgres/ledger-document-post.test.ts:1016` to set `closed_through` through the close setter, never a plain UPDATE.
 
 ## Migrations and rungs
 - 0149 open_item_issue_apply (ACCT-DOC-CORE), 0150 ledger_scheduled_reversals (REVERSE-1), 0151 open_item_carry_in (OO-1),
-  0152 ai_employee_accounts (AI-EMPLOYEE-S1), 0153 form_fill_read_stage (FILL-FROM-FILE-1-S1); after TRAIN-7's 0148.
+  0152 ai_employee_accounts (AI-EMPLOYEE-S1); after TRAIN-7's 0148 (FILL's 0153 left with its drop).
 - Rungs: ISSUE_APPLY_OPERATION_READER 109 -> 112, HEADER_READ_OPERATION_READER 109 -> 113, CARRY_IN_OPERATION_READER 110 -> 114.
 
 ## Shared files (mechanical)
 - Lists unioned train side first, then `regen-shared`; tenant manifest tables unioned; release, lineage and three definition digests re-derived.
 - OO-2a's activation test moved to `open-item-carry-in-install.test.ts` (add/add with OO-1's kernel test); OO-1's binding-version
   bridge gave way to OO-2a's declared marker (round 2), `oo-1-plannable-bridge` retargets the marker skip.
-- Shards (limit unchanged): 64 928 s -> 388, 57 750 s -> 390; new 85 form-fill (FILL's 77 is LINK-SET-LATER-S2's), 86 g16-linked-reads-s2
-  + open-item-issue-apply (390), 87 open-item-carry-in + its Customize test (360); ai-employee -> 81 (450). TRAIN-9 also claims 85.
-- `db/schema.snapshot.json` regenerated with C collation over 0001-0153; fresh-tenant replay snapshot regenerates identical.
+- Shards (limit unchanged): 64 928 s -> 388, 57 750 s -> 390; new 86 g16-linked-reads-s2 + open-item-issue-apply (390), 87
+  open-item-carry-in + its Customize test (360); ai-employee -> 81 (450). 85 reserved for TRAIN-9; aggregate and matrix pins name 86-87.
+- `db/schema.snapshot.json` regenerated with C collation over 0001-0152; fresh-tenant replay snapshot regenerates identical.
+
+## Gate fixes from CI (semantics unchanged)
+- REVERSE-1 (0150) broke the ledger date pin: text dates now go through `ledger_civil_date`, the closed check reads `IS NULL OR >`,
+  the UTC two-day prefilter of the business-day loop is gone (the due query compares each company's own day); 0150 classified as a
+  state writer (it re-declares 0102's definer); reversibility census 218 -> 219 (its reverse-on field). Controls keep their mutations.
+- OO-2a's two carry-in language kinds got their coverage decision; `oo-1-plannable-bridge` scoped to OO-1's test (same skip as OO-2a's).
 
 ## Gates (local, sandbox recipe)
 - pending (filled at the green run).
@@ -58,6 +66,4 @@ lands later renumbers mechanically. Each review, confirm (Fable, MERGE) and orch
 - OO-1 (11): trimming stays `btrim` of spaces. Changing it is a semantic change to OO-1's number rule; no caller reaches the carry-in
   yet (withheld until OO-2b), so OO-2b's input cleaning strips tabs and non-breaking spaces before the call (filed there).
 - AI (6): a request naming no company (tenant-shared record) stays gateway-bound, as the write guard's empty-company rule.
-- FILL (6): the buyer's membership is tenant-wide, so the company it cannot select is a real archived one; the real record is one of
-  another type (no company-owned record exists the person cannot read on this fixture).
 - Never enqueued; main not pushed; no force push.
