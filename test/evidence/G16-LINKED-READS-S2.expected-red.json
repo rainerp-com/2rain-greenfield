@@ -566,6 +566,11 @@
           "file": "test/unit/g16-linked-reads-s2.test.ts",
           "name": "G16-S2 fix round 2, item 5: a progress cap never reads its header (a header edit would lower it under its done quantity with no floor)",
           "expected": "a progress cap that reads its header compiled"
+        },
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 3, item 1: a progress cap never reads its header through another value of its line",
+          "expected": "a progress cap reading its header through another value compiled"
         }
       ]
     },
