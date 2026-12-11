@@ -264,8 +264,8 @@
       "name": "p2p0-document-total-check",
       "claim": "A negative document-total limit is refused by storage.",
       "file": "db/migrations/0141_document_tolerances.sql",
-      "original": "document_absolute_minor bigint CHECK (document_absolute_minor >= 0),",
-      "replacement": "document_absolute_minor bigint,",
+      "original": "CHECK (document_absolute_minor >= 0)",
+      "replacement": "CHECK (true)",
       "test": {
         "files": ["test/postgres/document-tolerances.test.ts"]
       },

@@ -24,7 +24,8 @@ CREATE TABLE platform.document_tolerances (
   revision bigint NOT NULL CHECK (revision > 0),
   price_percent numeric(9,4) CHECK (price_percent BETWEEN 0 AND 100),
   line_absolute_minor bigint CHECK (line_absolute_minor >= 0),
-  document_absolute_minor bigint CHECK (document_absolute_minor >= 0),
+  document_absolute_minor bigint CONSTRAINT document_tolerances_document_absolute_minor_check
+    CHECK (document_absolute_minor >= 0),
   absolute_currency text CHECK (absolute_currency ~ '^[A-Z]{3}$'),
   over_receipt_percent numeric(9,4) NOT NULL CHECK (over_receipt_percent BETWEEN 0 AND 100),
   hold_favourable boolean NOT NULL,
