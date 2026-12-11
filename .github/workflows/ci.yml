@@ -612,6 +612,8 @@ jobs:
         # SIGN-SLOT-CUSTOMIZE-S2: signature-slot-consent-floor, shard 79 (77-78
         # are held by parallel lanes).
         # LINKED-STEP-S2: linked-step-return (about 300 s), shard 80.
+        # LINKED-STEP-MOVE-S1: linked-step-move (about 240 s), shard 83
+        # (78, 81, 82 reserved).
         shard:
           [
             1,
@@ -691,6 +693,7 @@ jobs:
             77,
             79,
             80,
+            83,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -948,6 +951,9 @@ jobs:
       - name: Run PostgreSQL shard 80
         if: matrix.shard == 80
         run: corepack pnpm test:postgres:80
+      - name: Run PostgreSQL shard 83
+        if: matrix.shard == 83
+        run: corepack pnpm test:postgres:83
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale

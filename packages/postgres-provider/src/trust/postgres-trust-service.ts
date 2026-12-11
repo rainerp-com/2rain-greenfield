@@ -66,6 +66,14 @@ export type IdempotentBusinessMutation<TMutationResult> = (
   readonly command: AcceptedMutationCommand;
   readonly mutationResult: TMutationResult;
   readonly afterReceipt?: BusinessMutation<void>;
+  /**
+   * LINKED-STEP-MOVE (note §7, amendment 16): the accepted commands of moves
+   * a linked step made on other records in this write. Each is written as a
+   * child invocation beside the parent's evidence, bound to the parent's
+   * request (same release, same correlation, another action); no receipt.
+   * There is no public writer for them.
+   */
+  readonly linkedCommands?: readonly AcceptedMutationCommand[];
 }>;
 
 export class TrustEvidenceError extends Error {
@@ -289,6 +297,37 @@ export class PostgresTrustService {
         eventPayload,
         attempted.mutationResult,
       );
+      for (const child of attempted.linkedCommands ?? []) {
+        if (
+          child.actionId === binding.actionId ||
+          child.releaseId !== binding.releaseId ||
+          child.releaseContentHash !== binding.releaseContentHash ||
+          child.correlationId !== attempted.command.correlationId ||
+          child.channel !== attempted.command.channel ||
+          child.invocationId === attempted.command.invocationId
+        )
+          throw new TrustEvidenceError(
+            'IDEMPOTENCY_EVIDENCE_BINDING_MISMATCH',
+            'linked evidence is not bound to the accepted request',
+          );
+        validateAcceptedMutation(child);
+        // The child's own outbox row seals the occurrences its writer named
+        // under its own action (LINKED-STEP-MOVE fix round 1 item 2).
+        await client.query(
+          "SELECT set_config('north_star.creation_action', $1, true)",
+          [child.actionId],
+        );
+        await persistAcceptedEvidence(
+          client,
+          context,
+          actorEnvelope,
+          child,
+          prepareInvocation(child, 'SUCCEEDED'),
+          redactBusinessChanges(child.change.changes),
+          redactEvidenceMetadata(child.event.payload),
+          null,
+        );
+      }
       await insertIdempotencyReceipt(client, context, binding, receipt);
       await attempted.afterReceipt?.(client);
       return receipt;

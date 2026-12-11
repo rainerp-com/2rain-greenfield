@@ -354,11 +354,19 @@ import type { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.
 import {
   prepareLinkedSteps,
   previewLinkedSteps,
+  runLinkedMove,
   runLinkedSteps,
+  type LinkedMoveHooks,
+  type LinkedMoveRun,
   type LinkedStepAuthority,
   type LinkedStepPlan,
   type LinkedStepRun,
 } from './linked-step-runner.js';
+import { isReviewedLinkedMove } from '../../canonical-model/src/linked-step.js';
+import type {
+  LinkedMoveRunLine,
+  LinkedMoveTarget,
+} from '../../runtime/src/semantic-operation-gateway.js';
 
 const artifactMediaType = 'application/vnd.northstar.canonical+json';
 const identifierPattern = /^[a-z][a-z0-9_]{0,62}$/;
@@ -1056,6 +1064,13 @@ export class PostgresModuleRuntimeInterpreter
     const metadata: EvidenceMetadataInput = Object.freeze({
       operationId: classified('INTERNAL', request.operationId),
       requestKind: classified('INTERNAL', 'generic-o0'),
+      // LINKED-STEP-MOVE (amendment 14): a refused step's trace on A.
+      ...Object.fromEntries(
+        Object.entries(request.failureDetails ?? {}).map(([key, value]) => [
+          key,
+          classified('INTERNAL', value),
+        ]),
+      ),
     });
     await this.#trust.recordNonAcceptedInvocation(
       request.context,
@@ -1768,6 +1783,29 @@ export class PostgresModuleRuntimeInterpreter
     );
   }
 
+  /**
+   * LINKED-STEP-MOVE (note §7): the move runs the linked record B shows, read
+   * by the definer under B's own read (its record type's read permission in
+   * B's company).
+   */
+  readLinkedMoveRuns(request: {
+    readonly view: SemanticOperationExecutionRequest['view'];
+    readonly context: SemanticOperationExecutionRequest['context'];
+    readonly recordId: string;
+  }) {
+    return withTrustedRequestTransaction(
+      this.pool,
+      request.context,
+      async (client) =>
+        (
+          await client.query<{ runs: LinkedMoveRunLine[] }>(
+            'SELECT platform.linked_move_runs_for($1,$2) AS runs',
+            [request.view.release.releaseId, request.recordId],
+          )
+        ).rows[0]!.runs,
+    );
+  }
+
   executeWithRecordCompany(
     request: SemanticOperationExecutionRequest,
     authorize: AuthorizeRecordCompany,
@@ -2420,24 +2458,73 @@ export class PostgresModuleRuntimeInterpreter
           // Note §7: A's change document carries each step's outcome (handed
           // over, or already handed over by whom and when), so A's history
           // shows it beside the move.
-          if (linkedDefinition && linkedPlan)
-            accepted = {
-              ...accepted,
-              command: withLinkedStepChanges(
-                accepted.command,
-                await runLinkedSteps(
+          let linkedCommands: readonly AcceptedMutationCommand[] = [];
+          if (linkedDefinition && linkedPlan) {
+            const runs = await runLinkedSteps(
+              client,
+              currentStorage,
+              request,
+              linkedDefinition,
+              linkedPlan,
+              movedCompanies.get(request) ?? null,
+              actor,
+              policyVersion,
+              (run) => withModuleRuntimeRole(client, run),
+            );
+            // LINKED-STEP-MOVE (note §3-§7): after any hand-over (§5 order),
+            // each move step runs B's by-hand press body; B's accepted
+            // command becomes its child invocation's evidence (amendment 16).
+            const parent = accepted.command;
+            const hooks: LinkedMoveHooks = {
+              lockedEpoch: () => lockedPolicyVersion(client, request),
+              onWriteClient: (decide) =>
+                withRecordCompanyPolicyClient(
+                  this.pool,
+                  client,
+                  request.context,
+                  decide,
+                ),
+              run: (target, recordId, expectedRevision, company) =>
+                this.#runLinkedMove(
                   client,
                   currentStorage,
                   request,
-                  linkedDefinition,
-                  linkedPlan,
-                  movedCompanies.get(request) ?? null,
-                  actor,
+                  target,
+                  recordId,
+                  expectedRevision,
+                  company,
                   policyVersion,
-                  (run) => withModuleRuntimeRole(client, run),
+                  parent.correlationId,
                 ),
+            };
+            const moves: LinkedMoveRun[] = [];
+            for (const prepared of linkedPlan.steps)
+              if (isReviewedLinkedMove(prepared.reviewed))
+                moves.push(
+                  await runLinkedMove(
+                    client,
+                    currentStorage,
+                    request,
+                    linkedDefinition,
+                    prepared.compiled,
+                    prepared.reviewed,
+                    movedCompanies.get(request) ?? null,
+                    policyVersion,
+                    hooks,
+                    (run) => withModuleRuntimeRole(client, run),
+                  ),
+                );
+            linkedCommands = moves.flatMap((move) =>
+              move.command ? [move.command] : [],
+            );
+            accepted = {
+              ...accepted,
+              command: withLinkedMoveChanges(
+                withLinkedStepChanges(accepted.command, runs),
+                moves,
               ),
             };
+          }
           if (selection)
             await client.query(
               'SELECT platform.finish_record_template_create($1,$2,$3,$4,$5,$6,$7)',
@@ -2470,6 +2557,7 @@ export class PostgresModuleRuntimeInterpreter
           return {
             command: accepted.command,
             mutationResult: accepted.mutationResult,
+            ...(linkedCommands.length ? { linkedCommands } : {}),
             ...(progress && {
               afterReceipt: async (connection: PoolClient) => {
                 try {
@@ -2723,6 +2811,175 @@ export class PostgresModuleRuntimeInterpreter
       }),
       unsupportedReason: null,
     });
+  }
+
+  /**
+   * LINKED-STEP-MOVE (note §3.4, amendment 1): B's move, run as the by-hand
+   * press runs it, inside A's transaction. The derived request is exactly:
+   * B's pinned definition and admitted read-back, input `{recordId,
+   * expectedRevision}`, no arguments, the catalog's parent guards, A's
+   * channel, context, view and epoch, and B's company as `editCompany`.
+   * The by-hand functions run in the by-hand order: input parse, storage
+   * contract, guard read set for B's definition in B's company, then under
+   * the module role and the provider-error translation: totalled parents,
+   * prepare (revision, approval branch, precondition, guards, waiting
+   * slips), the pinned UPDATE with its parent guards and occurrence, and
+   * selection sources. The by-hand parts that act only on a patch or a
+   * create (numbers, dateTime, addresses, derived and resolved values,
+   * selection header, template lines) are not reached: the patch is empty.
+   * Returns B's accepted command (its child invocation, amendment 16).
+   */
+  async #runLinkedMove(
+    client: PoolClient,
+    storage: PinnedStorageTarget,
+    parent: SemanticOperationExecutionRequest,
+    target: LinkedMoveTarget,
+    recordId: string,
+    expectedRevision: number,
+    company: string,
+    policyVersion: string,
+    correlationId: string,
+  ): Promise<AcceptedMutationCommand> {
+    // Fix round 1 item 7: B's own input, and its own digest.
+    const input = Object.freeze({ recordId, expectedRevision });
+    const request: SemanticOperationExecutionRequest = Object.freeze({
+      channel: parent.channel,
+      context: parent.context,
+      definition: target.definition,
+      idempotencyKey: parent.idempotencyKey,
+      input,
+      inputDigest: digestOperationInput(input),
+      parentGuards: parent.parentGuards,
+      policyVersion,
+      readBackDefinition: target.readBackDefinition,
+      view: parent.view,
+    });
+    let parsed = parseMutationInput(
+      request.definition,
+      request.input,
+      request.view.projections.surface.payload,
+      request.view.projections.operation.payload,
+    );
+    if (Object.keys(parsed.patch).length > 0)
+      throw failure(
+        'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
+        'A linked move asks for no values.',
+        request.definition.operationId,
+      );
+    parsed = { ...parsed, editCompany: company };
+    const entity = requiredEntity(
+      storage,
+      request.definition.effect.entity.targetId,
+    );
+    assertOperationSystemInputStorageContract(
+      request.definition,
+      entity,
+      parsed,
+    );
+    // Amendment 1a: the guard read set for B's definition in B's locked
+    // company, decided on this write's client at A's (locked) epoch.
+    const authorizedValidationReads = new Set(
+      await withRecordCompanyPolicyClient(
+        this.pool,
+        client,
+        request.context,
+        () => this.#authorizeValidationReads(request, parsed, company),
+      ),
+    );
+    const verifier = this.#documentNumbers === 'verificationSentinel';
+    const dated = datedBindings(request.view.projections.operation.payload);
+    // Fix round 1 item 2: B's transition occurrence is B's own, named by
+    // B's action (its batch is sealed by B's own outbox row when the trust
+    // service writes the child evidence); A's action is restored after.
+    const parentAction = (
+      await client.query<{ action: string | null }>(
+        "SELECT nullif(current_setting('north_star.creation_action', true), '') AS action",
+      )
+    ).rows[0]?.action;
+    if (!parentAction || parentAction === 'sealed')
+      throw failure(
+        'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
+        'A linked move runs inside its parent governed write.',
+        request.definition.operationId,
+      );
+    await client.query(
+      "SELECT set_config('north_star.creation_action', $1, true)",
+      [request.definition.operationId],
+    );
+    const command = await withModuleRuntimeRole(client, async () => {
+      try {
+        await lockTotalledParents(
+          client,
+          storage,
+          entity,
+          request.definition,
+          parsed,
+        );
+        const preparation = await prepareMutationOnClient(
+          this.#quantityGrant(request.view, policyVersion),
+          client,
+          request,
+          storage,
+          entity,
+          parsed,
+          verifier,
+          authorizedValidationReads,
+          this.#boundWriteInvariants(storage),
+          (queryId, permissionId, legalEntityId) =>
+            this.#authorizeAggregateRead(
+              request,
+              queryId,
+              permissionId,
+              legalEntityId,
+            ),
+        );
+        await executeMutationOnClient(
+          client,
+          storage,
+          entity,
+          request,
+          expandDateTimeInputs(
+            entity,
+            expandAddressInputs(entity, preparation.input),
+          ),
+          request.readBackDefinition.selections,
+          this.#capabilityFactories,
+        );
+        await validateSelectionSources(
+          client,
+          storage,
+          entity,
+          dated,
+          parsed.recordId,
+        );
+        return acceptedCommand(
+          request,
+          preparation,
+          {
+            changeDocumentId: randomUUID(),
+            correlationId,
+            eventId: randomUUID(),
+            invocationId: randomUUID(),
+            outboxId: randomUUID(),
+          },
+          this.#workflowRunId ?? null,
+        );
+      } catch (error) {
+        throw translateModuleProviderError(
+          error,
+          storage,
+          entity.entityId,
+          this.#providerErrorMappings,
+          request.view.projections.surface.payload,
+          false,
+        );
+      }
+    });
+    await client.query(
+      "SELECT set_config('north_star.creation_action', $1, true)",
+      [parentAction],
+    );
+    return command;
   }
 
   /**
@@ -5365,6 +5622,38 @@ function withLinkedStepChanges(
               bookingRequestKey: run.bookingRequestKey,
               handedOverBy: run.handedOverBy,
               handedOverAt: run.handedOverAt,
+            }),
+            oldState: Object.freeze({ state: 'ABSENT' }),
+          }),
+        ),
+      ]),
+    }),
+  });
+}
+
+/**
+ * LINKED-STEP-MOVE (note §7): A's change document lists each move step
+ * (linked record, outcome, B's change document), beside any hand-over.
+ */
+function withLinkedMoveChanges(
+  command: AcceptedMutationCommand,
+  moves: readonly LinkedMoveRun[],
+): AcceptedMutationCommand {
+  if (moves.length === 0) return command;
+  return Object.freeze({
+    ...command,
+    change: Object.freeze({
+      ...command.change,
+      changes: Object.freeze([
+        ...command.change.changes,
+        ...moves.map((run): BusinessFieldChangeInput =>
+          Object.freeze({
+            classification: 'INTERNAL',
+            fieldId: auditFieldId(run.stepId),
+            newState: valueState({
+              targetRecordId: run.targetRecordId,
+              outcome: run.outcome,
+              bChangeDocumentId: run.command?.change.changeDocumentId ?? null,
             }),
             oldState: Object.freeze({ state: 'ABSENT' }),
           }),

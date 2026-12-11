@@ -92,6 +92,7 @@ import {
   CompiledLinkedSteps,
   type CompiledLinkedStep,
   type LinkedStepRefusal,
+  type ReviewedLinkedMove,
   type ReviewedLinkedStep,
 } from '../../canonical-model/src/linked-step.js';
 import { SET_RELATION_ARGUMENT_KEYS } from '../../canonical-model/src/link-set.js';
@@ -428,6 +429,30 @@ export interface SemanticOperationExecutionRequest {
    * reviewed steps from it, never from the request body.
    */
   readonly confirmationGrant?: string;
+  /**
+   * LINKED-STEP-MOVE (note §3.3): the decision a by-hand press of B's move
+   * makes -- boundary and B's move permission in B's company -- accepted only
+   * when both ALLOW at `epoch` (A's decision epoch). Gateway-supplied.
+   */
+  readonly authorizeLinkedMove?: (
+    operationId: string,
+    input: ImmutableJsonValue,
+    company: string,
+    epoch: string,
+  ) => Promise<'allow' | 'deny' | 'epoch'>;
+  /**
+   * LINKED-STEP-MOVE (note §3.4, amendment 1c): each move step's target, as
+   * the gateway admits a by-hand press of it (lifecycle active, precondition
+   * admitted, read-back admitted). A step whose target is missing refuses.
+   */
+  readonly linkedMoveTargets?: readonly LinkedMoveTarget[];
+}
+
+/** LINKED-STEP-MOVE: B's move as the gateway admitted it for a step. */
+export interface LinkedMoveTarget {
+  readonly stepId: string;
+  readonly definition: RegisteredTransitionOperationDefinition;
+  readonly readBackDefinition: RegisteredQueryDefinition;
 }
 
 export interface RegisteredCapabilityOperationExecutionRequest {
@@ -498,6 +523,12 @@ export interface SemanticOperationExecutor {
   previewLinkedSteps?(
     request: LinkedStepPreviewRequest,
   ): Promise<LinkedStepPreview>;
+  /** LINKED-STEP-MOVE: the move runs a linked record shows, under its own read. */
+  readLinkedMoveRuns?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly recordId: string;
+  }): Promise<readonly LinkedMoveRunLine[]>;
   /** LINKED-STEP S1: the runs a linked record shows, under its own read. */
   readLinkedStepRuns?(request: {
     readonly view: IssuedRequestRuntimeView;
@@ -611,12 +642,45 @@ export interface LinkedStepReviewLine {
   readonly returnedAt?: string | null;
 }
 
+/**
+ * LINKED-STEP-MOVE: one move step's review line. `move` / `alreadyMoved`
+ * can run; otherwise why not (no token). B's state is shown only under the
+ * viewer's read of B (amendment 5); otherwise the line is `unavailable`.
+ */
+export interface LinkedMoveReviewLine {
+  readonly kind: 'move';
+  readonly stepId: string;
+  readonly operationId: string;
+  readonly targetEntityId: string;
+  readonly targetRecordId: string | null;
+  readonly outcome: 'move' | 'alreadyMoved' | LinkedStepRefusal;
+  readonly fromStateId?: string;
+  readonly toStateId?: string;
+  /** B's current state, when the viewer may read B. */
+  readonly currentStateId?: string | null;
+}
+
+/** LINKED-STEP-MOVE: one move run as the linked record (B) shows it. */
+export interface LinkedMoveRunLine {
+  readonly stepId: string;
+  readonly aRecord: string;
+  readonly aOperation: string;
+  readonly bRecord: string;
+  readonly bOperation: string;
+  readonly outcome: 'moved' | 'alreadyMoved';
+  readonly humanId: string;
+  readonly humanName: string | null;
+  readonly createdAt: string;
+}
+
 export interface LinkedStepPreview {
   readonly recordId: string;
   readonly expectedRevision: number;
   readonly lines: readonly LinkedStepReviewLine[];
+  /** LINKED-STEP-MOVE: one line per move step (beside the hand-over lines). */
+  readonly moveLines?: readonly LinkedMoveReviewLine[];
   /** Present only when every step can run: the reviewed `linkedSteps`. */
-  readonly linkedSteps?: readonly ReviewedLinkedStep[];
+  readonly linkedSteps?: readonly (ReviewedLinkedStep | ReviewedLinkedMove)[];
 }
 
 /**
@@ -648,6 +712,8 @@ export interface LinkedStepPreviewRequest {
   readonly definition: RegisteredTransitionOperationDefinition;
   readonly recordId: string;
   readonly company: string;
+  /** LINKED-STEP-MOVE: each move step's admitted target (note §3.4). */
+  readonly linkedMoveTargets?: readonly LinkedMoveTarget[];
 }
 
 export interface IssueReviewRequest {
@@ -688,6 +754,11 @@ export interface SemanticOperationNonAcceptedRequest {
   readonly policyDecision: 'ALLOW' | 'DENY';
   readonly policyVersion: string;
   readonly view: IssuedRequestRuntimeView;
+  /**
+   * LINKED-STEP-MOVE (amendment 14, fix round 1 item 4): a refused linked
+   * step's trace on A -- its step, reason and the linked operation.
+   */
+  readonly failureDetails?: Readonly<Record<string, string>>;
 }
 
 export interface TrustedSemanticOperationInvocation {
@@ -1182,13 +1253,18 @@ export class SemanticOperationGateway {
         'eligible'
     )
       throw new SemanticOperationPolicyDeniedError(operationId, view);
-    const review = await this.executor.previewLinkedSteps({
+    const previewed = await this.executor.previewLinkedSteps({
       view,
       context: trustedContextForRequestRuntimeView(view),
       definition,
       recordId,
       company,
+      linkedMoveTargets: this.#linkedMoveTargets(
+        view,
+        definition.effect.linkedSteps,
+      ),
     });
+    const review = await this.#reviewLinkedMoves(view, previewed, company);
     if (!review.linkedSteps) return { review };
     const input: Record<string, ImmutableJsonValue> = {
       recordId: review.recordId,
@@ -1206,6 +1282,126 @@ export class SemanticOperationGateway {
         reviewedGrant,
       ),
     };
+  }
+
+  /**
+   * LINKED-STEP-MOVE (note §3.1, amendments 3 and 5): a move step's line is
+   * shown, and the token issued, only when the person may press B's move by
+   * hand in B's company (a second eligibility call, beside A's) and may read
+   * B there through the move's read-back query. Otherwise the line says why
+   * (`permission`, or `unavailable` with B's state withheld) and no token.
+   */
+  async #reviewLinkedMoves(
+    view: IssuedRequestRuntimeView,
+    review: LinkedStepPreview,
+    company: string,
+  ): Promise<LinkedStepPreview> {
+    let blocked = false;
+    const lines: LinkedMoveReviewLine[] = [];
+    for (const line of review.moveLines ?? []) {
+      const base = {
+        kind: 'move' as const,
+        stepId: line.stepId,
+        operationId: line.operationId,
+        targetEntityId: line.targetEntityId,
+        targetRecordId: line.targetRecordId,
+      };
+      if (!line.targetRecordId) {
+        lines.push(line);
+        continue;
+      }
+      if (
+        !(await this.#mayReadLinkedMoveTarget(view, line.operationId, company))
+      ) {
+        blocked = true;
+        lines.push({ ...base, targetRecordId: null, outcome: 'unavailable' });
+        continue;
+      }
+      if (
+        (await this.previewTaskEligibility(
+          view,
+          [line.operationId],
+          company,
+        )) !== 'eligible'
+      ) {
+        blocked = true;
+        lines.push({ ...line, outcome: 'permission' });
+        continue;
+      }
+      lines.push(line);
+    }
+    if (!blocked) return review;
+    return {
+      recordId: review.recordId,
+      expectedRevision: review.expectedRevision,
+      lines: review.lines,
+      moveLines: lines,
+    };
+  }
+
+  /** Amendment 5: the viewer's read of B, as the by-hand read-back's. */
+  async #mayReadLinkedMoveTarget(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    company: string,
+  ): Promise<boolean> {
+    const target = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    const query = target
+      ? registeredQueryFromPinnedView(view, target.readBackQueryId)
+      : null;
+    if (!query || query.lifecycle !== 'active') return false;
+    const allows = async (permissionId: string, input: ImmutableJsonValue) =>
+      (
+        await authorizeCurrentPolicy(
+          this.currentPolicy,
+          view,
+          permissionId,
+          input,
+        )
+      ).decision === 'ALLOW';
+    const input = {
+      queryId: query.queryId,
+      requestId: view.requestId,
+      schemaVersion: 'northstar.semantic-query-policy-input/v1',
+      arguments: {
+        legalEntityId: company,
+        ...(query.legalEntityScope && {
+          [query.legalEntityScope.operand.parameterId]: company,
+        }),
+      },
+    };
+    return (
+      (await allows(LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID, {
+        legalEntityId: company,
+      })) &&
+      (await allows(QUERY_BOUNDARY_PERMISSION_ID, {
+        ...input,
+        kind: 'semanticQueryPolicyInput',
+      })) &&
+      (await allows(query.permissionId, {
+        ...input,
+        kind: 'registeredSemanticQueryPolicyInput',
+      }))
+    );
+  }
+
+  /**
+   * LINKED-STEP-MOVE (note §7): the move runs a record shows as the linked
+   * record B. Authorised by B's own read (checked in the definer).
+   */
+  async readLinkedMoveRuns(
+    view: IssuedRequestRuntimeView,
+    recordId: string,
+  ): Promise<readonly LinkedMoveRunLine[]> {
+    assertRequestRuntimeView(view);
+    if (!this.executor?.readLinkedMoveRuns) return [];
+    return this.executor.readLinkedMoveRuns({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      recordId,
+    });
   }
 
   /**
@@ -1308,6 +1504,111 @@ export class SemanticOperationGateway {
     assertRequestRuntimeView(view);
     if (operationIds.length === 0) return 'ineligible';
     return this.#previewEligibility(view, operationIds, legalEntityId, true);
+  }
+
+  /**
+   * LINKED-STEP-MOVE (amendment 1c): each move step's target admitted as the
+   * by-hand press admits it -- lifecycle active, a state move, precondition
+   * admitted for execution, a q0 get read-back on B's type. A target that
+   * fails is left out; the runner refuses the step (`refused`).
+   */
+  #linkedMoveTargets(
+    view: IssuedRequestRuntimeView,
+    steps: readonly CompiledLinkedStep[],
+  ): readonly LinkedMoveTarget[] {
+    const catalog = readPinnedOperationCatalog(view);
+    const targets: LinkedMoveTarget[] = [];
+    for (const step of steps) {
+      if (step.operationKind !== 'move') continue;
+      const target = catalog.find((op) => op.operationId === step.operationId);
+      if (
+        !target ||
+        target.lifecycle !== 'active' ||
+        target.effect.kind !== 'transitionStateEffect' ||
+        target.effect.entity.targetId !== step.targetEntityId ||
+        admitPredicateForExecution(target.precondition, 'operationPrecondition')
+          .outcome !== 'admitted'
+      )
+        continue;
+      const readBack = registeredQueryFromPinnedView(
+        view,
+        target.readBackQueryId,
+      );
+      if (
+        !readBack ||
+        readBack.lifecycle !== 'active' ||
+        readBack.tier !== 'q0' ||
+        readBack.queryType !== 'get' ||
+        readBack.sourceEntityId !== step.targetEntityId ||
+        inspectPredicateForExecution(readBack.filter).outcome !== 'accepted'
+      )
+        continue;
+      targets.push(
+        Object.freeze({
+          stepId: step.stepId,
+          definition: target as RegisteredTransitionOperationDefinition,
+          readBackDefinition: readBack,
+        }),
+      );
+    }
+    return Object.freeze(targets);
+  }
+
+  /**
+   * LINKED-STEP-MOVE (note §3.3, amendment 3): the decisions a by-hand press
+   * of B's move makes, with the same inputs -- boundary over B's input,
+   * B's move permission over `{legalEntityId}` -- accepted only when both
+   * ALLOW at A's decision epoch. Only an operation a step of this move names.
+   */
+  async #authorizeLinkedMove(
+    view: IssuedRequestRuntimeView,
+    steps: readonly CompiledLinkedStep[],
+    operationId: string,
+    input: ImmutableJsonValue,
+    company: string,
+    epoch: string,
+  ): Promise<'allow' | 'deny' | 'epoch'> {
+    const target = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (
+      !target ||
+      !steps.some(
+        (step) =>
+          step.operationKind === 'move' && step.operationId === operationId,
+      )
+    )
+      return 'deny';
+    const boundary = await authorizeCurrentPolicy(
+      this.currentPolicy,
+      view,
+      OPERATION_BOUNDARY_PERMISSION_ID,
+      Object.freeze({
+        input,
+        kind: 'semanticOperationPolicyInput',
+        operationId,
+        requestId: view.requestId,
+        schemaVersion: OPERATION_POLICY_INPUT_VERSION,
+      }),
+    );
+    if (boundary.decision !== 'ALLOW') return 'deny';
+    const permission = await authorizeCurrentPolicy(
+      this.currentPolicy,
+      view,
+      target.permissionId,
+      Object.freeze({
+        input: Object.freeze({ legalEntityId: company }),
+        kind: 'registeredSemanticOperationPolicyInput',
+        operationId,
+        requestId: view.requestId,
+        schemaVersion: OPERATION_POLICY_INPUT_VERSION,
+      }),
+    );
+    if (permission.decision !== 'ALLOW') return 'deny';
+    return boundary.policyVersion === epoch &&
+      permission.policyVersion === epoch
+      ? 'allow'
+      : 'epoch';
   }
 
   async #previewEligibility(
@@ -1809,6 +2110,31 @@ export class SemanticOperationGateway {
             ...(declaresLinkedStep(definition) && request.confirmationGrant
               ? { confirmationGrant: request.confirmationGrant }
               : {}),
+            ...(declaresLinkedStep(definition) &&
+            definition.effect.linkedSteps.some(
+              (step) => step.operationKind === 'move',
+            )
+              ? {
+                  linkedMoveTargets: this.#linkedMoveTargets(
+                    view,
+                    definition.effect.linkedSteps,
+                  ),
+                  authorizeLinkedMove: (
+                    targetOperationId: string,
+                    input: ImmutableJsonValue,
+                    company: string,
+                    epoch: string,
+                  ) =>
+                    this.#authorizeLinkedMove(
+                      view,
+                      definition.effect.linkedSteps,
+                      targetOperationId,
+                      input,
+                      company,
+                      epoch,
+                    ),
+                }
+              : {}),
           }),
           async (company) =>
             (
@@ -1904,6 +2230,7 @@ export class SemanticOperationGateway {
           stableFailureCode(error),
           outcome === 'DENIED' ? 'DENY' : policyDecision,
           policyVersion,
+          linkedStepFailureDetails(error),
         );
       }
       throw typedOperationFailure(error);
@@ -1918,12 +2245,14 @@ export class SemanticOperationGateway {
     failureCode: string,
     policyDecision: 'ALLOW' | 'DENY',
     policyVersion: string,
+    failureDetails?: Readonly<Record<string, string>>,
   ): Promise<void> {
     if (!this.executor) return;
     await this.executor.recordNonAccepted(
       Object.freeze({
         channel: invocation.channel,
         context: trustedContextForRequestRuntimeView(view),
+        ...(failureDetails ? { failureDetails } : {}),
         failureCode,
         operationId,
         outcome,
@@ -3619,6 +3948,42 @@ function isUuid(value: unknown): value is string {
       value,
     )
   );
+}
+
+/**
+ * LINKED-STEP-MOVE (amendment 14, fix round 1 item 4): a refused linked
+ * step names its step, its reason and the linked operation on A's
+ * non-accepted attempt, so a refused Send out is findable from A.
+ */
+export function linkedStepFailureDetails(
+  error: unknown,
+): Readonly<Record<string, string>> | undefined {
+  if (
+    typeof error !== 'object' ||
+    error === null ||
+    (error as { code?: unknown }).code !== 'MODULE_LINKED_STEP_REFUSED'
+  )
+    return undefined;
+  const details = (error as { details?: unknown }).details;
+  if (typeof details !== 'object' || details === null) return undefined;
+  const { stepId, reason, operationId, engineCode } = details as Record<
+    string,
+    unknown
+  >;
+  const text = (value: unknown, pattern: RegExp) =>
+    typeof value === 'string' && pattern.test(value) ? value : undefined;
+  const id = /^[a-z][a-z0-9_.:-]{0,190}$/u;
+  const step = text(stepId, id);
+  const why = text(reason, /^[a-zA-Z]{1,40}$/u);
+  if (!step || !why) return undefined;
+  const operation = text(operationId, id);
+  const code = text(engineCode, /^[A-Za-z][A-Za-z0-9_.]{0,79}$/u);
+  return Object.freeze({
+    linkedStepId: step,
+    linkedStepReason: why,
+    ...(operation ? { linkedOperationId: operation } : {}),
+    ...(code ? { linkedStepCode: code } : {}),
+  });
 }
 
 export function stableFailureCode(error: unknown): string {

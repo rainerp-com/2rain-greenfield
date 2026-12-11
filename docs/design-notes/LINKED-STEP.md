@@ -511,3 +511,20 @@ anchor re-located by symbol on `origin/main` `4588d4711`, still main's tip on 20
 | A8 raising codes mapped; booked hours already ended | §3.5, §5, §2 preview, §0, T6b |
 | A9 witness asserts on booking history | §10 *Witness*, T17 |
 | W1 no fixed migration number (R5) | header, §10 DB, §13 R5 |
+
+## 15. Amendment: a linked step that does a lifecycle move (2026-12-10)
+
+Owner request (2026-12-07; gap `RENTAL-CUSTOMIZE-GAPS.md` item 6): completing the delivery also moves the **rental order
+itself** to Out, not only its booked unit. Designed in the sibling note **`docs/design-notes/LINKED-STEP-MOVE.md`**
+(packet `docs/execution/packets/LINKED-STEP-MOVE-DESIGN.md`), on `origin/main` `506750fd6`. What it changes here:
+
+- §2 rule 7 ("one step per move") becomes: at most one Hand over step **and** one move step, on the same link. The
+  `operation` of `addLinkedStep` may name a move of the linked type (`operationKind: 'move'`, add-only; absent = Hand over,
+  so S1 bytes are unchanged). A target move that needs an approval or asks for values is refused in this slice.
+- §3: a move step attests nothing. Its authority is the same reviewed grant on A plus the checks a manual press makes, run
+  by the same code: the person's policy decision for B's move in B's company at A's epoch, B's precondition, guards,
+  revision, company predicate, state-writer check and occurrence.
+- §5: all or nothing still holds (Q4). Fixed effect order: A's move → Hand over → B's move (the engine refuses a changed
+  owner revision, `0126:109-112`, so the move cannot come first).
+- §7: B's move gets its own child accepted invocation and change document; the join is a sibling table
+  `platform.linked_move_runs` (the booking join stays as it is).

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-80 (estimate 300 s)
+// postgres-suite: postgres-80 (estimate 380 s)
 /**
  * LINKED-STEP S2 (docs/design-notes/LINKED-STEP.md §11 S2, §12 T19, rulings
  * Q8, R1-R4): completing a Pickup, confirmed by a person, also does Return on
@@ -19,6 +19,7 @@ import pg from 'pg';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
+  SemanticOperationPolicyDeniedError,
   type LinkedStepPreview,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
@@ -320,6 +321,13 @@ test('T19: one confirmation completes the pickup and returns the unit, at the co
     assert.equal(runs[0]!.outcome, 'returned');
     assert.ok(runs[0]!.booking_request_key);
     assert.equal(runs[0]!.handed_over_by, runs[0]!.human_id);
+    // LINKED-STEP-TESTS-1: the join's time is the return row's, on the
+    // returned branch too (T19b pins the already-returned branch).
+    assert.equal(
+      runs[0]!.handed_over_at.getTime(),
+      hist.effective_at.getTime(),
+      'the returned join recorded another history row than the return',
+    );
     // A's change document carries the step.
     const changes = (
       await s.admin.query<{
@@ -439,7 +447,16 @@ test('T19d: not out yet, or no booking -> the review says so and gives no token;
     assert.equal(prepared.grant, undefined);
     assert.equal(prepared.review.linkedSteps, undefined);
     assert.equal((await s.bookingRow())!.state, 'confirmed');
-    await assert.rejects(s.review('AGENT'));
+    // LINKED-STEP-TESTS-1: refused by the review's channel allow-list (Q10),
+    // not by any other error on the way.
+    await assert.rejects(s.review('AGENT'), (error: unknown) => {
+      assert.ok(
+        error instanceof SemanticOperationPolicyDeniedError,
+        `the assistant's review failed for another reason: ${String(error)}`,
+      );
+      assert.equal(error.operationId, pickupCompleteOp);
+      return true;
+    });
   });
   await within('return-t19e', 'none', async (s) => {
     const prepared = await s.review();
@@ -471,7 +488,9 @@ test('T19h: a cancelled booking never hides a hand return, whether it starts aft
       'alreadyReturned',
       'a cancelled booking hid the return',
     );
-    assert.equal(prepared.review.linkedSteps?.[0]?.bookingId, bookingId);
+    const reviewed = prepared.review.linkedSteps?.[0];
+    assert.ok(reviewed && 'bookingId' in reviewed);
+    assert.equal(reviewed.bookingId, bookingId);
     assert.ok(prepared.grant);
     const result = await s.confirm(prepared);
     assert.equal(result.outcome, 'succeeded');
@@ -481,7 +500,7 @@ test('T19h: a cancelled booking never hides a hand return, whether it starts aft
     assert.equal(runs[0]!.booking_request_key, null);
   };
   // Returned by hand on the 4th; a later hold for the 10th, then cancelled.
-  await within('return-t19g-later', 'out', async (s) => {
+  await within('return-t19h-later', 'out', async (s) => {
     const returned = s.held()!.bookingId;
     await s.manualReturn();
     await cancel(
@@ -497,7 +516,7 @@ test('T19h: a cancelled booking never hides a hand return, whether it starts aft
   });
   // A hold for the 10th, cancelled; rebooked for the 4th, handed over and
   // returned by hand.
-  await within('return-t19g-rebooked', 'none', async (s) => {
+  await within('return-t19h-rebooked', 'none', async (s) => {
     await cancel(
       s,
       await s.invoke('hold', {
@@ -540,6 +559,425 @@ test('T19h: a cancelled booking never hides a hand return, whether it starts aft
     });
     await at(300);
     await reviewedReturned(s, b.bookingId);
+  });
+});
+
+// ------------------------------------------------ LINKED-STEP-TESTS-1 (S2)
+// The S2 review's follow-ups and the owner's trade-off ruling (2026-12-10).
+
+/** A second booking in the role, on `date`, confirmed; `out` hands it over
+ * by hand at its start + 30 minutes and `returned` returns it at + 240. */
+async function bookAgain(
+  s: Scene,
+  date: string,
+  until: 'confirmed' | 'out' | 'returned',
+) {
+  let b = await s.invoke('hold', {
+    resourceId: s.unit.recordId,
+    quantity: '1',
+    interval: onDay(date),
+  });
+  b = await s.invoke('confirm', {
+    bookingId: b.bookingId,
+    bookingRevision: b.revision,
+  });
+  if (until === 'confirmed') return b;
+  const start = (
+    await s.admin.query<{ lower: Date }>(
+      'SELECT lower(agreed_interval) FROM platform.booking_commitments WHERE booking_id=$1',
+      [b.bookingId],
+    )
+  ).rows[0]!.lower;
+  const at = (minutes: number) =>
+    s.admin.query('UPDATE public.booking_test_clock SET instant=$1', [
+      new Date(start.getTime() + minutes * 60_000),
+    ]);
+  await at(30);
+  b = await s.invoke('start', {
+    bookingId: b.bookingId,
+    bookingRevision: b.revision,
+    effectiveAt: null,
+    reason: null,
+  });
+  if (until === 'returned') {
+    await at(240);
+    b = await s.invoke('return', {
+      bookingId: b.bookingId,
+      bookingRevision: b.revision,
+      reason: null,
+    });
+    await at(300);
+  }
+  return b;
+}
+const returnsOf = async (s: Scene, bookingId: string) =>
+  Number(
+    (
+      await s.admin.query<{ n: string }>(
+        "SELECT count(*)::text AS n FROM platform.booking_history WHERE booking_id=$1 AND after_fact->>'state'='returned' AND before_fact->>'state'='inUse'",
+        [bookingId],
+      )
+    ).rows[0]!.n,
+  );
+const reviewedBookingId = (prepared: Prepared) => {
+  const reviewed = prepared.review.linkedSteps?.[0];
+  assert.ok(reviewed && 'bookingId' in reviewed, 'no booking was reviewed');
+  return reviewed.bookingId;
+};
+/** Admin-only fixture writes, with the row triggers off. */
+async function plant(s: Scene, sql: string, values: unknown[]) {
+  const c = await s.admin.connect();
+  try {
+    await c.query('BEGIN');
+    await c.query('SET LOCAL session_replication_role = replica');
+    await c.query(sql, values);
+    await c.query('COMMIT');
+  } catch (error) {
+    await c.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    c.release();
+  }
+}
+
+test('T19i: kept trade-off (owner, 2026-12-10) -- with no booking live, the pickup completes against the latest real return, also when a later booking was marked no-show', async () => {
+  await within('return-t19i', 'out', async (s) => {
+    const returned = s.held()!.bookingId;
+    await s.manualReturn();
+    const returnedAt = await s.now();
+    // A later booking for the 10th, confirmed, then marked no-show. The
+    // release declares no No-show task, so the fixture sets the state the
+    // engine's noShow command leaves (admin only).
+    const later = await bookAgain(s, '2031-03-10', 'confirmed');
+    await plant(
+      s,
+      "UPDATE platform.booking_commitments SET state='noShow' WHERE booking_id=$1",
+      [later.bookingId],
+    );
+    const prepared = await s.review();
+    const line = prepared.review.lines[0]!;
+    assert.equal(
+      line.outcome,
+      'alreadyReturned',
+      'a no-show booking hid the return',
+    );
+    assert.equal(reviewedBookingId(prepared), returned);
+    assert.equal(new Date(line.returnedAt!).getTime(), returnedAt.getTime());
+    assert.ok(prepared.grant);
+    const result = await s.confirm(prepared);
+    assert.equal(result.outcome, 'succeeded');
+    const runs = await s.runs();
+    assert.equal(runs.length, 1);
+    assert.equal(runs[0]!.outcome, 'alreadyReturned');
+    assert.equal(runs[0]!.booking_request_key, null);
+    assert.equal(runs[0]!.handed_over_at.getTime(), returnedAt.getTime());
+    assert.equal(await s.returns(), 1, 'the unit was returned twice');
+    // Nothing is written to the no-show booking.
+    const after = (
+      await s.admin.query<{ state: string; revision: number }>(
+        'SELECT state, revision FROM platform.booking_commitments WHERE booking_id=$1',
+        [later.bookingId],
+      )
+    ).rows[0]!;
+    assert.deepEqual(after, { state: 'noShow', revision: later.revision });
+  });
+});
+
+test('T19j: an earlier returned booking and a live later one -> the review offers Return on the live one, and only it is returned', async () => {
+  await within('return-t19j', 'out', async (s) => {
+    const first = s.held()!.bookingId;
+    await s.manualReturn();
+    const later = await bookAgain(s, '2031-03-10', 'out');
+    const prepared = await s.review();
+    assert.equal(
+      prepared.review.lines[0]!.outcome,
+      'return',
+      'an earlier return shadowed the live booking',
+    );
+    assert.equal(reviewedBookingId(prepared), later.bookingId);
+    const result = await s.confirm(prepared);
+    assert.equal(result.outcome, 'succeeded');
+    assert.equal(await returnsOf(s, later.bookingId), 1);
+    assert.equal(await returnsOf(s, first), 1);
+    const runs = await s.runs();
+    assert.equal(runs.length, 1);
+    assert.equal(runs[0]!.outcome, 'returned');
+  });
+});
+
+test('T19k: on the already-returned branch the confirm compares the booking id and revision with the review -> stale, nothing recorded', async () => {
+  // Revision: the returned booking changes after the review (the revision a
+  // correctActuals bump leaves; the release declares no such task, so the
+  // fixture bumps it, admin only).
+  await within('return-t19k-revision', 'out', async (s) => {
+    await s.manualReturn();
+    await s.clock(300);
+    const prepared = await s.review();
+    assert.equal(prepared.review.lines[0]!.outcome, 'alreadyReturned');
+    await plant(
+      s,
+      'UPDATE platform.booking_commitments SET revision=revision+1 WHERE booking_id=$1',
+      [s.held()!.bookingId],
+    );
+    const before = await s.pickupRevision();
+    await assert.rejects(s.confirm(prepared), refusedWith('stale'));
+    assert.equal(await s.pickupRevision(), before);
+    assert.equal((await s.runs()).length, 0);
+  });
+  // Id: another booking in the role is handed over and returned after the
+  // review; it is now the latest return, so the outcome is still "already
+  // returned" but on another booking.
+  await within('return-t19k-id', 'out', async (s) => {
+    const first = s.held()!.bookingId;
+    await s.manualReturn();
+    await s.clock(300);
+    const prepared = await s.review();
+    assert.equal(prepared.review.lines[0]!.outcome, 'alreadyReturned');
+    assert.equal(reviewedBookingId(prepared), first);
+    const later = await bookAgain(s, '2031-03-10', 'returned');
+    assert.equal(reviewedBookingId(await s.review()), later.bookingId);
+    const before = await s.pickupRevision();
+    await assert.rejects(s.confirm(prepared), refusedWith('stale'));
+    assert.equal(await s.pickupRevision(), before);
+    assert.equal((await s.runs()).length, 0);
+  });
+});
+
+/** Holds the visit's booking owner cursor (the lock booking_apply takes
+ * first), runs `racers` in order, each queued behind the lock before the
+ * next starts, then lets them go. */
+async function race(
+  s: Scene,
+  racers: readonly (() => Promise<unknown>)[],
+): Promise<PromiseSettledResult<unknown>[]> {
+  const c = await s.admin.connect();
+  const waiting = async () =>
+    Number(
+      (
+        await s.admin.query<{ n: string }>(
+          "SELECT count(*)::text AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'",
+        )
+      ).rows[0]!.n,
+    );
+  try {
+    await c.query('BEGIN');
+    const held = await c.query(
+      'SELECT 1 FROM platform.booking_owner_cursors WHERE record_id=$1 FOR UPDATE',
+      [s.visit.recordId],
+    );
+    assert.equal(held.rowCount, 1);
+    const running: Promise<unknown>[] = [];
+    for (const racer of racers) {
+      running.push(racer());
+      let polls = 0;
+      while ((await waiting()) < running.length) {
+        polls += 1;
+        assert.ok(polls < 400, 'a racer never queued on the owner lock');
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+    }
+    await c.query('COMMIT');
+    return await Promise.allSettled(running);
+  } finally {
+    c.release();
+  }
+}
+const reasonOf = (result: PromiseSettledResult<unknown>) =>
+  result.status === 'fulfilled'
+    ? 'succeeded'
+    : ((result.reason as { details?: { reason?: string } }).details?.reason ??
+      String((result.reason as { message?: string }).message ?? result.reason));
+
+test('T19l: two pickups of one visit confirmed at once, and a pickup racing a Return by hand -> the unit is returned once and one of them completes', async () => {
+  // Two pickups, each reviewed "will return", confirmed together.
+  await within('return-t19l-two', 'out', async (s) => {
+    const other = await s.world.create(
+      'custom_pickup',
+      { name: 'P-2' },
+      { visit: s.visit.recordId },
+    );
+    const otherReview = (): Promise<Prepared> =>
+      s.world.runtime.entry.run(manager, (view) =>
+        s.world.runtime.operationGateway.prepareMoveReview(
+          view,
+          s.world.runtime.operationMediation.issueInvocation(view, 'UI'),
+          pickupCompleteOp,
+          other.recordId,
+          COMPANY,
+        ),
+      );
+    const otherConfirm = (prepared: Prepared) =>
+      s.world.runtime.entry.run(manager, (view) =>
+        s.world.runtime.operationGateway.invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            operationId: pickupCompleteOp,
+            input: prepared.input ?? null,
+            idempotencyKey: randomUUID(),
+            confirmationGrant: prepared.grant ?? null,
+          },
+          s.world.runtime.operationMediation.issueInvocation(view, 'UI'),
+        ),
+      );
+    const one = await s.review();
+    const two = await otherReview();
+    assert.equal(one.review.lines[0]!.outcome, 'return');
+    assert.equal(two.review.lines[0]!.outcome, 'return');
+    const otherBefore = (await s.world.read('custom_pickup', other.recordId))
+      .revision;
+    const [first, second] = await race(s, [
+      () => s.confirm(one),
+      () => otherConfirm(two),
+    ]);
+    assert.equal(reasonOf(first!), 'succeeded');
+    assert.notEqual(
+      reasonOf(second!),
+      'succeeded',
+      'both pickups completed on one return',
+    );
+    assert.equal(
+      (second as PromiseRejectedResult).reason.code,
+      'MODULE_LINKED_STEP_REFUSED',
+      String((second as PromiseRejectedResult).reason),
+    );
+    assert.equal(await s.returns(), 1, 'the unit was returned twice');
+    const runs = await s.runs();
+    assert.equal(runs.length, 1);
+    assert.equal(runs[0]!.outcome, 'returned');
+    assert.equal(
+      (await s.world.read('custom_pickup', other.recordId)).revision,
+      otherBefore,
+      'the losing pickup moved',
+    );
+  });
+  // The step first, a Return by hand queued behind it: the step returns it.
+  await within('return-t19l-step-first', 'out', async (s) => {
+    const prepared = await s.review();
+    const row = (await s.bookingRow())!;
+    const [step, byHand] = await race(s, [
+      () => s.confirm(prepared),
+      () =>
+        s.invoke('return', {
+          bookingId: s.held()!.bookingId,
+          bookingRevision: row.revision,
+          reason: null,
+        }),
+    ]);
+    assert.equal(reasonOf(step!), 'succeeded');
+    assert.equal(byHand!.status, 'rejected', 'the unit was returned twice');
+    assert.equal(await s.returns(), 1, 'the unit was returned twice');
+    assert.equal((await s.runs()).length, 1);
+  });
+  // A Return by hand first, the step queued behind it: the step is refused
+  // and the pickup does not move.
+  await within('return-t19l-hand-first', 'out', async (s) => {
+    const prepared = await s.review();
+    const row = (await s.bookingRow())!;
+    const before = await s.pickupRevision();
+    const [byHand, step] = await race(s, [
+      () =>
+        s.invoke('return', {
+          bookingId: s.held()!.bookingId,
+          bookingRevision: row.revision,
+          reason: null,
+        }),
+      () => s.confirm(prepared),
+    ]);
+    assert.equal(reasonOf(byHand!), 'succeeded');
+    assert.equal(
+      step!.status,
+      'rejected',
+      'the pickup completed on a return it did not make',
+    );
+    assert.equal(
+      (step as PromiseRejectedResult).reason.code,
+      'MODULE_LINKED_STEP_REFUSED',
+      String((step as PromiseRejectedResult).reason),
+    );
+    assert.equal(await s.pickupRevision(), before);
+    assert.equal(await s.returns(), 1, 'the unit was returned twice');
+    assert.equal((await s.runs()).length, 0);
+  });
+});
+
+/** The visit's own row moves to another company (planted under the FK);
+ * its link, its booking and the pickup stay where they were. */
+async function moveVisitToAnotherCompany(s: Scene) {
+  const other = randomUUID();
+  const company = await s.world.invoke('legal_entity_create', {
+    recordId: other,
+    values: {
+      [`${NS}:field.legal_entity_code`]: `LS-${other.slice(0, 8)}`,
+      [`${NS}:field.legal_entity_name`]: `Other company ${other.slice(0, 8)}`,
+      [`${NS}:field.legal_entity_is_default`]: false,
+      [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
+    },
+  });
+  assert.equal(company.outcome, 'succeeded', JSON.stringify(company));
+  const tables = (
+    await s.admin.query<{ table_name: string }>(
+      "SELECT table_name FROM information_schema.columns WHERE table_schema='north_star_module' AND column_name='record_id'",
+    )
+  ).rows;
+  let moved = 0;
+  for (const { table_name } of tables) {
+    const row = (
+      await s.admin
+        .query<Record<string, unknown>>(
+          `SELECT * FROM north_star_module."${table_name}" WHERE record_id=$1`,
+          [s.visit.recordId],
+        )
+        .catch(() => ({ rows: [] }))
+    ).rows[0];
+    if (!row) continue;
+    for (const column of Object.keys(row).filter(
+      (name) => row[name] === COMPANY,
+    )) {
+      await plant(
+        s,
+        `UPDATE north_star_module."${table_name}" SET "${column}"=$2 WHERE record_id=$1`,
+        [s.visit.recordId, other],
+      );
+      moved += 1;
+    }
+  }
+  assert.equal(moved, 1, 'the visit row has one company column');
+}
+
+test('T15r: a visit in another company than its pickup (planted under the FK) -> the confirm is refused on the return and the already-returned branch, and the review says unavailable; nothing recorded', async () => {
+  // Will return: the engine's own company check stands behind the step's.
+  await within('return-t15r', 'out', async (s) => {
+    const prepared = await s.review();
+    assert.equal(prepared.review.lines[0]!.outcome, 'return');
+    await moveVisitToAnotherCompany(s);
+    const before = await s.pickupRevision();
+    await assert.rejects(s.confirm(prepared), refusedWith('unavailable'));
+    assert.equal(await s.pickupRevision(), before);
+    assert.equal(await s.returns(), 0);
+    assert.equal((await s.runs()).length, 0);
+    const again = await s.review().then(
+      (p) => p.review.lines[0]!.outcome,
+      (error: unknown) => String(error),
+    );
+    assert.equal(
+      again,
+      'unavailable',
+      'the review offered a cross-company step',
+    );
+  });
+  // Already returned: no engine call, so the step's own compare is the
+  // only fence.
+  await within('return-t15r-already', 'out', async (s) => {
+    await s.manualReturn();
+    await s.clock(300);
+    const prepared = await s.review();
+    assert.equal(prepared.review.lines[0]!.outcome, 'alreadyReturned');
+    await moveVisitToAnotherCompany(s);
+    const before = await s.pickupRevision();
+    await assert.rejects(s.confirm(prepared), refusedWith('unavailable'));
+    assert.equal(await s.pickupRevision(), before);
+    assert.equal((await s.runs()).length, 0);
   });
 });
 

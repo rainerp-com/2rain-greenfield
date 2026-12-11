@@ -1,0 +1,10 @@
+{
+  "packet": "LINKED-STEP-MOVE-S1",
+  "rationale": {
+    "unobserved": "Slice 1a admits one value, operationKind 'move' (absent = Hand over, every S1 step unchanged). The linked-step-move unit test places the step through Customize, compiles it with rung 109 and refuses each admission rule (M1-M11) by its sentence; the shard-83 PostgreSQL test completes a Delivery and sends its Visit out through a released move step."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].operationKind",
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].operationKind.$presence"
+  ]
+}

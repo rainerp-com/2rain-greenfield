@@ -951,6 +951,12 @@ function compileApplicationInternal(
     basePlans.find(
       (plan) => plan.familyId === PROJECTION_FAMILY_IDS.storageTarget,
     )?.payload as StorageTargetPayloadV1 | undefined,
+    {
+      progressOperationIds: new Set(
+        progress.status === 'bound' ? progress.operations.keys() : [],
+      ),
+      revision: packageRevision,
+    },
   );
   if (stepProblem)
     return failure(

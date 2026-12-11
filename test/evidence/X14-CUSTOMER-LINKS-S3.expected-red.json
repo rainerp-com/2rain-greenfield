@@ -148,7 +148,7 @@
     {
       "name": "x14-edge-approval-block",
       "claim": "The writer refuses a stored release whose designated move carries an X30 approval block or review fields.",
-      "file": "db/migrations/0127_customer_link_decisions.sql",
+      "file": "db/migrations/0141_linked_move_runs.sql",
       "original": "    OR move ?| ARRAY['approval','argumentFields']",
       "replacement": "    OR false",
       "test": {
@@ -166,7 +166,7 @@
     {
       "name": "x14-edge-engine-owned",
       "claim": "The writer refuses a stored release whose designated move is engine-owned.",
-      "file": "db/migrations/0127_customer_link_decisions.sql",
+      "file": "db/migrations/0141_linked_move_runs.sql",
       "original": "    OR EXISTS(SELECT FROM jsonb_array_elements(app->'operations') o, jsonb_array_elements(coalesce(o #> '{effect,transitions}','[]')) x WHERE o->>'lifecycle'='active' AND o #>> '{effect,kind}'='registeredCapabilityEffect' AND x->>'targetId'=move->>'transitionId')",
       "replacement": "    OR false",
       "test": {
@@ -184,7 +184,7 @@
     {
       "name": "x14-edge-posting-bound",
       "claim": "The writer refuses a stored release whose designated move carries a posting or stock binding.",
-      "file": "db/migrations/0127_customer_link_decisions.sql",
+      "file": "db/migrations/0141_linked_move_runs.sql",
       "original": "    OR op ?| ARRAY['booking','changeApproval','stagedChangeWriter','custody','stockBinding','documentPosting']",
       "replacement": "    OR op ?| ARRAY['booking','changeApproval','stagedChangeWriter','custody']",
       "test": {
@@ -202,7 +202,7 @@
     {
       "name": "x14-edge-line-change-approval",
       "claim": "The writer refuses a stored release where a change approval on a line edit names the landing state (an approved version would reprice on the old decision).",
-      "file": "db/migrations/0127_customer_link_decisions.sql",
+      "file": "db/migrations/0141_linked_move_runs.sql",
       "original": "    OR EXISTS(SELECT FROM jsonb_array_elements(app->'operations') o, jsonb_array_elements(coalesce(o #> '{changeApproval,whileIn}','[]')) x",
       "replacement": "    OR false AND EXISTS(SELECT FROM jsonb_array_elements(app->'operations') o, jsonb_array_elements(coalesce(o #> '{changeApproval,whileIn}','[]')) x",
       "test": {
@@ -220,7 +220,7 @@
     {
       "name": "x14-edge-transition-trigger",
       "claim": "The writer refuses a stored release with a recordTransitioned trigger that matches the move, including one with no source state.",
-      "file": "db/migrations/0127_customer_link_decisions.sql",
+      "file": "db/migrations/0141_linked_move_runs.sql",
       "original": "    OR EXISTS(SELECT FROM jsonb_array_elements(coalesce(app->'workflows','[]')) w WHERE w #>> '{trigger,kind}'='recordTransitioned'",
       "replacement": "    OR false AND EXISTS(SELECT FROM jsonb_array_elements(coalesce(app->'workflows','[]')) w WHERE w #>> '{trigger,kind}'='recordTransitioned'",
       "test": {
@@ -238,7 +238,7 @@
     {
       "name": "x14-edge-condition-trigger",
       "claim": "The writer refuses a stored release with a conditionOnRecord workflow on the record type (zero workflow starts).",
-      "file": "db/migrations/0127_customer_link_decisions.sql",
+      "file": "db/migrations/0141_linked_move_runs.sql",
       "original": "    OR EXISTS(SELECT FROM jsonb_array_elements(coalesce(app->'workflows','[]')) w WHERE w #>> '{trigger,kind}'='conditionOnRecord'",
       "replacement": "    OR false AND EXISTS(SELECT FROM jsonb_array_elements(coalesce(app->'workflows','[]')) w WHERE w #>> '{trigger,kind}'='conditionOnRecord'",
       "test": {
