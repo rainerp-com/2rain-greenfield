@@ -3656,6 +3656,12 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'R05-R06 are written (REPORT_FOLLOWUP_CASES) but not yet in BUILD_CASES; they need a capped live run.',
     },
+    declareStructure: {
+      since: '2026-12-11',
+      owner: 'BOM-7b',
+      reason:
+        'BOM-3a drafts the member from its schema; the parts-list eval task (design §8, one task per kind) is written with the agent tasks of BOM-7b and needs a capped live run.',
+    },
     addDerivedValue: {
       since: '2026-11-29',
       owner: 'X12-DERIVED-CHAINS',

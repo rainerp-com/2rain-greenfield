@@ -492,6 +492,27 @@ function applyRefusal(
       observed: outcome.message,
     };
   }
+  // BOM-3a: the member replays verbatim; a retired record type is absent,
+  // and anything else the apply refused is a changed contract.
+  if (patch.kind === 'declareStructure') {
+    if (
+      !(target.entities as Member[]).some(
+        (e) => e.entityId === patch.recordType && e.lifecycle !== 'retired',
+      )
+    )
+      return {
+        code: 'RETIRED_TARGET',
+        subject: patch.recordType,
+        expected: { kind: patch.kind, entity: patch.recordType },
+        observed: outcome.message,
+      };
+    return {
+      code: 'INCOMPATIBLE_TYPE',
+      subject: patch.recordType,
+      expected: { recordType: patch.recordType, child: patch.child },
+      observed: outcome.message,
+    };
+  }
   // TIME-CLOCK slice 1: the recorded IDs replay verbatim; a retired record
   // type is absent, and anything else the apply refused is a changed
   // contract (its block, or the rules this member supersedes).

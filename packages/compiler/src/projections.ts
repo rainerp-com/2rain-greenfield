@@ -1624,6 +1624,10 @@ function operationCatalogPayload(
         ...('lineStock' in operation && operation.lineStock
           ? { lineStock: operation.lineStock }
           : {}),
+        // BOM-3a: "Lines can contain another list" (structure/v1).
+        ...('structure' in operation && operation.structure
+          ? { structure: operation.structure }
+          : {}),
         // TIME-CLOCK: the block's Clock in or Clock out binding.
         ...('timeClock' in operation && operation.timeClock
           ? { timeClock: operation.timeClock }
