@@ -95,6 +95,8 @@ export interface DerivedDecimalDeclaration {
 /** G13: what an aggregate computes over its counted children. */
 export type AggregateOperator = 'sum' | 'count' | 'min' | 'max';
 export const AGGREGATE_OPERATORS = ['sum', 'count', 'min', 'max'] as const;
+/** TIME-TOTALS-1: an hours total keeps at most four decimal places. */
+export const MAXIMUM_TIME_TOTAL_SCALE = 4;
 /** G13: the largest whole-number shift a window bound may declare. */
 export const MAXIMUM_WINDOW_SHIFT = 527_040;
 
@@ -124,9 +126,17 @@ export interface RollupDeclaration {
   readonly label: string;
   /**
    * The children: the lines of one parent-scoped relation, or (G13) the
-   * records that point at this one through a declared link.
+   * records that point at this one through a declared link. Absent only for
+   * a total over the record's own clocked time (`source`, TIME-TOTALS-1).
    */
-  readonly relationId: string;
+  readonly relationId?: string | undefined;
+  /**
+   * TIME-TOTALS-1 (FAB-GAPS-3 F4): the closed time entries clocked on this
+   * record, in place of `relationId`; `sum` is hours, `count` is entries.
+   */
+  readonly source?: { readonly kind: 'timeEntries' } | undefined;
+  /** TIME-TOTALS-1: the hours' decimal places (0-4); a time source only. */
+  readonly scale?: number | undefined;
   readonly operator: AggregateOperator;
   /** The child field summed or compared; a count names none (G13). */
   readonly aggregandFieldId?: string | undefined;
@@ -425,7 +435,9 @@ export function lineTotalsSchemas(
     fieldId: canonicalId,
     entityId: canonicalId,
     label,
-    relationId: canonicalId,
+    relationId: canonicalId.optional(),
+    source: z.strictObject({ kind: z.literal('timeEntries') }).optional(),
+    scale: z.int().min(0).max(MAXIMUM_TIME_TOTAL_SCALE).optional(),
     operator: z.enum(AGGREGATE_OPERATORS),
     aggregandFieldId: canonicalId.optional(),
     maximumLines: z.int().min(1).max(100_000),
