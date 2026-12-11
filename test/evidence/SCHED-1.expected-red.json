@@ -88,7 +88,7 @@
         {
           "file": "test/unit/calendar-recurrence.test.ts",
           "name": "words: the rule in a line, the preview and the refusal sentences",
-          "expected": "the preview shows the governing version’s wall time"
+          "expected": "the preview shows the governing version\u2019s wall time"
         }
       ]
     },
@@ -278,7 +278,79 @@
         {
           "file": "test/unit/calendar-recurrence.test.ts",
           "name": "F7: the caller cuts the tenant default at the override (0073 business_calendar_at); the list is taken as given",
-          "expected": "the CalendarVersion contract states the caller’s cut"
+          "expected": "the CalendarVersion contract states the caller\u2019s cut"
+        }
+      ]
+    },
+    {
+      "name": "sched-1-fu-namespace-import",
+      "claim": "Follow-up: the no-caller guard (claim 8) catches a namespace import of the package.",
+      "file": "test/unit/calendar-recurrence.test.ts",
+      "original": "if (outside.startsWith('*')) return true; // namespace",
+      "replacement": "if (outside.startsWith('\\u0000')) return true; // namespace",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^(?:import guard: a namespace import of the package is an import)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "import guard: a namespace import of the package is an import",
+          "expected": "import * as model from '@north-star/canonical-model';"
+        }
+      ]
+    },
+    {
+      "name": "sched-1-fu-default-plus-named",
+      "claim": "Follow-up: the no-caller guard catches a default import, alone or with named imports, of the package.",
+      "file": "test/unit/calendar-recurrence.test.ts",
+      "original": "if (/^[\\w$]/u.test(outside)) return true; // default, alone or with named",
+      "replacement": "if (/^\\u0000/u.test(outside)) return true; // default, alone or with named",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^(?:import guard: a default plus named import of the package is an import)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "import guard: a default plus named import of the package is an import",
+          "expected": "import model, { Money } from '@north-star/canonical-model';"
+        }
+      ]
+    },
+    {
+      "name": "sched-1-fu-require",
+      "claim": "Follow-up: the no-caller guard catches require() of the module or the package.",
+      "file": "test/unit/calendar-recurrence.test.ts",
+      "original": "if (requireSpecifier !== undefined)",
+      "replacement": "if (requireSpecifier === 'never')",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^(?:import guard: require\\(\\) of the module or the package is an import)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "import guard: require() of the module or the package is an import",
+          "expected": "const m = require('@north-star/canonical-model');"
+        }
+      ]
+    },
+    {
+      "name": "sched-1-fu-type-only-allowed",
+      "claim": "Follow-up: the guard allows a type-only import of CalendarVersion (SCHED-2a needs it).",
+      "file": "test/unit/calendar-recurrence.test.ts",
+      "original": "typeOnly && TYPE_ONLY_NAMES.has(name);",
+      "replacement": "typeOnly && TYPE_ONLY_NAMES.has(name) && name === '';",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^(?:import guard: a type-only import of CalendarVersion is allowed, any other use is not)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "import guard: a type-only import of CalendarVersion is allowed, any other use is not",
+          "expected": "import type { CalendarVersion } from '@north-star/canonical-model';"
         }
       ]
     }

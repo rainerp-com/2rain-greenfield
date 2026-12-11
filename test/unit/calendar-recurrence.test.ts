@@ -928,6 +928,56 @@ test('F6: the preview count is clamped to 1-10', () => {
   assert.equal(preview(Number.NaN).split(', ').length, 3);
 });
 
+test('import guard: a namespace import of the package is an import', () => {
+  for (const importing of [
+    "import * as model from '@north-star/canonical-model';",
+    "export * as model from '@north-star/canonical-model';",
+    "import type * as model from '@north-star/canonical-model';",
+  ])
+    assert.equal(importsCalendarRecurrence(importing), true, importing);
+  assert.equal(
+    importsCalendarRecurrence("import * as p from 'node:path';"),
+    false,
+    'a namespace import of another module is not one',
+  );
+});
+
+test('import guard: a default plus named import of the package is an import', () => {
+  for (const importing of [
+    "import model, { Money } from '@north-star/canonical-model';",
+    "import model, * as all from '@north-star/canonical-model';",
+  ])
+    assert.equal(importsCalendarRecurrence(importing), true, importing);
+});
+
+test('import guard: require() of the module or the package is an import', () => {
+  for (const importing of [
+    "const m = require('@north-star/canonical-model');",
+    "const { calendarRecurrence } = require('../../canonical-model/src/calendar-recurrence.js');",
+  ])
+    assert.equal(importsCalendarRecurrence(importing), true, importing);
+  assert.equal(
+    importsCalendarRecurrence("const fs = require('node:fs');"),
+    false,
+    'require() of another module is not one',
+  );
+});
+
+test('import guard: a type-only import of CalendarVersion is allowed, any other use is not', () => {
+  for (const allowed of [
+    "import type { CalendarVersion } from '@north-star/canonical-model';",
+    "import { type CalendarVersion } from '@north-star/canonical-model';",
+    "import type { CalendarVersion } from '../../canonical-model/src/calendar-recurrence.js';",
+  ])
+    assert.equal(importsCalendarRecurrence(allowed), false, allowed);
+  for (const refused of [
+    "import { CalendarVersion } from '@north-star/canonical-model';",
+    "import type { CalendarVersion, CalendarRecurrenceRule } from '@north-star/canonical-model';",
+    "import { type CalendarVersion, calendarRecurrence } from '@north-star/canonical-model';",
+  ])
+    assert.equal(importsCalendarRecurrence(refused), true, refused);
+});
+
 test('nothing running reads the rule yet: no production source outside canonical-model imports it', () => {
   // SCHED-1 adds a pure function only. Existing companies see no change
   // because no runtime, provider, API or web source calls it; SCHED-2a is
@@ -972,31 +1022,61 @@ const MODULE_NAMES = new Set(
   ),
 );
 
+/** Names a caller may import as a type only: the contract SCHED-2a's adapter fills. */
+const TYPE_ONLY_NAMES = new Set(['CalendarVersion']);
+
 /**
- * Whether a source imports the calendar-recurrence module: a static or
- * dynamic import of its path, or a named import of one of its exports from
- * the canonical-model package. Text that merely mentions a name is not one.
+ * Whether a source imports the calendar-recurrence module: an import, export-from,
+ * dynamic import or require() of its path, or an import of the whole canonical-model
+ * package (namespace, default, default plus named, require()) or of one of the
+ * module's exports from it. A type-only import of CalendarVersion is allowed.
+ * Text that merely mentions a name is not an import.
  */
-function importsCalendarRecurrence(text: string): boolean {
-  const STATEMENT =
-    /\b(?:import|export)\s+(?:type\s+)?(?:\*(?:\s+as\s+\w+)?|\{([^}]*)\}|\w+)\s+from\s+['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/gu;
-  for (const match of text.matchAll(STATEMENT)) {
-    const specifier = match[2] ?? match[3]!;
-    if (/(?:^|\/)calendar-recurrence(?:\.[cm]?[jt]s)?$/u.test(specifier))
+function importsCalendarRecurrence(source: string): boolean {
+  const text = source
+    .replace(/\/\*[\s\S]*?\*\//gu, '')
+    .replace(/\/\/[^\n]*/gu, '');
+  const FORMS =
+    /\b(?:import|export)\s+(type\s+)?([\w\s,{}*$]*?)\s*\bfrom\s+['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)|\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/gu;
+  const isModulePath = (specifier: string): boolean =>
+    /(?:^|\/)calendar-recurrence(?:\.[cm]?[jt]s)?$/u.test(specifier);
+  for (const match of text.matchAll(FORMS)) {
+    const [
+      ,
+      typeKeyword,
+      clause,
+      fromSpecifier,
+      dynamicSpecifier,
+      requireSpecifier,
+    ] = match;
+    if (dynamicSpecifier !== undefined && isModulePath(dynamicSpecifier))
       return true;
-    if (specifier !== '@north-star/canonical-model' || match[1] === undefined)
-      continue;
-    const imported = match[1]
-      .split(',')
-      .map(
-        (part) =>
-          part
-            .trim()
-            .replace(/^type\s+/u, '')
-            .split(/\s+as\s+/u)[0]!,
+    if (requireSpecifier !== undefined)
+      if (
+        isModulePath(requireSpecifier) ||
+        requireSpecifier === '@north-star/canonical-model'
       )
-      .filter((name) => name !== '');
-    if (imported.some((name) => MODULE_NAMES.has(name))) return true;
+        return true;
+    if (fromSpecifier === undefined) continue;
+    const fromPath = isModulePath(fromSpecifier);
+    if (!fromPath && fromSpecifier !== '@north-star/canonical-model') continue;
+    const braces = /\{([^}]*)\}/u.exec(clause!);
+    // Anything outside the braces is a namespace or a default: the whole module.
+    const outside = clause!.replace(/\{[^}]*\}/u, '').replace(/[\s,]/gu, '');
+    if (outside.startsWith('*')) return true; // namespace
+    if (/^[\w$]/u.test(outside)) return true; // default, alone or with named
+    const names = (braces?.[1] ?? '')
+      .split(',')
+      .map((part) => part.trim())
+      .filter((part) => part !== '')
+      .map((part) => ({
+        name: part.replace(/^type\s+/u, '').split(/\s+as\s+/u)[0]!,
+        typeOnly: typeKeyword !== undefined || /^type\s/u.test(part),
+      }));
+    const allowed = ({ name, typeOnly }: (typeof names)[number]): boolean =>
+      typeOnly && TYPE_ONLY_NAMES.has(name);
+    if (fromPath && !(names.length > 0 && names.every(allowed))) return true;
+    if (names.some((n) => MODULE_NAMES.has(n.name) && !allowed(n))) return true;
   }
   return false;
 }
