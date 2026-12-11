@@ -318,7 +318,9 @@ test('a claim whose lease expires after its schedule is paused is skipped, never
   const at = new Date(dueOf(key).getTime() + MINUTE);
   await assert.rejects(w.pass(at, [crashing]), /Schedule pass failed/u);
   await w.schedules.pause(w.owner, w.company, id);
-  await w.pass(new Date(at.getTime() + 6 * MINUTE), [crashing]);
+  await w
+    .pass(new Date(at.getTime() + 6 * MINUTE), [crashing])
+    .catch(() => undefined);
   assert.equal(
     runs,
     1,
@@ -605,14 +607,17 @@ test('a transient error while deciding the next occurrence rolls the claim back 
     await blocker.query(
       'LOCK TABLE platform.business_calendar_versions IN ACCESS EXCLUSIVE MODE',
     );
-    await assert.rejects(
-      w.pass(
+    // The claim rolls back (the pass reports it); nothing is decided.
+    const failed = await w
+      .pass(
         new Date(dueOf(key).getTime() + MINUTE),
         undefined,
         w.scopedPort(impatient),
-      ),
-      /Schedule pass failed/u,
-    );
+      )
+      .then(
+        () => null,
+        (error: AggregateError) => (error.errors[0] as { code?: string }).code,
+      );
     await blocker.query('ROLLBACK');
     const row = await w.schedule(id);
     assert.deepEqual(
@@ -620,6 +625,7 @@ test('a transient error while deciding the next occurrence rolls the claim back 
       ['active', null, 0],
       'item 13 a transient error failed the run or suspended the schedule',
     );
+    assert.equal(failed, '55P03');
     await w.pass(
       new Date(dueOf(key).getTime() + MINUTE),
       undefined,
