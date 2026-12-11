@@ -1153,6 +1153,7 @@ test(
                   [
                     'platform.ledger_apply_document_post(uuid,uuid,bigint,text,uuid,text,text,jsonb)',
                     'platform.ledger_document_company(uuid,text,uuid)',
+                    'platform.ledger_post_next_reversal()',
                     'north_star_internal.ledger_document_binding(uuid,text)',
                     'north_star_internal.ledger_release_projection(uuid,text)',
                     'north_star_internal.ledger_minor_units(numeric,smallint)',
@@ -1165,6 +1166,7 @@ test(
                 [
                   'north_star_runtime platform.ledger_apply_document_post(uuid,uuid,bigint,text,uuid,text,text,jsonb)',
                   'north_star_runtime platform.ledger_document_company(uuid,text,uuid)',
+                  'north_star_workflow_worker platform.ledger_post_next_reversal()',
                 ],
                 'a document-post function is executable beyond its grant',
               );
