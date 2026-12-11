@@ -14,7 +14,7 @@
 -- generalise X31's (stored and chained measures) and re-state its guards. The
 -- controls in test/evidence/P2P-2.expected-red.json, one mutation each, at a
 -- use site in this file unless named: source-line lock (p2p2-source-line-lock);
--- header proof (p2p2-header-proof); unit check (p2p2-unit-check); original
+-- header proof (p2p2-header-proof-state, p2p2-header-proof-xmin); unit check (p2p2-unit-check); original
 -- lookup (p2p2-original-lookup, p2p2-original-reduces); source and
 -- parent-archive floors (p2p2-source-floor, p2p2-parent-archive-floor); reader
 -- fence (p2p2-reader-fence), runtime grants (p2p2-reader-runtime-grants,
@@ -24,7 +24,11 @@
 -- contributor (p2p2-reader-unknown-contributor). The company predicate is the
 -- shared 0114 progress_company, controlled there (p2p2-company). Not
 -- controlled: the reader's NULL actor or company return, which ledger_may
--- refuses as well (it needs a company and the actor's membership).
+-- refuses as well (it needs a company and the actor's membership); on the
+-- chain path, PROGRESS_LINES_REQUIRED (no line on any declared link),
+-- PROGRESS_QUANTITY_INVALID (a line quantity that is not positive), and the
+-- source floor's coherence arm (live rows whose unit or source parent no longer
+-- match the source line).
 
 ALTER TABLE platform.progress_allocations ADD COLUMN reduces boolean NOT NULL DEFAULT false;
 ALTER TABLE platform.progress_allocations DROP CONSTRAINT progress_allocations_check;

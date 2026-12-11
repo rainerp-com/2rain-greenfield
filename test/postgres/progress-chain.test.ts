@@ -570,23 +570,62 @@ for (const names of CHAINS)
             const credit = await post(kinds.credit, src, '4');
             // The credit's live original, rewritten as a consuming row of
             // the same link (sign and flag together, so the row is valid).
+            // TRAIN-8: the sign constraint is a second refusal of the same
+            // compensation; it is lifted for this subtest so the lookup's
+            // own reduces check is the only guard and a wrong match would
+            // be STORED (the assertion reads the stored rows).
             const admin = await pool.connect();
+            const sign = (
+              await admin.query<{ def: string }>(
+                "SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname='progress_allocations_sign' AND conrelid='platform.progress_allocations'::regclass",
+              )
+            ).rows[0]!.def;
+            let originalId: string | undefined;
             try {
+              await admin.query(
+                'ALTER TABLE platform.progress_allocations DROP CONSTRAINT progress_allocations_sign',
+              );
               await admin.query('SET session_replication_role=replica');
-              const rewritten = await admin.query(
-                'UPDATE platform.progress_allocations SET quantity=-quantity, reduces=false WHERE target_header_id=$1 AND compensates IS NULL',
+              const rewritten = await admin.query<{ allocation_id: string }>(
+                'UPDATE platform.progress_allocations SET quantity=-quantity, reduces=false WHERE target_header_id=$1 AND compensates IS NULL RETURNING allocation_id',
                 [credit.recordId],
               );
               assert.equal(rewritten.rowCount, 1);
-            } finally {
+              originalId = rewritten.rows[0]!.allocation_id;
               await admin.query('RESET session_replication_role');
+              const refusal = await errorBody(move(credit, 'reopen'));
+              const stored = await admin.query(
+                'SELECT 1 FROM platform.progress_allocations WHERE compensates=$1',
+                [originalId],
+              );
+              assert.equal(
+                stored.rowCount,
+                0,
+                'a reduce undo stored a compensation of a consuming original',
+              );
+              assert.match(
+                refusal ?? '',
+                /PROGRESS_ORIGINAL_UNAVAILABLE/u,
+                'a reduce undo matched a consuming original',
+              );
+            } finally {
+              await admin.query('SET session_replication_role=replica');
+              if (originalId) {
+                await admin.query(
+                  'DELETE FROM platform.progress_allocations WHERE compensates=$1',
+                  [originalId],
+                );
+                await admin.query(
+                  'UPDATE platform.progress_allocations SET quantity=-quantity, reduces=true WHERE allocation_id=$1',
+                  [originalId],
+                );
+              }
+              await admin.query('RESET session_replication_role');
+              await admin.query(
+                `ALTER TABLE platform.progress_allocations ADD CONSTRAINT progress_allocations_sign ${sign}`,
+              );
               admin.release();
             }
-            assert.match(
-              (await errorBody(move(credit, 'reopen'))) ?? '',
-              /PROGRESS_ORIGINAL_UNAVAILABLE/u,
-              'a reduce undo matched a consuming original',
-            );
           },
         );
         await t.test(
@@ -624,6 +663,48 @@ for (const names of CHAINS)
               );
               await pool.query(
                 'DROP FUNCTION IF EXISTS public.progress_chain_unmove()',
+              );
+            }
+          },
+        );
+        await t.test(
+          'a bill whose header this transaction did not write cannot allocate' +
+            ' / ' +
+            label,
+          async () => {
+            // TRAIN-8 (P2P-2 confirm 2, item 7): the header keeps its counted
+            // state and revision, but its current version is rewritten inside a
+            // subtransaction after the move, so its xmin is not this
+            // transaction's id. Only the same-transaction xmin clause refuses.
+            const src = await order();
+            await post(kinds.receive, src, '10');
+            const d = await draft(kinds.bill, src, '1');
+            const stateColumn = physicalNameFor(
+              'column',
+              id('derived_state_field', 'machine.' + kinds.bill),
+            );
+            await pool.query(`CREATE FUNCTION public.progress_chain_rewrite() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN
+              BEGIN
+                UPDATE ${table(kinds.bill)} SET ${stateColumn}=${stateColumn} WHERE record_id=TG_ARGV[0]::uuid;
+              EXCEPTION WHEN others THEN RAISE;
+              END;
+              RETURN NEW; END $$`);
+            try {
+              await pool.query(
+                `CREATE TRIGGER progress_chain_rewrite AFTER INSERT ON platform.semantic_operation_receipts FOR EACH ROW WHEN (NEW.action_id='${id('operation', kinds.bill + '_action_issue')}') EXECUTE FUNCTION public.progress_chain_rewrite('${d.recordId}')`,
+              );
+              assert.match(
+                (await errorBody(move(d, 'issue'))) ?? '',
+                /PROGRESS_HEADER_UNPROVEN/u,
+                'a bill this transaction did not write allocated quantity',
+              );
+              assert.equal((await nets(src)).billed, undefined);
+            } finally {
+              await pool.query(
+                'DROP TRIGGER IF EXISTS progress_chain_rewrite ON platform.semantic_operation_receipts',
+              );
+              await pool.query(
+                'DROP FUNCTION IF EXISTS public.progress_chain_rewrite()',
               );
             }
           },

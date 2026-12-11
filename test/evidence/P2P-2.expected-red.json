@@ -615,11 +615,11 @@
       ]
     },
     {
-      "name": "p2p2-header-proof",
-      "claim": "Confirm item 2: the chain path allocates only for a header this transaction moved into the counted state (PROGRESS_HEADER_UNPROVEN).",
+      "name": "p2p2-header-proof-state",
+      "claim": "Confirm item 2 (TRAIN-8 split): the chain path allocates only for a header in the counted state (PROGRESS_HEADER_UNPROVEN).",
       "file": "db/migrations/0149_progress_chain.sql",
       "original": "AND revision=$4 AND %I=$5 AND archived_at IS NULL AND xmin=pg_current_xact_id()::text::xid",
-      "replacement": "AND revision=$4 AND %I IS NOT NULL AND $5::text IS NOT NULL AND archived_at IS NULL",
+      "replacement": "AND revision=$4 AND %I IS NOT NULL AND $5::text IS NOT NULL AND archived_at IS NULL AND xmin=pg_current_xact_id()::text::xid",
       "test": {
         "files": ["test/postgres/progress-chain.test.ts"]
       },
@@ -633,6 +633,28 @@
           "file": "test/postgres/progress-chain.test.ts",
           "name": "a bill without a moved header cannot allocate / fabricator chain",
           "expected": "a bill outside its counted state allocated quantity"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-header-proof-xmin",
+      "claim": "P2P-2 confirm 2 item 7 (TRAIN-8): the chain path allocates only for a header whose current version this transaction wrote (PROGRESS_HEADER_UNPROVEN).",
+      "file": "db/migrations/0149_progress_chain.sql",
+      "original": "AND revision=$4 AND %I=$5 AND archived_at IS NULL AND xmin=pg_current_xact_id()::text::xid",
+      "replacement": "AND revision=$4 AND %I=$5 AND archived_at IS NULL",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a bill whose header this transaction did not write cannot allocate / sales chain",
+          "expected": "a bill this transaction did not write allocated quantity"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a bill whose header this transaction did not write cannot allocate / fabricator chain",
+          "expected": "a bill this transaction did not write allocated quantity"
         }
       ]
     },
@@ -670,7 +692,7 @@
     },
     {
       "name": "p2p2-original-reduces",
-      "claim": "Confirm item 2: an undo never compensates an original of the other kind (consuming vs reduce) (PROGRESS_ORIGINAL_UNAVAILABLE).",
+      "claim": "Confirm item 2: an undo never compensates an original of the other kind (consuming vs reduce); with the sign constraint lifted the wrong compensation would be stored (PROGRESS_ORIGINAL_UNAVAILABLE).",
       "file": "db/migrations/0149_progress_chain.sql",
       "original": "OR original.unit_id IS DISTINCT FROM leg->>'unit'\n        OR original.reduces IS DISTINCT FROM (leg->>'reduces')::boolean",
       "replacement": "OR original.unit_id IS DISTINCT FROM leg->>'unit'",
@@ -681,12 +703,12 @@
         {
           "file": "test/postgres/progress-chain.test.ts",
           "name": "a reduce undo never matches a consuming original / sales chain",
-          "expected": "a reduce undo matched a consuming original"
+          "expected": "a reduce undo stored a compensation of a consuming original"
         },
         {
           "file": "test/postgres/progress-chain.test.ts",
           "name": "a reduce undo never matches a consuming original / fabricator chain",
-          "expected": "a reduce undo matched a consuming original"
+          "expected": "a reduce undo stored a compensation of a consuming original"
         }
       ]
     },
