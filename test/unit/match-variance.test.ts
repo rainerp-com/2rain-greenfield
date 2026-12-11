@@ -273,7 +273,11 @@ test('the expected price is the order net of its discount; the charge is net of 
     2700n,
     'the order discount was ignored',
   );
-  assert.equal(result.outcome, 'within');
+  assert.equal(
+    result.outcome,
+    'within',
+    'equal net prices held at zero tolerance',
+  );
   const discounted = evaluated(
     doc([goods('a', '3', '10.00', '9.00', { discountPercent: '10' })]),
   );

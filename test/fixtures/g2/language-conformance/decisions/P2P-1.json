@@ -1,0 +1,19 @@
+{
+  "packet": "P2P-1",
+  "rationale": {
+    "unobserved": "P2P-1 adds documentMatches (how an issued document's lines match their order and delivery lines). No first-party sample declares one until P2P-11; the shared binder, the Customize member and the pure engine are exercised on two tenant-built families, one purchasing-shaped and one sales-shaped (test/unit/document-match-customize.test.ts, test/unit/match-variance.test.ts)."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentMatches.$presence",
+    "authoredLanguage:$.documentMatches[].delivery.$presence",
+    "authoredLanguage:$.documentMatches[].delivery.unitCostFieldId.$presence",
+    "authoredLanguage:$.documentMatches[].line.classFieldId.$presence",
+    "authoredLanguage:$.documentMatches[].line.discountFieldId.$presence",
+    "authoredLanguage:$.documentMatches[].line.unitFieldId.$presence",
+    "authoredLanguage:$.documentMatches[].order.discountFieldId.$presence",
+    "authoredLanguage:$.documentMatches[].order.unitFieldId.$presence",
+    "authoredLanguage:$.documentMatches[].priceBasis",
+    "authoredLanguage:$.documentMatches[].schemaVersion",
+    "authoredLanguage:$.documentMatches[].twoWayClasses.$presence"
+  ]
+}

@@ -507,7 +507,9 @@ const orderMatch = (() => {
       unitPriceFieldId: d.line.unitPriceFieldId,
       discountFieldId: d.line.discountFieldId,
     },
-    order: d.order,
+    order: Object.fromEntries(
+      Object.entries(d.order).filter(([key]) => key !== 'unitFieldId'),
+    ),
     priceBasis: 'order',
     deciderPermissionId: d.deciderPermissionId,
   };

@@ -17,6 +17,13 @@ export const DOCUMENT_MATCH_TARGET_CAPABILITY =
  * types one. Everything the rule names is checked by the shared binder
  * (`bindDocumentMatches`) when the candidate compiles.
  */
+/** A copy without keys whose value is absent (the stored rule is canonical JSON). */
+function defined(value: object): Json {
+  return Object.fromEntries(
+    Object.entries(value).filter(([, entry]) => entry !== undefined),
+  );
+}
+
 export function declareDocumentMatch(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'declareDocumentMatch' }>,
@@ -55,10 +62,10 @@ export function declareDocumentMatch(
       matchId: `${namespace}:match.${local}`,
       version: 1,
       entityId,
-      line: { ...patch.line },
-      order: { ...patch.order },
+      line: defined(patch.line),
+      order: defined(patch.order),
       ...(patch.delivery !== undefined
-        ? { delivery: { ...patch.delivery } }
+        ? { delivery: defined(patch.delivery) }
         : {}),
       priceBasis: patch.priceBasis,
       ...(patch.twoWayClasses !== undefined

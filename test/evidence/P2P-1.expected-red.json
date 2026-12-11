@@ -1,0 +1,218 @@
+{
+  "version": 1,
+  "packet": "P2P-1",
+  "entries": [
+    {
+      "name": "p2p1-variance-from-rounded-lines",
+      "claim": "I1: a line variance is its charged amount less its expected amount, both rounded once; never the unit difference times quantity.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "    const varianceMinor = chargedMinor - expectedMinor;\n",
+      "replacement": "    const varianceMinor = ((n: bigint, d: bigint) => (n < 0n ? -roundRatio(-n, d) : roundRatio(n, d)))((netUnit(unitPrice, discount).n * netUnit(expectedUnit, expectedDiscount).d - netUnit(expectedUnit, expectedDiscount).n * netUnit(unitPrice, discount).d) * quantity.coefficient * pow10(input.moneyScale), netUnit(unitPrice, discount).d * netUnit(expectedUnit, expectedDiscount).d * pow10(quantity.scale));\n",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "I1: a variance is charged minus expected line amounts, both rounded, never the unit difference times quantity",
+          "expected": "the variance came from the unit difference"
+        },
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "property: 10,000 random documents agree with the oracle line by line, and the sum identity holds exactly",
+          "expected": "variance l"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-price-limit-strict",
+      "claim": "Tolerance 0 holds any difference and passes equal prices; a difference exactly at the limit is within (amendment 5).",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "      abs(difference) * 100n * pow10(pricePercent.scale) >\n",
+      "replacement": "      abs(difference) * 100n * pow10(pricePercent.scale) >=\n",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "I3: a 4.00% difference holds beyond 2% and passes within 5%; exactly at the limit passes",
+          "expected": "a difference exactly at the limit held"
+        },
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "tolerance off is not tolerance zero: null never holds, 0 holds any difference, equal prices always pass",
+          "expected": "a zero price tolerance held equal prices"
+        },
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "the expected price is the order net of its discount; the charge is net of its own; tax never enters",
+          "expected": "equal net prices held at zero tolerance"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-favourable-setting",
+      "claim": "With favourable holds off, a variance below expectation never holds a document.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "    const counts = !favourable || tolerance.holdFavourable;\n",
+      "replacement": "    const counts = true;\n",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "a favourable variance holds by default and passes when the owner turns it off",
+          "expected": "a favourable-only variance held"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-expected-zero-holds",
+      "claim": "An expected unit of 0 charged at any price always holds (amendment 6).",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "      if (charged.n !== 0n || varianceMinor !== 0n) held.push('expectedZero');\n",
+      "replacement": "      void varianceMinor;\n",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "an expected unit of 0 holds any charge, even with every limit off; free and charged free pass",
+          "expected": "free goods were charged without a hold"
+        },
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "property: 10,000 random documents agree with the oracle line by line, and the sum identity holds exactly",
+          "expected": "hold l"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-expected-net-of-discount",
+      "claim": "The expected price is the order line's price net of its discount (amendment 6).",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "        ? percent(line.order.discountPercent)\n",
+      "replacement": "        ? percent(null)\n",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "the expected price is the order net of its discount; the charge is net of its own; tax never enters",
+          "expected": "the order discount was ignored"
+        },
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "property: 10,000 random documents agree with the oracle line by line, and the sum identity holds exactly",
+          "expected": "expected l"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-delivery-currency",
+      "claim": "A delivery in another currency than the document refuses MATCH_CURRENCY_MISMATCH (amendment 6).",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "      (delivery !== null && delivery.currency !== input.currency)\n",
+      "replacement": "      false\n",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "a refusal is not a variance: a missing source, another currency or unit, or a quantity over the cap",
+          "expected": "the engine evaluated a document it must refuse"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-quantity-over-cap",
+      "claim": "I4: a line over its remaining cap refuses MATCH_QUANTITY_OVER_CAP; it is never a variance.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "        quantity.coefficient * pow10(scale - quantity.scale) >\n",
+      "replacement": "        0n >\n",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "a refusal is not a variance: a missing source, another currency or unit, or a quantity over the cap",
+          "expected": "the engine evaluated a document it must refuse"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-digest-tolerance-revision",
+      "claim": "I3: the variance digest binds the tolerance revision, so a tolerance edit makes an approval stale.",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "        toleranceRevision: input.tolerance.revision,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "the digest binds what is approved: an edited price, quantity or tolerance moves it; line order does not",
+          "expected": "a tolerance edit kept the approved digest"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-allowance-before-closure",
+      "claim": "I2: the over-receipt allowance is on the ordered quantity before a closure (100, closed 10, 5%: 95).",
+      "file": "packages/canonical-model/src/match-variance.ts",
+      "original": "    (quantity.coefficient * pct.coefficient * pow10(scale)) /\n    (pow10(quantity.scale) * pow10(pct.scale) * 100n);\n",
+      "replacement": "    ((at(quantity) - at(shut)) * pct.coefficient) /\n    (pow10(pct.scale) * 100n);\n",
+      "test": {
+        "files": ["test/unit/match-variance.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/match-variance.test.ts",
+          "name": "receiptCap: the allowance is on the ordered quantity, floored to scale, before a closure",
+          "expected": "the allowance was taken after the closure"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-order-company-wall",
+      "claim": "I10: a match rule never names an order line or order outside the company wall.",
+      "file": "packages/canonical-model/src/document-match.ts",
+      "original": "        companyOwned(r.targetEntity.targetId),\n",
+      "replacement": "        true,\n",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "I10: an order line outside the company wall is refused",
+          "expected": "the binder accepted a rule it must refuse"
+        }
+      ]
+    },
+    {
+      "name": "p2p1-delivery-same-quantity",
+      "claim": "A matched line consumes its delivery with the quantity it charges for (one quantity, no second count).",
+      "file": "packages/canonical-model/src/document-match.ts",
+      "original": "      if (link.quantityField !== line.quantityFieldId)\n",
+      "replacement": "      if (false)\n",
+      "test": {
+        "files": ["test/unit/document-match-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/document-match-customize.test.ts",
+          "name": "the binder refuses by name what the engine could not evaluate exactly",
+          "expected": "the binder accepted a rule it must refuse"
+        }
+      ]
+    }
+  ]
+}
