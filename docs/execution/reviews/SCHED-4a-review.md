@@ -8,7 +8,7 @@ Money arithmetic: none in this packet (no amounts stored or computed). Owner rul
 rights): nothing here acts for a holder; the write is worker-role only and gated on the recipient's live rights. No conflict.
 Fixes 1, 3, 4, 5 are small (one SQL line, tests, controls); 2 is a decision to take before this migration lands.
 
-1. db/migrations/0141_schedule_inbox_channel.sql:18-21 — the CHECK does not require template or subject_kind; claim 1
+1. db/migrations/0144_schedule_inbox_channel.sql:18-21 — the CHECK does not require template or subject_kind; claim 1
    ("requires every schedule column") is false. `subject_kind IN (...)`, `template ~ ...` and `length(template)<=64`
    yield NULL on a NULL input; the schedule branch becomes NULL, the discussion branch false, and a CHECK that
    evaluates to NULL passes. Example: INSERT ... channel='schedule/v1', schedule_id, occurrence_key, subject_id set,
@@ -17,7 +17,7 @@ Fixes 1, 3, 4, 5 are small (one SQL line, tests, controls); 2 is a decision to t
    wrong refusal); a NULL kind is stopped by readable() falling through. Fix: add `subject_kind IS NOT NULL AND
    template IS NOT NULL` to the schedule branch; add a test inserting each NULL and a control removing the guard.
 
-2. db/migrations/0141_schedule_inbox_channel.sql:23-24, :62-66 — the once-key (schedule, occurrence, recipient) cannot
+2. db/migrations/0144_schedule_inbox_channel.sql:23-24, :62-66 — the once-key (schedule, occurrence, recipient) cannot
    carry what the design needs on one occurrence. Design 4.3: a recipient who lost access is withheld and "the holder
    notified"; amendment 32: suspension and missed-run notices go to owners through this same channel. Example: Maria
    holds a Monday report schedule and is a recipient. RB-10 delivers her 'delivery' entry for 2027-01-04; Sam is
@@ -50,13 +50,13 @@ Fixes 1, 3, 4, 5 are small (one SQL line, tests, controls); 2 is a decision to t
    e. Company scope is asserted only against an empty company (:216-220, east has no rows and Maria no membership).
       Give Maria membership and an entry in east and assert west's page does not list it.
 
-5. db/migrations/0141_schedule_inbox_channel.sql:74-80, :86 — a cursor entry that was archived or became unreadable
+5. db/migrations/0144_schedule_inbox_channel.sql:74-80, :86 — a cursor entry that was archived or became unreadable
    ends paging silently. Example: Maria has 30 entries, reads page 1, archives its last entry, asks for the next page
    with before=that id: cursor_entry is empty, `entry_number < NULL`, zero rows; five older entries are unreachable
    until she reloads from the top. Copied from 0066:174-180, so it is a pattern defect, but new here. Fix: resolve the
    cursor by owner and id only (tenant, env, company, recipient, channel, entry_id); the row is her own, nothing leaks.
 
-6. db/migrations/0141_schedule_inbox_channel.sql:53 vs record claim 2 — "a replay returns delivered on the same row" is
+6. db/migrations/0144_schedule_inbox_channel.sql:53 vs record claim 2 — "a replay returns delivered on the same row" is
    not always true. Example: entry delivered, the worker's lease expires, Maria loses the report, the handler re-runs:
    the call returns 'withheld' although her row exists (hidden by the live read). A consumer that stores the outcome
    (RB-10 schedule_deliveries) would flip delivered -> withheld on retry. Fix: reword claim 2, or check for the

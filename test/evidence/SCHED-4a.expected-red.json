@@ -5,7 +5,7 @@
     {
       "name": "sched4a-recipient-only",
       "claim": "K1: a schedule entry is listed, opened, counted and marked only by its recipient.",
-      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "file": "db/migrations/0144_schedule_inbox_channel.sql",
       "original": "    AND n.recipient_id=north_star_internal.address_principal()\n",
       "replacement": "",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "sched4a-live-subject",
       "claim": "K2: an entry whose subject the recipient can no longer read is hidden at once, not at the next delivery.",
-      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "file": "db/migrations/0144_schedule_inbox_channel.sql",
       "original": "    AND north_star_internal.schedule_inbox_readable(c,n.subject_kind,n.subject_id,n.recipient_id) -- live\n",
       "replacement": "    AND true -- live\n",
       "test": {
@@ -49,7 +49,7 @@
     {
       "name": "sched4a-live-membership",
       "claim": "K3: a person whose company membership is revoked sees none of that company's scheduled entries.",
-      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "file": "db/migrations/0144_schedule_inbox_channel.sql",
       "original": "  IF NOT north_star_internal.inbox_member(c,person) THEN RETURN false; END IF;\n",
       "replacement": "",
       "test": {
@@ -66,7 +66,7 @@
     {
       "name": "sched4a-write-withholds",
       "claim": "K4: a recipient who may not see the subject gets no entry, and the outcome says withheld, not delivered.",
-      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "file": "db/migrations/0144_schedule_inbox_channel.sql",
       "original": "  IF NOT north_star_internal.schedule_inbox_readable(c,kind,subject,recipient) THEN RETURN 'withheld'; END IF;\n",
       "replacement": "",
       "test": {
@@ -93,7 +93,7 @@
     {
       "name": "sched4a-one-subject-per-occurrence",
       "claim": "K5: a replay for the same occurrence, recipient and kind cannot swap the subject behind an existing entry.",
-      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "file": "db/migrations/0144_schedule_inbox_channel.sql",
       "original": "      RAISE EXCEPTION 'inbox.occurrenceConflict'; END IF;",
       "replacement": "      NULL; END IF;",
       "test": {
@@ -110,7 +110,7 @@
     {
       "name": "sched4a-discussion-shape",
       "claim": "K6: a discussion entry without a message is still refused (amendment 21).",
-      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "file": "db/migrations/0144_schedule_inbox_channel.sql",
       "original": "(channel='staffDiscussion/v1' AND thread_id IS NOT NULL AND message_id IS NOT NULL",
       "replacement": "(channel='staffDiscussion/v1' AND thread_id IS NOT NULL",
       "test": {
@@ -127,7 +127,7 @@
     {
       "name": "sched4a-schedule-columns-required",
       "claim": "F1: a schedule entry without a subject kind or a template is refused by the CHECK, not passed by a NULL.",
-      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "file": "db/migrations/0144_schedule_inbox_channel.sql",
       "original": "    AND subject_kind IS NOT NULL AND template IS NOT NULL\n",
       "replacement": "",
       "test": {
@@ -144,7 +144,7 @@
     {
       "name": "sched4a-template-pattern",
       "claim": "F3b: free text is refused as a template code.",
-      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "file": "db/migrations/0144_schedule_inbox_channel.sql",
       "original": "    AND template ~ '^[a-z]+\\.[a-zA-Z]+$'\n",
       "replacement": "",
       "test": {
@@ -161,7 +161,7 @@
     {
       "name": "sched4a-kind-in-once-key",
       "claim": "F2: a holder's notice and their delivery for the same run both land; the once-key includes the kind.",
-      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "file": "db/migrations/0144_schedule_inbox_channel.sql",
       "original": "occurrence_key,recipient_id,subject_kind)",
       "replacement": "occurrence_key,recipient_id)",
       "test": {
@@ -178,7 +178,7 @@
     {
       "name": "sched4a-once-key-unique",
       "claim": "F3c: the database refuses a second entry for one occurrence, recipient and kind, whoever writes.",
-      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "file": "db/migrations/0144_schedule_inbox_channel.sql",
       "original": "CREATE UNIQUE INDEX personal_inbox_schedule_once",
       "replacement": "CREATE INDEX personal_inbox_schedule_once",
       "test": {
@@ -195,7 +195,7 @@
     {
       "name": "sched4a-replay-stored-outcome",
       "claim": "F6: a replay returns the stored outcome; it is never rewritten to withheld by a later loss of access.",
-      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "file": "db/migrations/0144_schedule_inbox_channel.sql",
       "original": "    RETURN 'delivered'; END IF;",
       "replacement": "    RETURN CASE WHEN north_star_internal.schedule_inbox_readable(c,kind,subject,recipient) THEN 'delivered' ELSE 'withheld' END; END IF;",
       "test": {
@@ -212,7 +212,7 @@
     {
       "name": "sched4a-fan-out-bound",
       "claim": "F3a: fan-out per occurrence is bounded at 25 recipients.",
-      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "file": "db/migrations/0144_schedule_inbox_channel.sql",
       "original": "    RAISE EXCEPTION 'inbox.recipientLimit'; END IF;",
       "replacement": "    NULL; END IF;",
       "test": {
@@ -229,7 +229,7 @@
     {
       "name": "sched4a-runtime-cannot-deliver",
       "claim": "F4a: the staff runtime cannot plant schedule entries.",
-      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "file": "db/migrations/0144_schedule_inbox_channel.sql",
       "original": "GRANT EXECUTE ON FUNCTION platform.deliver_schedule_inbox_entry(uuid,uuid,date,text,uuid,text,uuid) TO north_star_workflow_worker;",
       "replacement": "GRANT EXECUTE ON FUNCTION platform.deliver_schedule_inbox_entry(uuid,uuid,date,text,uuid,text,uuid) TO north_star_workflow_worker, north_star_runtime;",
       "test": {
@@ -246,7 +246,7 @@
     {
       "name": "sched4a-worker-cannot-read",
       "claim": "F4a: the worker cannot read or mark a person's schedule inbox.",
-      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "file": "db/migrations/0144_schedule_inbox_channel.sql",
       "original": "platform.schedule_inbox_mark(uuid,uuid,text) TO north_star_runtime;",
       "replacement": "platform.schedule_inbox_mark(uuid,uuid,text) TO north_star_runtime, north_star_workflow_worker;",
       "test": {
@@ -263,7 +263,7 @@
     {
       "name": "sched4a-tenant-scope",
       "claim": "F4b: another tenant with the same company and person IDs sees nothing.",
-      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "file": "db/migrations/0144_schedule_inbox_channel.sql",
       "original": "  WHERE (n.tenant_id,n.environment_id,n.channel)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),'schedule/v1')\n",
       "replacement": "  WHERE n.channel='schedule/v1'\n",
       "test": {
@@ -280,7 +280,7 @@
     {
       "name": "sched4a-company-scope",
       "claim": "F4e: a member of two companies sees each company's entries only there.",
-      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "file": "db/migrations/0144_schedule_inbox_channel.sql",
       "original": "    AND n.company_id=c\n",
       "replacement": "",
       "test": {
@@ -297,7 +297,7 @@
     {
       "name": "sched4a-cursor-by-owner",
       "claim": "F5: an archived cursor entry does not end paging; older entries stay reachable.",
-      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "file": "db/migrations/0144_schedule_inbox_channel.sql",
       "original": "'schedule/v1',before_id)\n  )",
       "replacement": "'schedule/v1',before_id)\n      AND b.archived_at IS NULL\n  )",
       "test": {
@@ -314,7 +314,7 @@
     {
       "name": "sched4a-mark-live",
       "claim": "F4d: an entry whose subject the recipient lost cannot be marked.",
-      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "file": "db/migrations/0144_schedule_inbox_channel.sql",
       "original": " OR NOT EXISTS (SELECT FROM platform.schedule_inbox_entry(c,id))",
       "replacement": "",
       "test": {
@@ -331,7 +331,7 @@
     {
       "name": "sched4a-count-cap",
       "claim": "F4c: a hundred unread entries read 99+.",
-      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "file": "db/migrations/0144_schedule_inbox_channel.sql",
       "original": "true,100)",
       "replacement": "true,99)",
       "test": {

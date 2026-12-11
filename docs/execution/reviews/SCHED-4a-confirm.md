@@ -4,7 +4,7 @@ Read: origin/packet/SCHED-4a 57fe7108f (fix 0b81f48c1 + record 57fe7108f) agains
 Nothing executed (no PostgreSQL, no controls, no pnpm). All 19 controls traced by hand against the migration and test.
 
 Findings and ruling items, each checked in the code (not just the record):
-1. F1 fixed. db/migrations/0141_schedule_inbox_channel.sql:20 adds `subject_kind IS NOT NULL AND template IS NOT NULL`
+1. F1 fixed. db/migrations/0144_schedule_inbox_channel.sql:20 adds `subject_kind IS NOT NULL AND template IS NOT NULL`
    inside the CHECK; test/postgres/schedule-inbox.test.ts:432-445 inserts each NULL; control
    `sched4a-schedule-columns-required` removes the line and the NULL-kind insert is then accepted (declared message).
 2. F2 fixed as ruled. 0141:47-48 once-key now ends in subject_kind; the conflict lookup (:62-64) is per kind. Test
