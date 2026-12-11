@@ -68,3 +68,4 @@ export { STRUCTURE_APPLY_SENTENCES } from './apply/structure.js';
 export * from './time-clock.js';
 export * from './work-log.js';
 export * from './document-generation.js';
+export * from './learn-guide.js';
