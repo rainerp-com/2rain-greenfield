@@ -1049,7 +1049,7 @@ test("Booking's SQL emit maps exactly the seven stored states to the declared va
   assert.match(emit, new RegExp(`'${fact}'`, 'u'));
 });
 
-test('an open-item machine admits all nine bound moves, and offers every source for the chosen state', () => {
+test('an open-item machine admits all ten bound moves, and offers every source for the chosen state', () => {
   const { authored, bindings } = openItemAuthored();
   delete authored.staffRoles;
   const state = (suffix: string) =>
@@ -1143,7 +1143,8 @@ test('an open-item machine admits all nine bound moves, and offers every source 
   const expected = {
     open: ['draft', 'partially_settled', 'settled'],
     settled: ['draft', 'open', 'partially_settled'],
-    void: ['open'],
+    // ACCT-DOC-CORE: a zero-total item voids from settled.
+    void: ['open', 'settled'],
     partially_settled: ['open', 'settled'],
   };
   assert.deepEqual(

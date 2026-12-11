@@ -261,7 +261,7 @@
         },
         {
           "file": "test/unit/workflow-triggers.test.ts",
-          "name": "an open-item machine admits all nine bound moves, and offers every source for the chosen state",
+          "name": "an open-item machine admits all ten bound moves, and offers every source for the chosen state",
           "expected": "an uncovered machine edge refuses the entire machine"
         }
       ]
@@ -356,7 +356,7 @@
         },
         {
           "file": "test/unit/workflow-triggers.test.ts",
-          "name": "an open-item machine admits all nine bound moves, and offers every source for the chosen state",
+          "name": "an open-item machine admits all ten bound moves, and offers every source for the chosen state",
           "expected": "serving accepted an engine subscription at the generic transition floor"
         }
       ]
