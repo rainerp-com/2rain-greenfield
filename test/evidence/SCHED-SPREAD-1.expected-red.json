@@ -34,7 +34,7 @@
         {
           "file": "test/unit/schedule-spread.test.ts",
           "name": "golden A: daily 1,200.00 over 365 days pins all 13 lines",
-          "expected": "golden A lines must match the design table"
+          "expected": "January must be 55.89"
         }
       ]
     },

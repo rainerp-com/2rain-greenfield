@@ -81,6 +81,11 @@ test('golden A: daily 1,200.00 over 365 days pins all 13 lines', () => {
     start: '2027-01-15',
     endExclusive: '2028-01-15',
   });
+  assert.equal(
+    lines[0]!.amountMinor,
+    5589n,
+    'January must be 55.89 (17 days, the 31st inclusive)',
+  );
   assert.equal(sum(cents(lines)), 120000n, 'golden A must sum to 1,200.00');
   assert.deepEqual(
     lines.map((l) => [l.through, l.amountMinor, l.cumulativeMinor]),
