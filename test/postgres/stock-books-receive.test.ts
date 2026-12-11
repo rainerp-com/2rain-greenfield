@@ -382,6 +382,7 @@ test(
                   r.amount_minor,
                 ]),
                 [[parts[0]!.movement_id, 2, '1']],
+                'a booked movement did not open its own entitlement',
               );
               const [after] = await reconcile();
               assert.deepEqual(
@@ -390,7 +391,7 @@ test(
                   after!.first_movement,
                   after!.difference,
                 ],
-                [1n, null, '0'],
+                [1n, base!.first_movement, base!.difference],
               );
             },
           );
@@ -658,7 +659,8 @@ test(
                   after!.difference,
                   after!.first_movement,
                 ],
-                [600n, 600n, 0n, '0', null],
+                [600n, 600n, 0n, base!.difference, base!.first_movement],
+                'a released hold did not book its entitlement',
               );
             },
           );
@@ -836,11 +838,17 @@ test(
                 [COMPANY],
               );
               try {
-                const posted = await books.submit(full);
+                const posted = await books
+                  .submit(full)
+                  .catch((error: unknown) =>
+                    assert.fail(
+                      'a closed ledger day refused the stock: ' + String(error),
+                    ),
+                  );
                 assert.equal(
                   posted.outcome,
                   'succeeded',
-                  JSON.stringify(posted),
+                  'a closed ledger day refused the stock',
                 );
               } finally {
                 await db.query(
@@ -868,21 +876,24 @@ test(
               assert.equal(await claims(mirror.transaction_id), 0);
               // Retired at once: no bill can claim goods already reversed; GRNI waits for the release.
               const [heldNow] = await reconcile();
+              assert.equal(
+                BigInt(base!.entitlement_minor) -
+                  BigInt(heldNow!.entitlement_minor),
+                BigInt(source!.known_minor),
+                'a held mirror left the entitlement open',
+              );
               assert.deepEqual(
                 [
-                  BigInt(base!.entitlement_minor) -
-                    BigInt(heldNow!.entitlement_minor),
                   heldNow!.clearing_minor,
                   BigInt(heldNow!.held_minor) - BigInt(base!.held_minor),
                   heldNow!.first_movement,
                 ],
                 [
-                  BigInt(source!.known_minor),
                   base!.clearing_minor,
                   -BigInt(source!.known_minor),
-                  null,
+                  base!.first_movement,
                 ],
-                'a held mirror left the entitlement open',
+                'a held mirror did not hold its negated cents',
               );
               const { rows } = await release(mirror.transaction_id);
               assert.deepEqual(
@@ -916,8 +927,12 @@ test(
                   BigInt(after!.held_minor) - BigInt(base!.held_minor),
                   after!.first_movement,
                 ],
-                [...Array(4).fill(BigInt(source!.known_minor)), 0n, null],
-                'a held mirror left the entitlement open',
+                [
+                  ...Array(4).fill(BigInt(source!.known_minor)),
+                  0n,
+                  base!.first_movement,
+                ],
+                'a released mirror did not restore the original cents',
               );
             },
           );

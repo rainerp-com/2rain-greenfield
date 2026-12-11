@@ -16,6 +16,11 @@
           "file": "test/postgres/stock-books-receive.test.ts",
           "name": "a confirmed receipt books inventory and clearing to the cent",
           "expected": "the receipt did not book its cost once per document"
+        },
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "two half cents round once and the cent goes to the lower line id",
+          "expected": "the residual cent did not go to the lower line id"
         }
       ]
     },
@@ -49,6 +54,11 @@
         {
           "file": "test/postgres/stock-books-receive.test.ts",
           "name": "a closed ledger day commits stock and holds the journal with zero writer calls",
+          "expected": "a closed ledger day refused the stock"
+        },
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a held mirror retires the entitlement at once and books at release",
           "expected": "a closed ledger day refused the stock"
         }
       ]
@@ -84,6 +94,11 @@
           "file": "test/postgres/stock-books-receive.test.ts",
           "name": "a full reversal mirrors the stored entry penny for penny",
           "expected": "the reversal did not restore the original cents"
+        },
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a held mirror retires the entitlement at once and books at release",
+          "expected": "a held mirror did not hold its negated cents"
         }
       ]
     },
@@ -279,7 +294,7 @@
       "claim": "Claim 8 / finding 4: each booked receipt movement opens an entitlement for its own booked amount; their live sum equals the GRNI balance.",
       "file": "db/migrations/0141_stock_books_receive.sql",
       "original": "k.minor_delta::bigint,m.quantity_delta,m.item_id",
-      "replacement": "1,m.quantity_delta,m.item_id",
+      "replacement": "k.minor_delta::bigint+1,m.quantity_delta,m.item_id",
       "test": {
         "files": ["test/postgres/stock-books-receive.test.ts"]
       },
@@ -288,6 +303,26 @@
           "file": "test/postgres/stock-books-receive.test.ts",
           "name": "a confirmed receipt books inventory and clearing to the cent",
           "expected": "GRNI entitlements do not equal the clearing balance"
+        },
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "two half cents round once and the cent goes to the lower line id",
+          "expected": "a booked movement did not open its own entitlement"
+        },
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "an inactive designated account holds the journal until release",
+          "expected": "a released hold did not book its entitlement"
+        },
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a full reversal mirrors the stored entry penny for penny",
+          "expected": "the reversal did not restore the original cents"
+        },
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a held mirror retires the entitlement at once and books at release",
+          "expected": "a held mirror left the entitlement open"
         }
       ]
     },
