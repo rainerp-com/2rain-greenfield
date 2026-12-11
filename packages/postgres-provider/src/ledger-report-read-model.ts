@@ -33,6 +33,7 @@ import {
   setTransactionDeadline,
 } from './request-context.js';
 import { LEDGER_JOURNAL_READ_GRANT } from './ledger-capability-executor.js';
+import { statementReadModel } from './ledger-statement-read-model.js';
 
 const inquiryArgs = z.strictObject({
   asOf: z.iso.date().optional(),
@@ -209,9 +210,16 @@ async function sourceReference(
 }
 
 function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
+  const statements = statementReadModel(pool);
   return async (req) => {
     const { view, definition, arguments: args, result } = req;
     const model = definition.readModel;
+    // ACCT-STATEMENTS-1: profit and loss and balance sheet on the same binding.
+    if (
+      model?.binding === JOURNAL_INQUIRY_BINDING &&
+      (model.resultFields.profitLoss || model.resultFields.balanceSheet)
+    )
+      return statements(req);
     const scope = definition.legalEntityScope;
     const hidden = {
       ...result,

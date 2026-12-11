@@ -15,9 +15,14 @@ export function journalInquiryQueries(
     schemaVersion: 'v6',
   });
   const permissionId = reportPermissionId(namespace);
-  return ['trialBalance', 'generalLedger'].map((output, i) => {
-    const local =
-      i === 0 ? 'bookkeeping_trial_balance' : 'bookkeeping_gl_detail';
+  // ACCT-STATEMENTS-1 adds the profit and loss and the balance sheet as two more
+  // inquiries on the same record-inquiry block, binding and permission.
+  return Object.entries({
+    trialBalance: 'bookkeeping_trial_balance',
+    generalLedger: 'bookkeeping_gl_detail',
+    profitLoss: 'bookkeeping_profit_loss',
+    balanceSheet: 'bookkeeping_balance_sheet',
+  }).map(([output, local]) => {
     const parameterId = id('parameter', local + '_legal_entity_scope');
     return {
       ...owner,

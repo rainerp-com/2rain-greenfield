@@ -63,7 +63,12 @@ const table = z.object({
   label: z.string(),
   columns: z.array(z.string()),
   rows: z.array(
-    z.object({ cells: z.array(z.string()), drill: drill.exactOptional() }),
+    z.object({
+      cells: z.array(z.string()),
+      drill: drill.exactOptional(),
+      // A general report variant marks its subtotal and computed rows.
+      kind: z.enum(['subtotal', 'computed']).exactOptional(),
+    }),
   ),
 });
 export const RecordInquirySchema = z.object({

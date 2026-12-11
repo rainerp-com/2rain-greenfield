@@ -5117,11 +5117,14 @@ function recordInquiryContent(
                     allowed.has(r.drill.queryId)
                       ? inquiryUrl(url, r.drill.queryId, r.drill.parameters)
                       : null;
+                  const text = r.kind
+                    ? '<strong>' + escapeHtml(c) + '</strong>'
+                    : escapeHtml(c);
                   return (
                     '<td>' +
                     (link
-                      ? `<a href="${escapeHtml(link.pathname + link.search)}">${escapeHtml(c)}</a>`
-                      : escapeHtml(c)) +
+                      ? `<a href="${escapeHtml(link.pathname + link.search)}">${text}</a>`
+                      : text) +
                     '</td>'
                   );
                 })
