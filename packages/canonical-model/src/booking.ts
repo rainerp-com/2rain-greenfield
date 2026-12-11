@@ -15,7 +15,6 @@ import {
 import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
 import { isTimeEntriesRead } from './time-clock.js';
 import { isWorkLogRead } from './work-log.js';
-import { isScheduleRead } from './work-schedule.js';
 import { z } from 'zod';
 import { selects } from './engine-role-source.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
@@ -406,8 +405,6 @@ export function bookingDeclarationProblem(
     if (isTimeEntriesRead(query)) continue;
     // WORK-LOG: a record's work log; workLogDeclarationProblem checks it.
     if (isWorkLogRead(query)) continue;
-    // SHIFTS: a record's Shifts list; workScheduleDeclarationProblem checks it.
-    if (isScheduleRead(query)) continue;
     if (
       query.tier === 'q2' &&
       (!('readModel' in query) ||

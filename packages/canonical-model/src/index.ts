@@ -267,7 +267,6 @@ export * from './document-posting.js';
 export * from './line-stock.js';
 export * from './time-clock.js';
 export * from './work-log.js';
-export * from './work-schedule.js';
 export * from './linked-step.js';
 export * from './link-set.js';
 export * from './link-set-dependents.js';

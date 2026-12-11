@@ -532,18 +532,6 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     reason:
       'WORK-LOG slice 1 lands the member through the Customize screen ("Add to this record type: Work log"); slice 4 adds the choice draft {entityId, label?, categories?, writers?} over listed company-owned record types you built, so the model never names an ID it was not offered and never ids (design §5.4).',
   },
-  declareShiftPattern: {
-    since: '2026-12-10',
-    owner: 'SHIFTS slice 1b',
-    reason:
-      'SHIFTS slice 1 lands patterns through the Customize screen (Company settings → Shift patterns, a form over label, cycle length and shifts); the choice draft {label, cycleDays, shifts} with evals SH01-SH03 follows, so the model never supplies ids (design §4.1).',
-  },
-  addWorkSchedule: {
-    since: '2026-12-10',
-    owner: 'SHIFTS slice 1b',
-    reason:
-      'SHIFTS slice 1 lands the member through the Customize screen ("Add to this record type: Shifts"); the choice draft {entityId, label?} over listed worker record types you built follows, so the model never names an ID it was not offered (design §4.2).',
-  },
   setTimeClockRules: {
     since: '2026-12-08',
     owner: 'TIME-CLOCK slice 3',

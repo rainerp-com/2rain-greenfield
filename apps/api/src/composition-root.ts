@@ -329,7 +329,6 @@ export async function startComposedApplication(
         recordApprovals: runtime.recordApprovals,
         timeClock: runtime.timeClock as never,
         viewer: runtime.viewer as never,
-        myShifts: runtime.myShifts as never,
       },
       runtime.identityMode === 'LOCAL_DEMO' ? runtime.localDemoActors : null,
       runtime.identityMode === 'LOCAL_DEMO' ? customize : undefined,

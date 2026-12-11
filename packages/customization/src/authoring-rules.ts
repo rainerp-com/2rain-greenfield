@@ -114,9 +114,6 @@ export const AUTHORING_RULES: Readonly<
   CUSTOMIZE_GUARD_MOVE_INVALID: [
     'guardMove makes an action of a record type wait for the record it links to: choose a listed action, a listed link and stages of the linked record type. Every action into the same stage waits too. It needs its own draft. Never supply ids.',
   ],
-  CUSTOMIZE_SHIFTS_INVALID: [
-    'declareShiftPattern adds, changes or retires one repeating work pattern for the whole business: a cycle of 1 to 56 days (7 for weekly, day 1 is Monday) and its shifts in local wall time, each with a planned unpaid break; shifts never overlap, including from the last day of the cycle into day 1. addWorkSchedule puts Shifts on one record type you built that links to your workers, once per record type. Never supply ids.',
-  ],
   CUSTOMIZE_DOCUMENT_GENERATION_INVALID: [
     'declareDocumentGeneration puts a button on one company-owned record type you built that creates one record of another (target kind create): a link on the new record type back to the first one, header and line values copied field to field of the same kind (never into a calculated, numbered or state field), every required field and link of the new record filled. Billing lines onto an invoice (target kind bill) is not available yet. Never supply ids.',
   ],

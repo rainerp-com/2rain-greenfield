@@ -159,8 +159,6 @@ export const reachabilityProducers = [
     'test/unit/regen-shared.test.ts',
     'test/unit/ai-coverage-reachability.test.ts',
     'test/unit/customization-timeline-view.test.ts',
-    'test/unit/work-schedule-customize.test.ts',
-    'test/unit/work-schedule-web.test.ts',
     'test/unit/booking-slot-ui-states.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
@@ -263,8 +261,6 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-80', 'postgres', 'test:postgres:80'),
   // TIMELINE-VIEW-S1: shard 81.
   postgresSuiteProducer('postgres-81', 'postgres', 'test:postgres:81'),
-  // SHIFTS-S1: shard 82.
-  postgresSuiteProducer('postgres-82', 'postgres', 'test:postgres:82'),
   // BOOKING-SLOT-UI-3: shard 83.
   postgresSuiteProducer('postgres-83', 'postgres', 'test:postgres:83'),
   // BOOKING-SLOT-UI-3 (exact-set journey): shard 84.

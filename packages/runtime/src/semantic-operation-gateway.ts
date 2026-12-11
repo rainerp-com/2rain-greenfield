@@ -47,10 +47,6 @@ import {
   WorkLogOperationBinding,
 } from '../../canonical-model/src/work-log.js';
 import {
-  SCHEDULE_CAPABILITY,
-  WorkScheduleOperationBinding,
-} from '../../canonical-model/src/work-schedule.js';
-import {
   BOOKING_CAPABILITY,
   BookingOperationBinding,
 } from '@north-star/canonical-model';
@@ -207,8 +203,6 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
   readonly timeClock?: TimeClockOperationBinding;
   /** WORK-LOG: the Add log entry of one work-log block. */
   readonly workLog?: WorkLogOperationBinding;
-  /** SHIFTS: one command of one work-schedule block. */
-  readonly workSchedule?: WorkScheduleOperationBinding;
   readonly effect: {
     readonly capability: {
       readonly kind: string;
@@ -2352,7 +2346,6 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'lineStock') ? ['lineStock'] : []),
       ...(Object.hasOwn(value, 'timeClock') ? ['timeClock'] : []),
       ...(Object.hasOwn(value, 'workLog') ? ['workLog'] : []),
-      ...(Object.hasOwn(value, 'workSchedule') ? ['workSchedule'] : []),
       ...(Object.hasOwn(value, 'changeApproval') ? ['changeApproval'] : []),
       ...(hasExcludedRoles ? ['excludedRoleKeys'] : []),
     ],
@@ -2619,25 +2612,6 @@ export function assertPinnedOperationDefinition(
       value.confirmation !== 'none'
     )
       throw invalid('a work-log binding rides a work-log capability operation');
-  }
-  if (
-    Object.hasOwn(value, 'workSchedule') ||
-    (isRecord(value.effect.capability) &&
-      value.effect.capability.targetId === SCHEDULE_CAPABILITY)
-  ) {
-    // SHIFTS: the binding rides only a one-tap schedule capability operation,
-    // and every such operation carries one.
-    if (
-      !WorkScheduleOperationBinding.safeParse(value.workSchedule).success ||
-      value.effect.kind !== 'registeredCapabilityEffect' ||
-      !isRecord(value.effect.capability) ||
-      value.effect.capability.targetId !== SCHEDULE_CAPABILITY ||
-      value.tier !== 'o1' ||
-      value.confirmation !== 'none'
-    )
-      throw invalid(
-        'a work-schedule binding rides a schedule capability operation',
-      );
   }
   if (
     Object.hasOwn(value, 'lineFill') ||

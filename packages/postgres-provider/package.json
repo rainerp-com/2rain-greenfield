@@ -12,7 +12,6 @@
     "./booking-capability-executor": "./src/booking-capability-executor.ts",
     "./time-clock": "./src/time-clock.ts",
     "./work-log": "./src/work-log.ts",
-    "./work-schedule": "./src/work-schedule.ts",
     "./composed-application-runtime": "./src/composed-application-runtime.ts",
     "./current-policy": "./src/current-policy.ts",
     "./customization-service": "./src/customization-service.ts",

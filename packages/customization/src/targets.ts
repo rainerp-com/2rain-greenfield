@@ -25,11 +25,6 @@ import {
   type ActiveSignatureSlot,
   type SignatureTarget,
 } from './signature-slot-draft.js';
-import {
-  offeredPatterns,
-  workScheduleTargets,
-  type WorkScheduleTarget,
-} from './work-schedule.js';
 import type { CustomizationPatch } from './patch.js';
 import {
   customerUploadTargets,
@@ -156,11 +151,6 @@ export interface CustomizationTargets {
   readonly guardMoves?: readonly GuardMoveTarget[];
   /** WORK-LOG §5.3: record types that may carry a work log. */
   readonly workLogs?: readonly WorkLogTarget[];
-  /** SHIFTS §4.2: worker record types that may carry Shifts, and the live patterns. */
-  readonly workSchedules?: readonly WorkScheduleTarget[];
-  readonly shiftPatterns?: readonly { patternId: string; label: string }[];
-  /** The package namespace a new shift pattern's id is minted in (never guessed). */
-  readonly shiftPatternNamespace?: string;
   /** TIME-CLOCK: record types that may record time, and the rules in force. */
   readonly timeEntries?: readonly TimeEntriesOffer[];
   readonly timeClockRules?: TimeClockRulesChoices | null;
@@ -1280,7 +1270,6 @@ export function customizationTargets(definition: {
     ...timeClockOffers(definition),
     ...workLogOffers(definition),
     ...guardMoveOffers(definition),
-    ...workScheduleOffers(definition),
     ...uploadTargets(definition),
     ...(documentTemplateTargets.length > 0 ? { documentTemplateTargets } : {}),
     ...(metricLists.length ? { metricLists } : {}),
@@ -1432,30 +1421,6 @@ function workLogOffers(definition: unknown): {
       definition as Parameters<typeof workLogTargets>[0],
     );
     return offered.length ? { workLogs: offered } : {};
-  } catch {
-    return {};
-  }
-}
-
-/** SHIFTS §4.2: the Customize entries for shifts, from the definition. */
-function workScheduleOffers(definition: unknown): {
-  workSchedules?: readonly WorkScheduleTarget[];
-  shiftPatterns?: readonly { patternId: string; label: string }[];
-  shiftPatternNamespace?: string;
-} {
-  try {
-    const offered = workScheduleTargets(
-      definition as Parameters<typeof workScheduleTargets>[0],
-    );
-    const patterns = offeredPatterns(definition as { shiftPatterns?: unknown });
-    const pkg = (definition as { package?: { namespace?: unknown } }).package;
-    return {
-      ...(offered.length ? { workSchedules: offered } : {}),
-      ...(patterns.length ? { shiftPatterns: patterns } : {}),
-      ...(typeof pkg?.namespace === 'string'
-        ? { shiftPatternNamespace: pkg.namespace }
-        : {}),
-    };
   } catch {
     return {};
   }

@@ -503,32 +503,6 @@ function applyRefusal(
       observed: outcome.message,
     };
   }
-  // SHIFTS slice 1: the recorded pattern and block replay verbatim; a retired
-  // record type is absent, and anything else is a changed contract.
-  if (
-    patch.kind === 'declareShiftPattern' ||
-    patch.kind === 'addWorkSchedule'
-  ) {
-    if (
-      patch.kind === 'addWorkSchedule' &&
-      !(target.entities as Member[]).some(
-        (e) => e.entityId === patch.entityId && e.lifecycle !== 'retired',
-      )
-    )
-      return {
-        code: 'RETIRED_TARGET',
-        subject: patch.entityId,
-        expected: { kind: patch.kind, entity: patch.entityId },
-        observed: outcome.message,
-      };
-    return {
-      code: 'INCOMPATIBLE_TYPE',
-      subject:
-        patch.kind === 'addWorkSchedule' ? patch.blockId : patch.patternId,
-      expected: patch.revision,
-      observed: outcome.message,
-    };
-  }
   // X5-DOCGEN: the recorded IDs replay verbatim; a retired source or target
   // is absent, a recorded ID taken on the destination is a collision, and
   // anything else the apply refused is a changed contract.

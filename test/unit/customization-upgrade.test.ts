@@ -1,5 +1,4 @@
 import { deliveryId, linkedStepChain } from '../helpers/linked-step-fixture.js';
-import * as shiftFixture from '../helpers/work-schedule-fixture.js';
 import {
   bookingRuleChain,
   bookingRuleBase,
@@ -529,36 +528,6 @@ const workLogBlock = customization.draftWorkLog(repairOrders as never, {
   categories: { required: true, labels: ['Found', 'Did', 'Next'] },
   writers: 'permitted',
 });
-// SHIFTS slice 1: a schedule block replays over a retired Technician; a
-// pattern replays over a destination where that pattern was retired.
-const technicians = applied(base, [
-  ...(shiftFixture.scheduleTypes.slice(0, 2) as never[]),
-  customization.draftShiftPattern(base, 'northstar.app', shiftFixture.fourTens),
-]) as Base;
-const retiredTechnicians = structuredClone(technicians);
-declaration(
-  retiredTechnicians,
-  'entities',
-  'entityId',
-  shiftFixture.technicianId,
-).lifecycle = 'retired';
-const scheduleBlock = customization.draftWorkSchedule(technicians as never, {
-  entityId: shiftFixture.technicianId,
-});
-const shiftPattern = customization.draftShiftPattern(
-  base,
-  'northstar.app',
-  shiftFixture.daysAndNights,
-);
-const retiredPattern = structuredClone(base);
-retiredPattern.shiftPatterns = [
-  {
-    patternId: shiftPattern.patternId,
-    revision: id('revision.sp_retired'),
-    retired: true,
-    ...shiftFixture.daysAndNights,
-  },
-];
 const foreignRules = structuredClone(base);
 foreignRules.timeClockRules = {
   revision: id('revision.tcr_foreign'),
@@ -1345,19 +1314,6 @@ const cases = {
     change: workLogBlock,
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
-  },
-  declareShiftPattern: {
-    conflict: retiredPattern,
-    change: shiftPattern,
-    code: 'INCOMPATIBLE_TYPE',
-    subject: shiftPattern.patternId,
-  },
-  addWorkSchedule: {
-    source: technicians,
-    conflict: retiredTechnicians,
-    change: scheduleBlock,
-    code: 'RETIRED_TARGET',
-    subject: shiftFixture.technicianId,
   },
   addLinkedStep: {
     source: linkedSource,

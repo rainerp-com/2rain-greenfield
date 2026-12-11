@@ -68,7 +68,6 @@ import { bindRatePlan } from './apply/billing-binding.js';
 import { declareLineStock } from './apply/line-stock.js';
 import { addTimeEntries, setTimeClockRules } from './apply/time-clock.js';
 import { addWorkLog } from './apply/work-log.js';
-import { addWorkSchedule, declareShiftPattern } from './apply/work-schedule.js';
 import { declareDocumentGeneration } from './apply/document-generation.js';
 import { addRecordTemplateBindingRevision } from './apply/record-template.js';
 import { addRecordType } from './apply/record-type.js';
@@ -308,10 +307,6 @@ export function applyOne(
       return setTimeClockRules(authored, patch, previous);
     case 'addWorkLog':
       return addWorkLog(authored, patch, previous);
-    case 'declareShiftPattern':
-      return declareShiftPattern(authored, patch);
-    case 'addWorkSchedule':
-      return addWorkSchedule(authored, patch, previous);
     case 'declareDocumentGeneration':
       return declareDocumentGeneration(authored, patch);
     case 'addRecordType':

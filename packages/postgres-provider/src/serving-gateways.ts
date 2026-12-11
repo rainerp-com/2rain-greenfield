@@ -30,13 +30,11 @@ import {
   BOOKING_USAGE_CAPABILITY,
   TIME_ENTRIES_READ_CAPABILITY,
   WORK_LOG_READ_CAPABILITY,
-  SCHEDULE_READ_CAPABILITY,
 } from '@north-star/canonical-model';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
 import { createTimeClockGateway, timeEntriesReadModel } from './time-clock.js';
 import { workLogReadModel } from './work-log.js';
-import { createMyShiftsGateway, scheduleReadModel } from './work-schedule.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
 import { bookingAvailabilityReadModel } from './booking-availability.js';
 import { PostgresAddresses } from './address-geocodes.js';
@@ -263,8 +261,6 @@ export function composeServingGateways(
     [TIME_ENTRIES_READ_CAPABILITY]: timeEntriesReadModel(runtimePool),
     // WORK-LOG: the work log of one record.
     [WORK_LOG_READ_CAPABILITY]: workLogReadModel(runtimePool),
-    // SHIFTS: the Shifts list of one record.
-    [SCHEDULE_READ_CAPABILITY]: scheduleReadModel(runtimePool),
     [BOOKING_AVAILABILITY_CAPABILITY]:
       bookingAvailabilityReadModel(runtimePool),
     [BILLING_QUOTE_CAPABILITY]: billingQuoteReadModel(runtimePool),
@@ -533,13 +529,11 @@ export function composeServingGateways(
     queryGateway,
   });
   const viewer = createViewerGateway(runtimePool);
-  const myShifts = createMyShiftsGateway(runtimePool);
   return {
     companyCivilDays,
     policy,
     timeClock,
     viewer,
-    myShifts,
     operationGateway,
     queryGateway,
     recordApprovals,

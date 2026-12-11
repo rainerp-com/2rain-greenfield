@@ -130,7 +130,6 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_WORK_LOG_INVALID: false,
   // CROSS-RECORD-RULES S1: the drafter emits guardMove from listed choices.
   CUSTOMIZE_GUARD_MOVE_INVALID: true,
-  CUSTOMIZE_SHIFTS_INVALID: false,
 };
 
 test('(b) a drafted outcome is accepted', () => {

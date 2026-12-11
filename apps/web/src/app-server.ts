@@ -21,7 +21,7 @@ import {
 } from '@north-star/runtime/request-context';
 import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
-import { withMyShifts, withTimeClockIndicator } from './surface-runtime.js';
+import { withTimeClockIndicator } from './surface-runtime.js';
 import type { AuthenticatedRequestRuntimeEntryAdapter } from '@north-star/runtime/request-runtime-view';
 import { SURFACE_CLIENT_CSP_HASH } from './surface-client.js';
 import {
@@ -807,7 +807,7 @@ async function handleRequest(
       : await entry.run({ headers: request.headers }, (view) =>
           renderSurfaceRuntime(view, url.href),
         );
-    const clocked =
+    const page = withLocalDemoIdentity(
       gateways?.timeClock && request.method === 'GET'
         ? await withTimeClockIndicator(
             result,
@@ -816,14 +816,7 @@ async function handleRequest(
             (read) => entry.run({ headers: request.headers }, read),
             takeTimeClockOutcome(request, response),
           )
-        : result;
-    const page = withLocalDemoIdentity(
-      // SHIFTS: the My shifts link, and the person's shifts on ?myShifts=1.
-      gateways?.myShifts && request.method === 'GET'
-        ? await withMyShifts(clocked, url, gateways.myShifts, (read) =>
-            entry.run({ headers: request.headers }, read as never),
-          )
-        : clocked,
+        : result,
       demoActors,
       (demoActors && selectedDemoActor?.(request.headers.cookie)) || 'buyer',
       workflowApprovals && WORKFLOW_APPROVALS_HREF,
