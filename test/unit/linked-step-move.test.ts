@@ -554,19 +554,19 @@ test('fix round 1 item 1: a deadlock or an unknown error in B keeps its identity
   );
 });
 
-test('C1 (amendment 4): B in another company than the one A moved in is unavailable, never moved', async () => {
+test('Company (amendment 4): B in another company than the one A moved in is unavailable, never moved', async () => {
   const { calls, go } = moveScene({ bCompany: 'c2' });
   await assert.rejects(go(), refusedFor('unavailable'));
   assert.ok(!calls.some((c) => c.startsWith('run:')), calls.join());
 });
 
-test("C2 (amendment 8a): the policy epoch is locked before the decision and must be A's; else try again, never moved", async () => {
+test("Epoch lock (amendment 8a): the policy epoch is locked before the decision and must be A's; else try again, never moved", async () => {
   const { calls, go } = moveScene({ lockedEpoch: 'p2' });
   await assert.rejects(go(), refusedFor('tryAgain'));
   assert.deepEqual(calls, ['readB:b1', 'lockEpoch']);
 });
 
-test('C12 (found by the link): A linked to another B than the reviewed one is stale, and the other B is never read or moved', async () => {
+test('Found by the link: A linked to another B than the reviewed one is stale, and the other B is never read or moved', async () => {
   const { calls, go } = moveScene({ aTarget: 'b2' });
   await assert.rejects(go(), refusedFor('stale'));
   assert.deepEqual(calls, []);

@@ -127,6 +127,60 @@
           "expected": "the review offered a cross-company step"
         }
       ]
+    },
+    {
+      "name": "linked-move-guard-read-set",
+      "claim": "LINKED-STEP-MOVE-S1 review C1 (amendment 1a): a stepped move decides B's rules with the guard read set a by-hand press of B gets, so a rule on Send out that reads a linked Route's Driver passes when the Driver is set. The mutant still calls #authorizeValidationReads but hands B's write an empty read set; the linked operand is then unreadable and the stepped Send out is refused where the by-hand press moves.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          verifier,\n          authorizedValidationReads,\n          this.#boundWriteInvariants(storage),\n",
+      "replacement": "          verifier,\n          new Set<string>(),\n          this.#boundWriteInvariants(storage),\n",
+      "test": {
+        "files": ["test/postgres/linked-step-move-controls.test.ts"],
+        "namePattern": "^(?:C1:\\ a\\ rule\\ on\\ Send\\ out\\ that\\ reads\\ a\\ linked\\ record\\ decides\\ the\\ stepped\\ move\\ exactly\\ as\\ the\\ by\\-hand\\ press\\ \\(guard\\ read\\ set,\\ amendment\\ 1a\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-move-controls.test.ts",
+          "name": "C1: a rule on Send out that reads a linked record decides the stepped move exactly as the by-hand press (guard read set, amendment 1a)",
+          "expected": "the stepped move did not read the linked record as the by-hand press does"
+        }
+      ]
+    },
+    {
+      "name": "linked-move-parent-guard-behaviour",
+      "claim": "LINKED-STEP-MOVE-S1 review C2 (amendment 1b; replaces the source-text kill of linked-move-parent-guards): a stepped move of a line B runs under the parent guards a by-hand press gets, so a Trip whose update precondition no longer holds refuses the stepped Finish of its Stop as it refuses the by-hand Finish. The mutant hands B's request no parent guards and the stepped Finish moves the Stop of a closed Trip.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      parentGuards: parent.parentGuards,\n",
+      "replacement": "      parentGuards: [],\n",
+      "test": {
+        "files": ["test/postgres/linked-step-move-controls.test.ts"],
+        "namePattern": "^(?:C2:\\ a\\ line\\ B\\ is\\ moved\\ under\\ its\\ header\\ guard\\ exactly\\ as\\ by\\ hand\\ \\-\\-\\ a\\ closed\\ Trip\\ refuses\\ the\\ stepped\\ Finish,\\ an\\ open\\ one\\ lets\\ it\\ through\\ \\(parent\\ guards,\\ amendment\\ 1b\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-move-controls.test.ts",
+          "name": "C2: a line B is moved under its header guard exactly as by hand -- a closed Trip refuses the stepped Finish, an open one lets it through (parent guards, amendment 1b)",
+          "expected": "the stepped move ignored the header guard the by-hand press obeys"
+        }
+      ]
+    },
+    {
+      "name": "linked-move-workflow-once",
+      "claim": "LINKED-STEP-MOVE-S1 review C12 (item 2): B's transition occurrence is sealed by B's own outbox row, so a recordTransitioned workflow on Visit Reserved -> Out starts exactly once after a stepped confirm, as after a by-hand press. The mutant drops the switch of north_star.creation_action to the child's action before the child evidence; B's occurrence is then never sealed under B's action and the stepped confirm is refused at commit (the linked-move run check), so no confirm completes with a workflow left unstarted.",
+      "file": "packages/postgres-provider/src/trust/postgres-trust-service.ts",
+      "original": "        await client.query(\n          \"SELECT set_config('north_star.creation_action', $1, true)\",\n          [child.actionId],\n        );\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/linked-step-move-controls.test.ts"],
+        "namePattern": "^(?:C12:\\ a\\ workflow\\ on\\ \"Visit\\ moved\\ Reserved\\ \\->\\ Out\"\\ starts\\ exactly\\ once\\ after\\ a\\ stepped\\ confirm,\\ and\\ once\\ after\\ a\\ by\\-hand\\ press\\ \\(review\\ item\\ 2\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-step-move-controls.test.ts",
+          "name": "C12: a workflow on \"Visit moved Reserved -> Out\" starts exactly once after a stepped confirm, and once after a by-hand press (review item 2)",
+          "expected": "semantic operation execution failed"
+        }
+      ]
     }
   ]
 }

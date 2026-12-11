@@ -220,31 +220,31 @@
     },
     {
       "name": "linked-move-company",
-      "claim": "Note §3.4 (amendment 4; review control C1): B's company must equal the company A's UPDATE returned, compared explicitly before the writer (the company predicate emits nothing when the company is undefined). The mutant drops the compare; a B in another company is moved. The link's foreign key keeps this out of reach of a PostgreSQL scene, so the scripted-client scene observes it.",
+      "claim": "Note §3.4 (amendment 4; relabelled by LINKED-STEP-TESTS-1: not the review's C1): B's company must equal the company A's UPDATE returned, compared explicitly before the writer (the company predicate emits nothing when the company is undefined). The mutant drops the compare; a B in another company is moved. The link's foreign key keeps this out of reach of a PostgreSQL scene, so the scripted-client scene observes it.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
       "original": "    b.company === null ||\n    b.company !== movedCompany\n",
       "replacement": "    b.company === null\n",
       "test": {
         "files": ["test/unit/linked-step-move.test.ts"],
-        "namePattern": "^(?:C1\\ \\(amendment\\ 4\\):\\ B\\ in\\ another\\ company\\ than\\ the\\ one\\ A\\ moved\\ in\\ is\\ unavailable,\\ never\\ moved)$"
+        "namePattern": "^(?:Company\\ \\(amendment\\ 4\\):\\ B\\ in\\ another\\ company\\ than\\ the\\ one\\ A\\ moved\\ in\\ is\\ unavailable,\\ never\\ moved)$"
       },
       "kills": [
         {
           "file": "test/unit/linked-step-move.test.ts",
-          "name": "C1 (amendment 4): B in another company than the one A moved in is unavailable, never moved",
+          "name": "Company (amendment 4): B in another company than the one A moved in is unavailable, never moved",
           "expected": "Missing expected rejection"
         }
       ]
     },
     {
       "name": "linked-move-epoch-lock",
-      "claim": "Note §3.3 (amendment 8a; review control C2): the step takes the policy epoch lock before B's decision and requires A's epoch. The mutant neither locks nor compares; the scene with a moved epoch moves B, and the decision is made with no epoch lock held.",
+      "claim": "Note §3.3 (amendment 8a; relabelled by LINKED-STEP-TESTS-1: not the review's C2): the step takes the policy epoch lock before B's decision and requires A's epoch. The mutant neither locks nor compares; the scene with a moved epoch moves B, and the decision is made with no epoch lock held.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
       "original": "  if ((await hooks.lockedEpoch()) !== policyVersion) throw refuse('tryAgain');\n",
       "replacement": "  // epoch lock dropped\n",
       "test": {
         "files": ["test/unit/linked-step-move.test.ts"],
-        "namePattern": "^(?:fix\\ round\\ 1:\\ the\\ reviewed\\ move\\ runs\\ on\\ the\\ reviewed\\ B,\\ at\\ the\\ reviewed\\ revision,\\ decided\\ on\\ the\\ write\\ client|C2\\ \\(amendment\\ 8a\\):\\ the\\ policy\\ epoch\\ is\\ locked\\ before\\ the\\ decision\\ and\\ must\\ be\\ A's;\\ else\\ try\\ again,\\ never\\ moved)$"
+        "namePattern": "^(?:fix\\ round\\ 1:\\ the\\ reviewed\\ move\\ runs\\ on\\ the\\ reviewed\\ B,\\ at\\ the\\ reviewed\\ revision,\\ decided\\ on\\ the\\ write\\ client|Epoch\\ lock\\ \\(amendment\\ 8a\\):\\ the\\ policy\\ epoch\\ is\\ locked\\ before\\ the\\ decision\\ and\\ must\\ be\\ A's;\\ else\\ try\\ again,\\ never\\ moved)$"
       },
       "kills": [
         {
@@ -254,25 +254,25 @@
         },
         {
           "file": "test/unit/linked-step-move.test.ts",
-          "name": "C2 (amendment 8a): the policy epoch is locked before the decision and must be A's; else try again, never moved",
+          "name": "Epoch lock (amendment 8a): the policy epoch is locked before the decision and must be A's; else try again, never moved",
           "expected": "Missing expected rejection"
         }
       ]
     },
     {
       "name": "linked-move-found-by-link",
-      "claim": "Note §3.5 (review control C12): B is found by A's stored link and checked against the reviewed id, never taken from either alone. The mutant drops the check; A relinked to another B after the review moves that other B, which nobody reviewed. Observed by the scripted-client scene, so no test signer for the HMAC token is added.",
+      "claim": "Note §3.5 (relabelled by LINKED-STEP-TESTS-1: not the review's C12): B is found by A's stored link and checked against the reviewed id, never taken from either alone. The mutant drops the check; A relinked to another B after the review moves that other B, which nobody reviewed. Observed by the scripted-client scene, so no test signer for the HMAC token is added.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
       "original": "  if (a.target !== reviewed.targetRecordId) throw refuse('stale');\n",
       "replacement": "  // found-by-link check dropped\n",
       "test": {
         "files": ["test/unit/linked-step-move.test.ts"],
-        "namePattern": "^(?:C12\\ \\(found\\ by\\ the\\ link\\):\\ A\\ linked\\ to\\ another\\ B\\ than\\ the\\ reviewed\\ one\\ is\\ stale,\\ and\\ the\\ other\\ B\\ is\\ never\\ read\\ or\\ moved)$"
+        "namePattern": "^(?:Found\\ by\\ the\\ link:\\ A\\ linked\\ to\\ another\\ B\\ than\\ the\\ reviewed\\ one\\ is\\ stale,\\ and\\ the\\ other\\ B\\ is\\ never\\ read\\ or\\ moved)$"
       },
       "kills": [
         {
           "file": "test/unit/linked-step-move.test.ts",
-          "name": "C12 (found by the link): A linked to another B than the reviewed one is stale, and the other B is never read or moved",
+          "name": "Found by the link: A linked to another B than the reviewed one is stale, and the other B is never read or moved",
           "expected": "Missing expected rejection"
         }
       ]
