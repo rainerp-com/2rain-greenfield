@@ -52,6 +52,7 @@ import {
 } from '@north-star/canonical-model';
 import {
   isOpenItemIssue,
+  isOpenItemIssueApply,
   OPEN_ITEM_BINDING_CAPABILITY,
   OPEN_ITEM_CAPABILITIES,
   OpenItemOperationBinding,
@@ -545,7 +546,9 @@ export function requiresIssueReview(
     (declaresJournalCostObject(definition) ||
       declaresDocumentStock(definition) ||
       reviewsStockTransfer(definition) ||
-      (!!definition.openItem && isOpenItemIssue(definition.openItem)))
+      (!!definition.openItem &&
+        (isOpenItemIssue(definition.openItem) ||
+          isOpenItemIssueApply(definition.openItem))))
   );
 }
 
