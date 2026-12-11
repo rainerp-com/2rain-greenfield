@@ -21,6 +21,7 @@ import {
   PostgresSchedules,
   postgresScheduleWorkPort,
 } from '../../packages/postgres-provider/src/schedules.js';
+import { withWorkflowTransaction } from '../../packages/postgres-provider/src/workflow-consumer.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import {
   runSchedulePass,
@@ -230,7 +231,23 @@ test('a paused schedule never fires (pause)', async () => {
   const id = await w.save();
   await w.schedules.pause(w.owner, w.company, id);
   const key = await w.backdate(id, 3);
-  await w.pass(new Date(dueOf(key).getTime() + MINUTE));
+  const at = new Date(dueOf(key).getTime() + MINUTE);
+  // The claim definer itself: a paused schedule's next occurrence is not claimed.
+  const claimed = await withWorkflowTransaction(
+    w.worker,
+    { tenant_id: w.scope.tenantId, environment_id: w.scope.environmentId },
+    (client) =>
+      client.query(
+        'SELECT schedule_id FROM platform.schedule_claim_due(10, $1)',
+        [at],
+      ),
+  );
+  assert.deepEqual(
+    claimed.rows,
+    [],
+    "paused: a paused schedule's occurrence was claimed",
+  );
+  await w.pass(at);
   assert.deepEqual(await w.effects(id), [], 'paused: a paused schedule fired');
   assert.deepEqual(await w.occurrences(id), []);
   // A paused schedule is not revised (a save would re-arm it unrecorded).

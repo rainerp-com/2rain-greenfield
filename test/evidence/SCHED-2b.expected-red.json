@@ -16,7 +16,7 @@
         {
           "file": "test/postgres/schedule-lifecycle.test.ts",
           "name": "a paused schedule never fires (pause)",
-          "expected": "paused: a paused schedule fired"
+          "expected": "paused: a paused schedule's occurrence was claimed"
         }
       ]
     },
