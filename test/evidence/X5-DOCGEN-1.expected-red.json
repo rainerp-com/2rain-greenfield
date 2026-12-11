@@ -69,7 +69,12 @@
         {
           "file": "test/postgres/docgen-raise.test.ts",
           "name": "X5-DOCGEN-3a permissions: the ticket button's grant without the inspection read grant is refused",
-          "expected": "without the inspection read grant the ticket button is refused"
+          "expected": "no ticket is raised without the inspection read grant"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "C4: the generation grant decides at runtime: the target's create grant alone is refused, the generation grant alone may press",
+          "expected": "current policy denied query"
         }
       ]
     },

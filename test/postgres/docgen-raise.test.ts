@@ -1007,7 +1007,11 @@ test(
                     ),
                   'without the inspection read grant the ticket button is refused',
                 );
-                assert.deepEqual(await tickets(ins.recordId), []);
+                assert.deepEqual(
+                  await tickets(ins.recordId),
+                  [],
+                  'no ticket is raised without the inspection read grant',
+                );
               } finally {
                 await grant(`${NS}permission.custom_inspection_read`, false);
               }
