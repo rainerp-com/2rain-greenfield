@@ -784,6 +784,7 @@ test(
               assert.match(
                 String(await changesOf(call, same)),
                 /ledger\.booksStartLocked/u,
+                'a books start without the field ran after the first entry',
               );
               assert.deepEqual(
                 await changesOf(call, { ...same, homeCurrency: 'CAD' }),

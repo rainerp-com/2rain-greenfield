@@ -207,6 +207,7 @@ test(
             assert.match(
               await set(twoCurrencies, 'EUR'),
               /ledger\.homeCurrencyFrozen/u,
+              'the owed company changed its home currency a second time',
             );
           },
         );
