@@ -361,6 +361,7 @@ function assertCompanyBooksComposition(
             ['expectedRevision', 'record'],
             ['arguments.date', 'input'],
             ['arguments.expectedPrior', 'input'],
+            ['arguments.homeCurrency', 'input'],
           ],
         ],
       ],
