@@ -16,7 +16,7 @@ A versioned connector SDK pairs a host-owned adapter with an immutable
 `ConnectorDefinition`. The definition has a stable connector ID, contract version,
 schemaVersion and a closed list of member kinds. A future schemaVersion may add a scheduled
 pull with a sync cursor or a host-owned token refresh. Readers refuse unknown kinds.
-A release pins the contract and mapping versions. Each attempt and receipt records the
+A release pins the contract version (mapping versions: amended 2026-12-11, see the end). Each attempt and receipt records the
 digest of the adapter that actually ran. A compatible adapter fix can serve the same release. A company installation binds that registration to a provider account
 and named credential slots. This lets two companies use the same release with different
 accounts and lets an existing delivery retain its original meaning after an upgrade.
@@ -46,7 +46,8 @@ read and company enablement checks. A future provider-hosted checkout may redire
 browser on explicit navigation after confirmation. It grants no scripts or provider API access.
 
 The compiler checks both ends of every mapping, including types, bounds, required values,
-disclosure and company scope. The host validates requests and provider results. An unknown
+disclosure and company scope. (Amended 2026-12-11: tenant mapping data is checked at confirm and at every run against
+the release root's target set; see the end.) The host validates requests and provider results. An unknown
 version, undeclared target, invalid result or missing adapter gives a typed refusal.
 The host connector runtime owns provider calls except for the browser display amendment below. Each adapter owns fixed HTTPS
 destinations, methods and paths. Forbid caller-supplied URLs, redirect following, raw headers
@@ -98,7 +99,7 @@ environment. Enforce company ownership on every lookup, claim, receipt, replay a
 view. A service principal receives only its mapped queries and operations. Restoring a
 backup requires reconciling potentially sent work against the provider before resuming.
 
-Outside the demo no vault is bound. Real installations report unconfigured until a vault is
+Outside the demo no vault is bound (amended 2026-12-11 for INTEGRATIONS INT-1; see the end). Real installations report unconfigured until a vault is
 chosen. Only the demo operator may provision/rotate a slot in its host-owned file. A future
 vault permits a scoped credential administrator to bind/rotate a slot and the host’s token
 refresh service alone to replace an OAuth token for its already-bound installation and account.
@@ -307,3 +308,27 @@ Each needs its own ADR and confirmation-class effects under the framework rule.
 | Stripe | Bind the merchant account and payment/refund occurrence. Use hosted payment references, scoped idempotency, signed events and settlement reconciliation. Money changes enter their own confirmed Semantic Operations. |
 | QuickBooks | Bind the OAuth grant to one company and realm. Serialize token refresh and rotate scoped references atomically. Version account/tax mappings, persist backfill and incremental cursors, reconcile remote IDs and revisions, and surface conflicts before posting. |
 | SMS | Bind a verified company number, consent and opt-outs per recipient. Enforce throughput limits, correlate signed inbound messages and delivery receipts, and recheck suppression before a queued send. |
+
+## 2026-12-11 amendment · Mappings are connection-scoped tenant data
+
+Owner reply 2026-12-11 ~03:06Z, verbatim: "Yes, as recommended" (answering: "Approve the purchasing and integrations
+calls as recommended?"). Recorded in the owner-decision addendum of
+`docs/execution/reviews/INTEGRATIONS-DESIGN-design-read.md` (branch `packet/INTEGRATIONS-DESIGN`); design
+`docs/design-notes/INTEGRATIONS.md` §3.3 and §9 D1-D3.
+
+- **D3, where mappings live (amends line 19, "A release pins the contract and mapping versions").** A per-tenant
+  mapping is connection-scoped tenant data: versioned, confirmed by a person, never release-pinned and never a
+  Customize patch, so a column change needs no rung and no activation. Each confirmed revision records the release
+  root and the target field IDs it used (the fence); a run on a later release where any of those fields is retired,
+  retyped or no longer writable holds with "mapping needs a look" and writes nothing. The release still pins the
+  connector contract.
+- **D2, mapping form (amends line 48, "The compiler checks both ends of every mapping").** A tenant mapping is a
+  closed converter table (`text`, `decimal`, `integer`, `date`, `datetime`, `boolean`, `choice`, `link`, `constant`,
+  `skip`; no expressions) over the target set FILL computes for a form, so it never reaches a field a person could
+  not type into. It is checked at confirm and at every run; anything beyond the table is a workflow body. Mappings
+  declared inside a release (inbound endpoint mappings) are still compiler-checked.
+- **D1, where secrets live (amends line 101, "Outside the demo no vault is bound").** Real installations may bind
+  envelope-encrypted secret rows in a no-grant schema, the key-encryption key read from an owner-readable file,
+  decrypted only in the connector worker behind one `SecretResolver`; a cloud KMS can replace it later.
+- Plan §10.4 rung 8 and §12.3 are amended to match. INT-1's merge gate on D2 and D3 is released once this text is on
+  the train.

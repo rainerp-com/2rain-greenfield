@@ -22,7 +22,7 @@ architecture audit ([program review](program-reviews/2026-11-17-architecture-aud
 2. **A scorecard is the gate.** One browser journey walks the loop and counts clicks, full page loads, typed fields and raw codes per
    step, and repeats the receive-and-list part on a tenant-added record type. Each phase states its numbers.
 3. **The owner picks the look.** Phase 2 builds nothing until he has chosen from mockups on real seed data.
-4. **Freeze R2 holds for the parked features** (units, special orders, drop-ship, stock counts, returns, returnable assets). Exposing
+4. **Freeze R2 holds for the parked features** (units, special orders, drop-ship, stock counts, returns, returnable assets). Supplier returns lifted 2026-12-11 by the owner ([ruling](rulings/2026-12-11-owner-decisions.md)). Exposing
    invoice and payment on the order is completing the loop, not a new feature.
 5. **At most two build lanes** on this machine. No more review-of-fix rounds on activation (`AGENTS.md`: no confirm arms).
 6. **Pre-tenant mode holds (ADR-0066):** a definition or language change re-baselines, and a dev database runs `dev:reset`.

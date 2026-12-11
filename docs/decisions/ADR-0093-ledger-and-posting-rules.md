@@ -16,7 +16,7 @@ admission. It is self-contained: the charter is cited for reasons, never for a b
 
 **Owner answers (2026-11-24/25), binding:** QBO receives journal entries only. Receivable and payable go to QBO
 clearing accounts (option A, question N1). Canada first, GST+PST provinces (BC, SK, MB) first (question N2). No
-inventory value and no cost of goods sold (COGS) by default. The 2026-11-29 amendment admits both for an enrolled company. Currencies stay separate in v1, with no conversion.
+inventory value and no cost of goods sold (COGS) by default. The 2026-11-29 amendment admits both for an enrolled company. Currencies stay separate in v1, with no conversion. **Reversed 2026-12-11 by the owner (GL-CLOSE-FX D1):** conversion into the company home currency is admitted; see the 2026-12-11 amendment.
 
 ## Decision
 
@@ -317,7 +317,7 @@ earnings" row. Aging comes from subledger open items, never the GL.
 | Double entry | One currency per entry, debits equal credits, positive amounts, two or more lines | Deferred storage trigger; red tests per check |
 | Periods / close | Closed-through date; close waits for "posted through" | Lock-order and close tests; two companies |
 | Posting and reversal | Desired minus posted; correction only by a new entry, re-post or reclass | Append-only trigger; unique key |
-| Currency | Separate per currency; `currency_clearing` per currency; no rate, no gain or loss | Storage check; compiler one-currency rule |
+| Currency | Separate per currency; `currency_clearing` per currency; no rate, no gain or loss (**superseded 2026-12-11, D1:** a rate per entry, a home amount per line, realised and unrealised gain or loss; see the 2026-12-11 amendment) | Storage check; compiler one-currency rule |
 | Dimensions | Company, plus one declared cost object on income and expense lines | Scoped set FK and role guard. The monthly P&L includes Unassigned and the cutover date, or withholds the breakdown if a target is unreadable or totals disagree with balances. |
 | Reconciliation | Nightly projection verify; GL control total versus aging; QBO reconcile | Production callers tested |
 | Permissions | Chart, map, books start, close, reopen, re-post, reclass, manual journal and send are confirmation-class with write or confirm grants, bound to fence and digest | Gateway tests; no runtime grants |
@@ -423,3 +423,39 @@ Billing-origin advance periods retain §1's deferral treatment and await the def
 - **§1.** A company may opt in after books start with zero movements and zero balances on its designated asset and receipt-clearing accounts. Only enrolled companies may automatically recognize inventory value and cost of sales. Stock quantities and immutable book-cost facts remain separate. QuickBooks receives the resulting journal entries only.
 - **§3.** The dedicated clearing account is designated by account ID within the company. Receipts debit the asset and credit clearing. An issue may debit cost of sales and credit the asset. Direct payable counters for inventory asset and cost of sales are refused in every company. A matched bill may debit only the original clearing entitlement for its exact base plus frozen non-recoverable tax, including PST/RST. A difference requires separate confirmed resolution.
 - **§6.** One stock transaction owes one auditable disposition. An entry uses the complete frozen evidence and the common writer. A full reversal mirrors the original stored lines. Every writer touching a designated asset or clearing account in either direction must read a matching obligation or entitlement claimed in that transaction. Outstanding entitlements protect the original account through remaps.
+
+### 2026-12-11 amendment to the owner answers, §§1, 3, 4 and 11 · Conversion, production and bill variance
+
+Owner reply 2026-12-11 ~03:03Z, verbatim: "Yes, all as recommended" (answering: "Do you approve converting
+foreign-currency amounts into Canadian dollars, and the other four calls?"). Recorded in the owner-decision addenda of
+`docs/execution/reviews/GL-CLOSE-FX-DESIGN-design-read.md` and `INV-VALUATION-DESIGN-design-read.md` (their
+`packet/<X>` branches); designs `docs/design-notes/GL-CLOSE-FX.md` §9 D1 and `INV-VALUATION.md` D7, D8 and D5.
+
+- **Conversion (GL-CLOSE-FX D1, signed; one-way door on money).** This reverses the owner's 2026-11-24 ruling
+  "Currencies stay separate in v1, with no conversion" (Context, owner answers) and §11's Currency row. A company has
+  one home currency (`ledger_companies.home_currency`, MULTI-ENTITY ME-1a), frozen at its first entry. Every entry
+  carries one rate to the home currency and every line a home amount that the writer computes; callers never supply
+  home amounts for ordinary lines. The entry's rounding residue is one home-only line to a rounding role, refused
+  above ⌈lines/2⌉ minor units. Settling a foreign open item posts realised gain or loss as a line of the settling
+  entry, or as one `exchange` entry in the apply's transaction; this amends "pure allocation emits no journal entry"
+  for foreign items only. Partial settlement uses §4's cumulative form: released home through application k =
+  floor(carried home × cumulative applied / item total), each release is the difference, the last takes the
+  remainder. Period-end revaluation posts unrealised gain or loss. One currency per entry, door 1's minor-unit money
+  form and the append-only kernel are unchanged. Plan §2.3's "multi-currency" launch exclusion is amended to match.
+- **Work in progress and labour (INV-VALUATION; extends the 2026-11-29 amendment, which covered inventory value and
+  cost of sales only).** An enrolled company may also carry production: an issue to a work order debits work in
+  progress and credits the inventory asset; approved labour on a work order debits work in progress and credits a
+  labour-applied expense contra at its frozen time cost, with no overhead in v1 (D8); completion moves work in
+  progress to finished stock at what went in, proportional to the remaining planned quantity, the last completion or
+  close taking the rest, and a residual with nothing completed goes to production variance (D7). The same §6
+  disposition, common writer and protected-account rules apply.
+- **Bill differs from receipt (INV D5; overturns X22 v1's exact match and the 2026-11-29 §3 sentence "A difference
+  requires separate confirmed resolution").** At bill match the original clearing entitlement is still cleared
+  exactly, and the difference between the bill line (base plus frozen non-recoverable tax) and that entitlement posts
+  to a purchase price variance role in the bill's own entry. One bill line to one receipt entitlement, full quantity
+  (X22 Q3), stays. The variance is shown in the issue review and confirmed; above an owner-set threshold (Recommended
+  preset) it needs approval, under the one PROCURE-TO-PAY match rule. Direct payable counters to the inventory asset
+  or cost of sales stay refused.
+- **Not ratified by this amendment:** the permanent names of the new roles (purchase price variance, work in
+  progress, labour applied, production variance, inventory adjustment, exchange and rounding roles). Door 2 stands;
+  the owner ratifies the LEDGER-STARTER-3 table separately, and nothing that depends on an unratified role name merges.
