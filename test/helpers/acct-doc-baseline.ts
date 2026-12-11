@@ -9,10 +9,16 @@
  * ACCT-DOC-PAYABLES import it: every figure they reproduce must equal the one
  * here, and every one that moves must be named in `INTENDED_DIFFERENCES`.
  *
- * Pinned by `test/postgres/acct-doc-baseline.test.ts` (the shipped release,
- * through the governed operations) and `test/unit/acct-doc-baseline.test.ts`
- * (the engine's pure amount rules). Amounts are strings with two decimals.
- * Nothing here may change while the legacy engine is the one that runs.
+ * Which test pins what: `test/postgres/acct-doc-baseline.test.ts` drives the
+ * shipped release through the governed operations and compares every observed
+ * figure in SALE_BASELINE, DIMES_BASELINE, BILL_BASELINE and VOID_BASELINE with
+ * what the engine stored and read back. `test/unit/acct-doc-baseline.test.ts`
+ * re-derives the amounts with the engine's pure rules (`commercial-amounts.ts`),
+ * ties every SUCCESSOR_TARGET figure to `taxOn` and to its journal leg, and pins
+ * the fields the PostgreSQL test only feeds in (tax code rate, receipt cost,
+ * refusal codes, Net 30, the six named differences). Amounts are strings with
+ * two decimals. Nothing here may change while the legacy engine is the one that
+ * runs.
  */
 
 /** The legacy combined tax code: one percentage, GST 5% + BC PST 7% (seed.ts). */
@@ -49,12 +55,17 @@ export const UNTOUCHED_BOOKS_TABLES = Object.freeze([
   'platform.ledger_entries',
   'platform.ledger_lines',
   'platform.ledger_balances',
+  'platform.ledger_entry_counters',
   'platform.open_item_post_dispositions',
   'platform.open_item_issued_numbers',
+  'platform.open_item_number_counters',
+  'platform.open_item_supplied_lines',
+  'platform.open_item_approval_grants',
   'platform.document_tax_assessments',
   'platform.document_tax_lines',
   'platform.document_tax_line_components',
   'platform.document_tax_component_totals',
+  'platform.document_tax_withdrawals',
 ] as const);
 
 const doc = (
@@ -142,6 +153,25 @@ export const SALE_BASELINE = Object.freeze({
     open_balance: '112.80',
     on_order: '0.00',
     status: 'No limit',
+  }),
+  /** The sold item's stock: received beforehand at a known unit cost, no bill. */
+  stock: Object.freeze({ quantity: '4', unitCost: '25' }),
+  /**
+   * Cost of goods and product margin (before charges and tax) on the posted
+   * invoice and on its order, read right after the invoice posts (X35:48
+   * keeps invoice margin through the switch).
+   */
+  cost: Object.freeze({
+    invoice: Object.freeze({
+      cost_of_goods: 'CAD 100.00',
+      cost_coverage: 'Fully valued',
+      product_margin: 'CAD 110.00',
+    }),
+    order: Object.freeze({
+      cost_of_goods: 'CAD 100.00',
+      cost_coverage: 'Fully valued',
+      product_margin: 'CAD 110.00',
+    }),
   }),
   /** What the order still offers to invoice afterwards (quantity). */
   toInvoiceAfter: '0',
@@ -260,6 +290,86 @@ export const BILL_BASELINE = Object.freeze({
     },
   ]),
   booksRowsWritten: 0,
+});
+
+/**
+ * A separate unsettled bill, voided (X35's payables journey: "void a separate
+ * unsettled bill and inspect valuation"). Three fresh items, one unit each at a
+ * known 10.00, 20.00 freight at the combined 12%: the freight splits in three
+ * equal portions with a remainder, so where the odd cent lands is pinned while
+ * the bill is live; voiding it removes the freight from landed value.
+ */
+export const VOID_BASELINE = Object.freeze({
+  lines: Object.freeze(
+    [0, 1, 2].map(() =>
+      Object.freeze({
+        quantity: '1',
+        unitPrice: '10',
+        discountPercent: null,
+        taxRatePercent: '12',
+        amount: '10.00',
+        tax: '1.20',
+      }),
+    ) satisfies readonly BaselineLine[],
+  ),
+  freight: Object.freeze({
+    amount: '20.00',
+    taxRatePercent: '12',
+    tax: '2.40',
+  }),
+  receiptUnitCost: '10',
+  bill: doc('open', {
+    subtotal: '30.00',
+    charges: '20.00',
+    tax: '6.00',
+    total: '56.00',
+    paid_amount: '0.00',
+    credited_amount: '0.00',
+    balance: '56.00',
+  }),
+  /**
+   * While the bill is live each portion carries a third of 20.00 at exact
+   * rational precision; each item's value rounds only when displayed, so all
+   * three show 16.67 (the displayed portions add to 50.01, not 50.00) and no
+   * portion takes the remainder cent (ADR-0067: rounds only when displayed).
+   */
+  landedWhileBilled: Object.freeze(
+    [0, 1, 2].map(() =>
+      Object.freeze({
+        on_hand: '1',
+        inventory_value: 'CAD 16.67',
+        average_cost: 'CAD 16.666667',
+      }),
+    ),
+  ),
+  afterVoid: doc('void', {
+    subtotal: '30.00',
+    charges: '20.00',
+    tax: '6.00',
+    total: '56.00',
+    paid_amount: '0.00',
+    credited_amount: '0.00',
+    balance: '0.00',
+  }),
+  matchAfterVoid: Object.freeze(
+    [0, 1, 2].map(() =>
+      Object.freeze({
+        received: '1',
+        billed: '0',
+        toBill: '1',
+        match: 'Received, not billed',
+      }),
+    ),
+  ),
+  landedAfterVoid: Object.freeze(
+    [0, 1, 2].map(() =>
+      Object.freeze({
+        on_hand: '1',
+        inventory_value: 'CAD 10.00',
+        average_cost: 'CAD 10',
+      }),
+    ),
+  ),
 });
 
 /**

@@ -27,6 +27,7 @@ import {
   LEGACY_TAX_CODE,
   SALE_BASELINE,
   UNTOUCHED_BOOKS_TABLES,
+  VOID_BASELINE,
   type BaselineLine,
 } from '../helpers/acct-doc-baseline.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
@@ -69,7 +70,8 @@ function exact(value: ImmutableJsonValue | undefined): string | null {
 }
 
 /** A pinned amount as an operation input: exact decimals carry no trailing zeros. */
-const input = (amount: string) => amount.replace(/\.?0+$/u, '');
+const input = (amount: string) =>
+  amount.includes('.') ? amount.replace(/\.?0+$/u, '') : amount;
 
 function refusedWith(code: string) {
   return (error: unknown) =>
@@ -216,7 +218,7 @@ function kit(fixture: Fixture) {
 test(
   'ACCT-DOC-BASELINE: the built-in engine produces the pinned figures for the 235.20 sale and the 134.40 bill, and writes nothing to the books',
   { timeout: 480_000 },
-  async () => {
+  async (t) => {
     await withOrderEntryFixture(async (fixture) => {
       const k = kit(fixture);
       const booksBefore = await k.booksRows();
@@ -231,10 +233,11 @@ test(
         false,
       );
 
-      // ---- The sale -------------------------------------------------------
+      // ---- Sales helpers --------------------------------------------------
       const salesOrder = async (
         lines: readonly BaselineLine[],
         taxCodeId: string,
+        item: string,
       ) => {
         const header = await fixture.create('sales_order', {
           customer_party_id: fixture.customer,
@@ -251,7 +254,7 @@ test(
             await fixture.create(
               'sales_order_line',
               {
-                item_id: fixture.item,
+                item_id: item,
                 unit_id: 'EA',
                 line_number: String(index + 1),
                 ordered_quantity: input.quantity,
@@ -272,6 +275,7 @@ test(
         orderId: string,
         lines: readonly { recordId: string }[],
         inputs: readonly BaselineLine[],
+        item: string,
       ) => {
         for (const [index, orderLine] of lines.entries()) {
           const quantity = inputs[index]!.quantity;
@@ -282,7 +286,7 @@ test(
               {
                 number: randomUUID(),
                 state: `${ns}:option.reservation_state_draft`,
-                item_id: fixture.item,
+                item_id: item,
                 location_id: fixture.location,
                 quantity,
                 unit_id: 'EA',
@@ -312,7 +316,7 @@ test(
             'shipment_line',
             {
               line_number: '1',
-              item_id: fixture.item,
+              item_id: item,
               quantity,
               unit_id: 'EA',
               reversal_of_movement_id: null,
@@ -372,362 +376,527 @@ test(
         return k.operate(`customer_${kind}_post`, draft);
       };
 
-      const sale = await salesOrder(SALE_BASELINE.lines, combined.recordId);
-      assert.deepEqual(await k.customerCredit(), SALE_BASELINE.creditAtRelease);
-      await shipAll(sale.header.recordId, sale.lines, SALE_BASELINE.lines);
-      const posted = await invoice(sale.header.recordId);
-      assert.match(
-        String(k.value(posted, 'customer_invoice', 'number')),
-        /^INV-\d{6}$/u,
-      );
-      assert.deepEqual(
-        k.document(posted, 'customer_invoice'),
-        SALE_BASELINE.invoice,
-      );
-      assert.equal(
-        k.dueAfterDays(posted, 'customer_invoice', 'invoice_date'),
-        SALE_BASELINE.dueAfterDays,
-      );
-      assert.deepEqual(
-        await invoiceLines(posted.recordId),
-        SALE_BASELINE.lines,
-      );
-
-      const payment = await settleInvoice(
-        'payment',
-        posted.recordId,
-        SALE_BASELINE.payment.amount,
-      );
-      assert.equal(
-        money(k.value(payment, 'customer_payment', 'amount')),
-        SALE_BASELINE.payment.amount,
-      );
-      assert.equal(
-        k.state(payment, 'customer_payment'),
-        SALE_BASELINE.payment.state,
-      );
-      assert.match(
-        String(k.value(payment, 'customer_payment', 'number')),
-        /^PAY-\d{6}$/u,
-      );
-      assert.deepEqual(
-        k.document(
-          await k.reread('customer_invoice', posted.recordId),
-          'customer_invoice',
-        ),
-        SALE_BASELINE.afterPayment,
-      );
-
-      const credit = await settleInvoice(
-        'credit',
-        posted.recordId,
-        SALE_BASELINE.credit.amount,
-      );
-      assert.equal(
-        money(k.value(credit, 'customer_credit', 'amount')),
-        SALE_BASELINE.credit.amount,
-      );
-      assert.equal(
-        k.state(credit, 'customer_credit'),
-        SALE_BASELINE.credit.state,
-      );
-      assert.match(
-        String(k.value(credit, 'customer_credit', 'number')),
-        /^CM-\d{6}$/u,
-      );
-      const afterCredit = await k.reread('customer_invoice', posted.recordId);
-      assert.deepEqual(
-        k.document(afterCredit, 'customer_invoice'),
-        SALE_BASELINE.afterCredit,
-      );
-      const centsOf = (name: string) => {
-        const parsed = parseExact(
-          k.value(afterCredit, 'customer_invoice', name),
-        )!;
-        return toCents(parsed.units, parsed.scale);
-      };
-      assert.equal(
-        formatCents(centsOf('paid_amount') + centsOf('credited_amount')),
-        SALE_BASELINE.applied,
-      );
-      await assert.rejects(
-        settleInvoice(
-          'payment',
-          posted.recordId,
-          SALE_BASELINE.refusedPayment.amount,
-        ),
-        refusedWith(SALE_BASELINE.refusedPayment.code),
-      );
-      assert.deepEqual(
-        k.document(
-          await k.reread('customer_invoice', posted.recordId),
-          'customer_invoice',
-        ),
-        SALE_BASELINE.afterCredit,
-        'the refused payment changed nothing',
-      );
-      assert.deepEqual(await k.customerCredit(), SALE_BASELINE.creditAfter);
-      assert.equal(
-        exact(
-          (await k.reread('commercial_order', sale.header.recordId)).values[
-            `${ns}:metric.order_to_invoice`
-          ],
-        ),
-        SALE_BASELINE.toInvoiceAfter,
-      );
-
-      // Three dimes at 5%: per-line rounding, 0.03 tax.
-      // The item's CAD price is the floor a line may not go under.
-      const priced = await fixture.invoke('item_update', {
-        recordId: fixture.item,
-        expectedRevision: (await k.reread('item', fixture.item, false))
-          .revision,
-        patch: {
-          [`${ns}:field.item_price_cad`]: DIMES_BASELINE.lines[0]!.unitPrice,
-        },
-      });
-      assert.equal(priced.outcome, 'succeeded');
-      const dimes = await salesOrder(DIMES_BASELINE.lines, fixture.taxCode);
-      await shipAll(dimes.header.recordId, dimes.lines, DIMES_BASELINE.lines);
-      const dimeInvoice = await invoice(dimes.header.recordId);
-      assert.deepEqual(
-        k.document(dimeInvoice, 'customer_invoice'),
-        DIMES_BASELINE.invoice,
-      );
-      assert.deepEqual(
-        await invoiceLines(dimeInvoice.recordId),
-        DIMES_BASELINE.lines,
-      );
-
-      // ---- The bill -------------------------------------------------------
-      const items = [];
-      for (const name of ['Baseline goods A', 'Baseline goods B'])
-        items.push(
-          (
+      // ---- Purchasing helpers ---------------------------------------------
+      /** Fresh items, a released purchase order with freight, all received. */
+      const purchaseReceived = async (
+        lines: readonly BaselineLine[],
+        freight: {
+          readonly amount: string;
+          readonly taxRatePercent: string;
+        } | null,
+        unitCost: string,
+      ) => {
+        const items = [];
+        for (const index of lines.keys())
+          items.push(
+            (
+              await fixture.create(
+                'item',
+                {
+                  sku: `ACCT-BASE-${randomUUID().slice(0, 8)}`,
+                  name: `Baseline goods ${String(index + 1)}`,
+                  description: null,
+                  base_unit: 'EA',
+                },
+                {},
+                false,
+              )
+            ).recordId,
+          );
+        const header = await fixture.create('purchase_order', {
+          supplier_party_id: fixture.customer,
+          order_date: new Date().toISOString(),
+          expected_date: null,
+          currency: 'CAD',
+          notes: null,
+          payment_terms: `${ns}:option.purchase_order_payment_terms_net_30`,
+          freight_amount: freight ? input(freight.amount) : null,
+          freight_tax_code_id: freight ? combined.recordId : null,
+          freight_tax_rate_percent: freight ? freight.taxRatePercent : null,
+          other_fee_amount: null,
+          other_fee_tax_code_id: null,
+          other_fee_tax_rate_percent: null,
+        });
+        const orderLines = [];
+        for (const [index, line] of lines.entries())
+          orderLines.push(
             await fixture.create(
-              'item',
+              'purchase_order_line',
               {
-                sku: `ACCT-BASE-${randomUUID().slice(0, 8)}`,
-                name,
-                description: null,
-                base_unit: 'EA',
+                line_number: String(index + 1),
+                item_id: items[index]!,
+                ordered_quantity: line.quantity,
+                unit_price: line.unitPrice,
+                discount_percent: line.discountPercent,
+                tax_code_id: combined.recordId,
+                tax_rate_percent: line.taxRatePercent,
               },
-              {},
-              false,
-            )
-          ).recordId,
+              { order: header.recordId },
+            ),
+          );
+        await k.operate('purchase_order_release', header);
+        const receipt = await fixture.create(
+          'goods_receipt',
+          {
+            state: `${ns}:option.goods_receipt_state_draft`,
+            kind: `${ns}:option.goods_receipt_kind_initial`,
+            effective_at: new Date().toISOString(),
+            location_id: fixture.location,
+            reason_code: 'RECEIVE',
+            reason_narrative: 'ACCT-DOC-BASELINE',
+          },
+          { order: header.recordId },
         );
-      const purchaseHeader = await fixture.create('purchase_order', {
-        supplier_party_id: fixture.customer,
-        order_date: new Date().toISOString(),
-        expected_date: null,
-        currency: 'CAD',
-        notes: null,
-        payment_terms: `${ns}:option.purchase_order_payment_terms_net_30`,
-        freight_amount: input(BILL_BASELINE.freight.amount),
-        freight_tax_code_id: combined.recordId,
-        freight_tax_rate_percent: BILL_BASELINE.freight.taxRatePercent,
-        other_fee_amount: null,
-        other_fee_tax_code_id: null,
-        other_fee_tax_rate_percent: null,
-      });
-      const purchaseLines = [];
-      for (const [index, input] of BILL_BASELINE.lines.entries())
-        purchaseLines.push(
+        for (const [index, line] of lines.entries())
           await fixture.create(
-            'purchase_order_line',
+            'goods_receipt_line',
             {
               line_number: String(index + 1),
               item_id: items[index]!,
-              ordered_quantity: input.quantity,
-              unit_price: input.unitPrice,
-              discount_percent: input.discountPercent,
-              tax_code_id: combined.recordId,
-              tax_rate_percent: input.taxRatePercent,
+              quantity: line.quantity,
+              unit_id: 'EA',
+              cost_status: `${ns}:option.goods_receipt_line_cost_status_known`,
+              unit_cost: unitCost,
+              currency: 'CAD',
+              reversal_of_movement_id: null,
             },
-            { order: purchaseHeader.recordId },
-          ),
-        );
-      await k.operate('purchase_order_release', purchaseHeader);
-      const receipt = await fixture.create(
-        'goods_receipt',
-        {
-          state: `${ns}:option.goods_receipt_state_draft`,
-          kind: `${ns}:option.goods_receipt_kind_initial`,
-          effective_at: new Date().toISOString(),
-          location_id: fixture.location,
-          reason_code: 'RECEIVE',
-          reason_narrative: 'ACCT-DOC-BASELINE',
-        },
-        { order: purchaseHeader.recordId },
-      );
-      for (const [index, input] of BILL_BASELINE.lines.entries())
-        await fixture.create(
-          'goods_receipt_line',
-          {
-            line_number: String(index + 1),
-            item_id: items[index]!,
-            quantity: input.quantity,
-            unit_id: 'EA',
-            cost_status: `${ns}:option.goods_receipt_line_cost_status_known`,
-            unit_cost: BILL_BASELINE.receiptUnitCost,
-            currency: 'CAD',
-            reversal_of_movement_id: null,
-          },
-          {
-            receipt: receipt.recordId,
-            order_line: purchaseLines[index]!.recordId,
-          },
-        );
-      await k.operate('goods_receipt_post', receipt);
-
-      // The supplier's stated total is compared to the cent before posting.
-      const draftBill = await fixture.create(
-        'vendor_bill',
-        {
-          state: `${ns}:option.vendor_bill_state_draft`,
-          bill_date: new Date().toISOString(),
-          supplier_total: input(BILL_BASELINE.refusedSupplierTotal.stated),
-          supplier_invoice_number: `ACCT-BASE-${randomUUID().slice(0, 8)}`,
-        },
-        { order: purchaseHeader.recordId },
-      );
-      await assert.rejects(
-        k.operate('vendor_bill_post', draftBill),
-        refusedWith(BILL_BASELINE.refusedSupplierTotal.code),
-      );
-      const restated = await fixture.invoke('vendor_bill_update', {
-        recordId: draftBill.recordId,
-        expectedRevision: (await k.reread('vendor_bill', draftBill.recordId))
-          .revision,
-        patch: {
-          [`${ns}:field.vendor_bill_supplier_total`]: input(
-            BILL_BASELINE.supplierTotal,
-          ),
-        },
-      });
-      assert.equal(restated.outcome, 'succeeded');
-      const bill = await k.operate('vendor_bill_post', restated.readBack!);
-      assert.match(
-        String(k.value(bill, 'vendor_bill', 'number')),
-        /^BILL-\d{6}$/u,
-      );
-      assert.deepEqual(k.document(bill, 'vendor_bill'), BILL_BASELINE.bill);
-      assert.equal(
-        money(k.value(bill, 'vendor_bill', 'supplier_total')),
-        BILL_BASELINE.supplierTotal,
-      );
-      assert.equal(
-        k.dueAfterDays(bill, 'vendor_bill', 'bill_date'),
-        BILL_BASELINE.dueAfterDays,
-      );
-      assert.deepEqual(
-        (
-          await k.children(
-            'vendor_bill_line',
-            'vendor_bill_line_bill',
-            bill.recordId,
-          )
-        ).map((record) => k.line(record, 'vendor_bill_line')),
-        BILL_BASELINE.lines,
-      );
-      const matched = (
-        await k.query('commercial_purchase_order_lines', {
-          includeArchived: false,
-          list: {
-            schemaVersion: SHARED_LIST_QUERY_VERSION,
-            cursor: null,
-            matchMode: 'substring',
-            pageSize: 100,
-            search: '',
-            sort: [],
-            relationLabels: [],
-            parentScope: {
-              relationId: `${ns}:relation.purchase_order_line_order`,
-              recordId: purchaseHeader.recordId,
+            {
+              receipt: receipt.recordId,
+              order_line: orderLines[index]!.recordId,
             },
-          },
-        })
-      ).records;
-      assert.deepEqual(
-        purchaseLines.map((orderLine) => {
-          const shown = matched.find(
+          );
+        await k.operate('goods_receipt_post', receipt);
+        return { items, header, orderLines };
+      };
+      /** Each order line's three-way match as the purchase order shows it. */
+      const matchOf = async (
+        orderId: string,
+        orderLines: readonly { recordId: string }[],
+      ) => {
+        const shown = (
+          await k.query('commercial_purchase_order_lines', {
+            includeArchived: false,
+            list: {
+              schemaVersion: SHARED_LIST_QUERY_VERSION,
+              cursor: null,
+              matchMode: 'substring',
+              pageSize: 100,
+              search: '',
+              sort: [],
+              relationLabels: [],
+              parentScope: {
+                relationId: `${ns}:relation.purchase_order_line_order`,
+                recordId: orderId,
+              },
+            },
+          })
+        ).records;
+        return orderLines.map((orderLine) => {
+          const values = shown.find(
             (record) => record.recordId === orderLine.recordId,
           )!.values;
           return {
-            received: exact(shown[`${ns}:metric.received`]),
-            billed: exact(shown[`${ns}:metric.billed`]),
-            toBill: exact(shown[`${ns}:metric.to_bill`]),
-            match: shown[`${ns}:metric.match_status`] ?? null,
+            received: exact(values[`${ns}:metric.received`]),
+            billed: exact(values[`${ns}:metric.billed`]),
+            toBill: exact(values[`${ns}:metric.to_bill`]),
+            match: values[`${ns}:metric.match_status`] ?? null,
           };
-        }),
-        BILL_BASELINE.matchAfterBill,
+        });
+      };
+      /** Landed value per item as its inventory value page shows it. */
+      const landedOf = async (items: readonly string[]) => {
+        const shown = [];
+        for (const item of items) {
+          const values = (await k.reread('inventory_value', item)).values;
+          shown.push({
+            on_hand: values[`${ns}:metric.on_hand`],
+            inventory_value: values[`${ns}:metric.inventory_value`],
+            average_cost: values[`${ns}:metric.average_cost`],
+          });
+        }
+        return shown;
+      };
+      const draftBillFor = (orderId: string, supplierTotal: string) =>
+        fixture.create(
+          'vendor_bill',
+          {
+            state: `${ns}:option.vendor_bill_state_draft`,
+            bill_date: new Date().toISOString(),
+            supplier_total: input(supplierTotal),
+            supplier_invoice_number: `ACCT-BASE-${randomUUID().slice(0, 8)}`,
+          },
+          { order: orderId },
+        );
+
+      await t.test(
+        'sale: 235.20 invoiced, 100.00 paid, 22.40 credited, 112.81 refused, cost and margin',
+        async () => {
+          // Stock of a fresh item at a known cost, so cost of goods and margin
+          // are complete figures rather than withheld.
+          const stocked = await purchaseReceived(
+            [
+              {
+                ...SALE_BASELINE.lines[0]!,
+                quantity: SALE_BASELINE.stock.quantity,
+                unitPrice: SALE_BASELINE.stock.unitCost,
+                discountPercent: null,
+              },
+            ],
+            null,
+            SALE_BASELINE.stock.unitCost,
+          );
+          const saleItem = stocked.items[0]!;
+          const sale = await salesOrder(
+            SALE_BASELINE.lines,
+            combined.recordId,
+            saleItem,
+          );
+          assert.deepEqual(
+            await k.customerCredit(),
+            SALE_BASELINE.creditAtRelease,
+          );
+          await shipAll(
+            sale.header.recordId,
+            sale.lines,
+            SALE_BASELINE.lines,
+            saleItem,
+          );
+          const posted = await invoice(sale.header.recordId);
+          assert.match(
+            String(k.value(posted, 'customer_invoice', 'number')),
+            /^INV-\d{6}$/u,
+          );
+          assert.deepEqual(
+            k.document(posted, 'customer_invoice'),
+            SALE_BASELINE.invoice,
+          );
+          assert.equal(
+            k.dueAfterDays(posted, 'customer_invoice', 'invoice_date'),
+            SALE_BASELINE.dueAfterDays,
+          );
+          assert.deepEqual(
+            await invoiceLines(posted.recordId),
+            SALE_BASELINE.lines,
+          );
+          // Cost of goods and product margin as the invoice and its order show them.
+          const costOf = (values: Record<string, ImmutableJsonValue>) => ({
+            cost_of_goods: values[`${ns}:metric.cost_of_goods`] ?? null,
+            cost_coverage: values[`${ns}:metric.cost_coverage`] ?? null,
+            product_margin: values[`${ns}:metric.product_margin`] ?? null,
+          });
+          assert.deepEqual(
+            {
+              invoice: costOf(
+                (await k.reread('valuation_customer_invoice', posted.recordId))
+                  .values,
+              ),
+              order: costOf(
+                (await k.reread('commercial_order', sale.header.recordId))
+                  .values,
+              ),
+            },
+            SALE_BASELINE.cost,
+          );
+
+          const payment = await settleInvoice(
+            'payment',
+            posted.recordId,
+            SALE_BASELINE.payment.amount,
+          );
+          assert.equal(
+            money(k.value(payment, 'customer_payment', 'amount')),
+            SALE_BASELINE.payment.amount,
+          );
+          assert.equal(
+            k.state(payment, 'customer_payment'),
+            SALE_BASELINE.payment.state,
+          );
+          assert.match(
+            String(k.value(payment, 'customer_payment', 'number')),
+            /^PAY-\d{6}$/u,
+          );
+          assert.deepEqual(
+            k.document(
+              await k.reread('customer_invoice', posted.recordId),
+              'customer_invoice',
+            ),
+            SALE_BASELINE.afterPayment,
+          );
+
+          const credit = await settleInvoice(
+            'credit',
+            posted.recordId,
+            SALE_BASELINE.credit.amount,
+          );
+          assert.equal(
+            money(k.value(credit, 'customer_credit', 'amount')),
+            SALE_BASELINE.credit.amount,
+          );
+          assert.equal(
+            k.state(credit, 'customer_credit'),
+            SALE_BASELINE.credit.state,
+          );
+          assert.match(
+            String(k.value(credit, 'customer_credit', 'number')),
+            /^CM-\d{6}$/u,
+          );
+          const afterCredit = await k.reread(
+            'customer_invoice',
+            posted.recordId,
+          );
+          assert.deepEqual(
+            k.document(afterCredit, 'customer_invoice'),
+            SALE_BASELINE.afterCredit,
+          );
+          const centsOf = (name: string) => {
+            const parsed = parseExact(
+              k.value(afterCredit, 'customer_invoice', name),
+            )!;
+            return toCents(parsed.units, parsed.scale);
+          };
+          assert.equal(
+            formatCents(centsOf('paid_amount') + centsOf('credited_amount')),
+            SALE_BASELINE.applied,
+          );
+          await assert.rejects(
+            settleInvoice(
+              'payment',
+              posted.recordId,
+              SALE_BASELINE.refusedPayment.amount,
+            ),
+            refusedWith(SALE_BASELINE.refusedPayment.code),
+            'a customer payment one cent over the open balance was accepted',
+          );
+          assert.deepEqual(
+            k.document(
+              await k.reread('customer_invoice', posted.recordId),
+              'customer_invoice',
+            ),
+            SALE_BASELINE.afterCredit,
+            'the refused payment changed nothing',
+          );
+          assert.deepEqual(await k.customerCredit(), SALE_BASELINE.creditAfter);
+          assert.equal(
+            exact(
+              (await k.reread('commercial_order', sale.header.recordId)).values[
+                `${ns}:metric.order_to_invoice`
+              ],
+            ),
+            SALE_BASELINE.toInvoiceAfter,
+          );
+        },
       );
 
-      const vendorPayment = await k.operate(
-        'vendor_payment_post',
-        await fixture.create(
-          'vendor_payment',
-          {
-            state: `${ns}:option.vendor_payment_state_draft`,
-            payment_date: new Date().toISOString(),
-            amount: input(BILL_BASELINE.payment.amount),
-            method: `${ns}:option.vendor_payment_method_cheque`,
-            reference: `CHQ-${randomUUID().slice(0, 8)}`,
-          },
-          { bill: bill.recordId },
-        ),
+      await t.test(
+        'dimes: three 0.10 lines at 5% round per line to 0.03',
+        async () => {
+          // Three dimes at 5%: per-line rounding, 0.03 tax.
+          // The item's CAD price is the floor a line may not go under.
+          const priced = await fixture.invoke('item_update', {
+            recordId: fixture.item,
+            expectedRevision: (await k.reread('item', fixture.item, false))
+              .revision,
+            patch: {
+              [`${ns}:field.item_price_cad`]:
+                DIMES_BASELINE.lines[0]!.unitPrice,
+            },
+          });
+          assert.equal(priced.outcome, 'succeeded');
+          const dimes = await salesOrder(
+            DIMES_BASELINE.lines,
+            fixture.taxCode,
+            fixture.item,
+          );
+          await shipAll(
+            dimes.header.recordId,
+            dimes.lines,
+            DIMES_BASELINE.lines,
+            fixture.item,
+          );
+          const dimeInvoice = await invoice(dimes.header.recordId);
+          assert.deepEqual(
+            k.document(dimeInvoice, 'customer_invoice'),
+            DIMES_BASELINE.invoice,
+          );
+          assert.deepEqual(
+            await invoiceLines(dimeInvoice.recordId),
+            DIMES_BASELINE.lines,
+          );
+        },
       );
-      assert.equal(
-        money(k.value(vendorPayment, 'vendor_payment', 'amount')),
-        BILL_BASELINE.payment.amount,
-      );
-      assert.equal(
-        k.state(vendorPayment, 'vendor_payment'),
-        BILL_BASELINE.payment.state,
-      );
-      assert.deepEqual(
-        k.document(await k.reread('vendor_bill', bill.recordId), 'vendor_bill'),
-        BILL_BASELINE.afterPayment,
-      );
-      await assert.rejects(
-        (async () =>
-          k.operate(
+
+      await t.test(
+        'bill: 134.39 refused, 134.40 posted, matched, 50.00 paid, 84.41 refused, landed 96.00/24.00',
+        async () => {
+          const {
+            items,
+            header: purchaseHeader,
+            orderLines: purchaseLines,
+          } = await purchaseReceived(
+            BILL_BASELINE.lines,
+            BILL_BASELINE.freight,
+            BILL_BASELINE.receiptUnitCost,
+          );
+
+          // The supplier's stated total is compared to the cent before posting.
+          const draftBill = await draftBillFor(
+            purchaseHeader.recordId,
+            BILL_BASELINE.refusedSupplierTotal.stated,
+          );
+          await assert.rejects(
+            k.operate('vendor_bill_post', draftBill),
+            refusedWith(BILL_BASELINE.refusedSupplierTotal.code),
+            'a supplier total one cent off the computed total was accepted',
+          );
+          const restated = await fixture.invoke('vendor_bill_update', {
+            recordId: draftBill.recordId,
+            expectedRevision: (
+              await k.reread('vendor_bill', draftBill.recordId)
+            ).revision,
+            patch: {
+              [`${ns}:field.vendor_bill_supplier_total`]: input(
+                BILL_BASELINE.supplierTotal,
+              ),
+            },
+          });
+          assert.equal(restated.outcome, 'succeeded');
+          const bill = await k.operate('vendor_bill_post', restated.readBack!);
+          assert.match(
+            String(k.value(bill, 'vendor_bill', 'number')),
+            /^BILL-\d{6}$/u,
+          );
+          assert.deepEqual(k.document(bill, 'vendor_bill'), BILL_BASELINE.bill);
+          assert.equal(
+            money(k.value(bill, 'vendor_bill', 'supplier_total')),
+            BILL_BASELINE.supplierTotal,
+          );
+          assert.equal(
+            k.dueAfterDays(bill, 'vendor_bill', 'bill_date'),
+            BILL_BASELINE.dueAfterDays,
+          );
+          assert.deepEqual(
+            (
+              await k.children(
+                'vendor_bill_line',
+                'vendor_bill_line_bill',
+                bill.recordId,
+              )
+            ).map((record) => k.line(record, 'vendor_bill_line')),
+            BILL_BASELINE.lines,
+          );
+          assert.deepEqual(
+            await matchOf(purchaseHeader.recordId, purchaseLines),
+            BILL_BASELINE.matchAfterBill,
+          );
+
+          const vendorPayment = await k.operate(
             'vendor_payment_post',
             await fixture.create(
               'vendor_payment',
               {
                 state: `${ns}:option.vendor_payment_state_draft`,
                 payment_date: new Date().toISOString(),
-                amount: input(BILL_BASELINE.refusedPayment.amount),
+                amount: input(BILL_BASELINE.payment.amount),
                 method: `${ns}:option.vendor_payment_method_cheque`,
                 reference: `CHQ-${randomUUID().slice(0, 8)}`,
               },
               { bill: bill.recordId },
             ),
-          ))(),
-        refusedWith(BILL_BASELINE.refusedPayment.code),
+          );
+          assert.equal(
+            money(k.value(vendorPayment, 'vendor_payment', 'amount')),
+            BILL_BASELINE.payment.amount,
+          );
+          assert.equal(
+            k.state(vendorPayment, 'vendor_payment'),
+            BILL_BASELINE.payment.state,
+          );
+          assert.deepEqual(
+            k.document(
+              await k.reread('vendor_bill', bill.recordId),
+              'vendor_bill',
+            ),
+            BILL_BASELINE.afterPayment,
+          );
+          await assert.rejects(
+            (async () =>
+              k.operate(
+                'vendor_payment_post',
+                await fixture.create(
+                  'vendor_payment',
+                  {
+                    state: `${ns}:option.vendor_payment_state_draft`,
+                    payment_date: new Date().toISOString(),
+                    amount: input(BILL_BASELINE.refusedPayment.amount),
+                    method: `${ns}:option.vendor_payment_method_cheque`,
+                    reference: `CHQ-${randomUUID().slice(0, 8)}`,
+                  },
+                  { bill: bill.recordId },
+                ),
+              ))(),
+            refusedWith(BILL_BASELINE.refusedPayment.code),
+            'a vendor payment one cent over the open balance was accepted',
+          );
+
+          // Landed value per receipt portion: 96.00 and 24.00, 12 a unit.
+          assert.deepEqual(await landedOf(items), BILL_BASELINE.landed);
+        },
       );
 
-      // Landed value per receipt portion: 96.00 and 24.00, 12 a unit.
-      for (const [index, item] of items.entries()) {
-        const shown = (await k.reread('inventory_value', item)).values;
-        assert.deepEqual(
-          {
-            on_hand: shown[`${ns}:metric.on_hand`],
-            inventory_value: shown[`${ns}:metric.inventory_value`],
-            average_cost: shown[`${ns}:metric.average_cost`],
-          },
-          BILL_BASELINE.landed[index],
-        );
-      }
+      await t.test(
+        'void: three equal freight portions, then the unsettled bill voided',
+        async () => {
+          // ---- The voided bill: three equal portions, then void ----------------
+          const voided = await purchaseReceived(
+            VOID_BASELINE.lines,
+            VOID_BASELINE.freight,
+            VOID_BASELINE.receiptUnitCost,
+          );
+          const voidBill = await k.operate(
+            'vendor_bill_post',
+            await draftBillFor(
+              voided.header.recordId,
+              VOID_BASELINE.bill.total,
+            ),
+          );
+          assert.deepEqual(
+            k.document(voidBill, 'vendor_bill'),
+            VOID_BASELINE.bill,
+          );
+          assert.deepEqual(
+            await landedOf(voided.items),
+            VOID_BASELINE.landedWhileBilled,
+          );
+          const voidedBill = await k.operate('vendor_bill_void', voidBill);
+          assert.deepEqual(
+            k.document(
+              await k.reread('vendor_bill', voidedBill.recordId),
+              'vendor_bill',
+            ),
+            VOID_BASELINE.afterVoid,
+          );
+          assert.deepEqual(
+            await matchOf(voided.header.recordId, voided.orderLines),
+            VOID_BASELINE.matchAfterVoid,
+          );
+          assert.deepEqual(
+            await landedOf(voided.items),
+            VOID_BASELINE.landedAfterVoid,
+          );
+        },
+      );
 
-      // ---- What does not post --------------------------------------------
-      // Neither journey wrote a journal entry, disposition or tax row.
-      assert.deepEqual(await k.booksRows(), booksBefore);
-      assert.equal(
-        SALE_BASELINE.booksRowsWritten + BILL_BASELINE.booksRowsWritten,
-        0,
+      await t.test(
+        'books: nothing written to any ledger, open-item or document-tax table',
+        async () => {
+          // ---- What does not post --------------------------------------------
+          // Neither journey wrote a journal entry, disposition or tax row.
+          assert.deepEqual(await k.booksRows(), booksBefore);
+          assert.equal(
+            SALE_BASELINE.booksRowsWritten + BILL_BASELINE.booksRowsWritten,
+            0,
+          );
+        },
       );
     });
   },
