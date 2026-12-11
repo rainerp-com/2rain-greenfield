@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { applicationBeforeStockCountWorkflowWithCompanyList } from '../helpers/application-before-stock-count-workflow.js';
+import { applicationBeforeStockCountWorkflow } from '../helpers/application-before-stock-count-workflow.js';
 import {
   openCustomizeService,
   startComposedApplication,
@@ -33,7 +33,6 @@ import {
   stopAddress,
   stopEntity,
   stopName,
-  stopRoute,
   stopScope,
   stopSetup,
 } from '../helpers/planner-map-fixture.js';
@@ -48,8 +47,6 @@ const ns = 'northstar.app:';
 const truck = ns + 'entity.custom_truck';
 const link = ns + 'relation.custom_stop_truck';
 const truckTitle = ns + 'field.custom_truck_name';
-const truckKind = ns + 'field.custom_truck_kind';
-const companyLink = ns + 'relation.custom_stop_company';
 
 test(
   'link grouping uses scoped target reads and requires the new Map and report readers',
@@ -62,8 +59,7 @@ test(
         const options = {
           databaseUrl,
           tenantSlug: 'link-grouped-views',
-          compiledApplication:
-            applicationBeforeStockCountWorkflowWithCompanyList().release,
+          compiledApplication: applicationBeforeStockCountWorkflow().release,
         };
         const app = await startComposedApplication({ ...options, port: 0 });
         const opened = await openCustomizeService(options);
@@ -78,10 +74,7 @@ test(
                 kind: 'addRecordType',
                 label: 'Truck',
                 companyOwnership: 'entityOwned',
-                fields: [
-                  { label: 'Name', type: 'text', required: true },
-                  { label: 'Kind', type: 'choice', options: ['Van', 'Lorry'] },
-                ],
+                fields: [{ label: 'Name', type: 'text', required: true }],
               },
               ...stopSetup.patches,
               {
@@ -89,14 +82,6 @@ test(
                 entity: stopEntity,
                 target: truck,
                 label: 'Truck',
-              },
-              // RB-1: a link to the company master, tenant-shared physically.
-              {
-                kind: 'addLink',
-                entity: stopEntity,
-                target: ns + 'entity.legal_entity',
-                label: 'Company',
-                required: false,
               },
             ],
           });
@@ -115,11 +100,9 @@ test(
           assert.equal(other.outcome, 'succeeded');
           const a = await world.create('custom_truck', {
             name: 'Shared title',
-            kind: ns + 'option.custom_truck_kind_van',
           });
           const aa = await world.create('custom_truck', {
             name: 'Shared title',
-            kind: ns + 'option.custom_truck_kind_lorry',
           });
           const b = randomUUID();
           assert.equal(
@@ -132,12 +115,7 @@ test(
             ).outcome,
             'succeeded',
           );
-          const stop = (
-            name: string,
-            sequence: string,
-            truckId?: string,
-            company?: string,
-          ) =>
+          const stop = (name: string, sequence: string, truckId?: string) =>
             world.create(
               'custom_stop',
               {
@@ -154,13 +132,10 @@ test(
                   },
                 },
               },
-              {
-                ...(truckId && { truck: truckId }),
-                ...(company && { company }),
-              },
+              truckId ? { truck: truckId } : {},
             );
-          const first = await stop('First stop', '1', a.recordId, COMPANY);
-          const second = await stop('Second stop', '2', a.recordId, COMPANY);
+          const first = await stop('First stop', '1', a.recordId);
+          const second = await stop('Second stop', '2', a.recordId);
           const sameTitle = await stop('Same title stop', '3', aa.recordId);
           const none = await stop('Unassigned stop', '4');
           const restricted = await stop('Restricted stop', '5');
@@ -180,22 +155,6 @@ test(
               [b, restricted.recordId],
             );
             assert.equal(change.rowCount, 1);
-            // RB-1: a stop whose company link names the other company's
-            // master row. A link group resolves the master only inside the
-            // working company, so that row's title never reaches a report.
-            const companyColumn = physicalNameFor(
-              'column',
-              companyLink + '/target-record-id',
-            );
-            assert.equal(
-              (
-                await client.query(
-                  `UPDATE north_star_module."${table}" SET "${companyColumn}"=$1 WHERE record_id=$2`,
-                  [companyB, sameTitle.recordId],
-                )
-              ).rowCount,
-              1,
-            );
             await client.query('COMMIT');
           } finally {
             client.release();
@@ -274,77 +233,6 @@ test(
             }
           });
 
-          // RB-1: three v4 pivots. `byTruck` groups by the truck link (a
-          // hidden truck is Restricted); `truckKinds` also lays the truck's
-          // kind out as columns, so the truck link supplies a value and stays
-          // required; `byCompany` groups by the company-master link.
-          const pivotReport = (
-            label: string,
-            dimension: { via: string[]; fieldId: string },
-            columns: { via?: string[]; fieldId: string },
-          ) =>
-            draftReport(
-              reportTarget,
-              label,
-              ReportChoicesSchema.parse({
-                dimensions: [{ kind: 'link', ...dimension }],
-                columns: { kind: 'direct', ...columns },
-                measures: [
-                  {
-                    kind: 'inline',
-                    measureId: ns + 'measure.custom_count',
-                    label: 'Count',
-                    operator: { kind: 'count' },
-                  },
-                ],
-                filters: [],
-                outputs: [{ kind: 'table' }],
-              }),
-            );
-          const byTruck = pivotReport(
-            'Stops by truck and route',
-            { via: [link], fieldId: truckTitle },
-            { fieldId: stopRoute },
-          );
-          const truckKinds = pivotReport(
-            'Stops by truck and kind',
-            { via: [link], fieldId: truckTitle },
-            { via: [link], fieldId: truckKind },
-          );
-          const companyOffer = reportTarget.links.find(
-            (l) => l.link.via.join() === companyLink,
-          );
-          assert.ok(
-            companyOffer?.titleFieldId,
-            JSON.stringify(
-              reportTarget.links.map((l) => [
-                l.link.via,
-                l.titleFieldId,
-                l.fields.map((f) => f.operand.fieldId),
-              ]),
-            ),
-          );
-          const byCompany = pivotReport(
-            'Stops by company and route',
-            { via: [companyLink], fieldId: companyOffer.titleFieldId },
-            { fieldId: stopRoute },
-          );
-          for (const pivot of [byTruck, truckKinds, byCompany])
-            assert.equal(pivot.body.version, 'grouped-report/v4');
-          await activate({
-            kind: 'changeSet',
-            patches: [byTruck, truckKinds, byCompany],
-          });
-          const pivotRead = (reportId: string) =>
-            app.runtime.entry.run(manager, (view) =>
-              app.runtime.queryGateway.invokeGrouped(view, {
-                company: COMPANY,
-                queryId: reportQueryId(reportId),
-                parameters: {},
-                pageSize: 10,
-              }),
-            );
-
           const mapRead = (route?: string) =>
             app.runtime.entry.run(manager, (view) =>
               app.runtime.queryGateway.invoke(view, {
@@ -380,8 +268,71 @@ test(
                 company,
               ],
             );
-          // The Map page and its browser check run first, unscoped, so a
-          // control that reds a later read never leaves the subtest unrun.
+          assert.ok((await scopeManager(COMPANY)).rowCount);
+          const { mapCoverage: coverage } = await mapRead();
+          assert.ok(coverage);
+          const stopsById = new Map(
+            coverage.stops.map((stop) => [stop.recordId, stop]),
+          );
+          for (const [recordId, group, ordinal] of [
+            [first.recordId, a.recordId, 1],
+            [second.recordId, a.recordId, 2],
+            [sameTitle.recordId, aa.recordId, 1],
+            [none.recordId, null, 1],
+            [restricted.recordId, RESTRICTED_LINK_GROUP, null],
+          ] as const) {
+            const found = stopsById.get(recordId);
+            assert.equal(found?.group, group);
+            assert.equal(found?.ordinal, ordinal);
+          }
+          assert.deepEqual(
+            coverage.linkGroups
+              ?.filter((g) => g.title === 'Shared title')
+              .map((g) => g.id)
+              .sort(),
+            [a.recordId, aa.recordId].sort(),
+          );
+          for (const route of [a.recordId, b, '']) {
+            const { records } = await mapRead(route);
+            assert.deepEqual(
+              records.map((r) => r.recordId),
+              route === a.recordId
+                ? [first.recordId, second.recordId]
+                : route === b
+                  ? []
+                  : [none.recordId],
+            );
+          }
+          assert.ok(!JSON.stringify(coverage).includes(b));
+          assert.doesNotMatch(JSON.stringify(coverage), /Private title/u);
+          const grouped = await reportRead();
+          assert.ok(grouped.kind === 'page', JSON.stringify(grouped));
+          assert.deepEqual(
+            grouped.groups.find((r) => r.keys[0] === a.recordId)?.keyLabels,
+            ['Shared title'],
+          );
+          assert.deepEqual(
+            grouped.groups.find((r) => r.keys[0] === aa.recordId)?.keyLabels,
+            ['Shared title'],
+          );
+          assert.equal(
+            grouped.groups.find((r) => r.keys[0] === a.recordId)?.cells[0]
+              ?.value,
+            '2',
+          );
+          assert.equal(
+            grouped.groups.find((r) => r.keys[0] === null)?.cells[0]?.value,
+            '1',
+          );
+          assert.equal(
+            grouped.groups.find(
+              (r) => typeof r.keys[0] === 'object' && r.keys[0] !== null,
+            )?.cells[0]?.value,
+            '1',
+          );
+          assert.ok(!JSON.stringify(grouped).includes(b));
+          assert.doesNotMatch(JSON.stringify(grouped), /Private title/u);
+
           await scopeManager(null);
           const url = new URL('/', app.baseUrl);
           url.searchParams.set('surface', map.surfaceId);
@@ -451,118 +402,6 @@ test(
             },
           );
 
-          assert.ok((await scopeManager(COMPANY)).rowCount);
-          const { mapCoverage: coverage } = await mapRead();
-          assert.ok(coverage);
-          const stopsById = new Map(
-            coverage.stops.map((stop) => [stop.recordId, stop]),
-          );
-          for (const [recordId, group, ordinal] of [
-            [first.recordId, a.recordId, 1],
-            [second.recordId, a.recordId, 2],
-            [sameTitle.recordId, aa.recordId, 1],
-            [none.recordId, null, 1],
-            [restricted.recordId, RESTRICTED_LINK_GROUP, null],
-          ] as const) {
-            const found = stopsById.get(recordId);
-            assert.equal(found?.group, group);
-            assert.equal(found?.ordinal, ordinal);
-          }
-          assert.deepEqual(
-            coverage.linkGroups
-              ?.filter((g) => g.title === 'Shared title')
-              .map((g) => g.id)
-              .sort(),
-            [a.recordId, aa.recordId].sort(),
-          );
-          for (const route of [a.recordId, b, '']) {
-            const { records } = await mapRead(route);
-            assert.deepEqual(
-              records.map((r) => r.recordId),
-              route === a.recordId
-                ? [first.recordId, second.recordId]
-                : route === b
-                  ? []
-                  : [none.recordId],
-            );
-          }
-          assert.ok(!JSON.stringify(coverage).includes(b));
-          assert.doesNotMatch(JSON.stringify(coverage), /Private title/u);
-          const grouped = await reportRead();
-          assert.ok(
-            grouped.kind === 'page',
-            'a report run was refused (I0: its snapshot must be read-only): ' +
-              JSON.stringify(grouped),
-          );
-          assert.deepEqual(
-            grouped.groups.find((r) => r.keys[0] === a.recordId)?.keyLabels,
-            ['Shared title'],
-          );
-          assert.deepEqual(
-            grouped.groups.find((r) => r.keys[0] === aa.recordId)?.keyLabels,
-            ['Shared title'],
-          );
-          assert.equal(
-            grouped.groups.find((r) => r.keys[0] === a.recordId)?.cells[0]
-              ?.value,
-            '2',
-          );
-          assert.equal(
-            grouped.groups.find((r) => r.keys[0] === null)?.cells[0]?.value,
-            '1',
-          );
-          assert.equal(
-            grouped.groups.find(
-              (r) => typeof r.keys[0] === 'object' && r.keys[0] !== null,
-            )?.cells[0]?.value,
-            '1',
-          );
-          assert.ok(!JSON.stringify(grouped).includes(b));
-          assert.doesNotMatch(JSON.stringify(grouped), /Private title/u);
-          // RB-1: the v4 company-master link group resolves only the working
-          // company's row; the stop pointing at the other company's master
-          // row is Restricted, never that company's id or name.
-          const kinds = await pivotRead(truckKinds.reportId);
-          assert.ok(kinds.kind === 'page', JSON.stringify(kinds));
-
-          await scopeManager(null);
-          // RB-1: grant the first-party company name as a report column to
-          // the roles that read the truck's title (idempotent).
-          const fieldGrant = (fieldId: string) =>
-            fieldId.replace(':field.', ':permission.custom_report_field_');
-          assert.ok(
-            (
-              await pool.query(
-                `INSERT INTO platform.current_policy_permission_grants (tenant_id,environment_id,role_id,permission_id,resource_id)
-                   SELECT tenant_id,environment_id,role_id,$4,$5 FROM platform.current_policy_permission_grants
-                    WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND revoked_at IS NULL
-                   ON CONFLICT (tenant_id,environment_id,role_id,permission_id) DO UPDATE SET revoked_at=NULL`,
-                [
-                  identity.tenantId,
-                  identity.environmentId,
-                  fieldGrant(truckTitle),
-                  fieldGrant(companyOffer.titleFieldId),
-                  companyOffer.titleFieldId,
-                ],
-              )
-            ).rowCount,
-          );
-          const companies = await pivotRead(byCompany.reportId);
-          assert.ok(companies.kind === 'page', JSON.stringify(companies));
-          assert.ok(
-            !JSON.stringify(companies).includes(companyB) &&
-              !/Other company/u.test(JSON.stringify(companies)),
-            'a v4 pivot resolved another company’s master row',
-          );
-          assert.deepEqual(
-            companies.groups.map((r) => [r.keys[0], r.cells[0]?.value]),
-            [
-              [COMPANY, '2'],
-              [RESTRICTED_KEY, '1'],
-              [null, '2'],
-            ],
-          );
-
           const query = ns + 'query.custom_truck_list';
           const permission = query
             .replace(':query.', ':permission.')
@@ -593,27 +432,6 @@ test(
               [RESTRICTED_KEY, '4'],
               [null, '1'],
             ],
-          );
-          // RB-1: a v4 pivot grouped by the hidden truck shows it Restricted,
-          // as v3 does; one whose column axis reaches through the truck link
-          // needs that link, so it is unavailable, never Restricted.
-          const deniedPivot = await pivotRead(byTruck.reportId);
-          assert.ok(
-            deniedPivot.kind === 'page',
-            'a v4 pivot grouped by a hidden link was refused instead of Restricted: ' +
-              JSON.stringify(deniedPivot),
-          );
-          assert.deepEqual(
-            deniedPivot.groups.map((r) => [r.keys[0], r.cells[0]?.value]),
-            [
-              [RESTRICTED_KEY, '4'],
-              [null, '1'],
-            ],
-          );
-          assert.deepEqual(
-            await pivotRead(truckKinds.reportId),
-            { kind: 'unavailable' },
-            'an axis through a hidden link was served: the link was not kept required',
           );
           await pool.query(
             'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND role_id=ANY($4::uuid[])',

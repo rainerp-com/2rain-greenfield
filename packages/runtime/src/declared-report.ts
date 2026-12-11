@@ -19,13 +19,6 @@ import {
   type RegisteredReport,
 } from '../../canonical-model/src/declared-report.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
-import type { ReportPivot } from '../../canonical-model/src/report-pivot.js';
-import {
-  pivotLayout,
-  pivotPageSlice,
-  type PivotLayout,
-  type ReportPivotPage,
-} from './report-pivot-page.js';
 
 export function registeredReportFromPinnedView(
   view: RequestRuntimeView,
@@ -112,8 +105,6 @@ export interface ReportPage {
   dimensionTypes: RegisteredReport['columns'][number]['type'][];
   dimensionLabels: string[];
   measureLabels: string[];
-  /** RB-1: a v4 body's grid; `groups` are then its grid rows. */
-  pivot?: ReportPivotPage;
 }
 export type ReportResult =
   | ReportPage
@@ -124,8 +115,6 @@ export interface ReportSnapshot {
   totals: GroupedRow[];
   facts: number;
   horizon: ReportHorizon;
-  /** RB-1: every level of a v4 pivot, each read for its own grouping set. */
-  pivot?: ReportPivot;
 }
 const key = randomBytes(32);
 export const reportHash = (v: unknown) =>
@@ -183,32 +172,6 @@ export function displayGroupKey(
       ? value
       : (field?.options?.find((o) => o.id === value)?.label ?? value);
 }
-/** RB-1: a v4 body's column axis, labelled as its dimensions are. */
-export function reportColumnLabel(report: RegisteredReport) {
-  const body = report.revision.body;
-  if (body.version !== 'grouped-report/v4' || !body.columns) return null;
-  const axis = body.columns;
-  const label = reportColumnFor(report, axis)?.label ?? axis.fieldId;
-  return axis.kind === 'calendar'
-    ? label + ' (month)'
-    : axis.kind === 'age'
-      ? label + ' age'
-      : label;
-}
-export function displayColumnKey(report: RegisteredReport, value: GroupKey) {
-  const body = report.revision.body;
-  const axis = body.version === 'grouped-report/v4' ? body.columns : undefined;
-  if (value !== null && typeof value === 'object') return 'Restricted';
-  if (axis?.kind === 'age')
-    return value === null
-      ? axis.absentLabel
-      : (axis.bands.find((b) => b.bandId === value)?.label ?? value);
-  if (value === null) return 'Unspecified';
-  if (axis?.kind === 'calendar') return value;
-  const field = axis && reportColumnFor(report, axis);
-  if (field?.type === 'boolean') return value === 'true' ? 'Yes' : 'No';
-  return field?.options?.find((o) => o.id === value)?.label ?? value;
-}
 function csvCell(value: string, numeric = false) {
   const text =
     !numeric &&
@@ -226,8 +189,6 @@ export function reportCsv(
   const { body } = report.revision;
   const measures = effectiveMeasures(report);
   const labels = body.dimensions.map((_, i) => reportDimensionLabel(report, i));
-  const pivot = snapshot.pivot;
-  const axisLabel = pivot?.byColumn ? reportColumnLabel(report) : null;
   const prefix = [
     'Row',
     'Company',
@@ -239,7 +200,6 @@ export function reportCsv(
   const header = [
     ...prefix,
     ...labels,
-    ...(axisLabel === null ? [] : [axisLabel]),
     'Currency',
     ...measures.flatMap((m) => [
       m.label,
@@ -251,26 +211,7 @@ export function reportCsv(
         : []),
     ]),
   ];
-  // RB-1: a pivot's levels as their own rows; a column the line does not
-  // group by is blank, like a total's keys.
-  const line = (kind: string, r: GroupedRow, rowKeys: number) => {
-    const keys = [
-      ...body.dimensions.map((_, i) =>
-        i < rowKeys
-          ? displayGroupKey(report, i, r.keys[i] ?? null, r.keyLabels?.[i])
-          : '',
-      ),
-      ...(axisLabel === null
-        ? []
-        : [
-            r.keys.length > rowKeys
-              ? displayColumnKey(report, r.keys[rowKeys] ?? null)
-              : '',
-          ]),
-    ];
-    return row(kind, r, keys);
-  };
-  const row = (kind: string, r: GroupedRow, pivotKeys?: string[]) => {
+  const row = (kind: string, r: GroupedRow) => {
     const context = [
       kind,
       company,
@@ -279,13 +220,11 @@ export function reportCsv(
       snapshot.horizon.boundary,
       snapshot.horizon.readInstant,
     ];
-    const keys =
-      pivotKeys ??
-      body.dimensions.map((_, i) =>
-        kind === 'Total'
-          ? ''
-          : displayGroupKey(report, i, r.keys[i] ?? null, r.keyLabels?.[i]),
-      );
+    const keys = body.dimensions.map((_, i) =>
+      kind === 'Total'
+        ? ''
+        : displayGroupKey(report, i, r.keys[i] ?? null, r.keyLabels?.[i]),
+    );
     return [
       ...[...context, ...keys, partitionLabel(r)].map((v) => csvCell(v)),
       ...r.cells.flatMap((c) => [
@@ -298,23 +237,11 @@ export function reportCsv(
       ]),
     ].join(',');
   };
-  const n = body.dimensions.length;
   return (
     [
       header.map((v) => csvCell(v)).join(','),
-      ...(pivot
-        ? [
-            ...snapshot.groups.map((r) => line('Group', r, n)),
-            ...pivot.rowTotals.map((r) => line('Row total', r, n)),
-            ...pivot.subtotals.map((r) => line('Subtotal', r, 1)),
-            ...pivot.subtotalCells.map((r) => line('Subtotal', r, 1)),
-            ...pivot.columnTotals.map((r) => line('Column total', r, 0)),
-            ...snapshot.totals.map((r) => line('Total', r, 0)),
-          ]
-        : [
-            ...snapshot.groups.map((r) => row('Group', r)),
-            ...snapshot.totals.map((r) => row('Total', r)),
-          ]),
+      ...snapshot.groups.map((r) => row('Group', r)),
+      ...snapshot.totals.map((r) => row('Total', r)),
     ].join('\r\n') + '\r\n'
   );
 }
@@ -341,25 +268,13 @@ export function reportPage(
           : field.type;
   });
   const measureLabels = effectiveMeasures(report).map((m) => m.label);
-  const layout =
-    snapshot.pivot &&
-    pivotLayout(snapshot, snapshot.pivot, reportColumnLabel(report), (k) =>
-      displayColumnKey(report, k),
-    );
-  return groupedReportPage(
-    view,
-    req,
-    layout ? { ...snapshot, groups: [...layout.grid] } : snapshot,
-    limits,
-    {
-      ...(layout && { layout }),
-      dimensionLabels,
-      dimensionTypes,
-      measureLabels,
-      revisionId: report.revision.revisionId,
-      optionLabels: report.columns.map((c) => c.options ?? null),
-    },
-  );
+  return groupedReportPage(view, req, snapshot, limits, {
+    dimensionLabels,
+    dimensionTypes,
+    measureLabels,
+    revisionId: report.revision.revisionId,
+    optionLabels: report.columns.map((c) => c.options ?? null),
+  });
 }
 
 /** Registered read models and generated collections bind the same page contract. */
@@ -374,8 +289,6 @@ export function groupedReportPage(
   > & {
     revisionId: string;
     optionLabels: unknown;
-    /** RB-1: the complete grid; the page carries its rows' slice. */
-    layout?: PivotLayout;
   },
 ): ReportPage | { kind: 'narrow' | 'refresh' } {
   const { dimensionLabels, dimensionTypes, measureLabels } = metadata;
@@ -386,15 +299,6 @@ export function groupedReportPage(
     dimensionLabels,
     dimensionTypes,
     measureLabels,
-    ...(metadata.layout && {
-      pivot: {
-        columnLabel: metadata.layout.columnLabel,
-        columns: metadata.layout.columns,
-        rows: metadata.layout.rows,
-        columnTotals: metadata.layout.columnTotals,
-        subtotals: metadata.layout.subtotals,
-      },
-    }),
   };
   if (
     snapshot.groups.length > limits.groups ||
@@ -448,9 +352,6 @@ export function groupedReportPage(
     kind: 'page',
     schemaVersion: GROUPED_RESULT_VERSION,
     groups,
-    ...(metadata.layout && {
-      pivot: pivotPageSlice(metadata.layout, start, req.pageSize),
-    }),
     next,
     resultDigest: binding,
     horizon: snapshot.horizon,

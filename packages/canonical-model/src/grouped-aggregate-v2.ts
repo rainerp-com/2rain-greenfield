@@ -305,31 +305,6 @@ export function evaluateReportFacts(
   facts: readonly Fact[],
   calendar: ReportCalendar,
 ) {
-  const { groups, totals } = accumulateReportFacts(
-    dims,
-    measures,
-    facts,
-    calendar,
-  );
-  return {
-    groups: finishGroups(
-      dims,
-      measures,
-      groups,
-      totals.map((t) => t.partition),
-    ),
-    totals,
-  };
-}
-
-/** The reference groups before zero fill and ordering, and the ordered
- * totals: one pass over the facts at the given grouping. */
-export function accumulateReportFacts(
-  dims: readonly ReportDimensionSpec[],
-  measures: readonly ReportMeasureSpec[],
-  facts: readonly Fact[],
-  calendar: ReportCalendar,
-) {
   const binding = measures.find((m) => m.currency)?.currency;
   const keyOf = (dim: ReportDimensionSpec, fact: Fact): GroupKey => {
     const raw = fact[dim.operand] ?? null;
@@ -458,5 +433,13 @@ export function accumulateReportFacts(
   const totalRows = render(totals).sort((a, b) =>
     comparePartitions(a.partition, b.partition),
   );
-  return { groups: render(rows), totals: totalRows };
+  return {
+    groups: finishGroups(
+      dims,
+      measures,
+      render(rows),
+      totalRows.map((t) => t.partition),
+    ),
+    totals: totalRows,
+  };
 }
