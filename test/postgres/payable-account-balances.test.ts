@@ -3,6 +3,8 @@
  * ACCT-AP-AGING-1: what the business owes each supplier, by aging band, and
  * what it paid each supplier in a period, read-only, per company, behind its
  * own permission, and reconciled to the accounts-payable control account.
+ * Fix round 1: the payments-in-a-period table stays inside its company, and
+ * an issued payment with no document date withholds it with a count.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
