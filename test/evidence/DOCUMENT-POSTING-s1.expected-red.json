@@ -22,7 +22,7 @@
     {
       "name": "document-post-header-lock",
       "claim": "The post holds the journal header FOR NO KEY UPDATE before its one read, so a line change committed while it waited is posted, never missed.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "      ' AND %I = $3 AND %I IS NULL FOR NO KEY UPDATE',",
       "replacement": "      ' AND %I = $3 AND %I IS NULL',",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "document-post-grant-capability",
       "claim": "The post consumes a grant only under its own capability constant: a grant attested for books start is refused.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "  invocation := north_star_internal.ledger_consume_grant(grant_key, 'northstar.ledger:capability.general_ledger',",
       "replacement": "  invocation := north_star_internal.ledger_consume_grant(grant_key, (SELECT g.capability_id FROM platform.ledger_approval_grants g WHERE g.grant_id = grant_key),",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "document-post-permission",
       "claim": "journal_post is the money gate in SQL: books_configure alone cannot post a journal (the control admits books_configure beside journal_post).",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "  IF NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal')",
       "replacement": "  IF NOT (north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal') OR north_star_internal.ledger_may(company, 'northstar.ledger:permission.books_configure', 'northstar.ledger:capability.books'))",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "document-post-company-scope",
       "claim": "Authority is checked for the journal's stored company, never the caller's: a principal scoped to company A cannot post company B's journal.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "  IF NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal')",
       "replacement": "  IF NOT north_star_internal.ledger_may(coalesce((SELECT m.legal_entity_id FROM platform.current_policy_memberships m WHERE m.principal_id = nullif(current_setting('north_star.principal_id', true), '')::uuid AND m.legal_entity_id IS NOT NULL LIMIT 1), company), 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal')",
       "test": {
@@ -124,7 +124,7 @@
     {
       "name": "document-post-revision",
       "claim": "The post pins the Ready revision the person confirmed: after a reopen, edit and Ready again, the earlier confirmation refuses (ledger.staleRevision).",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "IF expected_revision IS NOT NULL AND doc.revision IS DISTINCT FROM expected_revision THEN",
       "replacement": "IF false AND expected_revision IS NOT NULL THEN",
       "test": {

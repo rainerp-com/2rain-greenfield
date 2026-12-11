@@ -1,6 +1,6 @@
 VERDICT: FIX
 Confirming read of origin/packet/REVERSE-1 @ 987bab35d (fix round = git diff 9123feda7..987bab35d). Read-only; nothing run.
-M = db/migrations/0141_ledger_scheduled_reversals.sql, T = test/postgres/ledger-document-post.test.ts, C = test/postgres/ledger-cost-objects.test.ts, R = docs/execution/packets/REVERSE-1.md.
+M = db/migrations/0150_ledger_scheduled_reversals.sql, T = test/postgres/ledger-document-post.test.ts, C = test/postgres/ledger-cost-objects.test.ts, R = docs/execution/packets/REVERSE-1.md.
 MUST FIX (one item, introduced by the fix round)
 1. A one-off fault now parks a reversal for good, and can do it before the reversal is even due. M:519-522, M:514, M:500.
    The new handler catches every error except classes 40/53/55P03/57014 and stores the row as held. Only holds whose reason starts

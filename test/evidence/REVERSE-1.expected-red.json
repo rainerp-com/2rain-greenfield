@@ -5,7 +5,7 @@
     {
       "name": "reverse-once-in-journal",
       "claim": "At most one reversal per original lives in the journal itself, whatever wrote it.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "CREATE UNIQUE INDEX ledger_entries_reversal_key",
       "replacement": "CREATE INDEX ledger_entries_reversal_key",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "reverse-needs-obligation",
       "claim": "The writer posts a reversal only for a not-yet-posted obligation naming that original and day (a missing or forged obligation posts nothing).",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "  IF kind = 'reversal' AND NOT EXISTS (SELECT FROM platform.ledger_scheduled_reversals r",
       "replacement": "  IF false AND NOT EXISTS (SELECT FROM platform.ledger_scheduled_reversals r",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "reverse-manual-only",
       "claim": "Only a manual entry is reversible; an opening entry is refused even with an obligation.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "x.currency_code,x.entry_kind)=(t,e,company,original_entry,currency,'manual')",
       "replacement": "x.currency_code)=(t,e,company,original_entry,currency)",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "reverse-closed-held",
       "claim": "An automatic reversal never posts into a closed date: the writer refuses and the worker holds it.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "  IF period.closed_through IS NOT NULL AND entry_day <= period.closed_through THEN",
       "replacement": "  IF kind <> 'reversal' AND period.closed_through IS NOT NULL AND entry_day <= period.closed_through THEN",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "reverse-mirror-sides",
       "claim": "The reversal flips every line's side and keeps its account and amount.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "'side',CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END",
       "replacement": "'side',l.side",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "reverse-on-after-date",
       "claim": "A reverse-on date on or before the journal date is refused at post on the carded (reviewed) path, the only path that can schedule a reversal.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "  IF doc.reverse_on IS NOT NULL AND doc.reverse_on::date <= doc.civil::date THEN",
       "replacement": "  IF false THEN",
       "test": {
@@ -107,7 +107,7 @@
     {
       "name": "reverse-obligation-written",
       "claim": "The confirmed (reviewed) post writes the obligation in its own transaction; a reverse-on date is never lost.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "  IF doc.reverse_on IS NOT NULL THEN\n    INSERT INTO platform.ledger_scheduled_reversals",
       "replacement": "  IF false THEN\n    INSERT INTO platform.ledger_scheduled_reversals",
       "test": {
@@ -124,7 +124,7 @@
     {
       "name": "reverse-not-before-date",
       "claim": "The worker never attempts, locks, holds or posts a reversal before its date in the company business day.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "      AND r.reverse_on <= (days->>(r.company_id::text))::date",
       "replacement": "      AND true",
       "test": {
@@ -141,7 +141,7 @@
     {
       "name": "reverse-mirror-cost-sets",
       "claim": "A reversal copies each original line's stored cost-object set, so it takes the cost back off the job.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "CASE WHEN original_entry IS NOT NULL THEN (original_sets",
       "replacement": "CASE WHEN original_entry IS NOT NULL AND kind = 'posting' THEN (original_sets",
       "test": {
@@ -175,7 +175,7 @@
     {
       "name": "reverse-transient-not-held",
       "claim": "A fault that is not a named ledger refusal never holds the obligation; it stays due.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "    IF SQLERRM LIKE 'ledger.%' THEN refusal := left(SQLERRM, 200);",
       "replacement": "    IF true THEN refusal := left(SQLERRM, 200);",
       "test": {
@@ -192,7 +192,7 @@
     {
       "name": "reverse-transient-backoff",
       "claim": "A failed attempt waits its backoff, so a failing obligation never starves the others.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "        ELSE now_ + least(interval '1 minute' * power(2, least(attempts, 9)), interval '6 hours') END",
       "replacement": "        ELSE now_ END",
       "test": {
@@ -236,7 +236,7 @@
     {
       "name": "reverse-held-released",
       "claim": "A hold by a named refusal is retried after its backoff and posts once its cause is fixed.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "(r.state = 'held' AND (r.held_reason NOT LIKE 'ledger.closedBooks%'",
       "replacement": "(r.state = 'held' AND r.held_reason LIKE 'ledger.closedBooks%' AND (false",
       "test": {
@@ -253,7 +253,7 @@
     {
       "name": "reverse-closed-released",
       "claim": "A closed-period hold is retried once the closed date moves back below its reverse-on date.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "        OR r.reverse_on > coalesce(c.closed_through, '-infinity'::date))))",
       "replacement": "        OR false)))",
       "test": {
@@ -270,7 +270,7 @@
     {
       "name": "reverse-skip-locked",
       "claim": "A due obligation locked by another worker is skipped, never waited on.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "    LIMIT 1 FOR UPDATE OF r SKIP LOCKED;",
       "replacement": "    LIMIT 1 FOR UPDATE OF r NOWAIT;",
       "test": {
@@ -287,7 +287,7 @@
     {
       "name": "reverse-needs-review",
       "claim": "A reverse-on date never posts without a review card that names it (ruling 5).",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "  IF doc.reverse_on IS NOT NULL AND cost_link IS NULL THEN RAISE EXCEPTION 'ledger.reverseOnNeedsReview'; END IF;",
       "replacement": "  IF false THEN RAISE EXCEPTION 'ledger.reverseOnNeedsReview'; END IF;",
       "test": {
@@ -309,7 +309,7 @@
     {
       "name": "reverse-held-read",
       "claim": "A held reversal and its reason are shown on the obligation read.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "    WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, company) AND r.state <> 'posted'",
       "replacement": "    WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, company) AND r.state = 'due'",
       "test": {
@@ -343,7 +343,7 @@
     {
       "name": "reverse-obligation-final",
       "claim": "A posted obligation is final.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "  IF TG_OP = 'DELETE' OR OLD.state = 'posted'",
       "replacement": "  IF TG_OP = 'DELETE'",
       "test": {
@@ -360,7 +360,7 @@
     {
       "name": "reverse-obligation-date-fixed",
       "claim": "An obligation's date never moves.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "NEW.currency_code, NEW.reverse_on)",
       "replacement": "NEW.currency_code, OLD.reverse_on)",
       "test": {
@@ -377,7 +377,7 @@
     {
       "name": "reverse-last-error-stored",
       "claim": "A fault that is not a named ledger refusal is stored on the due row with its time, so the read shows why the reversal is overdue.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "      last_error = CASE WHEN fault IS NULL THEN last_error ELSE fault END,\n      last_error_at = CASE WHEN fault IS NULL THEN last_error_at ELSE now_ END,",
       "replacement": "      last_error = last_error,\n      last_error_at = last_error_at,",
       "test": {
@@ -394,7 +394,7 @@
     {
       "name": "reverse-last-error-read",
       "claim": "The obligation read returns the stored last fault and its time.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "      r.last_error, r.last_error_at\n",
       "replacement": "      NULL::text, NULL::timestamptz\n",
       "test": {
@@ -411,7 +411,7 @@
     {
       "name": "reverse-clock-injected",
       "claim": "The worker reads every instant from the one owner-replaceable clock, so tests inject time and no wall-clock wait decides a run.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "now_ timestamptz := north_star_internal.ledger_reversal_clock();",
       "replacement": "now_ timestamptz := statement_timestamp();",
       "test": {

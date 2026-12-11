@@ -1,6 +1,6 @@
 VERDICT: MERGE
 Third confirming read of origin/packet/REVERSE-1 @ 706713aad (fix round 3 = git diff 702521f31..706713aad, 4 commits, no main merges inside).
-Read-only (git show/diff/archive into a private scratch dir); nothing run. M = db/migrations/0141_ledger_scheduled_reversals.sql, T = test/postgres/ledger-document-post.test.ts, C = test/postgres/ledger-cost-objects.test.ts,
+Read-only (git show/diff/archive into a private scratch dir); nothing run. M = db/migrations/0150_ledger_scheduled_reversals.sql, T = test/postgres/ledger-document-post.test.ts, C = test/postgres/ledger-cost-objects.test.ts,
 S = apps/web/src/surface-runtime.ts, O = packages/domain/src/app/order-entry.ts, R = docs/execution/packets/REVERSE-1.md.
 No production defect and no blocking test gap. FOR THE ORCHESTRATOR (item 1: a decision, not a defect; not blocking)
 1. No screen can now enter a Reverse on date, carded or not. O:985-990 removes the field from the one Books journal editor (form and detail);

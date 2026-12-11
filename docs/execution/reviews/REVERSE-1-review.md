@@ -12,7 +12,7 @@ nothing REVERSE-specific beyond amendments 1-3, 15, 24, 25), the full diff, and 
 FINDINGS (1-3 must be fixed before merge; 4 is a false record claim with a small fix)
 
 1. Nothing fails if the worker posts a reversal before its date (claim 3, "on that date").
-   db/migrations/0141_ledger_scheduled_reversals.sql:491 (`r.reverse_on <= ledger_business_day(...)`).
+   db/migrations/0150_ledger_scheduled_reversals.sql:491 (`r.reverse_on <= ledger_business_day(...)`).
    test/postgres/ledger-document-post.test.ts: the only future obligation (2099-07-01, fourth REVERSE-1 subtest) is
    created after the last postDueReversals call; every obligation a worker run sees is already past due.
    Example: delete line 491 -> the 17 tests still pass; in the product a journal dated 31 March with Reverse on
@@ -111,7 +111,7 @@ CHECKED, NO FINDING
   `reverse-manual-only` reaches the post rather than a date refusal).
 - Scope: nothing outside the packet's charter; record is 59 lines.
 
-KERNEL FUNCTIONS TOUCHED (from the migration text, db/migrations/0141_ledger_scheduled_reversals.sql)
+KERNEL FUNCTIONS TOUCHED (from the migration text, db/migrations/0150_ledger_scheduled_reversals.sql)
 Replaced:
 - north_star_internal.ledger_write_entry(uuid,uuid,text,jsonb,text,jsonb,jsonb,uuid) — CREATE OR REPLACE (:81; previous live text 0103)
 - north_star_internal.ledger_manual_plan(uuid,text,uuid,uuid,bigint,boolean) — DROP + CREATE, new OUT reverse_on (:269/:271; previous 0102)

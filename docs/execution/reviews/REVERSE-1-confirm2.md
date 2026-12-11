@@ -1,6 +1,6 @@
 VERDICT: FIX
 Second confirming read of origin/packet/REVERSE-1 @ 1ec402ba7 (fix round 2 = git diff 80fbe7a36..1ec402ba7; no main merges inside). Read-only; nothing run.
-M = db/migrations/0141_ledger_scheduled_reversals.sql, T = test/postgres/ledger-document-post.test.ts, C = test/postgres/ledger-cost-objects.test.ts,
+M = db/migrations/0150_ledger_scheduled_reversals.sql, T = test/postgres/ledger-document-post.test.ts, C = test/postgres/ledger-cost-objects.test.ts,
 W = packages/postgres-provider/src/ledger-scheduled-reversals.ts, R = docs/execution/packets/REVERSE-1.md.
 No production defect found. The one FIX item is a test/control gap the round-2 fix itself opened; it is one test and a retargeted control.
 MUST FIX (test-only)

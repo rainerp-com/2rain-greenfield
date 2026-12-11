@@ -141,7 +141,7 @@
     {
       "name": "ledger-kind-shape",
       "claim": "A posting entry names its source; an operation entry names its receipt and ordinal.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "CONSTRAINT ledger_entries_kind_shape CHECK (",
       "replacement": "CONSTRAINT ledger_entries_kind_shape CHECK (true OR ",
       "test": {
@@ -209,7 +209,7 @@
     {
       "name": "ledger-internal-execute",
       "claim": "No role but the owner executes the internal writer and setters.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "REVOKE ALL ON FUNCTION north_star_internal.ledger_write_entry(uuid,uuid,text,jsonb,text,jsonb,jsonb,uuid) FROM PUBLIC;",
       "replacement": "REVOKE ALL ON FUNCTION north_star_internal.ledger_write_entry(uuid,uuid,text,jsonb,text,jsonb,jsonb,uuid) FROM PUBLIC;\nGRANT EXECUTE ON FUNCTION north_star_internal.ledger_write_entry(uuid,uuid,text,jsonb,text,jsonb,jsonb,uuid) TO north_star_runtime;",
       "test": {
@@ -226,7 +226,7 @@
     {
       "name": "ledger-role-from-account",
       "claim": "A person-entered line's role is the stored account kind, never caller input.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "line_role := acct.kind_role_id;",
       "replacement": "line_role := coalesce(line->>'roleId', acct.kind_role_id);",
       "test": {
@@ -243,7 +243,7 @@
     {
       "name": "ledger-control-refusal",
       "claim": "A manual or opening line never reaches a control-role account.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "IF acct.control_subledger_id IS NOT NULL THEN RAISE",
       "replacement": "IF false AND acct.control_subledger_id IS NOT NULL THEN RAISE",
       "test": {
@@ -260,7 +260,7 @@
     {
       "name": "ledger-role-misfit",
       "claim": "A source leg's role class fits its account's class.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "IF line_class IS DISTINCT FROM acct.role_class THEN",
       "replacement": "IF false AND line_class IS DISTINCT FROM acct.role_class THEN",
       "test": {
@@ -277,7 +277,7 @@
     {
       "name": "ledger-inactive-account",
       "claim": "An inactive account is refused at entry.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "IF NOT acct.active AND original_entry IS NULL THEN",
       "replacement": "IF false AND NOT acct.active THEN",
       "test": {
@@ -299,7 +299,7 @@
     {
       "name": "ledger-writer-account-company",
       "claim": "The writer resolves accounts inside the entry's company only.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (t, e, company, account)\n      FOR SHARE OF a;",
       "replacement": "WHERE (a.tenant_id, a.environment_id, a.account_id) = (t, e, account)\n      FOR SHARE OF a;",
       "test": {
@@ -333,7 +333,7 @@
     {
       "name": "ledger-books-not-started",
       "claim": "No entry posts while books start is unset.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "IF period.books_start IS NULL THEN RAISE EXCEPTION 'ledger.booksNotStarted'; END IF;",
       "replacement": "IF false THEN RAISE EXCEPTION 'ledger.booksNotStarted'; END IF;",
       "test": {
@@ -350,7 +350,7 @@
     {
       "name": "ledger-closed-through-boundary",
       "claim": "The closed-through date itself is closed.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "entry_day <= period.closed_through",
       "replacement": "entry_day < period.closed_through",
       "test": {
@@ -377,7 +377,7 @@
     {
       "name": "ledger-books-start",
       "claim": "A manual entry before books start is refused.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "IF entry_day < period.books_start AND kind <> 'opening' THEN",
       "replacement": "IF false AND entry_day < period.books_start AND kind <> 'opening' THEN",
       "test": {
@@ -394,7 +394,7 @@
     {
       "name": "ledger-opening-exception",
       "claim": "Only an opening entry may predate books start.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "AND kind <> 'opening' THEN RAISE",
       "replacement": "AND kind <> 'no-such-kind' THEN RAISE",
       "test": {
@@ -411,7 +411,7 @@
     {
       "name": "ledger-civil-basis-kinds",
       "claim": "A caller-typed civil date is admitted only for person-entered kinds.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "ELSIF date_basis ? 'civil' AND (kind IN ('manual','opening','reversal')\n      OR (kind = 'posting' AND provenance->>'reasonCode' IN ('openItem.issue','openItem.void'))) THEN",
       "replacement": "ELSIF date_basis ? 'civil' THEN",
       "test": {
@@ -445,7 +445,7 @@
     {
       "name": "ledger-projection-assertion",
       "claim": "A balance row that drifts from its lines refuses the next write.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "RAISE EXCEPTION 'ledger.projectionMismatch'; END IF;",
       "replacement": "NULL; END IF;",
       "test": {
@@ -513,7 +513,7 @@
     {
       "name": "ledger-close-lock",
       "claim": "A writer takes the closed-through row FOR SHARE, so it re-reads a close it waited for.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "WHERE (tenant_id, environment_id, company_id) = (t, e, company) FOR SHARE;",
       "replacement": "WHERE (tenant_id, environment_id, company_id) = (t, e, company);",
       "test": {
@@ -530,7 +530,7 @@
     {
       "name": "ledger-account-lock",
       "claim": "A writer reads its account rows under a share lock (the ascending lock and, since review R6, the per-line read), so it waits for a deactivation and re-reads it. Either lock alone holds the re-read, so the control removes both.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "    ORDER BY a.account_id FOR SHARE;\n  FOR line, n IN SELECT value, ordinality FROM jsonb_array_elements(lines) WITH ORDINALITY LOOP\n    IF jsonb_typeof(line) IS DISTINCT FROM 'object' OR line - ARRAY['accountId','roleId','qualifier','side','amount','costObject','dimensions','expectedRoleId'] <> '{}'\n      THEN RAISE EXCEPTION 'ledger.invalidEntry'; END IF;\n    account := (line->>'accountId')::uuid;\n    SELECT a.kind_role_id, a.active, r.role_class, r.control_subledger_id INTO acct\n      FROM platform.ledger_accounts a JOIN platform.ledger_core_roles r ON r.role_id = a.kind_role_id\n      WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (t, e, company, account)\n      FOR SHARE OF a;",
       "replacement": "    ORDER BY a.account_id;\n  FOR line, n IN SELECT value, ordinality FROM jsonb_array_elements(lines) WITH ORDINALITY LOOP\n    IF jsonb_typeof(line) IS DISTINCT FROM 'object' OR line - ARRAY['accountId','roleId','qualifier','side','amount','costObject','dimensions','expectedRoleId'] <> '{}'\n      THEN RAISE EXCEPTION 'ledger.invalidEntry'; END IF;\n    account := (line->>'accountId')::uuid;\n    SELECT a.kind_role_id, a.active, r.role_class, r.control_subledger_id INTO acct\n      FROM platform.ledger_accounts a JOIN platform.ledger_core_roles r ON r.role_id = a.kind_role_id\n      WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (t, e, company, account);",
       "test": {
@@ -552,7 +552,7 @@
     {
       "name": "ledger-balance-lock-order",
       "claim": "Balance rows are locked in ascending key order, so two writers never deadlock.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "ORDER BY (a->>'accountId')::uuid",
       "replacement": "ORDER BY min((a->>'n')::integer)",
       "test": {
@@ -569,7 +569,7 @@
     {
       "name": "ledger-period-company",
       "claim": "A company's closed-through row is found by its company, so closing one never refuses another.",
-      "file": "db/migrations/0141_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0150_ledger_scheduled_reversals.sql",
       "original": "WHERE (tenant_id, environment_id, company_id) = (t, e, company) FOR SHARE;",
       "replacement": "WHERE (tenant_id, environment_id) = (t, e) ORDER BY closed_through IS NULL, company_id FOR SHARE;",
       "test": {
