@@ -43,7 +43,9 @@ import type { PopupOption } from '../../../packages/canonical-model/src/popup-ac
 import type { AddressInstallation } from '../../../packages/runtime/src/address-gateway.js';
 import {
   canonicalizeAndHash,
+  DEFAULT_TIME_TOTAL_SCALE,
   layoutDigest,
+  TIME_TOTAL_OPEN_NOTE,
   type RecordTemplateOffer,
 } from '@north-star/canonical-model';
 import {
@@ -729,6 +731,49 @@ export async function renderCustomizeScreen(
             ),
           );
         }
+        // TIME-TOTALS-1: "Add a total" of the time clocked on a record type.
+        if (submission.kind === 'addTimeTotal') {
+          const offer = ((await loadTargets()).timeEntries ?? []).find(
+            (t) => t.entityId === submission.entityId && t.declared,
+          );
+          const count = submission.measure === 'entries';
+          const places = Number(submission.scale ?? DEFAULT_TIME_TOTAL_SCALE);
+          const label = String(submission.label ?? '').trim();
+          if (
+            !offer ||
+            !label ||
+            !Number.isInteger(places) ||
+            places < 0 ||
+            places > 4
+          )
+            return page(
+              'Not drafted',
+              `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(
+                offer
+                  ? 'Name the total and keep 0 to 4 decimal places.'
+                  : 'A total of clocked time needs a record type with Time entries.',
+              )}</p>${backLink()}`,
+            );
+          return drafted(
+            await service.draft(
+              {
+                kind: 'addDerivedValue',
+                schemaVersion: 'v6',
+                entity: offer.entityId,
+                value: {
+                  kind: 'total',
+                  label,
+                  source: { kind: 'timeEntries' },
+                  ...(count ? { operator: 'count' } : { scale: places }),
+                },
+              },
+              'visualBuilder',
+            ),
+            `<section class="panel" aria-label="Total preview"><p>${escapeHtml(
+              timeTotalSentence(offer.label, label, count, places),
+            )}</p></section>`,
+          );
+        }
         if (submission.kind === 'setTimeClockRules') {
           const namespace =
             (await loadTargets()).timeEntries?.[0]?.entityId.split(':')[0] ??
@@ -1098,6 +1143,7 @@ function overviewGroups(
         extendRecordTypeForm(targets) +
         laterLinkForm(targets) +
         timeEntriesForm(targets) +
+        timeTotalForm(targets) +
         workLogForm(targets) +
         guardMoveForms(targets) +
         fieldForm(targets) +
@@ -1300,7 +1346,7 @@ function recordTypeDetails(
     const n = index + 1;
     return `<div><label>Action ${n} name <input name="transition_${n}_label"></label><label>From <input name="transition_${n}_from"></label><label>To <input name="transition_${n}_to"></label></div>`;
   }).join('');
-  return `<details><summary>Line table</summary><label>Table name <input name="lines_label"></label>${fieldRows('line')}</details>${linkTargets?.length ? `<details><summary>Links</summary>${links}</details>` : ''}<details><summary>States and actions</summary><label>Initial state <input name="initial"></label>${states}${actions}</details>`;
+  return `<details><summary>Line table</summary><p class="hint" data-phase-as-record>Lines cannot have their own lines. Work with its own stages, people, hours or materials (phases, visits, tasks) is its own record type: add it with this form and give it a link to its parent (Project), then put its materials here as its line table.</p><label>Table name <input name="lines_label"></label>${fieldRows('line')}</details>${linkTargets?.length ? `<details><summary>Links</summary>${links}</details>` : ''}<details><summary>States and actions</summary><label>Initial state <input name="initial"></label>${states}${actions}</details>`;
 }
 
 function journalCostObjectForms(targets: CustomizationTargets): string {
@@ -3542,6 +3588,29 @@ function timeEntriesForm(targets: CustomizationTargets): string {
   const open = (targets.timeEntries ?? []).filter((t) => t.change);
   if (!open.length) return '';
   return `<form method="post"><fieldset class="panel"><legend>Time entries</legend><p>Let people clock in and out on a record type you built: who worked, from when to when, and hours.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addTimeEntries"><label>Record type <select name="entityId">${open.map((t) => `<option value="${escapeHtml(t.entityId)}">${escapeHtml(t.label)}</option>`).join('')}</select></label><button>Add Time entries</button></fieldset></form>`;
+}
+
+/**
+ * TIME-TOTALS-1 (FAB-GAPS-3 F4): "Add a total" of the time clocked on a
+ * record type that has Time entries: hours (or a count of entries), shown on
+ * the record and addable by a parent's total.
+ */
+function timeTotalForm(targets: CustomizationTargets): string {
+  const offers = (targets.timeEntries ?? []).filter((t) => t.declared);
+  if (!offers.length) return '';
+  return `<form method="post" data-customize-form="addTimeTotal"><fieldset class="panel"><legend>Add a total</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addTimeTotal"><label>Of what <select name="entityId">${offers.map((t) => `<option value="${escapeHtml(t.entityId)}">Time clocked on this ${escapeHtml(t.label)}</option>`).join('')}</select></label><label>Name <input name="label" maxlength="80" required value="Actual hours"></label><label>Show <select name="measure"><option value="hours" selected>Hours</option><option value="entries">Number of entries</option></select></label><label>Decimal places (hours) <input name="scale" type="number" min="0" max="4" value="${String(DEFAULT_TIME_TOTAL_SCALE)}"></label><p class="hint">${escapeHtml(TIME_TOTAL_OPEN_NOTE)} People who cannot see a record's time see Hidden.</p><button class="primary-action">Draft this total</button></fieldset></form>`;
+}
+
+/** TIME-TOTALS-1: the preview sentence of a total of clocked time. */
+export function timeTotalSentence(
+  type: string,
+  label: string,
+  count: boolean,
+  places: number,
+): string {
+  return count
+    ? `“${label}” on ${type} counts the time entries clocked on it that have ended. ${TIME_TOTAL_OPEN_NOTE}`
+    : `“${label}” on ${type} adds the hours clocked on it, from the entries that have ended, rounded once to ${String(places)} decimal places. ${TIME_TOTAL_OPEN_NOTE}`;
 }
 
 /** TIME-CLOCK §5.4: Settings → Time rules (slice 1 offers one job at a time). */

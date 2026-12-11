@@ -1247,7 +1247,27 @@ export function renderReleaseDiff(input: {
         : ''
     } (${end.inclusive ? 'included' : 'not included'})`;
   };
+  // TIME-TOTALS-1: a total over the time clocked on the record, and a
+  // total that adds such totals (their seconds, rounded once).
+  const clockedTotal = (fieldId: unknown) =>
+    ((to as { rollups?: readonly Json[] }).rollups ?? []).find(
+      (total) =>
+        total.fieldId === fieldId &&
+        (total.source as Json | undefined)?.kind === 'timeEntries',
+    );
   const aggregateLine = (entry: Json): string => {
+    if ((entry.source as Json | undefined)?.kind === 'timeEntries')
+      return entry.operator === 'count'
+        ? 'the count of the time entries clocked on it that have ended (open clocks are not counted); “Hidden” to anyone who cannot see its time'
+        : `the hours clocked on it, from the time entries that have ended (open clocks are not counted), their seconds added and rounded once, half away from zero, to ${String(entry.scale)} decimal places; “Hidden” to anyone who cannot see its time`;
+    const clocked = clockedTotal(entry.aggregandFieldId);
+    if (clocked) {
+      const relation = relationOf(String(entry.relationId));
+      const counted = relation
+        ? entityLabel(to, String((relation.sourceEntity as Json).targetId))
+        : 'linked';
+      return `the sum of “${String(clocked.label)}” over the live ${counted} records that link to it, adding their clocked seconds and rounding once (open clocks are not counted); “Hidden” when any of those records' time is hidden from the reader or belongs to another company`;
+    }
     const relation = relationOf(String(entry.relationId));
     const over =
       relation?.ownership === 'reference'

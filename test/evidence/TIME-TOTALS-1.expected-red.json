@@ -1,0 +1,222 @@
+{
+  "version": 1,
+  "packet": "TIME-TOTALS-1",
+  "entries": [
+    {
+      "name": "time-totals-company-predicate",
+      "claim": "C-F4a: a record's hours count only entries in the record's own company; an entry of another company on the same record id is never counted.",
+      "file": "db/migrations/0140_time_seconds_for_records.sql",
+      "original": "\n       AND h.company_id = allowed.company_id",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^C\\-F4a: an entry of another company on the same record is never counted$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "C-F4a: an entry of another company on the same record is never counted",
+          "expected": "company B’s 2 h counted"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-open-entries",
+      "claim": "C-F4b: only entries that have ended count; an open clock changes neither the hours nor the entries.",
+      "file": "db/migrations/0140_time_seconds_for_records.sql",
+      "original": "       AND v.seconds IS NOT NULL AND v.ended_at IS NOT NULL AND v.state <> 'void'",
+      "replacement": "       AND v.state <> 'void'",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^C\\-F4b \\/ C\\-F4d: a record shows the hours of its ended entries, seconds summed and rounded once; an open clock is not counted$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "C-F4b / C-F4d: a record shows the hours of its ended entries, seconds summed and rounded once; an open clock is not counted",
+          "expected": "an open clock was counted"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-permission",
+      "claim": "C-F4c: a reader without the Time list's read permission in the record's company gets no row, so the record's hours and every roll-up of them read Hidden, never a number.",
+      "file": "db/migrations/0140_time_seconds_for_records.sql",
+      "original": "       WHERE north_star_internal.time_holds(t,e,p,asked.company_id,permission,entity))",
+      "replacement": "       WHERE true)",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^C\\-F4c: a reader without the Time list permission sees the record, and its hours and the job’s are Hidden, never 0$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "C-F4c: a reader without the Time list permission sees the record, and its hours and the job’s are Hidden, never 0",
+          "expected": "a reader without the time permission saw the hours"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-round-once-entries",
+      "claim": "C-F4d: a record's hours are its entries' seconds summed exactly and rounded once (3 x 20 min = 1.0 h, not 0.9).",
+      "file": "db/migrations/0140_time_seconds_for_records.sql",
+      "original": "           coalesce(sum(v.seconds),0)::numeric,",
+      "replacement": "           coalesce(sum(round(v.seconds::numeric / 3600, 1) * 3600),0)::numeric,",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^C\\-F4b \\/ C\\-F4d: a record shows the hours of its ended entries, seconds summed and rounded once; an open clock is not counted$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "C-F4b / C-F4d: a record shows the hours of its ended entries, seconds summed and rounded once; an open clock is not counted",
+          "expected": "the hours were rounded per entry, not once"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-round-once-rollup",
+      "claim": "C-F4d: a roll-up adds its records' seconds and rounds once (three 20 min repair orders = 1.0 h, not 0.9).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "round(coalesce(sum(time_row.seconds), 0) / 3600, $7::integer)::text AS hours",
+      "replacement": "coalesce(sum(round(time_row.seconds / 3600, $7::integer)), 0)::text AS hours",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^C\\-F4d: a job adds its repair orders’ clocked seconds and rounds once; its % of plan divides that total$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "C-F4d: a job adds its repair orders’ clocked seconds and rounds once; its % of plan divides that total",
+          "expected": "the job added rounded hours, not seconds"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-rollup-company-wall",
+      "claim": "C-F4a (roll-up): every record a roll-up adds lies in the totalling record's own company; a record of another company withholds the roll-up, even from a reader of both companies' time.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            (company) => company === null || company !== input.parent,",
+      "replacement": "            (company) => company === null,",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^C\\-F4a \\(roll\\-up\\): a job with a repair order in another company is Hidden even to a reader of both companies’ time$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "C-F4a (roll-up): a job with a repair order in another company is Hidden even to a reader of both companies’ time",
+          "expected": "the job summed a repair order of another company"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-withheld-whole",
+      "claim": "C-F4e: a total with any record whose time is withheld from the reader shows Hidden, never the sum of the rest. Inside one company a reader holds the time permission for all records or none, so a partial roll-up arises only across companies, which the company wall (time-totals-rollup-company-wall) also withholds; this clause alone is killed through the record's own total.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        read.returned === new Set(records).size &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^C\\-F4c: a reader without the Time list permission sees the record, and its hours and the job’s are Hidden, never 0$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "C-F4c: a reader without the Time list permission sees the record, and its hours and the job’s are Hidden, never 0",
+          "expected": "a reader without the time permission saw the hours"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-empty-rollup-permission",
+      "claim": "Finding 5: a roll-up also asks for the totalling record itself in its own company, so one with no records reads Hidden (not 0) to a reader without the time permission.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      const records = plan.aggregandTotal\n        ? [...input.records, input.self!]\n        : input.records;\n      const companies = plan.aggregandTotal\n        ? [...input.companies, input.parent ?? null]\n        : input.companies;",
+      "replacement": "      const records = input.records;\n      const companies = input.companies;",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^C\\-F4c: a reader without the Time list permission sees the record, and its hours and the job’s are Hidden, never 0$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "C-F4c: a reader without the Time list permission sees the record, and its hours and the job’s are Hidden, never 0",
+          "expected": "an empty job showed 0 to a reader without the time permission"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-self-link-sql",
+      "claim": "Confirm 1 (SQL): the totalling record is asked for the permission only; its own seconds are never added, so a roll-up over its own type (a repair order under a repair order) adds only the linked records' hours.",
+      "file": "db/migrations/0140_time_seconds_for_records.sql",
+      "original": "\n       AND allowed.counted",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^confirm 1: a repair order under a repair order adds only its sub\\-orders’ hours, never its own, at every depth$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "confirm 1: a repair order under a repair order adds only its sub-orders’ hours, never its own, at every depth",
+          "expected": "the roll-up added the totalling order’s own hours"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-self-link-runtime",
+      "claim": "Confirm 1 (runtime): the runtime asks the totalling record NOT counted; only the linked records' positions are counted.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        (_, position) => position < input.records.length,",
+      "replacement": "        () => true,",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^confirm 1: a repair order under a repair order adds only its sub\\-orders’ hours, never its own, at every depth$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "confirm 1: a repair order under a repair order adds only its sub-orders’ hours, never its own, at every depth",
+          "expected": "the roll-up added the totalling order’s own hours"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-page-call-site",
+      "claim": "Review 5 (confirm 5): the record page passes the get's totals to clockedTotalCells, so a clocked total reads its value with the open-clock note, or Hidden when withheld.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "        read && read.queryType === 'get' ? (read.rollups ?? []) : [],",
+      "replacement": "        [],",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^review 5: the record page shows a clocked total with the open\\-clock note, and Hidden \\(never 0\\) to a reader without the time permission$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "review 5: the record page shows a clocked total with the open-clock note, and Hidden (never 0) to a reader without the time permission",
+          "expected": "the record page showed a clocked total without the open-clock note"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-older-reader",
+      "claim": "Review 4 (confirm 5): a query reader below rung 20 refuses a release with a clocked total by name.",
+      "file": "packages/runtime/src/request-runtime-view.ts",
+      "original": "  if (requirement.minimumVersion > entry.maximumSupportedVersion) {",
+      "replacement": "  if (requirement.minimumVersion > entry.maximumSupportedVersion + 1) {",
+      "test": {
+        "files": ["test/unit/time-totals.test.ts"],
+        "namePattern": "^TIME\\-TOTALS\\-1: a compiled release with a clocked total takes query reader 20, an older reader refuses it, and the same release without one stays below it$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/time-totals.test.ts",
+          "name": "TIME-TOTALS-1: a compiled release with a clocked total takes query reader 20, an older reader refuses it, and the same release without one stays below it",
+          "expected": "a reader below the time-total rung served the release"
+        }
+      ]
+    }
+  ]
+}

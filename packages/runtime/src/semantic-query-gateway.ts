@@ -2097,6 +2097,14 @@ async function authorizeRollups(
       withheld.push(rollup.fieldId);
       continue;
     }
+    // TIME-TOTALS-1: clocked time is decided in SQL, per record in its own
+    // company, under the Time list's pinned read permission; a record whose
+    // time is withheld withholds the total ("Hidden"), never a part of it.
+    // The record itself was read under this get.
+    if (rollup.source === 'timeEntries') {
+      authorized.push(rollup.fieldId);
+      continue;
+    }
     const read = await authorizeDependentRead(
       currentPolicy,
       view,
@@ -2121,7 +2129,8 @@ async function authorizeRollups(
     // ROLLUPS-S1: a total of totals also reads the inner total's own
     // children; withheld unless that list is readable too, never partial.
     const inner = rollup.aggregandTotal;
-    if (allowed && inner) {
+    // TIME-TOTALS-1: an inner clocked-time total is decided in SQL per child.
+    if (allowed && inner && inner.source !== 'timeEntries') {
       const innerRead = await authorizeDependentRead(
         currentPolicy,
         view,

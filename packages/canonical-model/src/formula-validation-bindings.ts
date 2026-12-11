@@ -8,6 +8,7 @@ import {
   type ValidationScalar,
 } from './formula-validation.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
+import { timeTotalInRuleSentence } from './time-totals.js';
 import {
   aggregateChildFieldIds,
   aggregateDeclaration,
@@ -477,8 +478,14 @@ export function bindValidationAggregate(
     fieldId,
   );
   if (!declaration) return null;
+  // TIME-TOTALS-1: a clock-out writes no record row and takes no record
+  // lock, so a rule could pass on hours about to change.
+  if (declaration.source?.kind === 'timeEntries')
+    return timeTotalInRuleSentence(declaration.label);
+  const relationId = declaration.relationId;
   const shape = aggregateShape(revision, declaration);
   if ('status' in shape) return shape.message;
+  if (relationId === undefined) return null;
   const fieldsOf = (owner: string) =>
     new Map<string, Field>(
       revision.fields
@@ -574,7 +581,7 @@ export function bindValidationAggregate(
     fieldId,
     valueType,
     childEntityId: shape.childEntityId,
-    relationId: declaration.relationId,
+    relationId,
     source: shape.source,
     operator: shape.operator,
     ...(declaration.aggregandFieldId !== undefined && shape.operator !== 'count'

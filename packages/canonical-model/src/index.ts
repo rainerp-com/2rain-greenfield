@@ -1,5 +1,7 @@
 export * from './board.js';
+export * from './capability-inserts.js';
 export * from './capability-moves.js';
+export * from './time-totals.js';
 export * from './calendar-view.js';
 export * from './resource-timeline.js';
 export * from './unique-scope.js';

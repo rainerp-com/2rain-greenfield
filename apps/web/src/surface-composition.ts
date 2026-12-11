@@ -51,6 +51,7 @@ import {
   renderChoice,
 } from './control-semantics.js';
 import { offsetLabel } from '../../../packages/canonical-model/src/date-time-field.js';
+import { TIME_TOTAL_OPEN_NOTE } from '../../../packages/canonical-model/src/time-totals.js';
 import { operationMessageRef } from './gateway-error-codes.js';
 import {
   actionBookingSlot,
@@ -737,6 +738,21 @@ export async function loadSurfaceComposition(
         ),
       ),
     );
+    // TIME-TOTALS-1: a total of clocked time says that open clocks are not
+    // counted, and reads "Hidden" (never 0) when the time is withheld.
+    const read = registeredSemanticQueryFromPinnedView(
+      view,
+      surface.dataSourceQueryId,
+    );
+    data.fields = {
+      ...data.fields,
+      cells: clockedTotalCells(
+        read && read.queryType === 'get' ? (read.rollups ?? []) : [],
+        composition.fields,
+        data.fields.cells,
+        record.withheldFieldIds ?? [],
+      ),
+    };
   } catch {
     data.fieldsFailed = true;
   }
@@ -4486,4 +4502,38 @@ export async function withTimeClockIndicator<
         html: page.html.slice(0, end) + indicator + page.html.slice(end),
       }
     : page;
+}
+
+/**
+ * TIME-TOTALS-1: the record page's cells of totals over clocked time (the
+ * record's own, or a roll-up of them): "Hidden" when withheld (never a
+ * number), otherwise the value and the note that open clocks are not counted.
+ */
+export function clockedTotalCells(
+  rollups: readonly {
+    readonly fieldId: string;
+    readonly source?: string;
+    readonly aggregandTotal?: { readonly source?: string };
+  }[],
+  columns: readonly { readonly columnId: string; readonly field: string }[],
+  cells: Readonly<Record<string, string>>,
+  withheld: readonly string[],
+): Readonly<Record<string, string>> {
+  const clocked = new Set(
+    rollups
+      .filter(
+        (rollup) =>
+          rollup.source === 'timeEntries' ||
+          rollup.aggregandTotal?.source === 'timeEntries',
+      )
+      .map((rollup) => rollup.fieldId),
+  );
+  const out: Record<string, string> = { ...cells };
+  for (const column of columns) {
+    if (!clocked.has(column.field) || !(column.columnId in out)) continue;
+    out[column.columnId] = withheld.includes(column.field)
+      ? 'Hidden'
+      : `${out[column.columnId]} · ${TIME_TOTAL_OPEN_NOTE}`;
+  }
+  return out;
 }
