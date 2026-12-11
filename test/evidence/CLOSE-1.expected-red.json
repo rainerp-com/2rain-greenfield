@@ -166,7 +166,7 @@
         {
           "file": "test/postgres/ledger-close.test.ts",
           "name": "reopen moves back only, needs a typed reason and writes its audit row",
-          "expected": "ledger.unavailable"
+          "expected": "a reopen without a reason was admitted"
         }
       ]
     },
