@@ -39,6 +39,10 @@ import { clockedTotalCells } from '../../apps/web/src/surface-composition.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
+  SUPPORTED_RUNTIME_CAPABILITIES,
+  unsupportedRuntimeCapability,
+} from '../../packages/runtime/src/request-runtime-view.js';
+import {
   repairOrderId,
   timeClockRelease,
 } from '../helpers/time-clock-fixture.js';
@@ -205,7 +209,7 @@ test('TIME-TOTALS-1: hand-typed shapes are refused by name', () => {
 test('TIME-TOTALS-1 Customize member: a time total names no records; a relation total names no places; neither is refused', () => {
   const before = applyCustomizationPatches(
     base,
-    timeTotalsChain(base).slice(0, -4),
+    timeTotalsChain(base).slice(0, -6),
   );
   assert.ok(before.status === 'applied');
   const start = before.authored as Authored;
@@ -257,7 +261,7 @@ test('TIME-TOTALS-1 Customize member: a time total names no records; a relation 
 test('TIME-TOTALS-1: the approval text says what is counted, that open clocks are not, and Hidden', () => {
   const before = applyCustomizationPatches(
     base,
-    timeTotalsChain(base).slice(0, -4),
+    timeTotalsChain(base).slice(0, -6),
   );
   assert.ok(before.status === 'applied');
   const diff = renderReleaseDiff({
@@ -376,7 +380,7 @@ test('TIME-TOTALS-1 form: "Add a total" offers "Time clocked on this {Type}" for
   assert.equal(drafts.length, 1);
 });
 
-test('TIME-TOTALS-1: a compiled release with a clocked total takes query reader 20; the same release without one stays below it', () => {
+test('TIME-TOTALS-1: a compiled release with a clocked total takes query reader 20, an older reader refuses it, and the same release without one stays below it', () => {
   const floor = (release: unknown) =>
     parseCompiledApplication(
       release,
@@ -389,6 +393,28 @@ test('TIME-TOTALS-1: a compiled release with a clocked total takes query reader 
     'a clocked total did not raise the query floor',
   );
   assert.ok(floor(timeClockRelease()) < TIME_TOTAL_QUERY_READER);
+  // An older reader refuses the release by name; the current one serves it.
+  const family = PROJECTION_FAMILY_IDS.queryCatalog;
+  const requirement = parseCompiledApplication(
+    timeTotalsRelease(),
+  ).application.compiled.bundle.releaseManifest.projections.find(
+    (entry) => entry.familyId === family,
+  )!.requiredRuntimeCapability;
+  assert.equal(unsupportedRuntimeCapability(family, requirement), null);
+  assert.match(
+    unsupportedRuntimeCapability(family, requirement, {
+      [family]: {
+        capabilityId: requirement.capabilityId,
+        maximumSupportedVersion: TIME_TOTAL_QUERY_READER - 1,
+      },
+    }) ?? '',
+    new RegExp(`requires version ${String(TIME_TOTAL_QUERY_READER)}`, 'u'),
+    'a reader below the time-total rung served the release',
+  );
+  assert.ok(
+    SUPPORTED_RUNTIME_CAPABILITIES[family]!.maximumSupportedVersion >=
+      TIME_TOTAL_QUERY_READER,
+  );
 });
 
 test('TIME-TOTALS-1 record page: a clocked total reads its value and the open-clock note, or Hidden when withheld; other totals are untouched', () => {

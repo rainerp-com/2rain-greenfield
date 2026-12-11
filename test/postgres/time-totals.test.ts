@@ -11,6 +11,12 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
 
+import {
+  compositionRelationTargets,
+  loadSurfaceComposition,
+  renderCompositionFields,
+} from '../../apps/web/src/surface-composition.js';
+import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
 import {
   ENTRIES_PERMISSION,
@@ -29,6 +35,8 @@ import {
   JOB_PLAN,
   ORDER_ENTRIES,
   ORDER_HOURS,
+  ORDER_PARENT_LINK,
+  ORDER_SUB_HOURS,
   timeTotalsRelease,
 } from '../helpers/time-totals-fixture.js';
 
@@ -80,13 +88,17 @@ async function order(
   name: string,
   jobId?: string,
   company: string = COMPANY,
+  parentOrder?: string,
 ) {
   const recordId = randomUUID();
   const made = await w.world.invoke(`${REPAIR}_create`, {
     recordId,
     legalEntityId: company,
     values: { [`${NS}:field.${REPAIR}_name`]: name },
-    relations: jobId ? { [JOB_LINK]: jobId } : {},
+    relations: {
+      ...(jobId ? { [JOB_LINK]: jobId } : {}),
+      ...(parentOrder ? { [ORDER_PARENT_LINK]: parentOrder } : {}),
+    },
   });
   assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
   return recordId;
@@ -396,6 +408,134 @@ test('a record page reads clocked totals inside its read snapshot, for a permitt
     assert.ok(hidden.withheld.includes(ORDER_HOURS));
     const hiddenJob = await read(w, 'buyer', JOB, j, COMPANY, true);
     assert.ok(hiddenJob.withheld.includes(JOB_HOURS));
+  } finally {
+    await restore();
+  }
+});
+
+test('confirm 1: a repair order under a repair order adds only its sub-orders’ hours, never its own, at every depth', async () => {
+  const { w, at } = await world();
+  const top = await order(w, 'RO-TOP');
+  await clocked(w, at, top, 30);
+  const a = await order(w, 'RO-SUB-A', undefined, COMPANY, top);
+  await clocked(w, at, a, 20);
+  const b = await order(w, 'RO-SUB-B', undefined, COMPANY, top);
+  await clocked(w, at, b, 40);
+  const leaf = await order(w, 'RO-LEAF', undefined, COMPANY, a);
+  await clocked(w, at, leaf, 60);
+  const shown = await read(w, 'manager', REPAIR, top);
+  assert.deepEqual(shown.withheld, []);
+  assert.equal(shown.values[ORDER_HOURS], '0.5');
+  // 20 + 40 min: never its own 30 min (1.5), never the leaf's 60 (2.0).
+  assert.equal(
+    shown.values[ORDER_SUB_HOURS],
+    '1.0',
+    'the roll-up added the totalling order’s own hours',
+  );
+  // One level down: the leaf's 60 min only, never A's own 20 (1.3).
+  const middle = await read(w, 'manager', REPAIR, a);
+  assert.equal(middle.values[ORDER_HOURS], '0.3');
+  assert.equal(
+    middle.values[ORDER_SUB_HOURS],
+    '1.0',
+    'a sub-order’s roll-up added its own hours',
+  );
+  // No sub-orders: zero, never its own 60 min, and still decided by the
+  // permission (below).
+  const bottom = await read(w, 'manager', REPAIR, leaf);
+  assert.equal(bottom.values[ORDER_HOURS], '1.0');
+  assert.equal(
+    bottom.values[ORDER_SUB_HOURS],
+    '0.0',
+    'an order with no sub-orders showed its own hours',
+  );
+  const restore = await withoutTimeRead(w, w.ben);
+  try {
+    for (const id of [top, leaf]) {
+      const hidden = await read(w, 'buyer', REPAIR, id);
+      assert.ok(hidden.withheld.includes(ORDER_SUB_HOURS));
+      assert.equal(Object.hasOwn(hidden.values, ORDER_SUB_HOURS), false);
+    }
+  } finally {
+    await restore();
+  }
+});
+
+/**
+ * The Repair order's record page as the app renders it (inside one read
+ * snapshot), with its two clocked totals placed on the page as an owner
+ * places a field: the page call site of `clockedTotalCells`.
+ */
+async function page(w: TimeWorld, actor: DemoActor, recordId: string) {
+  return w.world.runtime.readSnapshot(() =>
+    w.run(actor, async (view) => {
+      const found = readCompiledSurfaceManifest(view).surfaces.find(
+        (surface) => surface.surfaceId === `${NS}:surface.${REPAIR}_detail`,
+      );
+      assert.ok(found?.composition);
+      const placed = (field: string, label: string, orderKey: number) => ({
+        columnId: field.replace(':field.', ':column.'),
+        label,
+        orderKey,
+        field,
+        showWhenEmpty: true,
+      });
+      const surface = {
+        ...found,
+        composition: {
+          ...found.composition,
+          fields: [
+            ...found.composition.fields,
+            placed(ORDER_HOURS, 'Actual hours', 900),
+            placed(ORDER_SUB_HOURS, 'Sub-order hours', 910),
+          ],
+        },
+      } as typeof found;
+      const got = await w.world.runtime.queryGateway.invoke(view, {
+        schemaVersion: 'northstar.semantic-query-request/v1',
+        queryId: surface.dataSourceQueryId,
+        arguments: {
+          recordId,
+          includeArchived: false,
+          [GET_SCOPE(REPAIR)]: COMPANY,
+          relationTargets: [...compositionRelationTargets(view, surface)],
+        },
+      } as never);
+      assert.equal(got.outcome, 'exact', JSON.stringify(got));
+      const data = await loadSurfaceComposition(
+        view,
+        surface,
+        got.records[0]!,
+        '/record',
+        COMPANY,
+        w.world.runtime,
+      );
+      assert.equal(data.fieldsFailed, false, 'the record page failed');
+      return renderCompositionFields(surface, data);
+    }),
+  );
+}
+
+test('review 5: the record page shows a clocked total with the open-clock note, and Hidden (never 0) to a reader without the time permission', async () => {
+  const { w, at } = await world();
+  const ro = await order(w, 'RO-PAGE-CELLS');
+  await clocked(w, at, ro, 30);
+  const shown = await page(w, 'manager', ro);
+  assert.match(
+    shown,
+    /<dt>Actual hours<\/dt><dd>0\.5 · Open clocks are not counted\.<\/dd>/u,
+    'the record page showed a clocked total without the open-clock note',
+  );
+  assert.match(
+    shown,
+    /<dt>Sub-order hours<\/dt><dd>0\.0 · Open clocks are not counted\.<\/dd>/u,
+  );
+  const restore = await withoutTimeRead(w, w.ben);
+  try {
+    const hidden = await page(w, 'buyer', ro);
+    assert.match(hidden, /<dt>Actual hours<\/dt><dd>Hidden<\/dd>/u);
+    assert.match(hidden, /<dt>Sub-order hours<\/dt><dd>Hidden<\/dd>/u);
+    assert.doesNotMatch(hidden, /Unavailable|0\.5/u);
   } finally {
     await restore();
   }

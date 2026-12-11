@@ -145,6 +145,78 @@
           "expected": "an empty job showed 0 to a reader without the time permission"
         }
       ]
+    },
+    {
+      "name": "time-totals-self-link-sql",
+      "claim": "Confirm 1 (SQL): the totalling record is asked for the permission only; its own seconds are never added, so a roll-up over its own type (a repair order under a repair order) adds only the linked records' hours.",
+      "file": "db/migrations/0140_time_seconds_for_records.sql",
+      "original": "\n       AND allowed.counted",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^confirm 1: a repair order under a repair order adds only its sub\\-orders’ hours, never its own, at every depth$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "confirm 1: a repair order under a repair order adds only its sub-orders’ hours, never its own, at every depth",
+          "expected": "the roll-up added the totalling order’s own hours"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-self-link-runtime",
+      "claim": "Confirm 1 (runtime): the runtime asks the totalling record NOT counted; only the linked records' positions are counted.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        (_, position) => position < input.records.length,",
+      "replacement": "        () => true,",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^confirm 1: a repair order under a repair order adds only its sub\\-orders’ hours, never its own, at every depth$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "confirm 1: a repair order under a repair order adds only its sub-orders’ hours, never its own, at every depth",
+          "expected": "the roll-up added the totalling order’s own hours"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-page-call-site",
+      "claim": "Review 5 (confirm 5): the record page passes the get's totals to clockedTotalCells, so a clocked total reads its value with the open-clock note, or Hidden when withheld.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "        read && read.queryType === 'get' ? (read.rollups ?? []) : [],",
+      "replacement": "        [],",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^review 5: the record page shows a clocked total with the open\\-clock note, and Hidden \\(never 0\\) to a reader without the time permission$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "review 5: the record page shows a clocked total with the open-clock note, and Hidden (never 0) to a reader without the time permission",
+          "expected": "the record page showed a clocked total without the open-clock note"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-older-reader",
+      "claim": "Review 4 (confirm 5): a query reader below rung 20 refuses a release with a clocked total by name.",
+      "file": "packages/runtime/src/request-runtime-view.ts",
+      "original": "  if (requirement.minimumVersion > entry.maximumSupportedVersion) {",
+      "replacement": "  if (requirement.minimumVersion > entry.maximumSupportedVersion + 1) {",
+      "test": {
+        "files": ["test/unit/time-totals.test.ts"],
+        "namePattern": "^TIME\\-TOTALS\\-1: a compiled release with a clocked total takes query reader 20, an older reader refuses it, and the same release without one stays below it$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/time-totals.test.ts",
+          "name": "TIME-TOTALS-1: a compiled release with a clocked total takes query reader 20, an older reader refuses it, and the same release without one stays below it",
+          "expected": "a reader below the time-total rung served the release"
+        }
+      ]
     }
   ]
 }

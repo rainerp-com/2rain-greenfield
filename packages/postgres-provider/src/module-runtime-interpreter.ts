@@ -12592,7 +12592,7 @@ interface TimeTotalInput {
   readonly companies: readonly (string | null)[];
   /** A roll-up only: the totalling record's company. */
   readonly parent?: string | null;
-  /** A roll-up only: the totalling record, asked too (an empty roll-up). */
+  /** A roll-up only: the totalling record, asked too (an empty roll-up), never counted. */
   readonly self?: string;
   readonly malformed?: boolean;
 }
@@ -12921,29 +12921,34 @@ async function resolveTimeTotals(
   try {
     for (const { plan, time, input } of asked) {
       // A roll-up also asks for the totalling record itself, in its own
-      // company (it has no entries of the counted type, so it adds 0): a
-      // roll-up with no records is still decided by the permission.
+      // company, NOT counted: a roll-up with no records is still decided by
+      // the permission, and the record never adds its own time, even when
+      // its records are its own type (a phase under a phase; confirm 1).
       const records = plan.aggregandTotal
         ? [...input.records, input.self!]
         : input.records;
       const companies = plan.aggregandTotal
         ? [...input.companies, input.parent ?? null]
         : input.companies;
+      const counted = records.map(
+        (_, position) => position < input.records.length,
+      );
       const result = await client.query<{
         returned: number;
         hours: string;
         entries: string;
       }>(
         `SELECT count(*)::integer AS returned,
-                round(coalesce(sum(time_row.seconds), 0) / 3600, $6::integer)::text AS hours,
+                round(coalesce(sum(time_row.seconds), 0) / 3600, $7::integer)::text AS hours,
                 coalesce(sum(time_row.entries), 0)::text AS entries
-           FROM platform.time_seconds_for_records($1::uuid, $2::text, $3::text, $4::uuid[], $5::uuid[]) AS time_row`,
+           FROM platform.time_seconds_for_records($1::uuid, $2::text, $3::text, $4::uuid[], $5::uuid[], $6::boolean[]) AS time_row`,
         [
           time.releaseId,
           time.permissionId,
           time.entityId,
           records,
           companies,
+          counted,
           plan.scale,
         ],
       );

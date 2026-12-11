@@ -3,7 +3,9 @@
  * a time block) plus a Job that Repair orders link to, and the totals an owner
  * adds in Customize: a Repair order's "Actual hours" (hours, 1 place) and
  * "Clock entries" (count) over its clocked time, and a Job's "Actual hours"
- * that adds its repair orders' hours (seconds, rounded once).
+ * that adds its repair orders' hours (seconds, rounded once); and a Repair
+ * order under a Repair order (a self-link, "a phase under a phase") whose
+ * "Sub-order hours" adds only its sub-orders' hours, never its own.
  *
  * A job is a test case only: every block here is general (rule 17).
  */
@@ -33,6 +35,10 @@ export const ORDER_ENTRIES = at('field.custom_repair_order_clock_entries');
 export const JOB_HOURS = at('field.custom_job_actual_hours');
 export const JOB_PLAN = at('field.custom_job_planned_hours');
 export const JOB_PERCENT = at('field.custom_job_of_plan');
+export const ORDER_PARENT_LINK = at(
+  'relation.custom_repair_order_parent_order',
+);
+export const ORDER_SUB_HOURS = at('field.custom_repair_order_sub_order_hours');
 export const GET = (local: string) => at(`query.${local}_get`);
 export const GET_SCOPE = (local: string) =>
   at(`parameter.${local}_get_legal_entity_scope`);
@@ -45,7 +51,7 @@ const total = (entity: string, value: Row) =>
     value: { kind: 'total', ...value },
   });
 
-/** The Job, its link from Repair order, and the three totals. */
+/** The Job, its link from Repair order, the self-link, and the totals. */
 export function timeTotalsPatches(
   options: { readonly rollupScale?: number } = {},
 ): CustomizationPatch[] {
@@ -78,6 +84,18 @@ export function timeTotalsPatches(
     total(jobId, {
       label: 'Actual hours',
       relationId: JOB_LINK,
+      aggregandFieldId: ORDER_HOURS,
+      maximumLines: 100,
+    }),
+    CustomizationPatchSchema.parse({
+      kind: 'addLink',
+      entity: repairOrderId,
+      label: 'Parent order',
+      target: repairOrderId,
+    }),
+    total(repairOrderId, {
+      label: 'Sub-order hours',
+      relationId: ORDER_PARENT_LINK,
       aggregandFieldId: ORDER_HOURS,
       maximumLines: 100,
     }),
