@@ -25,8 +25,8 @@
 -- BOOKS (the first user). Close keeps CLOSE-1's own checks (coverage, the
 -- projection, due reversals) and runs the gate's registered checks:
 --   heldPostings      stock receipts whose journal is held, dated on or before
---                     the close date (INV-BOOKS-RECEIVE's tables, read by name:
---                     absent, there are none); acknowledgeable, locked
+--                     the close date; INV-BOOKS-RECEIVE's tables, read by name:
+--                     absent, there are none; acknowledgeable, locked
 --   receivablesTieOut customer control lines = issued receivable items' open
 --                     balances, per currency; acknowledgeable, snapshot
 --   payablesTieOut    the same for supplier items and the payables control
@@ -277,7 +277,7 @@ RETURNS jsonb LANGUAGE sql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 
 INSERT INTO platform.readiness_checks (gate_id, check_key, owner_engine, label, order_key, mode, timing, refusal, reader)
 VALUES
-  ('northstar.ledger:capability.ledger_books_close', 'heldPostings', 'northstar.inventory',
+  ('northstar.ledger:capability.ledger_books_close', 'heldPostings', 'northstar.ledger',
    'No held stock postings dated on or before the close date', 10, 'acknowledgeable', 'locked',
    'ledger.closeHeldPostings', 'north_star_internal.ledger_check_held_postings(uuid,uuid,date,date)'),
   ('northstar.ledger:capability.ledger_books_close', 'receivablesTieOut', 'northstar.ledger',
@@ -294,32 +294,32 @@ VALUES
 CREATE FUNCTION north_star_internal.ledger_close_projection(company uuid, from_day date, day date, after_number bigint)
 RETURNS text LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  first_month date := date_trunc('month', from_day)::date; last_month date := date_trunc('month', day)::date;
+  first_month date := from_day - (extract(day FROM from_day)::integer - 1); last_month date := day - (extract(day FROM day)::integer - 1);
   scanned bigint; BEGIN
   IF after_number IS NOT NULL THEN
     SELECT count(*) INTO scanned FROM (WITH touched AS (SELECT DISTINCT l.account_id, l.currency_code,
-          date_trunc('month', x.accounting_date)::date AS month
+          (x.accounting_date - (extract(day FROM x.accounting_date)::integer - 1)) AS month
         FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id, environment_id, entry_id)
         WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company) AND x.entry_number > after_number
           AND x.accounting_date >= first_month AND x.accounting_date < last_month + interval '1 month')
       SELECT FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id, environment_id, entry_id)
         JOIN touched k ON (k.account_id, k.currency_code, k.month) =
-          (l.account_id, l.currency_code, date_trunc('month', x.accounting_date)::date)
+          (l.account_id, l.currency_code, (x.accounting_date - (extract(day FROM x.accounting_date)::integer - 1)))
         WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company)
           AND x.accounting_date >= first_month AND x.accounting_date < last_month + interval '1 month'
         LIMIT 50001) capped;
     IF scanned > 50000 THEN RETURN 'tooLarge'; END IF; END IF;
   IF EXISTS (WITH touched AS (SELECT DISTINCT l.account_id, l.currency_code,
-          date_trunc('month', x.accounting_date)::date AS month
+          (x.accounting_date - (extract(day FROM x.accounting_date)::integer - 1)) AS month
         FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id, environment_id, entry_id)
         WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company) AND x.entry_number > after_number
           AND x.accounting_date >= first_month AND x.accounting_date < last_month + interval '1 month')
-      SELECT FROM (SELECT l.account_id, l.currency_code, date_trunc('month', x.accounting_date)::date AS month,
+      SELECT FROM (SELECT l.account_id, l.currency_code, (x.accounting_date - (extract(day FROM x.accounting_date)::integer - 1)) AS month,
           sum(l.amount) FILTER (WHERE l.side = 'D') AS debits, sum(l.amount) FILTER (WHERE l.side = 'C') AS credits
         FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id, environment_id, entry_id)
         WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company)
           AND x.accounting_date >= first_month AND x.accounting_date < last_month + interval '1 month'
-          AND (after_number IS NULL OR (l.account_id, l.currency_code, date_trunc('month', x.accounting_date)::date)
+          AND (after_number IS NULL OR (l.account_id, l.currency_code, (x.accounting_date - (extract(day FROM x.accounting_date)::integer - 1)))
             IN (SELECT k.account_id, k.currency_code, k.month FROM touched k))
         GROUP BY 1, 2, 3) s
       FULL JOIN (SELECT b.account_id, b.currency_code, b.accounting_month AS month, b.debit_total, b.credit_total
@@ -472,7 +472,7 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
   -- The gate's registered checks: the snapshot ones read before the lock, the
   -- locked ones now; one digest over every failing acknowledgeable check.
   checks := coalesce(checks, '[]') || north_star_internal.readiness_evaluate('northstar.ledger:capability.ledger_books_close',
-    company, released, (findings->>'from')::date, day, 'locked');
+    company, released, north_star_internal.ledger_civil_date(findings->>'from'), day, 'locked');
   accepted := north_star_internal.readiness_assert('northstar.ledger:capability.ledger_books_close', company, day, checks,
     args->>'acknowledgedChecks');
   SELECT n.last_number INTO counter FROM platform.ledger_entry_counters n
@@ -513,14 +513,14 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF books IS NULL THEN RETURN NULL; END IF;
   today := north_star_internal.ledger_business_day(company, clock_timestamp());
   -- No day asked: the last day of the month before the company's today.
-  through := coalesce(through, date_trunc('month', today)::date - 1);
+  through := coalesce(through, today - extract(day FROM today)::integer);
   IF prior IS NOT NULL THEN
     SELECT * INTO cal FROM north_star_internal.calendar_for_civil_day(t, e, company, prior);
     IF FOUND THEN year_closed := north_star_internal.ledger_fiscal_start(prior + 1, cal.fiscal_month) - 1; END IF; END IF;
   IF prior IS NULL OR through > prior THEN
     findings := north_star_internal.ledger_close_findings(company, released, pinned_fence, epoch, prior, books, through, NULL);
     checks := north_star_internal.readiness_evaluate('northstar.ledger:capability.ledger_books_close', company, released,
-      (findings->>'from')::date, through, NULL); END IF;
+      north_star_internal.ledger_civil_date(findings->>'from'), through, NULL); END IF;
   SELECT coalesce(jsonb_agg(jsonb_build_object('event', v.event_number, 'action', v.action, 'span', v.span,
       'prior', v.prior_through, 'through', v.new_through, 'reason', v.reason, 'missing', v.exception_count,
       'checksAcknowledged', jsonb_array_length(v.check_exceptions), 'principal', v.principal_id,

@@ -264,7 +264,7 @@ test('the released books-start Task binds the operation arguments its contract a
   );
 });
 
-test('the released company get offers both company-scoped journal inquiries on the mandatory reader', () => {
+test('the released company get offers its company-scoped journal inquiries (trial balance, GL detail, close checklist) on the mandatory reader', () => {
   const chunks = releasedArtifacts().filter((a) =>
     a.domainTag.endsWith('projection-family.query-catalog'),
   );
@@ -288,8 +288,9 @@ test('the released company get offers both company-scoped journal inquiries on t
         q.readModel?.binding ===
         'northstar.ledger:read_model.journal_inquiry_v1',
     );
-  assert.equal(reports.length, 2);
+  assert.equal(reports.length, 3);
   assert.deepEqual(reports.map((q: { queryId: string }) => q.queryId).sort(), [
+    'northstar.app:query.bookkeeping_close_checklist',
     'northstar.app:query.bookkeeping_gl_detail',
     'northstar.app:query.bookkeeping_trial_balance',
   ]);

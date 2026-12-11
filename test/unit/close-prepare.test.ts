@@ -6,12 +6,12 @@ import {
   prepareClose,
   type PrepareCheck,
   type PrepareInput,
-} from '../../packages/domain/src/bookkeeping/close-prepare.js';
+} from '../../packages/canonical-model/src/ledger-close-prepare.js';
 import {
   CLOSE_ACCOUNTANT_SETTINGS,
   RECOMMENDED_REVALUED_ROLES,
   closeSettingInForce,
-} from '../../packages/domain/src/bookkeeping/close-settings.js';
+} from '../../packages/canonical-model/src/ledger-close-settings.js';
 import {
   ReadinessCheckSchema,
   readinessAcknowledgeable,

@@ -38,8 +38,8 @@ import {
   ReadinessItemSchema,
   readinessStatusWords,
 } from '../../canonical-model/src/readiness-checklist.js';
-import { prepareClose } from '../../domain/src/bookkeeping/close-prepare.js';
-import { CLOSE_ACCOUNTANT_SETTINGS } from '../../domain/src/bookkeeping/close-settings.js';
+import { prepareClose } from '../../canonical-model/src/ledger-close-prepare.js';
+import { CLOSE_ACCOUNTANT_SETTINGS } from '../../canonical-model/src/ledger-close-settings.js';
 
 const inquiryArgs = z.strictObject({
   asOf: z.iso.date().optional(),
