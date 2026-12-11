@@ -39,7 +39,7 @@ CREATE TABLE platform.dated_factors (
   from_unit text NOT NULL CHECK (from_unit ~ '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$'),
   to_unit text NOT NULL CHECK (to_unit ~ '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$'),
   factor_date date NOT NULL CHECK (isfinite(factor_date)),
-  factor numeric(24,12) NOT NULL CHECK (factor > 0 AND factor <> 'NaN'::numeric),
+  factor numeric(24,12) NOT NULL CONSTRAINT dated_factors_factor_check CHECK (factor > 0 AND factor <> 'NaN'::numeric),
   source text NOT NULL CHECK (source ~ '^[a-z][A-Za-z0-9_.:-]{0,127}$'),
   source_ref text CHECK (length(source_ref) <= 500),
   revision integer NOT NULL CHECK (revision >= 1),
