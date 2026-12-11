@@ -459,6 +459,30 @@ function applyRefusal(
       observed: outcome.message,
     };
   }
+  // BOM-1: the recorded fill ID replays verbatim; a retired record type or
+  // source type is absent, and anything else the apply refused is a changed
+  // contract (its link, lines, fields or states).
+  if (patch.kind === 'declareLineFill') {
+    const retired = [patch.recordType].find(
+      (entityId) =>
+        !(target.entities as Member[]).some(
+          (e) => e.entityId === entityId && e.lifecycle !== 'retired',
+        ),
+    );
+    if (retired)
+      return {
+        code: 'RETIRED_TARGET',
+        subject: retired,
+        expected: { kind: patch.kind, entity: retired },
+        observed: outcome.message,
+      };
+    return {
+      code: 'INCOMPATIBLE_TYPE',
+      subject: patch.ids?.fillId ?? patch.sourceLink,
+      expected: { recordType: patch.recordType, sourceLink: patch.sourceLink },
+      observed: outcome.message,
+    };
+  }
   // TIME-CLOCK slice 1: the recorded IDs replay verbatim; a retired record
   // type is absent, and anything else the apply refused is a changed
   // contract (its block, or the rules this member supersedes).

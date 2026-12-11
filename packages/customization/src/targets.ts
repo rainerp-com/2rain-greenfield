@@ -10,6 +10,7 @@ import {
   type TimeClockRulesChoices,
 } from './time-clock.js';
 import { workLogTargets, type WorkLogTarget } from './work-log.js';
+import { lineFillOffers, type LineFillOffer } from './line-fill.js';
 import type { CustomizationPatch } from './patch.js';
 import {
   customerUploadTargets,
@@ -131,6 +132,8 @@ export interface TimeEntriesOffer {
 export interface CustomizationTargets {
   /** WORK-LOG §5.3: record types that may carry a work log. */
   readonly workLogs?: readonly WorkLogTarget[];
+  /** BOM-1: record types whose lines can be filled from a linked record. */
+  readonly lineFills?: readonly LineFillOffer[];
   /** TIME-CLOCK: record types that may record time, and the rules in force. */
   readonly timeEntries?: readonly TimeEntriesOffer[];
   readonly timeClockRules?: TimeClockRulesChoices | null;
@@ -1232,6 +1235,7 @@ export function customizationTargets(definition: {
     ...(customerLinkTargets.length ? { customerLinkTargets } : {}),
     ...timeClockOffers(definition),
     ...workLogOffers(definition),
+    ...lineFillTargets(definition),
     ...uploadTargets(definition),
     ...(documentTemplateTargets.length > 0 ? { documentTemplateTargets } : {}),
     ...(metricLists.length ? { metricLists } : {}),
@@ -1357,6 +1361,20 @@ function workLogOffers(definition: unknown): {
       definition as Parameters<typeof workLogTargets>[0],
     );
     return offered.length ? { workLogs: offered } : {};
+  } catch {
+    return {};
+  }
+}
+
+/** BOM-1: the Customize offers for "Fill lines from a linked record". */
+function lineFillTargets(definition: unknown): {
+  lineFills?: readonly LineFillOffer[];
+} {
+  try {
+    const offered = lineFillOffers(
+      definition as Parameters<typeof lineFillOffers>[0],
+    );
+    return offered.length ? { lineFills: offered } : {};
   } catch {
     return {};
   }
