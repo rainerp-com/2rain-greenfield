@@ -105,8 +105,8 @@ test('OO-1 the carry-in kernel', { timeout: 1_800_000 }, async (t) => {
         const resultOf = (pending: Promise<unknown>) =>
           pending.then(
             (result) =>
-              (result as { outcome?: string }).outcome === 'succeeded' ||
-              result === undefined
+              result === undefined ||
+              (result as { outcome?: string }).outcome === 'succeeded'
                 ? 'succeeded'
                 : JSON.stringify(result),
             (error: unknown) => String(error),
