@@ -39,6 +39,9 @@ import {
 
 const FROM = '2020-01-01';
 const TO = '2099-12-31';
+/** A UTC civil day `days` from now; windows around it absorb a calendar zone. */
+const offset = (days: number) =>
+  new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 
 test(
   'ACCT-DOC-COVERAGE: issued documents with no journal entry',
@@ -124,10 +127,14 @@ test(
           };
           const second = await company('COVB');
           const unbooked = await company('COVC');
+          const dense = await company('COVD');
+          const odd = await company('COVE');
           for (const [id, books] of [
             [COMPANY, '2000-01-01'],
             [second, '2000-01-01'],
             [unbooked, null],
+            [dense, '2000-01-01'],
+            [odd, '2000-01-01'],
           ] as const) {
             await pool.query(
               'INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,$4)',
@@ -254,6 +261,10 @@ test(
                   .physicalName,
               );
             return {
+              column,
+              columnName: (id: string) =>
+                header.columns.find((c) => c.canonicalFieldId === id)!
+                  .physicalName,
               table: `north_star_module.${escapeIdentifier(header.physicalTableName)}`,
               record: escapeIdentifier(header.recordIdentity.column),
               recordName: header.recordIdentity.column,
@@ -378,6 +389,7 @@ test(
               from?: string;
               to?: string;
               firstPageOnly?: boolean;
+              pageSize?: number;
             } = {},
           ): Promise<PostingCoverageAnswer & { all?: Answered['rows'] }> => {
             const client = await reader.connect();
@@ -393,15 +405,12 @@ test(
                 epoch: await epoch(),
                 from: window.from ?? FROM,
                 to: window.to ?? TO,
+                pageSize: window.pageSize ?? 50,
               };
               let page = await readPostingCoverage(client, ask);
-              if (page.kind !== 'coverage') return page;
+              if (page.kind !== 'coverage' || window.firstPageOnly) return page;
               const all = [...page.rows];
-              while (
-                !window.firstPageOnly &&
-                page.kind === 'coverage' &&
-                page.next
-              ) {
+              while (page.kind === 'coverage' && page.next) {
                 page = await readPostingCoverage(client, {
                   ...ask,
                   after: page.next,
@@ -417,7 +426,7 @@ test(
           const covered = async (
             principal: string,
             owner: string,
-            window?: { from?: string; to?: string },
+            window?: { from?: string; to?: string; pageSize?: number },
           ) => {
             const answer = await read(principal, owner, window);
             assert.equal(answer.kind, 'coverage', JSON.stringify(answer));
@@ -615,6 +624,42 @@ test(
                 ),
                 'a row named a document its reader may not read',
               );
+              // The cursor names nothing either: no record, type or date of any
+              // row, on a page or as the next page's seek.
+              const first = await read(books, COMPANY, {
+                firstPageOnly: true,
+                pageSize: 1,
+              });
+              assert.ok(first.kind === 'coverage' && first.next !== null);
+              const exposed = JSON.stringify([
+                blind.all,
+                first.rows,
+                first.next,
+              ]);
+              for (const name of [
+                CREDIT,
+                NOTE,
+                RECEIPT,
+                ...seen.all.flatMap((r) =>
+                  r.withheld
+                    ? []
+                    : [
+                        r.record_id,
+                        r.record_id.replaceAll('-', ''),
+                        r.source_type_id,
+                        ...(r.day ? [r.day] : []),
+                      ],
+                ),
+              ])
+                assert.ok(
+                  !exposed.includes(name),
+                  `a withheld row's cursor named a document (${name})`,
+                );
+              // Paging by the opaque cursor loses and repeats nothing.
+              const paged = await covered(full, COMPANY, { pageSize: 2 });
+              const ids = (rows: Answered['rows']) =>
+                rows.map((r) => JSON.stringify(r.seek)).sort();
+              assert.deepEqual(ids(paged.all), ids(seen.all));
             },
           );
 
@@ -649,12 +694,148 @@ test(
                 from: '2020-06-01',
                 to: '2020-06-30',
               });
-              assert.equal(reasonOf(june, doc.recordId), 'not listed');
+              assert.equal(
+                reasonOf(june, doc.recordId),
+                'not listed',
+                'a document was counted outside its period',
+              );
               // The credit note's release names no document date: by issue day.
               assert.equal(
                 june.all.filter((r) => r.reason === 'undeclared').length,
                 0,
               );
+              const unruled = await draft('credit_note', '1');
+              await unruled.issue();
+              const around = await covered(full, COMPANY, {
+                from: offset(-1),
+                to: offset(1),
+              });
+              assert.equal(
+                reasonOf(around, unruled.recordId),
+                'undeclared',
+                'a document with no posting rule was not counted on its issue day',
+              );
+              const mayAgain = await covered(full, COMPANY, {
+                from: '2020-05-01',
+                to: '2020-05-31',
+              });
+              assert.equal(
+                reasonOf(mayAgain, unruled.recordId),
+                'not listed',
+                'a document was counted outside its period',
+              );
+            },
+          );
+
+          await t.test(
+            'a record with neither a date nor a disposition is counted in every period',
+            async () => {
+              const doc = await draft('credit_note', '2');
+              const s = shape(CREDIT);
+              await bypass(
+                `UPDATE ${s.table} SET ${s.state}=$2, ${s.number}='CN-IMPORT-1' WHERE ${s.record}=$1`,
+                [doc.recordId, s.states.open],
+              );
+              for (const window of [
+                { from: '2020-06-01', to: '2020-06-30' },
+                { from: offset(0), to: offset(0) },
+              ])
+                assert.equal(
+                  reasonOf(await covered(full, COMPANY, window), doc.recordId),
+                  'noDisposition',
+                  'an undated record with no disposition dropped out of a period',
+                );
+            },
+          );
+
+          await t.test(
+            'a stored currency that is not a code is counted, not lost',
+            async () => {
+              const note = await draft('fee_note', '3', { company: odd });
+              const s = shape(NOTE);
+              await bypass(
+                `UPDATE ${s.table} SET ${s.state}=$2, ${s.number}='FN-IMPORT-ODD', ${s.column(`${ns}field.custom_fee_note_currency`)}='cad' WHERE ${s.record}=$1`,
+                [note.recordId, s.states.open],
+              );
+              const answer = await read(full, odd);
+              assert.ok(
+                answer.kind === 'coverage',
+                'one record with an unrecognised currency made the count unavailable',
+              );
+              assert.equal(
+                answer.missing.find((m) => m.currency_code === null)?.count,
+                1,
+              );
+              assert.equal(
+                answer.all?.find(
+                  (r) => !r.withheld && r.record_id === note.recordId,
+                )?.currency_code,
+                null,
+              );
+            },
+          );
+
+          await t.test(
+            'an archived unposted document is still counted',
+            async () => {
+              const doc = await draft('credit_note', '4');
+              await doc.issue();
+              const before = await covered(full, COMPANY);
+              const s = shape(CREDIT);
+              await bypass(
+                `UPDATE ${s.table} SET archived_at=statement_timestamp() WHERE ${s.record}=$1`,
+                [doc.recordId],
+              );
+              const after = await covered(full, COMPANY);
+              assert.equal(
+                missing(after),
+                missing(before),
+                'archiving removed an unposted document from the count',
+              );
+              // 0106 withholds an archived record's identity from every reader
+              // (filed for the mount round): listed, counted, not named.
+              assert.equal(reasonOf(after, doc.recordId), 'not listed');
+              assert.equal(after.all.length, before.all.length);
+            },
+          );
+
+          await t.test(
+            'a company with no calendar answers unavailable, never an error',
+            async () => {
+              const saved = (
+                await pool.query<{ name: string; rows: unknown[] }>(
+                  `SELECT 'business_calendars' AS name, coalesce(jsonb_agg(to_jsonb(c)),'[]') AS rows
+                     FROM platform.business_calendars c WHERE c.tenant_id=$1
+                   UNION ALL SELECT 'business_calendar_versions', coalesce(jsonb_agg(to_jsonb(v)),'[]')
+                     FROM platform.business_calendar_versions v WHERE v.tenant_id=$1`,
+                  [ctx.tenant],
+                )
+              ).rows;
+              for (const name of [
+                'business_calendar_versions',
+                'business_calendars',
+              ])
+                await bypass(
+                  `DELETE FROM platform.${name} WHERE tenant_id=$1`,
+                  [ctx.tenant],
+                );
+              try {
+                const answer = await read(full, COMPANY).catch(
+                  (error: unknown) => ({ kind: `threw: ${String(error)}` }),
+                );
+                assert.equal(
+                  answer.kind,
+                  'unavailable',
+                  'a company with no calendar made the read raise',
+                );
+              } finally {
+                for (const { name, rows } of saved)
+                  await bypass(
+                    `INSERT INTO platform.${name} SELECT * FROM jsonb_populate_recordset(NULL::platform.${name}, $1)`,
+                    [JSON.stringify(rows)],
+                  );
+              }
+              assert.equal((await read(full, COMPANY)).kind, 'coverage');
             },
           );
 
@@ -688,6 +869,56 @@ test(
               assert.ok(
                 answer.kind === 'narrow',
                 `a truncated population returned a count (${answer.kind})`,
+              );
+            },
+          );
+
+          await t.test(
+            'a narrower window is a smaller ask: the budget counts the window only',
+            async () => {
+              const seed = await draft('fee_note', '1', { company: dense });
+              await seed.issue();
+              const s = shape(NOTE);
+              const dated = s.columnName(
+                `${ns}field.custom_fee_note_document_date`,
+              );
+              const stored = (
+                await pool.query<{ name: string; type: string }>(
+                  "SELECT attname AS name, format_type(atttypid,atttypmod) AS type FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped AND attgenerated='' ORDER BY attnum",
+                  [s.table],
+                )
+              ).rows;
+              const copied = stored.map(({ name, type }) =>
+                name === s.recordName
+                  ? 'gen_random_uuid()'
+                  : name === s.numberName
+                    ? `'FN-COPY-' || g`
+                    : name === dated
+                      ? `CAST('2021-01-01' AS ${type})`
+                      : `h.${escapeIdentifier(name)}`,
+              );
+              await bypass(
+                `INSERT INTO ${s.table} (${stored.map((c) => escapeIdentifier(c.name)).join(',')})
+                 SELECT ${copied.join(',')} FROM ${s.table} h, generate_series(1,10000) g WHERE h.${s.record}=$1`,
+                [seed.recordId],
+              );
+              // Compare kinds first: a failing diff of ten thousand rows
+              // would exhaust the runner's memory before it reported.
+              const day = await read(full, dense, {
+                from: '2020-05-03',
+                to: '2020-05-03',
+                firstPageOnly: true,
+              });
+              assert.ok(
+                day.kind === 'coverage',
+                `a one-day window answered ${day.kind}: the budget counted documents outside it`,
+              );
+              assert.equal(counted(day, 'posted'), 1);
+              assert.equal(missing(day), 0);
+              const whole = await read(full, dense, { firstPageOnly: true });
+              assert.ok(
+                whole.kind === 'narrow',
+                `the whole window past its budget answered ${whole.kind}`,
               );
             },
           );

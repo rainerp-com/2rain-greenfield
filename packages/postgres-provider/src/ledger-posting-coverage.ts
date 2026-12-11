@@ -20,9 +20,17 @@ const reason = z.enum([
   'zeroTotal',
   ...POSTING_COVERAGE_MISSING_REASONS,
 ]);
-const currency = z.string().regex(/^[A-Z]{3}$/u);
+/** A stored value that is not three capital letters is counted under null. */
+const currency = z
+  .string()
+  .regex(/^[A-Z]{3}$/u)
+  .nullable();
 const count = z.int().min(0);
-const seek = z.tuple([currency, z.iso.date(), z.string(), z.uuid()]);
+/** (currency or '', sha256 of type:record): a cursor that names no document. */
+const seek = z.tuple([
+  z.union([z.string().regex(/^[A-Z]{3}$/u), z.literal('')]),
+  z.string().regex(/^[0-9a-f]{64}$/u),
+]);
 const row = z.discriminatedUnion('withheld', [
   z.strictObject({
     currency_code: currency,
@@ -83,6 +91,8 @@ export async function readPostingCoverage(
   ask: PostingCoverageAsk,
 ): Promise<PostingCoverageAnswer> {
   const pageSize = ask.pageSize ?? 50;
+  if (ask.after != null && !seek.safeParse(ask.after).success)
+    return { kind: 'unavailable' };
   const raw = (
     await client.query<{ answer: unknown }>(
       'SELECT platform.ledger_posting_coverage($1,$2,$3,$4,$5,$6,$7,$8) AS answer',
