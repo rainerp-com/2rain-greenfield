@@ -33,6 +33,7 @@ export const UPGRADE_PATCH_KINDS: ReadonlySet<string> = new Set([
   'requireApproval',
   'addLinkedStep',
   'declareDocumentTax',
+  'declareDocumentMatch',
   'declareJournalCostObject',
   'declareOpenItemPosting',
   'declareResourceBlock',

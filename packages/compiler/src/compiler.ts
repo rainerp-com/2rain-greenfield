@@ -165,6 +165,7 @@ import {
   bindProgress,
   progressCatalogMatches,
 } from '../../canonical-model/src/progress.js';
+import { bindDocumentMatches } from '../../canonical-model/src/document-match.js';
 import {
   PROGRESS_QUERY_READER,
   declaresProgressReader,
@@ -790,6 +791,21 @@ function compileApplicationInternal(
     );
     return failure(
       [{ ...diagnostic, rule: progress.message }],
+      maximumDiagnostics,
+    );
+  }
+
+  // P2P-1: a match rule is checked at compile; it binds nothing into a release.
+  const documentMatches = bindDocumentMatches(packageRevision);
+  if (documentMatches.status === 'refused') {
+    const diagnostic = compilerDiagnostic(
+      'COMPILER_TYPE_INVALID',
+      'typeCheck',
+      documentMatches.path,
+      documentMatches.subjectId,
+    );
+    return failure(
+      [{ ...diagnostic, rule: documentMatches.message }],
       maximumDiagnostics,
     );
   }

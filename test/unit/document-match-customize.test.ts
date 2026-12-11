@@ -1,0 +1,603 @@
+/**
+ * P2P-1: the `documentMatches` declaration on two unrelated tenant-built
+ * families (a mill bill against a material request and a yard intake; a
+ * client invoice against a client order and a dispatch: design read
+ * amendment 2). The shared binder accepts both and refuses by name what the
+ * engine could not evaluate exactly; the compiler surfaces its refusal; the
+ * Customize member appends the rule with derived IDs and compiles; the
+ * drafter offers only listed IDs and a scripted model drafts the member.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  bindDocumentMatches,
+  normalizeApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
+import * as customization from '../../packages/customization/src/index.js';
+import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
+import { compileOpenItems } from '../helpers/open-item-fixture.js';
+import { EVAL_CASE_EXCEPTIONS } from '../agent/build-eval-cases.js';
+import {
+  MILL,
+  SHOP,
+  ids,
+  issuePermission,
+  matchCustomized,
+  matchDeclaration,
+  withDeliveryProgress,
+  type Authored,
+  type MatchVocabulary,
+} from '../fixtures/document-match.js';
+
+const FAMILIES: readonly MatchVocabulary[] = [MILL, SHOP];
+
+function bind(authored: Authored) {
+  return bindDocumentMatches(normalizeApplicationPackage(authored));
+}
+
+function declared(v: MatchVocabulary, overrides: Authored = {}) {
+  const { authored } = matchCustomized(v);
+  withDeliveryProgress(authored, v);
+  authored.documentMatches = [
+    JSON.parse(JSON.stringify(matchDeclaration(authored, v, overrides))),
+  ];
+  return authored;
+}
+
+/** An order-only rule: no delivery, no classes (compiles without X31). */
+function orderOnly(authored: Authored, v: MatchVocabulary): Authored {
+  const full = matchDeclaration(authored, v);
+  return {
+    ...full,
+    line: {
+      quantityFieldId: full.line.quantityFieldId,
+      unitPriceFieldId: full.line.unitPriceFieldId,
+      discountFieldId: full.line.discountFieldId,
+      unitFieldId: full.line.unitFieldId,
+    },
+    delivery: undefined,
+    twoWayClasses: undefined,
+    priceBasis: 'order',
+  };
+}
+
+/** `label` names the case, so a red says which refusal was lost. */
+function refusedWith(authored: Authored, message: RegExp, label: string) {
+  const bound = bind(authored);
+  assert.ok(bound.status === 'refused', label);
+  assert.match(bound.message, message, label);
+  return bound;
+}
+
+test('one match rule binds on a purchasing-shaped and a sales-shaped family alike', () => {
+  for (const v of FAMILIES) {
+    const authored = declared(v);
+    const bound = bind(authored);
+    assert.ok(bound.status === 'bound', JSON.stringify(bound));
+    assert.deepEqual(
+      bound.matches.get(ids(v).charge),
+      (normalizeApplicationPackage(authored) as Authored).documentMatches?.[0],
+    );
+  }
+});
+
+test('the binder refuses by name what the engine could not evaluate exactly', () => {
+  const v = MILL;
+  const id = ids(v);
+  const line = (over: Authored) => ({
+    line: { ...matchDeclaration(matchCustomized(v).authored, v).line, ...over },
+  });
+  const order = (over: Authored) => ({
+    order: {
+      ...matchDeclaration(matchCustomized(v).authored, v).order,
+      ...over,
+    },
+  });
+  const delivery = (over: Authored) => ({
+    delivery: {
+      ...matchDeclaration(matchCustomized(v).authored, v).delivery,
+      ...over,
+    },
+  });
+  const kind = id.chargeField('kind');
+  const option = (name: string) =>
+    `northstar.app:option.${kind.split(':field.')[1]!}_${name}`;
+  const cases: readonly [string, () => Authored, RegExp][] = [
+    [
+      'a type without an issuing role with lines was matched',
+      () => declared(v, { entityId: id.order }),
+      /issuing role with lines/u,
+    ],
+    [
+      'a text unit price was bound',
+      () => declared(v, line({ unitPriceFieldId: id.chargeField('unit') })),
+      /stored exact decimals/u,
+    ],
+    [
+      'the line amount as a discount was bound',
+      () => declared(v, line({ discountFieldId: id.chargeField('amount') })),
+      /its own field, apart from the line amount/u,
+    ],
+    [
+      'a derived decimal as the unit price was bound',
+      () => {
+        const authored = declared(
+          v,
+          line({ unitPriceFieldId: id.chargeField('net_price') }),
+        );
+        authored.derivedDecimals = [
+          {
+            schemaVersion: 'v6',
+            fieldId: id.chargeField('net_price'),
+            entityId: id.chargeLines,
+            expression: {
+              kind: 'field',
+              fieldId: id.chargeField('unit_price'),
+            },
+            rounding: 'halfAwayFromZero',
+          },
+        ];
+        return authored;
+      },
+      /stored exact decimals of its line type/u,
+    ],
+    [
+      'a unit price wider than 24 whole digits was bound',
+      () => {
+        const authored = declared(v);
+        const field = authored.fields.find(
+          (f: Authored) => f.fieldId === id.chargeField('unit_price'),
+        );
+        field.fieldType = { ...field.fieldType, precision: 38, scale: 4 };
+        return authored;
+      },
+      /stored exact decimals of its line type/u,
+    ],
+    [
+      'one field in two line roles was bound',
+      () =>
+        declared(v, line({ discountFieldId: id.chargeField('unit_price') })),
+      /its own field/u,
+    ],
+    [
+      'an order link that is the line parent was bound',
+      () => declared(v, order({ relationId: id.chargeParent })),
+      /order line through a required, company-scoped link/u,
+    ],
+    [
+      'a text order price was bound',
+      () => declared(v, order({ unitPriceFieldId: id.orderField('unit') })),
+      /stored exact decimals of the order line type/u,
+    ],
+    [
+      'a decimal order currency was bound',
+      () =>
+        declared(v, order({ currencyFieldId: id.orderField('unit_price') })),
+      /order's currency/u,
+    ],
+    [
+      'an optional order currency was bound',
+      () => {
+        const authored = declared(v);
+        authored.fields.find(
+          (f: Authored) => f.fieldId === id.orderCurrency,
+        ).presence = 'optional';
+        return authored;
+      },
+      /order's currency is a required text field/u,
+    ],
+    [
+      "another line type's parent as the order parent was bound",
+      () => declared(v, order({ parentRelationId: id.deliveryParent })),
+      /parent is a required/u,
+    ],
+    [
+      'half a unit pair was bound',
+      () => declared(v, line({ unitFieldId: undefined })),
+      /declare their unit together/u,
+    ],
+    [
+      'an undeclared progress link was bound',
+      () =>
+        declared(
+          v,
+          delivery({ progressLinkId: `northstar.app:link.custom_nothing` }),
+        ),
+      /declared progress link/u,
+    ],
+    [
+      'a progress link over the order link was bound',
+      () => {
+        const authored = declared(v);
+        authored.progressLinks[0].sourceRelation = id.chargeOrderLine;
+        return authored;
+      },
+      /two different lines/u,
+    ],
+    [
+      "the order's currency as the delivery's was bound",
+      () => declared(v, delivery({ currencyFieldId: id.orderCurrency })),
+      /delivery's currency/u,
+    ],
+    [
+      'a text delivery cost was bound',
+      () =>
+        declared(v, delivery({ unitCostFieldId: id.deliveryField('unit') })),
+      /delivery's unit cost/u,
+    ],
+    [
+      'a delivery-cost basis without a delivery was bound',
+      () => declared(v, { delivery: undefined }),
+      /delivery-cost price basis/u,
+    ],
+    [
+      'a two-way class named twice was bound',
+      () => declared(v, { twoWayClasses: ['freight', 'freight'] }),
+      /distinct values/u,
+    ],
+    [
+      'a two-way class that is not a choice of the class field was bound',
+      () =>
+        declared(v, {
+          ...line({ classFieldId: kind }),
+          twoWayClasses: [option('freight'), 'Barge'],
+        }),
+      /distinct values of the line's class field/u,
+    ],
+    [
+      'two-way classes without a delivery were bound',
+      () => declared(v, { delivery: undefined, priceBasis: 'order' }),
+      /only differ from goods lines when the rule declares a delivery/u,
+    ],
+    [
+      'a line class without two-way classes was bound',
+      () => declared(v, { twoWayClasses: undefined }),
+      /declared with the classes/u,
+    ],
+    [
+      'an unknown decider was bound',
+      () =>
+        declared(v, { deciderPermissionId: 'northstar.app:permission.nobody' }),
+      /transition permission/u,
+    ],
+    [
+      'a decider that is not a transition permission was bound',
+      () => {
+        const authored = declared(v);
+        const other = authored.permissions.find(
+          (p: Authored) =>
+            p.resource?.targetId === id.charge && p.action !== 'transition',
+        );
+        authored.documentMatches[0].deciderPermissionId = other.permissionId;
+        return authored;
+      },
+      /transition permission on the matched document type/u,
+    ],
+    [
+      'a transition permission on another type as the decider was bound',
+      () => {
+        const authored = declared(v);
+        const other = authored.permissions.find(
+          (p: Authored) =>
+            p.action === 'transition' && p.resource?.targetId !== id.charge,
+        );
+        authored.documentMatches[0].deciderPermissionId = other.permissionId;
+        return authored;
+      },
+      /transition permission on the matched document type/u,
+    ],
+  ];
+  for (const [label, build, message] of cases)
+    refusedWith(build(), message, label);
+  // An order line parented by itself: the normalizer refuses that topology
+  // first, so the binder's own guard is driven on a normalized package.
+  const normalized = structuredClone(
+    normalizeApplicationPackage(declared(v)),
+  ) as Authored;
+  const parent = normalized.relations.find(
+    (r: Authored) => r.relationId === id.orderParent,
+  );
+  normalized.relations.push({
+    ...parent,
+    relationId: 'northstar.app:relation.custom_self_parent',
+    targetEntity: { ...parent.sourceEntity },
+  });
+  normalized.documentMatches[0].order.parentRelationId =
+    'northstar.app:relation.custom_self_parent';
+  const self = bindDocumentMatches(normalized as never);
+  const selfLabel = 'an order line parented by itself was bound';
+  assert.ok(self.status === 'refused', selfLabel);
+  assert.match(
+    self.message,
+    /parent is a required, company-scoped header relation/u,
+    selfLabel,
+  );
+  // A choice class binds when its classes are among the field's options.
+  const choice = bind(
+    declared(v, {
+      ...line({ classFieldId: kind }),
+      twoWayClasses: [option('service'), option('freight')],
+    }),
+  );
+  assert.ok(choice.status === 'bound', JSON.stringify(choice));
+  // A rule twice on one type, and one rule ID twice.
+  const twice = declared(v);
+  twice.documentMatches.push({
+    ...twice.documentMatches[0],
+    matchId: 'northstar.app:match.second',
+  });
+  refusedWith(
+    twice,
+    /one match rule on a document type/u,
+    'a second rule on one type was bound',
+  );
+  const sameId = declared(v);
+  sameId.documentMatches.push({ ...sameId.documentMatches[0] });
+  refusedWith(sameId, /match rule ID once/u, 'one rule ID twice was bound');
+  // The progress link consumes with another quantity than the charged one.
+  const otherQuantity = declared(v);
+  otherQuantity.progressLinks[0].quantityField = id.chargeField('discount');
+  refusedWith(
+    otherQuantity,
+    /with the quantity it charges for/u,
+    'a delivery consumed with another quantity was bound',
+  );
+});
+
+test('I10: the order link, its parent and the delivery parent are required and company-scoped on both ends', () => {
+  for (const v of FAMILIES) {
+    const id = ids(v);
+    const owned = (entityId: string, authored = declared(v)) => {
+      authored.entities.find(
+        (e: Authored) => e.entityId === entityId,
+      ).companyOwnership = 'tenantShared';
+      return authored;
+    };
+    refusedWith(
+      owned(id.order),
+      /parent is a required, company-scoped/u,
+      'an order header outside the company wall was matched',
+    );
+    refusedWith(
+      owned(id.orderLines),
+      /order line through a required, company-scoped link/u,
+      'an order line outside the company wall was matched',
+    );
+    refusedWith(
+      owned(id.chargeLines),
+      /order line through a required, company-scoped link/u,
+      'a matched line type outside the company wall was bound',
+    );
+    const optional = declared(v);
+    optional.relations.find(
+      (r: Authored) => r.relationId === id.chargeOrderLine,
+    ).required = false;
+    refusedWith(
+      optional,
+      /order line through a required, company-scoped link/u,
+      'an optional order link was bound',
+    );
+    refusedWith(
+      owned(id.delivery),
+      /delivery's currency is a required text field of the delivery header/u,
+      'a delivery header outside the company wall was matched',
+    );
+  }
+});
+
+test("the compiler accepts an order-only rule and refuses a bad one by the binder's name", () => {
+  for (const v of FAMILIES) {
+    const { authored, bindings } = matchCustomized(v);
+    const without = compileOpenItems(authored, bindings);
+    assert.equal(without.status, 'compiled');
+    authored.documentMatches = [
+      JSON.parse(JSON.stringify(orderOnly(authored, v))),
+    ];
+    const compiled = compileOpenItems(authored, bindings);
+    assert.equal(
+      compiled.status,
+      'compiled',
+      JSON.stringify(
+        compiled.status === 'compiled' ? [] : compiled.diagnostics,
+      ),
+    );
+    authored.documentMatches[0].order.currencyFieldId =
+      ids(v).orderField('unit_price');
+    const failed = compileOpenItems(authored, bindings);
+    assert.ok(failed.status !== 'compiled', 'a bad match rule compiled');
+    assert.deepEqual(
+      failed.diagnostics.map((d) => [d.code, d.path, d.rule]),
+      [
+        [
+          'COMPILER_TYPE_INVALID',
+          '$.documentMatches',
+          "The order's currency is a required text field of the order header.",
+        ],
+      ],
+    );
+  }
+});
+
+function member(authored: Authored, v: MatchVocabulary, extra: Authored = {}) {
+  const rule = orderOnly(authored, v);
+  return {
+    kind: 'declareDocumentMatch',
+    schemaVersion: 'v6',
+    entity: rule.entityId,
+    line: rule.line,
+    order: rule.order,
+    priceBasis: 'order',
+    deciderPermissionId: rule.deciderPermissionId,
+    ...extra,
+  };
+}
+
+function apply(authored: Authored, change: unknown) {
+  return customization.applyCustomizationPatches(authored, [
+    customization.CustomizationPatchSchema.parse(change),
+  ]);
+}
+
+test('declareDocumentMatch appends the rule with derived IDs, compiles, and refuses by name', () => {
+  for (const v of FAMILIES) {
+    const { authored, bindings } = matchCustomized(v);
+    const result = apply(authored, member(authored, v));
+    assert.ok(result.status === 'applied', JSON.stringify(result));
+    const patched = result.authored as Authored;
+    const local = ids(v).charge.split(':entity.')[1]!;
+    assert.deepEqual(patched.documentMatches, [
+      JSON.parse(
+        JSON.stringify({
+          ...orderOnly(authored, v),
+          matchId: `northstar.app:match.${local}`,
+          toleranceSettingId: `northstar.app:setting.${local}_match_tolerance`,
+        }),
+      ),
+    ]);
+    const compiled = compileOpenItems(patched, bindings);
+    assert.equal(
+      compiled.status,
+      'compiled',
+      JSON.stringify(
+        compiled.status === 'compiled' ? [] : compiled.diagnostics,
+      ),
+    );
+    // Twice on one type; on a type without an issuing role with lines.
+    const twice = apply(patched, member(authored, v));
+    assert.ok(twice.status === 'refused', JSON.stringify(twice));
+    assert.match(twice.message, /already declares a match rule/u);
+    const wrong = apply(
+      authored,
+      member(authored, v, { entity: ids(v).order }),
+    );
+    assert.equal(
+      (wrong as { missingCapability?: string }).missingCapability,
+      customization.DOCUMENT_MATCH_TARGET_CAPABILITY,
+    );
+    // The Customize preview says what the rule does, in words.
+    assert.match(
+      customization.renderReleaseDiff({
+        diff: { changes: [] } as unknown as Parameters<
+          typeof customization.renderReleaseDiff
+        >[0]['diff'],
+        from: authored as never,
+        to: patched as never,
+        storage: [],
+      }).text,
+      /Checks each line of “.+” against its order line to the cent/u,
+    );
+  }
+});
+
+test('the drafter lists matchable types with only the IDs the member may name', () => {
+  const v = MILL;
+  const id = ids(v);
+  const { authored } = matchCustomized(v);
+  withDeliveryProgress(authored, v);
+  const targets = customization.customizationTargets(
+    normalizeApplicationPackage(authored) as unknown as Parameters<
+      typeof customization.customizationTargets
+    >[0],
+  );
+  const [target, ...rest] = targets.documentMatchTargets ?? [];
+  assert.deepEqual(rest, []);
+  assert.equal(target?.entityId, id.charge);
+  assert.deepEqual(
+    target.orderLinks.map((l) => [l.relationId, l.parentRelationId]),
+    [
+      [id.chargeOrderLine, id.orderParent],
+      [id.chargeDeliveryLine, id.deliveryParent],
+    ],
+  );
+  assert.ok(
+    target.orderLinks[0]!.headerFields.some(
+      (f) => f.fieldId === id.orderCurrency,
+    ),
+  );
+  assert.deepEqual(
+    target.progressLinks.map((l) => l.progressLinkId),
+    [id.link],
+  );
+  assert.ok(
+    target.progressLinks[0]!.lineFields.some(
+      (f) => f.fieldId === id.deliveryField('unit_cost'),
+    ),
+  );
+  assert.ok(
+    target.deciders.some(
+      (d) => d.permissionId === issuePermission(authored, v),
+    ),
+  );
+  for (const decider of target.deciders)
+    assert.ok(
+      authored.permissions.some(
+        (p: Authored) =>
+          p.permissionId === decider.permissionId &&
+          p.action === 'transition' &&
+          p.resource.targetId === id.charge,
+      ),
+      'a decider that is not a transition permission on the type was offered',
+    );
+  const system = customization.draftingSystemPrompt(targets);
+  assert.match(system, /Matchable document types \(declareDocumentMatch\)/u);
+  assert.ok(
+    customization.DRAFTING_TOOL.description.includes('declareDocumentMatch'),
+  );
+  // A matched type is no longer offered.
+  const matched = apply(authored, member(authored, v));
+  assert.ok(matched.status === 'applied');
+  const after = customization.customizationTargets(
+    normalizeApplicationPackage(
+      matched.authored as Authored,
+    ) as unknown as Parameters<typeof customization.customizationTargets>[0],
+  );
+  assert.deepEqual(after.documentMatchTargets ?? [], []);
+});
+
+test('a scripted model drafts the member from listed IDs (offline eval; live case owed by P2P-10)', async () => {
+  assert.ok('declareDocumentMatch' in EVAL_CASE_EXCEPTIONS);
+  const v = SHOP;
+  const { authored } = matchCustomized(v);
+  const definition = normalizeApplicationPackage(authored) as unknown as Record<
+    string,
+    unknown
+  >;
+  const targets = customization.customizationTargets(
+    definition as unknown as Parameters<
+      typeof customization.customizationTargets
+    >[0],
+  );
+  const answer = member(authored, v);
+  let turn = 0;
+  const model: customization.DraftingModel = {
+    modelId: 'scripted',
+    next(request) {
+      if (choosesKinds(request)) return Promise.resolve(kindChoice([answer]));
+      turn += 1;
+      return Promise.resolve({
+        text: '',
+        toolCalls: [
+          {
+            id: `call-${String(turn)}`,
+            name: customization.DRAFT_CUSTOMIZATION_TOOL,
+            input: answer,
+          },
+        ],
+      });
+    },
+  };
+  const drafted = await customization.draftPatchFromRequest(
+    model,
+    'Hold client invoices whose prices differ from the client order.',
+    targets,
+    { definition },
+  );
+  assert.equal(drafted.status, 'parsed', JSON.stringify(drafted));
+  if (drafted.status !== 'parsed') return;
+  const result = customization.applyCustomizationPatches(authored, [
+    drafted.patch,
+  ]);
+  assert.ok(result.status === 'applied', JSON.stringify(result));
+  assert.equal((result.authored as Authored).documentMatches.length, 1);
+});

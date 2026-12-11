@@ -41,6 +41,7 @@ import {
 import { addDerivedValue } from './apply/derived-value.js';
 import { declareOpenItemPosting } from './apply/open-item-posting.js';
 import { declareDocumentTax } from './apply/document-tax.js';
+import { declareDocumentMatch } from './apply/document-match.js';
 import { addDateTimeField, addField } from './apply/field.js';
 import { addLayoutRevision } from './apply/layout.js';
 import { declareLifecycle, extendLifecycle } from './apply/lifecycle.js';
@@ -106,6 +107,7 @@ export {
 } from './apply/link.js';
 export { isLineEntity, linkTarget, listColumnId } from './apply/editor.js';
 export { DOCUMENT_TAX_CREDIT_TAX_POINT_CAPABILITY } from './apply/document-tax.js';
+export { DOCUMENT_MATCH_TARGET_CAPABILITY } from './apply/document-match.js';
 
 /**
  * Patch application: an ordered patch chain applied to the first-party
@@ -356,6 +358,8 @@ export function applyOne(
       return declareBookingSet(authored, patch);
     case 'declareDocumentTax':
       return declareDocumentTax(authored, patch, previous);
+    case 'declareDocumentMatch':
+      return declareDocumentMatch(authored, patch);
     case 'addRecordTemplateBindingRevision':
       return addRecordTemplateBindingRevision(authored, patch, previous, board);
     case 'addMapViewRevision':

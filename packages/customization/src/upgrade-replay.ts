@@ -604,6 +604,19 @@ function applyRefusal(
       observed: outcome.message,
     };
   }
+  // P2P-1: the destination retired the matched type, dropped its issuing
+  // role, or already declares a match rule on it.
+  if (patch.kind === 'declareDocumentMatch')
+    return {
+      code:
+        outcome.status === 'refused' &&
+        outcome.code === 'CUSTOMIZE_DUPLICATE_LABEL'
+          ? 'ID_COLLISION'
+          : 'RETIRED_TARGET',
+      subject: patch.entity,
+      expected: { kind: patch.kind, entity: patch.entity },
+      observed: outcome.message,
+    };
   if (patch.kind === 'addField' || patch.kind === 'addAddressField') {
     const label = patch.kind === 'addField' ? patch.field.label : patch.label;
     const collision = (target.fields as Member[]).find(

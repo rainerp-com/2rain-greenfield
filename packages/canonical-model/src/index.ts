@@ -265,6 +265,8 @@ export * from './open-item-detail.js';
 export * from './progress.js';
 export * from './progress-reader.js';
 export * from './document-tax.js';
+export * from './document-match.js';
+export * from './match-variance.js';
 export * from './document-posting.js';
 export * from './line-stock.js';
 export * from './time-clock.js';

@@ -324,6 +324,14 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ),
         ]
       : []),
+    ...(targets.documentMatchTargets?.length
+      ? [
+          'Matchable document types (declareDocumentMatch), with the IDs it may name:',
+          ...targets.documentMatchTargets.map((target) =>
+            JSON.stringify(target),
+          ),
+        ]
+      : []),
     ...(targets.bookingRules?.blocks.length
       ? [
           'Resource block targets:',

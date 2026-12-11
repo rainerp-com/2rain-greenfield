@@ -169,6 +169,8 @@ export const reachabilityProducers = [
     'test/unit/ledger-dimensions.test.ts',
     'test/unit/ledger-posting-coverage.test.ts',
     'test/unit/document-tolerance.test.ts',
+    'test/unit/document-match-customize.test.ts',
+    'test/unit/match-variance.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',

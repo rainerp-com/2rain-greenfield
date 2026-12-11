@@ -629,6 +629,13 @@ function normalizeParsed(
           compareCodeUnits(left.entityId, right.entityId),
         ),
       }),
+    // P2P-1: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.documentMatches && {
+        documentMatches: [...authored.documentMatches].sort((left, right) =>
+          compareCodeUnits(left.matchId, right.matchId),
+        ),
+      }),
     // X5-DOCGEN: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.documentGenerations && {

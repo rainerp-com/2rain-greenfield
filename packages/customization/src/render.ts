@@ -131,6 +131,12 @@ export interface DiffDefinition extends LayoutDefinition {
     | undefined;
   /** X5-DOCGEN: declared generations (declareDocumentGeneration). */
   readonly documentGenerations?: readonly DocumentGenerationDeclaration[];
+  /** P2P-1: match rules (declareDocumentMatch). */
+  readonly documentMatches?: readonly {
+    readonly entityId: string;
+    readonly priceBasis: string;
+    readonly delivery?: unknown;
+  }[];
   readonly documentTaxes?: readonly {
     readonly entityId: string;
     readonly lineTaxCodeFieldId: string;
@@ -652,6 +658,13 @@ export function renderReleaseDiff(input: {
     const name = (fieldId: string) => `“${fieldLabel(to, fieldId)}”`;
     lines.push(
       `Adds tax to “${entityLabel(to, tax.entityId)}”: each line names its tax code in ${name(tax.lineTaxCodeFieldId)}; at issue the platform assesses tax from the tax catalog and writes ${name(tax.taxTotalFieldId)}, which nobody enters.${tax.taxPointFieldId ? ` The tax point is ${name(tax.taxPointFieldId)}, else the document date.` : ' The tax point is the document date.'}${tax.lineExemptionReasonFieldId && tax.lineExemptComponentsFieldId ? ` A line may be exempt, with ${name(tax.lineExemptionReasonFieldId)} and ${name(tax.lineExemptComponentsFieldId)}.` : ''}`,
+    );
+  }
+  for (const match of to.documentMatches ?? []) {
+    if (from.documentMatches?.some((m) => m.entityId === match.entityId))
+      continue;
+    lines.push(
+      `Checks each line of “${entityLabel(to, match.entityId)}” against its order line${match.delivery ? ' and its delivery' : ''} to the cent, expecting ${match.priceBasis === 'order' ? "the order's net price" : "the delivery's unit cost, else the order's net price"}; a difference beyond the owner's tolerance holds the document until someone allowed approves it.`,
     );
   }
   // X5-DOCGEN: a button that raises one record from another.
