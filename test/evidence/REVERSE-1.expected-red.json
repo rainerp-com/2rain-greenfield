@@ -138,6 +138,11 @@
           "file": "test/postgres/ledger-document-post.test.ts",
           "name": "an obligation is never deleted, its date never moves, and a posted one is final",
           "expected": "a posted obligation changed"
+        },
+        {
+          "file": "test/postgres/ledger-document-post.test.ts",
+          "name": "the writer posts a reversal only from its obligation, only of a manual entry, and at most once",
+          "expected": "a reversal posted before its date"
         }
       ]
     },
