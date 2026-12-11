@@ -626,23 +626,15 @@ export async function loadSurfaceComposition(
       view,
       surface.dataSourceQueryId,
     );
-    const clocked = new Set<string>(
-      (read && read.queryType === 'get' ? (read.rollups ?? []) : [])
-        .filter(
-          (rollup) =>
-            rollup.source === 'timeEntries' ||
-            rollup.aggregandTotal?.source === 'timeEntries',
-        )
-        .map((rollup) => rollup.fieldId),
-    );
-    const cells: Record<string, string> = { ...data.fields.cells };
-    for (const column of composition.fields) {
-      if (!clocked.has(column.field) || !(column.columnId in cells)) continue;
-      cells[column.columnId] = record.withheldFieldIds?.includes(column.field)
-        ? 'Hidden'
-        : `${cells[column.columnId]} · ${TIME_TOTAL_OPEN_NOTE}`;
-    }
-    data.fields = { ...data.fields, cells };
+    data.fields = {
+      ...data.fields,
+      cells: clockedTotalCells(
+        read && read.queryType === 'get' ? (read.rollups ?? []) : [],
+        composition.fields,
+        data.fields.cells,
+        record.withheldFieldIds ?? [],
+      ),
+    };
   } catch {
     data.fieldsFailed = true;
   }
@@ -4335,4 +4327,38 @@ export async function withTimeClockIndicator<
         html: page.html.slice(0, end) + indicator + page.html.slice(end),
       }
     : page;
+}
+
+/**
+ * TIME-TOTALS-1: the record page's cells of totals over clocked time (the
+ * record's own, or a roll-up of them): "Hidden" when withheld (never a
+ * number), otherwise the value and the note that open clocks are not counted.
+ */
+export function clockedTotalCells(
+  rollups: readonly {
+    readonly fieldId: string;
+    readonly source?: string;
+    readonly aggregandTotal?: { readonly source?: string };
+  }[],
+  columns: readonly { readonly columnId: string; readonly field: string }[],
+  cells: Readonly<Record<string, string>>,
+  withheld: readonly string[],
+): Readonly<Record<string, string>> {
+  const clocked = new Set(
+    rollups
+      .filter(
+        (rollup) =>
+          rollup.source === 'timeEntries' ||
+          rollup.aggregandTotal?.source === 'timeEntries',
+      )
+      .map((rollup) => rollup.fieldId),
+  );
+  const out: Record<string, string> = { ...cells };
+  for (const column of columns) {
+    if (!clocked.has(column.field) || !(column.columnId in out)) continue;
+    out[column.columnId] = withheld.includes(column.field)
+      ? 'Hidden'
+      : `${out[column.columnId]} · ${TIME_TOTAL_OPEN_NOTE}`;
+  }
+  return out;
 }

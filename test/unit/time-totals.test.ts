@@ -35,7 +35,13 @@ import {
   timeTotalSentence,
   type CustomizeScreenService,
 } from '../../apps/web/src/customize-screen.js';
-import { repairOrderId } from '../helpers/time-clock-fixture.js';
+import { clockedTotalCells } from '../../apps/web/src/surface-composition.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  repairOrderId,
+  timeClockRelease,
+} from '../helpers/time-clock-fixture.js';
 import {
   JOB_HOURS,
   JOB_LINK,
@@ -45,6 +51,7 @@ import {
   readApp,
   timeTotalsAuthored,
   timeTotalsChain,
+  timeTotalsRelease,
 } from '../helpers/time-totals-fixture.js';
 
 type Authored = Record<string, unknown>;
@@ -367,4 +374,51 @@ test('TIME-TOTALS-1 form: "Add a total" offers "Time clocked on this {Type}" for
     /A total of clocked time needs a record type with Time entries\./u,
   );
   assert.equal(drafts.length, 1);
+});
+
+test('TIME-TOTALS-1: a compiled release with a clocked total takes query reader 20; the same release without one stays below it', () => {
+  const floor = (release: unknown) =>
+    parseCompiledApplication(
+      release,
+    ).application.compiled.bundle.releaseManifest.projections.find(
+      (entry) => entry.familyId === PROJECTION_FAMILY_IDS.queryCatalog,
+    )!.requiredRuntimeCapability.minimumVersion;
+  assert.equal(
+    floor(timeTotalsRelease()),
+    TIME_TOTAL_QUERY_READER,
+    'a clocked total did not raise the query floor',
+  );
+  assert.ok(floor(timeClockRelease()) < TIME_TOTAL_QUERY_READER);
+});
+
+test('TIME-TOTALS-1 record page: a clocked total reads its value and the open-clock note, or Hidden when withheld; other totals are untouched', () => {
+  const rollups = [
+    { fieldId: 'own', source: 'timeEntries' },
+    {
+      fieldId: 'rolled',
+      source: 'link',
+      aggregandTotal: { source: 'timeEntries' },
+    },
+    { fieldId: 'plain', source: 'link' },
+  ];
+  const columns = [
+    { columnId: 'c1', field: 'own' },
+    { columnId: 'c2', field: 'rolled' },
+    { columnId: 'c3', field: 'plain' },
+  ];
+  const cells = { c1: '1.0', c2: '2.5', c3: '7' };
+  assert.deepEqual(clockedTotalCells(rollups, columns, cells, []), {
+    c1: '1.0 · Open clocks are not counted.',
+    c2: '2.5 · Open clocks are not counted.',
+    c3: '7',
+  });
+  assert.deepEqual(
+    clockedTotalCells(
+      rollups,
+      columns,
+      { c1: 'Unavailable', c2: 'Unavailable', c3: 'Unavailable' },
+      ['own', 'rolled', 'plain'],
+    ),
+    { c1: 'Hidden', c2: 'Hidden', c3: 'Unavailable' },
+  );
 });

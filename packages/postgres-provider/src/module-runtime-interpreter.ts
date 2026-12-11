@@ -6994,6 +6994,20 @@ export async function assertScopePolicyCurrent(
  * anything but a plain SELECT or WITH is sent as it is. Each caller gets its
  * own copy of the rows.
  */
+/**
+ * TIME-TOTALS-1: the snapshot client under a statement memo. A role switch
+ * and its verification (`roleFacts`, a parameterless SELECT) must reach the
+ * server every time, or a memoised "current role" answers the check.
+ */
+const UNMEMOISED_CLIENT = Symbol('unmemoisedClient');
+function unmemoised(client: PoolClient): PoolClient {
+  return (
+    (client as unknown as Record<symbol, PoolClient | undefined>)[
+      UNMEMOISED_CLIENT
+    ] ?? client
+  );
+}
+
 function statementMemoClient(
   client: PoolClient,
   snapshot: ReadSnapshotHandle,
@@ -7027,6 +7041,8 @@ function statementMemoClient(
   return new Proxy(client, {
     get(target, property, receiver) {
       if (property === 'query') return query;
+      // TIME-TOTALS-1: a role switch is never answered from the memo.
+      if (property === UNMEMOISED_CLIENT) return target;
       const value = Reflect.get(target, property, receiver) as unknown;
       return typeof value === 'function' ? value.bind(target) : value;
     },
@@ -12576,6 +12592,8 @@ interface TimeTotalInput {
   readonly companies: readonly (string | null)[];
   /** A roll-up only: the totalling record's company. */
   readonly parent?: string | null;
+  /** A roll-up only: the totalling record, asked too (an empty roll-up). */
+  readonly self?: string;
   readonly malformed?: boolean;
 }
 
@@ -12739,7 +12757,8 @@ function rollupSubquery(
          'records', coalesce(json_agg(kid.record ORDER BY kid.record), '[]'::json),
          'companies', coalesce(json_agg(kid.company ORDER BY kid.record), '[]'::json),
          'malformed', coalesce(bool_or(kid.malformed), false),
-         'parent', ${companySql(recordAlias, record)})
+         'parent', ${companySql(recordAlias, record)},
+         'self', ${qualified(recordAlias, record.recordIdentity.column)})
          FROM ${kids} AS kid)`;
     return anchors.length
       ? `CASE WHEN ${anchors.map((anchor) => `${anchor} IS NULL`).join(' OR ')} THEN NULL ELSE ${timeSubquery} END`
@@ -12852,7 +12871,8 @@ function timeTotalInput(plan: RollupReadPlan, value: unknown): TimeTotalInput {
     !Array.isArray(input.companies) ||
     input.records.length !== input.companies.length ||
     !input.records.every((id) => typeof id === 'string') ||
-    !input.companies.every((id) => id === null || typeof id === 'string')
+    !input.companies.every((id) => id === null || typeof id === 'string') ||
+    (plan.aggregandTotal !== undefined && typeof input.self !== 'string')
   )
     throw malformed();
   return input as TimeTotalInput;
@@ -12868,7 +12888,7 @@ function timeTotalInput(plan: RollupReadPlan, value: unknown): TimeTotalInput {
  * the totalling record. Hours are the summed seconds rounded once in SQL.
  */
 async function resolveTimeTotals(
-  client: PoolClient,
+  memoised: PoolClient,
   rollups: readonly RollupReadPlan[],
   row: QueryResultRow,
 ): Promise<ReadonlyMap<string, string | null>> {
@@ -12893,9 +12913,22 @@ async function resolveTimeTotals(
   });
   const values = new Map<string, string | null>();
   if (!asked.length) return values;
+  // Never through a snapshot's statement memo: the role checks and the
+  // time read reach the server (finding 1 of the TIME-TOTALS-1 review).
+  const client = unmemoised(memoised);
   await MODULE_RUNTIME_READ_ROLE.restore(client, true);
+  let failed = false;
   try {
     for (const { plan, time, input } of asked) {
+      // A roll-up also asks for the totalling record itself, in its own
+      // company (it has no entries of the counted type, so it adds 0): a
+      // roll-up with no records is still decided by the permission.
+      const records = plan.aggregandTotal
+        ? [...input.records, input.self!]
+        : input.records;
+      const companies = plan.aggregandTotal
+        ? [...input.companies, input.parent ?? null]
+        : input.companies;
       const result = await client.query<{
         returned: number;
         hours: string;
@@ -12909,8 +12942,8 @@ async function resolveTimeTotals(
           time.releaseId,
           time.permissionId,
           time.entityId,
-          input.records,
-          input.companies,
+          records,
+          companies,
           plan.scale,
         ],
       );
@@ -12920,7 +12953,7 @@ async function resolveTimeTotals(
       // records all lie in the totalling record's own company (never
       // skipped, never summed across it).
       const whole =
-        read.returned === new Set(input.records).size &&
+        read.returned === new Set(records).size &&
         !(
           plan.aggregandTotal &&
           input.companies.some(
@@ -12936,8 +12969,13 @@ async function resolveTimeTotals(
             : read.hours,
       );
     }
+  } catch (error) {
+    // The transaction is aborted: re-assuming the role would throw and mask
+    // the first error. The read fails whole either way.
+    failed = true;
+    throw error;
   } finally {
-    await MODULE_RUNTIME_READ_ROLE.assume(client, true);
+    if (!failed) await MODULE_RUNTIME_READ_ROLE.assume(client, true);
   }
   return values;
 }

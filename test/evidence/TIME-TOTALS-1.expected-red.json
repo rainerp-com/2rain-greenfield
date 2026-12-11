@@ -112,19 +112,37 @@
     },
     {
       "name": "time-totals-withheld-whole",
-      "claim": "C-F4e: a roll-up with any record whose time is withheld from the reader shows Hidden, never the partial sum of the rest.",
+      "claim": "C-F4e: a total with any record whose time is withheld from the reader shows Hidden, never the sum of the rest. Inside one company a reader holds the time permission for all records or none, so a partial roll-up arises only across companies, which the company wall (time-totals-rollup-company-wall) also withholds; this clause alone is killed through the record's own total.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "      const whole =\n        read.returned === new Set(input.records).size &&",
-      "replacement": "      const whole =\n        true ||",
+      "original": "        read.returned === new Set(records).size &&\n",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/time-totals.test.ts"],
-        "namePattern": "^C\\-F4e: a job whose repair order’s time is withheld from the reader shows Hidden, never the partial sum$"
+        "namePattern": "^C\\-F4c: a reader without the Time list permission sees the record, and its hours and the job’s are Hidden, never 0$"
       },
       "kills": [
         {
           "file": "test/postgres/time-totals.test.ts",
-          "name": "C-F4e: a job whose repair order’s time is withheld from the reader shows Hidden, never the partial sum",
-          "expected": "the job showed a partial sum"
+          "name": "C-F4c: a reader without the Time list permission sees the record, and its hours and the job’s are Hidden, never 0",
+          "expected": "a reader without the time permission saw the hours"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-empty-rollup-permission",
+      "claim": "Finding 5: a roll-up also asks for the totalling record itself in its own company, so one with no records reads Hidden (not 0) to a reader without the time permission.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      const records = plan.aggregandTotal\n        ? [...input.records, input.self!]\n        : input.records;\n      const companies = plan.aggregandTotal\n        ? [...input.companies, input.parent ?? null]\n        : input.companies;",
+      "replacement": "      const records = input.records;\n      const companies = input.companies;",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^C\\-F4c: a reader without the Time list permission sees the record, and its hours and the job’s are Hidden, never 0$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "C-F4c: a reader without the Time list permission sees the record, and its hours and the job’s are Hidden, never 0",
+          "expected": "an empty job showed 0 to a reader without the time permission"
         }
       ]
     }

@@ -120,23 +120,27 @@ async function read(
   local: string,
   recordId: string,
   company: string = COMPANY,
+  snapshot = false,
 ): Promise<Read> {
-  return w.run(actor, async (view) => {
-    const result = await w.world.runtime.queryGateway.invoke(view, {
-      schemaVersion: 'northstar.semantic-query-request/v1',
-      queryId: GET(local),
-      arguments: { recordId, [GET_SCOPE(local)]: company },
-    } as never);
-    assert.equal(result.outcome, 'exact', JSON.stringify(result));
-    const record = result.records[0] as unknown as {
-      values: Record<string, unknown>;
-      withheldFieldIds?: readonly string[];
-    };
-    return {
-      values: record.values,
-      withheld: record.withheldFieldIds ?? [],
-    };
-  });
+  const once = () =>
+    w.run(actor, async (view) => {
+      const result = await w.world.runtime.queryGateway.invoke(view, {
+        schemaVersion: 'northstar.semantic-query-request/v1',
+        queryId: GET(local),
+        arguments: { recordId, [GET_SCOPE(local)]: company },
+      } as never);
+      assert.equal(result.outcome, 'exact', JSON.stringify(result));
+      const record = result.records[0] as unknown as {
+        values: Record<string, unknown>;
+        withheldFieldIds?: readonly string[];
+      };
+      return {
+        values: record.values,
+        withheld: record.withheldFieldIds ?? [],
+      };
+    });
+  // A record page reads inside one read snapshot (SPEED-1), as the app does.
+  return snapshot ? w.world.runtime.readSnapshot(() => once()) : once();
 }
 
 /** Moves the person to a role with every demo grant except the Time list's. */
@@ -228,6 +232,7 @@ test('C-F4c: a reader without the Time list permission sees the record, and its 
   const j = await job(w, 'JOB-HIDDEN', '4');
   const ro = await order(w, 'RO-HIDDEN', j);
   await clocked(w, at, ro, 30);
+  const empty = await job(w, 'JOB-EMPTY-HIDDEN');
   const restore = await withoutTimeRead(w, w.ben);
   try {
     const shown = await read(w, 'buyer', REPAIR, ro);
@@ -246,6 +251,12 @@ test('C-F4c: a reader without the Time list permission sees the record, and its 
     // The % of plan reads the withheld total, so it is withheld too.
     assert.ok(total.withheld.includes(JOB_PERCENT));
     assert.equal(Object.hasOwn(total.values, JOB_HOURS), false);
+    // A job with no repair orders is decided by the permission too: Hidden.
+    const none = await read(w, 'buyer', JOB, empty);
+    assert.ok(
+      none.withheld.includes(JOB_HOURS),
+      'an empty job showed 0 to a reader without the time permission',
+    );
   } finally {
     await restore();
   }
@@ -365,5 +376,27 @@ test('C-F4e: a job whose repair order’s time is withheld from the reader shows
     assert.equal(Object.hasOwn(partial.values, JOB_HOURS), false);
   } finally {
     await memberships(w, w.ana, [null]);
+  }
+});
+
+test('a record page reads clocked totals inside its read snapshot, for a permitted and a withheld reader', async () => {
+  const { w, at } = await world();
+  const j = await job(w, 'JOB-PAGE', '1');
+  const ro = await order(w, 'RO-PAGE', j);
+  await clocked(w, at, ro, 30);
+  const own = await read(w, 'manager', REPAIR, ro, COMPANY, true);
+  assert.equal(own.values[ORDER_HOURS], '0.5');
+  assert.equal(own.values[ORDER_ENTRIES], '1');
+  const rolled = await read(w, 'manager', JOB, j, COMPANY, true);
+  assert.equal(rolled.values[JOB_HOURS], '0.5');
+  assert.equal(rolled.values[JOB_PERCENT], '50');
+  const restore = await withoutTimeRead(w, w.ben);
+  try {
+    const hidden = await read(w, 'buyer', REPAIR, ro, COMPANY, true);
+    assert.ok(hidden.withheld.includes(ORDER_HOURS));
+    const hiddenJob = await read(w, 'buyer', JOB, j, COMPANY, true);
+    assert.ok(hiddenJob.withheld.includes(JOB_HOURS));
+  } finally {
+    await restore();
   }
 });
