@@ -1,7 +1,7 @@
 # REVERSE-1 — a confirmed manual journal can name a later date on which its exact mirror posts once
 Packet record (GL-CLOSE-FX-DESIGN M-REVERSE; design read amendments 1-3, 15, 24, 25; rulings 2026-12-11, review + confirm + confirm2).
 Status: AMENDED (fix round 3 done; full CI rides a train)
-CI tier: pending full (no PR run URL yet; not queue-eligible until the train run is cited here)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48895631242
 Base `origin/packet/TRAIN-3` 5ea65f0fd. Migration 0150 (TRAIN-10; was 0141): writer and plan re-cut over ME-3a/INV-BOOKS-RECEIVE, OO-1's 0151 over it (`TRAIN-10.md`). Critical: `db/migrations/**`. No FX. Stops: none.
 
 ## Kernel functions touched (one writer call per transaction kept, no batch writer)

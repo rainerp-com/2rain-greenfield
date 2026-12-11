@@ -1,7 +1,7 @@
 # AI-EMPLOYEE-S1 — An AI employee account that acts across all operations (owner settings, off switch, attribution)
 
 Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48732627037
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48895631242
 
 Tier Critical (migration `0152` at TRAIN-10, which restored the issuance lock and added confirm items 2, 3, 6; identity, permissions, RLS/grant SQL). Design `docs/design-notes/AI-EMPLOYEE.md` §14 S1
 (`packet/AI-EMPLOYEE-DESIGN`, capability-first amendment). Base `origin/main` `c42d0f106` (merged at `25b9e99cb`, then after TRAIN-2; migration renumbered to 0141). Five tools

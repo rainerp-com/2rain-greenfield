@@ -1,7 +1,7 @@
 # OO-1 — an item still open in the old system enters the books once, at cut-over, to the cent (carry-in kernel)
 
 Status: BUILT (Critical review owed; full CI rides a train)
-CI tier: full (pending)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48895631242
 
 Tier Critical (money; posting kernel; `db/migrations/**`). Critical path: `db/migrations/0151_open_item_carry_in.sql` (one
 migration; TRAIN-10: 0151, the last ledger writer, re-cut from REVERSE-1's 0150 body; re-merged OO-2a's tip; `TRAIN-10.md`). Cut from `packet/OO-2a` **`701cb30b`**; both bases moved and were merged in, never

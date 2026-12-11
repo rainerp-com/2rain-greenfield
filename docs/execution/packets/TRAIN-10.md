@@ -1,7 +1,7 @@
 # TRAIN-10 - integration train: 6 Critical packets on TRAIN-7 (FILL-FROM-FILE-1-S1 dropped), draft PR #278
 
-Status: CI RUNNING (full run 48890313456 at 877f42a63; record pending)
-CI tier: pending full
+Status: BUILT at full CI green (run 48895631242)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48895631242
 
 Branch `packet/TRAIN-10` cut from `origin/packet/TRAIN-7` `817a998dc` (PR #276). Each member a two-parent `git merge --no-ff` at its
 tip, dependency order. Landing order TRAIN-5 -> TRAIN-4 -> TRAIN-6 -> TRAIN-7 -> TRAIN-8 / TRAIN-9 / TRAIN-10; whichever of these three
@@ -58,9 +58,20 @@ lands later renumbers mechanically. Each review, confirm (Fable, MERGE) and orch
   the UTC two-day prefilter of the business-day loop is gone (the due query compares each company's own day); 0150 classified as a
   state writer (it re-declares 0102's definer); reversibility census 218 -> 219 (its reverse-on field). Controls keep their mutations.
 - OO-2a's two carry-in language kinds got their coverage decision; `oo-1-plannable-bridge` scoped to OO-1's test (same skip as OO-2a's).
+- SECTION-BLOCKS goldens carry the re-derived release hash; ai-change-document-guard, ai-requester-is-the-person and
+  me3a-void-members declare the TRAIN-10 subtests their mutations also red (GitHub control runs).
 
 ## Gates (local, sandbox recipe)
-- pending (filled at the green run).
+- typecheck, eslint, prettier (changed files) green; regen-shared --check, renumber --check, expected-red validate green;
+  check:language-coverage passes; schema snapshot (C) and fresh-tenant replay as above.
+- test:unit 1884/1884 at `75f0815d5` (ACCT-DOC-CORE's 15 -> 21 non-passing was environmental: none on the train; the first run's one
+  red, customization-board, passes alone 18/18). test:architecture: only the sandbox matrix-lock/lease tests red (as TRAIN-7).
+- PostgreSQL (sandbox recipe): ledger-document-post 23, ledger-cost-objects 8, ledger-journal-core 41, ledger-dimensions 13,
+  stock-books-receive 23, stock-accounting-rails 18, stock-ledger-gates 7, open-item-posting 9, migrations 10 (C), open-item-issue-apply
+  20, open-item-carry-in 11, -install 1, -customize 1, g16-linked-reads-s2 13, document-stock-issue 10, ledger-posting-coverage 17, ai-employee 11.
+- expected-red: 34 non-PostgreSQL controls reproduced locally (`75f0815d5`); 151 PostgreSQL controls (every member's, every retargeted
+  one, every ledger-dimensions one) on GitHub evidence runs at `75f0815d5`: 148 as declared, 3 re-declared and green at `91c7fa86a` (run 48899923162).
+- Full CI 48895631242 at `91c7fa86a`: success (112 green, 2 skipped); earlier full runs red/cancelled on the fixes above. Later: records only.
 
 ## Decisions
 - OO-1 (11): trimming stays `btrim` of spaces. Changing it is a semantic change to OO-1's number rule; no caller reaches the carry-in

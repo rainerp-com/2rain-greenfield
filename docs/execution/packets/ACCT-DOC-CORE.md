@@ -1,7 +1,7 @@
 # ACCT-DOC-CORE — one confirmation issues a credit item and applies it, a zero total voids, a stock line refuses expense
 
 Status: AMENDED (fix round done; full CI rides a train)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48895631242
 Critical: migration 0149 · operation reader 112 (TRAIN-10; were 0141 and 109) · stops: none. Review: `docs/execution/reviews/ACCT-DOC-CORE-review.md`.
 TRAIN-10 (integrator): renumbered after ME-3a (0145, rung 111) and TRAIN-4 (rung 110), every reference moved; writer order ME-3a ->
 ACCT-DOC-CORE -> REVERSE-1 kept (CORE replaces no ledger function); the unit non-passing count on the train: see `TRAIN-10.md` Gates.
