@@ -302,7 +302,7 @@ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_
   i record; BEGIN
   SELECT * INTO i FROM platform.document_identity();
   IF NOT EXISTS (SELECT FROM platform.document_upload_staging x
-      WHERE (x.tenant_id,x.environment_id,x.principal_id,x.upload_id) = (i.tenant_id,i.environment_id,i.principal_id,upload)
+      WHERE (x.tenant_id,x.environment_id,x.upload_id,x.principal_id) = (i.tenant_id,i.environment_id,upload,i.principal_id)
         AND x.stage_kind = 'read') THEN
     RAISE EXCEPTION 'One of your files is no longer available to read. Add it again.'
       USING ERRCODE = 'D0404', HINT = 'FILL_STAGE_GONE'; END IF;

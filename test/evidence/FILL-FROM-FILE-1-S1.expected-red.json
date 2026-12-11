@@ -286,8 +286,8 @@
       "name": "fill-retire-read-stages-only",
       "claim": "A discard and every exit of a fill retire only the caller's own read stages; a form stage named there stays live (TRAIN-10, confirm ruling 7).",
       "file": "db/migrations/0153_form_fill_read_stage.sql",
-      "original": "(i.tenant_id,i.environment_id,i.principal_id,upload)\n        AND x.stage_kind = 'read') THEN",
-      "replacement": "(i.tenant_id,i.environment_id,i.principal_id,upload)) THEN",
+      "original": "(i.tenant_id,i.environment_id,upload,i.principal_id)\n        AND x.stage_kind = 'read') THEN",
+      "replacement": "(i.tenant_id,i.environment_id,upload,i.principal_id)) THEN",
       "test": {
         "files": ["test/postgres/form-fill.test.ts"],
         "namePattern": "^a file fills only the fields this person may edit, into an unsaved form, and writes no record$"

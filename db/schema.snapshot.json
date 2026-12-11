@@ -109373,7 +109373,7 @@
       "language": "plpgsql",
       "owner": "postgres",
       "result_type": "void",
-      "definition": "CREATE OR REPLACE FUNCTION platform.retire_read_stage(upload uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$ DECLARE\n  i record; BEGIN\n  SELECT * INTO i FROM platform.document_identity();\n  IF NOT EXISTS (SELECT FROM platform.document_upload_staging x\n      WHERE (x.tenant_id,x.environment_id,x.principal_id,x.upload_id) = (i.tenant_id,i.environment_id,i.principal_id,upload)\n        AND x.stage_kind = 'read') THEN\n    RAISE EXCEPTION 'One of your files is no longer available to read. Add it again.'\n      USING ERRCODE = 'D0404', HINT = 'FILL_STAGE_GONE'; END IF;\n  PERFORM platform.unstage_document_upload(upload); END $function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION platform.retire_read_stage(upload uuid)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$ DECLARE\n  i record; BEGIN\n  SELECT * INTO i FROM platform.document_identity();\n  IF NOT EXISTS (SELECT FROM platform.document_upload_staging x\n      WHERE (x.tenant_id,x.environment_id,x.upload_id,x.principal_id) = (i.tenant_id,i.environment_id,upload,i.principal_id)\n        AND x.stage_kind = 'read') THEN\n    RAISE EXCEPTION 'One of your files is no longer available to read. Add it again.'\n      USING ERRCODE = 'D0404', HINT = 'FILL_STAGE_GONE'; END IF;\n  PERFORM platform.unstage_document_upload(upload); END $function$\n",
       "security_definer": true,
       "leakproof": false,
       "strict": false,
