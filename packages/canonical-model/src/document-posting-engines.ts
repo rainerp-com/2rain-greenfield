@@ -115,7 +115,7 @@ export function postingOperationReaderFloors(
     declared.push(SET_RELATION_OPERATION_READER);
   // FAB-GAPS-2: a runtime below rung 107 cannot read a quotient.
   if (declaresDivision(revision)) declared.push(DIVISION_OPERATION_READER);
-  // G16-LINKED-READS-S2: a runtime below rung 109 would write a header
+  // G16-LINKED-READS-S2: a runtime below rung 113 would write a header
   // without re-deriving the lines that read it.
   if (declaresHeaderReads(revision))
     declared.push(HEADER_READ_OPERATION_READER);

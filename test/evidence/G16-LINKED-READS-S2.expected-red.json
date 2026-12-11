@@ -210,7 +210,7 @@
         },
         {
           "file": "test/unit/g16-linked-reads-s2.test.ts",
-          "name": "G16-S2 compiler: the header edit carries its dependents, the line its header read and lock, and the release takes rung 109",
+          "name": "G16-S2 compiler: the header edit carries its dependents, the line its header read and lock, and the release takes rung 113",
           "expected": "Expected values to be strictly deep-equal"
         },
         {
@@ -364,7 +364,7 @@
       "kills": [
         {
           "file": "test/unit/g16-linked-reads-s2.test.ts",
-          "name": "G16-S2 compiler: the header edit carries its dependents, the line its header read and lock, and the release takes rung 109",
+          "name": "G16-S2 compiler: the header edit carries its dependents, the line its header read and lock, and the release takes rung 113",
           "expected": "Expected values to be strictly equal"
         }
       ]

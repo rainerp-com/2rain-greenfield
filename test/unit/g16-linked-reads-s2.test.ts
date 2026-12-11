@@ -3,7 +3,7 @@
  * header, one hop through the line table's parent link, and nothing else.
  * Compile and apply refuse with one sentence from one binder; the header's
  * edit names the lines it re-derives; a release that reads a header takes
- * rung 109. Each discriminating test names the check whose removal reds it
+ * rung 113. Each discriminating test names the check whose removal reds it
  * (test/evidence/G16-LINKED-READS-S2.expected-red.json).
  */
 import assert from 'node:assert/strict';
@@ -375,7 +375,7 @@ function catalog(release: Compiled, familyId: string, key: string) {
   };
 }
 
-test('G16-S2 compiler: the header edit carries its dependents, the line its header read and lock, and the release takes rung 109', () => {
+test('G16-S2 compiler: the header edit carries its dependents, the line its header read and lock, and the release takes rung 113', () => {
   const authored = linkedReadsAuthored();
   const release = compiled(withoutBooks(authored));
   const { entries: operations, whole } = catalog(

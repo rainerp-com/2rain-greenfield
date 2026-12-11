@@ -3,12 +3,12 @@
  * line's own header through the line table's parent relation (one hop), and
  * is re-derived on every live line when a header write changes that field.
  *
- * Operation catalog reader 109: a runtime below it cannot parse the `path`
+ * Operation catalog reader 113: a runtime below it cannot parse the `path`
  * term in a line's `derivedFields`, and would write a header without the
  * re-derive its `headerDependents` key names, leaving every line stale. A
  * release that declares a header read anywhere takes this rung.
  */
-export const HEADER_READ_OPERATION_READER = 109;
+export const HEADER_READ_OPERATION_READER = 113;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
