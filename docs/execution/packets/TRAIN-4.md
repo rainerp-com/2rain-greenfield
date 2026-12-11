@@ -1,7 +1,7 @@
 # TRAIN-4 - integration train: 6 packets (1 migration, 1 rung), stacked on TRAIN-3 (#272)
 
 Status: CI RUNNING
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48720161576
 
 Branch `packet/TRAIN-4` cut from `origin/packet/TRAIN-3` `c3910fd26` (its own full run
 [48690968127](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48690968127) was still
@@ -135,3 +135,5 @@ review file on its branch (test and audit doc only; pre-tenant, nothing waits fo
 - [48706623445](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48706623445) at `511b4ff40`
   (workflow_dispatch, tier full): red, timeouts from SHIFTS-S1 (Dropped); the secret-scan red there scans
   every branch (`--all`) and is not attributed to this diff yet.
+- [48720161576](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48720161576) at `567433a22`
+  (workflow_dispatch, tier full, after the SHIFTS-S1 drop): running. Later commits are records only.
