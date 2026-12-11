@@ -1644,7 +1644,7 @@ function actionLink(
   const shown = h(text ?? taskLabel(action, data));
   if (action.navigate)
     return `<a class="button" href="${h(navigateHref(action, data, view))}"${named}>${shown}</a>`;
-  return `<form method="post" action="${h(data.url)}"><input type="hidden" name="compositionAction" value="${h(action.actionId)}"><button type="submit"${named}>${shown}</button></form>`;
+  return `<form method="post" action="${h(data.url)}"><input type="hidden" name="compositionAction" value="${h(action.actionId)}"><button type="submit" data-action-id="${h(action.actionId)}"${named}>${shown}</button></form>`;
 }
 function renderPresentedChild(
   child: CompositionData['children'][number],
@@ -2206,7 +2206,7 @@ export function linkedStepDoorForms(
         return '';
       if (!door.door)
         return `<p data-linked-step-door-note="${h(door.actionId)}">${h(door.sentence)}</p>`;
-      return `<form method="post" action="${h(data.url)}" data-linked-step-door="${h(door.actionId)}"><input type="hidden" name="operationId" value="${h(door.operationId)}"><input type="hidden" name="recordId" value="${h(data.record.recordId)}"><input type="hidden" name="expectedRevision" value="${h(String(data.record.revision))}"><p>${h(door.label)} also does a step on the record it links to; a person reviews and confirms it.</p><button>Review ${h(door.label)}</button></form>`;
+      return `<form method="post" action="${h(data.url)}" data-linked-step-door="${h(door.actionId)}"><input type="hidden" name="operationId" value="${h(door.operationId)}"><input type="hidden" name="recordId" value="${h(data.record.recordId)}"><input type="hidden" name="expectedRevision" value="${h(String(data.record.revision))}"><p>${h(door.label)} also does a step on the record it links to; a person reviews and confirms it.</p><button data-action-id="${h(door.operationId)}">Review ${h(door.label)}</button></form>`;
     })
     .join('');
 }
