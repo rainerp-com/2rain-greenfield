@@ -1,4 +1,4 @@
-// postgres-suite: postgres-64 (estimate 100 s)
+// postgres-suite: postgres-69 (estimate 100 s)
 /**
  * ACCT-DOC-COVERAGE (slice S0 of ACCT-DOC-POSTING): the one generic count of
  * issued money documents with no journal entry, by reason, on PostgreSQL.
