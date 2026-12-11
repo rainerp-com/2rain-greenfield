@@ -83,7 +83,6 @@ DECLARE mr platform.connection_mappings; BEGIN
    WHERE (mc.tenant_id,mc.environment_id,mc.company_id,mc.mapping_id,mc.revision) =
          (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),scope_company,scope_mapping,scope_revision);
   IF NOT FOUND THEN RAISE EXCEPTION 'connection.notFound' USING ERRCODE='42704'; END IF;
-  PERFORM north_star_internal.connection_row(scope_company,mr.connection_id,false);
   INSERT INTO platform.connection_mapping_confirmations(tenant_id,environment_id,company_id,connection_id,mapping_id,revision,
     object_kind,target_entity_id,confirmed_by)
   VALUES (mr.tenant_id,mr.environment_id,scope_company,mr.connection_id,mr.mapping_id,mr.revision,mr.object_kind,

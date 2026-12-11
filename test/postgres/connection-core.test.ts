@@ -270,6 +270,39 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
           "SELECT platform.connection_item_settle($1,$2,$3,'held','fixture.unknownCode',0)",
           [companyA, held, claim],
         );
+        // A second item left running under its claim: the target of the
+        // worker's attempt and settle walls.
+        const runningKey = hex('running');
+        const running = (
+          await one<{ item_id: string }>(
+            worker,
+            W1,
+            'SELECT * FROM platform.connection_item_put($1,$2,NULL,$3,$4,$5,$6,$7,$8,$9)',
+            [
+              companyA,
+              conn,
+              'outbound',
+              'customer',
+              null,
+              null,
+              null,
+              runningKey,
+              '{}',
+            ],
+          )
+        ).item_id;
+        const runningClaim = randomUUID();
+        assert.deepEqual(
+          (
+            await q<{ item_id: string }>(
+              worker,
+              W1,
+              'SELECT item_id FROM platform.connection_item_claim($1,300)',
+              [runningClaim],
+            )
+          ).map((r) => r.item_id),
+          [running],
+        );
         const inbox = (
           await one<{ inbox_id: string }>(
             worker,
@@ -1195,7 +1228,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
               worker,
               { t: s.t, e: s.e },
               "SELECT platform.connection_item_attempt($1,$2,$3,$4,'retry',NULL,NULL)",
-              [c, held, claim, hex('adapter')],
+              [c, running, runningClaim, hex('adapter')],
               false,
             ),
           connection_item_settle: (s, c) =>
@@ -1203,7 +1236,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
               worker,
               { t: s.t, e: s.e },
               "SELECT platform.connection_item_settle($1,$2,$3,'done',NULL,0)",
-              [c, held, claim],
+              [c, running, runningClaim],
               false,
             ),
           connection_item_attention: (s, c) =>

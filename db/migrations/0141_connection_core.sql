@@ -713,11 +713,11 @@ RETURNS TABLE (subscription_id uuid, connection_id uuid, entity_id text, events 
   owner_principal uuid, status text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
   PERFORM north_star_internal.connection_guard(scope_company,'work');
-  RETURN QUERY SELECT b.subscription_id,b.connection_id,b.entity_id,b.events,b.url,b.secret_slot,b.owner_principal,b.status
-    FROM platform.webhook_subscriptions b
-   WHERE (b.tenant_id,b.environment_id,b.company_id) =
+  RETURN QUERY SELECT sb.subscription_id,sb.connection_id,sb.entity_id,sb.events,sb.url,sb.secret_slot,sb.owner_principal,sb.status
+    FROM platform.webhook_subscriptions sb
+   WHERE (sb.tenant_id,sb.environment_id,sb.company_id) =
          (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),scope_company)
-   ORDER BY b.created_at, b.subscription_id; END $$;
+   ORDER BY sb.created_at, sb.subscription_id; END $$;
 
 -- The dispatcher's consumption marker (the 0038 pattern): once per outbox row.
 CREATE FUNCTION platform.webhook_event_source_mark(scope_company uuid, scope_subscription uuid, scope_outbox uuid,
