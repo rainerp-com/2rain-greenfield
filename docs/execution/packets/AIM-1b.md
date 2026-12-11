@@ -1,72 +1,76 @@
 # AIM-1b — the AI-IMPORT code profiler: a parsed file table in, its columns, types, keys, relations and quality out
 
-Status: BUILT (review owed; full CI rides a train)
-CI tier: full (pending)
+Status: AMENDED (fix round done; full CI rides a train)
+CI tier: pending full
 
 Pure function, no AI call, no database, no migration · Critical paths touched: none · stops: none · demo-only until sign-in closes (amendment 2; nothing here is wired to a screen or operation yet).
-Base `origin/packet/TRAIN-3` `5ea65f0f`. Design: `docs/design-notes/AI-IMPORT.md` §3 and amendments 1, 6, 7, 8 of `docs/execution/reviews/AI-IMPORT-DESIGN-design-read.md` (both on `origin/packet/AI-IMPORT-DESIGN`).
-**FileTable seam:** the parsed-table shape from FILL note §4 (`origin/packet/FILL-FROM-FILE-1-DESIGN`, `docs/design-notes/FILL-FROM-FILE.md:137-149`) is stated in exactly one file, `packages/runtime/src/import-profile/file-table.ts` (`FileTable`, `FileTableRow`, `FileTableCell`, `cellText`, `FILE_TABLE_LIMITS`). When FILL s2a lands, that file becomes a re-export of s2a's type (plus one adapter there if shapes differ); `profile.ts` and `exact-decimal.ts` name no cell kind of their own.
+Base `origin/packet/TRAIN-3` `5ea65f0f`; `origin/packet/AIM-0` `b42918d4` merged in (fix round, no rebase). Design: `docs/design-notes/AI-IMPORT.md` §3 and amendments 1, 6, 7, 8 of `docs/execution/reviews/AI-IMPORT-DESIGN-design-read.md`. Review: `docs/execution/reviews/AIM-1b-review.md` (FIX; all sixteen findings adopted).
+**FileTable seam:** the parsed-table shape from FILL note §4 is stated in exactly one file, `packages/runtime/src/import-profile/file-table.ts`. When FILL s2a lands, that file becomes a re-export of s2a's type (plus one adapter if shapes differ).
 
-## Claims
+## Claims (guiding rule: when unsure, flag and ask; never silently guess money, currency, totals, keys or headers)
 
-1. Amounts are exact decimals (bigint digits + scale), never a JavaScript Number, never rounded; currencies never converted; a value with more decimals than its currency is a bad row and its total has no minor units (N4).
-2. Report title rows, group headers, subtotal and grand-total rows are excluded from data only when a "Total" label AND the arithmetic agree; a "Total ..." name on a full data row stays data.
-3. Every money column says `gross`, `open` or `unknown` (never guessed), and whether the file's own total row exists and agrees with its rows (amendment 7).
-4. A date column readable day-first and month-first is `ambiguous`, never guessed (amendment 7).
-5. A table with no source key (single column or, failing that, a strict pair) is flagged `noStableRowIdentity` (amendment 7: a re-sorted keyless file).
-6. A secret-shaped column (name tokens per INTEGRATIONS I3, or credential-shaped values) keeps only `{index, name, secret: true}`: no samples, counts, totals, key or relation (amendment 8).
-7. Same input, same output byte for byte; output is JSON-ready; the profiler refuses tables beyond FILL's 500 rows × 64 columns (`aiImport.tooManyRows`, amendment 6).
+1. Amounts are exact decimals (bigint digits + scale), never a JavaScript Number, never rounded; currencies never converted; only an ISO 4217 code or symbol marks a currency (INV1001, 5 PCS are not money); a filled currency cell that is not an ISO code, or contradicts the amount's own code, is a bad row kept out of every total; a value with more decimals than its currency is a bad row with `minorUnits: null`; a stored exponent beyond ±400 is not a number.
+2. A row is excluded as a subtotal/grand total only when its first cell carries a total label (Total, Totals, Subtotal, Sub-total, Grand Total, Sum) AND its numbers are the sum above; a full row with text beyond its label stays data; a full numbers-only row whose numbers disagree stays data marked `possibleTotalRow`; any data row whose every number is the sum of the rows above is flagged `possibleTotalRow`. A one-cell row is a group header only where it heads a group.
+3. Every money column says `gross`, `open` or `unknown`: a qualifier (paid, tax, discount, credit, net, fee, rate, quantity…) gives unknown; bare Amount/Total is gross only beside an open column, bare Balance open only beside a gross one. The own total is compared per currency (`agrees: null` + `mixedCurrencyTotal` when it names none across several).
+4. A date column readable day-first and month-first is `ambiguous`, never guessed.
+5. Row identity is stable only for a strict key (no blank, no folded duplicate) with a key-named column; otherwise `noSourceKey`, `keyNotUnique` or `keyNotNamed`, flagged `noStableRowIdentity`.
+6. A secret column (name per I3 by substring, short words as whole tokens; or most values credential-shaped) keeps only `{index, name, secret: true}`; one credential-shaped value flags `secretShapedValues` and is never published; a credential-shaped header cell is never a name. UUIDs and EAN-13 barcodes are not secrets.
+7. A detected header is the header-shaped row as wide as the data below; a skipped candidate or a data-shaped header is flagged `headerUncertain`.
+8. Same input, same output; JSON-ready; refuses >500 rows (`aiImport.tooManyRows`) and >64 columns (`aiImport.tooManyColumns`).
 
 ## Decisions (one line each)
 
-- Location `packages/runtime/src/import-profile/` beside FILL's `file-read.ts` (runtime, no database); AIM-1a's intake calls `profileTables`.
-- Minor-unit exponents reuse `CURRENCY_MINOR_UNITS_V0` (canonical-model); an unlisted currency (EUR) sums exactly with `minorUnits: null`.
-- I3 secret classifier implemented once here on whole name tokens (the note's bare regex would flag "Business" as `sin`); INT-3 adopts or replaces this one function.
-- Vendor layout recognisers (QBO/Xero/Sage) are not shipped: the generic label+arithmetic rule covers the QBO open-invoice layout; signatures arrive later as data (amendment 1).
-- Candidate key ranking: header names a key (code, id, sku, num, ref…) first, then leftmost; an integer column is a key only when its name says so.
-- Relation threshold: ≥95% of distinct values contained, or a single miss with ≥2 contained (small files); misses always listed (first 20).
-- A number style readable both ways (`1,234` only) is text + `numberStyleAmbiguous`, per FILL §4 "one style per column".
-- Fixtures are local and small (`test/unit/import-profile.test.ts`): `packet/AIM-0` had not been pushed. Adopt AIM-0's corpus when it lands.
-- The Stripe-shaped example token first used in a test tripped push protection; replaced by a neutral credential shape before the first push of that commit.
+- Location `packages/runtime/src/import-profile/` (runtime, no database); AIM-1a's intake calls `profileTables`. (The earlier "beside FILL's file-read.ts" was wrong: no such file exists.)
+- I3 classifier widened to substring stems plus `lockbox`/`passcode`/`cardnumber`; a header named "Secretary…" is flagged secret (fail-safe).
+- Empty currency cell beside a currency column: company currency, flagged `currencyDefaulted` (stated rule).
+- A unique free-text column (Description, Name) is a candidate key, never the row identity (`keyNotNamed`).
+- Corpus: `test/fixtures/ai-import/file-tables.ts` turns AIM-0's row data into FileTables (no parser; PDFs are AI-read, not profiled); the local fixtures remain as one rule each.
+- Corpus divergences left as flagged/safe: 130/170 column types as gold (choiceLike vs text, unnamed money columns typed decimal); `stock-yard-cases` key SKU ⊂ gold SKU+Location (unique in 3 rows).
+- Vendor layout recognisers not shipped; relation threshold ≥95% or a single miss with ≥2 contained; number style readable both ways is text + `numberStyleAmbiguous`.
 
-## Slices
+## Controls (`test/evidence/AIM-1b.expected-red.json`, 34/34 red for their stated reason at `080c580d`)
 
-- s1 profiler + tests + controls — Test it yourself below.
+- Original seven (four re-pointed at the fixed code): amount-read-as-number, total-label-guard-removed, own-total-agreement, open-read-as-gross, date-order-guessed, keyless-row-identity, secret-column-kept.
+- Findings: f1 ×3 (label, text cells, arithmetic flag), f2, f3, f4 ×3 (qualifier, bare total, quantity), f5, f6 ×2, f7, f8 ×4 (majority, sample, EAN, UUID), f9, f10, f11, f12 ×4 (amount scale, full-row total, value secret, row limit), f13 ×2, f14, f15.
 
-## Controls (`test/evidence/AIM-1b.expected-red.json`, 7/7 reproduced locally at `4ea2d8cb`)
+## Gates (local, at `080c580d`)
 
-- `aim1b-amount-read-as-number` → claim 1 (sum off by one minor unit).
-- `aim1b-total-label-guard-removed` → claim 2 (subtotal and total rows become invoices).
-- `aim1b-own-total-agreement` → claim 3 (an incomplete file's total reads as agreeing).
-- `aim1b-open-read-as-gross` → claim 3 (open balance reported gross).
-- `aim1b-date-order-guessed` → claim 4.
-- `aim1b-keyless-row-identity` → claim 5.
-- `aim1b-secret-column-kept` → claim 6 (password samples appear).
-
-## Gates (local, at `4ea2d8cb`)
-
-- `pnpm typecheck`, `pnpm lint`, `pnpm format`: green. `node scripts/regen-shared.mjs --check`: current.
-- `pnpm test:unit`: 1454/1475 in the first run; the 21 reds were all `git show <sha>` on two commits absent from this shallow clone (environment). After fetching them the 10 affected files pass 208/208; `import-profile.test.ts` 17/17.
-- `rental-customize-discovery`: 52/52; slowest test 41 s; sandbox `wallClockLimitMilliseconds: 90_000` (`packages/customization/src/sandbox.ts:25`) unchanged.
-- `scripts/check-records.sh`: exit 0; one build-mode warning that line 4 should read `CI tier: pending full` (kept as the packet instruction orders).
-- `expected-red.mjs validate`: 151 manifests live. Full CI: not run (rides a train). PostgreSQL shard: none (no PostgreSQL test file; amendment 3).
+- `pnpm typecheck`, `pnpm lint`, `pnpm format`: green. `node scripts/regen-shared.mjs`: nothing to regenerate; `--check` current.
+- `pnpm test:unit`: 1591 tests, 1590 pass, 1 fail — `record-import-task` "import controls each identify one live production target" refused a dirty tree (this record was being edited mid-run; EXPECTED_RED_TREE_NOT_FROZEN); re-run on the committed tree: green. `import-profile.test.ts` 37/37 (incl. the AIM-0 corpus test).
+- `expected-red.mjs run --manifest test/evidence/AIM-1b.expected-red.json`: OK (34).
+- Full CI: not run (rides a train). PostgreSQL shard: none.
 
 ## Test it yourself
 
-`node --import tsx --test test/unit/import-profile.test.ts` → 17 pass.
-`node test/helpers/expected-red.mjs run --manifest test/evidence/AIM-1b.expected-red.json` → `OK (7 expected red(s) reproduced and restored)`.
+`node --import tsx --test test/unit/import-profile.test.ts` → 37 pass (the corpus test prints its column-type score).
+`node test/helpers/expected-red.mjs run --manifest test/evidence/AIM-1b.expected-red.json` → `OK (34 expected red(s) reproduced and restored)`.
 
 ## Filed
 
-- AIM-1a: wire `profileTables` into intake; store the profile per file; cross-file relations need every table of a project in one call.
+- changedPaths below include the merged `packet/AIM-0` corpus (its own record: `AIM-0.md`).
+
+- AIM-1a: wire `profileTables` into intake; cross-file relations need every table of a project in one call.
+- INT-3: adopt or replace `isSecretShapedName`/`isSecretShapedValue` (finding 8 shapes noted there too).
 
 ```record-claim
 {
   "schemaVersion": "northstar.record-claim/v1", "packet": "AIM-1b",
-  "base": "5ea65f0fd7e49eeb23b5e5fc263450df9d069964", "head": "4ea2d8cb4efa1854dfe7eb2ea53080bd3e05a03e",
+  "base": "5ea65f0fd7e49eeb23b5e5fc263450df9d069964", "head": "080c580d256eb24989de664bc6cc58b987f6777e",
   "changedPaths": [
     "package.json", "packages/runtime/src/import-profile/exact-decimal.ts", "packages/runtime/src/import-profile/file-table.ts", "packages/runtime/src/import-profile/profile.ts",
-    "test/architecture/repository-hygiene.test.ts", "test/evidence/AIM-1b.expected-red.json", "test/helpers/reachability-producers.ts", "test/unit/import-profile.test.ts"
+    "test/architecture/repository-hygiene.test.ts", "test/evidence/AIM-1b.expected-red.json", "test/fixtures/ai-import/file-tables.ts", "test/helpers/reachability-producers.ts", "test/unit/import-profile.test.ts",
+    ".gitattributes", "test/fixtures/ai-import/build.ts", "test/fixtures/ai-import/fabrication.ts", "test/fixtures/ai-import/fabrication/customers.xlsx",
+    "test/fixtures/ai-import/fabrication/gold.json", "test/fixtures/ai-import/fabrication/mill-cert-H24.pdf", "test/fixtures/ai-import/fabrication/open-jobs.xlsx", "test/fixtures/ai-import/fabrication/plate-stock.csv",
+    "test/fixtures/ai-import/gold.ts", "test/fixtures/ai-import/handyman.ts", "test/fixtures/ai-import/handyman/clients.csv", "test/fixtures/ai-import/handyman/gold.json",
+    "test/fixtures/ai-import/handyman/jobs-log.xlsx", "test/fixtures/ai-import/handyman/materials-receipts.pdf", "test/fixtures/ai-import/harbour-supply.ts", "test/fixtures/ai-import/harbour-supply/Open Invoices.xlsx",
+    "test/fixtures/ai-import/harbour-supply/customers-2026-11-03.csv", "test/fixtures/ai-import/harbour-supply/customers.csv", "test/fixtures/ai-import/harbour-supply/gold.json", "test/fixtures/ai-import/harbour-supply/harbour-east/customers.csv",
+    "test/fixtures/ai-import/harbour-supply/items.xlsx", "test/fixtures/ai-import/harbour-supply/letter.pdf", "test/fixtures/ai-import/harbour-supply/other-tenant/customers.csv", "test/fixtures/ai-import/harbour-supply/price-list.pdf",
+    "test/fixtures/ai-import/harbour-supply/stock-count-2026-10-31.csv", "test/fixtures/ai-import/harbour-supply/stock-yard-cases.csv", "test/fixtures/ai-import/harbour-supply/walk-in-customers-resorted.csv", "test/fixtures/ai-import/harbour-supply/walk-in-customers.csv",
+    "test/fixtures/ai-import/logistics.ts", "test/fixtures/ai-import/logistics/customers-billto.csv", "test/fixtures/ai-import/logistics/fleet.xlsx", "test/fixtures/ai-import/logistics/fuel-card-statement.pdf",
+    "test/fixtures/ai-import/logistics/gold.json", "test/fixtures/ai-import/logistics/lane-rates.csv", "test/fixtures/ai-import/logistics/loads-october.csv", "test/fixtures/ai-import/rental-repair.ts",
+    "test/fixtures/ai-import/rental-repair/customers.csv", "test/fixtures/ai-import/rental-repair/equipment.csv", "test/fixtures/ai-import/rental-repair/gold.json", "test/fixtures/ai-import/rental-repair/open-contracts.xlsx",
+    "test/fixtures/ai-import/rental-repair/rate-sheet.pdf", "test/fixtures/ai-import/rental-repair/repair-orders.csv", "test/fixtures/ai-import/source.ts", "test/fixtures/ai-import/writers.ts",
+    "test/unit/ai-import-corpus.test.ts"
   ],
   "symbols": [{"path": "packages/runtime/src/import-profile/profile.ts", "name": "profileTables"}, {"path": "packages/runtime/src/import-profile/file-table.ts", "name": "FileTable"}, {"path": "packages/runtime/src/import-profile/exact-decimal.ts", "name": "parseAmount"}, {"path": "packages/runtime/src/import-profile/profile.ts", "name": "isSecretShapedName"}]
 }
