@@ -2,7 +2,7 @@
 
 Status: AMENDED (fix round done; full CI rides a train)
 CI tier: pending full
-Train-drop fix (TRAIN-6): merged origin/main; the guide's markup moved behind the seam (`renderRoleGuidePage` in `surface-runtime.ts`, the approvals-page way; `role-guide.ts` keeps the link and type), SURF001 clear; `learn-guide` moved from full shard 72 (610 s) to 64 (270+150=420 s); no assertion changed. Gates: below.
+Train-drop fix (TRAIN-6): merged origin/main; the guide's markup moved behind the seam (`renderRoleGuidePage` in `surface-runtime.ts`, the approvals-page way; `role-guide.ts` keeps the link and type), SURF001 clear; `learn-guide` moved from full shard 72 (610 s) to 64 (270+150=420 s); no assertion changed. Gates: typecheck, eslint, prettier, regen-shared, surface seam + UX grammar (54/54), test:contracts 52/52, test-reachability 20/20 green; test:unit 1550/1551 with the one red the uncommitted-tree guard (record-import-task 5/5 once committed); PostgreSQL learn-guide 1/1, 58 s local.
 Tier **Critical** (reads permission data: grants, memberships, role versions; note §6). Base `origin/main` `aae9fe1a`; design
 `packet/LEARN-1-DESIGN` `054e5c4a` (amendments 1-20 applied). No migration. Stops: none. Shard **64** (PostgreSQL file).
 
