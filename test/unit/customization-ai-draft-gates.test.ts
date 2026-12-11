@@ -116,9 +116,9 @@ const EXPECTED_REPAIRABLE: Readonly<
   // SIGN-SLOT-CUSTOMIZE S1: a stale or unchanged consent edit is final; the
   // person reopens the form (C6, C7, C8, C17, C19).
   CUSTOMIZE_SIGNATURE_CONFLICT: false,
-  // BILLING-BINDINGS: the drafter offers only listed choices (CUSTOMIZE-FORMS-1); a refusal is final.
+  // BILLING-BINDINGS 1a: the drafter does not emit bindRatePlan yet (slice 2).
   CUSTOMIZE_BILLING_BINDING_INVALID: false,
-  // PARTS-FROM-STOCK: the drafter offers only listed choices (CUSTOMIZE-FORMS-1); a refusal is final.
+  // PARTS-FROM-STOCK slice 1: the drafter does not emit declareLineStock yet (slice 5).
   CUSTOMIZE_LINE_STOCK_INVALID: false,
   // X5-DOCGEN slice 1: the drafter does not emit declareDocumentGeneration yet (slice 4).
   CUSTOMIZE_DOCUMENT_GENERATION_INVALID: false,
