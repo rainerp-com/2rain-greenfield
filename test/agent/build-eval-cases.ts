@@ -3611,6 +3611,14 @@ const noCase = (reason: string): EvalCaseException => ({
 export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
   Object.freeze({
     addChoice: noCase('No request adds an option to an existing choice field.'),
+    // BOM-1: scored offline by a scripted model over a listed offer
+    // (test/unit/line-fill-member.test.ts).
+    declareLineFill: {
+      since: '2026-12-11',
+      owner: 'BOM-7b agent tasks',
+      reason:
+        'Scored offline by a scripted model over the listed Pattern -> Sheet offer; a BUILD_CASES base needs a parts list and a work order built first and a capped live run, which BOM-7b adds with the planning agent tasks (design note BOM-PLANNING §8).',
+    },
     arrangeLayout: noCase('No request orders, hides or relabels list columns.'),
     saveListView: noCase('No request saves a filtered or sorted list view.'),
     addMetricCard: noCase('No request adds a metric card to Today.'),

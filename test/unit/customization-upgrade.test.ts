@@ -34,6 +34,8 @@ import {
 import * as customization from '../../packages/customization/src/index.js';
 import * as openItemFixture from '../helpers/open-item-fixture.js';
 import * as lineStockFixture from '../helpers/line-stock-fixture.js';
+import { fillHostPatches } from '../helpers/line-fill-fixture.js';
+import { fillMember } from '../helpers/bom-fill-fixture.js';
 import {
   billingDraftsAuthored,
   bindRatePlanMember,
@@ -508,6 +510,16 @@ declaration(
   'entities',
   'entityId',
   id('entity.custom_repair_order'),
+).lifecycle = 'retired';
+// BOM-1: the Pattern and Sheet record types before the Sheet fills its
+// lines from its Pattern, and the same with the Sheet retired.
+const fillHosts = applied(base, fillHostPatches()) as Base;
+const retiredFillHosts = structuredClone(fillHosts);
+declaration(
+  retiredFillHosts,
+  'entities',
+  'entityId',
+  id('entity.custom_sheet'),
 ).lifecycle = 'retired';
 // TIME-CLOCK slice 1: a time block on the repair order (with its rules
 // member first), and the rules alone over a base whose rules no member wrote.
@@ -1190,6 +1202,15 @@ const cases = {
     ),
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
+  },
+  // BOM-1: the recorded fill ID replays verbatim; a destination that
+  // retired the record being filled identifies it.
+  declareLineFill: {
+    source: fillHosts,
+    conflict: retiredFillHosts,
+    change: customization.preparePatchForRecording(patch(fillMember())),
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_sheet'),
   },
   declareJournalCostObject: {
     source: extended,
@@ -1925,6 +1946,33 @@ for (const [kind, example] of Object.entries<ReplayCase>(cases)) {
     );
   });
 }
+
+// BOM-1 review 7: a destination that retired the record type the fill's
+// link names (the Pattern) identifies it as a retired target too.
+test('upgrade replay of a line fill identifies a destination that retired its source type', () => {
+  const retiredSource = structuredClone(fillHosts);
+  declaration(
+    retiredSource,
+    'entities',
+    'entityId',
+    id('entity.custom_pattern'),
+  ).lifecycle = 'retired';
+  const conflict = inspectReplay(
+    retiredSource,
+    [customization.preparePatchForRecording(patch(fillMember()))],
+    fillHosts,
+  );
+  assert.equal(conflict.status, 'replayConflict');
+  assert.ok(
+    conflict.findings.some(
+      (f) =>
+        f.patchKind === 'declareLineFill' &&
+        f.code === 'RETIRED_TARGET' &&
+        f.subject === id('entity.custom_pattern'),
+    ),
+    JSON.stringify(conflict),
+  );
+});
 
 // BILLING-BINDINGS-1B2 fix round 1 (review nit, design §5.1): a possession
 // binding replays over its tracked slot. The slot member has no retire

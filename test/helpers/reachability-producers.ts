@@ -156,6 +156,11 @@ export const reachabilityProducers = [
     'test/unit/search-key.test.ts',
     'test/unit/regen-shared.test.ts',
     'test/unit/ai-coverage-reachability.test.ts',
+    'test/unit/line-fill-member.test.ts',
+    'test/unit/schedule-spread.test.ts',
+    'test/unit/cca-pool.test.ts',
+    'test/unit/xlsx-writer.test.ts',
+    'test/unit/ai-import-corpus.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',

@@ -1,107 +1,24 @@
-// Minimal ZIP: stored entries only (method 0), fixed DOS timestamp, so the
-// same inputs give the same bytes. The reader accepts what the writer makes.
-import { crc32 } from 'node:zlib';
-
+// The signature receipt bundle: a stored ZIP (runtime/stored-zip-core.ts) whose
+// entry names are flat. RB-2a gave the zip core a per-caller name rule; this
+// rule is the bundle's own and is not widened by the XLSX writer's rule.
 import { canonicalize } from '../../canonical-model/src/canonicalize.js';
+import {
+  readStoredZipEntries,
+  writeStoredZipEntries,
+  type ZipEntry,
+} from '../../runtime/src/stored-zip-core.js';
 import type { KeyEntry, Seal } from './signature-receipt.js';
 
-const LOCAL = 0x04034b50;
-const CENTRAL = 0x02014b50;
-const END = 0x06054b50;
-const DOS_TIME = 0; // 00:00:00
-const DOS_DATE = (0 << 9) | (1 << 5) | 1; // 1980-01-01
-const MAX_ENTRIES = 64;
 const NAME = /^[A-Za-z0-9._-]{1,64}$/u;
 
-export interface ZipEntry {
-  name: string;
-  data: Buffer;
-}
+export type { ZipEntry };
 
 export function writeStoredZip(entries: readonly ZipEntry[]): Buffer {
-  const parts: Buffer[] = [];
-  const central: Buffer[] = [];
-  let offset = 0;
-  const names = new Set<string>();
-  for (const { name, data } of entries) {
-    if (!NAME.test(name) || names.has(name)) throw new Error('ZIP entry name.');
-    names.add(name);
-    const nameBytes = Buffer.from(name, 'ascii');
-    const crc = crc32(data);
-    const local = Buffer.alloc(30);
-    local.writeUInt32LE(LOCAL, 0);
-    local.writeUInt16LE(20, 4); // version needed
-    local.writeUInt16LE(0, 6); // flags
-    local.writeUInt16LE(0, 8); // stored
-    local.writeUInt16LE(DOS_TIME, 10);
-    local.writeUInt16LE(DOS_DATE, 12);
-    local.writeUInt32LE(crc, 14);
-    local.writeUInt32LE(data.length, 18);
-    local.writeUInt32LE(data.length, 22);
-    local.writeUInt16LE(nameBytes.length, 26);
-    local.writeUInt16LE(0, 28);
-    const header = Buffer.alloc(46);
-    header.writeUInt32LE(CENTRAL, 0);
-    header.writeUInt16LE(20, 4); // version made by
-    header.writeUInt16LE(20, 6);
-    header.writeUInt16LE(0, 8);
-    header.writeUInt16LE(0, 10);
-    header.writeUInt16LE(DOS_TIME, 12);
-    header.writeUInt16LE(DOS_DATE, 14);
-    header.writeUInt32LE(crc, 16);
-    header.writeUInt32LE(data.length, 20);
-    header.writeUInt32LE(data.length, 24);
-    header.writeUInt16LE(nameBytes.length, 28);
-    header.writeUInt32LE(offset, 42);
-    central.push(header, nameBytes);
-    parts.push(local, nameBytes, data);
-    offset += local.length + nameBytes.length + data.length;
-  }
-  const centralBytes = Buffer.concat(central);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(END, 0);
-  end.writeUInt16LE(entries.length, 8);
-  end.writeUInt16LE(entries.length, 10);
-  end.writeUInt32LE(centralBytes.length, 12);
-  end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...parts, centralBytes, end]);
+  return writeStoredZipEntries(entries, NAME);
 }
 
 export function readStoredZip(zip: Buffer): ZipEntry[] {
-  const bad = () => new Error('Not a stored ZIP written by this tool.');
-  if (zip.length < 22) throw bad();
-  const endAt = zip.length - 22;
-  if (zip.readUInt32LE(endAt) !== END || zip.readUInt16LE(endAt + 20) !== 0)
-    throw bad();
-  const count = zip.readUInt16LE(endAt + 10);
-  const size = zip.readUInt32LE(endAt + 12);
-  let at = zip.readUInt32LE(endAt + 16);
-  if (count > MAX_ENTRIES || at + size !== endAt) throw bad();
-  const entries: ZipEntry[] = [];
-  const names = new Set<string>();
-  for (let i = 0; i < count; i += 1) {
-    if (at + 46 > endAt || zip.readUInt32LE(at) !== CENTRAL) throw bad();
-    if (zip.readUInt16LE(at + 10) !== 0) throw bad();
-    const crc = zip.readUInt32LE(at + 16);
-    const length = zip.readUInt32LE(at + 24);
-    const nameLength = zip.readUInt16LE(at + 28);
-    const extra = zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
-    const local = zip.readUInt32LE(at + 42);
-    const name = zip.toString('ascii', at + 46, at + 46 + nameLength);
-    at += 46 + nameLength + extra;
-    if (!NAME.test(name) || names.has(name)) throw bad();
-    names.add(name);
-    if (local + 30 > endAt || zip.readUInt32LE(local) !== LOCAL) throw bad();
-    if (zip.readUInt16LE(local + 8) !== 0) throw bad();
-    const start =
-      local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
-    if (start + length > endAt) throw bad();
-    const data = Buffer.from(zip.subarray(start, start + length));
-    if (crc32(data) !== crc) throw bad();
-    entries.push({ name, data });
-  }
-  if (at !== endAt) throw bad();
-  return entries;
+  return readStoredZipEntries(zip, NAME);
 }
 
 export function verifyInstructions(rootKids: readonly string[]): string {
