@@ -206,6 +206,21 @@ class Storage {
     return quote(found.relationColumn.physicalName);
   }
 
+  /** A source cell by field, lifecycle state or link ID (X5-DOCGEN fence). */
+  cell(entity: Entity, key: string): string {
+    const column =
+      entity.columns.find((entry) => entry.canonicalFieldId === key)
+        ?.physicalName ??
+      entity.derivedStateFields.find((entry) => entry.fieldId === key)
+        ?.physicalName ??
+      this.target.relations.find(
+        (entry) =>
+          entry.relationId === key && entry.sourceEntityId === entity.entityId,
+      )?.relationColumn.physicalName;
+    if (!column) throw new Error(`open-item storage is missing ${key}`);
+    return quote(column);
+  }
+
   item(binding: OpenItemTypeBinding): ItemStorage {
     const entity = this.entity(binding.entityId);
     const lineEntity = binding.lines
@@ -1488,7 +1503,63 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       }
       issued.push(row.line_id);
     }
+    // X5-DOCGEN slice 2 (A3, N4, N5): a row fenced on source header cells
+    // issues only while each cell holds the value it was drafted with, and a
+    // held row only while its source is in one of its hold states.
+    const fenced = await client.query<{
+      line_id: string;
+      header_fence: SuppliedHeaderCell[];
+      hold: SuppliedHold | null;
+    }>(
+      'SELECT line_id::text, header_fence, hold FROM platform.open_item_supplied_fences($1)',
+      [String(header.record_id)],
+    );
+    for (const row of fenced.rows) {
+      for (const cell of row.header_fence)
+        if ((await this.#sourceCell(client, request, cell)) !== cell.value)
+          changed();
+      if (row.hold) {
+        const state = await this.#sourceCell(client, request, {
+          entityId: row.hold.entityId,
+          recordId: row.hold.recordId,
+          key: row.hold.fieldId,
+        });
+        if (
+          state === null ||
+          state === undefined ||
+          !row.hold.states.includes(state)
+        )
+          changed();
+      }
+    }
     return issued.sort();
+  }
+
+  /** One stored source header cell as text, held FOR SHARE to commit. */
+  async #sourceCell(
+    client: PoolClient,
+    request: Execution,
+    cell: Pick<SuppliedHeaderCell, 'entityId' | 'recordId' | 'key'>,
+  ): Promise<string | null | undefined> {
+    const entity = this.#storage.entity(cell.entityId);
+    const column =
+      cell.key === '$company'
+        ? quote(entity.legalEntity!.column)
+        : this.#storage.cell(entity, cell.key);
+    const held = await withModuleRuntimeRole(client, () =>
+      client.query<{ value: string | null }>(
+        `SELECT ${column}::text AS value FROM north_star_module.${quote(entity.physicalTableName)}
+          WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND archived_at IS NULL
+          FOR SHARE`,
+        [
+          request.context.tenantId,
+          request.context.environmentId,
+          cell.recordId,
+        ],
+      ),
+    );
+    const row = held.rows[0];
+    return row ? (row.value === '' ? null : row.value) : undefined;
   }
 
   async #apply(
@@ -1993,6 +2064,31 @@ export interface SuppliedLine {
   readonly roleId?: string | undefined;
   /** The tax code, on a taxed type: written exactly as given. */
   readonly taxCode?: string | undefined;
+  /**
+   * X5-DOCGEN slice 2 (A11): plain line cells copied from the supplier's
+   * source, the same field IDs on every line of one supply (null is blank).
+   * The supplier's binder refuses amounts, classifications, calculated and
+   * totalled fields; the core refuses a field the line type does not store.
+   */
+  readonly cells?:
+    | readonly { readonly fieldId: string; readonly value: string | null }[]
+    | undefined;
+}
+
+/** A3, N4: one source header cell a supplied row is fenced on at issue: a
+ * field ID, a link ID, or `$company`, with its stored text (null: blank). */
+export interface SuppliedHeaderCell {
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly key: string;
+  readonly value: string | null;
+}
+/** N5: the source must be in one of `states` (its state field) at issue. */
+export interface SuppliedHold {
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly fieldId: string;
+  readonly states: readonly string[];
 }
 
 export interface SuppliedDraft {
@@ -2062,9 +2158,25 @@ export async function writeSuppliedDraft(
   const cells = supply.lines.map((line) =>
     suppliedLineCells(supply.issue, line),
   );
-  const cellColumns = (cells[0] ?? []).map(
-    ({ fieldId }) => `,${storage.column(lineEntity, fieldId)}`,
-  );
+  const copied = supply.lines.map((line) => line.cells ?? []);
+  const copiedIds = (copied[0] ?? []).map(({ fieldId }) => fieldId);
+  if (
+    copied.some(
+      (row) =>
+        row.length !== copiedIds.length ||
+        row.some(
+          ({ fieldId }, k) =>
+            fieldId !== copiedIds[k] ||
+            fieldId === binding.lines!.amountFieldId ||
+            (cells[0] ?? []).some((cell) => cell.fieldId === fieldId),
+        ),
+    )
+  )
+    return refused('openItem.supplyUnbound');
+  const cellColumns = [
+    ...(cells[0] ?? []).map(({ fieldId }) => fieldId),
+    ...copiedIds,
+  ].map((fieldId) => `,${storage.column(lineEntity, fieldId)}`);
   const scope = [supply.tenantId, supply.environmentId];
   const currencyColumn = item.column(binding.currencyFieldId);
   const stateColumn = item.column(binding.stateFieldId);
@@ -2125,6 +2237,7 @@ export async function writeSuppliedDraft(
           documentId,
           decimal(BigInt(line.cents) * factor, binding.scale),
           ...cells[index]!.map(({ value }) => value),
+          ...copied[index]!.map(({ value }) => value),
         ],
       );
     await recordCreations(
@@ -2186,6 +2299,11 @@ export async function recordSuppliedLines(
         readonly recordId: string;
         readonly cursor: string;
       }[];
+      /** X5-DOCGEN slice 2 (0142): consumed among draft and issued rows. */
+      readonly consumeOnce?: boolean;
+      readonly headerFence?: readonly SuppliedHeaderCell[];
+      readonly hold?: SuppliedHold;
+      readonly declarationDigest?: string;
     }[];
     readonly withdrawn: readonly string[];
   },

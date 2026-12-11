@@ -2,10 +2,16 @@ import type {
   ReportCurrencyBinding,
   VersionedNormalizedApplicationPackage,
 } from './schemas.js';
+import { createHash } from 'node:crypto';
+
 import type {
+  DocumentGenerationBillTarget,
   DocumentGenerationDeclaration,
   DocumentGenerationMapping,
 } from './document-generation-schema.js';
+import { canonicalize } from './canonicalize.js';
+import { TAX_CODE_PATTERN } from './document-tax.js';
+import { bindOpenItems, isOpenItemIssue } from './open-item.js';
 
 /**
  * X5-DOCGEN slice 1, Raise (docs/design-notes/X5-DOCGEN.md §2.1, §3 "Record
@@ -35,8 +41,18 @@ export const DOCGEN_SURFACE_READER = 101;
 /** The line cap of the create path Raise shares with template creates. */
 export const DOCGEN_LINE_CAP = 100;
 
+/**
+ * Surface manifest reader rung of a release declaring a `bill` generation
+ * (X5-DOCGEN slice 2): a runtime that reads only `create` would refuse to
+ * parse it, so it is refused below this rung.
+ */
+export const DOCGEN_BILL_SURFACE_READER = 107;
+/** Most header cells one supplied row may be fenced on (0142 header_fence). */
+export const DOCGEN_HEADER_FENCE_CAP = 12;
+
 export {
   documentGenerationSchemas,
+  type DocumentGenerationBillTarget,
   type DocumentGenerationDeclaration,
   type DocumentGenerationMapping,
 } from './document-generation-schema.js';
@@ -333,13 +349,18 @@ export function documentGenerationProblem(
   };
   const source = header(decl.sourceEntityId, 'record to raise from');
   if (typeof source === 'string') return source;
-  const target = header(decl.target.entityId, 'record to create');
+  if (decl.target.kind === 'bill') {
+    const problem = billProblem(v6, decl, decl.target, source);
+    return problem ?? operationProblem(def, decl, source);
+  }
+  const create = decl.target;
+  const target = header(create.entityId, 'record to create');
   if (typeof target === 'string') return target;
   if (source.entityId === target.entityId)
     return `Choose another record type to create; ${source.label} cannot raise itself.`;
   const back = v6.relations.find(
     (r) =>
-      r.relationId === decl.target.backLinkRelationId &&
+      r.relationId === create.backLinkRelationId &&
       r.ownership === 'reference' &&
       r.sourceEntity.targetId === target.entityId &&
       r.targetEntity.targetId === source.entityId &&
@@ -357,20 +378,20 @@ export function documentGenerationProblem(
   }
   // Every copy of the button, target to source (header and line IDs differ).
   const copied = new Map(
-    [...decl.target.header, ...(decl.target.lines?.map ?? [])].map(
+    [...create.header, ...(create.lines?.map ?? [])].map(
       (p) => [p.to, p.from] as const,
     ),
   );
   const headerProblem = mappingProblem(
     v6,
-    decl.target.header,
+    create.header,
     source,
     target,
     new Set([back.relationId]),
     copied,
   );
   if (headerProblem) return headerProblem;
-  const lines = decl.target.lines;
+  const lines = create.lines;
   if (lines) {
     const fromLines = lineTable(v6, source.entityId, lines.fromRelationId);
     if (!fromLines) return `Choose a line table of ${source.label} to copy.`;
@@ -389,6 +410,16 @@ export function documentGenerationProblem(
     );
     if (problem) return problem;
   }
+  return operationProblem(def, decl, source);
+}
+
+/** The button's own operation: a docgen capability reading the source. */
+function operationProblem(
+  def: VersionedNormalizedApplicationPackage,
+  decl: DocumentGenerationDeclaration,
+  source: Holder,
+): string | null {
+  const v6 = def as Def;
   const op = v6.operations.find((o) => o.operationId === decl.operationId);
   const read = op && v6.queries.find((q) => q.queryId === op.readBack.targetId);
   if (
@@ -399,6 +430,10 @@ export function documentGenerationProblem(
     read?.sourceEntity.targetId !== source.entityId
   )
     return `${decl.label} has no button operation reading ${source.label}.`;
+  // D7, fix round 1: a bill press drafts money onto an invoice, so a person
+  // confirms it; a compiled package cannot declare it with confirmation none.
+  if (decl.target.kind === 'bill' && op.confirmation !== 'humanRequired')
+    return `${decl.label} bills money; a person must confirm each press.`;
   const twin = documentGenerationsOf(def).filter(
     (g) => g.operationId === decl.operationId,
   );
@@ -414,4 +449,311 @@ export function documentGenerationProblems(
     const message = documentGenerationProblem(def, decl);
     return message ? [{ operationId: decl.operationId, message }] : [];
   });
+}
+
+/** The source's lifecycle states (a gate or hold state must be one). */
+function statesOf(def: Def, entityId: string): Set<string> {
+  const machine = def.stateMachines.find(
+    (m) => m.entity.targetId === entityId && isActive(m),
+  );
+  return new Set<string>(machine?.states.map((s) => s.stateId) ?? []);
+}
+
+/** A stored amount's currency, or a money field's own fixed code. */
+function lineAmountCurrency(
+  def: Def,
+  field: Field,
+): ReportCurrencyBinding | undefined {
+  if (field.fieldType.kind === 'moneyFieldType')
+    return { kind: 'fixed', currencyCode: field.fieldType.currencyCode };
+  return amountCurrency(def, field);
+}
+
+/**
+ * X5-DOCGEN slice 2 (§2.1, §6): the refusal of one `bill` generation, in a
+ * plain sentence; null when it binds. Everything the press and the issue
+ * fence rely on is checked here, once, for Customize apply and the compiler.
+ */
+function billProblem(
+  def: Def,
+  decl: DocumentGenerationDeclaration,
+  bill: DocumentGenerationBillTarget,
+  source: Holder,
+): string | null {
+  const bound = bindOpenItems(def);
+  const issue =
+    bound.status === 'bound'
+      ? [...bound.binding.operations.values()].find(
+          (b) =>
+            isOpenItemIssue(b) && b.item.entityId === bill.documentEntityId,
+        )
+      : undefined;
+  const document = def.entities.find(
+    (e) => e.entityId === bill.documentEntityId,
+  );
+  if (
+    !document ||
+    !isOpenItemIssue(issue) ||
+    issue.item.direction !== 'receivable' ||
+    issue.item.side !== 'debit' ||
+    !issue.item.lines ||
+    issue.item.scale < 2
+  )
+    return 'Choose an invoice type: a receivable with lines.';
+  const item = issue.item;
+  const docLines = item.lines!;
+  const fieldOn = (entityId: string, fieldId: string) =>
+    def.fields.find(
+      (f) =>
+        f.fieldId === fieldId && f.entity.targetId === entityId && isActive(f),
+    );
+  const linkOn = (entityId: string, relationId: string) =>
+    def.relations.find(
+      (r) =>
+        r.relationId === relationId &&
+        r.sourceEntity.targetId === entityId &&
+        r.ownership === 'reference' &&
+        isActive(r),
+    );
+  // The customer: a link of the source to the invoice's customer type.
+  const party = def.relations.find(
+    (r) => r.relationId === item.counterpartyRelationId,
+  );
+  const link = linkOn(source.entityId, bill.counterpartyRelationId);
+  if (!link || link.targetEntity.targetId !== party?.targetEntity.targetId)
+    return `Choose a link of ${source.label} to the ${document.label}'s customer.`;
+  if ('fieldId' in bill.currency) {
+    const currency = fieldOn(source.entityId, bill.currency.fieldId);
+    if (!currency || readOnlyComputed(def).has(currency.fieldId))
+      return `Choose a stored currency field of ${source.label}.`;
+  }
+  const lines = lineTable(def, source.entityId, bill.lines.relationId);
+  if (!lines) return `Choose a line table of ${source.label} to bill.`;
+  // A11: a stored amount of the line, in cents at most.
+  const amount = fieldOn(lines.entityId, bill.lines.amountFieldId);
+  const amountType = amount?.fieldType;
+  const amountCurrencyOf = amount && lineAmountCurrency(def, amount);
+  if (
+    !amount ||
+    readOnlyComputed(def).has(amount.fieldId) ||
+    (amountType?.kind !== 'moneyFieldType' &&
+      amountType?.kind !== 'exactDecimalFieldType') ||
+    !amountCurrencyOf
+  )
+    return `Choose an amount of ${lines.label} to bill: a stored amount in a currency.`;
+  if ('scale' in amountType && amountType.scale > 2)
+    return `${amount.label} keeps more than 2 decimals; invoices hold cents.`;
+  // Fix round 1: a fixed-currency amount bills only in that fixed code; a
+  // stored currency field could name another and mislabel every cent.
+  if (
+    amountCurrencyOf.kind === 'fixed' &&
+    (!('code' in bill.currency) ||
+      amountCurrencyOf.currencyCode !== bill.currency.code)
+  )
+    return `${amount.label} is in ${amountCurrencyOf.currencyCode}; bill it in ${amountCurrencyOf.currencyCode}.`;
+  if (
+    amountCurrencyOf.kind === 'stored' &&
+    (!('fieldId' in bill.currency) ||
+      amountCurrencyOf.fieldId !== bill.currency.fieldId)
+  )
+    return `${amount.label} keeps its currency in another field; bill it in that currency.`;
+  // A2 / X1: the posting role, per line.
+  const roleFieldId = item.posting?.counterRole.lineRoleFieldId;
+  const allowed = new Set<string>(
+    item.posting?.counterRole.allowedRoleIds ?? [],
+  );
+  const role = bill.lines.role;
+  if (roleFieldId !== undefined) {
+    if (!role)
+      return `${document.label} lines choose their account; choose a posting role for each billed line.`;
+    if ('roleId' in role) {
+      if (!allowed.has(role.roleId))
+        return `Choose a posting role ${document.label} allows.`;
+    } else {
+      const choice = fieldOn(lines.entityId, role.fieldId);
+      if (!choice || choice.fieldType.kind !== 'enumFieldType')
+        return `Choose a choice field of ${lines.label} for the posting role.`;
+      const options: string[] = choice.fieldType.options.map((o) => o.optionId);
+      const mapped = new Set<string>();
+      for (const entry of role.map) {
+        if (!options.includes(entry.optionId) || mapped.has(entry.optionId))
+          return `Map each choice of ${choice.label} once.`;
+        if (!allowed.has(entry.roleId))
+          return `Choose a posting role ${document.label} allows.`;
+        mapped.add(entry.optionId);
+      }
+      const unmapped = choice.fieldType.options.find(
+        (o) => !mapped.has(o.optionId),
+      );
+      if (unmapped)
+        return `Map ${unmapped.label} of ${choice.label} to a posting role.`;
+    }
+  } else if (role)
+    return `${document.label} has one account for every line; a posting role cannot be chosen per line.`;
+  // X1: the tax code, on a taxed invoice only.
+  const code = bill.lines.taxCode;
+  if (issue.tax) {
+    if (!code) return `${document.label} is taxed; choose a tax code.`;
+    if ('code' in code && !TAX_CODE_PATTERN.test(code.code))
+      return 'Choose a tax code from the catalog.';
+    if ('fieldId' in code) {
+      const field =
+        fieldOn(lines.entityId, code.fieldId) ??
+        fieldOn(source.entityId, code.fieldId);
+      if (!field || field.fieldType.kind !== 'textFieldType')
+        return `Choose a text field of ${source.label} or its lines for the tax code.`;
+    }
+  } else if (code)
+    return `${document.label} is not taxed; leave the tax code out.`;
+  // A1: the earned day.
+  if (bill.earned.kind === 'field') {
+    const day =
+      fieldOn(lines.entityId, bill.earned.fieldId) ??
+      fieldOn(source.entityId, bill.earned.fieldId);
+    if (!day || day.fieldType.kind !== 'dateFieldType')
+      return `Choose a date of ${source.label} or its lines for the day a line is earned.`;
+  }
+  // A3, N4: extra fenced header fields.
+  for (const fieldId of bill.fenceFieldIds ?? [])
+    if (!fieldOn(source.entityId, fieldId) && !linkOn(source.entityId, fieldId))
+      return `Choose fields of ${source.label} itself to hold a billed line.`;
+  // N5: hold states.
+  if (bill.holdStateIds) {
+    const states = statesOf(def, source.entityId);
+    if (bill.holdStateIds.some((s) => !states.has(s)))
+      return `Choose states of ${source.label} a billed line stays on its invoice in.`;
+  }
+  // A11: copied cells are plain cells of the invoice line.
+  const docLineEntity = docLines.entityId;
+  const docLineLabel =
+    def.entities.find((e) => e.entityId === docLineEntity)?.label ??
+    docLineEntity;
+  const written = new Set<string>([
+    docLines.amountFieldId,
+    ...(roleFieldId ? [roleFieldId] : []),
+    ...(issue.tax ? [issue.tax.lineTaxCodeFieldId] : []),
+    docgenLineNumberFieldId(docLineEntity),
+  ]);
+  const calculated = serverWritten(def);
+  const totals = new Set<string>();
+  for (const total of (
+    def as Def & {
+      derivedDecimals?: readonly {
+        fieldId: string;
+        inputs?: readonly unknown[];
+      }[];
+    }
+  ).derivedDecimals ?? [])
+    for (const input of JSON.stringify(total).match(
+      /"[a-z][a-z0-9.]*:field\.[a-z0-9_.-]+"/gu,
+    ) ?? [])
+      totals.add(input.slice(1, -1));
+  const seen = new Set<string>();
+  for (const pair of bill.lines.copy ?? []) {
+    const from = fieldOn(lines.entityId, pair.from);
+    const to = fieldOn(docLineEntity, pair.to);
+    if (!from || readOnlyComputed(def).has(pair.from))
+      return `Choose a stored field of ${lines.label} to copy.`;
+    if (!to) return `Choose a field of ${docLineLabel} to copy into.`;
+    if (
+      seen.has(pair.to) ||
+      written.has(pair.to) ||
+      calculated.has(pair.to) ||
+      totals.has(pair.to)
+    )
+      return `${to.label} is calculated on the invoice; it cannot be copied.`;
+    seen.add(pair.to);
+    const problem = copyProblem(from, to);
+    if (problem) return problem;
+    if (amountCurrency(def, from) || amountCurrency(def, to))
+      return `${to.label} is calculated on the invoice; it cannot be copied.`;
+  }
+  // Nothing else the drafted invoice cannot fill may be required.
+  const headerWritten = new Set<string>([
+    item.currencyFieldId,
+    item.stateFieldId,
+    ...calculated,
+  ]);
+  const required = def.fields.find(
+    (f) =>
+      isActive(f) &&
+      f.presence === 'required' &&
+      ((f.entity.targetId === item.entityId && !headerWritten.has(f.fieldId)) ||
+        (f.entity.targetId === docLineEntity &&
+          !written.has(f.fieldId) &&
+          !seen.has(f.fieldId) &&
+          !calculated.has(f.fieldId))),
+  );
+  if (required)
+    return `${required.label} is required on ${document.label}; billed lines cannot fill it.`;
+  const requiredLink = def.relations.find(
+    (r) =>
+      isActive(r) &&
+      r.required &&
+      ((r.sourceEntity.targetId === item.entityId &&
+        r.relationId !== item.counterpartyRelationId) ||
+        (r.sourceEntity.targetId === docLineEntity &&
+          r.relationId !== docLines.relationId)),
+  );
+  if (requiredLink)
+    return `${document.label} requires a link billed lines cannot fill.`;
+  // A2: one bill generation per (line table, invoice type).
+  const twins = documentGenerationsOf(def).filter(
+    (g) =>
+      g.operationId !== decl.operationId &&
+      g.target.kind === 'bill' &&
+      g.target.lines.relationId === bill.lines.relationId &&
+      g.target.documentEntityId === bill.documentEntityId,
+  );
+  if (twins.length > 0)
+    return `${lines.label} already bills onto ${document.label} through ${twins[0]!.label}; give its lines a choice for the posting role instead.`;
+  return null;
+}
+
+/**
+ * N3: the digest of what a drafted line was billed under (role map, tax,
+ * earned day, amount field, copied cells). A draft row with another digest is
+ * stale; issued rows are never compared.
+ */
+export function billDeclarationDigest(
+  bill: DocumentGenerationBillTarget,
+): string {
+  return createHash('sha256')
+    .update(
+      canonicalize({
+        amount: bill.lines.amountFieldId,
+        role: bill.lines.role ?? null,
+        taxCode: bill.lines.taxCode ?? null,
+        earned: bill.earned,
+        copy: bill.lines.copy ?? [],
+      }),
+    )
+    .digest('hex');
+}
+
+/**
+ * A3, N4: the source header cells every drafted line is fenced on, in a fixed
+ * order: the customer link, the currency field (when stored), the company,
+ * the earned day when it is a header date, the tax code when it is a header
+ * field (fix round 1: a header tax code changed after billing must hold the
+ * invoice), then the declared extras.
+ */
+export function billFenceKeys(
+  bill: DocumentGenerationBillTarget,
+  earnedOnHeader: boolean,
+  taxOnHeader: boolean,
+): readonly string[] {
+  const tax = bill.lines.taxCode;
+  const keys = [
+    bill.counterpartyRelationId,
+    ...('fieldId' in bill.currency ? [bill.currency.fieldId] : []),
+    '$company',
+    ...(bill.earned.kind === 'field' && earnedOnHeader
+      ? [bill.earned.fieldId]
+      : []),
+    ...(tax && 'fieldId' in tax && taxOnHeader ? [tax.fieldId] : []),
+  ];
+  for (const key of bill.fenceFieldIds ?? [])
+    if (!keys.includes(key)) keys.push(key);
+  return keys.slice(0, DOCGEN_HEADER_FENCE_CAP);
 }
