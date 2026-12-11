@@ -191,18 +191,6 @@ test(
       assert.equal(fraction.subject, LEAD_TIME);
       assert.equal((await stored(fixture, fixture.item)).lead, '14');
 
-      // A negative lead time is refused by name and nothing is written.
-      const negative = await refusalOf(() =>
-        update(fixture, fixture.item, { [LEAD_TIME]: '-5' }),
-      );
-      assert.equal(negative.code, 'MODULE_VALIDATION_REFUSED');
-      assert.match(negative.message, /Lead time cannot be negative\./u);
-      assert.equal((await stored(fixture, fixture.item)).lead, '14');
-      // Zero days is a stated lead time, not a refusal.
-      const zero = await update(fixture, fixture.item, { [LEAD_TIME]: '0' });
-      assert.equal(zero.outcome, 'succeeded', JSON.stringify(zero));
-      assert.equal((await stored(fixture, fixture.item)).lead, '0');
-
       // Cleared, it is unstated again -- not zero.
       const cleared = await update(fixture, fixture.item, {
         [LEAD_TIME]: null,

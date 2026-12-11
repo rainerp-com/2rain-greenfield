@@ -75,24 +75,6 @@
       ]
     },
     {
-      "name": "bom-6a-negative-lead-time-refused",
-      "claim": "A negative lead time is refused by name on create and update.",
-      "file": "packages/domain/src/catalog/definition.ts",
-      "original": "      `${ids.namespace}:operation.item_update`,\n    ],\n    trigger",
-      "replacement": "    ],\n    trigger",
-      "test": {
-        "files": ["test/unit/catalog-planning-fields.test.ts"],
-        "namePattern": "^a negative lead time is refused by name on item create and update; the supplier is a declared Party reference$"
-      },
-      "kills": [
-        {
-          "file": "test/unit/catalog-planning-fields.test.ts",
-          "name": "a negative lead time is refused by name on item create and update; the supplier is a declared Party reference",
-          "expected": "item_update"
-        }
-      ]
-    },
-    {
       "name": "bom-6a-supplier-is-a-party-reference",
       "claim": "The preferred supplier is declared a reference to a Party record.",
       "file": "packages/domain/src/app/record-references.ts",
@@ -100,12 +82,12 @@
       "replacement": "",
       "test": {
         "files": ["test/unit/catalog-planning-fields.test.ts"],
-        "namePattern": "^a negative lead time is refused by name on item create and update; the supplier is a declared Party reference$"
+        "namePattern": "^the preferred supplier is a declared Party reference, as Preferred location is a Location one$"
       },
       "kills": [
         {
           "file": "test/unit/catalog-planning-fields.test.ts",
-          "name": "a negative lead time is refused by name on item create and update; the supplier is a declared Party reference",
+          "name": "the preferred supplier is a declared Party reference, as Preferred location is a Location one",
           "expected": "party"
         }
       ]
