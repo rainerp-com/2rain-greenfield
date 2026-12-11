@@ -234,7 +234,7 @@
     },
     {
       "name": "bc0-zero-quantity-settlement",
-      "claim": "C9 (review finding 3): a live settlement of zero units carrying money refuses billClaim.entitlementInconsistent; accepted, it relieves clearing for no units.",
+      "claim": "C4 (zero-unit limb; review finding 3): a live settlement of zero units carrying money refuses billClaim.entitlementInconsistent; accepted, it relieves clearing for no units.",
       "file": "packages/canonical-model/src/clearing-relief.ts",
       "original": "if (s.digits === 0n && clearing !== 0n) {",
       "replacement": "if (s.digits < 0n && clearing !== 0n) {",
