@@ -8,6 +8,9 @@ import { draftBookingClass } from './booking-class.js';
 import { draftBookableResource, draftBookingSlot } from './booking-slot.js';
 import { draftResourceRowsRevision } from './resource-rows-revision.js';
 import { draftBookingSet } from './booking-set.js';
+import { draftLinkedStep } from './linked-step.js';
+import { draftLineStock } from './line-stock-draft.js';
+import { draftRatePlanBinding } from './billing-binding-draft.js';
 import { draftReport } from './report-revision.js';
 import {
   draftDocumentTemplate,
@@ -364,6 +367,24 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Owners with declared booking roles, for a booking set (roles in slot order with scheduled or tracked, existing sets):',
           ...targets.bookingSets.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.linkedSteps?.length
+      ? [
+          'Linked step targets (addLinkedStep): a record type, its moves a person confirms, and the steps on the record a link names (link and operation IDs):',
+          ...targets.linkedSteps.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.lineStock?.length
+      ? [
+          'Lines that can take stock (declareLineStock): lines, Item links, quantity and unit fields, and Location links on the lines or the record:',
+          ...targets.lineStock.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.ratePlanBindings
+      ? [
+          'Rate plan binding targets (bindRatePlan): unbound plan versions with their components, record types with their customer, currency, date-time, quantity, text fields and tracked roles, and invoice types with their posting roles:',
+          JSON.stringify(targets.ratePlanBindings),
         ]
       : []),
     ...(targets.resourceRows?.length
@@ -1305,6 +1326,21 @@ function convertMember(
                 'A booking set is drafted against the published app.',
               );
             })(),
+          input,
+        ),
+      ];
+    case 'addLinkedStep':
+      return [draftLinkedStep(local().linkedSteps ?? [], input)];
+    case 'declareLineStock':
+      return [draftLineStock(local().lineStock ?? [], input)];
+    case 'bindRatePlan':
+      return [
+        draftRatePlanBinding(
+          local().ratePlanBindings ?? {
+            plans: [],
+            billedTypes: [],
+            invoices: [],
+          },
           input,
         ),
       ];

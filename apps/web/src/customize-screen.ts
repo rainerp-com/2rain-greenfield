@@ -10,6 +10,20 @@ import {
   timeEntriesSentences,
 } from '../../../packages/customization/src/time-clock.js';
 import {
+  draftLinkedStep,
+  linkedStepSentence,
+  type LinkedStepTarget,
+} from '../../../packages/customization/src/linked-step.js';
+import {
+  draftLineStock,
+  lineStockSentence,
+  type LineStockTarget,
+} from '../../../packages/customization/src/line-stock-draft.js';
+import {
+  draftRatePlanBinding,
+  type RatePlanBindingTargets,
+} from '../../../packages/customization/src/billing-binding-draft.js';
+import {
   SUGGESTED_WORK_LOG_CHOICES,
   workLogIds,
   workLogRevision,
@@ -140,6 +154,9 @@ interface CustomizationStatus {
 }
 interface CustomizationTargets {
   readonly lineFills?: ServiceTargets['lineFills'];
+  readonly linkedSteps?: ServiceTargets['linkedSteps'];
+  readonly lineStock?: ServiceTargets['lineStock'];
+  readonly ratePlanBindings?: ServiceTargets['ratePlanBindings'];
   readonly workLogs?: ServiceTargets['workLogs'];
   readonly structures?: ServiceTargets['structures'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
@@ -633,6 +650,57 @@ export async function renderCustomizeScreen(
               .join('')}</ul></section>`,
           );
         }
+        // CUSTOMIZE-FORMS-1: the three members drafted from listed choices,
+        // through the same draft functions the AI drafter uses.
+        if (submission.kind === 'addLinkedStep') {
+          const targets = (await loadTargets()).linkedSteps ?? [];
+          const member = linkedStepSubmission(submission);
+          const step = draftLinkedStep(targets, member);
+          const target = targets.find((t) => t.entityId === step.entity)!;
+          return drafted(
+            await service.draft(step, 'visualBuilder', undefined, actor),
+            `<section class="panel" aria-label="Linked step preview"><p>${escapeHtml(
+              linkedStepSentence(
+                target,
+                target.moves.find((m) => m.action === step.action)!,
+                target.steps.find(
+                  (x) => x.link === step.link && x.operation === step.operation,
+                )!,
+              ),
+            )}</p></section>`,
+          );
+        }
+        if (submission.kind === 'declareLineStock') {
+          const targets = (await loadTargets()).lineStock ?? [];
+          const member = draftLineStock(
+            targets,
+            lineStockSubmission(submission),
+          );
+          return drafted(
+            await service.draft(member, 'visualBuilder', undefined, actor),
+            `<section class="panel" aria-label="Lines take stock preview"><p>${escapeHtml(
+              lineStockSentence(targets.find((t) => t.lines === member.lines)!),
+            )}</p></section>`,
+          );
+        }
+        if (submission.kind === 'bindRatePlan') {
+          const targets = (await loadTargets()).ratePlanBindings ?? {
+            plans: [],
+            billedTypes: [],
+            invoices: [],
+          };
+          return drafted(
+            await service.draft(
+              draftRatePlanBinding(
+                targets,
+                ratePlanSubmission(targets, submission),
+              ),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
+        }
         if (submission.kind === 'setTimeClockRules') {
           const namespace =
             (await loadTargets()).timeEntries?.[0]?.entityId.split(':')[0] ??
@@ -961,6 +1029,7 @@ function overviewGroups(
         timeEntriesForm(targets) +
         workLogForm(targets) +
         lineFillForm(targets) +
+        lineStockForms(targets.lineStock ?? []) +
         fieldForm(targets) +
         addressFieldForms(targets) +
         choiceForm(targets),
@@ -992,12 +1061,16 @@ function overviewGroups(
     {
       id: 'rules-permissions',
       title: 'Rules and permissions',
-      content: validationSelector(targets) + permissionForm(targets),
+      content:
+        validationSelector(targets) +
+        linkedStepForms(targets.linkedSteps ?? []) +
+        permissionForm(targets),
     },
     {
       id: 'documents-reports',
       title: 'Documents and reports',
       content: [
+        ratePlanForms(targets.ratePlanBindings),
         documentFieldForm(targets),
         ...(targets.customerUploadTargets ?? []).map(customerUploadForm),
         documentTemplateSelector(targets.documentTemplateTargets ?? []),
@@ -2103,6 +2176,8 @@ function describe(patch: PatchSummary): string {
       return 'Fill lines from a linked record';
     case 'declareStructure':
       return 'Lines can contain another list';
+    case 'addLinkedStep':
+      return `Linked step on “${label}”`;
     case 'declareDocumentGeneration':
       return `Button that creates one record from another “${label}”`;
     case 'addRecordType':
@@ -3292,6 +3367,141 @@ export function lineFillSubmission(
       multiplied: chosen.filter((c) => c.scaled).map((c) => c.pair.label),
       copied: chosen.filter((c) => !c.scaled).map((c) => c.pair.label),
       stateLabels: states.map((s) => s.label),
+    }),
+  };
+}
+
+/*
+ * CUSTOMIZE-FORMS-1: the screen forms for a linked step, lines that take
+ * stock and a rate plan binding. Each lists only what the shared catalog
+ * offers (targets.ts) and is turned into the member by the same draft
+ * function the AI drafter uses, so the screen and the drafter cannot differ.
+ * One form per record type, as the customer link forms are, because a
+ * plain form cannot narrow one select by another.
+ */
+const pair = (a: string, b: string) => `${a} ${b}`;
+const unpair = (value: unknown): [string, string] => {
+  const [a = '', b = ''] = String(value ?? '').split(' ');
+  return [a, b];
+};
+
+function linkedStepForms(targets: readonly LinkedStepTarget[]): string {
+  return targets
+    .map(
+      (t) =>
+        `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also does a step on a linked record</legend><p>When a person confirms the move, the same confirmation also does the step on the record the link names. Time recorded: when they confirm. If the link is empty, the move stops.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(t.moves.map((m) => [m.action, `${m.action} · ${m.from} → ${m.to}`]))}</select></label><label>Also do <select name="step">${options(t.steps.map((x) => [pair(x.link, x.operation), `${x.operationLabel} on the ${x.linkLabel} (${x.targetLabel})`]))}</select></label><button>Review linked step</button></fieldset></form>`,
+    )
+    .join('');
+}
+
+function linkedStepSubmission(form: CustomizeScreenSubmission) {
+  const [link, operation] = unpair(form.step);
+  return {
+    kind: 'addLinkedStep',
+    entity: String(form.entity ?? ''),
+    action: String(form.move ?? ''),
+    link,
+    operation,
+  };
+}
+
+function lineStockForms(targets: readonly LineStockTarget[]): string {
+  return targets
+    .map(
+      (t) =>
+        `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><label>What the lines hold <input name="noun" maxlength="40" placeholder="${escapeHtml(t.linesLabel.toLowerCase())}"></label><label>Item <select name="item">${options(t.items.map((c) => [c.id, c.label]))}</select></label><label>How many <select name="quantity">${options(t.quantities.map((c) => [c.id, c.label]))}</select></label><label>Unit <select name="unit"><option value="">No unit field</option>${options(t.units.map((c) => [c.id, c.label]))}</select></label><label>Stock location <select name="location">${options(t.locations.map((c) => [pair(c.on, c.id), `${c.label} (on the ${c.on === 'line' ? 'lines' : 'record'})`]))}</select></label><p>Taken when a person presses Take; quantity only.</p><button>Review lines take stock</button></fieldset></form>`,
+    )
+    .join('');
+}
+
+function lineStockSubmission(form: CustomizeScreenSubmission) {
+  const [on, link] = unpair(form.location);
+  const noun = String(form.noun ?? '').trim();
+  const unit = String(form.unit ?? '');
+  return {
+    kind: 'declareLineStock',
+    lineTable: String(form.lines ?? ''),
+    ...(noun && { noun }),
+    item: String(form.item ?? ''),
+    quantity: String(form.quantity ?? ''),
+    ...(unit && { unit }),
+    location: { on, link },
+  };
+}
+
+function ratePlanForms(targets: RatePlanBindingTargets | undefined): string {
+  if (!targets?.plans.length) return '';
+  const plans = options(
+    targets.plans.map((p) => [
+      JSON.stringify([p.id, p.version]),
+      `${p.id} version ${p.version}`,
+    ]),
+  );
+  const roles = [...new Set(targets.invoices.flatMap((i) => i.roleIds))];
+  return targets.billedTypes
+    .map(
+      (t) =>
+        `<form method="post"><fieldset class="panel"><legend>Bill ${escapeHtml(t.label)} by a rate plan</legend><p>Quotes the plan on each ${escapeHtml(t.label)}, adds the person-confirmed price actions and, with an invoice type, a person-confirmed Generate charges action. Prices are published separately.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="bindRatePlan"><input type="hidden" name="billedType" value="${escapeHtml(t.entityId)}"><label>Rate plan <select name="plan">${plans}</select></label><label>Customer <select name="customer">${options(t.customers.map((c) => [c.id, c.label]))}</select></label><label>Currency <select name="currency">${options(t.currencies.map((c) => [c.id, c.label]))}</select></label><label>Starts <select name="start">${options(
+          t.dateTimes.map((c) => [c.id, c.label]),
+          t.dateTimes[0]?.id,
+        )}</select></label><label>Ends <select name="end">${options(
+          t.dateTimes.map((c) => [c.id, c.label]),
+          t.dateTimes[1]?.id,
+        )}</select></label>${t.quantities.length ? `<label>Quantity <select name="quantity"><option value="">None</option>${options(t.quantities.map((c) => [c.id, c.label]))}</select></label>` : ''}<label>Time zone <input name="zone" required maxlength="100" placeholder="America/Edmonton"></label><label>What is billed <select name="source"><option value="">The agreed start to end</option>${options(t.slots.map((c) => [c.id, `Each hand-over to its return of ${c.label}`]))}</select></label><label>When charges are billed <select name="timing"><option value="">As the plan says</option><option value="advance">In advance</option><option value="arrears">In arrears</option></select></label><label>Generate charges onto <select name="documentType"><option value="">No invoice (quote only)</option>${options(targets.invoices.map((i) => [i.entityId, i.label]))}</select></label>${roles.length ? `<label>Posting role for every charge <select name="roleId"><option value="">None</option>${options(roles.map((r) => [r, r]))}</select></label>` : ''}${targets.invoices.some((i) => i.taxed) ? '<label>Tax code for every charge <input name="taxCode" maxlength="32"></label>' : ''}<button>Review rate plan binding</button></fieldset></form>`,
+    )
+    .join('');
+}
+
+function ratePlanSubmission(
+  targets: RatePlanBindingTargets,
+  form: CustomizeScreenSubmission,
+) {
+  let plan: unknown;
+  try {
+    plan = JSON.parse(String(form.plan ?? ''));
+  } catch {
+    plan = null;
+  }
+  const [id = '', version = ''] = Array.isArray(plan) ? (plan as string[]) : [];
+  const components =
+    targets.plans.find((p) => p.id === id && p.version === version)
+      ?.components ?? [];
+  const value = (key: string) => String(form[key] ?? '').trim();
+  const timing = value('timing');
+  const documentType = value('documentType');
+  const roleId = value('roleId');
+  const taxCode = value('taxCode');
+  return {
+    kind: 'bindRatePlan',
+    plan: { id, version },
+    billedType: value('billedType'),
+    roles: {
+      customer: value('customer'),
+      currency: value('currency'),
+      start: value('start'),
+      end: value('end'),
+      ...(value('quantity') && { quantity: value('quantity') }),
+      zone: value('zone'),
+    },
+    source: value('source')
+      ? { kind: 'bookingPossession', slotId: value('source') }
+      : { kind: 'agreedInterval' },
+    ...(timing && {
+      timing: Object.fromEntries(
+        components.map((componentId) => [componentId, { when: timing }]),
+      ),
+    }),
+    ...(documentType && {
+      drafts: {
+        documentType,
+        ...((roleId || taxCode) && {
+          lines: components.map((componentId) => ({
+            componentId,
+            ...(roleId && { roleId }),
+            ...(taxCode && { taxCode: { code: taxCode } }),
+          })),
+        }),
+      },
     }),
   };
 }

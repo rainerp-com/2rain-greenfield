@@ -3686,6 +3686,27 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'The five-business two-stage fixture scores the relation, template revision, disclosed fields and deadline with a scripted model. BUILD_CASES has no published template and named contact fixture.',
     },
+    // CUSTOMIZE-FORMS-1: each scored offline with a scripted model against
+    // its fixture (test/unit/customize-forms.test.ts); BUILD_CASES has no
+    // base with a booking role, a lines table on Items or an unbound plan.
+    addLinkedStep: {
+      since: '2026-12-10',
+      owner: 'CUSTOMIZE-FORMS-1',
+      reason:
+        'Scored offline by a scripted model over the linked-step fixture; a BUILD_CASES base needs a tracked booking role first and a capped live run.',
+    },
+    declareLineStock: {
+      since: '2026-12-10',
+      owner: 'CUSTOMIZE-FORMS-1',
+      reason:
+        'Scored offline by a scripted model over the parts-from-stock fixture; a BUILD_CASES base needs lines linked to Items first and a capped live run.',
+    },
+    bindRatePlan: {
+      since: '2026-12-10',
+      owner: 'CUSTOMIZE-FORMS-1',
+      reason:
+        'Scored offline by a scripted model over the billing-drafts fixture; a BUILD_CASES base needs an unbound plan and an invoice type first and a capped live run.',
+    },
     declareDocumentTax: {
       since: '2026-11-28',
       owner: 'TAX-2 (open-item Customize member)',

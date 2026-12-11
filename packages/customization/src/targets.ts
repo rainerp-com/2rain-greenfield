@@ -12,6 +12,12 @@ import {
 import { workLogTargets, type WorkLogTarget } from './work-log.js';
 import { lineFillOffers, type LineFillOffer } from './line-fill.js';
 import { structureTargets, type StructureTarget } from './structure.js';
+import { linkedStepTargets, type LinkedStepTarget } from './linked-step.js';
+import { lineStockTargets, type LineStockTarget } from './line-stock-draft.js';
+import {
+  ratePlanBindingTargets,
+  type RatePlanBindingTargets,
+} from './billing-binding-draft.js';
 import type { CustomizationPatch } from './patch.js';
 import {
   customerUploadTargets,
@@ -131,6 +137,12 @@ export interface TimeEntriesOffer {
 }
 
 export interface CustomizationTargets {
+  /** CUSTOMIZE-FORMS-1: moves that may also do a step on the record they link to. */
+  readonly linkedSteps?: readonly LinkedStepTarget[];
+  /** CUSTOMIZE-FORMS-1: lines tables that may take stock. */
+  readonly lineStock?: readonly LineStockTarget[];
+  /** CUSTOMIZE-FORMS-1: what a rate plan binding may name. */
+  readonly ratePlanBindings?: RatePlanBindingTargets;
   /** WORK-LOG §5.3: record types that may carry a work log. */
   readonly workLogs?: readonly WorkLogTarget[];
   /** BOM-1: record types whose lines can be filled from a linked record. */
@@ -1240,6 +1252,7 @@ export function customizationTargets(definition: {
     ...workLogOffers(definition),
     ...lineFillTargets(definition),
     ...structureOffers(definition),
+    ...formOffers(definition),
     ...uploadTargets(definition),
     ...(documentTemplateTargets.length > 0 ? { documentTemplateTargets } : {}),
     ...(metricLists.length ? { metricLists } : {}),
@@ -1362,6 +1375,39 @@ function structureOffers(definition: unknown): {
 } {
   const offered = structureTargets(definition);
   return offered.length ? { structures: offered } : {};
+}
+
+/**
+ * CUSTOMIZE-FORMS-1: the catalogs of linked steps, line stock and rate plan
+ * bindings, each omitted when it offers nothing so other targets keep their
+ * bytes.
+ */
+function formOffers(definition: unknown): {
+  linkedSteps?: readonly LinkedStepTarget[];
+  lineStock?: readonly LineStockTarget[];
+  ratePlanBindings?: RatePlanBindingTargets;
+} {
+  const safe = <T>(read: () => T, fallback: T): T => {
+    try {
+      return read();
+    } catch {
+      return fallback;
+    }
+  };
+  const linkedSteps = safe(() => linkedStepTargets(definition), []);
+  const lineStock = safe(() => lineStockTargets(definition), []);
+  const ratePlanBindings = safe(() => ratePlanBindingTargets(definition), {
+    plans: [],
+    billedTypes: [],
+    invoices: [],
+  });
+  return {
+    ...(linkedSteps.length ? { linkedSteps } : {}),
+    ...(lineStock.length ? { lineStock } : {}),
+    ...(ratePlanBindings.plans.length && ratePlanBindings.billedTypes.length
+      ? { ratePlanBindings }
+      : {}),
+  };
 }
 
 /** WORK-LOG §5.3: the Customize entries for a work log, from the definition. */
