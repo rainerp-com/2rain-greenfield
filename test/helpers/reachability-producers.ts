@@ -159,6 +159,7 @@ export const reachabilityProducers = [
     'test/unit/line-fill-append.test.ts',
     'test/unit/catalog-planning-fields.test.ts',
     'test/unit/schedule-spread.test.ts',
+    'test/unit/cca-pool.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
