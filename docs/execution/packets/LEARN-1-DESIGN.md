@@ -1,6 +1,6 @@
 # LEARN-1-DESIGN — training generated from the release: per-role guide, tours, practice company, checked exercises, optional AI
 
-Status: DRAFT (design; needs a design read)
+Status: AMENDED (design read applied)
 CI tier: none (docs only)
 Design only, no product code, no migration written · Critical paths touched: none · stops: none.
 
@@ -24,7 +24,8 @@ Design only, no product code, no migration written · Critical paths touched: no
 - Practice writes to `tenantShared` types are refused. **This is the product-visible fork for the read** (alternative: practice copies, which need storage).
 - Practice membership reuses the person's sealed role version, so practice grants equal real grants.
 - Reset is retire-and-recreate, capped at 20 a day per tenant.
-- AI is on by default with **Recommended** = today's routing (`anthropic-model.ts:25-46`). An approved draft shows only while its guide digest matches. "How do I" is a read-only sixth agent tool.
+- AI reuses AI-EMPLOYEE's five tools, `ai_settings` (Recommended preset) and the Customize approval path; no sixth tool (read amendments 17-20). Training results privacy is an owner setting with a Recommended preset (amendment 15).
+- Design read applied 2026-12-11: all 20 amendments in the note (table *Amendments applied*); S3 split S3a/S3b, S5 split S5a/S5b; S1 is Critical (reads permission data).
 
 ## Slices
 | Slice | Size | Tier | Migration | Depends on | Parallel with |

@@ -1,10 +1,14 @@
 # LEARN — training that is generated from the release, per role, every release
 
+Status: AMENDED (design read applied)
+
 **Design only. No product code and no migration are written here.** Drafted 2026-12-10 on
 `packet/LEARN-1-DESIGN`, cut from `origin/main` at `aae9fe1a`. Every `file:line` below is on
 that commit. The owner's charter is quoted in the packet record
 (`docs/execution/packets/LEARN-1-DESIGN.md`). Rulings marked *orchestrator ruling* follow the
-owner's standing instruction to take the recommended option. A design read is owed before S1.
+owner's standing instruction to take the recommended option. The design read
+(`docs/execution/reviews/LEARN-1-DESIGN-design-read.md`, BUILD WITH AMENDMENTS) is applied:
+every one of its 20 amendments is written below and listed in *Amendments applied* at the end.
 
 ## 0. In plain language
 
@@ -27,13 +31,13 @@ logistics, field service or clinics:
    lines"). They pass when the stored records in the practice company say so, never because of
    what someone typed into a quiz box.
 4. **AI layer (optional).** The AI can rewrite the guide in plainer words and answer "how do I…"
-   questions. It is grounded only in the generated guide and the release, so it reflects the
-   company's customizations. It cannot invent a step: every sentence must point at a guide step,
-   or it is refused. A person approves rewritten text before anyone sees it. Eval cases work like
-   the drafter's.
+   questions. It uses the AI-EMPLOYEE blocks, not its own: the same five agent tools (the guide is
+   a registered read-only query), the same owner settings (`platform.ai_settings`, Recommended
+   preset) and the same Customize approval path. By the Recommended preset it cites guide steps
+   only and a person approves rewritten text before anyone sees it; both are owner settings.
 
 The owner sees things in this order: the guide page (S1), tours (S2), the practice company
-(S3), checked exercises (S4), then the AI layer (S5).
+(S3a fences, S3b samples and reset), checked exercises (S4), then the AI layer (S5a, S5b).
 
 ## 1. What exists on `origin/main` (cited)
 
@@ -48,18 +52,23 @@ The owner sees things in this order: the guide page (S1), tours (S2), the practi
 | Structural release diff | `packages/compiler/src/diff.ts:48`; `ReleaseChange` `packages/compiler/src/protocol.ts:664` | "What changed" source |
 | Plain-language diff renderer, versioned, digested | `packages/customization/src/render.ts:66`, `:171`, `:1302-1330`, `:1387-1414`, `:1664-1672`, `:1700`; roles sentence `:1965-1973` | Reused for sentences, filtered by role |
 | Role → grants (SQL): release `staffRoles` expanded to `(permission, resource)`; role version = sha256 of grants | `db/migrations/0118_staff_company_memberships.sql:14-52`, `:51`; sealed at first membership `:54-65` | The guide's role filter must equal this (parity test, §3.1) |
-| Per-principal grants read; role narrowing; company scope | `packages/postgres-provider/src/current-policy.ts:576`, `:411`, `:674`; `authorize` `:199` | Practice access and exercise checks run through these |
+| Per-principal grants read; role narrowing; company scope | `packages/postgres-provider/src/current-policy.ts:576`, `:411`, `:674`; `authorize` `:206` | Practice access and exercise checks run through these |
 | Company column `legal_entity_id`, immutable, not null | `packages/compiler/src/storage.ts:448-455` | Practice records are an ordinary company's records |
 | `companyOwnership: entityOwned | tenantShared` | `schemas.ts:3214`, `:3262` | **The isolation hazard** (§3.2) |
 | Module RLS is tenant + environment only, and there is no DELETE policy; company filtering happens in the policy gateway | `packages/postgres-provider/src/module-storage-materializer.ts:1826-1827`, `:1840-1866` | Practice isolation is an application-level boundary, so it is Critical |
 | Stored owner company read before authorizing | `packages/postgres-provider/src/module-runtime-interpreter.ts:4261` | Exercise and practice writes use the stored company |
 | A tenant-wide grant lists every company | `docs/execution/packets/company-scoped-membership.md:7` | Without a fence, practice data would show in tenant-wide lists and reports |
-| Company creation is an ordinary module operation `legal_entity_create` (no dedicated service) | `packages/domain/src/inventory/definition.ts:28`, `:46-51` | The practice company is created through it |
+| Company creation is an ordinary module operation `legal_entity_create` (operation ids are generated from the entity; the literal is not in the definition file — used e.g. `test/postgres/staff-company-memberships.test.ts:103`; the sibling `legal_entity_update` at `apps/api/src/composition-root.ts:707`) | entity `packages/domain/src/inventory/definition.ts:28` | The practice company is created through it. What creating a company provisions (period locks, books, default flag) is verified and cited by S3a (amendment 13) |
 | Seed profiles `demo`/`distributor`, applied through the operation gateway | `packages/domain/src/app/seed.ts:482`, `:9-18`; `apps/api/src/composition-root.ts:649`, `:690-714` | Practice sample records reuse this path |
 | No in-app reset; `dev:reset` removes the container | `apps/api/src/dev-container-cli.ts:21-25` | Reset needs a design (§3.3) |
 | Hard delete banned (`AUTH006`) | `packages/dev-tooling/src/architecture-boundaries.ts:437-455`; `packages/compiler/src/conformance.ts:3434` | Reset cannot delete |
 | Assistant: `/?assistant=` same-origin POST; `ask`, `decide`, `undo`; USD 1.50 cap; screen claim checked | `apps/api/src/assistant-endpoint.ts:158`, `:273-280`, `:299`, `:364`, `:450`, `:37`, `:317-321` | The "how do I" path (S5) |
-| Agent tools `erp_discover/query/plan/execute/verify`; plain-text answers | `packages/operations-agent/src/tools.ts:1-6`, `:17-28`, `:131` | S5 adds a read-only guide tool |
+| Agent tools `erp_discover/query/plan/execute/verify`; plain-text answers; **exactly five tools** is a gate (`AUTH005_AGENT_TOOL`) | `packages/operations-agent/src/tools.ts:1-6`, `:17-28`, `:131`; gate `packages/dev-tooling/src/architecture-boundaries.ts:566-586`; ids `packages/compiler/src/protocol.ts:226-230` | S5 exposes the guide as a registered query under `erp_query`; no sixth tool |
+| Assistant wired only in LOCAL_DEMO | `apps/api/src/composition-root.ts:231-233` | S5 is demo-only until sign-in closes |
+| Document numbers count tenant-wide by default | `packages/canonical-model/src/schemas.ts:3140-3145` | Practice needs its own series (amendment 8) |
+| Runtime role cannot insert memberships or grants; memberships go through the staff decision path | `db/migrations/0118_staff_company_memberships.sql:11-12`, `:67-107` | Practice memberships are an owner decision (amendment 10) |
+| Permission actions are per record type only (create, read, update, archive, restore, transition); fields carry a classification (`confidential`, `restricted`) | `schemas.ts:2934-2941`; `packages/compiler/src/storage.ts:963-964` | No per-field grant exists; fields follow the record type's read (amendment 2) |
+| Staff role version = sha256 of `['staff-role/v1', roleKey, label, grants]`; a membership holds one sealed version; role row key `staff-business:<roleKey>:<version>` | `0118:51`, `:54-65`, `:171-173` | The guide names when a held version lags the live role (amendment 4) |
 | Business map per person, with `screen` lines = the steps a button runs | `packages/operations-agent/src/loop.ts:246-255`, `:287-294`; `business-map.ts:62-67`, `:354-358`, `:451` | Closest existing step source; the guide generalises it per role |
 | Model defaults and routing; env overrides; no owner preset UI | `packages/operations-agent/src/anthropic-model.ts:14-16`, `:25-46`; `composition-root.ts:405-409`, `:624-631` | S5 adds owner settings with a **Recommended** preset |
 | Act-then-undo only for O0 reversible patches; otherwise a yes | `packages/operations-agent/src/risk.ts:1-13`, `:45`; `assistant-endpoint.ts:253-256` | The guide tool is read-only, so it is O-none |
@@ -83,32 +92,57 @@ there is one, a `roleKey`, and a locale. **Output:** a `GuideDocument`
 JSON. The function is pure: no clock, no database, no model, no locale-dependent sorting
 (ordering is by code unit, as in `canonicalize`).
 
-**Role filter (`roleCapabilities(release, roleKey)`).** A TypeScript mirror of
-`staff_role_catalog` (`0118:14-52`): `'all'` or the listed permission ids, plus runtime
-boundaries, minus `operationRoleNarrowings` (`schemas.ts:3330`, `current-policy.ts:411`). An
-operation appears only if its permission is granted *and* its record type's read is granted.
-A surface appears only if its query is readable. Fields appear only if the role can read them.
-**A parity test runs both against the same release and requires identical grant sets (C1).**
+**Role filter (`roleCapabilities(release, roleKey)`)** — amendments 1 and 2. Two halves, each
+with its own control:
+- *Grants* (C1a). A TypeScript mirror of `staff_role_catalog` (`0118:14-52`): the three runtime
+  boundaries, `staff_company_manage` when `manageStaff`, and every **active** permission the
+  role lists (or all of them for `'all'`). It also yields the role version exactly as SQL does
+  (`sha256` of `jsonb_build_array('staff-role/v1', roleKey, label, grants)::text`, first 32 hex
+  as a uuid, `0118:51`). A PostgreSQL parity test requires the same grants and the same version
+  for every role of the same activated release. The catalog knows nothing of narrowing, so
+  parity is tested before narrowing.
+- *Narrowing* (C1b). For every (role, operation) pair the guide's answer equals
+  `operationRoleNarrowing` (`current-policy.ts:411`) on the same release's operation catalog:
+  a narrowed permission is usable only through an operation that carries it, and an operation
+  excludes its `excludedRoleKeys`.
+- An operation appears only if its permission is granted, not narrowed away, *and* its record
+  type's read is granted. A surface appears only if its query is readable.
+- **Fields follow the record type's read grant.** There is no per-field grant on main
+  (`schemas.ts:2934-2941`). A classified field (`confidential`/`restricted`,
+  `storage.ts:963-964`) is listed by label with "values may be hidden from you"; a required
+  input always stays in the step list by label, so the steps are never wrong.
+
 The guide is per *role*, not per person. Company memberships decide *where* the role applies,
 not *what* it can do, and the page says so in one line.
 
+**Held role version** — amendment 4. A membership holds one sealed role version (`0118:54-65`);
+a release that changes a role's grants yields a new version, and existing memberships keep the
+old one until a staff decision moves them. The guide is computed for the **live** release's role
+and shows its live version. When the viewer holds that role at a different version, the page
+says, first: "Your access to this role is pending an update: an owner must confirm the new
+version before these steps match what you can do." Control C1c: a held version that differs from
+the live one always shows the line; an equal one never does.
+
 **Content, in fixed order:**
-1. *Where things are*: the navigation tree (`surface-contract.ts:430-450`), filtered.
-2. *Per record type*: what it is (label, declared help); its lifecycle as a sentence
+1. *What changed since the last release* (always first on the page, §2.2).
+2. *Where things are*: the navigation tree (`surface-contract.ts:430-450`), filtered.
+3. *Per record type*: what it is (label, declared help); its lifecycle as a sentence
    ("Draft → Approved → Closed"); for each state, which buttons this role has there. Fields
    are listed with required flags and declared help.
-3. *Tasks*: one task per operation the role can run. Steps are: open screen → (fill inputs in
-   declared order, where each input comes from) → press button → expected result (target state
-   or record). When a composition action exists, its declared steps are used, the same data
-   the business map renders as `screen` lines (`business-map.ts:354-358`). Confirmation and
+4. *Tasks*: one task per operation the role can run. Steps are: open screen → (fill inputs in
+   declared order) → press button → expected result (target state or record). Confirmation and
    approval needs come from the operation declaration (`schemas.ts:2907`) and become a
    "someone must approve" step.
-4. *Workflows and documents* the role triggers or receives (`schemas.ts:3734`, `:3521`).
-5. *What changed since the last release* (first on the page, §2.2).
+5. *Workflows and documents* the role triggers or receives (`schemas.ts:3734`, `:3521`).
 
-**Stable ids.** `step:<roleKey>/<subject canonical id>/<step kind>[/<input id>]`. Ids are never
-ordinals, so adding a task elsewhere never renumbers this one. A renamed button keeps its id
-because the label is not in the id. A missing id fails generation; it is never synthesised.
+**Stable ids** — amendment 3, a frozen decision. `step:<subject canonical id>/<kind>[/<input id>]`,
+at most 240 code units, `kind` from a closed list (`open`, `input`, `press`, `approve`, `result`,
+`state`). The role is a filter, never part of the id: one task has one id for a person with two
+roles, and a renamed role orphans nothing. From S4 on the id is persisted identity (attempts store
+it; S5 cites it), so the grammar and the limit are frozen in S1 and a change is a new
+`GUIDE_RENDERER_VERSION` plus a stated migration of stored ids. Ids are never ordinals. A renamed
+button keeps its id because the label is not in the id. A missing id fails generation; it is never
+synthesised.
 
 **Wording.** Sentences are fixed templates (a small catalogue like `message-catalog.ts:73-90`)
 with release labels inserted. No free text is generated. A `GUIDE_RENDERER_VERSION` constant
@@ -125,153 +159,279 @@ tenant's guide therefore describes *its* fields and buttons.
 
 `diffCompiledReleases(prev, next)` (`diff.ts:48`) gives `ReleaseChange[]`
 (`protocol.ts:664`). These are kept only where the subject is visible to the role in *either*
-release. Then they are rendered with the existing sentence builders (`render.ts:1302-1414`,
-`:1664-1668`). Two role-only sentences are added: "You can now …" and "You can no longer …",
-from the difference of `roleCapabilities` across the two releases. A first release says "This is
-the first release." Rollback reads the same way, because the predecessor in the lineage is used
-(`candidate.ts:218` supports reverse).
+release. Two role-only sentences are added: "You can now …" and "You can no longer …", from the
+difference of `roleCapabilities` across the two releases. A first release says "This is the
+first release." Rollback reads the same way, because the predecessor in the lineage is used
+(`packages/customization/src/candidate.ts:218` supports reverse).
 
-**Who sees which guide.** A person sees the guides for their own roles. A person with
-`manageStaff` (`schemas.ts:3767`) sees every role's guide. Reading a guide reveals schema
-(labels, fields), never records. Because it is filtered the same way, it shows no more than the
-person's own screens already do (C2).
+**Who sees which guide** (C2). A person sees the guide of a role they hold; a person holding the
+staff-manage grant (`manageStaff`, `schemas.ts:3767`) sees every role's guide; and a person whose
+own live application grants contain the role's application grants sees it (it can show nothing
+the person's own screens do not already show; this is also what lets the local demo identity read
+the guides). Anything else is refused with one sentence. Reading a guide reveals schema (labels,
+fields), never records.
 
-## 3. Building block 2 — the practice company
+## 3. Building block 2 — the practice company (S3a, S3b)
 
-### 3.1 Shape
+The practice company is split at a user-visible boundary (amendment 6): **S3a** — it exists,
+the Practice switch works, every fence and refusal holds, the company is empty; **S3b** — sample
+records and Reset. Each is Critical and carries at most one migration. Neither starts before
+the open item in §3.6 is closed.
+
+### 3.1 Shape (S3a)
 
 A **practice company** is an ordinary `legal_entity` record created through
-`legal_entity_create` (`definition.ts:46-51`), plus one platform row
-`platform.practice_companies(tenant_id, environment_id, legal_entity_id, generation,
-seeded_profile, retired_at)`. That row is a platform table, so it is outside the mount chain
-and `builder.ts` is untouched. Each staff member is given a membership **scoped to the practice
-company** with their *existing* role version, so the practice grants equal the real ones by
-construction (`0118:54-65`). A header switch, "Practice", moves the person's working company.
-Writes go through the normal gateway with the stored company (`module-runtime-interpreter.ts:4261`).
+`legal_entity_create`, plus one platform row `platform.practice_companies(tenant_id,
+environment_id, legal_entity_id, generation, seeded_profile, number_series_prefix, retired_at)`.
+That row is a platform table, outside the mount chain; `builder.ts` is untouched. S3a verifies
+and cites what creating a company provisions (period-lock rows, books, the default flag) and
+the real `legal_entity_create` declaration.
 
-### 3.2 Never touching real data — the fences (Critical)
+**Memberships are a permissions change** (amendment 10). Enabling Practice is **one recorded
+owner decision through the staff decision path** (`0118:67-107`; the runtime cannot insert
+memberships, `0118:11-12`). It grants each person a membership scoped to the practice company:
+- with **one** role version they already hold — a multi-role person chooses among the roles
+  they hold, and practises with that one; never a union;
+- the practice membership is revoked in the same transaction as the person's last live real
+  membership, so an ex-employee has no practice access;
+- when a staff decision moves a person to a new role version, their practice membership moves
+  in the same decision.
+Control C12: a person with no live real membership cannot enter Practice.
 
-1. **Tenant-shared types.** Records of a `tenantShared` type (`schemas.ts:3214`) belong to
-   every company, so a practice edit would be a real edit. *Orchestrator ruling:* while the
-   person is in Practice, every write to a `tenantShared` type is refused with one sentence
-   ("Practice can't change shared records — Items are shared with your real company"). Reads
-   are allowed. Practice seed data never creates tenant-shared rows. **Design fork for the
-   read (STOP (d) if the read disagrees):** the alternative, practice copies of shared types,
-   needs a storage change.
-2. **Out of tenant-wide lists and reports.** A tenant-wide grant lists every company
-   (`company-scoped-membership.md:7`). Practice companies are left out of company lists,
-   pickers, reports and the agent's business map unless the session is in Practice. This
-   applies in the same readers that apply the membership filter (C3, C4).
-3. **No outside effects.** Connectors (ADR-0080), communications (ADR-0088), card payments
-   and e-signing refuse for a practice company before any external call. Seed contacts use
-   reserved `example.com` addresses (C5).
-4. **No crossing.** A link from a practice record to a real company's entity-owned record
-   is refused with one sentence; S3 verifies the existing link writers already refuse it and adds the refusal where not (C6).
-5. **Postings stay in the company.** S3 does not change the posting kernel; a
-   test asserts that real-company balances are unchanged after a practice receipt and sale (C7).
+### 3.2 The fence is one invariant (amendment 7, Critical)
 
-### 3.3 Reset without deleting
+Stated as an invariant with one test, not as a list of patched readers:
+- (a) a practice company is **never** in an allowed-company result outside Practice, including
+  for a tenant-wide grant;
+- (b) in Practice the allowed-company result is the practice company **only**;
+- (c) a request's claim to be in Practice is checked **on the server** against the person's
+  practice membership on every request; the claim alone is never authority;
+- (d) one conformance test walks every registered query and platform reader and fails for any
+  that returns a practice company's row outside Practice (C3).
+Company scope is applied in several files today (`company-scoped-membership.md`). Before
+writing code, S3a states where the allowed-company list is produced and whether one place can
+carry (a) and (b); if it cannot, the note is amended before S3a builds.
 
-Hard delete is banned (`architecture-boundaries.ts:437-455`). *Orchestrator ruling:* **Reset**
-retires the current practice company (archive + `retired_at`), creates generation *n+1*
-through `legal_entity_create`, and seeds it again through the operation gateway as
-`seedComposedApplication` does (`composition-root.ts:649`). Old generations are invisible and
-are never re-entered. There is a limit of 20 resets per day per tenant, with a plain refusal.
-Seed content comes from the profile (`seed.ts:482`) plus sample records derived from the
-release, one per record type the guide covers, so a customised type gets samples too.
+### 3.3 What practice never shares with the real company
 
-## 4. Building block 3 — checked exercises
+1. **Document numbers** (amendment 8). Numbering is tenant-wide by default
+   (`schemas.ts:3140-3145`), so practice records would use up real numbers. Practice draws from
+   its own series, marked by the row's `number_series_prefix` ("PRACTICE-"). Control C13: after
+   practice creates and issues documents, the next real number is unchanged.
+2. **Figures keyed on shared records** (amendment 9). Named readers (C4): customer credit, which
+   sums across companies under a tenant-wide grant (`company-scoped-membership.md:13`) — one
+   discriminating red for the credit figure. S3a confirms or rules out, each in one line: open
+   items, item availability, dashboards and metric cards, global search, related-record lists,
+   approval worklists, notifications, the agent business map.
+3. **Tenant-shared types** (amendment 12, ruling of the read): writes to `tenantShared` types
+   (`schemas.ts:3214`) are refused in Practice with one sentence ("Practice can't change shared
+   records — Items are shared with your real company"); reads are allowed; practice seed data
+   never creates shared rows. The guide marks such tasks "not available in Practice", S4 builds
+   no exercise for them, and a tenant with no shared records yet has an almost empty practice.
+4. **Outside effects.** Connectors (ADR-0080), communications (ADR-0088), card payments and
+   e-signing refuse for a practice company before any external call. Seed contacts use reserved
+   `example.com` addresses (C5).
+5. **No crossing.** A link from a practice record to a real company's entity-owned record is
+   refused with one sentence; S3a verifies the existing link writers refuse it and adds the
+   refusal where not (C6).
+6. **Postings stay in the company.** The posting kernel is unchanged; a test asserts real
+   balances are unchanged after a practice receipt and sale (C7).
+7. **Automatic permissions** — see §3.1: practice grants exist only by an owner decision.
+
+### 3.4 Workflows, routines, approvals (amendment 11)
+
+Workflows, AI routines, scheduled triggers and approval queues **run inside Practice** (they
+are part of what is learned). Their outside effects are refused by §3.3 item 4. Their approval
+items show only in Practice. AI-EMPLOYEE unattended runs never select a practice company.
+Practice sessions, records and conversations are excluded from AI-EMPLOYEE usage capture, the
+weekly learning run, the ADR-0091 analysis workspace and AI memory (C14: a practice action
+produces no usage row and no memory).
+
+### 3.5 Samples and reset without deleting (S3b, amendment 13)
+
+Hard delete is banned (`architecture-boundaries.ts:437-455`). **Reset** retires the current
+practice company (archive + `retired_at`), creates generation *n+1* through
+`legal_entity_create`, and seeds it again through the operation gateway. The existing seed has
+fixed record ids, fixed idempotency keys, a demo identity and the default company
+(`composition-root.ts:654-664`); S3b generalises it: a company parameter, ids and keys derived
+from `(practice company, generation)`, and a named service principal. Samples: one per record
+type **whose create operation can be satisfied from declared required fields**; the rest are
+listed as "no sample", never a failure. **Who may reset is an owner setting** (Recommended:
+people holding staff-manage; the owner may open it to all), warned that a reset ends everyone's
+practice work. At most 20 resets a day per tenant, counted on the database clock; tests inject a
+clock. Old generations are invisible and never re-entered.
+
+### 3.6 Open before S3a builds
+
+The lane lists the tenant-shared record types on main into this note (amendment 12; the read
+could not). If the list holds core master data a new user must learn to create (customers,
+items or the like), the fork goes to the owner as STOP (d) before building, because those tasks
+could not be practised; otherwise it proceeds.
+
+## 4. Building block 3 — checked exercises (S4)
 
 An exercise is generated from a guide task: `{exerciseId = step id, goal sentence, check}`. A
 check is a **closed predicate over stored facts** in the practice company, for example:
 `exists record of <entity> created by the learner after <attempt start> with state = <state>
-and count(<line relation>) = 2`. It is read through the semantic query gateway under the
-learner's own session, so it reads only what the learner could read (C8). The shape follows
-the agent eval's end-state `check()` (`test/agent/tasks.ts:57-68`): the learner's word never
-counts.
+and count(<line relation>) = 2`. The learner's word never counts (shape as
+`test/agent/tasks.ts:57-68`).
 
-Attempts are stored in `platform.learning_attempts(tenant, environment, principal,
-exercise_id, release_root, started_at, passed_at, evidence_digest)`. That is a migration and
-is Critical. Rows are append-only, in the tenant and environment RLS pattern, with no DELETE
-policy. Pass time uses the database clock, and timing tests inject a clock. A check whose
-subject is no longer in the release is shown as "retired with release …", never as a silent pass.
+**The reader** (amendment 16). The semantic query gateway serves registered queries only. S4
+names, per predicate kind, the registered query or the named platform reader that answers it,
+and that reader must exist for every record type an exercise covers. If a generic reader is
+needed, it is built in S4, read under the learner's own session in the practice company only
+(C8), and inside S4's Critical read.
 
-## 5. Building block 4 — the optional AI layer
+**Attempts** are stored in `platform.learning_attempts(tenant, environment, principal,
+practice_company_id, practice_generation, exercise_id, release_root, started_at, passed_at,
+evidence_digest)` — a migration, Critical. An attempt belongs to one practice generation and
+shows as "reset" after a reset, never checked against a newer generation (amendment 14). Pass
+time uses the database clock; timing tests inject a clock. A check whose subject left the
+release shows "retired with release …", never a silent pass. The evidence digest holds ids and
+counts, never field values.
 
-**Owner settings.** These live in one settings block shared with the assistant: AI on or off
-for training, rewrite on or off, "how do I" on or off, model and effort. The **Recommended**
-preset equals today's routing (`anthropic-model.ts:25-46`) and the default is **on with
-Recommended** (owner rule: maximally capable). The env overrides
-(`composition-root.ts:405-409`) still win in development.
+**Privacy of training results** (amendment 15; orchestrator ruling: an owner setting with a
+Recommended preset). Training results are personal data.
+- *Who reads* (setting `learn.results.readers`). Recommended: the person, their manager (a holder
+  of staff-manage in a company where the person has a membership) and the owner. Enforced **in the
+  database**, not by a tenant-wide policy plus application code; S4 confirms the mechanism (a
+  trusted principal in SQL) and, if none exists, adds it inside its Critical read. Control C15:
+  reading another person's attempts outside the setting is refused.
+- *Retention* (setting `learn.results.retention`). Recommended: kept while the person is staff;
+  removed with their other personal data. Rows are append-only for the learner; removal runs only
+  through the platform's personal-data path (no runtime DELETE grant), which reconciles
+  "append-only" with removal.
+- *Purpose.* Shown to staff: "Training results show what you practised; they are not used for
+  performance evaluation" (plan `:3166-3173`). No manager dashboard in LEARN-1; when one is built
+  it comes under AI-EMPLOYEE's usage-capture settings and staff notice.
 
-**Rewrite.** The input is the `GuideDocument` plus the tenant's labels. The output is a draft
-where every sentence carries the `stepId`s it restates. A validator refuses a draft that:
-names an operation, field, state or surface id not in the guide; drops or reorders a step;
-or has any sentence with no step reference (C9). Drafts are stored with
-`(guideDigest, draftDigest)` and approved like customization patches: approve binds both
-digests (`customization-service.ts:2224-2233` pattern). An approved draft shows **only** while
-`guideDigest` matches the live guide. When it no longer matches, the deterministic guide shows
-again, with "the plain-language version needs re-approval".
+## 5. Building block 4 — the optional AI layer (S5a, S5b)
 
-**"How do I…".** This is a sixth, read-only agent tool, `erp_guide(query)`. It returns guide
-tasks for the *person's* roles (§2) on the live release. For training questions, the system
-prompt requires the answer to restate tool-returned steps with their ids. The server checks
-the answer's cited step ids against those returned, and an answer citing none is replaced by
-"I couldn't find that in your guide" plus the three nearest tasks (C10). The tool spends
-nothing outside the existing USD 1.50 cap (`assistant-endpoint.ts:37`). A "show me" link
-starts the S2 tour.
+The AI reuses AI-EMPLOYEE's blocks; LEARN builds none of its own (orchestrator ruling).
 
-**Evals.** `test/agent/learn-eval-cases.ts` uses the `BuildCase` shape (`build-eval-cases.ts:305-322`)
-with `split dev/test` and hand-written expectations: the cited step ids, refusal for a step a
-role lacks, refusal for an invented button, a customised field named correctly, and one case
-for each of the six business shapes. CI runs scripted models, and the live run stays local, as
-today (`build-eval.ts:3-15`).
+**No sixth tool** (amendment 17). The guide is a registered read-only query under `erp_query`
+and catalog entries for `erp_discover`. The five-tool gate (`architecture-boundaries.ts:566-586`)
+and ADR-0009 stay untouched. The citation check applies to **every turn in which the guide query
+was read**; the model does not decide what a "training question" is. An answer citing no
+returned step is replaced by "I couldn't find that in your guide" plus the three nearest tasks
+(C10). Beside "show me": "try it in Practice" and "do it for me" (hands the task to the existing
+plan-and-confirm path).
+
+**One settings store** (amendment 18). LEARN's settings are keys in AI-EMPLOYEE's
+`platform.ai_settings`, edited by the same owner-only permission (`ai.settings.manage`) and
+screen. Dependency: AI-EMPLOYEE S1 (table) and S6 (screen); if LEARN S5a lands first it creates
+the table to AI-EMPLOYEE's shape and says so. Each key has a warning line and a Recommended value:
+AI for training on/off (Recommended: on); model and effort (Recommended: today's routing,
+`anthropic-model.ts:25-46`; env overrides still win in development); answer strictness
+(Recommended: cited steps only); who publishes rewrites (Recommended: a person approves; AI
+publishing uses AI-EMPLOYEE's per-kind opt-in and maker-checker); spend cap (read the setting,
+not the USD 1.50 constant).
+
+**One approval path** (amendment 19). Plain-language text is a Customize member, approved,
+activated and rolled back on the existing path (digest binding, passkey proof in signed-in mode,
+the named approver permission). Each approved passage binds to the digest of **the task it
+restates**, not the whole guide: an unrelated release change sends back only the passages whose
+task changed. Because the text rides in the release, the task digest is computed **without** the
+plain-language text, and activating a rewrite is not shown under "What changed" as a change to
+the app. Release labels and help text entering the rewrite prompt are data, not instructions.
+The validator refuses a draft that names an id not in the guide, drops or reorders a step, or
+has a sentence with no step reference (C9).
+
+**Tier, scope, evals** (amendment 20). S5a: settings + "how do I" (no drafts table). S5b:
+rewrite + approval — **Critical**. The assistant is LOCAL_DEMO only today
+(`composition-root.ts:231-233`), so S5 is demo-only until sign-in closes. Evals use the shared
+customised-tenant fixture AI-EMPLOYEE §8 defines (cited step ids, refusal for a step a role lacks,
+refusal for an invented button, a customised field named correctly); no per-business-shape cases.
+Practice data stays out of AI learning and memory (§3.4, C14).
 
 ## 6. Slices (ordered by what the owner hits first)
 
 | Slice | What the owner sees | Size | Tier | Migration | Depends on | Parallel with |
 | --- | --- | --- | --- | --- | --- | --- |
-| S1 Guide page + what changed | `/?guide=<role>`: steps per role, "What changed" first, digest footer | M | Standard (reads only; the role filter has a parity test against `0118`) | none | — | S3 |
-| S2 Tours on real buttons | "Show me" highlights the real nav link, button and field, step by step | M | Standard (renderer attributes) | none | S1 | S3, S5 |
-| S3 Practice company | Header "Practice" switch, sample records, Reset | L | **Critical** (writes into a company; company isolation; grants) | yes (`practice_companies`; list and report fences) | — | S1, S2 |
-| S4 Checked exercises | Exercise list on the guide; "Passed" once stored facts match | M | **Critical** (migration; reads under grants in a company) | yes (`learning_attempts`) | S1, S3 | S5 |
-| S5 AI layer | Owner AI settings (Recommended), plain-language draft + approve, "How do I…" with "show me" | L | Standard; the draft-approval table migration is **Critical** | yes (`learning_guide_drafts`) | S1 (S2 for "show me") | S2, S4 |
+| S1 Guide page + what changed | `/?guide=<role>`: "What changed" first, steps per role, digest footer | L | **Critical** (reads permission data: grants, memberships; C1, C2) | none | — | S3a |
+| S2 Tours on real buttons | "Show me" highlights the real nav link, button and field, step by step | M | Standard (renderer attributes) | none | S1 | S3a, S5a |
+| S3a Practice company + fences | Owner enables Practice; header switch; empty practice company; every refusal | L | **Critical** | yes (`practice_companies`) | §3.6 closed | S1, S2 |
+| S3b Samples + reset | Sample records; Reset (setting) | M | **Critical** | at most one | S3a | S2 |
+| S4 Checked exercises | Exercise list on the guide; "Passed" once stored facts match | M | **Critical** | yes (`learning_attempts`) | S1, S3b | S5a |
+| S5a AI settings + "how do I" | Owner settings (Recommended), cited answers, show me / try it / do it | M | Standard unless it creates `ai_settings` (then **Critical**) | only if AI-EMPLOYEE S1 has not landed | S1 (S2 for show me), AI-EMPLOYEE S1 | S4 |
+| S5b Rewrite + approval | Plain-language draft approved on the Customize path | M | **Critical** | none if the Customize path carries it | S5a | — |
 
-Notes. S2 adds `data-surface-id`, `data-action-id` (= operation or composition action id) and
-`data-nav-id` on the elements themselves: buttons, nav links (`surface-runtime.ts:5361`) and
-the page grid (`:3662`). A conformance test requires one on every command button
-(`component-registry.ts:1990`, `:2656`; `surface-composition.ts:1646-1647`). The tour runner is
-a small client script that reads step anchors from the guide JSON and never makes up
-selectors. When UI-CUSTOM-1 slice 2 adds placed buttons, they carry the same attribute. S3 and
-S4 both add migrations, which are renumbered at merge in build mode (AGENTS.md §3). Neither
-mounts a module, so they do not serialise on `builder.ts`. S1 and S3 can start together.
-Every slice ends with a "Test it yourself" block that takes under ten minutes.
+S1 is Critical because it reads permission data (grants and memberships). S2 adds
+`data-surface-id`, `data-action-id` (= operation or composition action id) and `data-nav-id` on
+the elements themselves: buttons, nav links (`surface-runtime.ts:5361`) and the page grid
+(`:3662`). A conformance test requires one on every command button
+(`component-registry.ts:1990`, `:2656`; `surface-composition.ts:1646-1647`). **A tour highlights
+and never clicks or submits** (amendment 5). The tour runner is one small client script under the
+page's existing CSP: an inline script admitted by its `sha256` hash, exactly as
+`SURFACE_CLIENT_CSP_HASH` and `ASSISTANT_PANEL_CSP_HASH` are (`apps/web/src/app-server.ts:247`);
+no new origin, no `unsafe-inline`. It reads step anchors from the guide JSON and never makes up
+selectors; tour state (step index) lives in the link (`&tour=<task>&step=<n>`), so a tour resumes
+from the link and is skipped by leaving it. Once S3 exists, "show me" for a writing task opens in
+Practice by default. S2 and S3a both edit `surface-runtime.ts` and `component-registry.ts`:
+expect merge conflicts, not a dependency collision. Migrations are renumbered at merge in build
+mode (AGENTS.md §3).
 
 ## 7. Controls (silent-harm claims only)
 
-| # | Mutation that must go red | Harm |
-| --- | --- | --- |
-| C1 | `roleCapabilities` ignores narrowings, or diverges from `staff_role_catalog` | guide shows a role steps it cannot do / hides grants |
-| C2 | Guide endpoint skips the caller's role check | schema of other roles' areas disclosed |
-| C3 | Tenant-wide company list includes a practice company | practice data in real lists |
-| C4 | Report or agent business map includes practice records | wrong amounts in real reports |
-| C5 | Connector call not refused for a practice company | real customer emailed or charged |
-| C6 | Practice record links to a real entity-owned record | crossed company boundary |
-| C7 | Real-company stock or ledger balance changes after practice posting | wrong quantity or amount |
-| C7b | Write to a `tenantShared` type allowed in Practice | real shared record changed |
-| C8 | Exercise check reads without the learner's grants, or outside the practice company | crossed boundary / false pass |
-| C9 | Rewrite validator accepts an unknown id or a dropped step | AI invents steps |
-| C10 | "How do I" answer shown with uncited steps | AI invents steps |
-| C11 | Same release + role + version gives different bytes (two runs, two processes) | guide not reproducible |
+| # | Mutation that must go red | Harm | Slice |
+| --- | --- | --- | --- |
+| C1a | `roleCapabilities` grants or version diverge from `staff_role_catalog` for the same release | guide shows steps a role lacks / hides grants | S1 |
+| C1b | guide answer differs from `operationRoleNarrowing` for some (role, operation) | narrowed role shown a step it cannot run | S1 |
+| C1c | held role version ≠ live, and the page does not say so | person follows steps they cannot do | S1 |
+| C2 | guide endpoint skips the caller's role check | schema of other roles' areas disclosed | S1 |
+| C3 | an allowed-company result outside Practice includes a practice company | practice data in real lists | S3a |
+| C4 | customer credit (and each confirmed reader) counts practice records | wrong amounts in real figures | S3a |
+| C5 | connector call not refused for a practice company | real customer emailed or charged | S3a |
+| C6 | practice record links to a real entity-owned record | crossed company boundary | S3a |
+| C7 | real-company stock or ledger balance changes after practice posting | wrong quantity or amount | S3a |
+| C7b | write to a `tenantShared` type allowed in Practice | real shared record changed | S3a |
+| C12 | a person with no live real membership enters Practice | ex-employee keeps access | S3a |
+| C13 | next real document number moves after practice issues | real number series consumed | S3a |
+| C14 | a practice action produces a usage row or AI memory | AI learns from made-up data | S3a / S5a |
+| C8 | exercise check reads without the learner's grants, or outside the practice company | crossed boundary / false pass | S4 |
+| C15 | another person's attempts read outside the readers setting | personal data disclosed | S4 |
+| C9 | rewrite validator accepts an unknown id or a dropped step | AI invents steps | S5b |
+| C10 | "how do I" answer shown with uncited steps after the guide query was read | AI invents steps | S5a |
+| C11 | same release + role + version gives different bytes (two runs, two processes) | guide not reproducible | S1 |
 
 ## 8. Decided here (orchestrator rulings) and owed
 
 - The guide is computed, not stored. Its digest key is `(releaseRoot, roleKey, locale, version)`.
-- Practice is a real company plus a platform row. Writes to tenant-shared types are refused in
-  Practice. **This is the one product-visible fork for the read.**
-- Reset = retire and re-create (no delete), capped at 20 a day.
-- The AI is on with Recommended by default. Drafts are shown only while their guide digest
-  matches. "How do I" is a read-only sixth tool.
+- Step id grammar `step:<subject id>/<kind>[/<input id>]`, ≤ 240 code units, frozen in S1.
+- Practice is a real company plus a platform row, enabled by one owner decision; split S3a/S3b;
+  never shares document numbers, credit figures or automatic permissions with the real company.
+  Writes to tenant-shared types are refused in Practice (subject to §3.6).
+- Reset = retire and re-create (no delete), capped at 20 a day; who may reset is a setting.
+- Training results: an owner setting with the Recommended preset (the person, their manager and
+  the owner read them; kept while the person is staff, removed with their other personal data).
+- The AI reuses AI-EMPLOYEE's five tools, `ai_settings` (Recommended preset) and the Customize
+  approval path. No sixth tool; the five-tool gate stays as it is.
 - Owed, not in LEARN-1: per-person progress dashboards for managers; locale translation of
   templates; video or screenshots; practice for platform-admin screens (Customize); guides for
-  the customer portal.
+  the customer portal; one shared capability projection for the business map and the guide
+  (read D.8; S1 reuses `operationRoleNarrowing` so the two cannot drift on narrowing).
+
+## Amendments applied
+
+| # | Amendment (read §F) | Where in this note |
+| --- | --- | --- |
+| 1 | Split C1 into parity (before narrowing) and narrowing | §2 role filter; §7 C1a, C1b |
+| 2 | Fields follow the record type's read; classified fields by label; required inputs stay | §2 role filter |
+| 3 | Role out of the step id; grammar and length frozen in S1 | §2 stable ids; §8 |
+| 4 | Held vs live role version, with a control; "What changed" first; three citations fixed | §2 held role version, content item 1; §1 rows; C1c |
+| 5 | Tours highlight, never click; Practice by default; CSP approach; conformance test kept | §6 notes |
+| 6 | Split S3 into S3a and S3b | §3 intro; §6 |
+| 7 | Fence as one invariant (a)-(d) with one test | §3.2; C3 |
+| 8 | Practice document number series; control | §3.3 item 1; C13 |
+| 9 | Name the readers of shared-record figures; credit red | §3.3 item 2; C4 |
+| 10 | Practice memberships by owner decision; one role; revoked with last real; follows version | §3.1; C12 |
+| 11 | Workflows, routines, scheduled triggers, approvals in Practice | §3.4 |
+| 12 | Shared-type fork agreed, conditional on the list; guide and S4 marking | §3.3 item 3; §3.6 |
+| 13 | Seed generalised; samples only where satisfiable; real `legal_entity_create`; reset setting; DB clock | §3.1; §3.5; §1 row |
+| 14 | Attempts carry the practice generation | §4 attempts |
+| 15 | Results privacy in the database; retention; purpose; control | §4 privacy; C15 |
+| 16 | Name the reader for checks | §4 the reader |
+| 17 | No sixth tool; guide as a registered query; citation check per turn | §5; C10 |
+| 18 | One settings store (`ai_settings`); strictness, publisher, spend cap settings; do it / try it | §5 settings |
+| 19 | One approval path (Customize member), per-task digest binding | §5 approval |
+| 20 | S5 Critical, split S5a/S5b, LOCAL_DEMO limit, shared eval fixture, practice out of AI learning | §5 tier; §3.4; §6; C14 |
