@@ -484,7 +484,11 @@ test('dated factors: lookup, refusals, frozen rows and boundaries', async (t) =>
             '2026-01-22',
             'manual',
           );
-          assert.equal(sharedNow.factor_id, sharedFix.factor_id);
+          assert.equal(
+            sharedNow.factor_id,
+            sharedFix.factor_id,
+            'the lookup kept answering the uncorrected shared rate',
+          );
         },
       );
 

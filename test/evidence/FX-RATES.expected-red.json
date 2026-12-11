@@ -111,6 +111,11 @@
           "file": "test/postgres/dated-factors.test.ts",
           "name": "a correction is a new revision and the pinned row never changes",
           "expected": "the lookup kept answering the uncorrected rate"
+        },
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "a company never reads another company or environment",
+          "expected": "the lookup kept answering the uncorrected shared rate"
         }
       ]
     },
