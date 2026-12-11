@@ -332,6 +332,11 @@
           "file": "test/unit/g16-linked-reads-s2.test.ts",
           "name": "G16-S2 amendment 3: a header the server writes itself (a work log) refuses the header read",
           "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 6: a later change that breaks a bound header read is refused at save",
+          "expected": "a work log on a header its lines read was accepted at save"
         }
       ]
     },
