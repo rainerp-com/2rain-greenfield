@@ -26,6 +26,7 @@ import { draftTimeEntries } from '../../packages/customization/src/time-clock.js
 import { draftWorkLog } from '../../packages/customization/src/work-log.js';
 import {
   applyCustomizationPatches,
+  CustomizationPatchSchema,
   calendarTargets,
   compileInSandbox,
   customizationTargets,
@@ -34,6 +35,7 @@ import {
   draftLineStock,
   draftLinkedStep,
   draftRatePlanBinding,
+  draftDocumentGeneration,
   draftBookingSet,
   draftBookingSlot,
   draftCalendarRevision,
@@ -144,6 +146,26 @@ const listedBinding = (a: Authored, typed: Record<string, unknown>) => {
     choice,
   );
   assert.equal(JSON.stringify(drafted), JSON.stringify(typed));
+  return drafted;
+};
+/** CUSTOMIZE-FORMS-2: the button drafted from the listed catalog, byte-equal to the typed one. */
+const listedGeneration = (a: Authored, typed: Record<string, unknown>) => {
+  const target = typed.target as Record<string, unknown>;
+  const drafted = draftDocumentGeneration(
+    customizationTargets(a as never).documentGenerations ?? [],
+    {
+      kind: 'declareDocumentGeneration',
+      label: typed.label,
+      raiseFrom: typed.source,
+      creates: target.entity,
+      backLink: target.backLink,
+      copy: target.header,
+    },
+  );
+  assert.equal(
+    JSON.stringify(drafted),
+    JSON.stringify(CustomizationPatchSchema.parse(typed)),
+  );
   return drafted;
 };
 /** CUSTOMIZE-FORMS-1: a line-stock or linked-step member drafted from the listed catalog, byte-equal to the typed one. */
@@ -418,12 +440,14 @@ const STEPS: readonly Step[] = [
       { kind: 'addLineTable', entity: ent('repair_order'), label: 'Lines', fields: [{ label: 'Part', type: 'text' }, { label: 'Qty', type: 'decimal', scale: 2 }, { label: 'Hours', type: 'decimal', scale: 2 }] },
       { kind: 'addLink', entity: ent('repair_order_lines'), label: 'Item', target: `${NS}:entity.item`, required: false },
     ] }) },
-  // X5-DOCGEN slice 1 flips S36 for create (the drafter entry is X5 slice 4).
-  { id: 'S36 inspection raises a repair order (create-from / document generation, X5)', kind: 'declareDocumentGeneration', drafter: false, expect: 'accepted', text: '',
-    build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise repair order', source: ent('return_inspection'),
+  // X5-DOCGEN slice 1 flips S36 for create; CUSTOMIZE-FORMS-2 drafts it
+  // from the shared catalog (the screen form and the AI drafter).
+  { id: 'S36 inspection raises a repair order (create-from / document generation, X5)', kind: 'declareDocumentGeneration', drafter: true, expect: 'accepted', text: '',
+    build: (a) => listedGeneration(a, { kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise repair order', source: ent('return_inspection'),
       target: { kind: 'create', entity: ent('repair_order'), backLink: rel('repair_order_return_inspection'),
         header: [{ from: fld('return_inspection_name'), to: fld('repair_order_name') }, { from: rel('return_inspection_rental_order'), to: rel('repair_order_rental_order') }] } }) },
-  { id: 'S36b repair lines billed onto the open invoice (X5 bill, slice 2)', kind: 'declareDocumentGeneration', drafter: false, expect: 'refused',
+  // The drafter offers create only: billing onto an invoice is not listed.
+  { id: 'S36b repair lines billed onto the open invoice (X5 bill, slice 2)', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'refused',
     text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Billing lines onto an invoice is not available yet; a later version adds it.',
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Bill repair lines', source: ent('repair_order'),
       target: { kind: 'bill', document: ent('rental_invoice'), counterparty: rel('rental_order_customer'), currency: { code: 'CAD' },

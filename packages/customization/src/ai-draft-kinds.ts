@@ -9,12 +9,17 @@ import {
   ResourceEligibilityDraft,
 } from './booking-rules.js';
 import { BookingClassDraft } from './booking-class.js';
-import { BookableResourceDraft, BookingSlotDraft } from './booking-slot.js';
+import {
+  BookableResourceDraft,
+  BookingSlotDraft,
+  BookingSlotTasksDraft,
+} from './booking-slot.js';
 import { ResourceRowsDraft } from './resource-rows-revision.js';
 import { BookingSetDraft } from './booking-set.js';
 import { LinkedStepDraft } from './linked-step.js';
 import { LineStockDraft } from './line-stock-draft.js';
 import { BindRatePlanDraft } from './billing-binding-draft.js';
+import { DocumentGenerationDraft } from './document-generation-draft.js';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
 import { DERIVED_VALUE_DRAFTER_GUIDANCE } from './derived-value.js';
@@ -216,6 +221,16 @@ export const DRAFTER_KINDS = {
     input: BookingSlotDraft,
     guidance:
       "Let one company-owned owner record book one named resource in a role (a rental order books one unit; a visit books a van and two installers: two roles). Declare the resource bookable earlier in the same change set unless it already is. role is a lowercase key (letters, digits, underscores) and roleLabel its name. Each role gets Hold, Confirm, Cancel and Change hours; anyone who may edit the owner record may hold. fulfilment tracked means the business records each hand-over and return (a person confirms each; billing from possession needs it); scheduled (the default) means the booking simply ends. maxBackdateDays (0-31, default 0) is how many days late a hand-over or return may be recorded. When booking happens (quote, order or contract) is each business's choice; this member does not decide it. A role name and its fulfilment are permanent.",
+  },
+  declareDocumentGeneration: {
+    input: DocumentGenerationDraft,
+    guidance:
+      'Add a button on a listed record type (raiseFrom) that creates a record of another listed type (creates): a project phase raising a work order. backLink is a listed link on the new record that points back. copy lists {from, to} pairs from the listed header copies (every required one must be filled); copyLines optionally copies one listed line table into another with its listed copies. whenStates optionally limits the button to listed states. repeat once (the default) creates one record per source record; eachPress creates another on every press. label is the button name. A person presses it; it never names an amount or an ID that was not listed. Billing lines onto an invoice is not available yet.',
+  },
+  addBookingSlotTasks: {
+    input: BookingSlotTasksDraft,
+    guidance:
+      "Give a listed booking role (slotId) the Hold, Confirm and Cancel Tasks its owner's record page lacks, so a person books from the record (Hold takes effect when pressed; Confirm and Cancel are each confirmed by a person; the page also gets the 'See <Owner> bookings' read). The Tasks are offered in every state of the record until a state limit is set; limitBookingStates (BOOKING-SLOT-UI-3) is being built to limit them. Only listed roles; action is always add.",
   },
   bindRatePlan: {
     input: BindRatePlanDraft,
@@ -476,12 +491,6 @@ export const DRAFTER_KINDS = {
 export const DRAFTER_EXCEPTIONS: Readonly<
   Partial<Record<CustomizationPatchKind, DrafterException>>
 > = Object.freeze({
-  addBookingSlotTasks: {
-    since: '2026-12-06',
-    owner: 'BOOKING-SLOT-UI slice 3',
-    reason:
-      'BOOKING-SLOT-UI slice 1 lands the member, which only gives a booking.slot/v1 role its Tasks; pre-tenant no tenant holds such a role. The drafter needs each declared role listed as a target (rule 10) so the model never names a slot ID it was not offered; slice 3 adds those targets with limitBookingStates.',
-  },
   addTimeEntries: {
     since: '2026-12-08',
     owner: 'TIME-CLOCK slice 3',
@@ -499,12 +508,6 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     owner: 'TIME-CLOCK slice 3',
     reason:
       'TIME-CLOCK slice 1 lands the member through Settings -> Time rules and with the first time block; slice 3 adds the choice draft {overlap, flagOpenAfterHours, selfCorrect} with the values the compiler admits by then (design §5.5).',
-  },
-  declareDocumentGeneration: {
-    since: '2026-12-06',
-    owner: 'X5-DOCGEN slice 4',
-    reason:
-      'X5-DOCGEN slice 1 lands the member (Raise). The drafter entry is a choice draft over a catalog in targets.ts (listed company-owned record types, their back links, copyable field pairs and line tables), so the model is offered only catalog IDs and never an amount (design D13); it ships with the bill target in slice 4 so both variants share one catalog.',
   },
   amendSignatureConsent: {
     since: '2026-12-06',

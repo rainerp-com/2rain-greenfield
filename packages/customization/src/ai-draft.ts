@@ -11,6 +11,8 @@ import { draftBookingSet } from './booking-set.js';
 import { draftLinkedStep } from './linked-step.js';
 import { draftLineStock } from './line-stock-draft.js';
 import { draftRatePlanBinding } from './billing-binding-draft.js';
+import { draftDocumentGeneration } from './document-generation-draft.js';
+import { draftBookingSlotTasksChoice } from './booking-slot-tasks-draft.js';
 import { draftReport } from './report-revision.js';
 import {
   draftDocumentTemplate,
@@ -379,6 +381,25 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Lines that can take stock (declareLineStock): lines, Item links, quantity and unit fields, and Location links on the lines or the record:',
           ...targets.lineStock.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.documentGenerations?.length
+      ? [
+          'Buttons that create one record from another (declareDocumentGeneration): the record type pressed on (source), the type created (entity), its links back, the states the button may be limited to, and the header and line copies (to, required, from IDs):',
+          ...targets.documentGenerations.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSlotTasks?.length
+      ? [
+          "Booking roles whose owner's page lacks their Tasks (addBookingSlotTasks):",
+          ...targets.bookingSlotTasks.map((o) =>
+            JSON.stringify({
+              slotId: o.slotId,
+              owner: o.ownerLabel,
+              role: o.roleLabel,
+              missing: o.missing,
+            }),
+          ),
         ]
       : []),
     ...(targets.ratePlanBindings
@@ -1333,6 +1354,14 @@ function convertMember(
       return [draftLinkedStep(local().linkedSteps ?? [], input)];
     case 'declareLineStock':
       return [draftLineStock(local().lineStock ?? [], input)];
+    case 'declareDocumentGeneration':
+      return [
+        draftDocumentGeneration(local().documentGenerations ?? [], input),
+      ];
+    case 'addBookingSlotTasks':
+      return [
+        draftBookingSlotTasksChoice(local().bookingSlotTasks ?? [], input),
+      ];
     case 'bindRatePlan':
       return [
         draftRatePlanBinding(

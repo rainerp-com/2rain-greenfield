@@ -83,9 +83,9 @@ Step IDs are the test's. "Drafter" = `isDrafterKind` for the step's kind (`packa
 | B15, B15b | Stock issue with cost / quantity only | refused (row 7) / accepted | yes (CUSTOMIZE-FORMS-1) |
 | B16, B17 | Issued cost total, actual hours total | unsupported (rows 6, 7) | no |
 | B18, B19 | Predecessor link; "cannot Start until previous is Done" | accepted; guard accepted and compiles (JSON-only) | link yes, guard no |
-| B20, B21 | Work order record; Phase raises a work order | accepted, compiles (JSON-only) | no |
+| B20, B21 | Work order record; Phase raises a work order | accepted, compiles | B21 yes (CUSTOMIZE-FORMS-2) |
 | B22, B22b | Bay record; Phase books a bay | accepted, compiles | yes |
-| B23, B24, B25 | Invoice record; bill project; raise draft invoice | accepted; refused (row 8); accepted (JSON-only) | no |
+| B23, B24, B25 | Invoice record; bill project; raise draft invoice | accepted; refused (row 8); accepted | B24, B25 yes (CUSTOMIZE-FORMS-2) |
 | B26 | Time and materials rate plan | invalid (row 9) | yes (CUSTOMIZE-FORMS-1) |
 | B27-B29 | Change orders; total of all; total of approved | accepted; compile refuses with a host capability (row 2); refused (row 10) | yes |
 | B30-B34 | Quote template; decide link; signature slot; sign link; view link | accepted | template yes (DRAFTER-COVERAGE-S1); decide/sign no; view yes |
