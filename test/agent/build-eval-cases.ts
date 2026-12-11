@@ -3652,6 +3652,12 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'O01-O02 are written (OPEN_ITEM_CASES) but not yet in BUILD_CASES; they need a capped live run.',
     },
+    declareAccountBalances: {
+      since: '2026-12-11',
+      owner: 'ACCT-AP-AGING-1',
+      reason:
+        'The member is scored by unit and PostgreSQL tests; a scored case needs an open-item base with issued documents and a capped live run.',
+    },
     declareCustomerLink: {
       since: '2026-11-30',
       owner: 'X14-CUSTOMER-LINKS',

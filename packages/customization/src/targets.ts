@@ -1,3 +1,4 @@
+import { accountBalancesSurfaceId } from './account-balances.js';
 import { bookingSetTargets, type BookingSetTarget } from './booking-set.js';
 import {
   resourceRowsTargets,
@@ -165,6 +166,12 @@ export interface CustomizationTargets {
     operationId: string;
     label: string;
   }[];
+  /** ACCT-AP-AGING-1: counterparties and directions without a balances page. */
+  readonly accountBalanceTargets?: readonly {
+    counterparty: string;
+    label: string;
+    direction: 'receivable' | 'payable';
+  }[];
   readonly postingTargets?: readonly {
     entityId: string;
     label: string;
@@ -322,6 +329,7 @@ export function customizationTargets(definition: {
         readonly entityId: string;
         readonly side: string;
         readonly direction: string;
+        readonly counterpartyRelationId?: string;
         readonly documentDateFieldId?: string | undefined;
         readonly lines?: unknown;
       }[]
@@ -1081,6 +1089,43 @@ export function customizationTargets(definition: {
       },
     ];
   });
+  const accountBalanceTargets = [
+    ...new Map(
+      (definition.openItems ?? []).flatMap((item) => {
+        const relation = (definition.relations ?? []).find(
+          (r) =>
+            r.relationId === item.counterpartyRelationId &&
+            r.lifecycle !== 'retired',
+        );
+        const counterparty = String(
+          (relation?.targetEntity as Json | undefined)?.targetId ?? '',
+        );
+        const direction =
+          item.direction === 'payable'
+            ? ('payable' as const)
+            : ('receivable' as const);
+        return counterparty &&
+          !(definition.surfaces ?? []).some(
+            (s) =>
+              s.surfaceId === accountBalancesSurfaceId(counterparty, direction),
+          )
+          ? [
+              [
+                counterparty + ' ' + direction,
+                {
+                  counterparty,
+                  label: entityLabel.get(counterparty) ?? counterparty,
+                  direction,
+                },
+              ] as const,
+            ]
+          : [];
+      }),
+    ).values(),
+  ].sort(
+    (a, b) =>
+      a.label.localeCompare(b.label) || a.direction.localeCompare(b.direction),
+  );
   const taxed = new Set(
     (definition.documentTaxes ?? []).map((tax) => String(tax.entityId)),
   );
@@ -1108,6 +1153,7 @@ export function customizationTargets(definition: {
   return Object.freeze({
     ...(journalCostObjectTargets.length ? { journalCostObjectTargets } : {}),
     ...(postingTargets.length ? { postingTargets } : {}),
+    ...(accountBalanceTargets.length ? { accountBalanceTargets } : {}),
     bookingRules: bookingRuleTargets(definition),
     bookingClasses: bookingClassTargets(definition),
     bookableResources: bookableResourceTargets(definition),

@@ -1,3 +1,4 @@
+import { DeclareAccountBalancesSchema } from './account-balances.js';
 import {
   postingChoiceSchema,
   postingShape,
@@ -532,6 +533,8 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   DeclareDocumentGenerationSchema,
   DeclareOpenItemSchema,
   DeclareOpenItemApplicationSchema,
+  // ACCT-AP-AGING-1: the balances page for customers or suppliers.
+  DeclareAccountBalancesSchema,
   AddDateTimeFieldSchema,
   z.strictObject({
     kind: z.literal('addAddressField'),
@@ -796,6 +799,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addUploadCategory',
   'declareOpenItem',
   'declareOpenItemApplication',
+  'declareAccountBalances',
   'declareCustomerLink',
   'addDocumentTemplateRevision',
   'retireDocumentTemplate',

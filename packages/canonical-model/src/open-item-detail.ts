@@ -258,17 +258,52 @@ export function summarizeOpenItems(
     );
 }
 
+/** ACCT-AP-AGING-1: the words of one balances block, by direction. Amounts
+ * are relative to the counterparty either way (a charge is debit), so only
+ * the words change: what a customer owes us, or what we owe a supplier. */
+export function openItemAccountWords(
+  direction: OpenItemDeclaration['direction'],
+) {
+  return direction === 'payable'
+    ? {
+        party: 'Supplier',
+        parties: 'suppliers',
+        debit: 'Open bills',
+        credit: 'Unapplied payments and credits',
+        net: 'Net we owe',
+        overdue: 'Overdue bills',
+        creditOnAccount: 'prepaid to supplier',
+        nothing: 'Nothing owed to this supplier.',
+        charges: 'Age of open bills',
+      }
+    : {
+        party: 'Customer',
+        parties: 'customers',
+        debit: 'Open charges',
+        credit: 'Unapplied credit',
+        net: 'Net owed',
+        overdue: 'Overdue charges',
+        creditOnAccount: 'credit on account',
+        nothing: 'Nothing owed.',
+        charges: 'Age of open charges',
+      };
+}
+
 /** REPORTS receives the same partitioned amounts, detail coverage and civil horizon
  * as the clerk's List, including exact band totals per currency. */
-export function accountAgingReport(result: {
-  accounts: ReturnType<typeof summarizeOpenItems>;
-  horizon: OpenItemAccountHorizon;
-}) {
+export function accountAgingReport(
+  result: {
+    accounts: ReturnType<typeof summarizeOpenItems>;
+    horizon: OpenItemAccountHorizon;
+  },
+  direction: OpenItemDeclaration['direction'] = 'receivable',
+) {
+  const words = openItemAccountWords(direction);
   const fields = [
-    ['debit', 'Open charges'],
-    ['credit', 'Unapplied credit'],
-    ['net', 'Net owed'],
-    ['overdue', 'Overdue charges'],
+    ['debit', words.debit],
+    ['credit', words.credit],
+    ['net', words.net],
+    ['overdue', words.overdue],
     ...DEFAULT_AGE_BANDS.map((b) => [b.bandId, b.label]),
     ['undated', 'No due date'],
   ] as const;

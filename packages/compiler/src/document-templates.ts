@@ -240,6 +240,8 @@ function statementTemplateIsBound(
   if (
     !source ||
     !account ||
+    // ACCT-AP-AGING-1: a customer statement reads a customer account only.
+    account.direction !== 'receivable' ||
     hasUnreconciledReceivableRoute(definition, account.counterpartyEntityId) ||
     revision.entityId !== STATEMENT_ENTITY ||
     revision.headerQueryId !== STATEMENT_HEADER ||

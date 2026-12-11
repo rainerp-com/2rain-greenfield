@@ -279,6 +279,14 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ),
         ]
       : []),
+    ...(targets.accountBalanceTargets?.length
+      ? [
+          'Counterparties without a balances page (declareAccountBalances):',
+          ...targets.accountBalanceTargets.map(
+            (t) => `- ${t.counterparty} — ${t.label}, ${t.direction}`,
+          ),
+        ]
+      : []),
     ...(targets.postingTargets?.length
       ? [
           'Posting targets and their allowed counter roles:',

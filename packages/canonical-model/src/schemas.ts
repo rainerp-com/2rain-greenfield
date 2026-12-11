@@ -2556,7 +2556,8 @@ export type CompiledPresentation = z.infer<typeof CompiledPresentationSchema>;
 
 export const OpenItemAccountSchema = z.strictObject({
   version: z.literal('open-item-account/v1'),
-  direction: z.literal('receivable'),
+  // ACCT-AP-AGING-1: one balances block for customers and suppliers.
+  direction: z.enum(['receivable', 'payable']),
   counterpartyEntityId: CanonicalIdSchema,
   titleFieldId: CanonicalIdSchema,
   partyQueryId: CanonicalIdSchema,

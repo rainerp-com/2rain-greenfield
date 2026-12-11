@@ -5,6 +5,7 @@
  * declared in `../open-item-role.ts`.
  */
 import type { SingleCustomizationPatch } from '../patch.js';
+import { applyDeclareAccountBalances } from '../account-balances.js';
 import {
   applyDeclareOpenItem,
   applyDeclareOpenItemApplication,
@@ -27,5 +28,14 @@ export function declareOpenItemApplication(
   >,
 ): Outcome | null {
   const problem = applyDeclareOpenItemApplication(authored, patch);
+  return problem ? refusal('CUSTOMIZE_OPEN_ITEM_CONFLICT', problem) : null;
+}
+
+/** ACCT-AP-AGING-1: the balances page for one counterparty and direction. */
+export function declareAccountBalances(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'declareAccountBalances' }>,
+): Outcome | null {
+  const problem = applyDeclareAccountBalances(authored, patch);
   return problem ? refusal('CUSTOMIZE_OPEN_ITEM_CONFLICT', problem) : null;
 }

@@ -1,4 +1,8 @@
 import {
+  ACCOUNT_BALANCES_DECLARED,
+  accountBalancesSurfaceId,
+} from './account-balances.js';
+import {
   presentationReplayProblem,
   supersededPresentations,
 } from './presentation-revision.js';
@@ -633,6 +637,23 @@ function applyRefusal(
       expected: { kind: patch.kind, entity: patch.entity },
       observed: outcome.message,
     };
+  // ACCT-AP-AGING-1: the destination already has the page (a collision), or
+  // lacks the counterparty, its List or a declared source.
+  if (patch.kind === 'declareAccountBalances') {
+    const collision = outcome.message === ACCOUNT_BALANCES_DECLARED;
+    return {
+      code: collision ? 'ID_COLLISION' : 'RETIRED_TARGET',
+      subject: collision
+        ? accountBalancesSurfaceId(patch.counterparty, patch.direction)
+        : patch.counterparty,
+      expected: {
+        kind: patch.kind,
+        counterparty: patch.counterparty,
+        direction: patch.direction,
+      },
+      observed: outcome.message,
+    };
+  }
   if (patch.kind === 'narrowPermission' || patch.kind === 'unNarrowPermission')
     return {
       code:

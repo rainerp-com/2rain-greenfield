@@ -1025,6 +1025,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             },
             companyOption?.label,
             partyPage,
+            declaration.direction,
           ) + statementActions,
       },
       feedback,

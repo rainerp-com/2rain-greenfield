@@ -384,6 +384,11 @@ export const DRAFTER_KINDS = {
     guidance:
       "A record type that moves an amount from a credit-side document (source: its required link to it) to a debit-side document of the same direction (target: its required link to it), such as a payment application or a credit applied to an invoice. Declare both documents with declareOpenItem earlier. amountField is a decimal field at the documents' scale. Only the platform writes these records.",
   },
+  declareAccountBalances: {
+    input: member('declareAccountBalances'),
+    guidance:
+      'Turn on the balances page for one counterparty record type (counterparty: its entity ID): receivable shows what each customer owes, payable what the business owes each supplier, by currency, with aging bands, overdue items and the documents behind each amount. Every declared document of that direction linked to the counterparty is included; declare them with declareOpenItem first. label names the page, such as Supplier balances. One page per counterparty and direction. Read-only: it posts nothing.',
+  },
   narrowPermission: {
     input: member('narrowPermission'),
     guidance:

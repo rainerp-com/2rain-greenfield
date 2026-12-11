@@ -773,7 +773,10 @@ export class PostgresModuleRuntimeInterpreter
                 detail.rows,
                 horizon.businessDate,
               );
-              const aging = accountAgingReport({ accounts, horizon });
+              const aging = accountAgingReport(
+                { accounts, horizon },
+                binding.population.direction,
+              );
               const balances = {
                 accounts,
                 aging,

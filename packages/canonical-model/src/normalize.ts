@@ -1574,7 +1574,7 @@ function validateSemantics(
               error instanceof Error
                 ? error.message
                 : 'Open-item detail unavailable.',
-              'Select all released receivable sources for this counterparty.',
+              'Select all released sources of this direction for this counterparty.',
               surface.surfaceId,
             ),
           );

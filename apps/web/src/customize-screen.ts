@@ -132,6 +132,9 @@ interface CustomizationTargets {
     ServiceTargets['journalCostObjectTargets']
   >;
   readonly postingTargets?: NonNullable<ServiceTargets['postingTargets']>;
+  readonly accountBalanceTargets?: NonNullable<
+    ServiceTargets['accountBalanceTargets']
+  >;
   readonly maps?: readonly MapTarget[];
   readonly reports?: readonly ReportTarget[];
   readonly popupActions?: readonly PopupOption[];
@@ -1113,6 +1116,17 @@ function journalCostObjectForms(targets: CustomizationTargets): string {
     .join('');
 }
 
+/** ACCT-AP-AGING-1: turn on a customer or supplier balances page. */
+function accountBalanceForms(targets: CustomizationTargets): string {
+  return (targets.accountBalanceTargets ?? [])
+    .map((t) => {
+      const label =
+        t.direction === 'payable' ? 'Supplier balances' : 'Customer balances';
+      return `<form method="post" data-customize-form="declareAccountBalances"><fieldset class="panel"><legend>${escapeHtml(label)} for ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareAccountBalances"><input type="hidden" name="counterparty" value="${escapeHtml(t.counterparty)}"><input type="hidden" name="direction" value="${escapeHtml(t.direction)}"><label>Page name <input name="label" required value="${escapeHtml(label)}"></label><button class="primary-action">Review balances page</button></fieldset></form>`;
+    })
+    .join('');
+}
+
 function postingForms(targets: CustomizationTargets): string {
   return (targets.postingTargets ?? [])
     .map((t) => {
@@ -1140,6 +1154,7 @@ function fieldForm(targets: CustomizationTargets): string {
   return (
     journalCostObjectForms(targets) +
     postingForms(targets) +
+    accountBalanceForms(targets) +
     `<form method="post" data-customize-form="addField"><fieldset class="panel"><legend>A new field</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Unique value ${uniqueSelect('field_1_unique', 'Field uniqueness', true)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label> <label><input type="checkbox" name="field_1_required"> Required (record types added here only)</label><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addField"><p><button class="primary-action" type="submit">Draft this field</button></p></fieldset></form>`
   );
 }
@@ -1492,6 +1507,13 @@ export function patchFromForm(
     };
   };
   switch (form.kind) {
+    case 'declareAccountBalances':
+      return {
+        kind: form.kind,
+        counterparty: form.counterparty,
+        direction: form.direction,
+        label: String(form.label ?? '').trim(),
+      };
     case 'declareJournalCostObject': {
       const operationId = String(form.operationId ?? '');
       const [namespace, local] = operationId.split(':operation.');
@@ -1890,6 +1912,8 @@ function describe(patch: PatchSummary): string {
       return 'Journal cost object';
     case 'declareOpenItemPosting':
       return 'Issue posting rule';
+    case 'declareAccountBalances':
+      return `Balances page “${label}”`;
     case 'bindRatePlan':
       return 'Rate plan binding (prices and Generate charges)';
     case 'declareLineStock':

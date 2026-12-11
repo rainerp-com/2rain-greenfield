@@ -482,6 +482,12 @@ const taxableFeeNotes = openItemAuthored().authored as Base;
 (taxableFeeNotes.openItems as Base[]).find(
   (entry) => entry.entityId === FEE_NOTE,
 )!.documentDateFieldId = id('field.custom_fee_note_document_date');
+const accountBalances = {
+  kind: 'declareAccountBalances',
+  counterparty: id('entity.custom_account'),
+  direction: 'receivable',
+  label: 'Customer balances',
+};
 const retiredFeeNotes = structuredClone(taxableFeeNotes);
 declaration(retiredFeeNotes, 'entities', 'entityId', FEE_NOTE).lifecycle =
   'retired';
@@ -1144,6 +1150,15 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: equipment,
+  },
+  // ACCT-AP-AGING-1: the balances page replays on a new base; a destination
+  // that already has the page names it.
+  declareAccountBalances: {
+    source: taxableFeeNotes,
+    conflict: applied(taxableFeeNotes, [accountBalances]) as Base,
+    change: accountBalances,
+    code: 'ID_COLLISION',
+    subject: id('surface.custom_account_receivable_balances'),
   },
   declareDocumentTax: {
     source: taxableFeeNotes,

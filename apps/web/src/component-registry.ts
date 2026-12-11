@@ -3,7 +3,10 @@ import type {
   StatementReview,
   StatementSelection,
 } from '../../../packages/runtime/src/document-gateway.js';
-import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
+import {
+  openItemAccountWords,
+  type OpenItemAccountsResult,
+} from '../../../packages/canonical-model/src/open-item-detail.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
 import type { ContactRecordEvent } from '../../../packages/runtime/src/document-gateway.js';
 import type { RecordInquirySection } from './record-inquiries.js';
@@ -4549,8 +4552,11 @@ export function openItemAccountsHtml(
   link: (entity: string, id: string) => string | null,
   companyLabel?: string,
   partyPage?: { options: { id: string; label: string }[]; next: string | null },
+  direction: 'receivable' | 'payable' = 'receivable',
 ) {
   const h = escapeHtml;
+  const words = openItemAccountWords(direction);
+  const party = words.party.toLowerCase();
   if (result.kind !== 'accounts') {
     if (result.kind !== 'narrow')
       return '<p role="alert">View not available</p>';
@@ -4590,17 +4596,27 @@ export function openItemAccountsHtml(
     params.set('q', url.searchParams.get('q') ?? '');
     if (partyPage.next) params.set('cursor', partyPage.next);
     return (
-      '<p role="alert">Too many items to show. Choose a customer to view their balances.</p>' +
+      '<p role="alert">Too many items to show. Choose a ' +
+      party +
+      ' to view their balances.</p>' +
       '<form method="get">' +
       hidden +
-      '<label>Customer name <input name="q" value="' +
+      '<label>' +
+      words.party +
+      ' name <input name="q" value="' +
       h(url.searchParams.get('q') ?? '') +
-      '"></label><button>Find customer</button></form>' +
+      '"></label><button>Find ' +
+      party +
+      '</button></form>' +
       (choices.length
         ? '<ul>' + choices.join('') + '</ul>'
-        : '<p>No matching customers.</p>') +
+        : '<p>No matching ' + words.parties + '.</p>') +
       (partyPage.next
-        ? '<a href="?' + h(params.toString()) + '">More customers</a>'
+        ? '<a href="?' +
+          h(params.toString()) +
+          '">More ' +
+          words.parties +
+          '</a>'
         : '')
     );
   }
@@ -4663,17 +4679,27 @@ export function openItemAccountsHtml(
       ' · ' +
       code(currency) +
       '</h2>' +
-      '<dl><dt>Open charges</dt><dd>' +
+      '<dl><dt>' +
+      words.debit +
+      '</dt><dd>' +
       amount(account.debit) +
-      '</dd><dt>Unapplied credit</dt><dd>' +
+      '</dd><dt>' +
+      words.credit +
+      '</dt><dd>' +
       amount(account.credit) +
-      '</dd><dt>Net owed</dt><dd>' +
+      '</dd><dt>' +
+      words.net +
+      '</dt><dd>' +
       amount(account.net) +
-      (account.net?.startsWith('-') ? ' (credit on account)' : '') +
-      '</dd><dt>Overdue charges</dt><dd>' +
+      (account.net?.startsWith('-') ? ' (' + words.creditOnAccount + ')' : '') +
+      '</dd><dt>' +
+      words.overdue +
+      '</dt><dd>' +
       amount(account.overdue) +
       '</dd></dl>' +
-      '<h3>Age of open charges</h3><dl>' +
+      '<h3>' +
+      words.charges +
+      '</h3><dl>' +
       bands
         .map(
           (b) =>
@@ -4722,7 +4748,9 @@ export function openItemAccountsHtml(
     ? context +
       '<a href="' +
       href(null, false) +
-      '">All customers</a><h2>' +
+      '">All ' +
+      words.parties +
+      '</a><h2>' +
       h(selectedParty.title) +
       '</h2>'
     : context;
@@ -4778,9 +4806,20 @@ export function openItemAccountsHtml(
     href(selected, false) +
     '">All balances</a> · <a href="' +
     href(selected, true) +
-    '">Overdue charges</a></nav>' +
+    '">' +
+    words.overdue +
+    '</a></nav>' +
     (visible.length
-      ? '<table><thead><tr><th>Customer</th><th>Currency</th><th>Open charges</th><th>Unapplied credit</th><th>Net owed</th><th>Overdue charges</th></tr></thead><tbody>' +
+      ? '<table><thead><tr><th>' +
+        [
+          words.party,
+          'Currency',
+          words.debit,
+          words.credit,
+          words.net,
+          words.overdue,
+        ].join('</th><th>') +
+        '</th></tr></thead><tbody>' +
         visible
           .slice((page - 1) * size, page * size)
           .map(
@@ -4797,7 +4836,9 @@ export function openItemAccountsHtml(
               amount(a.credit) +
               '</td><td>' +
               amount(a.net) +
-              (a.net?.startsWith('-') ? ' (credit on account)' : '') +
+              (a.net?.startsWith('-')
+                ? ' (' + words.creditOnAccount + ')'
+                : '') +
               '</td><td>' +
               amount(a.overdue) +
               '</td></tr>',
@@ -4806,7 +4847,7 @@ export function openItemAccountsHtml(
         '</tbody></table>' +
         pager
       : selectedParty && accounts.length === 0
-        ? '<p>Nothing owed.</p>'
+        ? '<p>' + words.nothing + '</p>'
         : '<p>No open items in this view.</p>')
   );
 }
