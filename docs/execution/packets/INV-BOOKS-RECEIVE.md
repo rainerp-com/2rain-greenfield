@@ -49,12 +49,12 @@ Kept: `books-one-rounding` · `books-closed-ledger-hold` · `books-partial-rever
 Retargeted: `books-unknown-cost` (refusal by name; finding 3) · `books-reconcile-names-cent` (whole per-movement check; the asset-only mutation survived the new entitlement check).
 New: `books-reused-confirmation-cost` (1) · `books-mixed-currency` (3) · `books-zero-value` · `books-missing-map` · `books-held-reversal` · `books-rounding-line-order` · `books-cost-order` (2) · `books-entitlement-amount` (claim 8) · `books-reconcile-entitlement-amount` · `books-reconcile-clearing-account` (4) · `books-release-before-receipt` (6) · `books-entitlement-lock` · `books-retire-at-once` · `books-digest-normalisation` (amendment 3).
 Claim 11 has no own red (kernel replay controls cover it).
-Replays (sandbox recipe): INV-BOOKS-RECEIVE CTL_RESULT; writer-targeted 26/26; X22-S1B-RAILS + X22-S1A-GATES rest 16/16.
+Replays (sandbox recipe): INV-BOOKS-RECEIVE 22/22 at `af3af9b5`; writer-targeted 26/26; X22-S1B-RAILS + X22-S1A-GATES rest 16/16.
 
 ## Gates
 - Local: typecheck, eslint, prettier clean; `regen-shared --check` clean; expected-red validate 1934/151 manifests; live-target gate 13/13.
-- `test:unit` (one clean run on the final head): UNIT_RESULT.
-- `rental-customize-discovery`: RENTAL_RESULT (limit 90 s unchanged).
+- `test:unit` (one clean run on the final head): 1542/1542 at `e3a4af60` (executable tree = `af3af9b5`; unshallowed clone, frozen tree).
+- `rental-customize-discovery`: 52/52, slowest step 46.3 s, walkthrough 98 s total (limit 90 s unchanged).
 - PostgreSQL (sandbox recipe): `stock-books-receive` 22/22; `stock-accounting-rails` 18/18; `migrations` 10/10 (C collation); `tenant-completeness` 8/8 (245 tables).
 - Full CI: not run (rides a train).
 
@@ -68,5 +68,5 @@ Replays (sandbox recipe): INV-BOOKS-RECEIVE CTL_RESULT; writer-targeted 26/26; X
 - BILL-CLAIM BC-1b: D10 trigger on `stock_clearing_retirements`; the source-line columns are ready for its admission.
 
 ```record-claim
-RECORD_CLAIM
+{"schemaVersion":"northstar.record-claim/v1","packet":"INV-BOOKS-RECEIVE","base":"5ea65f0fd7e49eeb23b5e5fc263450df9d069964","head":"af3af9b5f8a5eb30e869ec29f2f0b57862d2a6e5","changedPaths":["db/migrations/0141_stock_books_receive.sql","db/schema.snapshot.json","docs/architecture/posting-kernel-guarantees.md","docs/execution/packets/INV-BOOKS-RECEIVE.md","docs/execution/reviews/INV-BOOKS-RECEIVE-review.md","packages/postgres-provider/src/inventory-posting-service.ts","test/architecture/expected-red-live-target.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/ACCOUNTING-1-s1a-i.expected-red.json","test/evidence/ACCOUNTING-1-s1a-ii.expected-red.json","test/evidence/G12-DOCUMENT-POST-s1.expected-red.json","test/evidence/INV-BOOKS-RECEIVE.expected-red.json","test/evidence/X21-S1-COST-OBJECT.expected-red.json","test/evidence/X22-S1A-GATES.expected-red.json","test/evidence/X22-S1B-RAILS.expected-red.json","test/helpers/stock-books-fixture.ts","test/postgres/ledger-journal-core.test.ts","test/postgres/stock-accounting-rails.test.ts","test/postgres/stock-books-receive.test.ts"],"symbols":[{"path":"packages/postgres-provider/src/inventory-posting-service.ts","name":"STOCK_BOOKS_REFUSALS"},{"path":"packages/postgres-provider/src/inventory-posting-service.ts","name":"translateInventoryPostingError"},{"path":"test/helpers/stock-books-fixture.ts","name":"stockReceipts"}]}
 ```
