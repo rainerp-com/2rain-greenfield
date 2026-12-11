@@ -1,4 +1,5 @@
 import { journalInquiryAccess } from './reports.js';
+import { bookkeepingBudgetDeclarations } from './budget.js';
 import { bookkeepingDraftDeclarations } from './draft.js';
 
 const version = 'v6' as const;
@@ -104,6 +105,12 @@ export function bookkeepingModuleDefinition(
     definitionIds.moduleId,
     definitionIds.contentCapabilityId,
   );
+  // BUDGET-1 (record half): budgets, which never post.
+  const budget = bookkeepingBudgetDeclarations(
+    namespace,
+    definitionIds.moduleId,
+    definitionIds.contentCapabilityId,
+  );
   const report = journalInquiryAccess(namespace, company.entityId);
   /** A confirmation-class operation on the company record, run by a ledger capability. */
   const ledgerOperation = (
@@ -136,7 +143,7 @@ export function bookkeepingModuleDefinition(
     schemaVersion: version,
   });
   return {
-    assertions: draft.assertions,
+    assertions: [...draft.assertions, ...budget.assertions],
     capabilityRequirements: [
       standardSurfaceCapability(namespace),
       ...[
@@ -147,8 +154,8 @@ export function bookkeepingModuleDefinition(
       ].map(ledgerCapability),
       report.capability,
     ],
-    entities: draft.entities,
-    fields: draft.fields,
+    entities: [...draft.entities, ...budget.entities],
+    fields: [...draft.fields, ...budget.fields],
     hashAlgorithm: 'sha256',
     impactAnalyses: [],
     kind: 'applicationPackageRevision',
@@ -189,6 +196,7 @@ export function bookkeepingModuleDefinition(
         definitionIds.permissionIds.chartSetup,
       ),
       ...draft.operations,
+      ...budget.operations,
     ],
     package: {
       kind: 'packageDefinition',
@@ -206,14 +214,15 @@ export function bookkeepingModuleDefinition(
       ledgerPermission(definitionIds.permissionIds.accountPut, 'Put account'),
       ledgerPermission(definitionIds.permissionIds.chartSetup, 'Set up chart'),
       ...draft.permissions,
+      ...budget.permissions,
       report.permission,
     ],
-    queries: draft.queries,
-    relations: draft.relations,
+    queries: [...draft.queries, ...budget.queries],
+    relations: [...draft.relations, ...budget.relations],
     schemaVersion: version,
-    stateMachines: draft.stateMachines,
-    storageMappings: draft.storageMappings,
-    surfaces: draft.surfaces,
+    stateMachines: [...draft.stateMachines, ...budget.stateMachines],
+    storageMappings: [...draft.storageMappings, ...budget.storageMappings],
+    surfaces: [...draft.surfaces, ...budget.surfaces],
   };
 }
 

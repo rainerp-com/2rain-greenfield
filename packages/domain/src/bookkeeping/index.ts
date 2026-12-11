@@ -16,3 +16,8 @@ export {
   bookkeepingDraftIds,
   LEDGER_GENERAL_LEDGER_CAPABILITY_ID,
 } from './draft.js';
+export {
+  bookkeepingBudgetDeclarations,
+  bookkeepingBudgetIds,
+  BUDGET_PERIODS,
+} from './budget.js';
