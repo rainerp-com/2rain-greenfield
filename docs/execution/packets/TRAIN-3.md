@@ -1,7 +1,7 @@
 # TRAIN-3 - integration train: 4 packets (1 migration), stacked on TRAIN-2 (#270)
 
-Status: CI RUNNING
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48690968127
+Status: BUILT
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48700800318
 
 Branch `packet/TRAIN-3` cut from `origin/packet/TRAIN-2` `72a9839de` (TRAIN-2's
 UI-POLISH-1 revert kept). TRAIN-2 full run
@@ -87,7 +87,12 @@ Pins (PIN RULE):
   on `origin/packet/DRAFTER-COVERAGE-S1` itself (bytes of source, test and manifest equal), so not a train effect:
   the same unlisted field is refused by the later guard at `document-template-draft.ts:420` with the same message,
   so the claim holds and the control is shadowed. Owed by the lane (re-point the control); not a drop.
-- Full CI: [48690968127](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48690968127) at `00edc24b5`: running. Later commits are records only.
+- Full CI round 1: [48690968127](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48690968127) at `00edc24b5`:
+  red only on Architecture and hygiene (`no general PostgreSQL shard is estimated over its time budget`: postgres-72
+  580 s > 480 s; ROLLUPS-S1's rollups-nested 120 s placed beside TRAIN-1's fab-gaps-2 200 s and booking-set-customize-retire
+  200 s); 105 jobs green; reachability and gate followed. Fix `c3910fd26`: rollups-nested header 72 -> 73 (73 now 380 s),
+  placement only; test-reachability 20/20 locally.
+- Full CI round 2 (the one re-dispatch): [48700800318](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48700800318) at `c3910fd26`: success (107 jobs green, 2 skipped). Later commits are records only.
 
 ## Decisions
 - Drops after the first push: `revert -m 1` (no force push), tail first.

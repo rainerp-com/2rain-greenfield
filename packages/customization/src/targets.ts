@@ -10,6 +10,21 @@ import {
   type TimeClockRulesChoices,
 } from './time-clock.js';
 import { workLogTargets, type WorkLogTarget } from './work-log.js';
+import { lineFillOffers, type LineFillOffer } from './line-fill.js';
+import { linkedStepTargets, type LinkedStepTarget } from './linked-step.js';
+import { lineStockTargets, type LineStockTarget } from './line-stock-draft.js';
+import {
+  ratePlanBindingTargets,
+  type RatePlanBindingTargets,
+} from './billing-binding-draft.js';
+import {
+  documentGenerationTargets,
+  type DocumentGenerationTarget,
+} from './document-generation-draft.js';
+import {
+  bookingSlotTasksTargets,
+  type BookingSlotTasksTarget,
+} from './booking-slot-tasks-draft.js';
 import type { CustomizationPatch } from './patch.js';
 import {
   customerUploadTargets,
@@ -129,8 +144,20 @@ export interface TimeEntriesOffer {
 }
 
 export interface CustomizationTargets {
+  /** CUSTOMIZE-FORMS-1: moves that may also do a step on the record they link to. */
+  readonly linkedSteps?: readonly LinkedStepTarget[];
+  /** CUSTOMIZE-FORMS-1: lines tables that may take stock. */
+  readonly lineStock?: readonly LineStockTarget[];
+  /** CUSTOMIZE-FORMS-1: what a rate plan binding may name. */
+  readonly ratePlanBindings?: RatePlanBindingTargets;
+  /** CUSTOMIZE-FORMS-2: record types whose button may create another. */
+  readonly documentGenerations?: readonly DocumentGenerationTarget[];
+  /** CUSTOMIZE-FORMS-2: booking roles whose owner page lacks their Tasks. */
+  readonly bookingSlotTasks?: readonly BookingSlotTasksTarget[];
   /** WORK-LOG §5.3: record types that may carry a work log. */
   readonly workLogs?: readonly WorkLogTarget[];
+  /** BOM-1: record types whose lines can be filled from a linked record. */
+  readonly lineFills?: readonly LineFillOffer[];
   /** TIME-CLOCK: record types that may record time, and the rules in force. */
   readonly timeEntries?: readonly TimeEntriesOffer[];
   readonly timeClockRules?: TimeClockRulesChoices | null;
@@ -1232,6 +1259,8 @@ export function customizationTargets(definition: {
     ...(customerLinkTargets.length ? { customerLinkTargets } : {}),
     ...timeClockOffers(definition),
     ...workLogOffers(definition),
+    ...lineFillTargets(definition),
+    ...formOffers(definition),
     ...uploadTargets(definition),
     ...(documentTemplateTargets.length > 0 ? { documentTemplateTargets } : {}),
     ...(metricLists.length ? { metricLists } : {}),
@@ -1348,6 +1377,68 @@ function timeClockOffers(definition: unknown): {
   };
 }
 
+/**
+ * CUSTOMIZE-FORMS-1: the catalogs of linked steps, line stock and rate plan
+ * bindings, each omitted when it offers nothing so other targets keep their
+ * bytes.
+ */
+function formOffers(definition: unknown): {
+  linkedSteps?: readonly LinkedStepTarget[];
+  lineStock?: readonly LineStockTarget[];
+  ratePlanBindings?: RatePlanBindingTargets;
+  documentGenerations?: readonly DocumentGenerationTarget[];
+  bookingSlotTasks?: readonly BookingSlotTasksTarget[];
+} {
+  // A catalog that cannot be read hides only its own forms, so the rest of
+  // Customize still opens; the failure is logged, never silent, and the
+  // catalogs are tested directly over their fixtures (customize-forms test).
+  const safe = <T>(name: string, read: () => T, fallback: T): T => {
+    try {
+      return read();
+    } catch (error) {
+      console.error(
+        `Customize could not read the ${name} catalog; its form is hidden.`,
+        error,
+      );
+      return fallback;
+    }
+  };
+  const linkedSteps = safe(
+    'linked step',
+    () => linkedStepTargets(definition),
+    [],
+  );
+  const lineStock = safe('line stock', () => lineStockTargets(definition), []);
+  const ratePlanBindings = safe(
+    'rate plan binding',
+    () => ratePlanBindingTargets(definition),
+    {
+      plans: [],
+      billedTypes: [],
+      invoices: [],
+    },
+  );
+  const documentGenerations = safe(
+    'document generation',
+    () => documentGenerationTargets(definition),
+    [],
+  );
+  const bookingSlotTasks = safe(
+    'booking role Tasks',
+    () => bookingSlotTasksTargets(definition),
+    [],
+  );
+  return {
+    ...(documentGenerations.length ? { documentGenerations } : {}),
+    ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
+    ...(linkedSteps.length ? { linkedSteps } : {}),
+    ...(lineStock.length ? { lineStock } : {}),
+    ...(ratePlanBindings.plans.length && ratePlanBindings.billedTypes.length
+      ? { ratePlanBindings }
+      : {}),
+  };
+}
+
 /** WORK-LOG §5.3: the Customize entries for a work log, from the definition. */
 function workLogOffers(definition: unknown): {
   workLogs?: readonly WorkLogTarget[];
@@ -1357,6 +1448,20 @@ function workLogOffers(definition: unknown): {
       definition as Parameters<typeof workLogTargets>[0],
     );
     return offered.length ? { workLogs: offered } : {};
+  } catch {
+    return {};
+  }
+}
+
+/** BOM-1: the Customize offers for "Fill lines from a linked record". */
+function lineFillTargets(definition: unknown): {
+  lineFills?: readonly LineFillOffer[];
+} {
+  try {
+    const offered = lineFillOffers(
+      definition as Parameters<typeof lineFillOffers>[0],
+    );
+    return offered.length ? { lineFills: offered } : {};
   } catch {
     return {};
   }

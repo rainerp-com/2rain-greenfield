@@ -3,3 +3,8 @@
 # Golden canonical-byte and hash vectors are byte-for-byte fixtures.
 *.golden.bytes -text
 *.golden.sha256 -text
+
+# AIM-0: the AI-import corpus is byte-exact (BOM, CRLF, stored zips, PDFs).
+test/fixtures/ai-import/**/*.csv -text whitespace=cr-at-eol
+test/fixtures/ai-import/**/*.xlsx binary
+test/fixtures/ai-import/**/*.pdf binary
