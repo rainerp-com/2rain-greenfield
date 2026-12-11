@@ -47,6 +47,7 @@ import {
   preparePatchForRecording,
   authoredBindingIdsProblem,
   authoredLineStockIdsProblem,
+  authoredLineFillIdsProblem,
   authoredGenerationIdsProblem,
   parseSerializedRelease,
   serializeRelease,
@@ -1979,6 +1980,14 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_LINE_STOCK_INVALID',
         message: stockIds,
+      };
+    // BOM-1: a fill's ID is the server's to assign.
+    const fillIds = authoredLineFillIdsProblem(change);
+    if (fillIds)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_LINE_FILL_INVALID',
+        message: fillIds,
       };
     // X5-DOCGEN: a button's IDs are the server's to assign.
     const generationIds = authoredGenerationIdsProblem(change);
@@ -3965,6 +3974,8 @@ export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'CUSTOMIZE_GUARD_MOVE_INVALID',
   // BOOKING-SLOT-UI slice 3: a state limit naming a role or state not offered.
   'CUSTOMIZE_BOOKING_STATES_CONFLICT',
+  // BOM-1: a fill naming a field, link or state its offer lacks.
+  'CUSTOMIZE_LINE_FILL_INVALID',
 ] satisfies readonly PatchRefusalCode[]);
 
 export function classifyDraftOutcome(

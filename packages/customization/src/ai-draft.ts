@@ -663,6 +663,15 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
         : [],
     ),
     ...documentTemplatePromptLines(targets),
+    ...(targets.lineFills?.length
+      ? [
+          'Line fill offers (a record whose lines can be filled from the lines of the record a link names):',
+          ...targets.lineFills.map(
+            (o) =>
+              `- ${o.recordLabel} targetLines ${o.lines} from link ${o.sourceLink} (${o.sourceLabel}) lines ${o.sourceLines}; quantity ${o.quantities.map((c) => `${c.id} "${c.label}"`).join(', ')}; batch ${o.batches.map((c) => `${c.id} "${c.label}"`).join(', ') || 'none'}; states ${o.states.map((c) => `${c.id} "${c.label}"`).join(', ')}; copy ${o.pairs.map((c) => `${c.id} "${c.label}"${c.number ? ' (number)' : ''}`).join(', ')}`,
+          ),
+        ]
+      : []),
     ...(targets.documentTargets?.length
       ? [
           'Files targets (record types that can have a files field):',
@@ -1291,6 +1300,8 @@ function convertMember(
   const local = () =>
     (prior.length ? context.targetsAfter?.(prior) : null) ?? base;
   switch (kindOf(input)) {
+    case 'declareLineFill':
+      return [lineFillMember(req, local())];
     case 'addValidation':
       return [validationMember(req, base)];
     case 'guardMove':
@@ -1617,6 +1628,53 @@ function mapMember(
     layout.body.sections[0];
   if (!section) throw new Error('The record page has no section for a map.');
   return mapPlacementMember(fieldId, layout.body.surfaceId, section.id);
+}
+
+/** BOM-1: a line fill choice as its member, only over a listed offer. */
+function lineFillMember(
+  input: Record<string, unknown>,
+  targets: CustomizationTargets,
+): unknown {
+  const offer = targets.lineFills?.find(
+    (o) =>
+      o.sourceLink === input.sourceLink &&
+      o.lines === input.targetLines &&
+      o.sourceLines === input.sourceLines,
+  );
+  if (!offer)
+    throw new Error('Choose a listed line fill offer: its link and lines.');
+  const has = (choices: readonly { id: string }[], value: unknown) =>
+    choices.some((c) => c.id === value);
+  if (!has(offer.quantities, input.quantity))
+    throw new Error('Choose a listed quantity field of this offer.');
+  if (input.batch !== undefined && !has(offer.batches, input.batch))
+    throw new Error('Choose a listed batch field of this offer.');
+  const states = Array.isArray(input.states) ? input.states : [];
+  if (!states.length || !states.every((s) => has(offer.states, s)))
+    throw new Error('Choose listed states of this offer.');
+  const copy = Array.isArray(input.copy)
+    ? (input.copy as { to?: unknown; multiply?: unknown }[])
+    : [];
+  const map = copy.map((choice) => {
+    const pair = offer.pairs.find((p) => p.id === choice.to);
+    if (!pair || (choice.multiply === true && !pair.number))
+      throw new Error(
+        'Copy only listed fields of this offer; multiply only a listed number.',
+      );
+    return { from: pair.from, to: pair.id, scaled: choice.multiply === true };
+  });
+  return {
+    kind: 'declareLineFill',
+    schemaVersion: 'v6',
+    recordType: offer.recordType,
+    lines: offer.lines,
+    sourceLink: offer.sourceLink,
+    sourceLines: offer.sourceLines,
+    quantity: input.quantity,
+    ...(input.batch === undefined ? {} : { batch: input.batch }),
+    map,
+    states,
+  };
 }
 
 function validationMember(

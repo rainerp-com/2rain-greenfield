@@ -88,6 +88,20 @@ const member = (kind: string): z.ZodType => {
 
 /** Drafted as choices; the drafter turns each into its patch member. */
 export const DRAFTER_SELECTION_SCHEMAS = {
+  // BOM-1: a fill is drafted as a choice over a listed line fill offer.
+  declareLineFill: z.strictObject({
+    kind: z.literal('declareLineFill'),
+    sourceLink: id,
+    targetLines: id,
+    sourceLines: id,
+    quantity: id,
+    batch: id.optional(),
+    copy: z
+      .array(z.strictObject({ to: id, multiply: z.boolean() }))
+      .min(1)
+      .max(24),
+    states: z.array(id).min(1).max(12),
+  }),
   addReportRevision: z.strictObject({
     kind: z.literal('addReportRevision'),
     report: ReportDraftSchema,
@@ -334,6 +348,11 @@ export const DRAFTER_KINDS = {
     input: member('addMetricCard'),
     guidance:
       'A card on Today from Metric card targets. Omit sumField to count rows; omit view for the default list view.',
+  },
+  declareLineFill: {
+    input: DRAFTER_SELECTION_SCHEMAS.declareLineFill,
+    guidance:
+      "Fill a record's lines from the lines of the record one of its links names, multiplied by a quantity: a work order from its parts list, a quote from a kit, a job from a template. Choose one listed line fill offer (its link, lines and source lines), the quantity field, optionally the batch field (how many one source makes), the fields to copy (multiply: true only for a listed number) and the states where the button is offered. A person reviews the lines before they are added; the copy does not follow later changes to the source.",
   },
   addValidation: {
     input: DRAFTER_SELECTION_SCHEMAS.addValidation,
