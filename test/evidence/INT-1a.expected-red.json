@@ -625,6 +625,11 @@
           "file": "test/postgres/connection-core.test.ts",
           "name": "fix 1: an external object at its own revision never links a second record",
           "expected": "the same external object at the same revision linked a second record"
+        },
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "a link maps one external object to one record, both ways",
+          "expected": "an external id was linked to a second record"
         }
       ]
     },
@@ -733,6 +738,11 @@
           "file": "test/postgres/connection-core.test.ts",
           "name": "fix 4: a run with a pending item is held",
           "expected": "a run with a pending item completed"
+        },
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "a run is complete only when every reconciliation pair is equal",
+          "expected": "a run with a held item completed"
         }
       ]
     },
