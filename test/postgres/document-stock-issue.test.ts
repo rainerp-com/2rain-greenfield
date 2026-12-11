@@ -332,13 +332,37 @@ test(
                 details: {},
               });
               await changeLink(f.block.roles.location, location);
+              // ME-2a: a location is a shared master (no company scope), so
+              // its read is decided without a company operand and needs an
+              // all-companies membership (legal_entity_id NULL). A reader in
+              // the stored company only is the person without it.
               await pool.query(
                 'UPDATE platform.current_policy_memberships SET legal_entity_id=$1 WHERE membership_id=$2',
                 [COMPANY, membership],
               );
+              await assert.rejects(
+                review(fresh.id),
+                {
+                  code: 'INVENTORY_DOCUMENT_UNAVAILABLE',
+                  message: 'Unavailable',
+                  details: {},
+                },
+                'a stored-company-only reader opened the shared location',
+              );
+              await changeLink(f.block.roles.location, randomUUID());
+              await assert.rejects(review(fresh.id), {
+                code: 'INVENTORY_DOCUMENT_UNAVAILABLE',
+                message: 'Unavailable',
+                details: {},
+              });
+              await changeLink(f.block.roles.location, location);
+              await pool.query(
+                'UPDATE platform.current_policy_memberships SET legal_entity_id=NULL WHERE membership_id=$1',
+                [membership],
+              );
               assert.ok(
                 await review(fresh.id),
-                'the shared location is readable in the stored company',
+                'the shared location is readable with an all-companies membership',
               );
             } finally {
               await changeLink(f.block.roles.location, location);

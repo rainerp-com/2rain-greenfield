@@ -339,6 +339,23 @@
           "expected": "company walk report: the company master was admitted as a report source"
         }
       ]
+    },
+    {
+      "name": "me2a-shared-location-stored-company",
+      "claim": "Train-drop fix: a stock document's shared location (an unscoped query) is read without the executor's company operand, so a location reader in the stored company only is refused exactly as for an absent location; only an all-companies membership reads it.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "      : withoutCompanyOperands(request.arguments);",
+      "replacement": "      : request.arguments;",
+      "test": {
+        "files": ["test/postgres/document-stock-issue.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-issue.test.ts",
+          "name": "an inaccessible location is indistinguishable from an absent one",
+          "expected": "a stored-company-only reader opened the shared location"
+        }
+      ]
     }
   ]
 }
