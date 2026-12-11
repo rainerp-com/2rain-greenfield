@@ -1888,7 +1888,32 @@ export class PostgresInventoryPostingService {
               : [],
           ),
         );
+        // The stored line's cost columns: SQL re-reads the line's cost against this image (finding 1).
+        const costLine = this.#binding.receipt?.line;
+        const costColumns =
+          receiptCosts.size > 0 && costLine
+            ? {
+                status: receiptColumn(
+                  costLine,
+                  'goods_receipt_line_cost_status',
+                ),
+                known: receiptOption(
+                  costLine,
+                  'goods_receipt_line_cost_status',
+                  'known',
+                ),
+                unitCost: receiptColumn(
+                  costLine,
+                  'goods_receipt_line_unit_cost',
+                ),
+                currency: receiptColumn(
+                  costLine,
+                  'goods_receipt_line_currency',
+                ),
+              }
+            : undefined;
         const review = {
+          ...(costColumns ? { costColumns } : {}),
           transaction: parsed.transactionId,
           sourceId: parsed.sourceId,
           sourceType: parsed.sourceType,
@@ -10792,6 +10817,14 @@ const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
     'Release the original receipt into the books before reversing it.',
   'stockAccounting.costOrder':
     'A later valued stock movement of this item is already in the books.',
+  'stockAccounting.costChanged':
+    'The receipt cost changed after it was confirmed. Review the receipt and confirm it again.',
+  'stockAccounting.notHeld':
+    'This receipt is not waiting for the books, or it was already released.',
+  'stockAccounting.releaseBeforeReceipt':
+    'Release the receipt on or after the day the goods were received.',
+  'stockAccounting.negativePolicy':
+    'A company that keeps stock in the books must refuse negative stock.',
 };
 
 export function translateInventoryPostingError(error: unknown): unknown {
