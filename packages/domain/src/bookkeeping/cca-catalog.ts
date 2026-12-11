@@ -114,7 +114,7 @@ const pooled = (
     effectiveFrom: null,
     effectiveTo: null,
     firstYearFactors: GENERAL_FIRST_YEAR,
-    catalogVersion: 1,
+    catalogVersion: CCA_CATALOG_VERSION,
     confirmation,
   });
 
@@ -170,6 +170,10 @@ export const CCA_REFUSED_CLASSES: readonly CcaRefusedClass[] = Object.freeze(
     ],
     ['55', 'zero-emission vehicles with their own dated factors and cost cap'],
   ].map(([classId, rule]) =>
-    Object.freeze({ classId: classId!, rule: rule!, catalogVersion: 1 }),
+    Object.freeze({
+      classId: classId!,
+      rule: rule!,
+      catalogVersion: CCA_CATALOG_VERSION,
+    }),
   ),
 );

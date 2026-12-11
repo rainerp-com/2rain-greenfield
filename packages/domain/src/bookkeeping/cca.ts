@@ -6,7 +6,7 @@
  *   undepreciated = opening UCC + additions − deducted proceeds
  *   deducted proceeds = Σ min(capital cost, proceeds) per disposal
  *   base = undepreciated + Σ_group (factor_group − 1) × net additions_group
- *   maximum = floor(max(0, base) × rate × short-year fraction) in cents
+ *   maximum = min(floor(max(0, base) × rate × short-year fraction), undepreciated) in cents
  *   claim  = the person's figure, 0 ≤ claim ≤ maximum (optional: absent claims the maximum)
  *   closing UCC = undepreciated − claim
  *
@@ -37,6 +37,7 @@ export type CcaRefusalCode =
   | 'cca.factorUnknownForDate'
   | 'cca.taxYearInvalid'
   | 'cca.dayOutsideTaxYear'
+  | 'cca.dayInvalid'
   | 'cca.amountInvalid'
   | 'cca.claimExceedsMaximum'
   | 'cca.claimNotAllowed';
@@ -132,13 +133,17 @@ function decimal(value: string): Ratio {
 
 // ---- civil days ---------------------------------------------------------------
 
-function dayNumber(day: string, what: string): number {
+function dayNumber(
+  day: string,
+  what: string,
+  code: 'cca.taxYearInvalid' | 'cca.dayInvalid',
+): number {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(day);
   const value = match
     ? Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
     : Number.NaN;
   if (!match || new Date(value).toISOString().slice(0, 10) !== day)
-    throw new CcaRefusal('cca.taxYearInvalid', `${what} is not a civil day`);
+    throw new CcaRefusal(code, `${what} ${day} is not a civil day`);
   return value / 86_400_000;
 }
 const within = (day: string, from: string | null, to: string | null) =>
@@ -207,8 +212,12 @@ export function ccaPoolYear(
       'cca.currencyNotCad',
       `CCA tracks CAD cost only; got ${input.currency}`,
     );
-  const start = dayNumber(input.taxYearStart, 'tax year start');
-  const end = dayNumber(input.taxYearEnd, 'tax year end');
+  const start = dayNumber(
+    input.taxYearStart,
+    'tax year start',
+    'cca.taxYearInvalid',
+  );
+  const end = dayNumber(input.taxYearEnd, 'tax year end', 'cca.taxYearInvalid');
   const days = end - start;
   if (days < 1 || days > CCA_LONGEST_TAX_YEAR_DAYS)
     throw new CcaRefusal(
@@ -218,7 +227,7 @@ export function ccaPoolYear(
   const row = ccaClassFor(input.classId, input.taxYearStart, rows);
   nonNegative(input.openingUccMinor, 'opening UCC');
   const inYear = (day: string, what: string) => {
-    const at = dayNumber(day, what);
+    const at = dayNumber(day, what, 'cca.dayInvalid');
     if (at < start || at >= end)
       throw new CcaRefusal(
         'cca.dayOutsideTaxYear',
@@ -283,10 +292,14 @@ export function ccaPoolYear(
   const terminalLoss =
     !input.propertyRemainsAtYearEnd && undepreciated > 0n ? undepreciated : 0n;
   const ended = recapture > 0n || terminalLoss > 0n;
-  const maximumMinor =
+  // The allowance never exceeds what is left to depreciate, whatever the row's
+  // rate and factor (a 100% class under a 1.5 factor would otherwise go negative).
+  const allowance =
     ended || base.n <= 0n
       ? 0n
       : floorOf(mul(mul(base, decimal(row.rate)), shortYear));
+  const cap = undepreciated > 0n ? undepreciated : 0n;
+  const maximumMinor = allowance < cap ? allowance : cap;
 
   let claimMinor = maximumMinor;
   let claimSource: 'person' | 'maximum' = 'maximum';
