@@ -478,26 +478,31 @@ test(
             async () => {
               // Target access is gone: the mirror copies, it never re-reads.
               await context(client, observer);
-              const mirror = (
-                await client.query<{ id: string }>(
-                  `SELECT north_star_internal.ledger_write_entry($1,$2,'posting','{"civil":"2026-03-02"}','CAD',NULL,$3,$4) AS id`,
-                  [
-                    released,
-                    COMPANY,
-                    {
-                      reasonCode: 'openItem.void',
-                      sourceTypeId: 'northstar.test:entity.reversal',
-                      recordId: randomUUID(),
-                      sourceHeaderRevision: 1,
-                      sourceLineSetVersion: 0,
-                      ruleId: 'northstar.test:rule.mirror',
-                      ruleVersion: 1,
-                    },
-                    entry,
-                  ],
-                )
-              ).rows[0]!.id;
-              await context(client, principalId);
+              let mirror: string;
+              try {
+                mirror = (
+                  await client.query<{ id: string }>(
+                    `SELECT north_star_internal.ledger_write_entry($1,$2,'posting','{"civil":"2026-03-02"}','CAD',NULL,$3,$4) AS id`,
+                    [
+                      released,
+                      COMPANY,
+                      {
+                        reasonCode: 'openItem.void',
+                        sourceTypeId: 'northstar.test:entity.reversal',
+                        recordId: randomUUID(),
+                        sourceHeaderRevision: 1,
+                        sourceLineSetVersion: 0,
+                        ruleId: 'northstar.test:rule.mirror',
+                        ruleVersion: 1,
+                      },
+                      entry,
+                    ],
+                  )
+                ).rows[0]!.id;
+              } finally {
+                await context(client, principalId);
+              }
+
               assert.deepEqual(
                 (await stored(mirror)).map((l) => l.set_id),
                 original.map((l) => l.set_id),
