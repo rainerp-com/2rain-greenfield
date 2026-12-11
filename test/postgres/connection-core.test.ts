@@ -178,7 +178,10 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
           ($4,'projectionManifest','fixture','application/vnd.northstar.canonical+json',convert_to('{}','UTF8'),2)`,
           [releaseContentHash, chunkHash, storageChunk, manifestHash],
         );
-        const releases = new Map<string, { releaseId: string; pointer: { pointer_id: string; fence: string } }>();
+        const releases = new Map<
+          string,
+          { releaseId: string; pointer: { pointer_id: string; fence: string } }
+        >();
         for (const tenant of [t1, t2]) {
           const releaseId = randomUUID(),
             revision = randomUUID();
@@ -479,8 +482,8 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
             const added = after.filter((fact) => !prior.has(fact));
             const strange = added.filter(
               (fact) =>
-                !fact.startsWith('acl north_star_module.test_') &&
-                !/(connection|webhook)/.test(fact) ||
+                (!fact.startsWith('acl north_star_module.test_') &&
+                  !/(connection|webhook)/.test(fact)) ||
                 /^acl platform\.(?!connection|webhook)/.test(fact),
             );
             assert.deepEqual(strange, [], 'only connection objects were added');
@@ -1172,6 +1175,447 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
                 );
               },
               false,
+            );
+          },
+        );
+
+        // Review fix round (INT-1a-review findings 1-10).
+        const link = (
+          scope: Scope,
+          external: string,
+          record: string,
+          rank: number | null,
+          digest: string | null,
+          invocation: string | null = null,
+          keep = false,
+        ) =>
+          q(
+            runtime,
+            scope,
+            'SELECT platform.connection_link_apply($1,$2,$3,$4,$5,$6,$7,$8,NULL,$9) AS v',
+            [
+              companyA,
+              conn,
+              'customer',
+              external,
+              ENTITY,
+              record,
+              rank,
+              digest,
+              invocation,
+            ],
+            keep,
+          );
+
+        await t.test(
+          'fix 1: an external object at its own revision never links a second record',
+          async () => {
+            await refused(
+              link(A, 'C-1', await customer(companyA), 1, hex('c1')),
+              /link\.duplicateExternal/,
+              'the same external object at the same revision linked a second record',
+            );
+          },
+        );
+
+        await t.test(
+          'fix 3: the link write never skips its permission check',
+          async () => {
+            await refused(
+              link(
+                { t: t1, e: env, p: '' },
+                'C-NP',
+                await customer(companyA),
+                1,
+                hex('np'),
+                randomUUID(),
+              ),
+              /connection\.denied/,
+              'a session with no principal wrote a link',
+            );
+            // A connection whose service principal holds no membership in the company.
+            const stranger = randomUUID();
+            await q(
+              runtime,
+              A,
+              'SELECT platform.connection_set_service_principal($1,$2,$3,$4)',
+              [
+                companyA,
+                conn,
+                stranger,
+                (
+                  await one<{ r: string }>(
+                    runtime,
+                    A,
+                    'SELECT revision AS r FROM platform.connection_list($1) WHERE connection_id=$2',
+                    [companyA, conn],
+                  )
+                ).r,
+              ],
+            );
+            try {
+              await refused(
+                link(
+                  { t: t1, e: env, p: stranger },
+                  'C-ST',
+                  await customer(companyA),
+                  1,
+                  hex('st'),
+                  randomUUID(),
+                ),
+                /connection\.denied/,
+                'a service principal with no membership in the company wrote a link',
+              );
+            } finally {
+              await q(
+                runtime,
+                A,
+                'SELECT platform.connection_set_service_principal($1,$2,$3,$4)',
+                [
+                  companyA,
+                  conn,
+                  service,
+                  (
+                    await one<{ r: string }>(
+                      runtime,
+                      A,
+                      'SELECT revision AS r FROM platform.connection_list($1) WHERE connection_id=$2',
+                      [companyA, conn],
+                    )
+                  ).r,
+                ],
+              );
+            }
+          },
+        );
+
+        const propose = (
+          rulesJson: unknown,
+          fields: (string | null)[],
+          id = mapping,
+        ) =>
+          q<{ r: number }>(
+            runtime,
+            A,
+            "SELECT platform.connection_mapping_propose($1,$2,$3,'customer',$4,$5,$6,$7) AS r",
+            [
+              companyA,
+              conn,
+              id,
+              ENTITY,
+              JSON.stringify(rulesJson),
+              'a'.repeat(64),
+              fields,
+            ],
+          );
+        await t.test(
+          'fix 2: a mapping rule missing a key or meeting a NULL field is refused',
+          async () => {
+            for (const [rulesJson, fields, what] of [
+              [[{ converter: 'text' }], ['f.name'], 'no source and no target'],
+              [[{ source: 'a', converter: 'text' }], ['f.name'], 'no target'],
+              [
+                [{ source: 'a', target: 'f.secret', converter: 'text' }],
+                ['f.name', null],
+                'a NULL listed field',
+              ],
+              [[{ source: 'a', target: 'f.name' }], ['f.name'], 'no converter'],
+            ] as const)
+              await refused(
+                propose(rulesJson, [...fields]),
+                /mapping\.expressionRefused/,
+                `a rule with ${what} was accepted`,
+              );
+          },
+        );
+
+        await t.test(
+          'fix 6: confirming an older revision never moves the head back',
+          async () => {
+            const m = randomUUID();
+            const r1 = (
+              await propose(
+                [{ source: 'a', target: 'f.name', converter: 'text' }],
+                ['f.name'],
+                m,
+              )
+            )[0]!.r;
+            const r2 = (
+              await propose(
+                [{ source: 'b', target: 'f.name', converter: 'text' }],
+                ['f.name'],
+                m,
+              )
+            )[0]!.r;
+            await q(
+              runtime,
+              A,
+              'SELECT platform.connection_mapping_confirm($1,$2,$3)',
+              [companyA, m, r2],
+            );
+            await refused(
+              q(
+                runtime,
+                A,
+                'SELECT platform.connection_mapping_confirm($1,$2,$3)',
+                [companyA, m, r1],
+              ),
+              /mapping\.olderThanHead/,
+              'confirming an older revision moved the head back',
+            );
+          },
+        );
+
+        await t.test(
+          'fix 4: a finished run is final and holds only its own items',
+          async () => {
+            const done = (
+              await one<{ id: string }>(
+                worker,
+                W1,
+                "SELECT platform.connection_run_open($1,$2,'sync',NULL,false) AS id",
+                [companyA, conn],
+              )
+            ).id;
+            assert.equal(
+              (
+                await one<{ v: string }>(
+                  worker,
+                  W1,
+                  'SELECT platform.connection_run_finish($1,$2) AS v',
+                  [companyA, done],
+                )
+              ).v,
+              'complete',
+            );
+            await refused(
+              q(
+                worker,
+                W1,
+                'SELECT * FROM platform.connection_item_put($1,$2,$3,$4,$5,$6,1,$7,$8,$9)',
+                [
+                  companyA,
+                  conn,
+                  done,
+                  'inbound',
+                  'customer',
+                  'R-LATE',
+                  hex('late'),
+                  hex('late-key'),
+                  '{}',
+                ],
+              ),
+              /run\.finished/,
+              'an item joined a finished run',
+            );
+            const second = await add(A, companyA, 'fake-files', null);
+            await activate(A, companyA, second);
+            const open = (
+              await one<{ id: string }>(
+                worker,
+                W1,
+                "SELECT platform.connection_run_open($1,$2,'sync',NULL,false) AS id",
+                [companyA, conn],
+              )
+            ).id;
+            await refused(
+              q(
+                worker,
+                W1,
+                'SELECT * FROM platform.connection_item_put($1,$2,$3,$4,$5,$6,1,$7,$8,$9)',
+                [
+                  companyA,
+                  second,
+                  open,
+                  'inbound',
+                  'customer',
+                  'R-OTHER',
+                  hex('other'),
+                  hex('other-key'),
+                  '{}',
+                ],
+              ),
+              /run\.finished/,
+              "an item joined another connection's run",
+            );
+            const money = (
+              await one<{ id: string }>(
+                worker,
+                W1,
+                "SELECT platform.connection_run_open($1,$2,'import',NULL,true) AS id",
+                [companyA, conn],
+              )
+            ).id;
+            assert.equal(
+              (
+                await one<{ v: string }>(
+                  worker,
+                  W1,
+                  'SELECT platform.connection_run_finish($1,$2) AS v',
+                  [companyA, money],
+                )
+              ).v,
+              'held',
+              'a money run with no reconciliation pair completed',
+            );
+          },
+        );
+
+        await t.test('fix 4: a run with a pending item is held', async () => {
+          const r = (
+            await one<{ id: string }>(
+              worker,
+              W1,
+              "SELECT platform.connection_run_open($1,$2,'sync',NULL,false) AS id",
+              [companyA, conn],
+            )
+          ).id;
+          await q(
+            worker,
+            W1,
+            'SELECT * FROM platform.connection_item_put($1,$2,$3,$4,$5,$6,1,$7,$8,$9)',
+            [
+              companyA,
+              conn,
+              r,
+              'inbound',
+              'customer',
+              'R-PEND',
+              hex('pend'),
+              hex('pend-key'),
+              '{}',
+            ],
+          );
+          assert.equal(
+            (
+              await one<{ v: string }>(
+                worker,
+                W1,
+                'SELECT platform.connection_run_finish($1,$2) AS v',
+                [companyA, r],
+              )
+            ).v,
+            'held',
+            'a run with a pending item completed',
+          );
+        });
+
+        await t.test(
+          'fix 7: an object with no revision rank is never re-queued once linked',
+          async () => {
+            const rows = await q<{ state: string; reason_code: string }>(
+              worker,
+              W1,
+              'SELECT state,reason_code FROM platform.connection_item_put($1,$2,NULL,$3,$4,$5,NULL,NULL,$6,$7)',
+              [
+                companyA,
+                conn,
+                'inbound',
+                'customer',
+                'C-1',
+                hex('c1-norank'),
+                '{}',
+              ],
+              false,
+            );
+            assert.deepEqual(
+              rows.map((r) => [r.state, r.reason_code]),
+              [['skipped', 'link.alreadyImported']],
+              'a linked object with no revision rank was queued again',
+            );
+          },
+        );
+
+        await t.test(
+          'fix 8: the same revision with another body is a held conflict',
+          async () => {
+            await refused(
+              link(A, 'C-1', recordA, 1, hex('c1-other-body')),
+              /link\.revisionConflict/,
+              'an equal revision with a different body was applied',
+            );
+            const rows = await q<{ state: string; reason_code: string }>(
+              worker,
+              W1,
+              'SELECT state,reason_code FROM platform.connection_item_put($1,$2,NULL,$3,$4,$5,1,$6,$7,$8)',
+              [
+                companyA,
+                conn,
+                'inbound',
+                'customer',
+                'C-1',
+                hex('c1-other-body'),
+                hex('c1-conflict-key'),
+                '{}',
+              ],
+              false,
+            );
+            assert.deepEqual(
+              rows.map((r) => [r.state, r.reason_code]),
+              [['held', 'link.revisionConflict']],
+            );
+          },
+        );
+
+        await t.test(
+          'fix 8: the secret read checks the worker login itself',
+          async () => {
+            // Even with the grant, a session that is not the worker is refused.
+            await admin.query('BEGIN');
+            try {
+              await admin.query(
+                'GRANT EXECUTE ON FUNCTION platform.connection_secret_read(uuid,uuid,text) TO north_star_runtime',
+              );
+              await admin.query('SET LOCAL ROLE north_star_runtime');
+              await admin.query(
+                "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+                [t1, env, manager],
+              );
+              await assert.rejects(
+                admin.query(
+                  "SELECT * FROM platform.connection_secret_read($1,$2,'token')",
+                  [companyA, conn],
+                ),
+                /connection\.denied/,
+                'a session other than the worker opened a secret',
+              );
+            } finally {
+              await admin.query('ROLLBACK');
+            }
+          },
+        );
+
+        await t.test(
+          'fix 10: a link binds a record of its own company only',
+          async () => {
+            await refused(
+              link(
+                A,
+                'C-OTHER-CO',
+                await customer(companyB),
+                1,
+                hex('oc'),
+                null,
+                true,
+              ),
+              /link\.recordOtherCompany/,
+              "company A's connection linked company B's record",
+            );
+            await refused(
+              link(A, 'C-NOWHERE', randomUUID(), 1, hex('nw'), null, true),
+              /link\.recordUnknown/,
+              'a link named a record that does not exist',
+            );
+          },
+        );
+
+        await t.test(
+          'fix 10: activation needs the decision proof outside the demo',
+          () => {
+            assert.match(
+              unproved,
+              /connection\.activationNeedsProof/,
+              'a connection activated with no decision proof',
             );
           },
         );
