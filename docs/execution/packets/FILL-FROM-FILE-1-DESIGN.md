@@ -1,6 +1,6 @@
 # FILL-FROM-FILE-1-DESIGN — a "Fill from file" button on every form: the AI reads PDFs, spreadsheets and photos and proposes values; a person saves
 
-Status: DRAFT (design; needs a design read)
+Status: AMENDED (design read applied)
 CI tier: none (docs only)
 
 - Design: [`docs/design-notes/FILL-FROM-FILE.md`](../../design-notes/FILL-FROM-FILE.md). No product code, no migration written, no PR, no CI dispatched.
