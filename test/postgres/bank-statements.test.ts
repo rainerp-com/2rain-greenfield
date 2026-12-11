@@ -596,6 +596,17 @@ test(
                 gateway.suggest(reader, COMPANY, s.statementId, 1),
                 'bank.unavailable',
               );
+              const match = await gateway.confirm(
+                a,
+                COMPANY,
+                s.statementId,
+                1,
+                [{ entryId: entry, lineNumber: 1 }],
+              );
+              await refused(
+                gateway.unmatch(reader, COMPANY, match, 'wrong'),
+                'bank.unavailable',
+              );
             },
           );
 
@@ -691,10 +702,6 @@ test(
               await refused(
                 gateway.unmatch(a, COMPANY, match, ' '),
                 'bank.reasonRequired',
-              );
-              await refused(
-                gateway.unmatch(reader, COMPANY, match, 'wrong'),
-                'bank.unavailable',
               );
               await gateway.unmatch(a, COMPANY, match, 'wrong deposit');
               await refused(

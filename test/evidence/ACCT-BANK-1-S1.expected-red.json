@@ -1,0 +1,159 @@
+{
+  "version": 1,
+  "packet": "ACCT-BANK-1-S1",
+  "entries": [
+    {
+      "name": "bank-company-lines",
+      "claim": "A company grant lists that company's statement lines only.",
+      "file": "db/migrations/0138_bank_statements.sql",
+      "original": "WHERE (l.tenant_id, l.environment_id, l.company_id) = (t, e, company)",
+      "replacement": "WHERE (l.tenant_id, l.environment_id) = (t, e) AND company IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/bank-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-statements.test.ts",
+          "name": "another company's statement lines are never listed",
+          "expected": "another company's statement line was listed"
+        }
+      ]
+    },
+    {
+      "name": "bank-company-candidates",
+      "claim": "Suggestions never offer another company's journal line, even on the same account id.",
+      "file": "db/migrations/0138_bank_statements.sql",
+      "original": "WHERE (gl.tenant_id, gl.environment_id, gl.company_id, gl.account_id, gl.currency_code) = (t, e, company, bound, s.currency_code)",
+      "replacement": "WHERE (gl.tenant_id, gl.environment_id, gl.account_id, gl.currency_code) = (t, e, bound, s.currency_code)",
+      "test": {
+        "files": ["test/postgres/bank-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-statements.test.ts",
+          "name": "another company's journal lines are never offered",
+          "expected": "another company's entry was offered"
+        }
+      ]
+    },
+    {
+      "name": "bank-company-confirm",
+      "claim": "A confirmed match names only journal lines of its own company.",
+      "file": "db/migrations/0138_bank_statements.sql",
+      "original": "WHERE gl.company_id = company AND gl.account_id = bound",
+      "replacement": "WHERE gl.account_id = bound",
+      "test": {
+        "files": ["test/postgres/bank-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-statements.test.ts",
+          "name": "a confirmation refuses another company's journal line",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bank-grant",
+      "claim": "Importing, suggesting, confirming and ending a match need the bank grant in that company.",
+      "file": "db/migrations/0138_bank_statements.sql",
+      "original": "IF NOT north_star_internal.ledger_may(company, permission, 'northstar.ledger:capability.bank_statements')",
+      "replacement": "IF company IS NULL AND north_star_internal.ledger_may(company, permission, 'northstar.ledger:capability.bank_statements')",
+      "test": {
+        "files": ["test/postgres/bank-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-statements.test.ts",
+          "name": "importing and matching need their own grant in that company",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bank-duplicate-file",
+      "claim": "A file digest is stored as at most one statement per company, also when reserved twice.",
+      "file": "db/migrations/0138_bank_statements.sql",
+      "original": "CONSTRAINT ledger_bank_statements_one_file UNIQUE (tenant_id, environment_id, company_id, file_sha256),",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bank-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-statements.test.ts",
+          "name": "two reservations of one file still store one statement",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bank-repeated-line",
+      "claim": "A line repeating one of an earlier statement of the bank account is flagged, not dropped and not hidden.",
+      "file": "db/migrations/0138_bank_statements.sql",
+      "original": "LIMIT 1) prior ON true;",
+      "replacement": "LIMIT 1) prior ON false;",
+      "test": {
+        "files": ["test/postgres/bank-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-statements.test.ts",
+          "name": "a line repeating one of an earlier statement is flagged, not dropped",
+          "expected": "a repeated line was not flagged"
+        }
+      ]
+    },
+    {
+      "name": "bank-one-live-journal-line",
+      "claim": "A journal line is in at most one live match.",
+      "file": "db/migrations/0138_bank_statements.sql",
+      "original": "CREATE UNIQUE INDEX ledger_bank_match_lines_live",
+      "replacement": "CREATE INDEX ledger_bank_match_lines_live",
+      "test": {
+        "files": ["test/postgres/bank-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-statements.test.ts",
+          "name": "a journal line is in at most one live match",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bank-one-live-statement-line",
+      "claim": "A statement line is in at most one live match.",
+      "file": "db/migrations/0138_bank_statements.sql",
+      "original": "CREATE UNIQUE INDEX ledger_bank_matches_live_line",
+      "replacement": "CREATE INDEX ledger_bank_matches_live_line",
+      "test": {
+        "files": ["test/postgres/bank-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-statements.test.ts",
+          "name": "a statement line is in at most one live match, until a person ends it",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bank-exact-sum",
+      "claim": "A match is confirmed only when its journal lines sum exactly to the statement line.",
+      "file": "db/migrations/0138_bank_statements.sql",
+      "original": "IF total <> abs(s.amount) THEN",
+      "replacement": "IF total > abs(s.amount) THEN",
+      "test": {
+        "files": ["test/postgres/bank-statements.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-statements.test.ts",
+          "name": "one deposit matches several journal lines only at the exact sum",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    }
+  ]
+}
