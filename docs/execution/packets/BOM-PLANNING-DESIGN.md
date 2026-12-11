@@ -30,7 +30,7 @@ orders and work orders when a person confirms. The planner is fenced by the dige
 - Phase-like work stays a linked record; line tables still do not nest (ROLLUPS §5); the self-link is on the line.
 - The planner runs on read, with no stored run; a digest fences the press (note D11).
 - Valuation is not designed here; seams with INV-VALUATION are named in note §11. The receipt of a made item (BOM-8) is outside this split.
-- MFG-AUDIT-1 and INV-VALUATION-DESIGN were not pushed at writing (checked at start and finish); the design read maps them.
+- MFG-GAPS (MFG-AUDIT-1 `cc55d8d02`) is mapped row by row in note §1.1. The production seam with INV-VALUATION `2dd62ca90` (`declareProduction`) is in §11.
 
 ## Packet split (note §9)
 
@@ -38,7 +38,7 @@ BOM-1 fill member (1 d, —) · BOM-2 append + round up (0.5-1 d, BOM-1) · BOM-
 fill (1 d, BOM-2 + BOM-3) · BOM-5 item flow (1 d, —) · BOM-6 plan read + item lead time/supplier (1-1.5 d, BOM-3 +
 BOM-5, mount chain) · BOM-7 plan draft (1 d, BOM-6 + BOM-1). Wave 1: BOM-1, BOM-3 and BOM-5 in parallel. None needs a SQL
 migration. None is in the Critical set, but BOM-6 rebuilds the release lineage. Named seam outside this split: BOM-8,
-the receipt of a made item (Critical).
+the receipt of a made item, which is INV-VALUATION P9 (Critical).
 
 ## Controls
 

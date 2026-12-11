@@ -9,9 +9,11 @@ Inputs read: `AGENTS.md`, `mission-cadence` (there is no separate design skill; 
 PARTS-FROM-STOCK-DESIGN are the pattern followed), plan §1 (launch exclusions, l.268-279), §12.6 (replenishment
 suggestions, l.3466), §12.7 (Work Order pack), §12.9 (manufacturing/BOM in N6); `ledger.md`; design notes ROLLUPS,
 PARTS-FROM-STOCK, X5-DOCGEN, LINKED-STEP; packets X29-S1-LINE-FILL, REPLENISHMENT, VALUATION; the FAB-PROJECT-GAPS audit
-on `origin/packet/FAB-GAPS-3-S1` `56c3781fd`. **Not available when written:** `packet/MFG-AUDIT-1` and
-`packet/INV-VALUATION-DESIGN` were not pushed (checked by `git ls-remote` at start and at finish). §11 names the seams
-both must meet; when MFG-AUDIT-1 lands, its rows are mapped onto §9's packets by the design read, not by this note.
+on `origin/packet/FAB-GAPS-3-S1` `56c3781fd`; **MFG-GAPS** (`docs/execution/audits/MFG-GAPS.md` on
+`origin/packet/MFG-AUDIT-1` `cc55d8d02`, 52 steps, same base) and **INV-VALUATION** (`docs/design-notes/INV-VALUATION.md`
+on `origin/packet/INV-VALUATION-DESIGN` `2dd62ca90`). Both were pushed while this note was being written and were
+re-fetched before it was finished. §1.1 maps every MFG-GAPS row this design closes, and §11 names the seams with
+INV-VALUATION.
 
 **Owner direction (2026-12-11, binding).** NetSuite level for small and mid businesses within about a week; building
 blocks, not features (generic, usable from Customize, no one-off screens); AI capability first.
@@ -70,6 +72,21 @@ The assistant can do each of these, because each is a Semantic Query or Semantic
 owner cannot reach it (no member, form or drafter entry), it refuses a non-empty target, and it is one level. Block 3
 exists for the first-party documents only: a Customize-built work order's parts are invisible to *committed*, and its
 output is invisible to *on order*. Blocks 2 and 4 do not exist.
+
+### 1.1 MFG-GAPS rows (MFG-AUDIT-1), and which packet closes each
+
+| MFG-GAPS step (audit block) | What the owner tried | Closed by |
+| --- | --- | --- |
+| C06 (1), C05 (1, 2) | Fill Materials from the BOM × quantity ÷ batch (probe `declareLineFill`, the name this note uses) | BOM-1 |
+| A08 (1) | Explode every level (probe `declareLineExpansion`) | BOM-3 + BOM-4 (`declareStructure` + `depth: 'all'`) |
+| A06 | A component line links its sub-assembly's BOM | works today. BOM-3 adds the acyclic rule it lacks |
+| A07 (2), A03 (2) | A sub-assembly line costs its own BOM's total; unit cost from the item's standard cost | BOM-3 roll-up (`rollUp` with `itemField` leaf, recursive). The general "read through a link" stays G16-LINKED-READS (audit block 2) |
+| A05 (4) | The item's default BOM as a link on the built-in item | not needed: BOM-3 puts `makes` + `isDefault` on the tenant list (a tenant→Item link works today), D8 |
+| F02 (11) | Released work orders count as demand (probe `declareLineDemand`) | BOM-5 (`declareItemFlow`, demand) |
+| F01 (11) | Material line shows short = required − on hand | partly: BOM-5 shows it per item on the Buying worklist and Stock by item. The per-line figure needs a linked read of on hand (G16 slice 2/3), so it is a seam, not this split |
+| F03 (3) | Work order raises a built-in purchase order | BOM-7 drafts built-in POs from the plan through `purchase_order_create`. A per-record Raise into a built-in target stays X5 (audit block 3) |
+| E03, E04, F08, P05 (7) | The finished product goes into stock | INV-VALUATION P9 `declareProduction` (its B4); BOM-8 below is that packet, not a second design |
+| C02, C03, C03b, E05 (3); B02 (5); D01-D02 (6); C04, E01 (8); D01a (9); D04 (10); G01-G06 (12) | built-in sources, line side fields, take on a move or with cost, totals beside capabilities, approval order, hours, books | outside this split (owners named in MFG-GAPS) |
 
 ## 2. The blocks (one general form each, rule 17)
 
@@ -365,10 +382,10 @@ touches `list-declarations.ts` and `schemas.ts`. Wave 2: BOM-2 (after BOM-1), th
 parallel with BOM-6 (after BOM-3 + BOM-5; it touches the catalog definition, so it runs alone on the mount chain).
 Wave 3: BOM-7. Critical path BOM-3 → BOM-6 → BOM-7: about 3.5 lane-days. All seven: about 7 lane-days.
 
-**Not in this split (named seam, §11):** **BOM-8 BUILD-RECEIPT**: a work order receives its finished item into stock
-(a `produce` effect beside issue/return in `document-posting-schema.ts:38-72`), Critical (posting kernel,
-`inventory-posting-service.ts`), cost from INV-VALUATION. Planning works without it (a make draft is supply by
-quantity), but a manufacturer cannot finish a build until it lands (D18).
+**Not in this split (named seam, §11):** **BOM-8 = INV-VALUATION P9 INV-PRODUCE-1** (`declareProduction`): a work
+order issues its components to WIP and receives its finished item from WIP. It is Critical (posting kernel), and its
+place in the kernel chain is set by INV-VALUATION §8. Planning works without it, because a make draft counts as supply
+by quantity. A manufacturer cannot finish a build until it lands (D18).
 
 ## 10. Tests: oracles and expected-red controls
 
@@ -413,13 +430,22 @@ Expected-red controls (one per silent-harm claim; manifest `test/evidence/<packe
 
 ## 11. Seams with parallel work (named, not designed)
 
-- **INV-VALUATION** (design in parallel, not pushed when written). Seams: (a) B2 roll-up leaf "average cost" — v1 reads
-  a stored field or standard cost only; a `leaf: { kind: 'averageCost' }` is added by whoever owns valuation, behind
-  its permission ruling (ROLLUPS Q3). (b) BOM-8's produce effect: the finished item's unit cost = issued components
-  (`documentStock/v3` with cost) + labour, a valuation rule. (c) Planning never reads money except standard cost for a
-  PO line default (REPLENISHMENT "PC"). Nothing here writes `inventory_cost_components`.
-- **MFG-AUDIT-1** (running; not pushed at writing). Its refused rows map onto BOM-1..8 at the design read; anything it
-  finds outside B1-B4 (routings, work centres, capacity) is not in this split.
+- **INV-VALUATION** (`INV-VALUATION.md` on `packet/INV-VALUATION-DESIGN`). Seams:
+  (a) **Production.** Its B4 `declareProduction` (record, planned-quantity field, component-line relation, output-line
+  relation, close transition) is the only writer of WIP and finished stock. BOM-5's `make` flow names the same record,
+  and must name the same planned-quantity field and component lines. The rule: when a record type has
+  `declareProduction`, apply refuses a `declareItemFlow` on it that disagrees, and BOM-6 reads production's component
+  lines as demand and its planned output as supply. `declareItemFlow` stays for records that are not production
+  (jobs, repair orders, rentals). The design read checks this pairing.
+  (b) **Roll-up leaf cost.** v1 reads a line field or standard cost. An `averageCost` leaf reads INV-VALUATION's B8
+  valuation reads behind its `inventory.cost.read` permission (its D11). If D11 also puts **standard cost** behind
+  that permission, BOM-3's `itemField` leaf on a standard cost field inherits it, and the roll-up is withheld from
+  others (I6), not shown at zero.
+  (c) **Method.** Planning is quantity only. It never reads moving average or FIFO, and the only money it touches is
+  the standard cost that defaults a PO line, as today. Nothing here writes cost facts, WIP facts or journals.
+  (d) **Kernel chain.** BOM-1..7 touch no kernel file, so they run in parallel with INV-VALUATION's chain. BOM-8 is
+  its P9.
+- **MFG-AUDIT-1**: mapped in §1.1. Outside B1-B4 (routings, work centres, capacity, the money side) is not in this split.
 - **PARTS-FROM-STOCK**: B3 `settled: lineStock` reads its slips (taken − returned); stock still leaves only by its
   person-confirmed take.
 - **X5-DOCGEN**: B4 make drafts use the same create-through-the-target's-op route; a Phase can still Raise a work order
@@ -450,7 +476,7 @@ Expected-red controls (one per silent-harm claim; manifest `test/evidence/<packe
 | D15 | Lot sizing | Lot-for-lot, or up to "Reorder up to" when set; minimum and multiple later. |
 | D16 | Safety stock | The reorder point is the floor the plan keeps above. |
 | D17 | Assistant autonomy | Read and propose freely; drafting needs the person's yes; no unattended runs. |
-| D18 | Receiving the made item (BOM-8) | Charter after INV-VALUATION's design: quantity first is allowed (unvalued inflow, ADR-0067), cost when the seam lands. |
+| D18 | Receiving the made item (BOM-8) | Build it as INV-VALUATION P9 `declareProduction`, not as a second stock block here. Planning ships first on quantity. |
 | D19 | Plan sequencing (§12.9 puts BOM in N6) | Accept the owner's 2026-12-11 direction; the loop condition is met. |
 | D20 | Per-location planning | Company level in v1; per-location reorder points stay deferred (REPLENISHMENT). |
 
