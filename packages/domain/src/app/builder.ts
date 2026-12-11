@@ -401,6 +401,11 @@ export function composedApplicationDefinition(): Record<string, unknown> {
     ...stockCountWorkspaceQueries(APPLICATION_NAMESPACE, moduleQueries),
   ];
 
+  // Rules a module declares for its own writes (BOM-6a: lead time).
+  const moduleFormulaRules = definitions.flatMap((definition) =>
+    Array.isArray(definition.formulaRules) ? definition.formulaRules : [],
+  );
+
   const application = withDeclaredLists({
     assertions: merged(definitions, 'assertions'),
     resolvedValues: salesResolvedValues(APPLICATION_NAMESPACE, {
@@ -422,6 +427,9 @@ export function composedApplicationDefinition(): Record<string, unknown> {
     ],
     entities: merged(definitions, 'entities'),
     fields: merged(definitions, 'fields'),
+    ...(moduleFormulaRules.length > 0
+      ? { formulaRules: moduleFormulaRules }
+      : {}),
     hashAlgorithm: 'sha256',
     impactAnalyses: [],
     kind: 'applicationPackageRevision',

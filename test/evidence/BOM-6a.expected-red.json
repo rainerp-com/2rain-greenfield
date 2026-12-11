@@ -55,6 +55,60 @@
           "expected": "'declaredDefault'"
         }
       ]
+    },
+    {
+      "name": "bom-6a-standalone-catalog-has-no-planning-read",
+      "claim": "The standalone Catalog (planning off) mounts no planning read.",
+      "file": "packages/domain/src/catalog/definition.ts",
+      "original": "      ...(planning\n        ? [planningQuery(definitionIds, entityIds.item, planningFields)]\n        : []),\n",
+      "replacement": "      ...[planningQuery(definitionIds, entityIds.item, planningFields)],\n",
+      "test": {
+        "files": ["test/unit/catalog-planning-fields.test.ts"],
+        "namePattern": "^the standalone Catalog mounts neither field, and planning without the reorder levels is refused$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/catalog-planning-fields.test.ts",
+          "name": "the standalone Catalog mounts neither field, and planning without the reorder levels is refused",
+          "expected": "item_planning_list"
+        }
+      ]
+    },
+    {
+      "name": "bom-6a-negative-lead-time-refused",
+      "claim": "A negative lead time is refused by name on create and update.",
+      "file": "packages/domain/src/catalog/definition.ts",
+      "original": "      `${ids.namespace}:operation.item_update`,\n    ],\n    trigger",
+      "replacement": "    ],\n    trigger",
+      "test": {
+        "files": ["test/unit/catalog-planning-fields.test.ts"],
+        "namePattern": "^a negative lead time is refused by name on item create and update; the supplier is a declared Party reference$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/catalog-planning-fields.test.ts",
+          "name": "a negative lead time is refused by name on item create and update; the supplier is a declared Party reference",
+          "expected": "item_update"
+        }
+      ]
+    },
+    {
+      "name": "bom-6a-supplier-is-a-party-reference",
+      "claim": "The preferred supplier is declared a reference to a Party record.",
+      "file": "packages/domain/src/app/record-references.ts",
+      "original": "    'item_preferred_supplier_id',\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/catalog-planning-fields.test.ts"],
+        "namePattern": "^a negative lead time is refused by name on item create and update; the supplier is a declared Party reference$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/catalog-planning-fields.test.ts",
+          "name": "a negative lead time is refused by name on item create and update; the supplier is a declared Party reference",
+          "expected": "party"
+        }
+      ]
     }
   ]
 }

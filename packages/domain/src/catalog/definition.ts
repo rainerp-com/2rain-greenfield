@@ -409,7 +409,8 @@ export function catalogModuleDefinition(
               },
             },
             // A party's record id, as the preferred location holds a
-            // location's: the planner drafts a buy to it first, else to the
+            // location's, declared a party reference for the assistant
+            // (record-references.ts): the planner drafts a buy to it first, else to the
             // last supplier.
             textField({
               entityId: entityIds.item,
@@ -626,6 +627,11 @@ export function catalogModuleDefinition(
         schemaVersion: version,
       },
     ],
+    // A lead time below zero is refused by name (BOM-6a); a stored one is
+    // never rewritten.
+    ...(planning
+      ? { formulaRules: [leadTimeNotNegativeRule(definitionIds)] }
+      : {}),
     normalizationProfileVersion,
     operations: [
       ...entityOperations(definitionIds, 'item', entityIds.item),
@@ -955,6 +961,45 @@ function requiredEnumField(
     reportable: true,
     schemaVersion: version,
     searchable: false,
+  };
+}
+
+function leadTimeNotNegativeRule(ids: CatalogIds): Record<string, unknown> {
+  const operand = (kind: 'field' | 'literal') =>
+    kind === 'field'
+      ? {
+          kind: 'field',
+          schemaVersion: version,
+          fieldId: ids.fieldIds.leadTimeDays,
+          select: 'value',
+        }
+      : {
+          kind: 'literal',
+          schemaVersion: version,
+          scalar: { kind: 'integer', value: '0' },
+        };
+  return {
+    kind: 'validationRule',
+    schemaVersion: version,
+    ruleId: `${ids.namespace}:validation.item_lead_time_not_negative`,
+    targetId: ids.entityIds.item,
+    boundOperationIds: [
+      `${ids.namespace}:operation.item_create`,
+      `${ids.namespace}:operation.item_update`,
+    ],
+    trigger: { kind: 'afterDefaultsOrChangedFields', schemaVersion: version },
+    absence: { kind: 'validationThreeValued', schemaVersion: version },
+    effect: 'refuse',
+    existingRecords: 'grandfather',
+    message: 'Lead time cannot be negative.',
+    fieldAnchors: [ids.fieldIds.leadTimeDays],
+    predicate: {
+      kind: 'comparison',
+      schemaVersion: version,
+      operator: 'greaterThanOrEqual',
+      left: operand('field'),
+      right: operand('literal'),
+    },
   };
 }
 

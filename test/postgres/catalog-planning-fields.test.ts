@@ -86,6 +86,26 @@ async function read(
   );
 }
 
+/** The refusal a write raised: its code, message and subject. */
+async function refusalOf(run: () => Promise<{ outcome: string }>) {
+  try {
+    const result = await run();
+    assert.fail(`the write was not refused: ${JSON.stringify(result)}`);
+  } catch (error) {
+    if (error instanceof assert.AssertionError) throw error;
+    const caught = error as {
+      code?: unknown;
+      message?: unknown;
+      subjectId?: unknown;
+    };
+    return {
+      code: String(caught.code ?? error),
+      message: String(caught.message ?? ''),
+      subject: String(caught.subjectId ?? ''),
+    };
+  }
+}
+
 async function update(
   fixture: Fixture,
   itemId: string,
@@ -162,20 +182,26 @@ test(
         Number(row.point),
       );
 
-      // Whole days only: a fraction is refused and nothing is written.
-      const fraction = await update(fixture, fixture.item, {
-        [LEAD_TIME]: '2.5',
-      }).catch((error: unknown) => error);
-      assert.ok(
-        !(
-          fraction &&
-          typeof fraction === 'object' &&
-          'outcome' in fraction &&
-          fraction.outcome === 'succeeded'
-        ),
-        'a fractional lead time was stored',
+      // Whole days only: a fraction is refused as an invalid field value,
+      // naming the lead time, and nothing is written.
+      const fraction = await refusalOf(() =>
+        update(fixture, fixture.item, { [LEAD_TIME]: '2.5' }),
       );
+      assert.equal(fraction.code, 'MODULE_FIELD_VALUE_INVALID');
+      assert.equal(fraction.subject, LEAD_TIME);
       assert.equal((await stored(fixture, fixture.item)).lead, '14');
+
+      // A negative lead time is refused by name and nothing is written.
+      const negative = await refusalOf(() =>
+        update(fixture, fixture.item, { [LEAD_TIME]: '-5' }),
+      );
+      assert.equal(negative.code, 'MODULE_VALIDATION_REFUSED');
+      assert.match(negative.message, /Lead time cannot be negative\./u);
+      assert.equal((await stored(fixture, fixture.item)).lead, '14');
+      // Zero days is a stated lead time, not a refusal.
+      const zero = await update(fixture, fixture.item, { [LEAD_TIME]: '0' });
+      assert.equal(zero.outcome, 'succeeded', JSON.stringify(zero));
+      assert.equal((await stored(fixture, fixture.item)).lead, '0');
 
       // Cleared, it is unstated again -- not zero.
       const cleared = await update(fixture, fixture.item, {

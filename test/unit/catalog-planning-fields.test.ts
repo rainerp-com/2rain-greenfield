@@ -18,6 +18,7 @@ const PLANNING_READ = `${ns}:query.item_planning_list`;
 type Row = Record<string, unknown>;
 const app = composedApplicationDefinition() as unknown as {
   fields: Row[];
+  formulaRules: Row[];
   queries: Row[];
 };
 const targetOf = (value: unknown) => (value as { targetId: string }).targetId;
@@ -39,7 +40,8 @@ test('only the planning read selects the lead time and the preferred supplier; n
   );
   // Nothing else in the authored app (surfaces, Lists, workspaces, Tasks,
   // defaults) names either field: two field definitions and two selections.
-  const text = JSON.stringify(app);
+  // (the lead time's own validation rule names it too: its own test below)
+  const text = JSON.stringify({ ...app, formulaRules: [] });
   for (const id of [LEAD_TIME, SUPPLIER])
     assert.equal(
       text.split(`"${id}"`).length - 1,
@@ -116,9 +118,39 @@ test('the standalone Catalog mounts neither field, and planning without the reor
   const plain = JSON.stringify(catalogModuleDefinition());
   assert.ok(!plain.includes('item_lead_time_days'));
   assert.ok(!plain.includes('item_preferred_supplier_id'));
-  assert.ok(!plain.includes('item_planning_get'));
+  assert.ok(!plain.includes('item_planning_list'));
   assert.throws(
     () => catalogModuleDefinition(undefined, { planning: true }),
     /catalog planning fields need the replenishment and extras options/u,
+  );
+});
+
+test('a negative lead time is refused by name on item create and update; the supplier is a declared Party reference', async () => {
+  const rule = app.formulaRules.find(
+    (candidate) =>
+      candidate.ruleId === `${ns}:validation.item_lead_time_not_negative`,
+  )!;
+  assert.ok(rule, 'the lead time rule is declared');
+  assert.equal(rule.message, 'Lead time cannot be negative.');
+  assert.equal(rule.effect, 'refuse');
+  assert.equal(rule.targetId, `${ns}:entity.item`);
+  assert.deepEqual(rule.boundOperationIds, [
+    `${ns}:operation.item_create`,
+    `${ns}:operation.item_update`,
+  ]);
+  assert.deepEqual(rule.fieldAnchors, [LEAD_TIME]);
+  const predicate = rule.predicate as Row;
+  assert.equal(predicate.operator, 'greaterThanOrEqual');
+  assert.deepEqual((predicate.right as Row).scalar, {
+    kind: 'integer',
+    value: '0',
+  });
+  const { referenceTargets } =
+    await import('../../packages/domain/src/app/record-references.js');
+  assert.equal(referenceTargets.get(SUPPLIER), `${ns}:entity.party`);
+  assert.equal(
+    (catalogModuleDefinition() as unknown as Row).formulaRules,
+    undefined,
+    'the standalone Catalog declares no rule',
   );
 });
