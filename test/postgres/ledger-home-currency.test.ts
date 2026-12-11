@@ -252,9 +252,13 @@ test(
         await t.test(
           'the owed company is set once by its owner, then frozen',
           async () => {
-            assert.equal(await set(twoCurrencies, 'CAD'), 'admitted');
+            assert.equal(
+              await set(twoCurrencies, 'USD'),
+              'admitted',
+              'the owner could not set the owed company its home currency',
+            );
             assert.deepEqual(await stored(twoCurrencies), {
-              home: 'CAD',
+              home: 'USD',
               owed: false,
             });
             assert.equal(await source(twoCurrencies), 'owner');

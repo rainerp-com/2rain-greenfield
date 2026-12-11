@@ -45,6 +45,11 @@
           "file": "test/postgres/ledger-home-currency.test.ts",
           "name": "the backfill records its values as backfilled, never as chosen by the owner",
           "expected": "a backfilled home currency reads as chosen by the owner"
+        },
+        {
+          "file": "test/postgres/ledger-home-currency.test.ts",
+          "name": "the owed company is set once by its owner, then frozen",
+          "expected": "the owner could not set the owed company its home currency"
         }
       ]
     },
