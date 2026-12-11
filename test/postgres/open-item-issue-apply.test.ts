@@ -24,7 +24,11 @@ import { previewPosting } from '../helpers/billing-drafts-world.js';
 import { migrationsDirectory } from '../helpers/customization-fixture.js';
 import {
   APPLICATION,
+  ISSUE_APPLY_RECEIPT,
+  ISSUE_RECEIPT,
   NOTE,
+  NOTE_DELIVERY,
+  NOTE_PART,
   RECEIPT,
   applied as appliedField,
   note,
@@ -146,10 +150,27 @@ async function bench(
     }
   }
   const counter = payable ? role('expense') : role('revenue');
-  /** A draft fee note or receipt; lines are [amount, role, stock?]. */
+  /** A shared Part or Delivery record a fee note line may link to. */
+  const linked = async (kind: 'part' | 'delivery') => {
+    const recordId = randomUUID();
+    await ok(
+      world.invoke(`custom_${kind}_create`, {
+        recordId,
+        values: { [`${ns}field.custom_${kind}_name`]: kind },
+        relations: {},
+      }),
+    );
+    return recordId;
+  };
+  /** A draft fee note or receipt; lines are [amount, role, stock?, links?]. */
   const draft = async (
     kind: 'receipt' | 'fee_note',
-    lines: readonly (readonly [string, string | null, boolean?])[],
+    lines: readonly (readonly [
+      string,
+      string | null,
+      boolean?,
+      { part?: string; delivery?: string }?,
+    ])[],
     company: string = COMPANY,
   ) => {
     const field = (suffix: string) => `${ns}field.custom_${kind}_${suffix}`;
@@ -169,7 +190,7 @@ async function bench(
     );
     const ids: { recordId: string; revision: number }[] = [];
     if (kind === 'fee_note')
-      for (const [amount, chosen, stock] of lines) {
+      for (const [amount, chosen, stock, links] of lines) {
         const id = randomUUID();
         await ok(
           world.invoke(`custom_${kind}_lines_create`, {
@@ -183,6 +204,10 @@ async function bench(
             },
             relations: {
               [`${ns}relation.custom_${kind}_lines_parent`]: recordId,
+              ...(links?.part !== undefined && { [NOTE_PART]: links.part }),
+              ...(links?.delivery !== undefined && {
+                [NOTE_DELIVERY]: links.delivery,
+              }),
             },
           }),
         );
@@ -309,9 +334,50 @@ async function bench(
       )
     ).rows;
   };
+  /** The record's posting facts and digest, its rule's counter-role keys dropped. */
+  const postingFacts = async (
+    recordId: string,
+    company: string,
+    drop: readonly string[],
+  ) => {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+        scope,
+      );
+      return (
+        await client.query<{
+          facts: { lines: Record<string, unknown>[] };
+          digest: string;
+        }>(
+          `WITH b AS (SELECT jsonb_set(bnd,'{item,posting,counterRole}',(bnd#>'{item,posting,counterRole}') - $6::text[]) AS bnd
+               FROM north_star_internal.open_item_post_binding($1,$2,'northstar.openitem:capability.open_item_issue') bnd),
+             f AS (SELECT bnd, north_star_internal.open_item_post_facts(bnd,
+               north_star_internal.ledger_release_projection($1,'northstar.compiler:projection-family.storage-target'),$3,$4) AS facts FROM b)
+           SELECT facts, north_star_internal.open_item_post_plan(bnd,$4,$3,facts,$5::jsonb)->>'postingDigest' AS digest FROM f`,
+          [
+            ctx.release,
+            `${ns}operation.custom_fee_note_action_issue`,
+            recordId,
+            company,
+            '[]',
+            drop,
+          ],
+        )
+      ).rows[0]!;
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  };
   return {
     runtime,
     world,
+    ctx,
+    linked,
+    postingFacts,
     scope,
     accounts,
     second,
@@ -345,6 +411,7 @@ test(
               issueWithApplication: true,
               // Both benches share the module tables: both declare the Stock line.
               stockLines: true,
+              stockLineMember: true,
               ...(direction === 'payable' && { payable: true }),
             },
           );
@@ -490,7 +557,7 @@ test(
                 try {
                   assert.match(
                     await b.resultOf(cash.issueApply('5', charge.recordId)),
-                    /openItemPost\.(missingDisposition|legMissing)/u,
+                    /openItemPost\.missingDisposition/u,
                   );
                 } finally {
                   await pool.query(
@@ -506,6 +573,357 @@ test(
                 );
               },
             );
+            await t.test(
+              `${direction}: an issue leg whose apply leg was never consumed refuses openItemPost.legMissing`,
+              async () => {
+                const charge = await b.draft('fee_note', [['5', b.counter]]);
+                await b.ok(charge.issue('5'));
+                const cash = await b.draft('receipt', [['5', null]]);
+                // The apply leg's consumption is skipped: the issue leg alone
+                // reaches commit, with its disposition and its entry.
+                await pool.query(
+                  'CREATE FUNCTION public.acct_doc_core_skip_leg() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$',
+                );
+                await pool.query(
+                  `CREATE TRIGGER acct_doc_core_skip_leg BEFORE UPDATE ON platform.open_item_approval_grants FOR EACH ROW
+                     WHEN (NEW.capability_id = 'northstar.openitem:capability.open_item_apply') EXECUTE FUNCTION public.acct_doc_core_skip_leg()`,
+                );
+                try {
+                  assert.match(
+                    await b.resultOf(cash.issueApply('5', charge.recordId)),
+                    /openItemPost\.legMissing/u,
+                    'an issue leg committed without its apply leg',
+                  );
+                } finally {
+                  await pool.query(
+                    'DROP TRIGGER acct_doc_core_skip_leg ON platform.open_item_approval_grants',
+                  );
+                  await pool.query(
+                    'DROP FUNCTION public.acct_doc_core_skip_leg()',
+                  );
+                }
+                assert.equal(await b.entries(cash.recordId), 0);
+                assert.deepEqual(await b.applications(cash.recordId), []);
+                assert.equal(
+                  (await b.figures(RECEIPT, cash.recordId, receipt)).revision,
+                  '1',
+                );
+              },
+            );
+            await t.test(
+              `${direction}: a zero-total issue-with-application refuses openItem.amountInvalid and draws nothing`,
+              async () => {
+                const charge = await b.draft('fee_note', [['5', b.counter]]);
+                await b.ok(charge.issue('5'));
+                const zero = await b.draft('receipt', [['0', null]]);
+                const numbering = async () =>
+                  (
+                    await pool.query<{ counters: unknown }>(
+                      `SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY legal_entity_id,sequence_id),'[]') AS counters
+                         FROM platform.open_item_number_counters c WHERE tenant_id=$1 AND environment_id=$2`,
+                      b.scope,
+                    )
+                  ).rows[0]!.counters;
+                const before = await numbering();
+                assert.match(
+                  await b.resultOf(zero.issueApply('0', charge.recordId)),
+                  /openItem\.amountInvalid/u,
+                  'a zero-total issue-with-application did not refuse openItem.amountInvalid',
+                );
+                assert.equal(await b.entries(zero.recordId), 0);
+                assert.deepEqual(await b.applications(zero.recordId), []);
+                assert.deepEqual(
+                  (
+                    await pool.query(
+                      'SELECT 1 FROM platform.open_item_post_dispositions WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3',
+                      [...b.scope, zero.recordId],
+                    )
+                  ).rows,
+                  [],
+                );
+                assert.deepEqual(await numbering(), before);
+                assert.deepEqual(
+                  await b.figures(RECEIPT, zero.recordId, receipt),
+                  {
+                    applied: null,
+                    balance: null,
+                    number: null,
+                    revision: '1',
+                  },
+                );
+                const s = await b.storage(RECEIPT);
+                assert.deepEqual(
+                  (
+                    await pool.query<{ state: string }>(
+                      `SELECT ${s.column(stateField('receipt'))} AS state FROM ${s.table} WHERE tenant_id=$1 AND record_id=$2`,
+                      [b.scope[0], zero.recordId],
+                    )
+                  ).rows.map((row) => row.state),
+                  [`${ns}state.custom_receipt_draft`],
+                );
+              },
+            );
+            await t.test(
+              `${direction}: the commit check ties the application to the target and ID the person confirmed`,
+              async () => {
+                const charge = await b.draft('fee_note', [['6', b.counter]]);
+                await b.ok(charge.issue('6'));
+                const cash = await b.draft('receipt', [['6', null]]);
+                await b.ok(cash.issueApply('6', charge.recordId));
+                // The issue leg holds what the person confirmed; an executor
+                // fault would apply elsewhere. Re-run the commit check against
+                // a changed confirmation (triggers off, rolled back).
+                const verify = async (confirmed: Record<string, string>) => {
+                  const client = await pool.connect();
+                  try {
+                    await client.query('BEGIN');
+                    await client.query(
+                      'SET LOCAL session_replication_role = replica',
+                    );
+                    await client.query(
+                      "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+                      b.scope,
+                    );
+                    await client.query(
+                      `UPDATE platform.open_item_approval_grants
+                          SET input=jsonb_set(input,'{arguments,application}',(input#>'{arguments,application}') || $4::jsonb)
+                        WHERE tenant_id=$1 AND environment_id=$2 AND input->>'recordId'=$3
+                          AND capability_id='northstar.openitem:capability.open_item_issue'`,
+                      [...b.scope, cash.recordId, JSON.stringify(confirmed)],
+                    );
+                    return await client
+                      .query(
+                        `SELECT north_star_internal.open_item_verify_legs(a) FROM platform.open_item_approval_grants a
+                          WHERE tenant_id=$1 AND environment_id=$2 AND input->>'recordId'=$3
+                            AND capability_id='northstar.openitem:capability.open_item_issue'`,
+                        [...b.scope, cash.recordId],
+                      )
+                      .then(
+                        (result) => `verified ${String(result.rowCount)}`,
+                        (error: Error) => error.message,
+                      );
+                  } finally {
+                    await client.query('ROLLBACK');
+                    client.release();
+                  }
+                };
+                assert.equal(await verify({}), 'verified 1');
+                assert.equal(
+                  await verify({ target: randomUUID() }),
+                  'openItemPost.applicationMissing',
+                  'the commit check accepted an application to a target the person did not confirm',
+                );
+                assert.equal(
+                  await verify({ applicationId: randomUUID() }),
+                  'openItemPost.applicationMissing',
+                  'the commit check accepted an application ID the person did not confirm',
+                );
+              },
+            );
+            await t.test(
+              `${direction}: a combined confirmation locks its target before the journal writer`,
+              async () => {
+                const charge = await b.draft('fee_note', [['4', b.counter]]);
+                await b.ok(charge.issue('4'));
+                const cash = await b.draft('receipt', [['4', null]]);
+                const s = await b.storage(NOTE);
+                // Another writer holds the target row (as an issue or void of
+                // it does before it takes the journal counter).
+                const holder = await pool.connect();
+                let pending: Promise<string> | undefined;
+                let counter: string;
+                try {
+                  await holder.query('BEGIN');
+                  await holder.query(
+                    `SELECT 1 FROM ${s.table} WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 FOR UPDATE`,
+                    [...b.scope, charge.recordId],
+                  );
+                  pending = b.resultOf(cash.issueApply('4', charge.recordId));
+                  let waiting = 0;
+                  for (let poll = 0; poll < 600 && waiting === 0; poll += 1) {
+                    waiting = (
+                      await pool.query<{ n: number }>(
+                        `SELECT count(*)::int AS n FROM pg_stat_activity
+                          WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%FOR NO KEY UPDATE%'`,
+                      )
+                    ).rows[0]!.n;
+                    if (waiting === 0)
+                      await new Promise((done) => setTimeout(done, 100));
+                  }
+                  assert.equal(
+                    waiting,
+                    1,
+                    'the combined confirmation never waited for its target',
+                  );
+                  // While it waits, the journal counter is free.
+                  counter = await holder
+                    .query(
+                      'SELECT 1 FROM platform.ledger_entry_counters WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3 FOR UPDATE NOWAIT',
+                      [...b.scope, COMPANY],
+                    )
+                    .then(
+                      () => 'free',
+                      (error: { code?: string }) => String(error.code),
+                    );
+                } finally {
+                  await holder.query('ROLLBACK');
+                  holder.release();
+                }
+                assert.equal(
+                  counter,
+                  'free',
+                  'the combined confirmation held the journal counter while it waited for its target',
+                );
+                assert.equal(await pending, 'succeeded');
+                assert.equal(
+                  (await b.figures(NOTE, charge.recordId, note)).balance,
+                  '0.00',
+                );
+              },
+            );
+            if (direction === 'receivable')
+              await t.test(
+                'platform.open_item_consume_leg refuses a leg without its lead’s transaction, operation or person',
+                async () => {
+                  const fence = (
+                    await pool.query<{ fence: string }>(
+                      'SELECT fence::text AS fence FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2',
+                      b.scope,
+                    )
+                  ).rows[0]!.fence;
+                  const grant = (
+                    client: { query: Pool['query'] },
+                    values: {
+                      id: string;
+                      capability: string;
+                      principal: string;
+                      human: string;
+                      operation: string;
+                      key: string;
+                      input: string;
+                      consumed: boolean;
+                    },
+                  ) =>
+                    client.query(
+                      `INSERT INTO platform.open_item_approval_grants(tenant_id,environment_id,grant_id,capability_id,principal_id,human_id,
+                         release_id,fence,operation_id,request_key,input,channel,consumed_at,invocation_id,consumed_xact)
+                       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'UI',
+                         CASE WHEN $12 THEN clock_timestamp() END,CASE WHEN $12 THEN gen_random_uuid() END,CASE WHEN $12 THEN pg_current_xact_id() END)`,
+                      [
+                        ...b.scope,
+                        values.id,
+                        values.capability,
+                        values.principal,
+                        values.human,
+                        b.ctx.release,
+                        fence,
+                        values.operation,
+                        values.key,
+                        values.input,
+                        values.consumed,
+                      ],
+                    );
+                  const issueCapability =
+                    'northstar.openitem:capability.open_item_issue';
+                  const applyCapability =
+                    'northstar.openitem:capability.open_item_apply';
+                  type Variant =
+                    | 'valid'
+                    | 'no lead'
+                    | 'lead from an earlier transaction'
+                    | 'lead of the plain issue operation'
+                    | 'another person';
+                  const attempt = async (variant: Variant) => {
+                    const principal = randomUUID();
+                    const human = randomUUID();
+                    const key = randomUUID();
+                    const lead = randomUUID();
+                    const leg = randomUUID();
+                    const operation =
+                      variant === 'lead of the plain issue operation'
+                        ? ISSUE_RECEIPT
+                        : ISSUE_APPLY_RECEIPT;
+                    const input = JSON.stringify({
+                      recordId: randomUUID(),
+                      expectedRevision: 2,
+                      arguments: { lines: [] },
+                    });
+                    const leadGrant = {
+                      id: lead,
+                      capability: issueCapability,
+                      principal,
+                      human,
+                      operation,
+                      key,
+                      input: '{}',
+                      consumed: true,
+                    };
+                    if (variant === 'lead from an earlier transaction')
+                      await grant(pool, leadGrant);
+                    const client = await pool.connect();
+                    try {
+                      await client.query('BEGIN');
+                      if (
+                        variant !== 'no lead' &&
+                        variant !== 'lead from an earlier transaction'
+                      )
+                        await grant(client, leadGrant);
+                      await grant(client, {
+                        id: leg,
+                        capability: applyCapability,
+                        principal:
+                          variant === 'another person'
+                            ? randomUUID()
+                            : principal,
+                        human,
+                        operation,
+                        key,
+                        input,
+                        consumed: false,
+                      });
+                      await client.query('SET LOCAL ROLE north_star_runtime');
+                      await client.query(
+                        "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+                        [...b.scope, principal],
+                      );
+                      return await client
+                        .query(
+                          'SELECT platform.open_item_consume_leg($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+                          [
+                            leg,
+                            lead,
+                            applyCapability,
+                            b.ctx.release,
+                            fence,
+                            operation,
+                            key,
+                            input,
+                            'UI',
+                          ],
+                        )
+                        .then(
+                          () => 'consumed',
+                          (error: Error) => error.message,
+                        );
+                    } finally {
+                      await client.query('ROLLBACK');
+                      client.release();
+                    }
+                  };
+                  assert.equal(await attempt('valid'), 'consumed');
+                  for (const variant of [
+                    'no lead',
+                    'lead from an earlier transaction',
+                    'lead of the plain issue operation',
+                    'another person',
+                  ] as const)
+                    assert.equal(
+                      await attempt(variant),
+                      'openItem.approvalRequired',
+                      `a leg was consumed with ${variant}`,
+                    );
+                },
+              );
             await t.test(
               `${direction}: inherited controls hold on the combined path (closed period, apply bound, company wall, void mirror)`,
               async () => {
@@ -637,71 +1055,151 @@ test(
                 );
               },
             );
-            if (direction === 'payable')
-              await t.test(
-                'payable: a stock line in an enrolled company refuses every expense counter by name',
-                async () => {
-                  const stocked = async (
-                    company: string = COMPANY,
-                    counter = role('expense'),
-                    stock = true,
-                  ) =>
-                    b.draft(
-                      'fee_note',
-                      [
-                        ['7', counter, stock],
-                        ['1', role('other_expense'), false],
-                      ],
-                      company,
-                    );
-                  const before = await stocked();
-                  await b.ok(before.issue('8'));
-                  await pool.query(
-                    'INSERT INTO platform.ledger_origin_accounts VALUES ($1,$2,$3,$4),($1,$2,$3,$5)',
+            await t.test(
+              `${direction}: a stock line in an enrolled company refuses every expense counter by name`,
+              async () => {
+                const expenses =
+                  direction === 'payable'
+                    ? [role('expense'), role('other_expense')]
+                    : [role('other_expense')];
+                const stocked = async (
+                  company: string = COMPANY,
+                  counter = expenses[0]!,
+                  // null: the flag left unset.
+                  stock: boolean | null = true,
+                  links: { part?: string; delivery?: string } = {},
+                ) =>
+                  b.draft(
+                    'fee_note',
                     [
-                      ...b.scope,
-                      COMPANY,
-                      b.accounts.inventory_asset,
-                      b.accounts.accrued_liability,
+                      ['7', counter, stock ?? undefined, links],
+                      ['1', b.counter, false],
                     ],
+                    company,
                   );
-                  await pool.query(
-                    `INSERT INTO platform.stock_accounting_companies
-                       SELECT $1,$2,$3,$4,$5,release_id FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2`,
-                    [
-                      ...b.scope,
-                      COMPANY,
-                      b.accounts.inventory_asset,
-                      b.accounts.accrued_liability,
-                    ],
+                const part = await b.linked('part');
+                const delivery = await b.linked('delivery');
+                const before = await stocked();
+                await b.ok(before.issue('8'));
+                // Undeclared stock lines read nothing new: the facts carry no
+                // item or receipt key and the plan digest is unchanged.
+                const facts = await stocked(COMPANY, b.counter, false, {
+                  part,
+                });
+                const declared = await b.postingFacts(
+                  facts.recordId,
+                  COMPANY,
+                  [],
+                );
+                assert.deepEqual(
+                  declared.facts.lines
+                    .map((line) => line.item)
+                    .filter((item) => item !== null),
+                  [part],
+                );
+                for (const drop of [
+                  ['stockLines'],
+                  ['stockLines', 'stockLineFieldId'],
+                ]) {
+                  const undeclared = await b.postingFacts(
+                    facts.recordId,
+                    COMPANY,
+                    drop,
                   );
-                  for (const counter of [
-                    role('expense'),
-                    role('other_expense'),
-                  ]) {
-                    const bill = await stocked(COMPANY, counter);
-                    assert.match(
-                      await b.resultOf(bill.issue('8')),
-                      new RegExp(
-                        `openItemPost\\.stockLineExpense: ${counter.replace('.', '\\.')}`,
-                        'u',
-                      ),
-                      'a stock line posted to expense in an enrolled company',
-                    );
-                    await assert.rejects(
-                      bill.digest(),
-                      /openItemPost\.stockLineExpense/u,
-                    );
-                    assert.equal(await b.entries(bill.recordId), 0);
-                  }
-                  const plain = await b.draft('fee_note', [
-                    ['7', role('expense'), false],
-                  ]);
-                  await b.ok(plain.issue('7'));
-                  const elsewhere = await stocked(b.second);
-                  await b.ok(elsewhere.issue('8'));
-                },
-              );
+                  assert.deepEqual(
+                    undeclared.facts.lines.map((line) =>
+                      Object.keys(line).sort(),
+                    ),
+                    declared.facts.lines.map((line) =>
+                      Object.keys(line)
+                        .filter((key) => !['item', 'receipt'].includes(key))
+                        .filter(
+                          (key) =>
+                            key !== 'stock' ||
+                            !drop.includes('stockLineFieldId'),
+                        )
+                        .sort(),
+                    ),
+                    'an undeclared stock lines member changed the posting facts',
+                  );
+                  assert.equal(undeclared.digest, declared.digest);
+                }
+                await pool.query(
+                  'INSERT INTO platform.ledger_origin_accounts VALUES ($1,$2,$3,$4),($1,$2,$3,$5)',
+                  [
+                    ...b.scope,
+                    COMPANY,
+                    b.accounts.inventory_asset,
+                    b.accounts.accrued_liability,
+                  ],
+                );
+                await pool.query(
+                  `INSERT INTO platform.stock_accounting_companies
+                     SELECT $1,$2,$3,$4,$5,release_id FROM platform.active_release_pointers WHERE tenant_id=$1 AND environment_id=$2`,
+                  [
+                    ...b.scope,
+                    COMPANY,
+                    b.accounts.inventory_asset,
+                    b.accounts.accrued_liability,
+                  ],
+                );
+                const refuses = async (
+                  bill: Awaited<ReturnType<typeof stocked>>,
+                  counter: string,
+                  message: string,
+                ) => {
+                  assert.match(
+                    await b.resultOf(bill.issue('8')),
+                    new RegExp(
+                      `openItemPost\\.stockLineExpense: ${counter.replace('.', '\\.')}`,
+                      'u',
+                    ),
+                    message,
+                  );
+                  await assert.rejects(
+                    bill.digest(),
+                    /openItemPost\.stockLineExpense/u,
+                  );
+                  assert.equal(await b.entries(bill.recordId), 0);
+                };
+                for (const counter of expenses)
+                  await refuses(
+                    await stocked(COMPANY, counter),
+                    counter,
+                    'a stock line posted to expense in an enrolled company',
+                  );
+                // R5 (BILL-CLAIM amendment 1): the flag is not the only
+                // test. A line naming an item, flag unticked or unset, is stock.
+                for (const stock of [null, false])
+                  await refuses(
+                    await stocked(COMPANY, expenses[0]!, stock, { part }),
+                    expenses[0]!,
+                    'a stocked item on an unflagged line posted to expense',
+                  );
+                await refuses(
+                  await stocked(COMPANY, expenses[0]!, null, {
+                    delivery,
+                  }),
+                  expenses[0]!,
+                  'a received line on an unflagged line posted to expense',
+                );
+                // A line naming no item, no receipt and no flag is not stock.
+                const service = await stocked(COMPANY, expenses[0]!, null);
+                assert.equal(
+                  await b.resultOf(service.issue('8')),
+                  'succeeded',
+                  'a line naming no item refused as stock',
+                );
+                const plain = await b.draft('fee_note', [
+                  ['7', expenses[0]!, false],
+                ]);
+                await b.ok(plain.issue('7'));
+                const elsewhere = await stocked(b.second, expenses[0]!, true, {
+                  part,
+                });
+                await b.ok(elsewhere.issue('8'));
+              },
+            );
           } finally {
             await b.runtime.close();
           }

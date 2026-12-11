@@ -72,7 +72,10 @@ export const PAYABLE_POSTING_OPERATION_READER = 25;
 export const ISSUE_APPLY_OPERATION_READER = 109;
 export const ISSUE_APPLY_BINDING_VERSION = 'openItem.issueApply/v1' as const;
 
-/** True when the definition declares either ACCT-DOC-CORE contract. */
+/**
+ * True when the definition declares an ACCT-DOC-CORE contract: issue with
+ * application, the stock line flag, or the stock lines member.
+ */
 export function declaresIssueApplyContract(definition: unknown): boolean {
   return (
     isRecord(definition) &&
@@ -87,7 +90,8 @@ export function declaresIssueApplyContract(definition: unknown): boolean {
           (rule) =>
             isRecord(rule) &&
             isRecord(rule.counterRole) &&
-            rule.counterRole.stockLineFieldId !== undefined,
+            (rule.counterRole.stockLineFieldId !== undefined ||
+              rule.counterRole.stockLines !== undefined),
         )))
   );
 }
@@ -692,6 +696,35 @@ export function bindOpenItems(
       )
         return reject(
           'The stock line flag must be a stored yes/no field of the item’s own lines.',
+        );
+    }
+    if (role.stockLines) {
+      // BILL-CLAIM amendment 1: the item and receipt are the lines' own
+      // reference links, the quantity a stored decimal of the lines.
+      const source =
+        item.lines &&
+        relations.get(item.lines.relationId)?.sourceEntity.targetId;
+      const link = (relationId: string) => {
+        const relation = relations.get(relationId);
+        return (
+          relation !== undefined &&
+          relation.lifecycle === 'active' &&
+          relation.ownership !== 'parentScopedChild' &&
+          relation.sourceEntity.targetId === source
+        );
+      };
+      const { itemFieldId, quantityFieldId, receiptLink } = role.stockLines;
+      if (
+        !source ||
+        !link(itemFieldId) ||
+        !link(receiptLink) ||
+        itemFieldId === receiptLink ||
+        fieldOf(source, quantityFieldId)?.fieldType.kind !==
+          'exactDecimalFieldType' ||
+        computed.has(quantityFieldId)
+      )
+        return reject(
+          'Stock lines name the item’s own lines’ item link, receipt link and stored quantity.',
         );
     }
   }

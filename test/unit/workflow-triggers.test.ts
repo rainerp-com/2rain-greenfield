@@ -67,8 +67,10 @@ import { parseCompiledApplication } from '../../packages/postgres-provider/src/c
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
+  ISSUE_APPLY_RECEIPT,
   NOTE,
   NS as OPEN_ITEM_NS,
+  RECEIPT,
   compileOpenItems,
   openItemAuthored,
 } from '../helpers/open-item-fixture.js';
@@ -1047,6 +1049,41 @@ test("Booking's SQL emit maps exactly the seven stored states to the declared va
       `${state} maps to its declared value`,
     );
   assert.match(emit, new RegExp(`'${fact}'`, 'u'));
+});
+
+test('an issue-with-application declares the one move it performs on its source, draft -> settled', () => {
+  // ACCT-DOC-CORE (review 7): the executor records one net move per record
+  // (netMoves), so the combined operation declares exactly that move.
+  const { authored, bindings } = openItemAuthored({
+    posting: true,
+    issueWithApplication: true,
+  });
+  const compiled = compileOpenItems(authored, bindings);
+  assert.ok(
+    compiled.status === 'compiled',
+    JSON.stringify(compiled.status === 'failed' && compiled.diagnostics),
+  );
+  const state = (local: string, suffix: string) =>
+    `${OPEN_ITEM_NS}:state.custom_${local}_${suffix}`;
+  const declared = engineTransitionMoves(
+    projectionPayload(compiled, PROJECTION_FAMILY_IDS.operationCatalog),
+  )
+    .filter((move) => move.operationId === ISSUE_APPLY_RECEIPT)
+    .map((move) => [move.recordTypeId, move.from, move.to]);
+  assert.deepEqual(
+    declared,
+    [
+      [RECEIPT, state('receipt', 'draft'), state('receipt', 'settled')],
+      [NOTE, state('fee_note', 'open'), state('fee_note', 'partially_settled')],
+      [NOTE, state('fee_note', 'open'), state('fee_note', 'settled')],
+      [
+        NOTE,
+        state('fee_note', 'partially_settled'),
+        state('fee_note', 'settled'),
+      ],
+    ],
+    'the combined operation declares a move it does not perform',
+  );
 });
 
 test('an open-item machine admits all ten bound moves, and offers every source for the chosen state', () => {

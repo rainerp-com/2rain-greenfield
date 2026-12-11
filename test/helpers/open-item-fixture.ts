@@ -81,6 +81,12 @@ export const UNAPPLY_CREDIT = operation('credit_application_archive');
 /** ACCT-DOC-CORE: issue the receipt and apply its total in one confirmation. */
 export const ISSUE_APPLY_RECEIPT = operation('receipt_action_issue_apply');
 export const NOTE_STOCK = line('stock');
+/** ACCT-DOC-CORE (BILL-CLAIM amendment 1): the fee note lines' stock links. */
+export const PART = entity('part');
+export const DELIVERY = entity('delivery');
+export const NOTE_PART = relation('fee_note_lines_part');
+export const NOTE_DELIVERY = relation('fee_note_lines_delivery');
+export const NOTE_QUANTITY = line('quantity');
 /** The item types and application types of the fixture. */
 const ITEMS = ['fee_note', 'receipt', 'credit_note'] as const;
 const APPLICATIONS = ['receipt_application', 'credit_application'] as const;
@@ -528,6 +534,11 @@ export interface OpenItemOptions {
   readonly payable?: boolean;
   /** ACCT-DOC-CORE: a yes/no "Stock" line field the fee note's rule declares. */
   readonly stockLines?: boolean;
+  /**
+   * ACCT-DOC-CORE (BILL-CLAIM amendment 1): the fee note's rule declares
+   * `stockLines` (a Part link, a Delivery link and a Quantity on its lines).
+   */
+  readonly stockLineMember?: boolean;
 }
 
 /** The patched package with the open-item role given as data. */
@@ -557,6 +568,39 @@ export function openItemAuthored(
               kind: 'addField',
               entity: NOTE_LINES,
               field: { type: 'yesNo', label: 'Stock' },
+            },
+          ]
+        : []),
+      ...(options.stockLineMember
+        ? [
+            {
+              kind: 'addRecordType',
+              label: 'Part',
+              companyOwnership: 'tenantShared',
+              fields: [{ label: 'Name', type: 'text', required: true }],
+            },
+            {
+              kind: 'addRecordType',
+              label: 'Delivery',
+              companyOwnership: 'tenantShared',
+              fields: [{ label: 'Name', type: 'text', required: true }],
+            },
+            {
+              kind: 'addLink',
+              entity: NOTE_LINES,
+              label: 'Part',
+              target: PART,
+            },
+            {
+              kind: 'addLink',
+              entity: NOTE_LINES,
+              label: 'Delivery',
+              target: DELIVERY,
+            },
+            {
+              kind: 'addField',
+              entity: NOTE_LINES,
+              field: { type: 'decimal', scale: 4, label: 'Quantity' },
             },
           ]
         : []),
@@ -775,6 +819,25 @@ export function openItemAuthored(
         rule.counterRole = {
           ...rule.counterRole,
           stockLineFieldId: NOTE_STOCK,
+          // A receivable line may take an expense counter too, so the guard
+          // is proven in both directions.
+          ...(!options.payable && {
+            allowedRoleIds: [
+              ...rule.counterRole.allowedRoleIds,
+              'northstar.ledger:role.other_expense',
+            ],
+          }),
+        };
+  if (options.stockLineMember)
+    for (const rule of authored.openItemPostings ?? [])
+      if (rule.openItemEntityId === NOTE)
+        rule.counterRole = {
+          ...rule.counterRole,
+          stockLines: {
+            itemFieldId: NOTE_PART,
+            quantityFieldId: NOTE_QUANTITY,
+            receiptLink: NOTE_DELIVERY,
+          },
         };
   if (options.issueWithApplication) {
     // The same person-confirmed issue, under its own operation ID.

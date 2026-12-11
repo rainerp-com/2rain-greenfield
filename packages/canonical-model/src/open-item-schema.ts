@@ -77,6 +77,21 @@ export function postingCounterRole(id: z.ZodType<string>) {
      * refuses every expense counter by name.
      */
     stockLineFieldId: id.optional(),
+    /**
+     * ACCT-DOC-CORE (BILL-CLAIM amendment 1, opt-in): the line's item and
+     * receipt links and its quantity. In a company enrolled in stock
+     * accounting a line is stock if its flag is true, its receipt link is
+     * set, or it names an item (one shared SQL function decides it, for this
+     * refusal and for the bill's claim admission). `itemFieldId` and
+     * `receiptLink` name the line's own reference relations.
+     */
+    stockLines: z
+      .strictObject({
+        itemFieldId: id,
+        quantityFieldId: id,
+        receiptLink: id,
+      })
+      .optional(),
   });
 }
 

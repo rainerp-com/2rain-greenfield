@@ -5,21 +5,31 @@
  * before, and a runtime below operation reader 109 refuses one that has it.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import {
   bindOpenItems,
   ISSUE_APPLY_OPERATION_READER,
   normalizeApplicationPackage,
+  OPEN_ITEM_ISSUE_CAPABILITY,
 } from '../../packages/canonical-model/src/index.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import type { PostgresCapabilityOperationExecutorContext } from '../../packages/postgres-provider/src/capability-operation-executor-factory.js';
+import { OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES } from '../../packages/postgres-provider/src/open-item-capability-executor.js';
+import type { RegisteredCapabilityOperationAuthorizationRequest } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { projectionPayload } from '../compiler/helpers.js';
 import {
   APPLY,
   compileOpenItems,
   ISSUE_APPLY_RECEIPT,
   ISSUE_RECEIPT,
   NOTE,
+  NOTE_DELIVERY,
+  NOTE_PART,
+  NOTE_QUANTITY,
   NOTE_STOCK,
+  RECEIPT,
   openItemAuthored,
   openItemCustomized,
   type Authored,
@@ -200,4 +210,148 @@ test('a Customize-built bill carries the same declared stock line', () => {
   );
   assert.ok(issue && 'item' in issue);
   assert.equal(issue.item.posting?.counterRole.stockLineFieldId, NOTE_STOCK);
+});
+
+test('stock lines bind as one member beside the flag: the lines’ item link, receipt link and quantity', () => {
+  const declared = openItemAuthored({
+    posting: true,
+    payable: true,
+    stockLines: true,
+    stockLineMember: true,
+  });
+  const issue = bound(declared.authored).operations.get(
+    'northstar.app:operation.custom_fee_note_action_issue',
+  );
+  assert.ok(issue && 'item' in issue);
+  assert.deepEqual(issue.item.posting?.counterRole.stockLines, {
+    itemFieldId: NOTE_PART,
+    quantityFieldId: NOTE_QUANTITY,
+    receiptLink: NOTE_DELIVERY,
+  });
+  assert.equal(issue.item.posting?.counterRole.stockLineFieldId, NOTE_STOCK);
+  const wrong = (
+    change: Partial<
+      Record<'itemFieldId' | 'quantityFieldId' | 'receiptLink', string>
+    >,
+  ) => {
+    const { authored } = openItemAuthored({
+      posting: true,
+      payable: true,
+      stockLineMember: true,
+    });
+    for (const rule of authored.openItemPostings)
+      if (rule.openItemEntityId === NOTE)
+        rule.counterRole.stockLines = {
+          ...rule.counterRole.stockLines,
+          ...change,
+        };
+    return refusal(authored).message;
+  };
+  for (const change of [
+    // The parent relation is not the line's own link.
+    { itemFieldId: 'northstar.app:relation.custom_fee_note_lines_parent' },
+    // The header's link, not the lines'.
+    { receiptLink: 'northstar.app:relation.custom_fee_note_account' },
+    { receiptLink: NOTE_PART },
+    // A text field, not a stored decimal.
+    { quantityFieldId: 'northstar.app:field.custom_fee_note_lines_item' },
+  ])
+    assert.match(
+      wrong(change),
+      /Stock lines name the item’s own lines’ item link, receipt link and stored quantity/u,
+      JSON.stringify(change),
+    );
+});
+
+test('a release declaring only stock lines is refused by a runtime below reader 109', () => {
+  const { authored, bindings } = openItemAuthored({
+    posting: true,
+    payable: true,
+    stockLineMember: true,
+  });
+  const requirement = operationFloor(authored, bindings);
+  assert.equal(
+    requirement.minimumVersion,
+    ISSUE_APPLY_OPERATION_READER,
+    'a release declaring stock lines is served below reader 109',
+  );
+  const family = PROJECTION_FAMILY_IDS.operationCatalog;
+  assert.match(
+    unsupportedRuntimeCapability(family, requirement, {
+      [family]: {
+        capabilityId: requirement.capabilityId,
+        maximumSupportedVersion: ISSUE_APPLY_OPERATION_READER - 1,
+      },
+    }) ?? '',
+    new RegExp(`requires version ${String(ISSUE_APPLY_OPERATION_READER)}`, 'u'),
+  );
+});
+
+test('the run-time direction recheck covers the combined binding’s apply leg', async () => {
+  const { authored, bindings } = openItemAuthored({
+    posting: true,
+    issueWithApplication: true,
+  });
+  const compiled = compileOpenItems(authored, bindings);
+  assert.equal(compiled.status, 'compiled');
+  if (compiled.status !== 'compiled') return;
+  const definition = projectionPayload<{
+    operations: { operationId: string; openItem?: Record<string, unknown> }[];
+  }>(compiled, PROJECTION_FAMILY_IDS.operationCatalog).operations.find(
+    (entry) => entry.operationId === ISSUE_APPLY_RECEIPT,
+  )!;
+  const binding = definition.openItem as {
+    bindingVersion: string;
+    issue: { bindingVersion: string };
+    apply: { target: Record<string, unknown> };
+  };
+  assert.equal(binding.bindingVersion, 'openItem.issueApply/v1');
+  const executor = OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES.find(
+    (factory) => factory.capabilityId === OPEN_ITEM_ISSUE_CAPABILITY,
+  )!.create({
+    projection: () => ({
+      payload: { kind: 'storageTargetPayload', entities: [], relations: [] },
+    }),
+  } as unknown as PostgresCapabilityOperationExecutorContext);
+  const prepare = (openItem: unknown) =>
+    executor
+      .prepareAuthorization({
+        definition: { ...definition, openItem },
+        input: {
+          recordId: randomUUID(),
+          expectedRevision: 1,
+          arguments: {
+            total: '4',
+            ...(binding.issue.bindingVersion === 'openItem.issue/v2' && {
+              postingDigest: 'a'.repeat(64),
+            }),
+            application: { applicationId: randomUUID(), target: randomUUID() },
+          },
+        },
+        readBackDefinition: {
+          queryType: 'get',
+          sourceEntityId: RECEIPT,
+          legalEntityScope: {
+            cardinality: 'exactlyOne',
+            operand: { parameterId: 'northstar.app:parameter.scope' },
+          },
+        },
+      } as unknown as RegisteredCapabilityOperationAuthorizationRequest)
+      .then(
+        () => 'authorized',
+        (error: Error) => error.message,
+      );
+  // The untampered binding passes the recheck (and then needs a database).
+  assert.notEqual(await prepare(binding), 'openItem.directionMismatch');
+  assert.equal(
+    await prepare({
+      ...binding,
+      apply: {
+        ...binding.apply,
+        target: { ...binding.apply.target, direction: 'payable' },
+      },
+    }),
+    'openItem.directionMismatch',
+    'a combined confirmation applied across directions at run time',
+  );
 });

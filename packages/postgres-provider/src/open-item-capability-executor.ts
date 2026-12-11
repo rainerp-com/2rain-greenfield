@@ -455,13 +455,18 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       return refused();
     // Amendment 4 at run time too: amounts move within one direction, from
     // a credit-side item to a debit-side one. Decided on the binding alone,
-    // before any record is read.
+    // before any record is read; the combined binding's apply leg included.
+    const moved = isOpenItemIssueApply(binding)
+      ? binding.apply
+      : binding.bindingVersion === 'openItem.apply/v1' ||
+          binding.bindingVersion === 'openItem.unapply/v1'
+        ? binding
+        : undefined;
     if (
-      (binding.bindingVersion === 'openItem.apply/v1' ||
-        binding.bindingVersion === 'openItem.unapply/v1') &&
-      (binding.source.direction !== binding.target.direction ||
-        binding.source.side !== 'credit' ||
-        binding.target.side !== 'debit')
+      moved &&
+      (moved.source.direction !== moved.target.direction ||
+        moved.source.side !== 'credit' ||
+        moved.target.side !== 'debit')
     )
       return refused('openItem.directionMismatch');
     // The company is the STORED company of the source and of every target,
@@ -1380,9 +1385,11 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
 
   /**
    * ACCT-DOC-CORE: issue the source, post its one entry, then apply its whole
-   * total to the one target, in this transaction. Apply's lock order holds:
-   * the counterparty first, then the item rows (the source is held from the
-   * issue). Applying writes no entry. Any refusal rolls back both legs.
+   * total to the one target, in this transaction. Lock order, as every other
+   * posting path: the counterparty, then the item rows in apply's sorted
+   * order (source and target), then the journal writer's counter. Applying
+   * writes no entry. A zero total refuses before any write. Any refusal rolls
+   * back both legs.
    */
   async #issueApply(
     client: PoolClient,
@@ -1392,14 +1399,23 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     grant: string,
     moves: ItemMove[],
   ): Promise<Applied> {
-    await withModuleRuntimeRole(client, () =>
-      this.#counterparty(
-        client,
-        request,
-        this.#storage.item(binding.issue.item),
-        prepared,
-      ),
+    if (units(prepared.arguments.total, binding.issue.item.scale) === 0n)
+      return refused('openItem.amountInvalid');
+    const source = this.#storage.item(binding.issue.item);
+    const ends = [
+      { id: prepared.recordId, item: source },
+      ...prepared.applications.map((line) => ({
+        id: line.target,
+        item: this.#storage.item(binding.apply.target),
+      })),
+    ].sort((left, right) =>
+      left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
     );
+    await withModuleRuntimeRole(client, async () => {
+      await this.#counterparty(client, request, source, prepared);
+      for (const end of ends)
+        await this.#lock(client, request, end.item, prepared.company, end.id);
+    });
     const issued = await this.#issue(
       client,
       request,

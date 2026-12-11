@@ -8,10 +8,11 @@
 --    in one transaction. One grant per leg: the issue leg is the confirmation grant,
 --    the apply leg is consumed under the same invocation. One journal entry (the
 --    issue's); the application writes none. Neither end commits alone (deferred).
--- 2. Stock-bill guard: a line declared stock-moving, in a company enrolled in stock
---    accounting, refuses every expense counter by name, in the posting plan, so
---    preview and post refuse alike and every declared type (Customize-built too)
---    gets it.
+-- 2. Stock-bill guard: a stock line, in a company enrolled in stock accounting,
+--    refuses every expense counter by name, in the posting plan, so preview and
+--    post refuse alike and every declared type (Customize-built too) gets it.
+--    One shared function decides what a stock line is (BILL-CLAIM amendment 1):
+--    the declared flag, the receipt link, or the item (fails closed).
 -- The zero-total void is admitted in the core's TypeScript; the void path here
 -- already disposes a zero-total issue's void as `zeroTotal` (0102).
 -- No batch writer: the writer still refuses a second call per transaction.
@@ -69,7 +70,8 @@ DECLARE g platform.open_item_approval_grants; lead platform.open_item_approval_g
 
 -- At commit, for either leg of an issue-with-application: both legs were consumed
 -- together, the issue has its disposition, and the one application the apply leg
--- names is stored live, from this source to its target, for the issued total.
+-- names is stored live, from this source to its target, for the issued total, and
+-- is the target and application the person confirmed on the issue leg.
 CREATE FUNCTION north_star_internal.open_item_verify_legs(g platform.open_item_approval_grants) RETURNS void
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE op jsonb; apply jsonb; storage jsonb; application jsonb; source jsonb; issue platform.open_item_approval_grants;
@@ -107,7 +109,8 @@ DECLARE op jsonb; apply jsonb; storage jsonb; application jsonb; source jsonb; i
     north_star_internal.ledger_bound_column(application, apply#>>'{application,amountFieldId}'))
     INTO live USING g.tenant_id, g.environment_id, (line->>'applicationId')::uuid, (issue.input->>'recordId')::uuid,
       (line->>'target')::uuid, total;
-  IF live IS NOT TRUE OR jsonb_array_length(leg.input#>'{arguments,lines}') <> 1 THEN
+  IF live IS NOT TRUE OR jsonb_array_length(leg.input#>'{arguments,lines}') <> 1
+     OR issue.input#>'{arguments,application}' IS DISTINCT FROM jsonb_build_object('applicationId',line->'applicationId','target',line->'target') THEN
     RAISE EXCEPTION 'openItemPost.applicationMissing'; END IF; END $$;
 
 -- A grant commits only with its disposition; either leg of an issue-with-application
@@ -132,12 +135,15 @@ DECLARE binding jsonb; source_posted boolean; BEGIN
   PERFORM north_star_internal.open_item_verify_legs(NEW);
   RETURN NULL; END $$;
 
--- The declared stock flag of each line, only for a rule that declares one.
+-- The declared stock flag of each line, only for a rule that declares one; the
+-- item and receipt links, only for a rule that declares stock lines (keys absent,
+-- not null, otherwise, so undeclared facts and plans are unchanged).
 CREATE OR REPLACE FUNCTION north_star_internal.open_item_post_facts(binding jsonb, storage jsonb, item_id uuid, company uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   item jsonb := binding->'item'; tax jsonb := binding->'tax'; posting jsonb := item->'posting';
-  header jsonb; child jsonb; rel jsonb; fields jsonb; cells jsonb; children jsonb; facts jsonb; BEGIN
+  header jsonb; child jsonb; rel jsonb; fields jsonb; cells jsonb; children jsonb; facts jsonb;
+  stock_lines jsonb := posting#>'{counterRole,stockLines}'; item_link text; receipt_link text; BEGIN
   SELECT h INTO STRICT header FROM jsonb_array_elements(storage->'entities') h WHERE h->>'entityId'=item->>'entityId' AND h ? 'legalEntity';
   SELECT jsonb_object_agg(c->>'canonicalFieldId',c->>'physicalName') INTO fields FROM jsonb_array_elements(header->'columns') c;
   EXECUTE format('SELECT to_jsonb(h) || jsonb_build_object(''currentWrite'', xmin = pg_current_xact_id_if_assigned()::xid)
@@ -154,19 +160,42 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       AND r->>'ownership'='parentScopedChild' AND r->>'targetEntityId'=item->>'entityId' AND r->>'sourceEntityId'=item#>>'{lines,entityId}';
     SELECT c INTO STRICT child FROM jsonb_array_elements(storage->'entities') c WHERE c->>'entityId'=rel->>'sourceEntityId' AND c ? 'legalEntity';
     SELECT jsonb_object_agg(c->>'canonicalFieldId',c->>'physicalName') INTO fields FROM jsonb_array_elements(child->'columns') c;
+    IF stock_lines IS NOT NULL THEN
+      SELECT r#>>'{relationColumn,physicalName}' INTO STRICT item_link FROM jsonb_array_elements(storage->'relations') r
+        WHERE r->>'relationId'=stock_lines->>'itemFieldId' AND r->>'sourceEntityId'=rel->>'sourceEntityId';
+      SELECT r#>>'{relationColumn,physicalName}' INTO STRICT receipt_link FROM jsonb_array_elements(storage->'relations') r
+        WHERE r->>'relationId'=stock_lines->>'receiptLink' AND r->>'sourceEntityId'=rel->>'sourceEntityId'; END IF;
     EXECUTE format('SELECT coalesce(jsonb_agg(jsonb_build_object(''lineId'',record_id,''base'',to_jsonb(l)->>$5,
       ''role'',CASE WHEN $6::text IS NULL THEN $7 ELSE to_jsonb(l)->>$6 END,''code'',to_jsonb(l)->>$8,
       ''reason'',btrim(to_jsonb(l)->>$9),''exemptComponents'',to_jsonb(l)->>$10)
-      || CASE WHEN $11::text IS NULL THEN ''{}''::jsonb ELSE jsonb_build_object(''stock'',to_jsonb(l)->$11) END ORDER BY record_id),''[]'')
+      || CASE WHEN $11::text IS NULL THEN ''{}''::jsonb ELSE jsonb_build_object(''stock'',to_jsonb(l)->$11) END
+      || CASE WHEN $12::text IS NULL THEN ''{}''::jsonb ELSE jsonb_build_object(''item'',to_jsonb(l)->>$12,''receipt'',to_jsonb(l)->>$13) END
+      ORDER BY record_id),''[]'')
       FROM north_star_module.%I l WHERE (tenant_id,environment_id,%I,legal_entity_id)=($1,$2,$3,$4) AND archived_at IS NULL',
       child->>'physicalTableName',rel#>>'{relationColumn,physicalName}') INTO children USING t,e,item_id,company,
       fields->>(item#>>'{lines,amountFieldId}'), fields->>(posting#>>'{counterRole,lineRoleFieldId}'), posting#>>'{counterRole,defaultRoleId}',
       fields->>(tax->>'lineTaxCodeFieldId'),fields->>(tax->>'lineExemptionReasonFieldId'),fields->>(tax->>'lineExemptComponentsFieldId'),
-      fields->>(posting#>>'{counterRole,stockLineFieldId}');
+      fields->>(posting#>>'{counterRole,stockLineFieldId}'),item_link,receipt_link;
   ELSE
     children := jsonb_build_array(jsonb_build_object('base',cells->(fields->>(item->>'amountFieldId')),
       'role',posting#>>'{counterRole,defaultRoleId}')); END IF;
   RETURN facts || jsonb_build_object('lines',children); END $$;
+
+-- What a stock line is, in one place (BILL-CLAIM amendment 1): the refusal below
+-- and the bill's claim admission (BC-1b) both call it. In a company enrolled in
+-- stock accounting a line is stock if its flag is true, its receipt link is set,
+-- or it names an item that has a movement in that company or is not declared
+-- non-stock (no declaration yet: every named item). A line naming no item is
+-- stock only by its flag or receipt link (amendment 20). Not enrolled: never.
+CREATE FUNCTION north_star_internal.open_item_stock_line(company uuid, line jsonb) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM platform.stock_accounting_companies s WHERE (s.tenant_id,s.environment_id,s.company_id)=
+      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),company))
+    AND (line->'stock' = 'true'::jsonb
+      OR line->>'receipt' IS NOT NULL
+      OR (line->>'item' IS NOT NULL AND (line->'nonStock' IS DISTINCT FROM 'true'::jsonb
+        OR EXISTS (SELECT FROM platform.inventory_movement_facts m WHERE (m.tenant_id,m.environment_id,m.company_id,m.item_id)=
+          (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),company,(line->>'item')::uuid))))) $$;
 
 -- One economic plan for preview and post (0103), plus the stock-bill guard.
 CREATE OR REPLACE FUNCTION north_star_internal.open_item_post_plan(binding jsonb, company uuid, item_id uuid, facts jsonb, components jsonb)
@@ -196,14 +225,13 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF payable AND EXISTS (SELECT FROM jsonb_array_elements(facts->'lines') l
       WHERE l->>'role' IN ('northstar.ledger:role.inventory_asset','northstar.ledger:role.cost_of_sales')) THEN
     RAISE EXCEPTION 'openItemPost.directStockCounter'; END IF;
-  -- ACCT-DOC-CORE: a line declared stock-moving, in a company enrolled in stock
-  -- accounting, takes no expense counter until stock claims have an issuer.
-  -- Opt-in: a posting rule without the declaration reads nothing here.
-  IF posting#>'{counterRole}' ? 'stockLineFieldId' AND EXISTS (SELECT FROM platform.stock_accounting_companies s
-      WHERE (s.tenant_id,s.environment_id,s.company_id)=(t,e,company)) THEN
+  -- ACCT-DOC-CORE: a stock line, in a company enrolled in stock accounting,
+  -- takes no expense counter until stock claims have an issuer.
+  -- Opt-in: a posting rule declaring neither the flag nor stock lines reads nothing here.
+  IF posting#>'{counterRole}' ?| ARRAY['stockLineFieldId','stockLines'] THEN
     SELECT min(r.role_id) INTO account_role FROM jsonb_array_elements(facts->'lines') l
       JOIN platform.ledger_core_roles r ON r.role_id=l->>'role'
-      WHERE l->'stock' = 'true'::jsonb AND r.role_class = 'expense';
+      WHERE r.role_class = 'expense' AND north_star_internal.open_item_stock_line(company,l);
     IF account_role IS NOT NULL THEN RAISE EXCEPTION 'openItemPost.stockLineExpense: %',account_role; END IF; END IF;
   IF EXISTS (SELECT FROM jsonb_array_elements(facts->'lines') l WHERE NOT EXISTS (SELECT FROM platform.ledger_core_roles r
       WHERE r.role_id=l->>'role' AND r.control_subledger_id IS NULL AND r.role_id NOT IN ('northstar.ledger:role.tax_payable','northstar.ledger:role.tax_recoverable')
@@ -256,5 +284,6 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN plan || jsonb_build_object('postingDigest',encode(sha256(convert_to(plan::text,'UTF8')),'hex')); END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.open_item_verify_legs(platform.open_item_approval_grants) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.open_item_stock_line(uuid,jsonb) FROM PUBLIC;
 REVOKE ALL ON FUNCTION platform.open_item_consume_leg(uuid,uuid,text,uuid,bigint,text,uuid,jsonb,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.open_item_consume_leg(uuid,uuid,text,uuid,bigint,text,uuid,jsonb,text) TO north_star_runtime;

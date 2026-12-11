@@ -93,9 +93,10 @@ export function engineTransitionMoves(
       );
     else if (isOpenItemIssueApply(binding))
       moves.push(
+        // The source never stays open: one confirmation records the one
+        // move it performs, draft -> settled (netMoves in the executor).
         ...itemMoves(operation.operationId, binding.apply.source, [
-          ['draft', 'open'],
-          ['open', 'settled'],
+          ['draft', 'settled'],
         ]),
         ...itemMoves(operation.operationId, binding.apply.target, [
           ['open', 'partiallySettled'],
