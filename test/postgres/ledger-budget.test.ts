@@ -367,6 +367,7 @@ test(
               ok(await lineWrite('archive', removed), 'line archive');
               ok(await lineWrite('restore', removed), 'line restore');
               ok(await lineWrite('archive', removed), 'line archived again');
+              const planned = (await lineRow(line))!.amount;
               ok(await budgetWrite('approve', budget), 'approve');
               assert.equal(
                 (await budgetRow(budget)).state,
@@ -409,7 +410,11 @@ test(
                   `header archive on ${label} budget was admitted`,
                   { image: 'prior' },
                 );
-                assert.equal((await lineRow(line))!.amount, '500.00');
+                assert.equal(
+                  (await lineRow(line))!.amount,
+                  planned,
+                  'a frozen line amount changed',
+                );
               };
               await attempts('an Approved');
               ok(await budgetWrite('supersede', budget), 'supersede');
