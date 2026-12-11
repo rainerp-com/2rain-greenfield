@@ -37,11 +37,12 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   storage := north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.storage-target');
   IF catalog IS NULL OR storage IS NULL THEN RETURN NULL; END IF;
   -- One declaration per type: an issue or void binding carries the whole item.
-  FOR item IN SELECT DISTINCT ON (op#>>'{openItem,item,entityId}') op#>'{openItem,item}'
+  FOR item IN SELECT d.item FROM (SELECT op#>'{openItem,item}' AS item, row_number() OVER (
+        PARTITION BY op#>>'{openItem,item,entityId}'
+        ORDER BY (op#>'{openItem,item}' ? 'posting') DESC, op->>'operationId' COLLATE "C") AS n
       FROM jsonb_array_elements(catalog->'operations') op
-      WHERE op#>>'{openItem,bindingVersion}' ~ '^openItem\.(issue|void)/' AND op#>>'{openItem,item,entityId}' IS NOT NULL
-      ORDER BY op#>>'{openItem,item,entityId}' COLLATE "C",
-        (op#>'{openItem,item}' ? 'posting') DESC, op->>'operationId' COLLATE "C" LOOP
+      WHERE op#>>'{openItem,bindingVersion}' ~ '^openItem\.(issue|void)/' AND op#>>'{openItem,item,entityId}' IS NOT NULL) d
+      WHERE d.n = 1 ORDER BY d.item->>'entityId' COLLATE "C" LOOP
     header := NULL;
     SELECT h INTO header FROM jsonb_array_elements(storage->'entities') h
       WHERE h->>'entityId'=item->>'entityId' AND h ? 'legalEntity';
@@ -79,8 +80,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     issued := issued || scanned;
     -- The budget counts every issued candidate scanned, in the window or not.
     budget := budget - seen;
-    IF budget < 0 THEN RETURN '{"kind":"narrow"}'::jsonb; END IF;
-  END LOOP;
+    IF budget < 0 THEN RETURN '{"kind":"narrow"}'::jsonb; END IF; END LOOP;
   IF jsonb_array_length(issued) > 0 THEN
     SELECT convert_from(b.canonical_bytes,'UTF8')::jsonb INTO queries
     FROM platform.tenant_release_chunk_links l JOIN platform.tenant_release_projection_links p USING (tenant_id,environment_id,release_id,projection_instance_id)
