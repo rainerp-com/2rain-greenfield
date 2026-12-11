@@ -392,7 +392,7 @@
       "claim": "CLOSE-1 confirm 5 (TRAIN-8): the route table's catalogue check sees any routine besides the writer that writes journal entries, lines or balances.",
       "file": "db/migrations/0152_ledger_books_close.sql",
       "original": "-- The direction of a move, the second guard of Close's and Reopen's own named",
-      "replacement": "CREATE FUNCTION north_star_internal.close_stray_writer() RETURNS void LANGUAGE sql AS $$ DELETE FROM platform.ledger_lines WHERE false $$;\n-- The direction of a move, the second guard of Close's and Reopen's own named",
+      "replacement": "CREATE FUNCTION north_star_internal.close_stray_writer() RETURNS void LANGUAGE sql AS $f$ DELETE FROM platform.ledger_lines WHERE false $f$;\n-- The direction of a move, the second guard of Close's and Reopen's own named",
       "test": {
         "files": ["test/postgres/ledger-close.test.ts"]
       },
