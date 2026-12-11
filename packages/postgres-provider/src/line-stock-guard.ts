@@ -416,7 +416,7 @@ async function unsettledLines(
               SELECT 1 FROM ${storage.table(back)} r
                WHERE r.${storage.relation(back, machines.back.slipRelationId)} = s.${storage.id(slip)}
                  AND r.${storage.company(back)} = s.${storage.company(slip)}
-                 AND r.${storage.column(back, machines.back.stateFieldId)} = $2
+                 AND r.${storage.column(back, machines.back.stateFieldId)} = $4
             ) AS returned,
             sl.${storage.relation(slipLine, binding.slip.hostLine)}::text AS host_line,
             sl.${storage.relation(slipLine, issue.roles.item!)}::text AS item,
@@ -426,9 +426,9 @@ async function unsettledLines(
          ON sl.${storage.relation(slipLine, issue.lines.relation)} = s.${storage.id(slip)}
         AND sl.${storage.company(slipLine)} = s.${storage.company(slip)}
       WHERE s.${storage.relation(slip, binding.slip.host)} = $1
-        AND s.${storage.company(slip)} = $4::uuid
+        AND s.${storage.company(slip)} = $2::uuid
         AND s.${storage.column(slip, machines.slip.stateFieldId)} = $3`,
-    [hostId, machines.back.returned, machines.slip.taken, company],
+    [hostId, company, machines.slip.taken, machines.back.returned],
   );
   const position = lineStockPosition(
     lines.rows.map((row, index) => ({

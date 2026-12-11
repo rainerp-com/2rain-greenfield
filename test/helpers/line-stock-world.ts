@@ -53,7 +53,11 @@ export async function prepareLineStockWorld(
   },
   pool: Pool,
   slug: string,
-  options: { port?: number } = {},
+  options: {
+    port?: number;
+    /** Overrides on the "Lines take stock" member (S2: a move take). */
+    member?: Record<string, unknown>;
+  } = {},
 ) {
   const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
   const app: Started = await startComposedApplication({
@@ -71,7 +75,7 @@ export async function prepareLineStockWorld(
     return drafted;
   };
   await ship(hostChange());
-  await ship(lineStockMember({ noun: 'parts' }));
+  await ship(lineStockMember({ noun: 'parts' }, options.member));
   const world = worldOver(
     app.runtime,
     String(connection.database),
