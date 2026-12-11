@@ -1,6 +1,6 @@
 # AI-EMPLOYEE-S1 — An AI employee account that acts across all operations (owner settings, off switch, attribution)
 
-Status: CI RUNNING
+Status: CI RED (external: INT-1b secret-scan finding; re-dispatch when it clears)
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48713567330
 
 Tier Critical (migration `0140`, identity, permissions, RLS/grant SQL). Design `docs/design-notes/AI-EMPLOYEE.md` §14 S1
@@ -50,6 +50,8 @@ PostgreSQL 16): `expected-red: OK (18 expected red(s) reproduced and restored)`.
   merged a parallel push of the same ruling (`4db7579b6`) in `71e4ed891`, kept this implementation plus its `issuanceEndFailed` hook. 48682741566 (`0cc1bc7a8`): all green but
   the two composed 300 s timeouts (known flake), green on the re-run; reachability refuses mixed attempts, so a fresh run;
   48702624132 the same two flakes (composed timeout, unit compile limit), superseded by the TRAIN-2 merge.
+  48713567330 (`c1c06027d`, merged head): 103 jobs green; red only the secret scan (two findings at `40ee14f1` on
+  `packet/INT-1b`; the scan reads every remote branch; main and this PR scan clean) and reachability/gate after it.
 - Local: tsc, prettier, eslint, quality steps; test:architecture 362/368 (6 Docker matrix-lease tests need Docker); agent tests;
   trust-substrate; snapshot from local PostgreSQL 16 with CI's overload order kept.
 
