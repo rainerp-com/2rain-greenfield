@@ -91,7 +91,10 @@ import {
   type DeclaredListState,
 } from './list-declaration.js';
 import type { SurfaceList } from '../../../packages/canonical-model/src/index.js';
-import { validationRefusalForOperation } from './validation-refusal.js';
+import {
+  transitionGuardRefusal,
+  validationRefusalForOperation,
+} from './validation-refusal.js';
 import { assertRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
 import type {
@@ -3207,6 +3210,20 @@ async function submitSurfaceRuntimeIntentInContext(
         return { ...page, statusCode: 422 };
       }
     }
+    // CROSS-RECORD-RULES S1: a move that waits for another record says why,
+    // in the guard's own sentence, on the record page, a board or a form.
+    const waiting = transitionGuardRefusal(error);
+    if (waiting !== undefined)
+      return {
+        statusCode: 409,
+        html: shellDocument(
+          view,
+          selection.surfaces,
+          selection.navigation,
+          selection.selected,
+          `<section class="panel" role="alert" data-guard-refusal><h2>Not yet</h2><p>${escapeHtml(waiting)}</p><p><a href="${escapeHtml(requestUrl)}">Back</a></p></section>`,
+        ),
+      };
     const ref = operationMessageRef(error);
     if (boardOperation && ref.code !== 'OPERATION_PERMISSION_DENIED') {
       const url = new URL(requestUrl, 'http://surface-runtime.local');

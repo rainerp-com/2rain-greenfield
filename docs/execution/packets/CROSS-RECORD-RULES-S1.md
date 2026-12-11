@@ -4,7 +4,7 @@ Status: CI RUNNING
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48676306724
 Design `docs/design-notes/CROSS-RECORD-RULES.md` (Status AMENDED, A1-A15 folded) §2, slice S1 · Critical paths touched: none · no migration, no rung, no new shard (PostgreSQL test in `postgres-73`) · stops: none.
 
-**Plain words.** In Customize an owner says, on Assembly's Start: *needs the linked Fabrication to be Done*. Pressing Start too early gives one sentence, *"A-1 cannot start yet: Fabrication F-1 is Open, not Done."*, and only to someone who may read that Fabrication; anyone else (no grant, another company, archived, dangling or empty link) reads *"A-1 cannot start yet: it needs the linked Fabrication to be Done."* The assistant drafts the same rule from listed choices.
+**Plain words.** In Customize an owner says, on Assembly's Start: *needs the linked Fabrication to be Done*. Pressing Start too early gives one sentence, *"A-1 cannot start yet: Fabrication F-1 is Open, not Done."*, and only to someone who may read that Fabrication; anyone else (no grant, another company, archived, dangling or empty link) reads *"A-1 cannot start yet: it needs the linked Fabrication to be Done."* The record page (and a board or form that presses the move) shows that sentence. The assistant drafts the same rule from listed choices. The rule is checked at the moment of the move only: if the Fabrication later moves back, the Assembly stays Started. A rule cannot yet be removed or changed in Customize, only rolled back (follow-up, S2).
 
 ## Claims
 1. `guardMove` {entity, action (label), requires: {kind: linkedIn, link, states (labels)}, message?} is a Customize patch kind in its own draft; apply compiles it to ONE X3 `formulaRules` guard (TRUE-only), bound to every active move into the action's target state (X3 A3), predicate "link → target's derived state field equals one of the states", anchored on the link. No runtime concept, no migration, no rung (rung 17's binding).
@@ -13,6 +13,7 @@ Design `docs/design-notes/CROSS-RECORD-RULES.md` (Status AMENDED, A1-A15 folded)
 4. An empty link refuses (A9) with the sentence that names no record; the form and the preview say so ("If no Fabrication is linked, start is refused.").
 5. Screen form "Rule on an action" (one per record type and link) and the drafter (`guardMove` choice of listed IDs over the `guardMoves` catalog in `targets.ts`) produce the same member; the preview sentence is "Start and Resume on Assembly will be refused unless the linked Fabrication is Done."
 6. `guardMove` joins the upgrade replay (a retired linked type replays as RETIRED_TARGET).
+7. The web shows the guard's own sentence, escaped, for `MODULE_TRANSITION_GUARD_REFUSED` on whichever surface submitted the move (record page, board, form); the postgres journey presses Start on the record page and reads it (review FIX 1).
 
 ## Controls (`test/evidence/CROSS-RECORD-RULES-S1.expected-red.json`)
 | # | Claim | Revert → red |
@@ -34,6 +35,7 @@ Design `docs/design-notes/CROSS-RECORD-RULES.md` (Status AMENDED, A1-A15 folded)
 6. Automated: `node --import tsx --test test/unit/guard-move-customize.test.ts`; with PostgreSQL `test/postgres/guard-move.test.ts`.
 
 ## Decisions
+- Review (`docs/execution/reviews/CROSS-RECORD-RULES-S1-review.md`, FIX): item 1 fixed (claim 7); item 2 is this record's close. Residuals: two rules both ways (A waits for F, F waits for A) can deadlock two simultaneous moves and show a raw failure until S2 (A11 b); the naming read ignores a query narrowing (none is wired; S3 owns it); untested: "cannot be read here", the system-moved apply sentence, an owner sentence with the appended title.
 - `linkedIn` only; `ownIn` is S2 with everyIn/noneIn (the note's S1 line, amended).
 - Rule ID `<ns>:rule.custom_guard_<type>_<action>_<n>` (the note's `rule.guard_…` with the tenant `custom_` prefix `addValidation` requires); the runtime names only guards with that prefix, so hand-typed X3 guards keep their static message.
 - The runtime reads the labels it names with (entities, stages, actions, list title, get selections) from the pinned definition in the storage loader (runtime login role, cached per release); the module role never reads release tables.

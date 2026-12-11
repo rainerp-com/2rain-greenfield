@@ -43,3 +43,18 @@ export function validationRefusalForOperation(
       rule.boundOperationIds.includes(operationId),
   )?.rule;
 }
+
+/**
+ * CROSS-RECORD-RULES S1: a move refused by its guard shows the guard's own
+ * sentence. The server already decides what it may say (it names a blocking
+ * record only to a person who may read it, note §2.5), so the page shows the
+ * message as it is, escaped by the caller, and nothing else of the error.
+ */
+export function transitionGuardRefusal(error: unknown): string | undefined {
+  return error instanceof Error &&
+    'code' in error &&
+    error.code === 'MODULE_TRANSITION_GUARD_REFUSED' &&
+    error.message.trim() !== ''
+    ? error.message
+    : undefined;
+}
