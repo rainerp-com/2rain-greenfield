@@ -972,6 +972,12 @@ test(
               const [high, low] = (await entitlements(first.receipt)).sort(
                 (x, y) => Number(y.amount_minor) - Number(x.amount_minor),
               );
+              const [clean] = await reconcile();
+              assert.equal(
+                clean!.first_movement,
+                null,
+                'reconcile names a wrong movement before the tamper',
+              );
               await db.query('BEGIN');
               try {
                 await db.query(
