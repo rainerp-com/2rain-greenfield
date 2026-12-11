@@ -1766,12 +1766,14 @@ const listFigureRows = z.strictObject({
   query: compositionReference('queryReference'),
   match: CanonicalIdSchema,
   quantity: CanonicalIdSchema.optional(),
-  /**
-   * `match` names the rows' many-to-one link to the listed entity instead of
-   * a text field -- a line of a record type built in Customize holds its item
-   * through a link (BOM-5 item flow). Optional v6 key; absence preserves
-   * bytes.
-   */
+});
+/**
+ * A figure sum's rows. `relation`: `match` names the rows' many-to-one link
+ * to the listed entity instead of a text field -- a line of a record type
+ * built in Customize holds its item through a link (BOM-5 item flow).
+ * Optional v6 key; absence preserves bytes.
+ */
+const listFigureSumRows = listFigureRows.extend({
   relation: z.literal(true).optional(),
 });
 /**
@@ -1930,7 +1932,7 @@ const listRowAction = z.strictObject({
  */
 const listFigureSum = z.strictObject({
   figureId: CanonicalIdSchema,
-  rows: listFigureRows,
+  rows: listFigureSumRows,
   within: listFigureWithin.optional(),
   related: listFigureRelated.optional(),
   /**
