@@ -1,6 +1,6 @@
 # AI-EMPLOYEE-S1 — An AI employee account that acts across all operations (owner settings, off switch, attribution)
 
-Status: CI RUNNING
+Status: BUILT
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48732627037
 
 Tier Critical (migration `0141`, identity, permissions, RLS/grant SQL). Design `docs/design-notes/AI-EMPLOYEE.md` §14 S1
@@ -43,14 +43,11 @@ PostgreSQL 16): `expected-red: OK (18 expected red(s) reproduced and restored)`.
 
 ## Gates
 
-- `test/postgres/ai-employee.test.ts` (10 tests) in shard postgres-64 (estimate 150 s; 73 filled by TRAIN-3). No new shard.
-- Full runs: 48609704439 Prettier (fixed); 48631233504 snapshot overload order (evidence 48645415573 diff applied); 48653675377
+- `test/postgres/ai-employee.test.ts` (10 tests), shard postgres-64 (150 s; 73 filled by TRAIN-3). Full runs: 48609704439 Prettier (fixed); 48631233504 snapshot overload order (evidence 48645415573 diff applied); 48653675377
   shard 3 only (non-AI AGENT row; trigger scoped in `ae824192d`); 48682741566/48702624132 only the two known flakes (composed
   300 s, unit compile limit), green on re-run. Fix round merged a parallel push (`4db7579b6`) in `71e4ed891`.
-- 48713567330 (`c1c06027d`, merged head): 103 jobs green; red only the secret scan and reachability/gate after it. Two hits at
-  `40ee14f1` on `packet/INT-1b` (the scan reads every remote branch; main and this PR scan clean): synthetic refused-credential
-  fixtures, fingerprints `40ee14f1…:test/unit/connector-transport.test.ts:generic-api-key:339` and `:346`. Suppressing them
-  in `.gitleaksignore` was the orchestrator's call: main `f94f9fa14`, merged in `97addbec9` (after TRAIN-3).
+- 48713567330: red only on the secret scan of `packet/INT-1b` (`40ee14f1`, synthetic fixtures); the orchestrator listed
+  them in `.gitleaksignore` (main `f94f9fa14`), merged in `97addbec9`. **Run 48732627037 green on `97addbec9`.**
 - Local: tsc, prettier, eslint, quality steps; test:architecture 362/368 (6 Docker matrix-lease tests need Docker); agent tests;
   trust-substrate; snapshot from local PostgreSQL 16 with CI's overload order kept.
 
@@ -75,5 +72,9 @@ PostgreSQL 16): `expected-red: OK (18 expected red(s) reproduced and restored)`.
 
 ## Deferred
 
-- Ending stale issuances on restart (S2: runs replace issuances). Chat "full role" setting (S6). Unattended work (S3/S4).
-- A guard keeping a later workflow definition from naming an AI principal (disjointness is checked when the AI is created).
+- Stale issuances on restart (S2). Chat "full role" setting (S6). Unattended work (S3/S4). A guard keeping a later
+  workflow definition from naming an AI principal (disjointness is checked when the AI is created).
+
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"AI-EMPLOYEE-S1","base":"c42d0f1066606b04ce34ea9d272ac9e7e3dae086","head":"97addbec9926a8c66f75018e259395cf18bcaa88","changedPaths":["apps/api/src/assistant-endpoint.ts","apps/api/src/composition-root.ts","apps/web/src/assistant-panel.ts","db/migrations/0141_ai_employee_accounts.sql","db/schema.snapshot.json","docs/execution/packets/AI-EMPLOYEE-S1.md","docs/execution/reviews/AI-EMPLOYEE-S1-review.md","packages/operations-agent/src/index.ts","packages/operations-agent/src/risk.ts","packages/operations-agent/src/session.ts","packages/postgres-provider/src/ai-employees.ts","packages/postgres-provider/src/composed-application-runtime.ts","packages/postgres-provider/src/current-policy.ts","packages/postgres-provider/src/request-context.ts","packages/postgres-provider/src/serving-gateways.ts","packages/runtime/src/request-context.ts","scripts/dev/ai-employee.mjs","test/agent/assistant-endpoint.test.ts","test/agent/business-map.test.ts","test/architecture/expected-red-live-target.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/AI-EMPLOYEE-S1.expected-red.json","test/evidence/auth.expected-red.json","test/postgres/ai-employee.test.ts"],"symbols":[{"path":"packages/postgres-provider/src/ai-employees.ts","name":"createAiEmployeeDirectory"},{"path":"packages/operations-agent/src/risk.ts","name":"settingsRunPlan"},{"path":"packages/runtime/src/request-context.ts","name":"agentDelegationOf"}]}
+```
