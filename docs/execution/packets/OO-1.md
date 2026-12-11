@@ -9,9 +9,8 @@ Tier Critical (money; posting kernel; `db/migrations/**`). Critical path touched
 in the global writer order. Charter: OPENING-OPEN-ITEMS design read amendments 1-10 and 19 (OO-1, All); ruling D1 (opening
 entries dated books start - 1) built as recommended. Stops: none.
 
-**For a shop owner:** nothing to click yet (OO-2b adds the "Carry in" action). Underneath, an old unpaid invoice or bill can
-now be posted once as "Receivables / Opening balance equity" dated the day before your books start, never again, never after
-the cut-over is sealed, and a payment you post later cannot land on an invoice that never reached the books.
+**For a shop owner:** nothing to click yet (OO-2b adds "Carry in"). Underneath, an old unpaid invoice or bill posts once,
+dated the day before books start, never after the seal; a later payment cannot land on an invoice never in the books.
 
 ## Kernel functions touched (all in 0142; nothing else in the kernel changes)
 - `platform.open_item_carry_in(grant, release, operation, record)`: **new**; the only writer of reason `openItem.carryIn`.
@@ -21,9 +20,8 @@ the cut-over is sealed, and a payment you post later cannot land on an invoice t
 - `north_star_internal.open_item_post` (0102's, void path only): a carried item's void mirrors its carry-in entry.
 - `north_star_internal.open_item_verify_post` (0141's): carry-in grant needs its disposition; "posted end" = issue or
   carry-in with an entry; the rename `unpostedEnd` -> `openItemPost.carryInRequired` (amendment 7, the one exception).
-- Storage: `ledger_companies` + `cutover_sealed_at`, `cutover_seal_grant_id` (amendment 2; nothing sets them until OO-3);
-  new `open_item_carry_ins` (immutable, RLS forced); disposition reason `openItem.carryIn` (always with an entry);
-  `ledger_entries_carry_in_key`.
+- Storage: `ledger_companies.cutover_sealed_at`/`cutover_seal_grant_id` (amendment 2; set by OO-3), `open_item_carry_ins`
+  (immutable, RLS forced), disposition reason `openItem.carryIn` (always with an entry), `ledger_entries_carry_in_key`.
 
 ## Claims
 1. A carry-in posts exactly one opening entry dated C = books start - 1: control vs `opening_balance` for the outstanding
@@ -38,7 +36,7 @@ the cut-over is sealed, and a payment you post later cannot land on an invoice t
    the commit day.
 7. One item, one entry: one carry-in per record; legacy number unique per company and type (payable: per supplier); one
    source key per company, also under concurrency.
-8. Company from the stored row under its lock, never input; counterparty live (and in the company when company-scoped).
+8. Company from the stored row under its lock, never input; counterparty live (and in the company if company-scoped).
 9. A carry-in never takes its own series' number (`legacyNumberTaken` below the next value, `numberInSeriesRange` at or
    above); the allocator is unchanged, so the series keeps issuing. No carry-in before C has come (`cutoverNotReached`).
 
@@ -46,20 +44,17 @@ the cut-over is sealed, and a payment you post later cannot land on an invoice t
 - `voidBeforeBooks` keeps its name (a void of a never-carried `booksNotStarted` item); only the apply check is renamed.
 - Create's confirmed amount differing from the stored balance refuses `openItemCarryIn.amountMismatch` (adopt: `adoptMismatch`).
 - Adopt admits an open or partially settled item (a pre-start payment may already have applied).
-- Tests post through the SQL kernel with a hand-written executor transaction (OO-2b owns the executor); the grant's
-  receipt trigger (a trust invocation row, the gateway's) is disabled in that test database only; all other deferred checks run.
-- 29 inherited controls whose text 0142 redefines (writer, void path, deferred check) now mutate 0142's copy (as CORE did).
+- Tests write the executor's transaction by hand (OO-2b's); only the grant-receipt trigger is off, in that test database.
+- 30 inherited controls whose text 0142 redefines (writer, void path, deferred check) now mutate 0142's copy (as CORE did).
 - `stock-ledger-gates` dates its `opening` origin-claim probe C (rule 2b would refuse it first otherwise).
 - Amendment 8 (adopted void withdraws its tax): the void executor's `open_item_withdraw_tax` already does; no kernel change.
-- Amendment 19 (FX): a carry-in posts in its own currency only until GL-CLOSE-FX FX-1; nothing converts.
-- Pre-tenant (ADR-0066): additive migration; a refused storage transition would be a re-baseline.
+- Amendment 19: own currency only until GL-CLOSE-FX FX-1. Pre-tenant (ADR-0066): additive; a refusal is a re-baseline.
 
 ## Controls (`test/evidence/OO-1.expected-red.json`)
 - 13/13 killed and restored locally (`expected-red: OK`): opening-control-admission, control-role-subledger, opening-counter
   -> 2; opening-date, sealed -> 3; carry-in-required -> 4; pre-seal-void -> 6; source-key (2 kills), number-per-supplier -> 7;
   stored-company -> 8; series-range, cutover-not-reached -> 9; payable-side -> 1.
-- Inherited, re-run: all 36 reproduced and restored (30 retargeted at 0142 from ACCOUNTING-1-s1a-i/ii, G12-DOCUMENT-POST-s1,
-  X2, X21, X22; ACCT-DOC-CORE 4/4; OO-2a 3/3).
+- Inherited: 37/37 reproduced (30 retargeted at 0142: ACCOUNTING-1-s1a-i/ii, G12-s1, X2, X21, X22; CORE 4; OO-2a 3).
 ## Gates
 - Local (Node 22.23.5): typecheck, eslint (full, exit 0), prettier (full), `regen-shared` (live-target and table count
   regenerated, then clean); schema snapshot regenerated with 0142 (fresh-tenant replay snapshot unchanged).
