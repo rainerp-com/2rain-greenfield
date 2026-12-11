@@ -120,6 +120,16 @@ test('staff sessions derive one live scoped principal at entry and again at the 
       await withReadSnapshot(runtime, async () => {
         const reader = await session().enter({});
         await withTrustedRequestRead(runtime, reader, async (c) => {
+          // RB-1 I0: the snapshot a staff report run reads in is sealed.
+          assert.equal(
+            (
+              await c.query<{ read_only: string }>(
+                "SELECT current_setting('transaction_read_only') AS read_only",
+              )
+            ).rows[0]!.read_only,
+            'on',
+            'a staff read snapshot is writable',
+          );
           await c.query('SAVEPOINT check_read_only');
           await assert.rejects(
             c.query(

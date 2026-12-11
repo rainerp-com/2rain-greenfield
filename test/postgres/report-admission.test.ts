@@ -120,6 +120,24 @@ test('release admission refuses an analysed report or a named measure whose rele
       ],
     }),
   );
+  // RB-1: a pivot (sites by outcome) needs the v4 reader.
+  const pivot = draftReport(
+    target,
+    'Inspections by site and outcome',
+    ReportChoicesSchema.parse({
+      filters: aging.body.filters,
+      measures: aging.body.measures,
+      outputs: aging.body.outputs,
+      dimensions: linked.body.dimensions,
+      columns: {
+        kind: 'direct',
+        fieldId: 'northstar.app:field.custom_inspection_outcome',
+      },
+    }),
+  );
+  assert.equal(pivot.body.version, 'grouped-report/v4');
+  const { REPORT_PIVOT_SURFACE_READER } =
+    await import('../../packages/canonical-model/src/report-pivot.js');
   const trial = draftMeasure(target, 'Inspections', 'trial', {
     kind: 'count',
   });
@@ -150,6 +168,12 @@ test('release admission refuses an analysed report or a named measure whose rele
       REPORT_LINK_GROUP_SURFACE_READER - 1,
       'REPORT_ANALYSIS_READER_MISMATCH',
     ],
+    [
+      pivot,
+      REPORT_PIVOT_SURFACE_READER,
+      REPORT_PIVOT_SURFACE_READER - 1,
+      'REPORT_ANALYSIS_READER_MISMATCH',
+    ],
   ] as const) {
     const { compiled, normalizedDefinitionBytes: bytes } =
       await compileReportFixture([
@@ -168,6 +192,7 @@ test('release admission refuses an analysed report or a named measure whose rele
         (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
       )?.requiredRuntimeCapability.minimumVersion,
       required,
+      'the compiled surface floor is not the reader rung of the report it carries',
     );
     const understated = rewriteProjectionPayload(
       compiled,
@@ -192,6 +217,44 @@ test('release admission refuses an analysed report or a named measure whose rele
       { code },
     );
   }
+  // RB-1 claim 7, the other direction: a release with no v4 report that
+  // claims the pivot rung is refused by the pivot check itself.
+  const { compiled, normalizedDefinitionBytes: bytes } =
+    await compileReportFixture([
+      {
+        kind: 'changeSet',
+        patches: [
+          ...(reportAnalysisTypes as { patches: CustomizationPatch[] }).patches,
+          linked,
+        ],
+      } as CustomizationPatch,
+    ]);
+  const overstated = rewriteProjectionPayload(
+    compiled,
+    PROJECTION_FAMILY_IDS.surfaceManifest,
+    () => {},
+    REPORT_PIVOT_SURFACE_READER,
+  );
+  const repository = new PostgresImmutableReleaseRepository(pool);
+  t.mock.method(repository, 'getAppPackageRevision', async () => ({
+    ...revisionCommand(context, revisionA, bytes),
+    createdAt: '2026-11-25T00:00:00.000Z',
+  }));
+  await assert.rejects(
+    repository.stageTenantReleaseCandidate(context, {
+      appPackageRevisionId: revisionA,
+      compiledRelease: overstated,
+      createdBy: context.principalId,
+      environmentId: context.environmentId,
+      releaseId: releaseA,
+      tenantId: context.tenantId,
+    }),
+    {
+      code: 'REPORT_ANALYSIS_READER_MISMATCH',
+      message: /Pivot reports and the surface reader floor disagree/u,
+    },
+    'a release without a pivot report claimed the pivot reader rung',
+  );
 });
 
 function rewriteProjectionPayload(

@@ -112,6 +112,7 @@ import {
   REPORT_MEASURE_READER,
 } from './declared-report-v2.js';
 import { DECLARED_REPORT_READER } from './declared-report.js';
+import { REPORT_PIVOT_SURFACE_READER } from './report-pivot.js';
 import { DOCUMENT_POSTING_OPERATION_READER } from './document-posting.js';
 import { DOCUMENT_TAX_OPERATION_READER } from './document-tax.js';
 import {
@@ -264,6 +265,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   REPORT_ANALYSIS_READER,
   REPORT_LINK_GROUP_SURFACE_READER,
   REPORT_MEASURE_READER,
+  REPORT_PIVOT_SURFACE_READER,
   REPORT_SOURCE_READER,
   SCHEDULED_FIELD_TRIGGER_READER,
   RETIRED_SIGNATURE_SURFACE_READER,

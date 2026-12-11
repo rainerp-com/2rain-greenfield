@@ -20,6 +20,7 @@ import {
   allFields,
   at,
   dimensionChoices,
+  columnChoices,
   measureChoices,
   measureSubmission,
   pick,
@@ -3008,7 +3009,11 @@ function reportEditor(target: ReportTarget, reportId: string | null) {
         `<a href="/?${escapeHtml(new URLSearchParams({ customize: '', report: target.source.listSurfaceId, editReport: r.revision.reportId }).toString())}">${escapeHtml(r.label)}</a>`,
     )
     .join(' ');
-  const ageDim = body?.dimensions.find((d) => d.kind === 'age');
+  const ageDim =
+    body?.dimensions.find((d) => d.kind === 'age') ??
+    (body?.version === 'grouped-report/v4' && body.columns?.kind === 'age'
+      ? body.columns
+      : undefined);
   const edges = ageDim
     ? ageDim.bands
         .slice(1, -1)
@@ -3022,6 +3027,13 @@ function reportEditor(target: ReportTarget, reportId: string | null) {
       : undefined;
     return `<label>Group ${i + 1}<select name="group${i}">${option('', 'Choose a field', !chosen)}${dims.map((d) => option(JSON.stringify(d.value), d.label, d === chosen)).join('')}</select></label>`;
   }).join('');
+  // RB-1: one optional column axis and first-dimension subtotals.
+  const axis = body?.version === 'grouped-report/v4' ? body.columns : undefined;
+  const columns = columnChoices(target, edges);
+  const chosenColumn = axis
+    ? columns.find((c) => same(c.value, axis))
+    : undefined;
+  const pivot = `<label>Columns<select name="columns">${option('', 'No columns', !chosenColumn)}${columns.map((c) => option(JSON.stringify(c.value), c.label, c === chosenColumn)).join('')}</select></label><label><input type="checkbox" name="subtotals"${body?.version === 'grouped-report/v4' && body.subtotals ? ' checked' : ''}>Subtotals for each first group</label>`;
   const filters = allFields(target)
     .map((f) => {
       const selected = body?.filters.find((c) =>
@@ -3047,7 +3059,7 @@ function reportEditor(target: ReportTarget, reportId: string | null) {
   );
   const grain =
     target.grain === 'line' ? 'One row per line' : 'One row per record';
-  return `${pageHeading(previous ? 'Edit report' : 'Add report')}${existing && '<nav aria-label="Reports">' + existing + '</nav>'}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reportId', reportId ?? '')}${hidden('prior', previous?.revision.revisionId ?? '')}<p>${escapeHtml(grain)}</p><label>Report name <input name="label" value="${escapeHtml(previous?.label ?? '')}" required maxlength="240"></label><fieldset class="panel"><legend>Group by</legend>${groups}<label>Age band edges in days <input name="ageEdges" value="${escapeHtml(edges)}" maxlength="80"></label></fieldset><fieldset class="panel"><legend>Measures</legend>${measures.map((m, i) => `<label><input type="checkbox" name="measure${i}" value="${escapeHtml(JSON.stringify(m.value))}"${chosen.has(m) ? ' checked' : ''}>${escapeHtml(m.label)}</label>`).join('')}</fieldset><details><summary>Filter parameters</summary>${filters}</details><label><input type="checkbox" name="csv"${!body || body.outputs.some((o) => o.kind === 'csv') ? ' checked' : ''}>Allow audited CSV</label><button class="primary-action" name="status" value="active">Draft report</button>${previous ? '<button class="secondary-action" name="status" value="retired">Draft retirement</button>' : ''}</form>${measureEditor(target)}`;
+  return `${pageHeading(previous ? 'Edit report' : 'Add report')}${existing && '<nav aria-label="Reports">' + existing + '</nav>'}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reportId', reportId ?? '')}${hidden('prior', previous?.revision.revisionId ?? '')}<p>${escapeHtml(grain)}</p><label>Report name <input name="label" value="${escapeHtml(previous?.label ?? '')}" required maxlength="240"></label><fieldset class="panel"><legend>Group by</legend>${groups}${pivot}<label>Age band edges in days <input name="ageEdges" value="${escapeHtml(edges)}" maxlength="80"></label></fieldset><fieldset class="panel"><legend>Measures</legend>${measures.map((m, i) => `<label><input type="checkbox" name="measure${i}" value="${escapeHtml(JSON.stringify(m.value))}"${chosen.has(m) ? ' checked' : ''}>${escapeHtml(m.label)}</label>`).join('')}</fieldset><details><summary>Filter parameters</summary>${filters}</details><label><input type="checkbox" name="csv"${!body || body.outputs.some((o) => o.kind === 'csv') ? ' checked' : ''}>Allow audited CSV</label><button class="primary-action" name="status" value="active">Draft report</button>${previous ? '<button class="secondary-action" name="status" value="retired">Draft retirement</button>' : ''}</form>${measureEditor(target)}`;
 }
 
 /** Trial a named measure on authorized data, then approve exactly that. */
