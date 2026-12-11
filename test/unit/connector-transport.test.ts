@@ -930,6 +930,19 @@ test('INT-1b: a credential is found wherever a fixture can hide it', () => {
       },
     ],
     [
+      // Only the decoded segment shows it: raw, `%2B` splits it in two.
+      'a percent-encoded URL path segment',
+      {
+        ...clean!,
+        request: {
+          ...clean!.request,
+          url: `https://api.fake-provider.test/bot/${encodeURIComponent(
+            `${TOKEN.slice(0, 15)}+${TOKEN.slice(15)}`,
+          )}/send`,
+        },
+      },
+    ],
+    [
       'a sentence in a JSON leaf',
       withResponse({ body: JSON.stringify({ note: `token is ${TOKEN}` }) }),
     ],

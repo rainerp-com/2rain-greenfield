@@ -491,7 +491,7 @@
     },
     {
       "name": "fixture-path-segments-unscanned",
-      "claim": "Finding 4 / claim 5: URL path segments are scanned for credentials. Without it a token in a path (/bot/<token>/send) is committed in a fixture.",
+      "claim": "Finding 4 / claim 5: URL path segments are decoded and scanned for credentials. Without it a token in a path whose percent-encoding splits it for the raw-text scan (/bot/<t%2Bt>/send) is committed in a fixture.",
       "file": "packages/postgres-provider/src/connector-transport.ts",
       "original": "    ...url.pathname.split('/').map(decode),",
       "replacement": "",
@@ -503,7 +503,7 @@
         {
           "file": "test/unit/connector-transport.test.ts",
           "name": "INT-1b: a credential is found wherever a fixture can hide it",
-          "expected": "missed: a URL path segment"
+          "expected": "missed: a percent-encoded URL path segment"
         }
       ]
     },
