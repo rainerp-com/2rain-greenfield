@@ -82,7 +82,7 @@
       "replacement": "          AND (s.${storage.company(list)} = $1::uuid OR $1::uuid IS NOT NULL)\n          AND s.${storage.archived(list)} IS NULL",
       "test": {
         "files": ["test/postgres/structure-read.test.ts"],
-        "namePattern": "^BOM-3a: a list opens to every level, multiplied exactly, and refuses by name$"
+        "namePattern": "^BOM-3a: a list opens to every level, multiplied exactly, and refuses by name"
       },
       "kills": [
         {
@@ -100,7 +100,7 @@
       "replacement": "`;",
       "test": {
         "files": ["test/postgres/structure-read.test.ts"],
-        "namePattern": "^BOM-3a: a list opens to every level, multiplied exactly, and refuses by name$"
+        "namePattern": "^BOM-3a: a list opens to every level, multiplied exactly, and refuses by name"
       },
       "kills": [
         {
@@ -159,7 +159,7 @@
       "replacement": "  if (found.rows.length >= 0) return;",
       "test": {
         "files": ["test/postgres/structure-read.test.ts"],
-        "namePattern": "^BOM-3a: a list opens to every level, multiplied exactly, and refuses by name$"
+        "namePattern": "^BOM-3a: a list opens to every level, multiplied exactly, and refuses by name"
       },
       "kills": [
         {
@@ -177,7 +177,7 @@
       "replacement": "  if (raw.length > STRUCTURE_MAXIMUM_ROWS * 2)",
       "test": {
         "files": ["test/postgres/structure-read.test.ts"],
-        "namePattern": "^BOM-3a: a list opens to every level, multiplied exactly, and refuses by name$"
+        "namePattern": "^BOM-3a: a list opens to every level, multiplied exactly, and refuses by name"
       },
       "kills": [
         {
@@ -195,13 +195,13 @@
       "replacement": "  if (unmade && false)\n",
       "test": {
         "files": ["test/postgres/structure-read.test.ts"],
-        "namePattern": "^BOM-3a: a list opens to every level, multiplied exactly, and refuses by name$"
+        "namePattern": "^BOM-3a: a list opens to every level, multiplied exactly, and refuses by name"
       },
       "kills": [
         {
           "file": "test/postgres/structure-read.test.ts",
           "name": "a \"makes\" of zero refuses by name",
-          "expected": "^a zero \"makes\" was not refused by name$"
+          "expected": "^a zero \"makes\" was not refused by name"
         }
       ]
     },
@@ -213,7 +213,7 @@
       "replacement": "  if (empty && false)\n",
       "test": {
         "files": ["test/postgres/structure-read.test.ts"],
-        "namePattern": "^BOM-3a: a list opens to every level, multiplied exactly, and refuses by name$"
+        "namePattern": "^BOM-3a: a list opens to every level, multiplied exactly, and refuses by name"
       },
       "kills": [
         {
@@ -278,7 +278,7 @@
         {
           "file": "test/unit/structure.test.ts",
           "name": "the Customize screen offers the form, and the form drafts a member that applies",
-          "expected": "^the form-built structure has no \"makes\" link$"
+          "expected": "^the form-built structure has no \"makes\" link"
         }
       ]
     },
