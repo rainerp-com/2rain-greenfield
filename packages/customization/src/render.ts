@@ -2374,7 +2374,9 @@ function documentGenerationSentence(
   const copies = target.header.map((m) => named(m.from));
   // More than one link on the new record points back at the source type:
   // say which one the button fills.
+  // X5-DOCGEN-3b: a built-in target may have no back link, then no note.
   const backLinkNote =
+    target.backLinkRelationId !== undefined &&
     (to.relations ?? []).filter(
       (r) =>
         r.ownership === 'reference' &&
