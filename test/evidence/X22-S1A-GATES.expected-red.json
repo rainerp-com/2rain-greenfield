@@ -27,7 +27,7 @@
     {
       "name": "x22-manual-origin",
       "claim": "A designated asset requires the same origin for an ordinary manual journal.",
-      "file": "db/migrations/0147_ledger_dimensions.sql",
+      "file": "db/migrations/0141_stock_books_receive.sql",
       "original": "IF EXISTS (SELECT FROM jsonb_array_elements(accepted) l JOIN platform.ledger_origin_accounts d",
       "replacement": "IF (kind <> 'manual' OR provenance ? 'reasonCode') AND EXISTS (SELECT FROM jsonb_array_elements(accepted) l JOIN platform.ledger_origin_accounts d",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "x22-receivable-origin",
       "claim": "Both receivable directions must present proof for a designated counter.",
-      "file": "db/migrations/0147_ledger_dimensions.sql",
+      "file": "db/migrations/0141_stock_books_receive.sql",
       "original": "IF EXISTS (SELECT FROM jsonb_array_elements(accepted) l JOIN platform.ledger_origin_accounts d",
       "replacement": "IF provenance->>'reasonCode' IS DISTINCT FROM 'openItem.issue' AND EXISTS (SELECT FROM jsonb_array_elements(accepted) l JOIN platform.ledger_origin_accounts d",
       "test": {
@@ -61,7 +61,7 @@
     {
       "name": "x22-origin-label",
       "claim": "A caller-supplied reason never proves a claim.",
-      "file": "db/migrations/0147_ledger_dimensions.sql",
+      "file": "db/migrations/0141_stock_books_receive.sql",
       "original": "IF EXISTS (SELECT FROM jsonb_array_elements(accepted) l JOIN platform.ledger_origin_accounts d",
       "replacement": "IF provenance->>'reasonCode' IS DISTINCT FROM 'stock.receipt' AND EXISTS (SELECT FROM jsonb_array_elements(accepted) l JOIN platform.ledger_origin_accounts d",
       "test": {
@@ -78,7 +78,7 @@
     {
       "name": "x22-claim-transaction",
       "claim": "An exact origin claimed in an earlier transaction confers no authority.",
-      "file": "db/migrations/0147_ledger_dimensions.sql",
+      "file": "db/migrations/0141_stock_books_receive.sql",
       "original": "(t,e,company,released,pg_current_xact_id(),digest)",
       "replacement": "(t,e,company,released,c.claimed_xact,digest)",
       "test": {

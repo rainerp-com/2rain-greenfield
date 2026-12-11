@@ -1871,7 +1871,49 @@ export class PostgresInventoryPostingService {
                   : line.transactionLineId,
           ]),
         );
+        // INV-BOOKS-RECEIVE: the receipt's actual cost is part of what was confirmed.
+        const receiptCosts = new Map(
+          posting.command.lines.flatMap((line) =>
+            'costStatus' in line
+              ? [
+                  [
+                    line.transactionLineId,
+                    {
+                      costStatus: line.costStatus,
+                      unitCost: line.unitCost,
+                      currency: line.currency,
+                    },
+                  ] as const,
+                ]
+              : [],
+          ),
+        );
+        // The stored line's cost columns: SQL re-reads the line's cost against this image (finding 1).
+        const costLine = this.#binding.receipt?.line;
+        const costColumns =
+          receiptCosts.size > 0 && costLine
+            ? {
+                status: receiptColumn(
+                  costLine,
+                  'goods_receipt_line_cost_status',
+                ),
+                known: receiptOption(
+                  costLine,
+                  'goods_receipt_line_cost_status',
+                  'known',
+                ),
+                unitCost: receiptColumn(
+                  costLine,
+                  'goods_receipt_line_unit_cost',
+                ),
+                currency: receiptColumn(
+                  costLine,
+                  'goods_receipt_line_currency',
+                ),
+              }
+            : undefined;
         const review = {
+          ...(costColumns ? { costColumns } : {}),
           transaction: parsed.transactionId,
           sourceId: parsed.sourceId,
           sourceType: parsed.sourceType,
@@ -1901,6 +1943,7 @@ export class PostgresInventoryPostingService {
                 location: m.locationId,
                 quantity: m.quantityDelta,
                 reversal: m.reversalOfMovementId,
+                ...receiptCosts.get(m.transactionLineId),
               },
             ]),
           ),
@@ -10764,6 +10807,26 @@ function baseUnitImmutableDetails(
   });
 }
 
+/** INV-BOOKS-RECEIVE refusals: nothing commits, and the person reads why. */
+const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
+  'stockAccounting.costHoldRefused':
+    'Enter the actual unit cost and one known currency for every line before receiving into the books.',
+  'stockAccounting.partialReversal':
+    'Reverse the whole original receipt, every line at its full quantity.',
+  'stockAccounting.heldReversal':
+    'Release the original receipt into the books before reversing it.',
+  'stockAccounting.costOrder':
+    'A later valued stock movement of this item is already in the books.',
+  'stockAccounting.costChanged':
+    'The receipt cost changed after it was confirmed. Review the receipt and confirm it again.',
+  'stockAccounting.notHeld':
+    'This receipt is not waiting for the books, or it was already released.',
+  'stockAccounting.releaseBeforeReceipt':
+    'Release the receipt on or after the day the goods were received.',
+  'stockAccounting.negativePolicy':
+    'A company that keeps stock in the books must refuse negative stock.',
+};
+
 export function translateInventoryPostingError(error: unknown): unknown {
   if (error instanceof InventoryPostingError) return error;
   const code = postgresCode(error);
@@ -10784,6 +10847,12 @@ export function translateInventoryPostingError(error: unknown): unknown {
       'This company has enrolled in stock accounting. Valued stock posting is unavailable.',
     );
   }
+  const booksRefusal =
+    code === 'P0001'
+      ? STOCK_BOOKS_REFUSALS[String(postgresErrorProperty(error, 'message'))]
+      : undefined;
+  if (booksRefusal)
+    return postingError('INVENTORY_STOCK_ACCOUNTING_REFUSED', booksRefusal);
   if (
     code === 'P0001' &&
     postgresErrorProperty(error, 'message') === 'INVENTORY_BASE_UNIT_IMMUTABLE'
