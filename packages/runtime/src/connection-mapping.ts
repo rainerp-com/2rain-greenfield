@@ -561,7 +561,11 @@ function civilDate(year: number, month: number, day: number): string | null {
 }
 
 function serialDate(serial: number, epoch: '1900' | '1904'): string | null {
-  if (!Number.isSafeInteger(serial) || serial < 1 || serial > 2_958_465)
+  if (
+    !Number.isSafeInteger(serial) ||
+    serial < (epoch === '1904' ? 0 : 1) ||
+    serial > 2_958_465
+  )
     return null;
   // 1900 system: serial 60 is the 1900-02-29 that never was; refused.
   if (epoch === '1900' && serial === 60) return null;

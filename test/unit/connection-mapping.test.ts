@@ -1,0 +1,1004 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  applyLineMapping,
+  applyMapping,
+  checkMappingFence,
+  convertValue,
+  mappingTargets,
+  stampMappingRules,
+  validateMappingRules,
+  type MappingRule,
+  type ResolveLink,
+} from '../../packages/runtime/src/connection-mapping.js';
+import type { RegisteredOperationInputContract } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import {
+  credentialShapedColumn,
+  MAPPING_PROPOSAL_RECOMMENDED,
+  PROPOSE_TOOL,
+  proposeMapping,
+  type MappingSourceColumn,
+} from '../../packages/postgres-provider/src/connection-mapping-proposer.js';
+import {
+  confirmMapping,
+  MappingRefusal,
+  MemoryConnectionMappingStore,
+  runMapping,
+  runnableMapping,
+  type MappingKey,
+} from '../../packages/postgres-provider/src/connection-mapping-store.js';
+import type { DraftingModel } from '../../packages/customization/src/ai-draft.js';
+import {
+  readMappingTable,
+  renderMappingTable,
+} from '../../apps/web/src/mapping-table.js';
+
+// INT-3 (INTEGRATIONS design §3.3, I3, I5; design read amendments 9-11). A
+// generic record type: no connector and no first-party name appears here.
+
+type Field = RegisteredOperationInputContract['fields'][number];
+const field = (
+  fieldId: string,
+  fieldKind: Field['fieldKind'],
+  extra: Partial<Field> = {},
+): Field => ({
+  bounds: { maximumLength: null, precision: null, scale: null },
+  classification: 'PUBLIC',
+  enumOptionIds: [],
+  fieldId,
+  fieldKind,
+  normalization: 'none',
+  required: false,
+  temporal: { precision: null, timezoneSemantics: null },
+  writable: true,
+  ...extra,
+});
+
+const contract = {
+  closedArgumentKeys: [],
+  fields: [
+    field('f.number', 'textFieldType'),
+    field('f.name', 'textFieldType', {
+      required: true,
+      bounds: { maximumLength: 20, precision: null, scale: null },
+    }),
+    field('f.amount', 'moneyFieldType', {
+      bounds: { maximumLength: null, precision: 18, scale: 2 },
+    }),
+    field('f.total', 'moneyFieldType', {
+      bounds: { maximumLength: null, precision: 18, scale: 2 },
+    }),
+    field('f.rate', 'exactDecimalFieldType', {
+      bounds: { maximumLength: null, precision: 9, scale: 4 },
+    }),
+    field('f.count', 'integerFieldType'),
+    field('f.due', 'dateFieldType'),
+    field('f.seen', 'dateTimeFieldType'),
+    field('f.active', 'booleanFieldType'),
+    field('f.tier', 'enumFieldType', { enumOptionIds: ['gold', 'silver'] }),
+    field('f.code', 'textFieldType'),
+    field('f.where', 'addressFieldType'),
+    field('f.hidden', 'textFieldType'),
+  ],
+  relationInputs: [
+    {
+      archiveBehavior: 'restrict',
+      relationId: 'r.owner',
+      required: false,
+      targetEntityId: 'example.office:entity.owner',
+    },
+  ],
+  schemaVersion: 'northstar.module-input-contract/v4',
+  assignedFields: [
+    {
+      classification: 'PUBLIC',
+      fieldId: 'f.number',
+      kind: 'documentSequence',
+      minimumDigits: 4,
+      prefix: 'N-',
+      sequenceId: 's',
+      start: 1,
+    },
+  ],
+  derivedFields: [{ fieldId: 'f.total' }],
+  createOnlyFieldIds: ['f.code'],
+  writableFieldIds: [
+    'f.number',
+    'f.name',
+    'f.amount',
+    'f.total',
+    'f.rate',
+    'f.count',
+    'f.due',
+    'f.seen',
+    'f.active',
+    'f.tier',
+    'f.code',
+    'f.where',
+  ],
+} as unknown as RegisteredOperationInputContract;
+
+const labels: Record<string, string> = {
+  'f.name': 'Name',
+  'f.amount': 'Amount',
+  'f.rate': 'Rate',
+  'f.count': 'Count',
+  'f.due': 'Due date',
+  'f.seen': 'Last seen',
+  'f.active': 'Active',
+  'f.tier': 'Tier',
+  'f.code': 'Code',
+  'r.owner': 'Owner',
+};
+const describe = (id: string) => ({
+  label: labels[id] ?? id,
+  ...(id === 'f.tier'
+    ? { optionLabels: { gold: 'Gold', silver: 'Silver' } }
+    : {}),
+  ...(id === 'r.owner' ? { linkKeys: ['f.owner_code'] } : {}),
+});
+const targets = mappingTargets(contract, 'create', describe);
+const target = (id: string) => targets.find((t) => t.id === id)!;
+const key: MappingKey = {
+  company: 'company-a',
+  connection: 'connection-1',
+  objectKind: 'customer',
+  targetEntityId: 'example.office:entity.customer',
+};
+const root = 'a'.repeat(64);
+const noLinks: ResolveLink = () => Promise.resolve({ outcome: 'notFound' });
+
+test('INT-3: the target set is what a person could type into, nothing the server owns', () => {
+  const ids = targets.map((t) => t.id);
+  assert.ok(
+    !ids.includes('f.number'),
+    'an assigned field became a mapping target',
+  );
+  assert.ok(
+    !ids.includes('f.total'),
+    'a derived field became a mapping target',
+  );
+  assert.ok(
+    !ids.includes('f.hidden'),
+    'a field the operation does not write became a target',
+  );
+  assert.ok(!ids.includes('f.where'), 'an address has no converter');
+  assert.ok(ids.includes('f.code') && ids.includes('r.owner'));
+  const update = mappingTargets(contract, 'update', describe).map((t) => t.id);
+  assert.ok(
+    !update.includes('f.code'),
+    'a create-only field became a target on update',
+  );
+  assert.equal(target('f.name').required, true);
+  assert.equal(target('f.amount').money, true);
+});
+
+test('INT-3: a rule may only fill a listed target through a converter it can take', () => {
+  const ok: MappingRule[] = [
+    { source: 'Customer', target: 'f.name', converter: 'text' },
+  ];
+  assert.deepEqual(validateMappingRules(ok, targets), []);
+  const outside = validateMappingRules(
+    [...ok, { source: 'Number', target: 'f.number', converter: 'text' }],
+    targets,
+  );
+  assert.ok(
+    outside.some((issue) => issue.code === 'mapping.targetNotWritable'),
+    'a mapping reached a field a person could not type into',
+  );
+  const codes = (rules: unknown) =>
+    validateMappingRules(rules, targets).map((issue) => issue.code);
+  assert.ok(
+    codes([
+      ...ok,
+      { source: 'A', target: 'f.amount', converter: 'text' },
+    ]).includes('mapping.converterMismatch'),
+  );
+  assert.ok(
+    codes([
+      ...ok,
+      { source: 'A', target: 'f.amount', converter: 'formula' },
+    ]).includes('mapping.expressionRefused'),
+  );
+  assert.ok(
+    codes([
+      ...ok,
+      {
+        source: 'A',
+        target: 'f.amount',
+        converter: 'decimal',
+        expression: '1+1',
+      },
+    ]).includes('mapping.expressionRefused'),
+  );
+  assert.ok(
+    codes([
+      ...ok,
+      { source: 'B', target: 'f.name', converter: 'text' },
+    ]).includes('mapping.duplicateTarget'),
+  );
+  assert.ok(
+    codes([{ source: 'A', target: 'f.amount', converter: 'decimal' }]).includes(
+      'mapping.requiredMissing',
+    ),
+  );
+  assert.ok(
+    codes([
+      ...ok,
+      {
+        source: 'T',
+        target: 'f.tier',
+        converter: 'choice',
+        options: { values: { G: 'platinum' } },
+      },
+    ]).includes('mapping.optionsInvalid'),
+  );
+  assert.ok(
+    codes([
+      ...ok,
+      { source: 'D', target: 'f.due', converter: 'date', options: {} },
+    ]).includes('mapping.optionsInvalid'),
+  );
+});
+
+const decimal = (text: string, id = 'f.amount') =>
+  convertValue(
+    { source: 'x', target: id, converter: 'decimal' },
+    target(id),
+    text,
+  );
+
+test('INT-3: an amount is carried exactly, as text, never through a float', () => {
+  assert.deepEqual(decimal('90071992547409.93'), {
+    value: '90071992547409.93',
+  });
+  assert.deepEqual(decimal('-0012.50'), { value: '-12.5' });
+  assert.deepEqual(decimal('-0.00'), { value: '0' });
+  assert.deepEqual(
+    convertValue(
+      {
+        source: 'x',
+        target: 'f.amount',
+        converter: 'decimal',
+        options: { decimalMark: ',', grouping: '.' },
+      },
+      target('f.amount'),
+      '1.234,50',
+    ),
+    { value: '1234.5' },
+  );
+  for (const bad of ['1,234.5', '12.3.4', '1e3', '', ' ', 'NaN', '0x10'])
+    assert.ok(
+      bad.trim() === ''
+        ? decimal(bad) === null
+        : 'problem' in (decimal(bad) ?? {}),
+      bad,
+    );
+});
+
+test('INT-3: more decimals than the field keeps is refused, never rounded', () => {
+  const result = decimal('12.345');
+  assert.ok(
+    result && 'problem' in result,
+    `an amount with too many decimals was rounded into ${JSON.stringify(result)}`,
+  );
+  assert.equal(result.problem.code, 'import.amountScale');
+  assert.deepEqual(decimal('12.340'), { value: '12.34' });
+  assert.equal(
+    (decimal('12345678901234567.1') as { problem: { code: string } }).problem
+      .code,
+    'mapping.valueOutOfRange',
+  );
+});
+
+test('INT-3: dates, times, yes/no and choices read exactly or not at all', () => {
+  const date = (format: string, text: string) =>
+    convertValue(
+      { source: 'd', target: 'f.due', converter: 'date', options: { format } },
+      target('f.due'),
+      text,
+    );
+  assert.deepEqual(date('iso', '2026-12-31'), { value: '2026-12-31' });
+  assert.deepEqual(date('dmy', '03/04/2026'), { value: '2026-04-03' });
+  assert.deepEqual(date('mdy', '03/04/2026'), { value: '2026-03-04' });
+  assert.ok('problem' in date('dmy', '31/02/2026')!);
+  assert.ok('problem' in date('iso', '2026-2-3')!);
+  assert.deepEqual(date('serial1900', '1'), { value: '1900-01-01' });
+  assert.deepEqual(date('serial1900', '59'), { value: '1900-02-28' });
+  assert.ok(
+    'problem' in date('serial1900', '60')!,
+    'the 1900-02-29 that never was',
+  );
+  assert.deepEqual(date('serial1900', '61'), { value: '1900-03-01' });
+  assert.deepEqual(date('serial1900', '46022'), { value: '2025-12-31' });
+  assert.deepEqual(date('serial1904', '0'), { value: '1904-01-01' });
+  const seen = (text: string) =>
+    convertValue(
+      { source: 's', target: 'f.seen', converter: 'datetime' },
+      target('f.seen'),
+      text,
+    );
+  assert.deepEqual(seen('2026-12-11T10:00:00-05:00'), {
+    value: '2026-12-11T15:00:00.000Z',
+  });
+  assert.ok('problem' in seen('2026-12-11T10:00:00')!, 'no offset, no guess');
+  const yes = (text: string) =>
+    convertValue(
+      {
+        source: 'a',
+        target: 'f.active',
+        converter: 'boolean',
+        options: { trueValues: ['Yes'], falseValues: ['No'] },
+      },
+      target('f.active'),
+      text,
+    );
+  assert.deepEqual(yes('YES'), { value: true });
+  assert.deepEqual(yes('no'), { value: false });
+  assert.ok('problem' in yes('maybe')!);
+  const tier = (text: string) =>
+    convertValue(
+      {
+        source: 't',
+        target: 'f.tier',
+        converter: 'choice',
+        options: { values: { G: 'gold' } },
+      },
+      target('f.tier'),
+      text,
+    );
+  assert.deepEqual(tier('G'), { value: 'gold' });
+  assert.deepEqual(tier('silver'), { value: 'silver' });
+  const unknown = tier('Bronze');
+  assert.ok(unknown && 'problem' in unknown);
+  assert.equal(unknown.problem.code, 'mapping.choiceUnknown');
+  const long = convertValue(
+    { source: 'n', target: 'f.name', converter: 'text' },
+    target('f.name'),
+    'x'.repeat(21),
+  );
+  assert.ok(long && 'problem' in long, 'a long name was cut');
+  assert.deepEqual(
+    convertValue(
+      {
+        source: '$',
+        target: 'f.tier',
+        converter: 'constant',
+        options: { value: 'gold' },
+      },
+      target('f.tier'),
+      undefined,
+    ),
+    { value: 'gold' },
+  );
+});
+
+test('INT-3: links resolve through the caller, and a miss is a problem, not a guess', async () => {
+  const rules = stampMappingRules(
+    [
+      { source: 'Customer', target: 'f.name', converter: 'text' },
+      {
+        source: 'Owner',
+        target: 'r.owner',
+        converter: 'link',
+        options: { by: 'key', keyFieldId: 'f.owner_code' },
+      },
+    ],
+    targets,
+  );
+  assert.deepEqual(validateMappingRules(rules, targets), []);
+  const seen: unknown[] = [];
+  const resolve: ResolveLink = (request) => {
+    seen.push(request);
+    return Promise.resolve(
+      request.value === 'O-1'
+        ? { recordId: 'record-1' }
+        : { outcome: 'ambiguous' },
+    );
+  };
+  const hit = await applyMapping(
+    rules,
+    targets,
+    { Customer: 'Ada', Owner: 'O-1' },
+    resolve,
+  );
+  assert.deepEqual(hit.values, { 'f.name': 'Ada', 'r.owner': 'record-1' });
+  assert.deepEqual(seen[0], {
+    relationId: 'r.owner',
+    by: 'key',
+    keyFieldId: 'f.owner_code',
+    value: 'O-1',
+  });
+  const miss = await applyMapping(
+    rules,
+    targets,
+    { Customer: 'Ada', Owner: 'O-2' },
+    resolve,
+  );
+  assert.equal(miss.problems[0]?.code, 'mapping.linkAmbiguous');
+  assert.equal(miss.values['r.owner'], undefined);
+});
+
+test('INT-3: lines map one level deep from one array; deeper or mixed is refused', async () => {
+  const lineRules: MappingRule[] = [
+    { source: '/Line/*/Amount', target: 'f.amount', converter: 'decimal' },
+    { source: '/Line/*/Detail/Name', target: 'f.name', converter: 'text' },
+    {
+      source: '$',
+      target: 'f.tier',
+      converter: 'constant',
+      options: { value: 'gold' },
+    },
+  ];
+  assert.deepEqual(validateMappingRules(lineRules, targets, 'lines'), []);
+  const codes = (rules: MappingRule[], role: 'record' | 'lines') =>
+    validateMappingRules(rules, targets, role).map((issue) => issue.code);
+  assert.ok(codes(lineRules, 'record').includes('mapping.linesMixed'));
+  assert.ok(
+    codes(
+      [{ source: '/Line/*/Sub/*/Amount', target: 'f.name', converter: 'text' }],
+      'lines',
+    ).includes('mapping.nestedLinesRefused'),
+  );
+  assert.ok(
+    codes(
+      [
+        { source: '/Line/*/Name', target: 'f.name', converter: 'text' },
+        { source: '/Other/*/Amount', target: 'f.amount', converter: 'decimal' },
+      ],
+      'lines',
+    ).includes('mapping.linesMixed'),
+  );
+  const order = {
+    Id: '7',
+    Line: [
+      { Amount: '10.50', Detail: { Name: 'Bolt' } },
+      { Amount: '2', Detail: { Name: 'Nut' } },
+    ],
+  };
+  const mapped = await applyLineMapping(lineRules, targets, order, noLinks);
+  assert.deepEqual(
+    mapped.lines.map((line) => line.values),
+    [
+      { 'f.amount': '10.5', 'f.name': 'Bolt', 'f.tier': 'gold' },
+      { 'f.amount': '2', 'f.name': 'Nut', 'f.tier': 'gold' },
+    ],
+  );
+  const many = {
+    Line: Array.from({ length: 501 }, () => ({
+      Amount: '1',
+      Detail: { Name: 'x' },
+    })),
+  };
+  const refused = await applyLineMapping(lineRules, targets, many, noLinks);
+  assert.equal(refused.lines.length, 0, 'lines were cut');
+  assert.equal(refused.problems[0]?.code, 'mapping.tooManyLines');
+});
+
+test('INT-3: a confirmed mapping whose field was retired, retyped or narrowed is stale', () => {
+  const rules = stampMappingRules(
+    [
+      { source: 'Customer', target: 'f.name', converter: 'text' },
+      {
+        source: 'Tier',
+        target: 'f.tier',
+        converter: 'choice',
+        options: { values: { S: 'silver' } },
+      },
+      { source: 'Amount', target: 'f.amount', converter: 'decimal' },
+    ],
+    targets,
+  );
+  const revision = {
+    rules,
+    releaseRoot: root,
+    targetFieldIds: ['f.amount', 'f.name', 'f.tier'],
+  };
+  assert.deepEqual(checkMappingFence(revision, { targets }), {
+    status: 'current',
+  });
+  const without = (id: string) => targets.filter((t) => t.id !== id);
+  const retired = checkMappingFence(revision, { targets: without('f.amount') });
+  assert.equal(retired.status, 'stale');
+  assert.deepEqual(retired.status === 'stale' && retired.targets, ['f.amount']);
+  const retyped = targets.map((t) =>
+    t.id === 'f.amount' ? { ...t, kind: 'integerFieldType' as const } : t,
+  );
+  assert.equal(
+    checkMappingFence(revision, { targets: retyped }).status,
+    'stale',
+  );
+  const narrowed = targets.map((t) =>
+    t.id === 'f.tier' ? { ...t, optionIds: ['gold'] } : t,
+  );
+  assert.equal(
+    checkMappingFence(revision, { targets: narrowed }).status,
+    'stale',
+  );
+});
+
+// ---------------------------------------------------------------------------
+// The gate: a person confirms; only a confirmed, current revision runs.
+// ---------------------------------------------------------------------------
+
+const rows = [
+  {
+    column: 'Customer',
+    target: 'f.name',
+    converter: 'text' as const,
+    reason: 'r',
+    confidence: 'high' as const,
+    proposedBy: 'ai' as const,
+    check: false,
+  },
+  {
+    column: 'Amount',
+    target: 'f.amount',
+    converter: 'decimal' as const,
+    reason: 'r',
+    confidence: 'high' as const,
+    proposedBy: 'ai' as const,
+    check: true,
+  },
+];
+
+test('INT-3: an AI-proposed revision that no person confirmed runs zero writes', async () => {
+  const store = new MemoryConnectionMappingStore();
+  // Stored but never confirmed (a proposal saved for later).
+  await store.propose(
+    key,
+    'mapping-1',
+    stampMappingRules(
+      [{ source: 'Customer', target: 'f.name', converter: 'text' }],
+      targets,
+    ),
+    root,
+    ['f.name'],
+  );
+  let writes = 0;
+  const outcome = await runMapping(
+    store,
+    { key, targets, objects: [{ Customer: 'Ada' }], resolveLink: noLinks },
+    () => {
+      writes += 1;
+      return Promise.resolve();
+    },
+  );
+  assert.equal(outcome.status, 'held');
+  assert.equal(
+    outcome.status === 'held' && outcome.gate.code,
+    'mapping.unconfirmed',
+  );
+  assert.equal(writes, 0, 'an unconfirmed mapping wrote records');
+});
+
+test('INT-3: Confirm mapping stores and confirms the rows as the person', async () => {
+  const store = new MemoryConnectionMappingStore();
+  const { mappingId, revision } = await confirmMapping(store, {
+    key,
+    rows,
+    targets,
+    releaseRoot: root,
+    mayRun: true,
+  });
+  assert.equal(revision, 1);
+  const stored = store.revisions.get(mappingId)![0]!;
+  assert.deepEqual(stored.targetFieldIds, ['f.amount', 'f.name']);
+  assert.equal(stored.rules[0]!.options?.targetKind, 'textFieldType');
+  assert.equal(stored.rules[0]!.options?.proposedBy, 'ai');
+  const written: unknown[] = [];
+  const outcome = await runMapping(
+    store,
+    {
+      key,
+      targets,
+      objects: [
+        { Customer: 'Ada', Amount: '10.25' },
+        { Customer: 'Bo', Amount: '1.005' },
+      ],
+      resolveLink: noLinks,
+    },
+    (mapped) => {
+      written.push(mapped.record.values);
+      return Promise.resolve();
+    },
+  );
+  assert.deepEqual(written, [{ 'f.name': 'Ada', 'f.amount': '10.25' }]);
+  assert.equal(
+    outcome.status === 'ran' && outcome.problems[0]?.problems[0]?.code,
+    'import.amountScale',
+  );
+});
+
+test('INT-3: a person who cannot create these records cannot confirm a mapping onto them', async () => {
+  const store = new MemoryConnectionMappingStore();
+  await assert.rejects(
+    confirmMapping(store, {
+      key,
+      rows,
+      targets,
+      releaseRoot: root,
+      mayRun: false,
+    }),
+    (error: unknown) =>
+      error instanceof MappingRefusal &&
+      error.code === 'mapping.targetNotWritable',
+    'a person who cannot create these records confirmed a mapping onto them',
+  );
+  assert.equal(store.revisions.size, 0);
+  await assert.rejects(
+    confirmMapping(store, {
+      key,
+      rows: [...rows, { ...rows[0]!, column: 'No', target: 'f.number' }],
+      targets,
+      releaseRoot: root,
+      mayRun: true,
+    }),
+    (error: unknown) =>
+      error instanceof MappingRefusal &&
+      error.code === 'mapping.targetNotWritable',
+  );
+  assert.equal(store.revisions.size, 0, 'a refused mapping was stored');
+});
+
+test('INT-3: retire a mapped field after confirmation: the run holds and writes nothing', async () => {
+  const store = new MemoryConnectionMappingStore();
+  await confirmMapping(store, {
+    key,
+    rows,
+    targets,
+    releaseRoot: root,
+    mayRun: true,
+  });
+  let writes = 0;
+  const later = targets.filter((t) => t.id !== 'f.amount');
+  const outcome = await runMapping(
+    store,
+    {
+      key,
+      targets: later,
+      objects: [{ Customer: 'Ada', Amount: '1' }],
+      resolveLink: noLinks,
+    },
+    () => {
+      writes += 1;
+      return Promise.resolve();
+    },
+  );
+  assert.equal(writes, 0, 'a stale mapping wrote records');
+  assert.equal(outcome.status === 'held' && outcome.gate.code, 'mapping.stale');
+  assert.deepEqual(outcome.status === 'held' && outcome.gate.targets, [
+    'f.amount',
+  ]);
+  const gate = await runnableMapping(store, key, { targets });
+  assert.equal(gate.status, 'ready');
+});
+
+test('INT-3: a confirmed record mapping with an unconfirmed line mapping writes nothing', async () => {
+  const store = new MemoryConnectionMappingStore();
+  await confirmMapping(store, {
+    key,
+    rows,
+    targets,
+    releaseRoot: root,
+    mayRun: true,
+  });
+  const lineKey = {
+    ...key,
+    targetEntityId: 'example.office:entity.customer_line',
+  };
+  let writes = 0;
+  const outcome = await runMapping(
+    store,
+    {
+      key,
+      targets,
+      lines: { key: lineKey, targets },
+      objects: [{ Customer: 'Ada', Amount: '1', Line: [{ Amount: '1' }] }],
+      resolveLink: noLinks,
+    },
+    () => {
+      writes += 1;
+      return Promise.resolve();
+    },
+  );
+  assert.equal(writes, 0);
+  assert.equal(
+    outcome.status === 'held' && outcome.gate.code,
+    'mapping.unconfirmed',
+  );
+});
+
+// ---------------------------------------------------------------------------
+// The proposer.
+// ---------------------------------------------------------------------------
+
+/** A recorded model: answers with `answer(columns)` and keeps every request. */
+function recordedModel(
+  answer: (columns: string[]) => unknown[],
+): DraftingModel & { requests: string[] } {
+  const requests: string[] = [];
+  return {
+    modelId: 'recorded',
+    requests,
+    next(request) {
+      requests.push(JSON.stringify(request));
+      const user = request.conversation[0] as { text: string };
+      const columns = (
+        JSON.parse(user.text) as { columns: { column: string }[] }
+      ).columns.map((c) => c.column);
+      return Promise.resolve({
+        text: '',
+        toolCalls: [
+          {
+            id: 'c1',
+            name: PROPOSE_TOOL,
+            input: { mappings: answer(columns) },
+          },
+        ],
+      });
+    },
+  };
+}
+const prices = { input: 1, output: 5 };
+
+// Secret-shaped values are built at run time (AGENTS §8): never in source.
+const canaryToken = () =>
+  ['CANARY', 'not', 'a', 'real', 'key'].join('') + String(4096 * 7) + 'zQ';
+const canaryPlain = () => ['canary', 'plain', 'words'].join('-');
+
+test('INT-3: a credential-shaped column never reaches the model', async () => {
+  const model = recordedModel((columns) =>
+    columns.map((column) => ({
+      column,
+      target: 'skip',
+      converter: 'text',
+      reason: 'x',
+      confidence: 'low',
+    })),
+  );
+  const columns: MappingSourceColumn[] = [
+    { name: 'Customer name', samples: ['Ada'] },
+    { name: 'Portal password', samples: [canaryPlain()] },
+    { name: 'Notes', samples: ['fine', canaryToken()] },
+    { name: 'Business unit', samples: ['East'] },
+    { name: 'Discard reason', samples: ['old'] },
+  ];
+  const outcome = await proposeMapping({ columns, targets, model, prices });
+  assert.equal(model.requests.length, 1);
+  const body = model.requests[0]!;
+  assert.ok(
+    !body.includes(canaryPlain()),
+    'a column named like a password reached the model request',
+  );
+  assert.ok(
+    !body.includes(canaryToken()),
+    'a token-shaped value reached the model request',
+  );
+  assert.ok(!body.includes('Portal password') && !body.includes('"Notes"'));
+  assert.ok(body.includes('Business unit') && body.includes('Discard reason'));
+  const stripped = outcome.rows
+    .filter((row) => row.stripped)
+    .map((row) => row.column);
+  assert.deepEqual(stripped, ['Portal password', 'Notes']);
+});
+
+test('INT-3: the credential name pattern is word-bound', () => {
+  const shaped = (name: string) =>
+    credentialShapedColumn({ name, samples: [] });
+  for (const name of [
+    'Card number',
+    'api_key',
+    'apiKey',
+    'Access token',
+    'SIN',
+    'IBAN',
+    'clientSecret',
+  ])
+    assert.equal(shaped(name), true, name);
+  for (const name of [
+    'Business',
+    'Discard',
+    'Cardinality',
+    'Tokenizer notes',
+    'Single',
+    'Basin',
+  ])
+    assert.equal(shaped(name), false, name);
+});
+
+test('INT-3: deterministic matches first, then one batched model call for the rest', async () => {
+  const model = recordedModel((columns) =>
+    columns.map((column) => ({
+      column,
+      target:
+        column === 'Amt' ? 'f.amount' : column === 'Lvl' ? 'f.tier' : 'skip',
+      converter: column === 'Amt' ? 'decimal' : 'choice',
+      reason: `Read ${column}`,
+      confidence: 'high',
+    })),
+  );
+  const columns: MappingSourceColumn[] = [
+    { name: 'Name', samples: ['Ada'] },
+    { name: 'f.count', samples: ['3'] },
+    { name: 'Amt', samples: ['1.50'] },
+    { name: 'Lvl', samples: ['Gold', 'Silver'] },
+    ...Array.from({ length: 40 }, (_, i) => ({
+      name: `Extra ${String(i)}`,
+      samples: ['x'],
+    })),
+  ];
+  const outcome = await proposeMapping({ columns, targets, model, prices });
+  assert.equal(
+    model.requests.length,
+    1,
+    'one call per proposal, never one per column',
+  );
+  assert.equal(outcome.model.status, 'called');
+  const row = (name: string) => outcome.rows.find((r) => r.column === name)!;
+  assert.equal(row('Name').target, 'f.name');
+  assert.equal(row('Name').proposedBy, 'rule');
+  assert.equal(row('f.count').target, 'f.count');
+  assert.ok(
+    !model.requests[0]!.includes('"column":"Name"'),
+    'a matched column was sent',
+  );
+  assert.equal(row('Amt').target, 'f.amount');
+  assert.equal(row('Amt').check, true, 'an amount is always "check this"');
+  assert.equal(row('Lvl').target, 'f.tier');
+  assert.deepEqual(row('Lvl').options, {
+    values: { Gold: 'gold', Silver: 'silver' },
+  });
+  assert.equal(row('Extra 3').target, null);
+  // The samples the model sees: three at most (D4 (a)); none when switched off.
+  const sampled = await proposeMapping({
+    columns: [{ name: 'Weird', samples: ['s1', 's2', 's3', 's4'] }],
+    targets,
+    model,
+    prices,
+  });
+  assert.equal(sampled.model.status, 'called');
+  assert.ok(
+    model.requests[1]!.includes('s3') && !model.requests[1]!.includes('s4'),
+  );
+  await proposeMapping({
+    columns: [{ name: 'Weird', samples: ['s1'] }],
+    targets,
+    model,
+    prices,
+    settings: { ...MAPPING_PROPOSAL_RECOMMENDED, aiSees: 'namesOnly' },
+  });
+  assert.ok(!model.requests[2]!.includes('s1'));
+});
+
+test('INT-3: code drops an AI choice outside the target set or the converter table', async () => {
+  const model = recordedModel(() => [
+    {
+      column: 'A',
+      target: 'f.number',
+      converter: 'text',
+      reason: 'x',
+      confidence: 'high',
+    },
+    {
+      column: 'B',
+      target: 'f.amount',
+      converter: 'text',
+      reason: 'x',
+      confidence: 'high',
+    },
+    {
+      column: 'C',
+      target: 'f.rate',
+      converter: 'decimal',
+      reason: 'x',
+      confidence: 'high',
+    },
+    {
+      column: 'D',
+      target: 'f.rate',
+      converter: 'decimal',
+      reason: 'x',
+      confidence: 'high',
+    },
+    {
+      column: 'Nope',
+      target: 'f.code',
+      converter: 'text',
+      reason: 'x',
+      confidence: 'high',
+    },
+  ]);
+  const outcome = await proposeMapping({
+    columns: ['A', 'B', 'C', 'D'].map((name) => ({ name, samples: ['1'] })),
+    targets,
+    model,
+    prices,
+  });
+  assert.deepEqual(
+    outcome.rows.map((row) => row.target),
+    [null, null, 'f.rate', null],
+  );
+  assert.deepEqual(outcome.model, {
+    status: 'called',
+    worstCaseUsd: (outcome.model as { worstCaseUsd: number }).worstCaseUsd,
+    dropped: 4,
+  });
+});
+
+test('INT-3: a proposal whose worst case passes the spend cap makes no call', async () => {
+  const model = recordedModel(() => []);
+  const outcome = await proposeMapping({
+    columns: [{ name: 'Weird', samples: ['x'] }],
+    targets,
+    model,
+    prices: { input: 3_000, output: 15_000 },
+  });
+  assert.equal(model.requests.length, 0, 'a call over the spend cap was made');
+  assert.equal(
+    outcome.model.status === 'refused' && outcome.model.code,
+    'mapping.proposalSpendCap',
+  );
+  assert.equal(outcome.rows[0]!.target, null);
+  const unpriced = await proposeMapping({
+    columns: [{ name: 'Weird', samples: ['x'] }],
+    targets,
+    model,
+  });
+  assert.equal(
+    unpriced.model.status === 'refused' && unpriced.model.code,
+    'mapping.proposalUnpriced',
+  );
+  assert.equal(model.requests.length, 0);
+});
+
+test('INT-3: the mapping table shows every row with its reason and confidence, and reads the person back', () => {
+  const columns: MappingSourceColumn[] = [
+    { name: 'Customer', samples: ['Ada <b>'] },
+    { name: 'Amount', samples: ['1.50'] },
+    { name: 'Due', samples: ['03/04/2026'] },
+  ];
+  const proposal = [
+    ...rows,
+    {
+      column: 'Due',
+      target: 'f.due',
+      converter: 'date' as const,
+      options: { format: 'dmy' },
+      reason: 'Looks like a due date',
+      confidence: 'medium' as const,
+      proposedBy: 'ai' as const,
+      check: true,
+    },
+  ];
+  const html = renderMappingTable({
+    formId: 'm',
+    caption: 'Customers',
+    rows: proposal,
+    columns,
+    targets,
+  });
+  assert.ok(html.includes('Ada &lt;b&gt;'), 'samples are escaped');
+  assert.ok(
+    html.includes('Looks like a due date') && html.includes('Check this'),
+  );
+  assert.ok(html.includes('Confirm mapping'));
+  assert.ok(
+    !html.includes('value="f.number"'),
+    'a server-owned field is offered',
+  );
+  const form = new URLSearchParams({
+    'map-1-target': 'f.name',
+    'map-1-converter': 'text',
+    'map-2-target': '',
+    'map-3-target': 'f.due',
+    'map-3-converter': 'date',
+    'map-3-format': 'mdy',
+  });
+  const back = readMappingTable(form, proposal, columns, targets);
+  assert.equal(back[0], proposal[0], 'an unchanged row keeps its proposal');
+  assert.equal(back[1]!.target, null);
+  assert.equal(back[2]!.proposedBy, 'person');
+  assert.deepEqual(back[2]!.options, { format: 'mdy' });
+});

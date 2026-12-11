@@ -157,6 +157,7 @@ export const reachabilityProducers = [
     'test/unit/ai-coverage-reachability.test.ts',
     'test/unit/connector-secrets.test.ts',
     'test/unit/connector-transport.test.ts',
+    'test/unit/connection-mapping.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
