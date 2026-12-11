@@ -423,3 +423,21 @@ Billing-origin advance periods retain §1's deferral treatment and await the def
 - **§1.** A company may opt in after books start with zero movements and zero balances on its designated asset and receipt-clearing accounts. Only enrolled companies may automatically recognize inventory value and cost of sales. Stock quantities and immutable book-cost facts remain separate. QuickBooks receives the resulting journal entries only.
 - **§3.** The dedicated clearing account is designated by account ID within the company. Receipts debit the asset and credit clearing. An issue may debit cost of sales and credit the asset. Direct payable counters for inventory asset and cost of sales are refused in every company. A matched bill may debit only the original clearing entitlement for its exact base plus frozen non-recoverable tax, including PST/RST. A difference requires separate confirmed resolution.
 - **§6.** One stock transaction owes one auditable disposition. An entry uses the complete frozen evidence and the common writer. A full reversal mirrors the original stored lines. Every writer touching a designated asset or clearing account in either direction must read a matching obligation or entitlement claimed in that transaction. Outstanding entitlements protect the original account through remaps.
+
+### 2026-12-11 amendment to §3 · A matched bill's difference posts to price variance
+
+Owner approval 2026-12-11 ~03:03Z (INV-VALUATION-DESIGN design read, owner addendum, D5: "bill-vs-receipt
+difference to a variance account"); design `docs/design-notes/BILL-CLAIM.md` §3.3-§3.4 and its design read.
+
+- **§3, replacing "A difference requires separate confirmed resolution."** A matched bill stock line debits the
+  receipt's original clearing entitlement for its relief, and the difference posts in the same entry to
+  `purchase_price_variance`. The issue review, and beyond the owner's tolerance P2P's variance decision, is the
+  confirmed resolution.
+- **Relief.** For an entitlement with Rq units and Rm minor units still open, a line of q units relieves
+  roundHalfUp(Rm × q / Rq): exact rational, one rounding, so the last units take the rest and a fully billed receipt
+  relieves exactly its amount. Rq = 0 implies Rm = 0 (one direction): relief may be 0 while units remain, and that
+  line goes wholly to variance. A void restores the stored settlement, never a recomputed one.
+- **Variance.** v = line base + frozen non-recoverable tax − relief, kept as price variance (base − relief) and tax
+  variance (that tax). It may be a credit. No pool, revaluation or relief reads a bill price.
+- The arithmetic is `packages/canonical-model/src/clearing-relief.ts` (BC-0). The role ID itself stays behind
+  door 2: it is added by LEDGER-STARTER-3 and posts nothing until the owner ratifies it.
