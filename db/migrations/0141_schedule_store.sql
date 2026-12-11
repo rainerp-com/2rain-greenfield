@@ -340,7 +340,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         lease_token = NULL, lease_until = NULL,
         outcome = jsonb_build_object('reason', 'schedule.advanceFailed', 'code', code)
       WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id, o.occurrence_key) = (t, e, c, id, from_key)
-        AND o.state = 'claimed' AND o.lease_token = token;
+        AND o.lease_token = token AND o.state = 'claimed';
     IF NOT FOUND THEN RAISE EXCEPTION 'schedule.stepPastRefused'; END IF; END IF; END $$;
 
 -- Worker: finish a claimed occurrence. Only the holder of the current lease token
