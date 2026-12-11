@@ -79,13 +79,17 @@ const patched = (patches: unknown[]) => {
 const app = (kind: string, name: string) =>
   'northstar.app:' + kind + '.' + name;
 
-test('a chained cap refuses a link of another source line or unit by name', () => {
+// The same-line-and-unit refusal compares three properties of the fed
+// measure; each variant below differs from `billed` in exactly one of them, on
+// the normalized revision the binder reads (fix round 2: one control each).
+test('a chained cap refuses a link of another source line, parent or unit by name', () => {
   const message =
     'A chained cap requires consuming links of another measure on the same source line and unit.';
   // `returned` moves to a second source line, with its own stored cap; the
   // give-back link reads it. `billed` still names give-back in reduceLinkIds.
   const spare = local('Spare order');
   const giveBack = local(SALES_CHAIN.giveBack);
+  const source = local(SALES_CHAIN.source);
   const otherLine = patched([
     {
       kind: 'addRecordType',
@@ -109,6 +113,19 @@ test('a chained cap refuses a link of another source line or unit by name', () =
       label: 'Spare authority',
       required: true,
     },
+    // A second company-scoped parent relation of the source line.
+    {
+      kind: 'addLink',
+      entity: app('entity', source + '_lines'),
+      target: app('entity', spare),
+      label: 'Spare parent',
+      required: true,
+    },
+    {
+      kind: 'addField',
+      entity: app('entity', source + '_lines'),
+      field: { label: 'Pack unit', type: 'text' },
+    },
   ]);
   const returned = otherLine.progressMeasures[1];
   Object.assign(returned, {
@@ -123,24 +140,126 @@ test('a chained cap refuses a link of another source line or unit by name', () =
   );
   // Without the cap that names it, the moved measure binds on its own line.
   const alone = structuredClone(otherLine);
-  alone.progressMeasures[2].cap.reduceLinkIds = undefined;
   delete alone.progressMeasures[2].cap.reduceLinkIds;
   assert.equal(refusal(alone), 'bound');
   assert.equal(refusal(otherLine), message, 'another source line');
-  // `received` keeps its line but reads its unit from another stored field.
-  const source = local(SALES_CHAIN.source);
-  const otherUnit = patched([
-    {
-      kind: 'addField',
-      entity: app('entity', source + '_lines'),
-      field: { label: 'Pack unit', type: 'text' },
-    },
-  ]);
-  otherUnit.progressMeasures[0].unitField = app(
-    'field',
-    source + '_lines_pack_unit',
+  // Each property alone, on the normalized revision of the source fixture:
+  // `returned` stays on the order line and differs from `billed` once.
+  type Revision = Parameters<typeof bindProgress>[0];
+  const variant = (
+    from: Authored,
+    edit: (revision: Revision, measure: Record<string, unknown>) => void,
+  ) => {
+    const revision: Revision = structuredClone(
+      normalizeApplicationPackage(from),
+    );
+    const { progressMeasures } = revision as unknown as {
+      progressMeasures: Record<string, unknown>[];
+    };
+    const moved = progressMeasures.find((m) =>
+      String(m.id).endsWith('.returned'),
+    )!;
+    edit(revision, moved);
+    const bound = bindProgress(revision);
+    return bound.status === 'refused' ? bound.message : 'bound';
+  };
+  const order = app('entity', source + '_lines');
+  const asOrderLine = structuredClone(otherLine);
+  Object.assign(asOrderLine.progressMeasures[1], {
+    ...asOrderLine.progressMeasures[0],
+    id: returned.id,
+    cap: asOrderLine.progressMeasures[1].cap,
+  });
+  asOrderLine.progressLinks[1].sourceRelation = app(
+    'relation',
+    giveBack + '_lines_authority',
   );
-  assert.equal(refusal(otherUnit), message, 'another unit');
+  asOrderLine.progressMeasures[1].cap = {
+    kind: 'storedField',
+    fieldId: app('field', source + '_lines_hours'),
+  };
+  assert.equal(
+    variant(asOrderLine, () => undefined),
+    'bound',
+    'the order-line baseline binds',
+  );
+  assert.equal(
+    variant(asOrderLine, (_, m) => {
+      m.unitField = app('field', source + '_lines_pack_unit');
+    }),
+    message,
+    'another unit field',
+  );
+  assert.equal(
+    variant(asOrderLine, (revision, m) => {
+      m.sourceParentRelation = app('relation', source + '_lines_spare_parent');
+      revision.relations.find(
+        (r) => r.relationId === m.sourceParentRelation,
+      )!.ownership = 'parentScopedChild';
+    }),
+    message,
+    'another parent relation',
+  );
+  // Another line type whose parent relation and unit field carry the order
+  // line's IDs: only the line type differs.
+  assert.equal(
+    variant(otherLine, (revision, m) => {
+      const spareLine = app('entity', spare + '_lines');
+      const parent = revision.relations.find(
+        (r) => r.relationId === m.sourceParentRelation,
+      )!;
+      const unit = revision.fields.find(
+        (f) => f.entity.targetId === spareLine && f.fieldId === m.unitField,
+      )!;
+      parent.relationId = app(
+        'relation',
+        source + '_lines_parent',
+      ) as typeof parent.relationId;
+      unit.fieldId = app(
+        'field',
+        source + '_lines_unit',
+      ) as typeof unit.fieldId;
+      m.sourceParentRelation = parent.relationId;
+      m.unitField = unit.fieldId;
+      assert.notEqual(m.sourceLineType, order);
+    }),
+    message,
+    'another source line type',
+  );
+});
+
+test('a chained cap names every consuming link of a measure it reads, on one side', () => {
+  // Give-back becomes a second consuming link of `received`; `returned` names
+  // both, so it reads all of received.
+  const twoReceipts = () => {
+    const authored = progressChainFixture();
+    authored.progressLinks[1].measureId = authored.progressMeasures[0].id;
+    authored.progressMeasures[1].cap.linkIds = [
+      authored.progressLinks[0].id,
+      authored.progressLinks[1].id,
+    ];
+    return authored;
+  };
+  const both = twoReceipts();
+  both.progressMeasures[2].cap = {
+    kind: 'link',
+    linkIds: [both.progressLinks[0].id, both.progressLinks[1].id],
+  };
+  assert.equal(refusal(both), 'bound');
+  // One consuming link of received in linkIds, the other in reduceLinkIds.
+  assert.equal(
+    refusal(twoReceipts()),
+    'A chained cap names the links of one measure on one side.',
+    'opposite sides',
+  );
+  // One of received's two consuming links.
+  const partial = twoReceipts();
+  delete partial.progressMeasures[2].cap.reduceLinkIds;
+  assert.equal(
+    refusal(partial),
+    'A chained cap names every consuming link of a measure it reads.',
+    'one of two consuming links',
+  );
 });
 
 test('a chained cap refuses a reduce link, its own link, an unknown link, a repeat and a cycle by name', () => {

@@ -6,7 +6,7 @@
       "name": "p2p2-reduce-links-lower-the-cap",
       "claim": "I4: a chained cap subtracts its reduceLinkIds' net, so a returned unit is never billable.",
       "file": "db/migrations/0141_progress_chain.sql",
-      "original": "cap := base_after - north_star_internal.progress_chain_net(t,e,company,touched.id,\n        north_star_internal.progress_chain_links(ops,measure#>'{cap,reduceLinkIds}'),NULL);",
+      "original": "cap := base_after - north_star_internal.progress_chain_net(t,e,company,touched.id,\n        north_star_internal.progress_chain_measures(ops,measure#>'{cap,reduceLinkIds}'),NULL);",
       "replacement": "cap := base_after;",
       "test": {
         "files": ["test/postgres/progress-chain.test.ts"]
@@ -63,7 +63,10 @@
       "original": "IF used > used_before AND used > cap THEN RAISE EXCEPTION 'PROGRESS_QUANTITY_EXCEEDED'; END IF;",
       "replacement": "NULL;",
       "test": {
-        "files": ["test/postgres/progress-chain.test.ts"]
+        "files": [
+          "test/postgres/progress-chain.test.ts",
+          "test/postgres/progress-chain-release.test.ts"
+        ]
       },
       "kills": [
         {
@@ -125,6 +128,11 @@
           "file": "test/postgres/progress-chain.test.ts",
           "name": "a reversed receipt is netted with the receipts: never billable, never under a bill / fabricator chain",
           "expected": "a reversed unit was billed"
+        },
+        {
+          "file": "test/postgres/progress-chain-release.test.ts",
+          "name": "a release that drops the reversal link never makes reversed units billable again / sales chain",
+          "expected": "a reversed unit became billable again"
         }
       ]
     },
@@ -132,7 +140,7 @@
       "name": "p2p2-reader-subtracts-returns",
       "claim": "The staging reader shows the same chained cap the allocation check enforces.",
       "file": "db/migrations/0141_progress_chain.sql",
-      "original": "IF given ? posted.link_id THEN cap := cap - posted.quantity; END IF;",
+      "original": "IF given ? posted.measure_id THEN cap := cap - posted.quantity; END IF;",
       "replacement": "NULL;",
       "test": {
         "files": ["test/postgres/progress-chain.test.ts"]
@@ -172,12 +180,15 @@
     },
     {
       "name": "p2p2-reduce-on-fed-measure",
-      "claim": "Finding 1: a reduce link on a measure a cap names (design 3.4's return shape, a reversal on received) is netted in the cap, the floor and the reader; a reversed unit is never billable.",
+      "claim": "Finding 1: a reduce link on a measure a cap names (design 3.4's return shape, a reversal on received) is netted in the cap and the floor by its rows; a reversed unit is never billable.",
       "file": "db/migrations/0141_progress_chain.sql",
-      "original": "SELECT coalesce(link_ids,'[]') || coalesce(jsonb_agg(DISTINCT r#>'{link,id}'),'[]')",
-      "replacement": "SELECT coalesce(link_ids,'[]') || coalesce(jsonb_agg(DISTINCT r#>'{link,id}') FILTER (WHERE false),'[]')",
+      "original": "AND a.measure_id IN (SELECT jsonb_array_elements_text(coalesce(measure_ids,'[]')))",
+      "replacement": "AND a.measure_id IN (SELECT jsonb_array_elements_text(coalesce(measure_ids,'[]'))) AND NOT a.reduces",
       "test": {
-        "files": ["test/postgres/progress-chain.test.ts"]
+        "files": [
+          "test/postgres/progress-chain.test.ts",
+          "test/postgres/progress-chain-release.test.ts"
+        ]
       },
       "kills": [
         {
@@ -187,18 +198,13 @@
         },
         {
           "file": "test/postgres/progress-chain.test.ts",
-          "name": "a chained reader withholds the row when a named link type is unreadable / sales chain",
-          "expected": "strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/progress-chain.test.ts",
           "name": "a reversed receipt is netted with the receipts: never billable, never under a bill / fabricator chain",
           "expected": "a reversal left billed above received"
         },
         {
-          "file": "test/postgres/progress-chain.test.ts",
-          "name": "a chained reader withholds the row when a named link type is unreadable / fabricator chain",
-          "expected": "strictly deep-equal"
+          "file": "test/postgres/progress-chain-release.test.ts",
+          "name": "a release that drops the reversal link never makes reversed units billable again / sales chain",
+          "expected": "a reversed unit became billable again"
         }
       ]
     },
@@ -417,7 +423,10 @@
       "original": "THEN RETURN NULL; END IF;\n    IF posted.measure_id=measure->>'id'",
       "replacement": "THEN NULL; END IF;\n    IF posted.measure_id=measure->>'id'",
       "test": {
-        "files": ["test/postgres/progress-chain.test.ts"]
+        "files": [
+          "test/postgres/progress-chain.test.ts",
+          "test/postgres/progress-chain-release.test.ts"
+        ]
       },
       "kills": [
         {
@@ -429,6 +438,11 @@
           "file": "test/postgres/progress-chain.test.ts",
           "name": "a contributor unknown to the reader bindings withholds the row / fabricator chain",
           "expected": "an unknown contributor produced a staging row"
+        },
+        {
+          "file": "test/postgres/progress-chain-release.test.ts",
+          "name": "a release that drops the reversal link never makes reversed units billable again / sales chain",
+          "expected": "a dropped reversal link staged a billable row"
         }
       ]
     },
@@ -455,19 +469,302 @@
       ]
     },
     {
-      "name": "p2p2-binder-same-line-and-unit",
-      "claim": "Finding 4 / claim 6: a chained cap naming a link whose measure is on another source line or reads another unit field is refused by name.",
+      "name": "p2p2-binder-same-line",
+      "claim": "Finding 4 / claim 6 (confirm item 5): a chained cap naming a link whose measure has another source line type is refused by name.",
       "file": "packages/canonical-model/src/progress.ts",
-      "original": "        fed.measureId === measure.id ||\n        fedMeasure.sourceLineType !== measure.sourceLineType ||\n        fedMeasure.sourceParentRelation !== measure.sourceParentRelation ||\n        fedMeasure.unitField !== measure.unitField\n      )",
-      "replacement": "        fed.measureId === measure.id\n      )",
+      "original": "        fedMeasure.sourceLineType !== measure.sourceLineType ||\n",
+      "replacement": "",
       "test": {
         "files": ["test/unit/progress-chain.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/progress-chain.test.ts",
-          "name": "a chained cap refuses a link of another source line or unit by name",
-          "expected": "another source line"
+          "name": "a chained cap refuses a link of another source line, parent or unit by name",
+          "expected": "another source line type"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-binder-same-parent",
+      "claim": "Finding 4 / claim 6 (confirm item 5): a chained cap naming a link whose measure has another parent relation is refused by name.",
+      "file": "packages/canonical-model/src/progress.ts",
+      "original": "        fedMeasure.sourceParentRelation !== measure.sourceParentRelation ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "a chained cap refuses a link of another source line, parent or unit by name",
+          "expected": "another parent relation"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-binder-same-unit",
+      "claim": "Finding 4 / claim 6 (confirm item 5): a chained cap naming a link whose measure has another unit field is refused by name.",
+      "file": "packages/canonical-model/src/progress.ts",
+      "original": "        fedMeasure.unitField !== measure.unitField\n",
+      "replacement": "        false\n",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "a chained cap refuses a link of another source line, parent or unit by name",
+          "expected": "another unit field"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-binder-one-side",
+      "claim": "Confirm item 4: a cap naming two links of one measure on opposite sides is refused by name.",
+      "file": "packages/canonical-model/src/progress.ts",
+      "original": "      if (side.size > 1)",
+      "replacement": "      if (false)",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "a chained cap names every consuming link of a measure it reads, on one side",
+          "expected": "opposite sides"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-binder-every-consuming-link",
+      "claim": "Confirm item 4: a cap naming one of a measure's two consuming links is refused by name.",
+      "file": "packages/canonical-model/src/progress.ts",
+      "original": "            !named.includes(l.id),",
+      "replacement": "            false,",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "a chained cap names every consuming link of a measure it reads, on one side",
+          "expected": "one of two consuming links"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-release-drops-reversal-link",
+      "claim": "Confirm item 1: reversal netting does not depend on the current release; a successor that drops the reversal link never makes reversed units billable again (the mutation counts reduce rows only when posted under the active release).",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "AND a.measure_id IN (SELECT jsonb_array_elements_text(coalesce(measure_ids,'[]')))",
+      "replacement": "AND a.measure_id IN (SELECT jsonb_array_elements_text(coalesce(measure_ids,'[]'))) AND (NOT a.reduces OR a.release_id IN (SELECT p.release_id FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(t,e)))",
+      "test": {
+        "files": ["test/postgres/progress-chain-release.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain-release.test.ts",
+          "name": "a release that drops the reversal link never makes reversed units billable again / sales chain",
+          "expected": "a reversed unit became billable again"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-reader-per-release-measures",
+      "claim": "Confirm item 2: the reader's per-posting-release grant arm reads every binding of the cap's measures, so an older release's reversal types still guard it.",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "AND (b#>>'{measure,id}'=measure->>'id' OR named ? (b#>>'{measure,id}'))",
+      "replacement": "AND b#>>'{measure,id}'=measure->>'id'",
+      "test": {
+        "files": ["test/postgres/progress-chain-release.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain-release.test.ts",
+          "name": "an older release still guards the reader with its reversal link types / sales chain",
+          "expected": "an older release reversal type was not guarded"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-reader-per-release-refusal",
+      "claim": "Confirm item 2: the reader's per-posting-release grant arm withholds the row when a type an older release declared is unreadable.",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "        RETURN NULL; END IF; END LOOP; END LOOP;",
+      "replacement": "        NULL; END IF; END LOOP; END LOOP;",
+      "test": {
+        "files": ["test/postgres/progress-chain-release.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain-release.test.ts",
+          "name": "an older release still guards the reader with its reversal link types / sales chain",
+          "expected": "an older release reversal type was not guarded"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-header-proof",
+      "claim": "Confirm item 2: the chain path allocates only for a header this transaction moved into the counted state (PROGRESS_HEADER_UNPROVEN).",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "AND revision=$4 AND %I=$5 AND archived_at IS NULL AND xmin=pg_current_xact_id()::text::xid",
+      "replacement": "AND revision=$4 AND %I IS NOT NULL AND $5::text IS NOT NULL AND archived_at IS NULL",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a bill without a moved header cannot allocate / sales chain",
+          "expected": "a bill outside its counted state allocated quantity"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a bill without a moved header cannot allocate / fabricator chain",
+          "expected": "a bill outside its counted state allocated quantity"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-original-lookup",
+      "claim": "Confirm item 2: an undo finds a reduce original by its absolute quantity (originals of a reduce link are stored negative).",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "IF abs(original.quantity) IS DISTINCT FROM",
+      "replacement": "IF original.quantity IS DISTINCT FROM",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "an undone credit and an undone reversal find their originals / sales chain",
+          "expected": "an undone credit did not find its original"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "an undone credit and an undone reversal find their originals / fabricator chain",
+          "expected": "an undone credit did not find its original"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a credit gives billed back and never below zero / sales chain",
+          "expected": "an undone credit billed beyond received"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a credit gives billed back and never below zero / fabricator chain",
+          "expected": "an undone credit billed beyond received"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-original-reduces",
+      "claim": "Confirm item 2: an undo never compensates an original of the other kind (consuming vs reduce) (PROGRESS_ORIGINAL_UNAVAILABLE).",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "OR original.unit_id IS DISTINCT FROM leg->>'unit'\n        OR original.reduces IS DISTINCT FROM (leg->>'reduces')::boolean",
+      "replacement": "OR original.unit_id IS DISTINCT FROM leg->>'unit'",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a reduce undo never matches a consuming original / sales chain",
+          "expected": "a reduce undo matched a consuming original"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a reduce undo never matches a consuming original / fabricator chain",
+          "expected": "a reduce undo matched a consuming original"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-reader-fence",
+      "claim": "Confirm item 2: the chained reader refuses a stale release fence (PROGRESS_STALE_RELEASE).",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "WHERE (tenant_id,environment_id,release_id,fence)=(t,e,released,fence_number))",
+      "replacement": "WHERE (tenant_id,environment_id,release_id)=(t,e,released) AND fence_number IS NOT NULL)",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a chained reader refuses a stale fence and requires both runtime grants / sales chain",
+          "expected": "a stale fence read chained progress"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a chained reader refuses a stale fence and requires both runtime grants / fabricator chain",
+          "expected": "a stale fence read chained progress"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-reader-runtime-grants",
+      "claim": "Confirm item 2: the chained reader requires both runtime grants (semantic query boundary and company read scope).",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "AND north_star_internal.ledger_may(acting_company,'northstar.runtime:permission.legal-entity-read-scope'",
+      "replacement": "OR north_star_internal.ledger_may(acting_company,'northstar.runtime:permission.legal-entity-read-scope'",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a chained reader refuses a stale fence and requires both runtime grants / sales chain",
+          "expected": "a missing runtime grant admitted a chained staging row"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a chained reader refuses a stale fence and requires both runtime grants / fabricator chain",
+          "expected": "a missing runtime grant admitted a chained staging row"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-reader-runtime-refusal",
+      "claim": "Confirm item 2: a missing runtime grant withholds the chained staging row.",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": ",'northstar.runtime:scope.legal-entity'))\n    THEN RETURN NULL; END IF;",
+      "replacement": ",'northstar.runtime:scope.legal-entity'))\n    THEN RETURN '{}'::jsonb; END IF;",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a chained reader refuses a stale fence and requires both runtime grants / sales chain",
+          "expected": "a missing runtime grant admitted a chained staging row"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "a chained reader refuses a stale fence and requires both runtime grants / fabricator chain",
+          "expected": "a missing runtime grant admitted a chained staging row"
+        }
+      ]
+    },
+    {
+      "name": "p2p2-dispatch-reads-memo",
+      "claim": "Confirm item 5: the release dispatch reads its activation decision by key (a broken read would only be slower, so the row is flipped to prove it is read).",
+      "file": "db/migrations/0141_progress_chain.sql",
+      "original": "SELECT coalesce((SELECT r.chained FROM platform.progress_chain_releases r\n      WHERE (r.tenant_id",
+      "replacement": "SELECT coalesce((SELECT r.chained FROM platform.progress_chain_releases r\n      WHERE false AND (r.tenant_id",
+      "test": {
+        "files": ["test/postgres/progress-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "the release dispatch reads its decision / sales chain",
+          "expected": "the dispatch did not read its memo row"
+        },
+        {
+          "file": "test/postgres/progress-chain.test.ts",
+          "name": "the release dispatch reads its decision / fabricator chain",
+          "expected": "the dispatch did not read its memo row"
         }
       ]
     }

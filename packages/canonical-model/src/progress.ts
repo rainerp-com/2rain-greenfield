@@ -339,6 +339,39 @@ export function bindProgress(
           'A chained cap requires consuming links of another measure on the same source line and unit.',
         );
     }
+    // The cap counts each named measure whole (every live row of it, reduce
+    // rows included, 0141 progress_chain_measures), so it names every
+    // consuming link of that measure, and all of them on one side.
+    const sides = new Map<string, Set<'link' | 'reduce'>>();
+    for (const [side, ids] of [
+      ['link', measure.cap.linkIds],
+      ['reduce', measure.cap.reduceLinkIds ?? []],
+    ] as const)
+      for (const linkId of ids) {
+        const fedId = linkById.get(linkId)!.measureId;
+        sides.set(fedId, (sides.get(fedId) ?? new Set()).add(side));
+      }
+    for (const [fedId, side] of sides) {
+      if (side.size > 1)
+        return refuse(
+          '$.progressMeasures',
+          measure.id,
+          'A chained cap names the links of one measure on one side.',
+        );
+      if (
+        links.some(
+          (l) =>
+            l.measureId === fedId &&
+            l.kind !== 'reduce' &&
+            !named.includes(l.id),
+        )
+      )
+        return refuse(
+          '$.progressMeasures',
+          measure.id,
+          'A chained cap names every consuming link of a measure it reads.',
+        );
+    }
   }
   const visiting = new Set<string>();
   const done = new Set<string>();
