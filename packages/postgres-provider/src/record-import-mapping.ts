@@ -27,7 +27,7 @@ export interface ScalarImportField {
 
 export function suggestImportMapping(
   headers: readonly string[],
-  fields: readonly ScalarImportField[],
+  fields: readonly Pick<ScalarImportField, 'fieldId' | 'label'>[],
 ) {
   return headers.map((header) => {
     if (fields.some((field) => field.fieldId === header)) return header;
