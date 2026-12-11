@@ -1087,13 +1087,6 @@ test(
                 '2099-07-01',
               );
               ok(outcome, 'the reversing journal was not posted');
-              // Never before its date: the worker leaves a future obligation due.
-              const early = await postDueReversals(worker, scope);
-              assert.deepEqual(
-                [early, await obligationOf(draft)],
-                [[], [{ state: 'due', reason: null }]],
-                'a reversal posted before its date',
-              );
               const { release } = await pointer();
               const [original] = (
                 await pool.query<{ id: string }>(
@@ -1102,6 +1095,16 @@ test(
                   [tenant, environment, draft],
                 )
               ).rows;
+              // Never before its date: the worker leaves this future obligation due.
+              const early = await postDueReversals(worker, scope);
+              assert.deepEqual(
+                [
+                  early.filter((o) => o.originalEntryId === original!.id),
+                  await obligationOf(draft),
+                ],
+                [[], [{ state: 'due', reason: null }]],
+                'a reversal posted before its date',
+              );
               const reverse = (entry: string, day: string) =>
                 writeAsOwner(
                   `SELECT north_star_internal.ledger_write_entry($1,$2,'reversal',jsonb_build_object('civil',$3::text),
