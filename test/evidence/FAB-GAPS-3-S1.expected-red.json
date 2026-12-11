@@ -57,7 +57,7 @@
         {
           "file": "test/unit/fab-gaps-3-s1.test.ts",
           "name": "FAB-GAPS-3-S1 F1: a clock, a work log and a booking insert nothing; Raise inserts its record type; the default is module-wide",
-          "expected": "a capability without a row is not module-wide"
+          "expected": "is not module-wide"
         }
       ]
     },

@@ -210,7 +210,11 @@ test('FAB-GAPS-3-S1 F1: a clock, a work log and a booking insert nothing; Raise 
       target: { ...g.target, kind: 'bill' },
     })),
   } as unknown as typeof revision;
-  assert.deepEqual(capabilityInserts(raise, billVariant), { kind: 'unknown' });
+  assert.deepEqual(
+    capabilityInserts(raise, billVariant),
+    { kind: 'unknown' },
+    'an unlisted docgen variant is not module-wide',
+  );
   // C-F1b: a line-stock draft inserts the slip it reads back and its lines.
   const draft = {
     ...raise,
