@@ -86,20 +86,38 @@ export function safeReturnPath(value: string | null): string | null {
     : null;
 }
 
-/** Where a step is shown: its own screen when it names one, else where the person is. */
+/**
+ * A task's second `open` step (`step:<operation>/open/<record screen id>`,
+ * S1 review item 3) names the record page, which needs a record the person
+ * picks; the tour never picks one for them.
+ */
+function opensRecord(step: GuideStep | undefined): boolean {
+  return step?.kind === 'open' && /\/open\/./u.test(step.stepId);
+}
+
+/**
+ * Where a step is shown: the list screen the first `open` step names; for
+ * every other step, where the person is -- so a record they opened stays open
+ * while the tour moves on to its button (review item 6).
+ */
 export function guideTourDestination(
   task: GuideTask,
   step: number,
   returnTo: string | null,
 ): string {
-  const surfaceId = task.steps[step]?.anchor.surfaceId;
-  return surfaceId
+  const shown = task.steps[step];
+  const surfaceId = shown?.anchor.surfaceId;
+  return surfaceId && !opensRecord(shown)
     ? `/?${new URLSearchParams({ surface: surfaceId }).toString()}`
     : (returnTo ?? '/');
 }
 
 function anchorOf(step: GuideStep): { kind: string; value: string } | null {
   const { anchor } = step;
+  // On the record page the whole page is the target; on the list it is not
+  // there yet, and the banner says to open one.
+  if (opensRecord(step) && anchor.surfaceId)
+    return { kind: 'surface', value: anchor.surfaceId };
   if (step.kind === 'open' && anchor.surfaceId)
     return { kind: 'nav', value: anchor.surfaceId };
   if (anchor.fieldId) return { kind: 'field', value: anchor.fieldId };
@@ -124,7 +142,7 @@ export function renderGuideTourBanner(
     state.step + 1 < task.steps.length
       ? `<a class="primary-action" href="${escapeHtml(guideTourHref({ ...state, step: state.step + 1 }, here))}">Next step</a>`
       : `<a class="primary-action" href="${escapeHtml(guideTourEndHref(state.roleKey))}">Finish</a>`;
-  return `<aside class="guide-tour" aria-label="Guided tour" data-guide-tour data-guide-tour-step="${escapeHtml(step.stepId)}"${anchor ? ` data-guide-tour-anchor="${anchor.kind}" data-guide-tour-target="${escapeHtml(anchor.value)}"` : ''}><p><strong>${escapeHtml(task.title)}</strong> · step ${state.step + 1} of ${task.steps.length}</p><p data-guide-tour-text>${escapeHtml(step.text)}</p><p data-guide-tour-missing hidden>This is not on this screen. Open the screen the step names, and the tour follows you.</p><p>The tour only points; it never presses anything for you.</p><nav>${back}${next}<a class="secondary-action" href="${escapeHtml(guideTourEndHref(state.roleKey))}" data-guide-tour-end>End tour</a></nav></aside>`;
+  return `<aside class="guide-tour" aria-label="Guided tour" data-guide-tour data-guide-tour-step="${escapeHtml(step.stepId)}"${anchor ? ` data-guide-tour-anchor="${anchor.kind}" data-guide-tour-target="${escapeHtml(anchor.value)}"` : ''}><p><strong>${escapeHtml(task.title)}</strong> · step ${state.step + 1} of ${task.steps.length}</p><p data-guide-tour-text>${escapeHtml(step.text)}</p><p data-guide-tour-missing hidden>${opensRecord(step) ? 'Open one from the list, and the tour follows you.' : 'This is not on this screen. Open the screen the step names, and the tour follows you.'}</p><p>The tour only points; it never presses anything for you.</p><nav>${back}${next}<a class="secondary-action" href="${escapeHtml(guideTourEndHref(state.roleKey))}" data-guide-tour-end>End tour</a></nav></aside>`;
 }
 
 /**

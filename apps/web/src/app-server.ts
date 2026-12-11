@@ -22,13 +22,17 @@ import {
 import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import { withTimeClockIndicator } from './surface-runtime.js';
-import type { AuthenticatedRequestRuntimeEntryAdapter } from '@north-star/runtime/request-runtime-view';
+import type {
+  AuthenticatedRequestRuntimeEntryAdapter,
+  RequestRuntimeView,
+} from '@north-star/runtime/request-runtime-view';
 import { SURFACE_CLIENT_CSP_HASH } from './surface-client.js';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import type { CompiledCustomization } from '../../../packages/customization/src/candidate.js';
 import {
   openRoleGuide,
   type GuideAudience,
+  type GuideTask,
 } from '../../../packages/customization/src/learn-guide.js';
 import { renderRoleGuidePage, ROLE_GUIDE_HREF } from './role-guide.js';
 import {
@@ -132,31 +136,80 @@ export type RoleGuideSource = (
 }>;
 
 /**
+ * LEARN-1 S2 review item 8: the tour route's own C2 decisions, by (tenant,
+ * environment, principal, release, role, task). Written only after
+ * `openRoleGuide` let that principal read that role's guide on that release,
+ * so a toured page finds its task here with no database work of its own. A
+ * cookie naming anything else finds nothing and takes the full path below.
+ */
+export interface GuideTourMemory {
+  readonly tasks: Map<string, GuideTask>;
+}
+
+const GUIDE_TOUR_MEMORY_LIMIT = 512;
+
+function tourMemoryKey(
+  view: RequestRuntimeView,
+  state: { readonly roleKey: string; readonly taskId: string },
+): string {
+  const context = trustedContextForRequestRuntimeView(view);
+  return [
+    context.tenantId,
+    context.environmentId,
+    context.principalId,
+    view.release.releaseId,
+    state.roleKey,
+    state.taskId,
+  ].join('\u0000');
+}
+
+function rememberTourTask(
+  memory: GuideTourMemory,
+  key: string,
+  task: GuideTask,
+): void {
+  memory.tasks.delete(key);
+  memory.tasks.set(key, task);
+  while (memory.tasks.size > GUIDE_TOUR_MEMORY_LIMIT)
+    memory.tasks.delete(memory.tasks.keys().next().value!);
+}
+
+/**
  * LEARN-1 S2: the page with the current tour step's banner, when the person
  * has a tour on and may still read that role's guide; otherwise unchanged.
+ * `view` is the page's own request view: the remembered decision for it
+ * costs nothing; only without one is the guide decided again (C2).
  */
 async function withTourOnPage<T extends SurfaceRuntimeResponse>(
   entry: AuthenticatedRequestRuntimeEntryAdapter,
   request: IncomingMessage,
   roleGuide: RoleGuideSource,
   page: T,
+  memory: GuideTourMemory,
+  view: RequestRuntimeView | undefined,
 ): Promise<T> {
   const state = parseGuideTourCookie(request.headers.cookie);
   if (!state) return page;
-  const task = await entry.run({ headers: request.headers }, async (view) => {
-    const outcome = openRoleGuide({
-      ...(await roleGuide(
-        trustedContextForRequestRuntimeView(view),
-        view.release.releaseId,
-      )),
-      roleKey: state.roleKey,
-    });
-    return outcome.kind === 'guide'
-      ? outcome.guide.document.tasks.find(
-          (candidate) => candidate.taskId === state.taskId,
-        )
-      : undefined;
-  });
+  const remembered = view && memory.tasks.get(tourMemoryKey(view, state));
+  const task =
+    remembered ??
+    (await entry.run({ headers: request.headers }, async (fresh) => {
+      const outcome = openRoleGuide({
+        ...(await roleGuide(
+          trustedContextForRequestRuntimeView(fresh),
+          fresh.release.releaseId,
+        )),
+        roleKey: state.roleKey,
+      });
+      const found =
+        outcome.kind === 'guide'
+          ? outcome.guide.document.tasks.find(
+              (candidate) => candidate.taskId === state.taskId,
+            )
+          : undefined;
+      if (found) rememberTourTask(memory, tourMemoryKey(fresh, state), found);
+      return found;
+    }));
   if (!task || state.step >= task.steps.length) return page;
   return withGuideTourBanner(
     page,
@@ -176,6 +229,7 @@ export function createSurfaceRuntimeServer(
   customize?: () => Promise<CustomizeScreenService>,
   options: SurfaceRuntimeServerOptions = {},
 ): Server {
+  const tourMemory: GuideTourMemory = { tasks: new Map() };
   const documents =
     options.documents &&
     mountDocumentHttp(
@@ -276,6 +330,7 @@ export function createSurfaceRuntimeServer(
         origins,
         frames,
         options.roleGuide,
+        tourMemory,
       );
     };
     const probe = options.requestWork;
@@ -303,6 +358,7 @@ async function handleRequest(
   origins?: ReturnType<typeof mapDisplayOrigins>,
   frames: Readonly<Record<string, MapFrameDocument>> = {},
   roleGuide?: RoleGuideSource,
+  tourMemory: GuideTourMemory = { tasks: new Map() },
 ): Promise<void> {
   response.setHeader('cache-control', 'no-store');
   response.setHeader(
@@ -771,6 +827,7 @@ async function handleRequest(
               ),
               statusCode: outcome.kind === 'guide' ? 404 : 403,
             };
+          rememberTourTask(tourMemory, tourMemoryKey(view, state), task);
           response.appendHeader('set-cookie', guideTourCookie(state));
           return {
             statusCode: 303,
@@ -794,9 +851,11 @@ async function handleRequest(
       url.searchParams.has('guide')
     ) {
       const roleKey = url.searchParams.get('guide') || null;
+      let guideView: RequestRuntimeView | undefined;
       const result = await entry.run(
         { headers: request.headers },
         async (view) => {
+          guideView = view;
           const inputs = await roleGuide(
             trustedContextForRequestRuntimeView(view),
             view.release.releaseId,
@@ -811,7 +870,14 @@ async function handleRequest(
         response,
         withLocalDemoIdentity(
           // A tour in progress shows here too, so it can be resumed.
-          await withTourOnPage(entry, request, roleGuide, result),
+          await withTourOnPage(
+            entry,
+            request,
+            roleGuide,
+            result,
+            tourMemory,
+            guideView,
+          ),
           demoActors,
           (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
             'buyer',
@@ -937,6 +1003,8 @@ async function handleRequest(
         request.headers['sec-fetch-user'] === '?1' &&
         request.headers['sec-fetch-dest'] === 'document',
     };
+    // LEARN-1 S2 review item 8: the page's own view, for its tour banner.
+    let pageView: RequestRuntimeView | undefined;
     const result = pageGateways
       ? submission
         ? taskStep(submission)
@@ -955,7 +1023,7 @@ async function handleRequest(
           ? await readSnapshot((finishReads) =>
               entry.run({ headers: request.headers }, (view) =>
                 renderSurfaceRuntimeWithData(
-                  view,
+                  (pageView = view),
                   url.href,
                   pageGateways,
                   null,
@@ -966,10 +1034,14 @@ async function handleRequest(
               ),
             )
           : await entry.run({ headers: request.headers }, (view) =>
-              renderSurfaceRuntimeWithData(view, url.href, pageGateways),
+              renderSurfaceRuntimeWithData(
+                (pageView = view),
+                url.href,
+                pageGateways,
+              ),
             )
       : await entry.run({ headers: request.headers }, (view) =>
-          renderSurfaceRuntime(view, url.href),
+          renderSurfaceRuntime((pageView = view), url.href),
         );
     const page = withLocalDemoIdentity(
       gateways?.timeClock && request.method === 'GET'
@@ -995,7 +1067,14 @@ async function handleRequest(
     }
     const toured =
       roleGuide && request.method === 'GET' && page.statusCode === 200
-        ? await withTourOnPage(entry, request, roleGuide, page)
+        ? await withTourOnPage(
+            entry,
+            request,
+            roleGuide,
+            page,
+            tourMemory,
+            pageView,
+          )
         : page;
     writeHtml(
       response,

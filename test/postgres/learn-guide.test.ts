@@ -232,6 +232,68 @@ test(
           assert.equal(refused.status, status, path);
           assert.equal(refused.headers.get('set-cookie'), null, path);
         }
+        // Review item 6: a task that is not a create, followed end to end.
+        // The list opens; the record step keeps the record the person
+        // opened; the press step outlines the record page's own button.
+        const go = (path: string, withCookie?: string) =>
+          fetch(new URL(path, app.baseUrl), {
+            redirect: 'manual',
+            ...(withCookie ? { headers: { cookie: withCookie } } : {}),
+          });
+        const tourCookie = (moved: Response) =>
+          /^northstar-guide-tour=[^;]+/u.exec(
+            moved.headers.get('set-cookie') ?? '',
+          )?.[0];
+        const archiveTask = 'task:northstar.app:operation.legal_entity_archive';
+        const step0 = await go(`/?guideTour=${archiveTask}&role=admin&step=0`);
+        assert.equal(step0.status, 303);
+        assert.equal(step0.headers.get('location'), list);
+        const onList = await (await go(list, tourCookie(step0))).text();
+        const recordPath = /href="(\/\?[^"]*legal_entity_detail[^"]*)"/u
+          .exec(onList)?.[1]
+          ?.replaceAll('&amp;', '&');
+        assert.ok(recordPath, 'the list links a Legal entity record page');
+        const step1 = await go(
+          `/?guideTour=${archiveTask}&role=admin&step=1&return=${encodeURIComponent(list)}`,
+          tourCookie(step0),
+        );
+        assert.equal(step1.headers.get('location'), list, 'no record invented');
+        const opened = await (await go(recordPath, tourCookie(step1))).text();
+        assert.match(
+          opened,
+          /data-guide-tour-anchor="surface" data-guide-tour-target="northstar\.app:surface\.legal_entity_detail"/u,
+        );
+        assert.match(
+          opened,
+          /data-surface-id="northstar\.app:surface\.legal_entity_detail"/u,
+        );
+        const step2 = await go(
+          `/?guideTour=${archiveTask}&role=admin&step=2&return=${encodeURIComponent(recordPath)}`,
+          tourCookie(step1),
+        );
+        assert.equal(step2.headers.get('location'), recordPath);
+        const pressing = await (await go(recordPath, tourCookie(step2))).text();
+        assert.match(
+          pressing,
+          /data-guide-tour-anchor="action" data-guide-tour-target="northstar\.app:operation\.legal_entity_archive"/u,
+        );
+        assert.match(
+          pressing,
+          /data-action-id="northstar\.app:operation\.legal_entity_archive"/u,
+        );
+        // An update's Save, on the record form, carries the update's anchor.
+        const recordId = new URL(recordPath, app.baseUrl).searchParams.get(
+          'record',
+        );
+        assert.ok(recordId);
+        const updateForm = await get(
+          `/?surface=northstar.app%3Asurface.legal_entity_form&record=${encodeURIComponent(recordId)}`,
+        );
+        assert.match(
+          updateForm.html,
+          /data-action-id="northstar\.app:operation\.legal_entity_update"/u,
+        );
+
         // Skippable: End tour clears the cookie and returns to the guide.
         const end = await fetch(
           new URL('/?guideTour=end&role=admin', app.baseUrl),
@@ -290,6 +352,44 @@ test(
         const guideList = await get('/?guide');
         assert.match(guideList.html, /href="\/\?guide=mechanic-driver"/u);
         assert.doesNotMatch(guideList.html, /href="\/\?guide=admin"/u);
+
+        // Review item 7: a tour grants no access. The same person, now also
+        // a staff manager, may read Admin's guide (C2) and start its Place
+        // order tour; the tour sends them to the list that guide names, which
+        // their own grants (Mechanic/Driver) do not let them read.
+        const managerRole = randomUUID();
+        await pool.query(
+          `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,'learn-guide-manager')`,
+          [tenantId, environmentId, managerRole],
+        );
+        await pool.query(
+          `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+           VALUES ($1,$2,$3,'northstar.runtime:permission.staff_company_manage','northstar.runtime:gateway.staff-membership')`,
+          [tenantId, environmentId, managerRole],
+        );
+        await pool.query(
+          `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id,revoked_at)
+           VALUES ($1,$2,$3,$4,$5,NULL,NULL)`,
+          [tenantId, environmentId, randomUUID(), person, managerRole],
+        );
+        const placeOrder =
+          'task:northstar.app:operation.purchase_order_release';
+        const managed = await go(`/?guideTour=${placeOrder}&role=admin&step=0`);
+        assert.equal(managed.status, 303, 'a staff manager may tour Admin');
+        const elsewhere = managed.headers.get('location')!;
+        assert.match(elsewhere, /^\/\?surface=/u);
+        const blocked = await go(elsewhere, tourCookie(managed));
+        const blockedHtml = await blocked.text();
+        // The screen route decides, exactly as without a tour: refused, no
+        // rows, and no tour banner (the banner rides 200 pages only).
+        assert.equal(blocked.status, 422, blockedHtml);
+        assert.match(blockedHtml, /No authorized active companies available/u);
+        assert.doesNotMatch(blockedHtml, /data-list-total=|<tbody/u);
+        assert.equal(
+          /data-guide-tour[\s>]/u.test(blockedHtml),
+          false,
+          'no tour banner on a refused screen',
+        );
       } finally {
         await Promise.all([app.close(), runtimePool.end()]);
       }

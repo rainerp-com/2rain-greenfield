@@ -164,29 +164,136 @@ test('LEARN-1 S2: every task on the guide page has a "Show me" that starts its t
   );
 });
 
-test('LEARN-1 S2 conformance: every command button carries data-action-id (amendment 5)', () => {
-  const sources = [
-    'apps/web/src/component-registry.ts',
-    'apps/web/src/surface-composition.ts',
-    'apps/web/src/surface-runtime.ts',
-  ];
-  let checked = 0;
-  for (const path of sources) {
-    const lines = readFileSync(resolve(path), 'utf8').split('\n');
-    lines.forEach((line, index) => {
-      if (!/name="(?:operationId|compositionAction)"/u.test(line)) return;
-      for (const button of line.match(/<button\b[^>]*>/gu) ?? []) {
-        if (/name="taskStage"/u.test(button)) continue;
-        checked += 1;
-        assert.match(
-          button,
-          /data-action-id=/u,
-          `${path}:${index + 1} renders a command button without data-action-id`,
-        );
-      }
-    });
+/** The opening tag of the `<button` at `at`, `${…}` interpolations included. */
+function openingTag(source: string, at: number): string {
+  let depth = 0;
+  for (let index = at; index < source.length; index += 1) {
+    if (source.startsWith('${', index)) {
+      depth += 1;
+      index += 1;
+    } else if (depth > 0 && source[index] === '{') depth += 1;
+    else if (depth > 0 && source[index] === '}') depth -= 1;
+    else if (depth === 0 && source[index] === '>')
+      return source.slice(at, index + 1);
   }
-  assert.ok(checked >= 5, `only ${checked} command buttons found`);
+  return source.slice(at);
+}
+
+/**
+ * Review item 5: the whole inventory of `<button>`s in the shell renderers.
+ * `anchored` counts those carrying `data-action-id`; every other button is
+ * listed by its opening tag (whitespace collapsed, first 72 code units). The
+ * record names which of them are data-changing commands owed an anchor. A
+ * new button, a lost anchor or a new anchor changes this map and fails.
+ */
+const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
+  'apps/web/src/component-registry.ts': {
+    '<button class="secondary-action bulk-ready" type="reset">': 1,
+    '<button type="submit" form="${escapeHtml(taskLookupFormId(context.surfac': 1,
+    anchored: 3,
+    '<button type="submit">': 4,
+    '<button class="secondary-action" type="submit">': 1,
+    '<button type="button" data-documents-more hidden>': 1,
+    '<button type="button">': 1,
+    '<button>': 5,
+    '<button type="submit" form="${form}">': 1,
+  },
+  'apps/web/src/surface-composition.ts': {
+    anchored: 2,
+    '<button type="button" data-task-open>': 1,
+    '<button type="button" class="secondary-action" data-task-close hidden ar': 1,
+    '<button name="taskStage" value="requestApproval">': 1,
+    '<button class="secondary-action" name="taskStage" value="edit">': 1,
+    '<button name="taskStage" value="confirm">': 1,
+    '<button name="taskStage" value="retry">': 2,
+    '<button type="submit" class="secondary-action" name="taskStage" value="f': 1,
+    '<button type="submit" class="sr-only" name="taskStage" value="${stage}" ': 1,
+    '<button name="taskStage" value="${stage}">': 1,
+    '<button type="submit">': 1,
+  },
+  'apps/web/src/surface-runtime.ts': {
+    '<button>': 3,
+    '<button name="everywhere" value="true">': 1,
+    '<button type="submit">': 1,
+    '<button name="cardRecover" value="\' + escapeHtml(r.inbox) + \'">': 1,
+    '<button name="cardQueue" value="next-\' + String(offset + 64) + \'">': 1,
+    anchored: 1,
+    '<button type="submit" name="\' + name + \'" value="\' + escapeHtml(value) +': 1,
+    '<button class="secondary-action" name="lineFill" value="\' + escapeHtml(f': 1,
+    '<button class="primary-action" type="submit">': 1,
+    '<button name="action" value="retry">': 1,
+    '<button name="action" value="cancel">': 1,
+    '<button name="decision" value="APPROVED">': 1,
+    '<button name="decision" value="DECLINED">': 1,
+    '<button name="action" value="approve">': 1,
+    '<button name="action" value="decline">': 1,
+    '<button name="taskStage" value="retry">': 1,
+    '<button name="templateAction" value="${value}">': 1,
+    '<button name="${escapeHtml(name)}" value="${escapeHtml(value)}">': 1,
+    '<button formnovalidate name="more\' + i + \'" value="\' + escapeHtml(page.c': 1,
+    '<button name="showDay" value="yes" formnovalidate>': 1,
+    '<button name="review" value="yes">': 1,
+  },
+  'apps/web/src/document-editor.ts': {
+    '<button form="draft-editor-form" class="link-action draft-line__remove" ': 1,
+    '<button form="draft-editor-form" name="draftAction" value="${buffer.pend': 1,
+    '<button form="draft-editor-form" class="secondary-action" name="draftAct': 2,
+    '<button form="draft-editor-form" name="draftAction" value="saveThen">': 1,
+    '<button form="draft-editor-form" name="draftAction" value="save">': 1,
+    '<button class="sr-only" name="draftAction" value="refresh" tabindex="-1"': 1,
+  },
+  'apps/web/src/editor-controls.ts': {
+    '<button class="link-action reference-clear" ${action(\'clear\')} data-refe': 1,
+    '<button class="secondary-action" ${action(\'search\')} data-reference-subm': 1,
+    '<button class="reference-option" role="option" id="${h(id)}-option-${pos': 1,
+    '<button class="link-action reference-more" role="option" id="${h(id)}-op': 1,
+    '<button class="reference-create" role="option" id="${h(id)}-option-creat': 1,
+    '<button type="submit" name="draftCreate" value="submit">': 1,
+    '<button type="button" class="link-action" data-task-close hidden aria-la': 1,
+    '<button type="button" class="secondary-action" data-task-open>': 1,
+    '<button type="submit" name="draftCreate" value="cancel" formnovalidate c': 1,
+  },
+  'apps/web/src/board.ts': {
+    '<button id="move-${h(r.recordId)}"${r.recordId === focusRecordId ? \' aut': 1,
+    '<button>': 2,
+  },
+  'apps/web/src/files-fields.ts': {
+    '<button type="button" class="files-tile__button" disabled aria-described': 1,
+    '<button type="button" class="files-tile__button" data-files-add hidden a': 1,
+  },
+  'apps/web/src/calendar.ts': {
+    '<button>': 2,
+  },
+  'apps/web/src/surface-launcher.ts': {
+    '<button type="submit" form="${h(launcherScanFormId(surface))}">': 1,
+  },
+  'apps/web/src/map-view.ts': {
+    '<button type="submit">': 1,
+  },
+};
+
+test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or listed (amendment 5, review item 5)', () => {
+  const found: Record<string, Record<string, number>> = {};
+  for (const path of Object.keys(BUTTON_INVENTORY)) {
+    const source = readFileSync(resolve(path), 'utf8');
+    const counts: Record<string, number> = {};
+    for (
+      let at = source.indexOf('<button');
+      at >= 0;
+      at = source.indexOf('<button', at + 1)
+    ) {
+      const tag = openingTag(source, at).replace(/\s+/gu, ' ');
+      const key = /data-action-id=/u.test(tag) ? 'anchored' : tag.slice(0, 72);
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+    found[path] = counts;
+  }
+  assert.deepEqual(found, BUTTON_INVENTORY);
+  const anchored = Object.values(found).reduce(
+    (sum, counts) => sum + (counts.anchored ?? 0),
+    0,
+  );
+  assert.equal(anchored, 6, 'the six anchored renderer sites the record names');
   const registry = readFileSync(
     resolve('apps/web/src/component-registry.ts'),
     'utf8',
@@ -204,4 +311,66 @@ test('LEARN-1 S2 conformance: every command button carries data-action-id (amend
     /<a href="\/\?\$\{parameters\.toString\(\)\}"\$\{current \? ' aria-current="page"' : ''\} data-nav-id=/u,
   );
   assert.match(runtime, /class="surface-grid"[^`]*data-surface-id=/u);
+});
+
+test('LEARN-1 S2 item 6: a non-create tour opens the list, then follows the person to the record and its button', () => {
+  const archive = guide.document.tasks.find(
+    (candidate) =>
+      candidate.operationId === 'northstar.app:operation.legal_entity_archive',
+  )!;
+  const list = '/?surface=northstar.app%3Asurface.legal_entity_list';
+  const record = `/?surface=northstar.app%3Asurface.legal_entity_detail&record=r1`;
+  assert.deepEqual(
+    archive.steps.map((step) => step.kind),
+    ['open', 'open', 'press', 'approve', 'result'],
+  );
+  assert.equal(guideTourDestination(archive, 0, null), list);
+  // The record step never invents a record: the person stays where they are.
+  assert.equal(guideTourDestination(archive, 1, list), list);
+  assert.equal(guideTourDestination(archive, 2, record), record);
+  const state = { roleKey: 'admin', taskId: archive.taskId, step: 1 };
+  const opening = renderGuideTourBanner(archive, state, list);
+  assert.match(
+    opening,
+    /data-guide-tour-anchor="surface" data-guide-tour-target="northstar\.app:surface\.legal_entity_detail"/u,
+  );
+  assert.match(opening, /Open one from the list, and the tour follows you\./u);
+  const pressing = renderGuideTourBanner(
+    archive,
+    { ...state, step: 2 },
+    record,
+  );
+  assert.match(
+    pressing,
+    /data-guide-tour-anchor="action" data-guide-tour-target="northstar\.app:operation\.legal_entity_archive"/u,
+  );
+});
+
+test('LEARN-1 S2 item 6: the tasks a tour cannot take to their button are those a composition action runs', () => {
+  const definition = JSON.parse(
+    new TextDecoder().decode(
+      lineage.applications.at(-1)!.normalizedDefinitionBytes,
+    ),
+  ) as {
+    surfaces: {
+      composition?: {
+        actions?: { steps?: { operation?: { targetId: string } }[] }[];
+      };
+    }[];
+  };
+  const viaAction = new Set(
+    definition.surfaces.flatMap((surface) =>
+      (surface.composition?.actions ?? []).flatMap((action) =>
+        (action.steps ?? []).flatMap((step) =>
+          step.operation ? [step.operation.targetId] : [],
+        ),
+      ),
+    ),
+  );
+  // Their button carries the composition action's id, not the operation's,
+  // and sits on the composition's screen; the record names them as owed.
+  const unreached = guide.document.tasks.filter((candidate) =>
+    viaAction.has(candidate.operationId),
+  );
+  assert.deepEqual([unreached.length, guide.document.tasks.length], [52, 174]);
 });
