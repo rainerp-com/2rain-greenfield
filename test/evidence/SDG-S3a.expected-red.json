@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "packet": "SDG-S3a",
+  "entries": [
+    {
+      "name": "s3a-c1-floor-from-filter",
+      "claim": "C1: the list-filter reader floor is judged from the view's filter link, so a 'mine' view whose link is not a column lifts the floor exactly as with the column (an older reader refuses the release instead of comparing the operand as a literal).",
+      "file": "packages/canonical-model/src/surface-list.ts",
+      "original": "            (typeof filter.field === 'string' && linkIds.has(filter.field)) ||\n",
+      "replacement": "            (typeof filter.field === 'string' && linkIds.has(filter.field) && !linkIds) ||\n",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "^(?:LIST\\-FILTERS\\-1:\\ a\\ standard\\ view\\ bound\\ to\\ a\\ link\\ lifts\\ the\\ reader\\ floor\\ like\\ a\\ saved\\ one|SDG\\-S3a:\\ a\\ \"mine\"\\ view\\ without\\ its\\ link\\ column\\ saves,\\ compiles\\ at\\ the\\ same\\ reader\\ floor\\ and\\ read\\ set\\ as\\ with\\ it,\\ and\\ still\\ names\\ the\\ link)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "LIST-FILTERS-1: a standard view bound to a link lifts the reader floor like a saved one",
+          "expected": "S3a-C1: a mine view whose link is not a column must lift the reader to the list-filter rung"
+        },
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "SDG-S3a: a \"mine\" view without its link column saves, compiles at the same reader floor and read set as with it, and still names the link",
+          "expected": "S3a-C1: hiding the link column changed the reader floor of a \"mine\" view"
+        }
+      ]
+    },
+    {
+      "name": "s3a-c2-remove-link-guard",
+      "claim": "C2: a link a 'mine' view filters on cannot be archived (or removed) while the view filters on it; the canonical List rule refuses it, now that the column no longer pins it.",
+      "file": "packages/canonical-model/src/surface-list.ts",
+      "original": "        if (link.lifecycle !== 'active' || link.ownership !== 'reference')\n",
+      "replacement": "        if ((link.lifecycle !== 'active' || link.ownership !== 'reference') && !link)\n",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "^(?:LIST\\-FILTERS\\-1:\\ the\\ canonical\\ rule\\ refuses\\ what\\ apply\\ would\\ also\\ refuse,\\ and\\ counts\\ a\\ view's\\ pins\\ with\\ the\\ list\\ filters\\ \\(P2\\))$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "LIST-FILTERS-1: the canonical rule refuses what apply would also refuse, and counts a view's pins with the list filters (P2)",
+          "expected": "S3a-C2: archiving a link a \"mine\" view filters on must be refused"
+        }
+      ]
+    },
+    {
+      "name": "s3a-c3-mine-predicate",
+      "claim": "C3 (company isolation): with the Technician column hidden, 'My jobs' lists only rows whose Technician link is the person looking; another technician's job and another company's job are absent.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        : `${qualified(sourceAlias, link.relationColumn.physicalName)} = ${parameter(operands, viewer.record)}::uuid`;\n",
+      "replacement": "        : `${qualified(sourceAlias, link.relationColumn.physicalName)} <> ${parameter(operands, viewer.record)}::uuid`;\n",
+      "test": {
+        "files": ["test/postgres/link-set-later.test.ts"],
+        "namePattern": "^(?:SDG\\-S3a:\\ with\\ the\\ Technician\\ column\\ hidden,\\ \"My\\ jobs\"\\ lists\\ only\\ the\\ jobs\\ linked\\ to\\ the\\ person\\ looking,\\ in\\ their\\ company)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-later.test.ts",
+          "name": "SDG-S3a: with the Technician column hidden, \"My jobs\" lists only the jobs linked to the person looking, in their company",
+          "expected": "S3a-C3: \"My jobs\" with the Technician column hidden showed a job of another technician or company"
+        }
+      ]
+    },
+    {
+      "name": "s3a-c4-release-floor",
+      "claim": "C1 at activation: the release repository judges the list-filter floor from the filter link as the compiler does; without it a hidden-column 'mine' release is refused as a floor disagreement.",
+      "file": "packages/postgres-provider/src/release-repository.ts",
+      "original": "        isRecord(surface) && listNeedsListFilterReader(surface.list, linkIds),\n",
+      "replacement": "        isRecord(surface) &&\n        listNeedsListFilterReader(surface.list, linkIds.size < 0 ? linkIds : new Set()),\n",
+      "test": {
+        "files": ["test/postgres/link-set-later.test.ts"],
+        "namePattern": "^(?:SDG\\-S3a:\\ with\\ the\\ Technician\\ column\\ hidden,\\ \"My\\ jobs\"\\ lists\\ only\\ the\\ jobs\\ linked\\ to\\ the\\ person\\ looking,\\ in\\ their\\ company)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-set-later.test.ts",
+          "name": "SDG-S3a: with the Technician column hidden, \"My jobs\" lists only the jobs linked to the person looking, in their company",
+          "expected": "The list-filter declaration and surface reader floor disagree."
+        }
+      ]
+    }
+  ]
+}
