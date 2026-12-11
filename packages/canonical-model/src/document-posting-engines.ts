@@ -99,7 +99,7 @@ export function postingOperationReaderFloors(
   // LINKED-STEP S2: a runtime below rung 108 would refuse a Return step.
   if (declaresLinkedReturn(revision))
     declared.push(LINKED_STEP_RETURN_OPERATION_READER);
-  // BOM-3a: a runtime below rung 110 would skip the acyclic check.
+  // BOM-3a: a runtime below rung 109 would skip the acyclic check.
   if (declaresStructure(revision)) declared.push(STRUCTURE_OPERATION_READER);
   return declared.length ? [Math.max(...declared, ...floors)] : floors;
 }

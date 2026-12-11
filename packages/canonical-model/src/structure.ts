@@ -15,11 +15,11 @@ import { z } from 'zod';
 export const STRUCTURE_BINDING_VERSION = 'structure/v1' as const;
 
 /**
- * Reader rung 110 (operation family). A runtime that cannot read the binding
+ * Reader rung 109 (operation family). A runtime that cannot read the binding
  * would skip the acyclic check on every edge write, so a release declaring
  * one is refused below it. Renumbered at merge (`renumber-rungs`).
  */
-export const STRUCTURE_OPERATION_READER = 110;
+export const STRUCTURE_OPERATION_READER = 109;
 
 /** Bounds (design D7, invariant I5): each refused by name, never truncated. */
 export const STRUCTURE_MAXIMUM_DEPTH = 8;
