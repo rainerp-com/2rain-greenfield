@@ -637,3 +637,36 @@ test('RB-1: a pivot CSV carries every level as its own rows', () => {
   )!;
   assert.match(rowTotal, /"CAD","2","","0","15\.55","","0","1",""/u);
 });
+
+test('RB-1: the Customize form offers finite columns and submits the axis and subtotals', async () => {
+  const { columnChoices, reportSubmission } =
+    await import('../../apps/web/src/customize-report.js');
+  const target = { ...offer, reports: [], namedMeasures: [] } as never;
+  const offered = columnChoices(target, '30,60');
+  assert.deepEqual(
+    offered.map((c) => c.label),
+    ['Status', 'Size', 'Paid', 'Invoiced by month', 'Invoiced age'],
+  );
+  const patch = reportSubmission([target], {
+    surface: source.listSurfaceId,
+    prior: '',
+    label: 'By region and customer',
+    group0: JSON.stringify({ kind: 'direct', fieldId: F('region') }),
+    group1: JSON.stringify({ kind: 'direct', fieldId: F('customer') }),
+    columns: JSON.stringify(offered[0]!.value),
+    subtotals: 'on',
+    measure0: JSON.stringify({
+      kind: 'inline',
+      measureId: 'northstar.app:measure.custom_count',
+      label: 'Count',
+      operator: { kind: 'count' },
+    }),
+  });
+  assert.equal(patch.version, 'report-revision/v4');
+  assert.ok(patch.body.version === 'grouped-report/v4');
+  assert.deepEqual(patch.body.columns, {
+    kind: 'direct',
+    fieldId: F('status'),
+  });
+  assert.equal(patch.body.subtotals, 'firstDimension');
+});
