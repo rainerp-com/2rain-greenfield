@@ -4,6 +4,7 @@ import {
 } from './upgrade-diagnostics.js';
 import { getHeapStatistics } from 'node:v8';
 
+import { COMPILE_REFERENCE_PATH } from '@north-star/canonical-model';
 import {
   UNTRUSTED_DEFINITION_SANDBOX_CAPS,
   type UntrustedDefinitionSandboxAttestation,
@@ -64,6 +65,7 @@ function compileChain(
 ): SandboxResponse {
   let parent = parseSerializedRelease(request.tip);
   const steps: SandboxStep[] = [];
+  const seen = new Map<string, Record<string, unknown>>();
   for (
     let length = request.upgradeBaseRoot
       ? request.chain.length
@@ -78,6 +80,9 @@ function compileChain(
       chain: request.chain.slice(0, length),
       parent,
       ...(request.historical ? { historical: true } : {}),
+      ...(request.stepProfiles?.[steps.length]
+        ? { compilerSemanticProfileVersion: request.stepProfiles[steps.length] }
+        : {}),
       ...(request.origins && { origins: request.origins }),
       upgradeReplay: !!request.upgradeBaseRoot,
       ...(request.activeRoleKeys && { activeRoleKeys: request.activeRoleKeys }),
@@ -168,12 +173,47 @@ function compileChain(
     }
     steps.push({
       diff: result.diff,
-      release: serializeRelease(result),
+      release: shareUnchangedArtifacts(serializeRelease(result), seen),
       rendered: result.rendered,
     });
     parent = result;
   }
   return { status: 'compiled', steps };
+}
+
+/**
+ * Consecutive steps of one chain repeat most of their content-addressed
+ * artifacts. An artifact entry equal in every field to one an earlier step
+ * returned is replaced by that same entry, so the answer's structured clone
+ * sends it once and refers to it after (the values the parent receives are
+ * unchanged; only repeated entries become one shared object).
+ */
+function shareUnchangedArtifacts(
+  release: SandboxStep['release'],
+  seen: Map<string, Record<string, unknown>>,
+): SandboxStep['release'] {
+  if (COMPILE_REFERENCE_PATH) return release;
+  return {
+    ...release,
+    artifacts: release.artifacts.map((artifact) => {
+      const key = String(artifact.contentHash);
+      const earlier = seen.get(key);
+      if (earlier && sameEntry(earlier, artifact)) return earlier;
+      seen.set(key, artifact);
+      return artifact;
+    }),
+  };
+}
+
+function sameEntry(
+  left: Record<string, unknown>,
+  right: Record<string, unknown>,
+): boolean {
+  const keys = Object.keys(left);
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every((key) => Object.hasOwn(right, key) && left[key] === right[key])
+  );
 }
 
 function observeSandbox(): UntrustedDefinitionSandboxAttestation | string {

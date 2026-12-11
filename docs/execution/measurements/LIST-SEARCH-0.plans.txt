@@ -1,0 +1,518 @@
+=== m1: M1/M2 cust K zero (all tokens absent), 2 tokens, page+count
+SELECT t.id, t.name, t.code, t.phone, t.city, count(*) OVER () AS total FROM north_star_module.cust t WHERE t.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND t.archived_at IS NULL AND (t.nsm_search_key LIKE '%qzxjvkwvhqtz%' ESCAPE '!' OR (t.nsm_search_key LIKE '%qzxjvk%' ESCAPE '!' AND t.nsm_search_key LIKE '%wvhqtz%' ESCAPE '!')) ORDER BY t.name, t.id LIMIT 50
+
+Limit  (cost=36474.59..36475.23 rows=5 width=76) (actual time=49.232..53.444 rows=0 loops=1)
+  Buffers: shared hit=101401
+  ->  WindowAgg  (cost=36474.59..36475.23 rows=5 width=76) (actual time=49.230..53.441 rows=0 loops=1)
+        Buffers: shared hit=101401
+        ->  Gather Merge  (cost=36474.59..36475.17 rows=5 width=68) (actual time=49.227..53.437 rows=0 loops=1)
+              Workers Planned: 2
+              Workers Launched: 2
+              Buffers: shared hit=101401
+              ->  Sort  (cost=35474.57..35474.57 rows=2 width=68) (actual time=45.783..45.784 rows=0 loops=3)
+                    Sort Key: name, id
+                    Sort Method: quicksort  Memory: 25kB
+                    Buffers: shared hit=101401
+                    Worker 0:  Sort Method: quicksort  Memory: 25kB
+                    Worker 1:  Sort Method: quicksort  Memory: 25kB
+                    ->  Parallel Index Scan using cust_pkey on cust t  (cost=0.92..35474.56 rows=2 width=68) (actual time=45.731..45.731 rows=0 loops=3)
+                          Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                          Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND ((nsm_search_key ~~ '%qzxjvkwvhqtz%'::text) OR ((nsm_search_key ~~ '%qzxjvk%'::text) AND (nsm_search_key ~~ '%wvhqtz%'::text))))
+                          Rows Removed by Filter: 33333
+                          Buffers: shared hit=101371
+Planning:
+  Buffers: shared hit=154
+Planning Time: 1.340 ms
+Execution Time: 53.607 ms
+
+=== m1: M1/M2 cust K zero (common first token), 2 tokens, page+count
+SELECT t.id, t.name, t.code, t.phone, t.city, count(*) OVER () AS total FROM north_star_module.cust t WHERE t.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND t.archived_at IS NULL AND (t.nsm_search_key LIKE '%smithwvhqtz%' ESCAPE '!' OR (t.nsm_search_key LIKE '%smith%' ESCAPE '!' AND t.nsm_search_key LIKE '%wvhqtz%' ESCAPE '!')) ORDER BY t.name, t.id LIMIT 50
+
+Limit  (cost=36474.59..36475.23 rows=5 width=76) (actual time=65.431..70.134 rows=0 loops=1)
+  Buffers: shared hit=101401
+  ->  WindowAgg  (cost=36474.59..36475.23 rows=5 width=76) (actual time=65.429..70.131 rows=0 loops=1)
+        Buffers: shared hit=101401
+        ->  Gather Merge  (cost=36474.59..36475.17 rows=5 width=68) (actual time=65.426..70.127 rows=0 loops=1)
+              Workers Planned: 2
+              Workers Launched: 2
+              Buffers: shared hit=101401
+              ->  Sort  (cost=35474.57..35474.57 rows=2 width=68) (actual time=61.297..61.298 rows=0 loops=3)
+                    Sort Key: name, id
+                    Sort Method: quicksort  Memory: 25kB
+                    Buffers: shared hit=101401
+                    Worker 0:  Sort Method: quicksort  Memory: 25kB
+                    Worker 1:  Sort Method: quicksort  Memory: 25kB
+                    ->  Parallel Index Scan using cust_pkey on cust t  (cost=0.92..35474.56 rows=2 width=68) (actual time=61.253..61.254 rows=0 loops=3)
+                          Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                          Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND ((nsm_search_key ~~ '%smithwvhqtz%'::text) OR ((nsm_search_key ~~ '%smith%'::text) AND (nsm_search_key ~~ '%wvhqtz%'::text))))
+                          Rows Removed by Filter: 33333
+                          Buffers: shared hit=101371
+Planning:
+  Buffers: shared hit=154
+Planning Time: 0.943 ms
+Execution Time: 70.305 ms
+
+=== m1: M1/M2 cust K 20 rows, 2 tokens, page+count
+SELECT t.id, t.name, t.code, t.phone, t.city, count(*) OVER () AS total FROM north_star_module.cust t WHERE t.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND t.archived_at IS NULL AND (t.nsm_search_key LIKE '%zephyrquillharborline%' ESCAPE '!' OR (t.nsm_search_key LIKE '%zephyrquill%' ESCAPE '!' AND t.nsm_search_key LIKE '%harborline%' ESCAPE '!')) ORDER BY t.name, t.id LIMIT 50
+
+Limit  (cost=36474.59..36475.23 rows=5 width=76) (actual time=50.833..56.869 rows=12 loops=1)
+  Buffers: shared hit=101401
+  ->  WindowAgg  (cost=36474.59..36475.23 rows=5 width=76) (actual time=50.831..56.865 rows=12 loops=1)
+        Buffers: shared hit=101401
+        ->  Gather Merge  (cost=36474.59..36475.17 rows=5 width=68) (actual time=50.801..56.835 rows=12 loops=1)
+              Workers Planned: 2
+              Workers Launched: 2
+              Buffers: shared hit=101401
+              ->  Sort  (cost=35474.57..35474.57 rows=2 width=68) (actual time=47.527..47.529 rows=4 loops=3)
+                    Sort Key: name, id
+                    Sort Method: quicksort  Memory: 25kB
+                    Buffers: shared hit=101401
+                    Worker 0:  Sort Method: quicksort  Memory: 25kB
+                    Worker 1:  Sort Method: quicksort  Memory: 25kB
+                    ->  Parallel Index Scan using cust_pkey on cust t  (cost=0.92..35474.56 rows=2 width=68) (actual time=27.112..47.465 rows=4 loops=3)
+                          Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                          Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND ((nsm_search_key ~~ '%zephyrquillharborline%'::text) OR ((nsm_search_key ~~ '%zephyrquill%'::text) AND (nsm_search_key ~~ '%harborline%'::text))))
+                          Rows Removed by Filter: 33329
+                          Buffers: shared hit=101371
+Planning:
+  Buffers: shared hit=154
+Planning Time: 0.948 ms
+Execution Time: 57.008 ms
+
+=== m1: M1/M2 cust K many rows, 2 tokens, page+count
+SELECT t.id, t.name, t.code, t.phone, t.city, count(*) OVER () AS total FROM north_star_module.cust t WHERE t.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND t.archived_at IS NULL AND (t.nsm_search_key LIKE '%smithanna%' ESCAPE '!' OR (t.nsm_search_key LIKE '%smith%' ESCAPE '!' AND t.nsm_search_key LIKE '%anna%' ESCAPE '!')) ORDER BY t.name, t.id LIMIT 50
+
+Limit  (cost=36474.59..36475.36 rows=6 width=76) (actual time=46.586..50.561 rows=11 loops=1)
+  Buffers: shared hit=101401
+  ->  WindowAgg  (cost=36474.59..36475.36 rows=6 width=76) (actual time=46.584..50.558 rows=11 loops=1)
+        Buffers: shared hit=101401
+        ->  Gather Merge  (cost=36474.59..36475.29 rows=6 width=68) (actual time=46.549..50.508 rows=11 loops=1)
+              Workers Planned: 2
+              Workers Launched: 2
+              Buffers: shared hit=101401
+              ->  Sort  (cost=35474.57..35474.57 rows=2 width=68) (actual time=43.309..43.311 rows=4 loops=3)
+                    Sort Key: name, id
+                    Sort Method: quicksort  Memory: 25kB
+                    Buffers: shared hit=101401
+                    Worker 0:  Sort Method: quicksort  Memory: 25kB
+                    Worker 1:  Sort Method: quicksort  Memory: 25kB
+                    ->  Parallel Index Scan using cust_pkey on cust t  (cost=0.92..35474.56 rows=2 width=68) (actual time=11.813..43.251 rows=4 loops=3)
+                          Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                          Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND ((nsm_search_key ~~ '%smithanna%'::text) OR ((nsm_search_key ~~ '%smith%'::text) AND (nsm_search_key ~~ '%anna%'::text))))
+                          Rows Removed by Filter: 33330
+                          Buffers: shared hit=101371
+Planning:
+  Buffers: shared hit=154
+Planning Time: 1.052 ms
+Execution Time: 50.697 ms
+
+=== m1: M1/M2 cust S zero (all tokens absent), 2 tokens, page+count
+SELECT t.id, t.name, t.code, t.phone, t.city, count(*) OVER () AS total FROM north_star_module.cust t WHERE t.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND t.archived_at IS NULL AND ((t.nsm_search_key LIKE '%qzxjvkwvhqtz%' ESCAPE '!' AND t.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*qzxjvkwvhqtz') OR ((t.nsm_search_key LIKE '%qzxjvk%' ESCAPE '!' AND t.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*qzxjvk') AND (t.nsm_search_key LIKE '%wvhqtz%' ESCAPE '!' AND t.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*wvhqtz'))) ORDER BY t.name, t.id LIMIT 50
+
+Limit  (cost=36788.06..36788.07 rows=1 width=76) (actual time=43.279..47.815 rows=0 loops=1)
+  Buffers: shared hit=101377
+  ->  Sort  (cost=36788.06..36788.07 rows=1 width=76) (actual time=43.277..47.812 rows=0 loops=1)
+        Sort Key: name, id
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=101377
+        ->  WindowAgg  (cost=1000.92..36788.05 rows=1 width=76) (actual time=43.236..47.771 rows=0 loops=1)
+              Buffers: shared hit=101371
+              ->  Gather  (cost=1000.92..36788.04 rows=1 width=68) (actual time=43.233..47.767 rows=0 loops=1)
+                    Workers Planned: 2
+                    Workers Launched: 2
+                    Buffers: shared hit=101371
+                    ->  Parallel Index Scan using cust_pkey on cust t  (cost=0.92..35787.94 rows=1 width=68) (actual time=39.570..39.571 rows=0 loops=3)
+                          Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                          Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND (((nsm_search_key ~~ '%qzxjvkwvhqtz%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*qzxjvkwvhqtz'::text)) OR ((nsm_search_key ~~ '%qzxjvk%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*qzxjvk'::text) AND (nsm_search_key ~~ '%wvhqtz%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*wvhqtz'::text))))
+                          Rows Removed by Filter: 33333
+                          Buffers: shared hit=101371
+Planning:
+  Buffers: shared hit=154
+Planning Time: 1.352 ms
+Execution Time: 47.913 ms
+
+=== m1: M1/M2 cust S zero (common first token), 2 tokens, page+count
+SELECT t.id, t.name, t.code, t.phone, t.city, count(*) OVER () AS total FROM north_star_module.cust t WHERE t.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND t.archived_at IS NULL AND ((t.nsm_search_key LIKE '%smithwvhqtz%' ESCAPE '!' AND t.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smithwvhqtz') OR ((t.nsm_search_key LIKE '%smith%' ESCAPE '!' AND t.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smith') AND (t.nsm_search_key LIKE '%wvhqtz%' ESCAPE '!' AND t.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*wvhqtz'))) ORDER BY t.name, t.id LIMIT 50
+
+Limit  (cost=36788.06..36788.07 rows=1 width=76) (actual time=48.270..52.659 rows=0 loops=1)
+  Buffers: shared hit=101377
+  ->  Sort  (cost=36788.06..36788.07 rows=1 width=76) (actual time=48.268..52.657 rows=0 loops=1)
+        Sort Key: name, id
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=101377
+        ->  WindowAgg  (cost=1000.92..36788.05 rows=1 width=76) (actual time=48.230..52.619 rows=0 loops=1)
+              Buffers: shared hit=101371
+              ->  Gather  (cost=1000.92..36788.04 rows=1 width=68) (actual time=48.227..52.614 rows=0 loops=1)
+                    Workers Planned: 2
+                    Workers Launched: 2
+                    Buffers: shared hit=101371
+                    ->  Parallel Index Scan using cust_pkey on cust t  (cost=0.92..35787.94 rows=1 width=68) (actual time=45.234..45.235 rows=0 loops=3)
+                          Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                          Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND (((nsm_search_key ~~ '%smithwvhqtz%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smithwvhqtz'::text)) OR ((nsm_search_key ~~ '%smith%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smith'::text) AND (nsm_search_key ~~ '%wvhqtz%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*wvhqtz'::text))))
+                          Rows Removed by Filter: 33333
+                          Buffers: shared hit=101371
+Planning:
+  Buffers: shared hit=154
+Planning Time: 1.077 ms
+Execution Time: 52.768 ms
+
+=== m1: M1/M2 cust S 20 rows, 2 tokens, page+count
+SELECT t.id, t.name, t.code, t.phone, t.city, count(*) OVER () AS total FROM north_star_module.cust t WHERE t.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND t.archived_at IS NULL AND ((t.nsm_search_key LIKE '%zephyrquillharborline%' ESCAPE '!' AND t.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*zephyrquillharborline') OR ((t.nsm_search_key LIKE '%zephyrquill%' ESCAPE '!' AND t.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*zephyrquill') AND (t.nsm_search_key LIKE '%harborline%' ESCAPE '!' AND t.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*harborline'))) ORDER BY t.name, t.id LIMIT 50
+
+Limit  (cost=36788.06..36788.07 rows=1 width=76) (actual time=47.057..51.303 rows=0 loops=1)
+  Buffers: shared hit=101377
+  ->  Sort  (cost=36788.06..36788.07 rows=1 width=76) (actual time=47.055..51.302 rows=0 loops=1)
+        Sort Key: name, id
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=101377
+        ->  WindowAgg  (cost=1000.92..36788.05 rows=1 width=76) (actual time=47.013..51.258 rows=0 loops=1)
+              Buffers: shared hit=101371
+              ->  Gather  (cost=1000.92..36788.04 rows=1 width=68) (actual time=47.011..51.255 rows=0 loops=1)
+                    Workers Planned: 2
+                    Workers Launched: 2
+                    Buffers: shared hit=101371
+                    ->  Parallel Index Scan using cust_pkey on cust t  (cost=0.92..35787.94 rows=1 width=68) (actual time=43.662..43.662 rows=0 loops=3)
+                          Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                          Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND (((nsm_search_key ~~ '%zephyrquillharborline%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*zephyrquillharborline'::text)) OR ((nsm_search_key ~~ '%zephyrquill%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*zephyrquill'::text) AND (nsm_search_key ~~ '%harborline%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*harborline'::text))))
+                          Rows Removed by Filter: 33333
+                          Buffers: shared hit=101371
+Planning:
+  Buffers: shared hit=154
+Planning Time: 1.331 ms
+Execution Time: 51.427 ms
+
+=== m1: M1/M2 cust S many rows, 2 tokens, page+count
+SELECT t.id, t.name, t.code, t.phone, t.city, count(*) OVER () AS total FROM north_star_module.cust t WHERE t.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND t.archived_at IS NULL AND ((t.nsm_search_key LIKE '%smithanna%' ESCAPE '!' AND t.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smithanna') OR ((t.nsm_search_key LIKE '%smith%' ESCAPE '!' AND t.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smith') AND (t.nsm_search_key LIKE '%anna%' ESCAPE '!' AND t.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*anna'))) ORDER BY t.name, t.id LIMIT 50
+
+Limit  (cost=36788.06..36788.07 rows=1 width=76) (actual time=62.975..67.257 rows=4 loops=1)
+  Buffers: shared hit=101377
+  ->  Sort  (cost=36788.06..36788.07 rows=1 width=76) (actual time=62.973..67.253 rows=4 loops=1)
+        Sort Key: name, id
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=101377
+        ->  WindowAgg  (cost=1000.92..36788.05 rows=1 width=76) (actual time=62.917..67.198 rows=4 loops=1)
+              Buffers: shared hit=101371
+              ->  Gather  (cost=1000.92..36788.04 rows=1 width=68) (actual time=25.413..67.170 rows=4 loops=1)
+                    Workers Planned: 2
+                    Workers Launched: 2
+                    Buffers: shared hit=101371
+                    ->  Parallel Index Scan using cust_pkey on cust t  (cost=0.92..35787.94 rows=1 width=68) (actual time=32.238..59.058 rows=1 loops=3)
+                          Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                          Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND (((nsm_search_key ~~ '%smithanna%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smithanna'::text)) OR ((nsm_search_key ~~ '%smith%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smith'::text) AND (nsm_search_key ~~ '%anna%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*anna'::text))))
+                          Rows Removed by Filter: 33332
+                          Buffers: shared hit=101371
+Planning:
+  Buffers: shared hit=154
+Planning Time: 1.457 ms
+Execution Time: 67.400 ms
+
+=== m3: M3 zero (all tokens absent), 2 token(s), +2 relations +1 child
+SELECT t.id, t.ref, t.memo, count(*) OVER () AS total FROM north_star_module.ord t WHERE t.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND t.archived_at IS NULL AND ((t.nsm_search_key LIKE '%qzxjvkwvhqtz%' ESCAPE '!' OR (t.nsm_search_key LIKE '%qzxjvk%' ESCAPE '!' AND t.nsm_search_key LIKE '%wvhqtz%' ESCAPE '!')) OR t.customer_id IN (SELECT c.id FROM north_star_module.cust c WHERE c.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND c.archived_at IS NULL AND ((c.nsm_search_key LIKE '%qzxjvkwvhqtz%' ESCAPE '!' AND c.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*qzxjvkwvhqtz') OR ((c.nsm_search_key LIKE '%qzxjvk%' ESCAPE '!' AND c.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*qzxjvk') AND (c.nsm_search_key LIKE '%wvhqtz%' ESCAPE '!' AND c.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*wvhqtz')))) OR t.item_id IN (SELECT c.id FROM north_star_module.itm c WHERE c.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND c.archived_at IS NULL AND ((c.nsm_search_key LIKE '%qzxjvkwvhqtz%' ESCAPE '!' AND c.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*qzxjvkwvhqtz') OR ((c.nsm_search_key LIKE '%qzxjvk%' ESCAPE '!' AND c.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*qzxjvk') AND (c.nsm_search_key LIKE '%wvhqtz%' ESCAPE '!' AND c.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*wvhqtz')))) OR t.id IN (SELECT l.order_id FROM north_star_module.ordl l WHERE l.archived_at IS NULL AND ((l.nsm_search_key LIKE '%qzxjvkwvhqtz%' ESCAPE '!' AND l.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*qzxjvkwvhqtz') OR ((l.nsm_search_key LIKE '%qzxjvk%' ESCAPE '!' AND l.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*qzxjvk') AND (l.nsm_search_key LIKE '%wvhqtz%' ESCAPE '!' AND l.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*wvhqtz'))))) ORDER BY t.ref, t.id LIMIT 50
+
+Limit  (cost=128642.67..128642.80 rows=50 width=64) (actual time=386.627..386.736 rows=0 loops=1)
+  Buffers: shared hit=604621
+  ->  Sort  (cost=128642.67..128751.04 rows=43346 width=64) (actual time=359.542..359.650 rows=0 loops=1)
+        Sort Key: t.ref, t.id
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=604621
+        ->  WindowAgg  (cost=105023.92..127202.75 rows=43346 width=64) (actual time=359.451..359.560 rows=0 loops=1)
+              Buffers: shared hit=604615
+              ->  Index Scan using ord_pkey on ord t  (cost=105023.92..126660.92 rows=43346 width=56) (actual time=359.448..359.556 rows=0 loops=1)
+                    Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                    Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND ((nsm_search_key ~~ '%qzxjvkwvhqtz%'::text) OR ((nsm_search_key ~~ '%qzxjvk%'::text) AND (nsm_search_key ~~ '%wvhqtz%'::text)) OR (hashed SubPlan 1) OR (hashed SubPlan 2) OR (hashed SubPlan 3)))
+                    Rows Removed by Filter: 100000
+                    Buffers: shared hit=604615
+                    SubPlan 1
+                      ->  Index Scan using cust_pkey on cust c  (cost=0.92..37396.65 rows=1 width=16) (actual time=104.804..104.804 rows=0 loops=1)
+                            Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                            Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND (((nsm_search_key ~~ '%qzxjvkwvhqtz%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*qzxjvkwvhqtz'::text)) OR ((nsm_search_key ~~ '%qzxjvk%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*qzxjvk'::text) AND (nsm_search_key ~~ '%wvhqtz%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*wvhqtz'::text))))
+                            Rows Removed by Filter: 100000
+                            Buffers: shared hit=101057
+                    SubPlan 2
+                      ->  Index Scan using itm_pkey on itm c_1  (cost=0.92..23078.81 rows=1 width=16) (actual time=65.497..65.497 rows=0 loops=1)
+                            Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                            Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND (((nsm_search_key ~~ '%qzxjvkwvhqtz%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*qzxjvkwvhqtz'::text)) OR ((nsm_search_key ~~ '%qzxjvk%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*qzxjvk'::text) AND (nsm_search_key ~~ '%wvhqtz%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*wvhqtz'::text))))
+                            Rows Removed by Filter: 100000
+                            Buffers: shared hit=101034
+                    SubPlan 3
+                      ->  Gather  (cost=1000.92..44547.53 rows=1 width=16) (actual time=121.049..121.154 rows=0 loops=1)
+                            Workers Planned: 2
+                            Workers Launched: 2
+                            Buffers: shared hit=301472
+                            ->  Parallel Index Scan using ordl_tenant_id_environment_id_order_id_idx on ordl l  (cost=0.93..43547.43 rows=1 width=16) (actual time=102.196..102.196 rows=0 loops=3)
+                                  Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                                  Filter: ((archived_at IS NULL) AND (((nsm_search_key ~~ '%qzxjvkwvhqtz%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*qzxjvkwvhqtz'::text)) OR ((nsm_search_key ~~ '%qzxjvk%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*qzxjvk'::text) AND (nsm_search_key ~~ '%wvhqtz%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*wvhqtz'::text))))
+                                  Rows Removed by Filter: 100000
+                                  Buffers: shared hit=301472
+Planning:
+  Buffers: shared hit=290
+Planning Time: 2.123 ms
+JIT:
+  Functions: 110
+  Options: Inlining false, Optimization false, Expressions true, Deforming true
+  Timing: Generation 6.784 ms, Inlining 0.000 ms, Optimization 2.988 ms, Emission 60.869 ms, Total 70.641 ms
+Execution Time: 406.543 ms
+
+=== m3: M3 20 rows (planted on item descr / order lines), 2 token(s), +2 relations +1 child
+SELECT t.id, t.ref, t.memo, count(*) OVER () AS total FROM north_star_module.ord t WHERE t.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND t.archived_at IS NULL AND ((t.nsm_search_key LIKE '%zephyrquillharborline%' ESCAPE '!' OR (t.nsm_search_key LIKE '%zephyrquill%' ESCAPE '!' AND t.nsm_search_key LIKE '%harborline%' ESCAPE '!')) OR t.customer_id IN (SELECT c.id FROM north_star_module.cust c WHERE c.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND c.archived_at IS NULL AND ((c.nsm_search_key LIKE '%zephyrquillharborline%' ESCAPE '!' AND c.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*zephyrquillharborline') OR ((c.nsm_search_key LIKE '%zephyrquill%' ESCAPE '!' AND c.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*zephyrquill') AND (c.nsm_search_key LIKE '%harborline%' ESCAPE '!' AND c.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*harborline')))) OR t.item_id IN (SELECT c.id FROM north_star_module.itm c WHERE c.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND c.archived_at IS NULL AND ((c.nsm_search_key LIKE '%zephyrquillharborline%' ESCAPE '!' AND c.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*zephyrquillharborline') OR ((c.nsm_search_key LIKE '%zephyrquill%' ESCAPE '!' AND c.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*zephyrquill') AND (c.nsm_search_key LIKE '%harborline%' ESCAPE '!' AND c.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*harborline')))) OR t.id IN (SELECT l.order_id FROM north_star_module.ordl l WHERE l.archived_at IS NULL AND ((l.nsm_search_key LIKE '%zephyrquillharborline%' ESCAPE '!' AND l.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*zephyrquillharborline') OR ((l.nsm_search_key LIKE '%zephyrquill%' ESCAPE '!' AND l.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*zephyrquill') AND (l.nsm_search_key LIKE '%harborline%' ESCAPE '!' AND l.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*harborline'))))) ORDER BY t.ref, t.id LIMIT 50
+
+Limit  (cost=128642.67..128642.80 rows=50 width=64) (actual time=379.709..379.814 rows=0 loops=1)
+  Buffers: shared hit=604621
+  ->  Sort  (cost=128642.67..128751.04 rows=43346 width=64) (actual time=346.795..346.899 rows=0 loops=1)
+        Sort Key: t.ref, t.id
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=604621
+        ->  WindowAgg  (cost=105023.92..127202.75 rows=43346 width=64) (actual time=346.724..346.827 rows=0 loops=1)
+              Buffers: shared hit=604615
+              ->  Index Scan using ord_pkey on ord t  (cost=105023.92..126660.92 rows=43346 width=56) (actual time=346.720..346.823 rows=0 loops=1)
+                    Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                    Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND ((nsm_search_key ~~ '%zephyrquillharborline%'::text) OR ((nsm_search_key ~~ '%zephyrquill%'::text) AND (nsm_search_key ~~ '%harborline%'::text)) OR (hashed SubPlan 1) OR (hashed SubPlan 2) OR (hashed SubPlan 3)))
+                    Rows Removed by Filter: 100000
+                    Buffers: shared hit=604615
+                    SubPlan 1
+                      ->  Index Scan using cust_pkey on cust c  (cost=0.92..37396.65 rows=1 width=16) (actual time=106.796..106.797 rows=0 loops=1)
+                            Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                            Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND (((nsm_search_key ~~ '%zephyrquillharborline%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*zephyrquillharborline'::text)) OR ((nsm_search_key ~~ '%zephyrquill%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*zephyrquill'::text) AND (nsm_search_key ~~ '%harborline%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*harborline'::text))))
+                            Rows Removed by Filter: 100000
+                            Buffers: shared hit=101057
+                    SubPlan 2
+                      ->  Index Scan using itm_pkey on itm c_1  (cost=0.92..23078.81 rows=1 width=16) (actual time=67.130..67.130 rows=0 loops=1)
+                            Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                            Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND (((nsm_search_key ~~ '%zephyrquillharborline%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*zephyrquillharborline'::text)) OR ((nsm_search_key ~~ '%zephyrquill%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*zephyrquill'::text) AND (nsm_search_key ~~ '%harborline%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*harborline'::text))))
+                            Rows Removed by Filter: 100000
+                            Buffers: shared hit=101034
+                    SubPlan 3
+                      ->  Gather  (cost=1000.92..44547.53 rows=1 width=16) (actual time=108.289..108.390 rows=0 loops=1)
+                            Workers Planned: 2
+                            Workers Launched: 2
+                            Buffers: shared hit=301472
+                            ->  Parallel Index Scan using ordl_tenant_id_environment_id_order_id_idx on ordl l  (cost=0.93..43547.43 rows=1 width=16) (actual time=90.497..90.497 rows=0 loops=3)
+                                  Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                                  Filter: ((archived_at IS NULL) AND (((nsm_search_key ~~ '%zephyrquillharborline%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*zephyrquillharborline'::text)) OR ((nsm_search_key ~~ '%zephyrquill%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*zephyrquill'::text) AND (nsm_search_key ~~ '%harborline%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*harborline'::text))))
+                                  Rows Removed by Filter: 100000
+                                  Buffers: shared hit=301472
+Planning:
+  Buffers: shared hit=290
+Planning Time: 2.697 ms
+JIT:
+  Functions: 110
+  Options: Inlining false, Optimization false, Expressions true, Deforming true
+  Timing: Generation 8.205 ms, Inlining 0.000 ms, Optimization 3.264 ms, Emission 66.003 ms, Total 77.472 ms
+Execution Time: 405.773 ms
+
+=== m3: M3 many rows, 1 token(s), +2 relations +1 child
+SELECT t.id, t.ref, t.memo, count(*) OVER () AS total FROM north_star_module.ord t WHERE t.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND t.archived_at IS NULL AND (t.nsm_search_key LIKE '%smith%' ESCAPE '!' OR t.customer_id IN (SELECT c.id FROM north_star_module.cust c WHERE c.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND c.archived_at IS NULL AND (c.nsm_search_key LIKE '%smith%' ESCAPE '!' AND c.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smith')) OR t.item_id IN (SELECT c.id FROM north_star_module.itm c WHERE c.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND c.archived_at IS NULL AND (c.nsm_search_key LIKE '%smith%' ESCAPE '!' AND c.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smith')) OR t.id IN (SELECT l.order_id FROM north_star_module.ordl l WHERE l.archived_at IS NULL AND (l.nsm_search_key LIKE '%smith%' ESCAPE '!' AND l.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smith'))) ORDER BY t.ref, t.id LIMIT 50
+
+Limit  (cost=124888.40..124888.52 rows=50 width=64) (actual time=360.788..360.884 rows=50 loops=1)
+  Buffers: shared hit=604621
+  ->  Sort  (cost=124888.40..124996.78 rows=43355 width=64) (actual time=337.865..337.957 rows=50 loops=1)
+        Sort Key: t.ref, t.id
+        Sort Method: top-N heapsort  Memory: 35kB
+        Buffers: shared hit=604621
+        ->  WindowAgg  (cost=101769.94..123448.17 rows=43355 width=64) (actual time=337.507..337.692 rows=439 loops=1)
+              Buffers: shared hit=604615
+              ->  Index Scan using ord_pkey on ord t  (cost=101769.94..122906.24 rows=43355 width=56) (actual time=268.529..337.243 rows=439 loops=1)
+                    Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                    Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND ((nsm_search_key ~~ '%smith%'::text) OR (hashed SubPlan 1) OR (hashed SubPlan 2) OR (hashed SubPlan 3)))
+                    Rows Removed by Filter: 99561
+                    Buffers: shared hit=604615
+                    SubPlan 1
+                      ->  Index Scan using cust_pkey on cust c  (cost=0.92..36393.82 rows=1 width=16) (actual time=1.900..105.709 rows=482 loops=1)
+                            Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                            Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND (nsm_search_key ~~ '%smith%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smith'::text))
+                            Rows Removed by Filter: 99518
+                            Buffers: shared hit=101057
+                    SubPlan 2
+                      ->  Index Scan using itm_pkey on itm c_1  (cost=0.92..22076.31 rows=1 width=16) (actual time=0.134..65.673 rows=476 loops=1)
+                            Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                            Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND (nsm_search_key ~~ '%smith%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smith'::text))
+                            Rows Removed by Filter: 99524
+                            Buffers: shared hit=101034
+                    SubPlan 3
+                      ->  Gather  (cost=1000.92..43298.89 rows=1 width=16) (actual time=94.654..94.740 rows=0 loops=1)
+                            Workers Planned: 2
+                            Workers Launched: 2
+                            Buffers: shared hit=301472
+                            ->  Parallel Index Scan using ordl_tenant_id_environment_id_order_id_idx on ordl l  (cost=0.93..42298.79 rows=1 width=16) (actual time=76.762..76.762 rows=0 loops=3)
+                                  Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                                  Filter: ((archived_at IS NULL) AND (nsm_search_key ~~ '%smith%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smith'::text))
+                                  Rows Removed by Filter: 100000
+                                  Buffers: shared hit=301472
+Planning:
+  Buffers: shared hit=290
+Planning Time: 1.864 ms
+JIT:
+  Functions: 110
+  Options: Inlining false, Optimization false, Expressions true, Deforming true
+  Timing: Generation 5.625 ms, Inlining 0.000 ms, Optimization 2.373 ms, Emission 47.075 ms, Total 55.073 ms
+Execution Time: 380.627 ms
+
+=== m3: M3 many rows, 2 token(s), +2 relations +1 child
+SELECT t.id, t.ref, t.memo, count(*) OVER () AS total FROM north_star_module.ord t WHERE t.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND t.archived_at IS NULL AND ((t.nsm_search_key LIKE '%smithanna%' ESCAPE '!' OR (t.nsm_search_key LIKE '%smith%' ESCAPE '!' AND t.nsm_search_key LIKE '%anna%' ESCAPE '!')) OR t.customer_id IN (SELECT c.id FROM north_star_module.cust c WHERE c.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND c.archived_at IS NULL AND ((c.nsm_search_key LIKE '%smithanna%' ESCAPE '!' AND c.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smithanna') OR ((c.nsm_search_key LIKE '%smith%' ESCAPE '!' AND c.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smith') AND (c.nsm_search_key LIKE '%anna%' ESCAPE '!' AND c.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*anna')))) OR t.item_id IN (SELECT c.id FROM north_star_module.itm c WHERE c.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND c.archived_at IS NULL AND ((c.nsm_search_key LIKE '%smithanna%' ESCAPE '!' AND c.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smithanna') OR ((c.nsm_search_key LIKE '%smith%' ESCAPE '!' AND c.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smith') AND (c.nsm_search_key LIKE '%anna%' ESCAPE '!' AND c.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*anna')))) OR t.id IN (SELECT l.order_id FROM north_star_module.ordl l WHERE l.archived_at IS NULL AND ((l.nsm_search_key LIKE '%smithanna%' ESCAPE '!' AND l.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smithanna') OR ((l.nsm_search_key LIKE '%smith%' ESCAPE '!' AND l.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smith') AND (l.nsm_search_key LIKE '%anna%' ESCAPE '!' AND l.nsm_search_key ~ '\u001e[]\u001f[^\u001e]*anna'))))) ORDER BY t.ref, t.id LIMIT 50
+
+Limit  (cost=128642.67..128642.80 rows=50 width=64) (actual time=479.412..479.494 rows=2 loops=1)
+  Buffers: shared hit=604621
+  ->  Sort  (cost=128642.67..128751.04 rows=43346 width=64) (actual time=438.271..438.353 rows=2 loops=1)
+        Sort Key: t.ref, t.id
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=604621
+        ->  WindowAgg  (cost=105023.92..127202.75 rows=43346 width=64) (actual time=438.147..438.260 rows=2 loops=1)
+              Buffers: shared hit=604615
+              ->  Index Scan using ord_pkey on ord t  (cost=105023.92..126660.92 rows=43346 width=56) (actual time=382.361..438.116 rows=2 loops=1)
+                    Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                    Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND ((nsm_search_key ~~ '%smithanna%'::text) OR ((nsm_search_key ~~ '%smith%'::text) AND (nsm_search_key ~~ '%anna%'::text)) OR (hashed SubPlan 1) OR (hashed SubPlan 2) OR (hashed SubPlan 3)))
+                    Rows Removed by Filter: 99998
+                    Buffers: shared hit=604615
+                    SubPlan 1
+                      ->  Index Scan using cust_pkey on cust c  (cost=0.92..37396.65 rows=1 width=16) (actual time=51.729..166.269 rows=4 loops=1)
+                            Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                            Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND (((nsm_search_key ~~ '%smithanna%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smithanna'::text)) OR ((nsm_search_key ~~ '%smith%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smith'::text) AND (nsm_search_key ~~ '%anna%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*anna'::text))))
+                            Rows Removed by Filter: 99996
+                            Buffers: shared hit=101057
+                    SubPlan 2
+                      ->  Index Scan using itm_pkey on itm c_1  (cost=0.92..23078.81 rows=1 width=16) (actual time=100.907..100.908 rows=0 loops=1)
+                            Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                            Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND (((nsm_search_key ~~ '%smithanna%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smithanna'::text)) OR ((nsm_search_key ~~ '%smith%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smith'::text) AND (nsm_search_key ~~ '%anna%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*anna'::text))))
+                            Rows Removed by Filter: 100000
+                            Buffers: shared hit=101034
+                    SubPlan 3
+                      ->  Gather  (cost=1000.92..44547.53 rows=1 width=16) (actual time=103.451..103.529 rows=0 loops=1)
+                            Workers Planned: 2
+                            Workers Launched: 2
+                            Buffers: shared hit=301472
+                            ->  Parallel Index Scan using ordl_tenant_id_environment_id_order_id_idx on ordl l  (cost=0.93..43547.43 rows=1 width=16) (actual time=86.962..86.968 rows=0 loops=3)
+                                  Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                                  Filter: ((archived_at IS NULL) AND (((nsm_search_key ~~ '%smithanna%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smithanna'::text)) OR ((nsm_search_key ~~ '%smith%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*smith'::text) AND (nsm_search_key ~~ '%anna%'::text) AND (nsm_search_key ~ '\u001e[]\u001f[^\u001e]*anna'::text))))
+                                  Rows Removed by Filter: 100000
+                                  Buffers: shared hit=301472
+Planning:
+  Buffers: shared hit=290
+Planning Time: 2.476 ms
+JIT:
+  Functions: 110
+  Options: Inlining false, Optimization false, Expressions true, Deforming true
+  Timing: Generation 8.352 ms, Inlining 0.000 ms, Optimization 2.729 ms, Emission 68.566 ms, Total 79.647 ms
+Execution Time: 520.110 ms
+
+=== m4: M4 fuzzy 'jonh' theta 0.5 prefilter on
+SELECT t.id, t.name, count(*) OVER () AS total FROM north_star_module.cust t WHERE t.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND t.archived_at IS NULL AND (t.nsm_search_key LIKE '%jon%' ESCAPE '!' OR t.nsm_search_key LIKE '%onh%' ESCAPE '!' OR t.nsm_search_key LIKE '%' || E'\x1f' || 'jo' || '%') AND north_star_module.word_similarity('jonh', t.nsm_search_key) >= 0.5 ORDER BY t.name, t.id LIMIT 50
+
+Limit  (cost=36722.19..36728.64 rows=50 width=41) (actual time=410.014..413.536 rows=50 loops=1)
+  Buffers: shared hit=101402
+  ->  WindowAgg  (cost=36722.19..36970.32 rows=1924 width=41) (actual time=410.012..413.530 rows=50 loops=1)
+        Buffers: shared hit=101402
+        ->  Gather Merge  (cost=36722.19..36946.27 rows=1924 width=33) (actual time=409.121..413.263 rows=1873 loops=1)
+              Workers Planned: 2
+              Workers Launched: 2
+              Buffers: shared hit=101402
+              ->  Sort  (cost=35722.17..35724.17 rows=802 width=33) (actual time=405.113..405.146 rows=624 loops=3)
+                    Sort Key: name, id
+                    Sort Method: quicksort  Memory: 63kB
+                    Buffers: shared hit=101402
+                    Worker 0:  Sort Method: quicksort  Memory: 57kB
+                    Worker 1:  Sort Method: quicksort  Memory: 65kB
+                    ->  Parallel Index Scan using cust_pkey on cust t  (cost=0.92..35683.48 rows=802 width=33) (actual time=1.074..404.195 rows=624 loops=3)
+                          Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                          Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND (north_star_module.word_similarity('jonh'::text, nsm_search_key) >= '0.5'::double precision) AND ((nsm_search_key ~~ '%jon%'::text) OR (nsm_search_key ~~ '%onh%'::text) OR (nsm_search_key ~~ '%jo%'::text)))
+                          Rows Removed by Filter: 32709
+                          Buffers: shared hit=101372
+Planning:
+  Buffers: shared hit=145
+Planning Time: 0.873 ms
+Execution Time: 413.911 ms
+
+=== m4: M4 fuzzy 'jonh' theta 0.5 prefilter off
+SELECT t.id, t.name, count(*) OVER () AS total FROM north_star_module.cust t WHERE t.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND t.archived_at IS NULL AND north_star_module.word_similarity('jonh', t.nsm_search_key) >= 0.5 ORDER BY t.name, t.id LIMIT 50
+
+Limit  (cost=37156.96..37157.09 rows=50 width=41) (actual time=1173.754..1173.765 rows=50 loops=1)
+  Buffers: shared hit=101063
+  ->  Sort  (cost=37156.96..37198.69 rows=16692 width=41) (actual time=1173.752..1173.757 rows=50 loops=1)
+        Sort Key: name, id
+        Sort Method: top-N heapsort  Memory: 32kB
+        Buffers: shared hit=101063
+        ->  WindowAgg  (cost=0.92..36602.47 rows=16692 width=41) (actual time=1172.563..1172.996 rows=1873 loops=1)
+              Buffers: shared hit=101057
+              ->  Index Scan using cust_pkey on cust t  (cost=0.92..36393.82 rows=16692 width=33) (actual time=0.402..1171.176 rows=1873 loops=1)
+                    Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                    Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND (north_star_module.word_similarity('jonh'::text, nsm_search_key) >= '0.5'::double precision))
+                    Rows Removed by Filter: 98127
+                    Buffers: shared hit=101057
+Planning:
+  Buffers: shared hit=120
+Planning Time: 0.912 ms
+Execution Time: 1174.131 ms
+
+=== m4: M4 fuzzy 'springfeild' theta 0.5 prefilter on
+SELECT t.id, t.name, count(*) OVER () AS total FROM north_star_module.cust t WHERE t.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND t.archived_at IS NULL AND (t.nsm_search_key LIKE '%spr%' ESCAPE '!' OR t.nsm_search_key LIKE '%pri%' ESCAPE '!' OR t.nsm_search_key LIKE '%rin%' ESCAPE '!' OR t.nsm_search_key LIKE '%ing%' ESCAPE '!' OR t.nsm_search_key LIKE '%ngf%' ESCAPE '!' OR t.nsm_search_key LIKE '%gfe%' ESCAPE '!' OR t.nsm_search_key LIKE '%fei%' ESCAPE '!' OR t.nsm_search_key LIKE '%eil%' ESCAPE '!' OR t.nsm_search_key LIKE '%ild%' ESCAPE '!' OR t.nsm_search_key LIKE '%' || E'\x1f' || 'sp' || '%') AND north_star_module.word_similarity('springfeild', t.nsm_search_key) >= 0.5 ORDER BY t.name, t.id LIMIT 50
+
+Limit  (cost=37545.11..37551.56 rows=50 width=41) (actual time=464.468..467.165 rows=50 loops=1)
+  Buffers: shared hit=101401
+  ->  WindowAgg  (cost=37545.11..38266.55 rows=5594 width=41) (actual time=464.466..467.157 rows=50 loops=1)
+        Buffers: shared hit=101401
+        ->  Gather Merge  (cost=37545.11..38196.63 rows=5594 width=33) (actual time=463.563..466.848 rows=1267 loops=1)
+              Workers Planned: 2
+              Workers Launched: 2
+              Buffers: shared hit=101401
+              ->  Sort  (cost=36545.09..36550.92 rows=2331 width=33) (actual time=458.727..458.759 rows=422 loops=3)
+                    Sort Key: name, id
+                    Sort Method: quicksort  Memory: 50kB
+                    Buffers: shared hit=101401
+                    Worker 0:  Sort Method: quicksort  Memory: 50kB
+                    Worker 1:  Sort Method: quicksort  Memory: 49kB
+                    ->  Parallel Index Scan using cust_pkey on cust t  (cost=0.92..36414.71 rows=2331 width=33) (actual time=3.568..457.986 rows=422 loops=3)
+                          Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                          Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND (north_star_module.word_similarity('springfeild'::text, nsm_search_key) >= '0.5'::double precision) AND ((nsm_search_key ~~ '%spr%'::text) OR (nsm_search_key ~~ '%pri%'::text) OR (nsm_search_key ~~ '%rin%'::text) OR (nsm_search_key ~~ '%ing%'::text) OR (nsm_search_key ~~ '%ngf%'::text) OR (nsm_search_key ~~ '%gfe%'::text) OR (nsm_search_key ~~ '%fei%'::text) OR (nsm_search_key ~~ '%eil%'::text) OR (nsm_search_key ~~ '%ild%'::text) OR (nsm_search_key ~~ '%sp%'::text)))
+                          Rows Removed by Filter: 32911
+                          Buffers: shared hit=101371
+Planning:
+  Buffers: shared hit=145
+Planning Time: 0.990 ms
+Execution Time: 467.596 ms
+
+=== m4: M4 fuzzy 'springfeild' theta 0.5 prefilter off
+SELECT t.id, t.name, count(*) OVER () AS total FROM north_star_module.cust t WHERE t.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND t.archived_at IS NULL AND north_star_module.word_similarity('springfeild', t.nsm_search_key) >= 0.5 ORDER BY t.name, t.id LIMIT 50
+
+Limit  (cost=37156.96..37157.09 rows=50 width=41) (actual time=1179.090..1179.098 rows=50 loops=1)
+  Buffers: shared hit=101063
+  ->  Sort  (cost=37156.96..37198.69 rows=16692 width=41) (actual time=1179.089..1179.092 rows=50 loops=1)
+        Sort Key: name, id
+        Sort Method: top-N heapsort  Memory: 31kB
+        Buffers: shared hit=101063
+        ->  WindowAgg  (cost=0.92..36602.47 rows=16692 width=41) (actual time=1178.512..1178.688 rows=1267 loops=1)
+              Buffers: shared hit=101057
+              ->  Index Scan using cust_pkey on cust t  (cost=0.92..36393.82 rows=16692 width=33) (actual time=0.724..1177.394 rows=1267 loops=1)
+                    Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                    Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND (north_star_module.word_similarity('springfeild'::text, nsm_search_key) >= '0.5'::double precision))
+                    Rows Removed by Filter: 98733
+                    Buffers: shared hit=101057
+Planning:
+  Buffers: shared hit=120
+Planning Time: 0.769 ms
+Execution Time: 1179.414 ms
+
+=== m4: M4 fuzzy 'jonh' shape S (slots confirm)
+SELECT t.id, t.name, count(*) OVER () AS total FROM north_star_module.cust t WHERE t.company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND t.archived_at IS NULL AND (t.nsm_search_key LIKE '%jon%' ESCAPE '!' OR t.nsm_search_key LIKE '%onh%' ESCAPE '!' OR t.nsm_search_key LIKE '%' || E'\x1f' || 'jo' || '%') AND north_star_module.word_similarity('jonh', t.nsm_search_key) >= 0.5 AND north_star_module.word_similarity('jonh', north_star_module.nsm_search_key_slots_v1(t.nsm_search_key, '')) >= 0.5 ORDER BY t.name, t.id LIMIT 50
+
+Limit  (cost=47349.33..47355.78 rows=50 width=41) (actual time=423.929..427.792 rows=50 loops=1)
+  Buffers: shared hit=101552
+  ->  WindowAgg  (cost=47349.33..47432.00 rows=641 width=41) (actual time=423.927..427.786 rows=50 loops=1)
+        Buffers: shared hit=101552
+        ->  Gather Merge  (cost=47349.33..47423.99 rows=641 width=33) (actual time=422.986..427.482 rows=1873 loops=1)
+              Workers Planned: 2
+              Workers Launched: 2
+              Buffers: shared hit=101552
+              ->  Sort  (cost=46349.31..46349.98 rows=267 width=33) (actual time=419.089..419.128 rows=624 loops=3)
+                    Sort Key: name, id
+                    Sort Method: quicksort  Memory: 61kB
+                    Buffers: shared hit=101552
+                    Worker 0:  Sort Method: quicksort  Memory: 64kB
+                    Worker 1:  Sort Method: quicksort  Memory: 60kB
+                    ->  Parallel Index Scan using cust_pkey on cust t  (cost=0.92..46338.55 rows=267 width=33) (actual time=2.618..418.195 rows=624 loops=3)
+                          Index Cond: ((tenant_id = north_star_internal.trusted_tenant_id()) AND (environment_id = north_star_internal.trusted_environment_id()))
+                          Filter: ((archived_at IS NULL) AND (company_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid) AND (north_star_module.word_similarity('jonh'::text, nsm_search_key) >= '0.5'::double precision) AND ((nsm_search_key ~~ '%jon%'::text) OR (nsm_search_key ~~ '%onh%'::text) OR (nsm_search_key ~~ '%jo%'::text)) AND (north_star_module.word_similarity('jonh'::text, north_star_module.nsm_search_key_slots_v1(nsm_search_key, ''::text)) >= '0.5'::double precision))
+                          Rows Removed by Filter: 32709
+                          Buffers: shared hit=101522
+Planning:
+  Buffers: shared hit=145
+Planning Time: 0.958 ms
+Execution Time: 428.306 ms

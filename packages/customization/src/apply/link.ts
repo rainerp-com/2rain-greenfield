@@ -50,7 +50,7 @@ export const REQUIRED_LINK_LATER_CAPABILITY =
 export function addLinkLaterRefusal(): UnsupportedCustomization {
   return unsupported(
     ADD_LINK_LATER_CAPABILITY,
-    'A link can be added when a record type is first created, or later to a record type you built (optional only); links on built-in record types and on the lines of an existing line table are not supported yet',
+    'A link can be added when a record type is first created, or later to a record type or line table you built (optional only); links on built-in record types are not supported yet',
   );
 }
 
@@ -70,9 +70,9 @@ export function requiredLinkLaterRefusal(): UnsupportedCustomization {
 
 /**
  * A link starts from a record type created in the same change: a new record
- * type, or a new line table (LINE-ROWS-1). A link on a published line table
- * stays refused. A link on a published tenant record type (`laterTypes`) is
- * allowed when optional (CUSTOMIZE-LINK-LATER).
+ * type, or a new line table (LINE-ROWS-1). A link on a published tenant
+ * record type or line table (`laterTypes`) is allowed when optional
+ * (CUSTOMIZE-LINK-LATER; line tables FAB-GAPS-2).
  */
 export function checkCreateTimeLinks(
   change: CustomizationPatch,
@@ -380,14 +380,17 @@ function addLineLink(
   return null;
 }
 
-/** Published tenant record types (not line tables) that accept a later link. */
+/**
+ * Published tenant record types that accept a later (optional) link. FAB-GAPS-2:
+ * the lines of a line table the owner built do too, by the same rule: the new
+ * reference column is nullable, lines saved before it keep it empty, and it
+ * is chosen when a line is added (`addLineLink`). A line table is a tenant
+ * type only on a tenant header, so built-in lines stay refused.
+ */
 export function linkableLaterTypes(authored: Json): Set<string> {
   return new Set(
     list(authored, 'entities')
       .map((entity) => String(entity.entityId))
-      .filter(
-        (entityId) =>
-          isTenantId(entityId) && !lineTableHeader(authored, entityId),
-      ),
+      .filter((entityId) => isTenantId(entityId)),
   );
 }

@@ -138,14 +138,8 @@ test('the Sales orders List counts Blocked by supply and Reserved, marks each or
     await expect(
       cell(draft, 'short').locator('[data-short-mark="true"]'),
     ).toBeVisible();
-    // UI-POLISH-1: its number opens its page; no View repeats that link.
     await expect(
       page.getByRole('link', { name: `View ${draft.number}`, exact: true }),
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole('link', {
-        name: new RegExp(`^Open .+ ${draft.number}$`, 'u'),
-      }),
     ).toBeVisible();
   });
 });

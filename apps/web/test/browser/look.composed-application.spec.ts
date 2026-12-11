@@ -16,7 +16,6 @@ import {
   placePurchaseOrder,
   rawCodes,
 } from './loop-scorecard.js';
-import { openNavigationGroups } from './navigation.js';
 
 /**
  * The Ledger screens from the LOOK-1 mockup
@@ -345,16 +344,9 @@ async function requireAlignment(page: Page, screen: Screen): Promise<void> {
       const cards =
         getComputedStyle(el('[data-declared-list] thead')).position ===
         'absolute';
-      // UI-POLISH-1: on a phone the controls fold behind the Filter
-      // summary; the count beside it then starts the row the search box
-      // would.
-      const search = el('.list-controls input[type=search]');
       near(
         'search and first column',
-        (search.getClientRects().length
-          ? search
-          : el('[data-declared-list] > .panel__heading')
-        ).getBoundingClientRect().left,
+        rect('.list-controls input[type=search]').left,
         // A card's own edge lines up with the search box (UX-LIST-CARDS):
         // its content sits inside the card's padding.
         cards
@@ -567,7 +559,6 @@ async function menuDestination(
   name: string,
 ): Promise<string> {
   await page.goto(base);
-  await openNavigationGroups(page);
   await page
     .getByRole('navigation', { name: 'Release navigation' })
     .getByRole('link', { name, exact: true })
