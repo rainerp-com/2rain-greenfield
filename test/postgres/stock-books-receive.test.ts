@@ -803,6 +803,7 @@ test(
                   [original[0]!.movement_id],
                 ),
                 1,
+                'a mirror did not retire the entitlement',
               );
             },
           );
