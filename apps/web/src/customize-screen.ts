@@ -49,6 +49,11 @@ import {
   draftCalendarRevision,
   calendarChoices,
   type CalendarTarget,
+  draftTimelineViewRevision,
+  timelineViewChoices,
+  timelineViewDefaults,
+  timelineNotShown,
+  type TimelineViewTarget,
   defaultBoardChoices,
   draftBoardRevision,
   type BoardTarget,
@@ -151,6 +156,7 @@ interface CustomizationTargets {
   readonly documentTemplateTargets?: readonly DocumentTemplateTarget[];
   readonly templateBindings?: readonly RecordTemplateOffer[];
   readonly calendars?: readonly CalendarTarget[];
+  readonly timelines?: readonly TimelineViewTarget[];
   readonly boards?: readonly BoardTarget[];
   readonly layouts?: readonly LayoutTarget[];
   readonly documentTargets?: readonly {
@@ -434,6 +440,27 @@ export async function renderCustomizeScreen(
           calendarEditor(target, previous) + backLink(),
         );
       }
+      const timeline =
+        url.searchParams.get('timeline') ??
+        (url.searchParams.get('viewType') === 'timeline'
+          ? url.searchParams.get('viewList')
+          : null);
+      if (timeline) {
+        const target = (await loadTargets()).timelines?.find(
+          (t) => t.frame.listSurfaceId === timeline,
+        );
+        if (!target)
+          return failure(
+            'Choose a List with two date fields and a link to another record type.',
+          );
+        const id = url.searchParams.get('editTimeline');
+        const previous = target.views.find((v) => v.surfaceId === id);
+        if (id && !previous) return failure('This timeline is unavailable.');
+        return page(
+          previous ? 'Edit timeline' : 'Add Timeline view',
+          timelineEditor(target, previous) + backLink(),
+        );
+      }
       const board =
         url.searchParams.get('board') ??
         (url.searchParams.get('viewType') === 'board'
@@ -651,6 +678,14 @@ export async function renderCustomizeScreen(
               'visualBuilder',
             ),
             `<section class="panel" aria-label="Time rules preview"><p>${escapeHtml(timeClockRulesSentence(choices))}</p></section>`,
+          );
+        }
+        if (submission.kind === 'addTimelineViewRevision') {
+          const targets = (await loadTargets()).timelines ?? [];
+          const { target, revision } = timelineSubmission(targets, submission);
+          return drafted(
+            await service.draft(revision, 'visualBuilder'),
+            timelinePreview(target, revision),
           );
         }
         if (submission.kind === 'addCalendarViewRevision') {
@@ -2079,6 +2114,8 @@ function describe(patch: PatchSummary): string {
       return 'Calendar view revision';
     case 'addCalendarResourceRowsRevision':
       return `Resource-row calendar “${label}”`;
+    case 'addTimelineViewRevision':
+      return `Timeline “${label}”`;
     case 'declareBookingSet':
       return 'Booking set';
     case 'addBoardViewRevision':
@@ -2254,12 +2291,117 @@ function bindingFromForm(
 }
 function collectionViewPicker(targets: CustomizationTargets) {
   const boards = targets.boards ?? [],
-    calendars = targets.calendars ?? [];
+    calendars = targets.calendars ?? [],
+    timelines = (targets.timelines ?? []).filter((t) => t.links.length);
   const lists = new Map(
-    [...boards, ...calendars].map((t) => [t.frame.listSurfaceId, t.listLabel]),
+    [...boards, ...calendars, ...timelines].map((t) => [
+      t.frame.listSurfaceId,
+      t.listLabel,
+    ]),
   );
   if (!lists.size) return '';
-  return `<form method="get"><fieldset class="panel"><legend>Add view</legend><input type="hidden" name="customize" value=""><label>Record type <select name="viewList">${[...lists].map(([id, label]) => `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`).join('')}</select></label> ${boards.length ? '<button class="primary-action" name="viewType" value="board">Add Board view</button>' : ''} ${calendars.length ? '<button class="primary-action" name="viewType" value="calendar">Add Calendar view</button>' : ''}</fieldset></form>`;
+  return `<form method="get"><fieldset class="panel"><legend>Add view</legend><input type="hidden" name="customize" value=""><label>Record type <select name="viewList">${[...lists].map(([id, label]) => `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`).join('')}</select></label> ${boards.length ? '<button class="primary-action" name="viewType" value="board">Add Board view</button>' : ''} ${calendars.length ? '<button class="primary-action" name="viewType" value="calendar">Add Calendar view</button>' : ''} ${timelines.length ? '<button class="primary-action" name="viewType" value="timeline">Add Timeline view</button>' : ''}</fieldset></form>`;
+}
+/** TIMELINE-VIEW-S1 §3.1: the timeline form, script-free like the Calendar's. */
+function timelineEditor(
+  target: TimelineViewTarget,
+  previous?: TimelineViewTarget['views'][number],
+) {
+  const h = escapeHtml,
+    chosen = previous ? timelineViewChoices(previous.body) : undefined;
+  const hidden = (k: string, v: string) =>
+    `<input type="hidden" name="${k}" value="${h(v)}">`;
+  const guess = timelineViewDefaults(target);
+  // Never by field order: empty unless one candidate or a name says so.
+  const choose = (picked: string | undefined, options: string) =>
+    `<option value=""${picked ? '' : ' selected'}>Choose…</option>` + options;
+  const dates = (id: string | undefined) =>
+    choose(
+      id,
+      target.points
+        .map(
+          ({ point, label }) =>
+            `<option value="${h(point.fieldId)}"${point.fieldId === id ? ' selected' : ''}>${h(label)}${point.granularity === 'instant' ? ' (date and time)' : ''}</option>`,
+        )
+        .join(''),
+    );
+  const links = choose(
+    chosen?.relationId ?? guess.relationId,
+    target.links
+      .map(
+        (l) =>
+          `<option value="${h(l.relationId)}"${l.relationId === (chosen?.relationId ?? guess.relationId) ? ' selected' : ''}>${h(l.label)} (${h(l.rowLabel)})</option>`,
+      )
+      .join(''),
+  );
+  const facts = target.facts
+    .map(
+      (f) =>
+        `<label><input type="checkbox" name="fact:${h(f.fieldId)}" value="yes"${chosen?.factFieldIds.includes(f.fieldId) ? ' checked' : ''}> ${h(f.label)}</label>`,
+    )
+    .join('');
+  const edits = target.views
+    .map(
+      (v) =>
+        `<a href="/?${h(new URLSearchParams({ customize: '', timeline: target.frame.listSurfaceId, editTimeline: v.surfaceId }).toString())}">Edit ${h(v.label)}${v.lifecycle === 'retired' ? ' (retired)' : ''}</a>`,
+    )
+    .join(' ');
+  const source =
+    hidden('action', 'draft') +
+    hidden('kind', 'addTimelineViewRevision') +
+    hidden('list', target.frame.listSurfaceId) +
+    hidden('source', canonicalizeAndHash(target).contentHash) +
+    (previous
+      ? hidden('viewId', previous.surfaceId) +
+        hidden('predecessor', previous.revisionId)
+      : '');
+  return (
+    pageHeading(previous ? 'Edit timeline' : 'Add Timeline view') +
+    edits +
+    `<form method="post" class="panel">${source}<label>View name <input name="label" required maxlength="240" value="${h(previous?.label ?? target.listLabel + ' timeline')}"></label><label>One row per <select name="relation">${links}</select></label><label>Start <select name="start">${dates(chosen?.startFieldId ?? guess.startFieldId)}</select></label><label>Finish <select name="end">${dates(chosen?.endFieldId ?? guess.endFieldId)}</select></label><p>Two dates: the bar includes the finish day. Two date and times: the bar ends at the finish.</p><p>${h(timelineNotShown(target.links.length === 1 ? target.links[0]!.label : 'link'))}</p><fieldset><legend>Key facts (up to three)</legend>${facts}</fieldset>${target.links.length ? '<button class="primary-action" name="lifecycle" value="active">Draft timeline</button>' : ''}${previous?.lifecycle === 'active' ? '<button name="lifecycle" value="retired">Draft removal</button>' : ''}</form>`
+  );
+}
+function timelineSubmission(
+  targets: readonly TimelineViewTarget[],
+  form: CustomizeScreenSubmission,
+) {
+  const target = targets.find((t) => t.frame.listSurfaceId === form.list);
+  if (!target || canonicalizeAndHash(target).contentHash !== form.source)
+    throw new Error('The record type changed. Reopen the timeline.');
+  const previous = target.views.find((v) => v.surfaceId === form.viewId);
+  if (
+    (form.viewId && !previous) ||
+    (form.predecessor ?? '') !== (previous?.revisionId ?? '')
+  )
+    throw new Error('The timeline revision changed.');
+  const revision = draftTimelineViewRevision(
+    target,
+    form.label ?? '',
+    {
+      relationId: form.relation ?? '',
+      startFieldId: form.start ?? '',
+      endFieldId: form.end ?? '',
+      axis: previous?.body.axis ?? { kind: 'companyBusinessCalendar' },
+      factFieldIds: target.facts
+        .filter((f) => form['fact:' + f.fieldId] === 'yes')
+        .map((f) => f.fieldId),
+    },
+    previous,
+    form.lifecycle === 'retired' ? 'retired' : 'active',
+  );
+  return { target, revision };
+}
+function timelinePreview(
+  target: TimelineViewTarget,
+  revision: ReturnType<typeof draftTimelineViewRevision>,
+) {
+  const source = revision.body.sources[0];
+  if (revision.lifecycle === 'retired' || source?.kind !== 'relatedInterval')
+    return '';
+  const label = (id: string) =>
+    target.points.find((p) => p.point.fieldId === id)?.label ?? id;
+  const link = target.links.find((l) => l.relationId === source.relationId);
+  return `<section class="panel" aria-label="Timeline preview"><h2>Timeline preview</h2><p>One row per ${escapeHtml(link?.rowLabel ?? '')}, by the link “${escapeHtml(link?.label ?? '')}”; each ${escapeHtml(target.ownerLabel)} is a bar from ${escapeHtml(label(source.interval.start.fieldId))} to ${escapeHtml(label(source.interval.end.fieldId))}. ${escapeHtml(timelineNotShown(link?.label ?? 'link'))} It adds no permissions.</p></section>`;
 }
 function calendarPreview(
   target: CalendarTarget,

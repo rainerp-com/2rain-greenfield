@@ -65,6 +65,9 @@ export const AUTHORING_RULES: Readonly<
   CUSTOMIZE_BOOKING_SET_CONFLICT: [
     'A booking set books 2 to 20 declared scheduled roles of one company-owned record type together, with a resource-row calendar that shows every role. A set name is permanent; a revision only appends roles; a retired set keeps Cancel and cannot be revised.',
   ],
+  CUSTOMIZE_TIMELINE_VIEW_CONFLICT: [
+    'A timeline shows the records of a type with a List, one row per record a single link of that type points to, and a bar from a start to a finish field of the same kind, with up to three facts from its List.',
+  ],
   CUSTOMIZE_CALENDAR_CONFLICT: [
     'Choose a listed date or compatible endpoints, an axis zone and up to three facts.',
   ],

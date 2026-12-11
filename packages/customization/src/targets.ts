@@ -3,6 +3,10 @@ import {
   resourceRowsTargets,
   type ResourceRowsTarget,
 } from './resource-rows-revision.js';
+import {
+  timelineViewTargets,
+  type TimelineViewTarget,
+} from './timeline-view-revision.js';
 import { templateFieldIds } from '../../canonical-model/src/document-template-schema.js';
 import {
   timeEntriesChange,
@@ -154,6 +158,7 @@ export interface CustomizationTargets {
   readonly templateBindings?: readonly RecordTemplateOffer[];
   readonly calendars?: readonly CalendarTarget[];
   readonly resourceRows?: readonly ResourceRowsTarget[];
+  readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
   readonly boards?: readonly BoardTarget[];
   readonly layouts?: readonly LayoutTarget[];
@@ -1217,6 +1222,9 @@ export function customizationTargets(definition: {
     calendars: calendarTargets(definition),
     resourceRows: resourceRowsTargets(
       definition as unknown as Parameters<typeof resourceRowsTargets>[0],
+    ),
+    timelines: timelineViewTargets(
+      definition as unknown as Parameters<typeof timelineViewTargets>[0],
     ),
     bookingSets: bookingSetTargets(
       definition as unknown as Parameters<typeof bookingSetTargets>[0],

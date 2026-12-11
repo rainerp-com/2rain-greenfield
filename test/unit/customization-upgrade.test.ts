@@ -1134,6 +1134,50 @@ const cases = {
       code: 'INCOMPATIBLE_TYPE',
     };
   })(),
+  // TIMELINE-VIEW-S1: a timeline replays on a new base; a destination whose
+  // link was retired names the link.
+  addTimelineViewRevision: (() => {
+    const task = 'northstar.app:entity.custom_task';
+    const shop = applied(base, [
+      {
+        kind: 'addRecordType',
+        label: 'Project',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
+      {
+        kind: 'addRecordType',
+        label: 'Task',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Start date', type: 'date' },
+          { label: 'Finish date', type: 'date' },
+        ],
+      },
+      {
+        kind: 'addLink',
+        label: 'Project',
+        entity: task,
+        target: 'northstar.app:entity.custom_project',
+      },
+    ]);
+    const link = id('relation.custom_task_project');
+    const conflict = structuredClone(shop);
+    declaration(conflict, 'relations', 'relationId', link).lifecycle =
+      'retired';
+    return {
+      source: shop,
+      change: customization.draftTimelineViewFromInput(shop, {
+        kind: 'addTimelineViewRevision',
+        label: 'Shop timeline',
+        entity: task,
+      }),
+      conflict,
+      subject: link,
+      code: 'INCOMPATIBLE_TYPE',
+    };
+  })(),
   // X17-S4b1: the booking set replays on a new base; a destination whose
   // owner lost its bookings list names that read.
   declareBookingSet: (() => {

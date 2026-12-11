@@ -3850,6 +3850,8 @@ export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'CUSTOMIZE_CALENDAR_CONFLICT',
   // X17-S4a: a resource-row calendar naming a role or read not offered.
   'CUSTOMIZE_RESOURCE_ROWS_CONFLICT',
+  // TIMELINE-VIEW-S1: a timeline naming a link or endpoint not offered.
+  'CUSTOMIZE_TIMELINE_VIEW_CONFLICT',
   // X17-S4b1: a booking set naming a role, calendar or read not offered.
   'CUSTOMIZE_BOOKING_SET_CONFLICT',
   'CUSTOMIZE_LAYOUT_CONFLICT',

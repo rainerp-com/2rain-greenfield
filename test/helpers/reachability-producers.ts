@@ -156,6 +156,7 @@ export const reachabilityProducers = [
     'test/unit/search-key.test.ts',
     'test/unit/regen-shared.test.ts',
     'test/unit/ai-coverage-reachability.test.ts',
+    'test/unit/customization-timeline-view.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
@@ -255,6 +256,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-79', 'postgres', 'test:postgres:79'),
   // LINKED-STEP-S2: shard 80 (76-79 are held by parallel lanes).
   postgresSuiteProducer('postgres-80', 'postgres', 'test:postgres:80'),
+  // TIMELINE-VIEW-S1: shard 81.
+  postgresSuiteProducer('postgres-81', 'postgres', 'test:postgres:81'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',
