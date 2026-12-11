@@ -63,6 +63,7 @@ import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-v
 import { evaluateRegisteredOperationPrecondition } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   registeredSemanticQueryFromPinnedView,
+  type RunningChargeColumn,
   type SemanticAggregateResultEnvelope,
   type SemanticQueryResultEnvelope,
   type SemanticRecordDto,
@@ -101,6 +102,7 @@ import {
   orderedViews,
   overdueDays,
   listTones,
+  moneyText,
   startOfTodayUtc,
   type DeclaredListColumn,
   type DeclaredListRowAction,
@@ -222,6 +224,11 @@ export interface DeclaredListRenderData {
    * keeps covered or short rows refuses.
    */
   readonly supplyWithheld?: string;
+  /**
+   * RUNNING-CHARGE: each running charge column's read for this page, by
+   * column id. A column whose read is absent or withheld is not shown.
+   */
+  readonly charges?: Readonly<Record<string, RunningChargeColumn>>;
   readonly state: DeclaredListState;
 }
 
@@ -1012,10 +1019,16 @@ function renderDataGrid(context: SurfaceComponentContext): string {
       detail
         ? surfaceHref(detail, record.recordId, record.archived, context)
         : null;
+    const charged = withRunningCharges(
+      context.surface.list,
+      data.records,
+      data.declaredList.charges ?? {},
+    );
     return slotPanel(
       context,
       `${feedbackHtml(context.feedback)}${renderDeclaredList({
         base: declaredListBase(context),
+        chargeRefusal: charged.refusal,
         ...(data.result.listCoverage.totalCount === 0 && {
           unfilteredHref: unfilteredListHref(context),
         }),
@@ -1026,7 +1039,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
             ? (binding.query.exportMaximumResultCount ?? null)
             : null,
         createLink: listCreateLink(context),
-        list: context.surface.list,
+        list: charged.list,
         ...(context.surface.presentation
           ? { presentation: context.surface.presentation }
           : {}),
@@ -1038,7 +1051,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
         progressWithheld: data.declaredList.progressWithheld ?? null,
         supplyWithheld: data.declaredList.supplyWithheld ?? null,
         recordLabel,
-        records: data.records,
+        records: charged.records,
         // The row's record page, at the section its action names -- only a
         // section the page's composition declares (the validator refuses any
         // other), so a link never promises a place the page does not have.
@@ -3888,8 +3901,83 @@ function declaredStatusRole(
   return column.statusRoles?.find((entry) => entry.value === raw)?.role ?? null;
 }
 
+/**
+ * RUNNING-CHARGE: the List as this page shows it -- a charge column the viewer
+ * may not read (withheld, or not read) left out of its columns and views --
+ * and each row's charge text beside its values. A row whose quote refused has
+ * no text; its reason is the cell's tooltip.
+ */
+export function withRunningCharges(
+  list: SurfaceList,
+  records: readonly SemanticRecordDto[],
+  charges: Readonly<Record<string, RunningChargeColumn>>,
+): {
+  readonly list: SurfaceList;
+  readonly records: readonly SemanticRecordDto[];
+  readonly refusal: (
+    record: SemanticRecordDto,
+    column: DeclaredListColumn,
+  ) => string | null;
+} {
+  const chargeColumns = list.columns.filter((column) => column.charge);
+  if (chargeColumns.length === 0) return { list, records, refusal: () => null };
+  const hidden = new Set(
+    chargeColumns
+      .filter((column) => charges[column.columnId]?.status !== 'read')
+      .map((column) => column.columnId),
+  );
+  const shown = chargeColumns.filter((column) => !hidden.has(column.columnId));
+  const cell = (recordId: string, columnId: string) => {
+    const read = charges[columnId];
+    return read?.status === 'read' ? read.cells[recordId] : undefined;
+  };
+  return {
+    list: {
+      ...list,
+      columns: list.columns.filter((column) => !hidden.has(column.columnId)),
+      views: list.views.map((view) =>
+        view.layout
+          ? {
+              ...view,
+              layout: {
+                ...view.layout,
+                columns: view.layout.columns.filter((id) => !hidden.has(id)),
+              },
+            }
+          : view,
+      ),
+    },
+    records: records.map((record) => {
+      const texts = Object.fromEntries(
+        shown.flatMap((column) => {
+          const charge = cell(record.recordId, column.columnId);
+          return charge?.status === 'charge'
+            ? [[column.field, `${moneyText(charge.amount)} ${charge.currency}`]]
+            : [];
+        }),
+      );
+      return Object.keys(texts).length === 0
+        ? record
+        : {
+            ...record,
+            displayValues: { ...(record.displayValues ?? {}), ...texts },
+          };
+    }),
+    refusal: (record, column) => {
+      if (!column.charge) return null;
+      const charge = cell(record.recordId, column.columnId);
+      return charge?.status === 'refused' ? charge.reason : null;
+    },
+  };
+}
+
 export interface DeclaredListRenderInput {
   readonly base: URLSearchParams;
+  /** RUNNING-CHARGE: why a row's running charge cell is blank, if it is. */
+  readonly chargeRefusal?: (
+    record: SemanticRecordDto,
+    column: DeclaredListColumn,
+  ) => string | null;
   readonly unfilteredHref?: string | undefined;
   /** UI-CUSTOM-1: the surface's declared tones and sizing. */
   readonly presentation?: CompiledPresentation;
@@ -4283,6 +4371,12 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           // A holding tone rule follows -- among them what the row is short
           // of now, which the List's supply declares (SUPPLY-WARNINGS).
 
+          const refused =
+            text === null
+              ? (input.chargeRefusal?.(record, column) ?? null)
+              : null;
+          if (refused !== null)
+            return `<td ${label}><span class="muted" title="${escapeHtml(refused)}" data-charge-refused>—</span><span class="sr-only"> ${escapeHtml(refused)}</span>${pill}</td>`;
           return `<td ${label}>${text === null ? '<span class="muted">—</span>' : clipped(column, escapeHtml(text))}${late === null ? '' : ` <span class="status-pill" data-status-role="attention" data-overdue-days="${String(late)}">${escapeHtml(`${String(late)} ${late === 1 ? 'day' : 'days'} late`)}</span>`}${pill}</td>`;
         })
         .join('');

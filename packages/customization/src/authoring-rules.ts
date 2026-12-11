@@ -40,7 +40,8 @@ export const AUTHORING_RULES: Readonly<
   ],
   CUSTOMIZE_TARGET_NOT_FOUND: [
     'Every ID you use is listed below or is the predictable ID of a record type created earlier in the same change set; never invent other IDs.',
-    'A link is created in the same change set as the record type it starts from, or added later to a record type that already exists (then it must be optional, and records saved before it keep it empty and cannot be given it yet); both record types must exist.',
+    'A link is created in the same change set as the record type it starts from, or added later to a record type or line table that already exists (then it must be optional, and records saved before it keep it empty and cannot be given it yet); both record types must exist.',
+    'A customer approve/decline link locks its record once decided: the record can be changed only in its first state, so neither move may return it to that state.',
   ],
   CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET: [
     'Only the record types listed as targets can be customized. Line tables cannot have Address fields.',
@@ -50,7 +51,7 @@ export const AUTHORING_RULES: Readonly<
     'Only choice fields added by customization can gain choices; the listed choice fields are the ones that can.',
   ],
   CUSTOMIZE_LIST_VIEW_INVALID: [
-    'A list has at most eight saved views. A saved view sorts only by sortable columns it shows and pins at most one value per filter field, up to three: a declared filter value, a choice or status option of the record type, or "mine" through a link to the workers (one per view; it narrows the list and is not a permission). Hiding columns must keep the columns a saved view uses, including a worker link a view reads as mine.',
+    'A list has at most eight saved views. A saved view sorts only by sortable columns it shows and pins at most one value per filter field, up to three: a declared filter value, a choice or status option of the record type, or "mine" through a link to the workers (one per view; it narrows the list and is not a permission). Hiding columns must keep the columns a saved view uses, including a worker link a view reads as mine. A running charge needs a rate plan bound to the list\'s record type.',
   ],
   CUSTOMIZE_FIELD_NOT_ON_LIST: [
     'A list keeps at least one visible column and its record title; arrange only the columns listed for that list.',

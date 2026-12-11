@@ -436,7 +436,10 @@ export function renderLauncherTiles(
     .filter((tile) => tile.preview)
     .map((tile) => {
       const preview = tile.preview!;
-      const columns = orderedColumns(preview.list, preview.viewId);
+      // RUNNING-CHARGE: a queue preview reads no charge.
+      const columns = orderedColumns(preview.list, preview.viewId).filter(
+        (column) => !column.charge,
+      );
       const body =
         preview.rows === null
           ? '<p role="status">Queue rows are unavailable. Open the queue to try again.</p>'

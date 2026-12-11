@@ -72,6 +72,11 @@ import {
 } from '../../../packages/customization/src/customer-link.js';
 import type { DocumentTemplateTarget } from '../../../packages/customization/src/targets.js';
 import { slug } from '../../../packages/customization/src/apply.js';
+import {
+  RATIO_MAXIMUM_PLACES,
+  ratioDraft,
+  ratioOperandsOf,
+} from '../../../packages/customization/src/ratio-draft.js';
 import { acceptedContentTypes } from '../../../packages/customization/src/field-member-draft.js';
 
 /*
@@ -217,6 +222,10 @@ interface CustomizationTargets {
       }[];
       readonly mine?: readonly {
         readonly field: string;
+        readonly label: string;
+      }[];
+      readonly charges?: readonly {
+        readonly plan: string;
         readonly label: string;
       }[];
     };
@@ -465,6 +474,12 @@ export async function renderCustomizeScreen(
           'Add validation',
           validationForm(await loadTargets(), validation),
         );
+      const ratio = url.searchParams.get('ratio');
+      if (ratio)
+        return page(
+          'Divide one value by another',
+          ratioForm(await loadTargets(), ratio),
+        );
       return page('Customize', await overview(service, loadTargets, actor));
     }
     switch (submission.action) {
@@ -680,7 +695,8 @@ export async function renderCustomizeScreen(
                               )
                             : patchFromForm(
                                 submission,
-                                submission.kind === 'addValidation'
+                                submission.kind === 'addValidation' ||
+                                  submission.kind === 'addRatio'
                                   ? (
                                       await loadTargets()
                                     ).validationTargets?.find(
@@ -895,6 +911,7 @@ function overviewGroups(
       content:
         recordTypeForm(targets) +
         extendRecordTypeForm(targets) +
+        laterLinkForm(targets) +
         timeEntriesForm(targets) +
         workLogForm(targets) +
         fieldForm(targets) +
@@ -921,6 +938,7 @@ function overviewGroups(
         popupPicker(targets.popupActions ?? []),
         metricPicker(targets),
         calculatedDisplaySelector(targets),
+        ratioSelector(targets),
       ].join(''),
     },
     {
@@ -1279,6 +1297,67 @@ function calculatedDisplayForm(
   return `${pageHeading('Add a calculated display field to ' + target.label)}<form class="panel" method="post" data-customize-form="calculatedDisplay"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addCalculatedDisplayField"><input type="hidden" name="surface" value="${escapeHtml(surface)}"><label>Field name <input name="label" required maxlength="80"></label><label for="calculated-first">First field</label> <select id="calculated-first" name="leftFieldId" required>${fields}</select><label for="calculated-operation">Operation</label> <select id="calculated-operation" name="operator" required>${operations}</select><label for="calculated-second">Second field</label> <select id="calculated-second" name="rightFieldId" required>${fields}</select>${lists ? `<label for="calculated-list">Also show on a list</label> <select id="calculated-list" name="listSurfaceId"><option value="">Record page only</option>${lists}</select>` : ''}<p><button class="primary-action">Draft calculation</button></p></form>${backLink()}`;
 }
 
+/** FAB-GAPS-2 (row 5): a record type with at least two numbers to divide. */
+function ratioTargets(targets: CustomizationTargets) {
+  return (targets.validationTargets ?? []).flatMap((target) => {
+    const operands = ratioOperandsOf(target);
+    return operands.length >= 2 ? [{ target, operands }] : [];
+  });
+}
+
+function ratioSelector(targets: CustomizationTargets): string {
+  const options = ratioTargets(targets)
+    .map(
+      ({ target }) =>
+        `<option value="${escapeHtml(target.entityId)}">${escapeHtml(target.label)}</option>`,
+    )
+    .join('');
+  if (!options) return '';
+  return `<form method="get" data-customize-form="ratioPicker"><fieldset class="panel"><legend>Divide one value by another</legend><p>A value worked out from two others, such as percent complete (earned hours ÷ planned hours) or cost per unit.</p><input type="hidden" name="customize" value=""><label>Record type <select name="ratio" required>${options}</select></label><p><button class="primary-action">Set up division</button></p></fieldset></form>`;
+}
+
+function ratioForm(targets: CustomizationTargets, entityId: string): string {
+  const found = ratioTargets(targets).find(
+    ({ target }) => target.entityId === entityId,
+  );
+  if (!found) return `${pageHeading('Choose a record type')}${backLink()}`;
+  const options = found.operands
+    .map(
+      ({ fieldId, label }) =>
+        `<option value="${escapeHtml(fieldId)}">${escapeHtml(label)}</option>`,
+    )
+    .join('');
+  const places = Array.from(
+    { length: RATIO_MAXIMUM_PLACES + 1 },
+    (_, n) =>
+      `<option value="${String(n)}"${n === 2 ? ' selected' : ''}>${String(n)}</option>`,
+  ).join('');
+  return `${pageHeading('Divide one value by another on ' + found.target.label)}<form class="panel" method="post" data-customize-form="ratio"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addRatio"><input type="hidden" name="entity" value="${escapeHtml(entityId)}"><label>Name <input name="label" required maxlength="80" placeholder="Percent complete"></label><label for="ratio-numerator">Divide</label> <select id="ratio-numerator" name="numerator" required>${options}</select><label for="ratio-denominator">by</label> <select id="ratio-denominator" name="denominator" required>${options}</select><label>Decimal places <select name="places">${places}</select></label><label><input type="checkbox" name="percent"> Show as a percent (× 100)</label><p>The result is exact and rounded once. When the second value is zero or empty the result is left empty.</p><p><button class="primary-action">Draft division</button></p></form>${backLink()}`;
+}
+
+/**
+ * FAB-GAPS-2 (row 11): an optional link added later to a record type or a
+ * line table the owner built. Records and lines saved before it keep it
+ * empty; new ones pick it.
+ */
+function laterLinkForm(targets: CustomizationTargets): string {
+  const sources = targets.recordTypes
+    .filter((entity) => entity.tenantAuthored)
+    .map(
+      (entity) =>
+        `<option value="${escapeHtml(entity.entityId)}">${escapeHtml(entity.label)}</option>`,
+    )
+    .join('');
+  const linkTargets = (targets.linkTargets ?? [])
+    .map(
+      (target) =>
+        `<option value="${escapeHtml(target.entityId)}">${escapeHtml(target.label)}</option>`,
+    )
+    .join('');
+  if (!sources || !linkTargets) return '';
+  return `<form method="post" data-customize-form="addLink"><fieldset class="panel"><legend>Add a link</legend><p>Link a record type or its lines to another record. Records and lines saved before the link keep it empty; new ones choose it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLink"><label>On <select name="entity" required>${sources}</select></label><label>Link name <input name="label" required maxlength="80"></label><label>Links to <select name="target" required><option value="">Choose a record type</option>${linkTargets}</select></label><p><button class="primary-action">Draft link</button></p></fieldset></form>`;
+}
+
 function validationSelector(targets: CustomizationTargets): string {
   if (!targets.validationTargets?.length) return '';
   const options = targets.validationTargets
@@ -1465,7 +1544,12 @@ async function savedViewForm(
         `<label for="saved-view-mine-${index}"><input type="checkbox" id="saved-view-mine-${index}" name="view_mine:${escapeHtml(link.field)}" value="on"> Only records where ${escapeHtml(link.label)} is the person looking</label>`,
     )
     .join(' ');
-  return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
+  // RUNNING-CHARGE: a plan bound to this record type can show its quote per row.
+  const charges = view.charges ?? [];
+  const charge = charges.length
+    ? `<fieldset class="panel"><legend>Running charge</legend><label for="saved-view-charge">Show the running charge (before tax) from</label> <select id="saved-view-charge" name="view_charge"><option value="">No running charge</option>${charges.map((c) => `<option value="${escapeHtml(c.plan)}">${escapeHtml(c.label)} rate plan</option>`).join('')}</select><p class="muted">Each row shows its charge to date, before tax, from its rate plan's quote, for people allowed to see that quote. It includes amounts already drafted or billed, so it is not what is still to bill; for a row not yet billed it equals what Generate charges would draft. It is shown only, never posted. Pages show at most 50 rows.</p></fieldset>`
+    : '';
+  return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${charge}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
 }
 
 /** The typed patch a form describes; the service validates it. */
@@ -1650,6 +1734,22 @@ export function patchFromForm(
         rightFieldId: form.rightFieldId ?? '',
         listSurfaceId: form.listSurfaceId ?? '',
       });
+    case 'addRatio':
+      if (!validationTarget) throw new Error('Choose an eligible record type.');
+      return ratioDraft(validationTarget, {
+        label: String(form.label ?? ''),
+        numerator: String(form.numerator ?? ''),
+        denominator: String(form.denominator ?? ''),
+        places: String(form.places ?? ''),
+        percent: form.percent === 'on',
+      });
+    case 'addLink':
+      return {
+        kind: 'addLink',
+        entity: String(form.entity ?? ''),
+        label: String(form.label ?? '').trim(),
+        target: String(form.target ?? ''),
+      };
     case 'addValidation':
       if (!validationTarget) throw new Error('Choose an eligible record type.');
       if (form.check === 'compareFields') {
@@ -1793,6 +1893,9 @@ export function patchFromForm(
                 ]
               : [],
         ),
+        ...(form.view_charge && {
+          runningCharge: { plan: form.view_charge },
+        }),
       };
     case 'arrangeLayout': {
       if (form.formLayout)

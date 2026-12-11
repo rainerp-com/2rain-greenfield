@@ -11,6 +11,7 @@ import {
   diagnostic,
 } from './diagnostics.js';
 import { searchChildProblem } from './picker-eligibility.js';
+import { BILLING_QUOTE_CAPABILITY } from './billing.js';
 import {
   CONTEXT_OPERAND_IDS,
   isViewerOperand,
@@ -65,6 +66,76 @@ export function listNeedsListFilterReader(list: unknown): boolean {
         return isObject(view.layout) && !offered(filter.field, filter.value);
       }),
   );
+}
+
+/**
+ * RUNNING-CHARGE (rung RUNNING_CHARGE_SURFACE_READER): whether a declared List
+ * shows a running charge column. Over the stored JSON shape, so the compiler
+ * and the release repository ask the same question of the same bytes.
+ */
+export function listNeedsRunningChargeReader(list: unknown): boolean {
+  return (
+    isObject(list) &&
+    Array.isArray(list.columns) &&
+    list.columns.some((column) => isObject(column) && isObject(column.charge))
+  );
+}
+
+/** The most rows a page of a List with a running charge column shows. */
+export const RUNNING_CHARGE_PAGE_LIMIT = 50;
+
+/**
+ * A running charge column reads one bound rate plan's quote query for each
+ * row on the page: an active `get` of the List's own record type whose read
+ * model is the billing quote, named by a plan's bindings. The cell is that
+ * query's explanation, shown as money, never sorted, filtered or counted (it
+ * exists only after paging), and the page is capped so the reads stay bounded.
+ */
+function runningChargeProblem(
+  model: VersionedNormalizedApplicationPackage,
+  listQuery: VersionedNormalizedApplicationPackage['queries'][number],
+  list: SurfaceList,
+  column: SurfaceList['columns'][number],
+  fail: (id: string, reason: string) => never,
+): void {
+  const queryId = column.charge!.query.targetId;
+  const quote = model.queries.find((q) => String(q.queryId) === queryId);
+  const readModel = quote && 'readModel' in quote ? quote.readModel : undefined;
+  const plans =
+    'billingPlans' in model && Array.isArray(model.billingPlans)
+      ? (model.billingPlans as readonly {
+          readonly bindings?: { readonly quoteQueryId?: string };
+        }[])
+      : [];
+  const bound = plans.some((plan) => plan.bindings?.quoteQueryId === queryId);
+  if (
+    !quote ||
+    quote.queryType !== 'get' ||
+    quote.lifecycle !== 'active' ||
+    quote.sourceEntity.targetId !== listQuery.sourceEntity.targetId ||
+    readModel?.capability.targetId !== BILLING_QUOTE_CAPABILITY ||
+    readModel.resultFields.explanation !== column.field ||
+    !bound
+  )
+    fail(
+      column.columnId,
+      "a running charge column reads a bound rate plan's quote of the List's record type",
+    );
+  if (
+    column.relation ||
+    column.sortable ||
+    column.role !== 'value' ||
+    column.format !== 'money' ||
+    column.reference ||
+    column.statusRoles ||
+    column.overdue
+  )
+    fail(column.columnId, 'a running charge column is an unsorted money value');
+  if (list.pageSize > RUNNING_CHARGE_PAGE_LIMIT)
+    fail(
+      column.columnId,
+      `a List with a running charge column shows at most ${String(RUNNING_CHARGE_PAGE_LIMIT)} rows a page`,
+    );
 }
 
 /** A to-one reference link from `source` to the entity declaring the account link. */
@@ -199,7 +270,18 @@ export function validateSurfaceLists(
       id,
       'relation columns',
     );
+    unique(
+      list.columns.flatMap((column) =>
+        column.charge ? [column.charge.query.targetId] : [],
+      ),
+      id,
+      'running charge columns',
+    );
     for (const column of list.columns) {
+      if (column.charge) {
+        runningChargeProblem(model, query, list, column, fail);
+        continue;
+      }
       if (column.relation) {
         const relation = relations.get(column.field);
         const labelQuery =

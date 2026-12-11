@@ -14,6 +14,7 @@
  * the parser's "unsupported" answer; they are not planned member names.
  */
 import assert from 'node:assert/strict';
+import { fork } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
@@ -39,6 +40,7 @@ import {
   parseCustomizationPatch,
   serializeRelease,
   type CustomizationPatch,
+  type SandboxResponse,
 } from '../../packages/customization/src/index.js';
 
 const NS = 'northstar.app';
@@ -366,9 +368,15 @@ const STEPS: readonly Step[] = [
   { id: 'S33b a status that the lifecycle does not have is refused, with the ones it has', kind: 'saveListView', drafter: true, expect: 'refused',
     text: "CUSTOMIZE_LIST_VIEW_INVALID: 'Lost' is not a status of Rental order. Choose one of: Quote, Sent, Accepted, Declined, Reserved, Out, Returned, Invoiced.",
     build: (a) => viewFilter('Lost', [{ field: stateFieldOf(a), value: 'Lost' }]) },
-  { id: 'S34 on-rent running charge column (rate plan quote on a list)', kind: 'none exists', drafter: false, expect: 'unsupported',
-    text: 'This version does not support patch kind "addRunningChargeColumn".',
-    build: () => ({ kind: 'addRunningChargeColumn', surface: orderList }) },
+  // RUNNING-CHARGE-1: S34 is accepted over the S18 quote binding, applied in
+  // the same change. Not kept, and not compiled here: the walkthrough's
+  // isolated compile is at its product limit (COMPILE-PERF-1), so the flip
+  // adds no work to it. The column's compile is unit- and PostgreSQL-tested.
+  { id: 'S34 on-rent running charge column (saveListView runningCharge over the S18 quote binding)', kind: 'saveListView (runningCharge, with bindRatePlan)', drafter: false, registered: true, expect: 'accepted', text: '', keep: false,
+    build: (a) => ({ kind: 'changeSet', patches: [bindOrder(), { ...viewFilter('On rent charges', [{ field: stateFieldOf(a), value: 'Out' }]), runningCharge: { plan: 'unit-rental' } }] }) },
+  { id: 'S34b a running charge from a plan not bound to the order is refused', kind: 'saveListView', drafter: true, expect: 'refused',
+    text: "CUSTOMIZE_LIST_VIEW_INVALID: Choose a rate plan bound to this list's record type.",
+    build: (a) => ({ ...viewFilter('Unbound charges', [{ field: stateFieldOf(a), value: 'Out' }]), runningCharge: { plan: 'unit-rental' } }) },
   // ---- 8. Return inspection and repair ------------------------------------
   { id: 'S35 return inspection and repair order record types', kind: 'addRecordType + addLink + addLineTable', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'changeSet', patches: [
@@ -415,8 +423,8 @@ const STEPS: readonly Step[] = [
   // LINKED-STEP-S1: completing the delivery also does Hand over on the rental order's tracked Unit booking.
   { id: 'S41 completing the delivery hands the unit over (addLinkedStep; hand-typed, no screen form, no drafter)', kind: 'addLinkedStep', drafter: false, expect: 'accepted', text: '',
     build: () => ({ kind: 'addLinkedStep', entity: ent('delivery_work_order'), action: 'Complete', link: rel('delivery_work_order_rental_order'), operation: `${NS}:operation.custom_rental_order_unit_start` }) },
-  // Check-in (return) as a second linked step is not offered: LINKED-STEP S2 owes Return.
-  { id: 'S42 unit checked in at the shop (return) as a linked step: applies, but the compile refuses it', kind: 'addLinkedStep', drafter: false, expect: 'accepted', text: '', keep: false,
+  // LINKED-STEP-S2 flips S42: check-in (Return) is the second linkable operation on the same member.
+  { id: 'S42 unit checked in at the shop (return) as a linked step (addLinkedStep; LINKED-STEP-S2)', kind: 'addLinkedStep', drafter: false, expect: 'accepted', text: '', keep: false,
     build: () => ({ kind: 'addLinkedStep', entity: ent('delivery_work_order'), action: 'Check in', link: rel('delivery_work_order_rental_order'), operation: `${NS}:operation.custom_rental_order_unit_return` }) },
 ];
 
@@ -510,6 +518,7 @@ test('the rental + repair walkthrough, built step by step through Customize', as
     );
   });
 
+  let whole: SandboxResponse | undefined;
   await t.test(
     'everything accepted compiles in the isolated worker',
     async () => {
@@ -517,6 +526,29 @@ test('the rental + repair walkthrough, built step by step through Customize', as
         acknowledgement,
         base,
         chain,
+        tip: serializeRelease(tip),
+      });
+      whole = result;
+      assert.equal(
+        result.status,
+        'compiled',
+        JSON.stringify(result.status === 'compiled' ? '' : result).slice(
+          0,
+          2000,
+        ),
+      );
+    },
+  );
+
+  await t.test(
+    'LINKED-STEP-S2: the Return linked step (unit check-in) compiles beside the Hand over step',
+    async () => {
+      // A probe in its own compile, so the shared chain (and every other
+      // probe's compile) stays the size it was before slice 2.
+      const result = await compileInSandbox({
+        acknowledgement,
+        base,
+        chain: [...chain, probes.get('S42')!],
         tip: serializeRelease(tip),
       });
       assert.equal(
@@ -562,19 +594,41 @@ test('the rental + repair walkthrough, built step by step through Customize', as
   );
 
   await t.test(
-    'LINKED-STEP: a Return linked step (unit check-in) is refused at compile',
+    'COMPILE-PERF-1: the last step of the whole walkthrough compiles to identical bytes on the reference path',
     async () => {
-      const result = await compileInSandbox({
-        acknowledgement,
-        base,
-        chain: [...chain, probes.get('S42')!],
-        tip: serializeRelease(tip),
-      });
-      assert.equal(result.status, 'rejected');
-      assert.match(
-        JSON.stringify(result),
-        /A linked step does Hand over on a unit or pool booking of the linked record type\./u,
+      // The reference path is the pre-COMPILE-PERF-1 composition (no native
+      // canonicalize, no normalize or canonical-text cache, the original
+      // derivation check, no shared artifact entries), switched on in the
+      // isolated worker's own environment only.
+      assert.equal(whole?.status, 'compiled');
+      const steps = whole.status === 'compiled' ? whole.steps : [];
+      assert.equal(steps.length, chain.length);
+      const reference = await compileInSandbox(
+        {
+          acknowledgement,
+          base,
+          chain,
+          startAt: chain.length - 1,
+          tip: steps.at(-2)!.release,
+        },
+        {
+          launch: (path, execArgv, environment) =>
+            fork(path, [], {
+              env: { ...environment, NORTH_STAR_COMPILE_REFERENCE_PATH: '1' },
+              execArgv: [...execArgv],
+              serialization: 'advanced',
+              stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+            }),
+        },
       );
+      assert.equal(reference.status, 'compiled');
+      const [step] = reference.status === 'compiled' ? reference.steps : [];
+      assert.equal(
+        JSON.stringify(step!.release),
+        JSON.stringify(steps.at(-1)!.release),
+        'the release bytes differ between the reference and the fast path',
+      );
+      assert.deepEqual(step, steps.at(-1));
     },
   );
 });

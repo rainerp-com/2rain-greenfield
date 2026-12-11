@@ -165,7 +165,7 @@ function draftingTool(
       '- A calculated display needs its own draft. If a request combines it with another patch, report missingCapability "calculated displays in a grouped draft".',
       '- Validation needs its own draft. If a request combines validation with another patch, report missingCapability "validation in a grouped draft".',
       '- Action permission patches need their own draft. If a request combines one with any other patch, report missingCapability "action permission changes in a grouped draft".',
-      `- A link added to a record type that already exists must be optional (records saved before it keep it empty and cannot be given it yet); for a required one report missingCapability "${REQUIRED_LINK_LATER_CAPABILITY}"; for a link on a built-in record type or on the lines of an existing line table report missingCapability "${ADD_LINK_LATER_CAPABILITY}".`,
+      `- A link added to a record type that already exists must be optional (records saved before it keep it empty and cannot be given it yet); for a required one report missingCapability "${REQUIRED_LINK_LATER_CAPABILITY}"; the lines of a line table the owner built take an optional later link the same way; for a link on a built-in record type report missingCapability "${ADD_LINK_LATER_CAPABILITY}".`,
       '- If any requested part needs an unsupported capability, call the tool with {kind: "unsupported", missingCapability: "<name the exact missing capability>"}. Never omit or approximate part of a request.',
       '- Draft exactly what the person asked for: add no board, view, card, field, link or lifecycle they did not ask for.',
       '- Write labels the way the person would read them, with an initial capital.',
@@ -584,6 +584,10 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             ),
             ...(list.savedView.mine ?? []).map(
               (link) => `  Mine link ${link.field} "${link.label}"`,
+            ),
+            ...(list.savedView.charges ?? []).map(
+              (charge) =>
+                `  Running charge plan ${charge.plan} "${charge.label}"`,
             ),
           ]
         : [],

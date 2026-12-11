@@ -38,6 +38,11 @@ export const BILLING_ADVANCE_TIME_READER = 59;
  * every role as before keeps its bytes and reader. Rung 60, assigned at
  * TRAIN-AE (57-59 are BILLING-1 s3a-ii-b/c and WORKFLOW-3 s1b). */
 export const BILLING_ROLE_SOURCE_READER = 60;
+/** RUNNING-CHARGE: a declared List shows a running charge column, read per row
+ * through a bound plan's quote query after paging. An older reader would show
+ * the quote's raw explanation or drop the column. Provisional: renumbered at
+ * merge (node scripts/renumber-rungs.mjs). */
+export const RUNNING_CHARGE_SURFACE_READER = 107;
 /** Cumulative meter readings on the billed record beside an interval or
  * service-use source (BILLING-G8): time and metered use on one plan. Rung 59
  * refuses the key, and so does rung 60, so a plan that declares it takes its

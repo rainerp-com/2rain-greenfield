@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "packet": "RUNNING-CHARGE-1",
+  "entries": [
+    {
+      "name": "running-charge-quote-grant",
+      "claim": "A viewer without the plan's quote grant never gets the running charge column (silent harm: a price leak, or a zero read as a charge). The probe judges the column under a grant other than the viewer's quote grant (the list's read grant, which every list reader holds).",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "      (await this.previewEligibility(view, quote.queryId, input.company)) !==",
+      "replacement": "      (await this.previewEligibility(view, listQuery.queryId, input.company)) !==",
+      "test": {
+        "files": ["test/postgres/billing-running-charge.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-running-charge.test.ts",
+          "name": "hidden without the quote grant: withheld, never zero, and not on the page",
+          "expected": "a viewer without the quote grant must not get the column"
+        }
+      ]
+    },
+    {
+      "name": "running-charge-row-company",
+      "claim": "Option A reads a page's running charges once (one read snapshot, one grant set, one terms check), but each row's record is still read in the page's company: a row of another company is a blank cell, never a charge (silent harm: a crossed company boundary on a money read). The probe drops the per-row company predicate of the record read, so the page's quote decision stands for every row.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    `${column} = ANY(${parameter(values, [...readScope.legalEntityIds])}::uuid[])`,",
+      "replacement": "    'TRUE',",
+      "test": {
+        "files": ["test/postgres/billing-running-charge.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-running-charge.test.ts",
+          "name": "a row of another company is blank on the page; the others still show their own charge",
+          "expected": "a row of another company must be blank"
+        }
+      ]
+    },
+    {
+      "name": "running-charge-terms-key",
+      "claim": "Option A reads a page's quote terms in one call (platform.billing_quote_terms_page) and hands each row its own customer's terms: a row never gets another customer's prices (silent harm: a wrong amount from another customer's rate table). The probe keys the batched result map by the next row's customer, so every row of a many-row page gets another customer's terms.",
+      "file": "packages/postgres-provider/src/billing-quote.ts",
+      "original": "        result.rows.map(({ customer, ...terms }) => [customer, terms]),",
+      "replacement": "        result.rows.map(({ customer, ...terms }, i, all) => [all[(i + 1) % all.length]!.customer, terms]),",
+      "test": {
+        "files": ["test/postgres/billing-running-charge.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-running-charge.test.ts",
+          "name": "the page’s numbers are the single quote’s and Generate’s, row by row",
+          "expected": "the page must show the single quote’s charge"
+        }
+      ]
+    }
+  ]
+}

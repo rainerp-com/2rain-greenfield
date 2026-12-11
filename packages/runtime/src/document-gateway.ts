@@ -187,6 +187,13 @@ export interface RecordSignatureLine {
   readonly fileName: string;
   readonly changedSince: boolean;
   readonly canVoid: boolean;
+  /** S2: the consent revision this line's obligation is under. */
+  readonly consentRevision?: number;
+  /**
+   * S2: the obligation was requested under the live release and fence and a
+   * live sign grant for its pointer exists, to the record's contact now.
+   */
+  readonly invitationLive?: boolean;
   readonly outcomes: readonly RecordSignatureOutcome[];
 }
 export interface RecordSignatures {

@@ -120,6 +120,7 @@ export {
 } from './schemas.js';
 export {
   canonicalAuthoredProjection,
+  canonicalizeNormalized,
   normalizeApplicationPackage,
   parseAuthoredApplicationPackageJson,
   parseNormalizedApplicationPackageJson,
@@ -174,6 +175,8 @@ export {
 export {
   canonicalize,
   canonicalizeAndHash,
+  canonicalTextAndHash,
+  COMPILE_REFERENCE_PATH,
   type CanonicalizedContent,
 } from './canonicalize.js';
 export {
@@ -241,7 +244,11 @@ export {
   type DocumentTemplateRevision,
 } from './document-template-schema.js';
 export * from './surface-presentation-schema.js';
-export { listNeedsListFilterReader } from './surface-list.js';
+export {
+  listNeedsListFilterReader,
+  listNeedsRunningChargeReader,
+  RUNNING_CHARGE_PAGE_LIMIT,
+} from './surface-list.js';
 export * from './surface-presentation.js';
 export {
   SurfacePresentationRevisionSchema,

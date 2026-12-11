@@ -70,6 +70,11 @@ import {
   bindValidationAggregate,
   formulaFieldType,
 } from '../../canonical-model/src/formula-validation-bindings.js';
+import {
+  bindLineTotals,
+  decimalOperandType,
+} from '../../canonical-model/src/line-totals.js';
+import type { DisplayDecimalType } from '../../canonical-model/src/calculated-display.js';
 import { resolveValidationPath } from '../../canonical-model/src/formula-validation-path.js';
 import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-validation.js';
 import {
@@ -259,6 +264,14 @@ export interface CustomizationTargets {
       /** LIST-FILTERS: links to the workers a view can read as 'mine'. */
       readonly mine?: readonly {
         readonly field: string;
+        readonly label: string;
+      }[];
+      /**
+       * RUNNING-CHARGE: rate plans bound to this list's record type, whose
+       * quote a view can show per row as "Running charge (before tax)".
+       */
+      readonly charges?: readonly {
+        readonly plan: string;
         readonly label: string;
       }[];
     };
@@ -676,6 +689,62 @@ export function customizationTargets(definition: {
                 ]
               : [];
           });
+          // FAB-GAPS-2: what a division reads, typed as the binder types an
+          // operand: stored-currency money, totals and derived totals too.
+          const bound = bindLineTotals(
+            definition as unknown as Parameters<typeof bindLineTotals>[0],
+          );
+          const totalTypes =
+            bound.status === 'bound'
+              ? bound.binding.totalTypes
+              : new Map<string, DisplayDecimalType>();
+          const ratioOperands = [
+            ...definition.fields.flatMap((field) => {
+              if (
+                (field.entity as Json | undefined)?.targetId !== entityId ||
+                field.lifecycle !== 'active' ||
+                (field.classification !== 'public' &&
+                  field.classification !== 'internal')
+              )
+                return [];
+              const type = decimalOperandType(
+                definition as unknown as Parameters<
+                  typeof decimalOperandType
+                >[0],
+                field as unknown as Parameters<typeof decimalOperandType>[1],
+              );
+              return type
+                ? [
+                    {
+                      fieldId: String(field.fieldId),
+                      label: String(field.label),
+                      valueType: { kind: 'decimal' as const, ...type },
+                      total: false,
+                    },
+                  ]
+                : [];
+            }),
+            ...(
+              [
+                ...(((definition as { rollups?: readonly Json[] }).rollups ??
+                  []) as readonly Json[]),
+                ...(((definition as { derivedTotals?: readonly Json[] })
+                  .derivedTotals ?? []) as readonly Json[]),
+              ] as readonly Json[]
+            ).flatMap((total) => {
+              const type = totalTypes.get(String(total.fieldId));
+              return total.entityId === entityId && type
+                ? [
+                    {
+                      fieldId: String(total.fieldId),
+                      label: String(total.label),
+                      valueType: { kind: 'decimal' as const, ...type },
+                      total: true,
+                    },
+                  ]
+                : [];
+            }),
+          ];
           return fields.length
             ? [
                 {
@@ -683,6 +752,7 @@ export function customizationTargets(definition: {
                   label,
                   operationIds,
                   fields,
+                  ratioOperands,
                   ...(relatedFields.length ? { relatedFields } : {}),
                   ...(totals.length ? { totals } : {}),
                 },
@@ -959,6 +1029,22 @@ export function customizationTargets(definition: {
           ? [{ field: String(column.field), label: String(column.label) }]
           : [];
       });
+      // RUNNING-CHARGE: a plan whose quote reads this list's record type.
+      const plans = (
+        Array.isArray((definition as unknown as Json).billingPlans)
+          ? ((definition as unknown as Json).billingPlans as Json[])
+          : []
+      ).filter((plan) => {
+        const quoteId = (plan.bindings as Json | undefined)?.quoteQueryId;
+        return definition.queries.some(
+          (q) =>
+            q.queryId === quoteId &&
+            (q.sourceEntity as Json).targetId === entity,
+        );
+      });
+      const charges = [...new Set(plans.map((plan) => String(plan.id)))].map(
+        (plan) => ({ plan, label: plan.split(':').pop()! }),
+      );
       return {
         columns,
         label: String(surface.label),
@@ -966,7 +1052,15 @@ export function customizationTargets(definition: {
         ...(((declared?.views as Json[] | undefined)?.filter(
           (view) => view.layout,
         ).length ?? 0) < 8 && visible.length > 0
-          ? { savedView: { columns: visible, filters, choices, mine } }
+          ? {
+              savedView: {
+                columns: visible,
+                filters,
+                choices,
+                mine,
+                ...(charges.length > 0 && { charges }),
+              },
+            }
           : {}),
       };
     })

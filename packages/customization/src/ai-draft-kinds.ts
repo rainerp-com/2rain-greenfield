@@ -268,7 +268,7 @@ export const DRAFTER_KINDS = {
   saveListView: {
     input: member('saveListView'),
     guidance:
-      'A tab on a list from Saved view targets: columns in order including the required record title, sort by at most three sortable columns, filter by at most three of: a declared filter value, a choice or Status value listed under that list (value is the option ID or its exact label), or { field, viewer: "linkedRecord" } for a link listed as mine ("only my jobs"). "Mine" narrows the list for everyone who opens it; it is not a permission. If someone asks to let people see only their own records, say a view only narrows and cannot restrict who may open the list, and offer a mine view instead; if no worker link is listed for the list, propose addLink to People first. Use empty arrays for no sort or no filters.',
+      'A tab on a list from Saved view targets: columns in order including the required record title, sort by at most three sortable columns, filter by at most three of: a declared filter value, a choice or Status value listed under that list (value is the option ID or its exact label), or { field, viewer: "linkedRecord" } for a link listed as mine ("only my jobs"). "Mine" narrows the list for everyone who opens it; it is not a permission. If someone asks to let people see only their own records, say a view only narrows and cannot restrict who may open the list, and offer a mine view instead; if no worker link is listed for the list, propose addLink to People first. To show what a rate plan has charged so far on each row (a running charge), set runningCharge: { plan } to a Running charge plan listed under that list; it is shown only, never posted, and if none is listed say a rate plan must first be bound to that record type. Use empty arrays for no sort or no filters.',
   },
   addMetricCard: {
     input: member('addMetricCard'),
@@ -467,9 +467,9 @@ export const DRAFTER_EXCEPTIONS: Readonly<
   },
   addLinkedStep: {
     since: '2026-12-08',
-    owner: 'LINKED-STEP slice 2',
+    owner: 'LINKED-STEP drafter (after slice 2)',
     reason:
-      'LINKED-STEP slice 1 lands the member by hand. The drafter needs a choice draft over listed actions, their single stored links and the linkable operations of each linked type (rule 10), so the model never names a link or operation ID it was not offered.',
+      'LINKED-STEP slices 1 and 2 land the member by hand (Hand over, then Return). The drafter needs a choice draft over listed actions, their single stored links and the linkable operations of each linked type (rule 10), so the model never names a link or operation ID it was not offered.',
   },
   retireDocumentTemplate: {
     since: '2026-11-21',

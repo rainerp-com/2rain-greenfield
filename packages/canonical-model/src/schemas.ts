@@ -1752,6 +1752,15 @@ const listColumn = z.strictObject({
    * key (ADR-0047 §7).
    */
   overdue: z.strictObject({ view: CanonicalIdSchema }).optional(),
+  /**
+   * RUNNING-CHARGE: the cell is the running charge (before tax) that a bound
+   * rate plan's quote query reads for the row's record, under the viewer's
+   * own grants, after paging. Its `field` is that query's explanation result.
+   * Optional v6 key (ADR-0047 §7).
+   */
+  charge: z
+    .strictObject({ query: compositionReference('queryReference') })
+    .optional(),
 });
 const listFieldValue = z.strictObject({
   field: CanonicalIdSchema,
@@ -3866,10 +3875,14 @@ function collectMixedNodeVersions(
   path: (string | number)[],
   found: { path: (string | number)[] }[],
 ): void {
+  // `path` is one stack pushed and popped around each child; a finding takes
+  // a copy of it.
   if (Array.isArray(value)) {
-    value.forEach((entry, index) =>
-      collectMixedNodeVersions(entry, languageVersion, [...path, index], found),
-    );
+    for (let index = 0; index < value.length; index += 1) {
+      path.push(index);
+      collectMixedNodeVersions(value[index], languageVersion, path, found);
+      path.pop();
+    }
     return;
   }
   if (typeof value !== 'object' || value === null) return;
@@ -3882,7 +3895,9 @@ function collectMixedNodeVersions(
   }
   for (const [key, entry] of Object.entries(record)) {
     if (key === 'schemaVersion') continue;
-    collectMixedNodeVersions(entry, languageVersion, [...path, key], found);
+    path.push(key);
+    collectMixedNodeVersions(entry, languageVersion, path, found);
+    path.pop();
   }
 }
 

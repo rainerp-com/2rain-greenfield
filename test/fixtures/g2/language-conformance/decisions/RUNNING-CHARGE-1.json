@@ -1,0 +1,11 @@
+{
+  "packet": "RUNNING-CHARGE-1",
+  "rationale": {
+    "unobserved": "A List column's running charge (charge.query) is declared by Customize saveListView runningCharge over a bound rate plan. The running-charge unit tests compile it and refuse its invalid shapes, and the billing-running-charge PostgreSQL test reads it per row under the viewer's grants; the shipped first-party application declares none."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].list.columns[].charge.$presence",
+    "authoredLanguage:$.surfaces[].list.columns[].charge.query.kind",
+    "authoredLanguage:$.surfaces[].list.columns[].charge.query.schemaVersion"
+  ]
+}
