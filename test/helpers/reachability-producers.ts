@@ -171,6 +171,7 @@ export const reachabilityProducers = [
     'test/unit/document-match-customize.test.ts',
     'test/unit/match-variance.test.ts',
     'test/unit/clearing-relief.test.ts',
+    'test/unit/open-item-issue-apply.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',

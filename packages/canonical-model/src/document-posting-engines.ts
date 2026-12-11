@@ -9,7 +9,11 @@ import {
   STOCK_RETURN_BINDING_VERSION,
   STOCK_VALUED_BINDING_VERSION,
 } from './document-posting-schema.js';
-import { openItemPostingReaderFloors } from './open-item.js';
+import {
+  declaresIssueApplyContract,
+  ISSUE_APPLY_OPERATION_READER,
+  openItemPostingReaderFloors,
+} from './open-item.js';
 import { hasLineStock, LINE_STOCK_OPERATION_READER } from './line-stock.js';
 import { hasTimeClock, TIME_CLOCK_OPERATION_READER } from './time-clock.js';
 import { hasWorkLog, WORK_LOG_OPERATION_READER } from './work-log.js';
@@ -114,5 +118,9 @@ export function postingOperationReaderFloors(
   // booking state limit (§2.1 reader floor 3).
   if (hasBookingStateLimit(revision))
     declared.push(BOOKING_STATE_LIMIT_OPERATION_READER);
+  // ACCT-DOC-CORE: a runtime below rung 109 would issue without the
+  // application or post a declared stock line to expense.
+  if (declaresIssueApplyContract(revision))
+    declared.push(ISSUE_APPLY_OPERATION_READER);
   return declared.length ? [Math.max(...declared, ...floors)] : floors;
 }

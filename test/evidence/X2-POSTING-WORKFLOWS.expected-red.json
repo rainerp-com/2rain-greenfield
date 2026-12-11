@@ -5,7 +5,7 @@
     {
       "name": "x2-rollback",
       "claim": "A late refused issue leaves neither a transition nor a run.",
-      "file": "db/migrations/0083_ledger_open_item_post.sql",
+      "file": "db/migrations/0141_open_item_issue_apply.sql",
       "original": "RAISE EXCEPTION 'openItemPost.missingDisposition';",
       "replacement": "RETURN NULL;",
       "test": {
@@ -40,8 +40,8 @@
       "name": "x2-v2",
       "claim": "The shared item update also records a posting v2 issue.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "        for (const move of moves)",
-      "replacement": "        for (const move of binding.bindingVersion === 'openItem.issue/v2' ? [] : moves)",
+      "original": "        for (const move of netMoves(moves))",
+      "replacement": "        for (const move of binding.bindingVersion === 'openItem.issue/v2' ? [] : netMoves(moves))",
       "test": {
         "files": ["test/postgres/workflow-engine-transition.test.ts"]
       },

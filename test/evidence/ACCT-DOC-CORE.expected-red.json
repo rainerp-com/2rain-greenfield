@@ -1,0 +1,376 @@
+{
+  "version": 1,
+  "packet": "ACCT-DOC-CORE",
+  "entries": [
+    {
+      "name": "acct-doc-core-one-end-alone",
+      "claim": "Neither end of an issue-with-application commits alone: the issue leg commits only with its application stored live for the issued total.",
+      "file": "db/migrations/0141_open_item_issue_apply.sql",
+      "original": "RAISE EXCEPTION 'openItemPost.applicationMissing';",
+      "replacement": "PERFORM NULL;",
+      "test": {
+        "files": ["test/postgres/open-item-issue-apply.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: neither end commits alone",
+          "expected": "one end committed alone"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: neither end commits alone",
+          "expected": "one end committed alone"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: the commit check ties the application to the target and ID the person confirmed",
+          "expected": "the commit check accepted an application to a target the person did not confirm"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: the commit check ties the application to the target and ID the person confirmed",
+          "expected": "the commit check accepted an application to a target the person did not confirm"
+        }
+      ]
+    },
+    {
+      "name": "acct-doc-core-replay",
+      "claim": "A replayed confirmation returns the first receipt and makes no second entry or application.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "        idempotencyKey: request.idempotencyKey,",
+      "replacement": "        idempotencyKey: randomUUID(),",
+      "test": {
+        "files": ["test/postgres/open-item-issue-apply.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: one confirmation issues and applies with one entry, one grant per leg, and a replay returns the first receipt",
+          "expected": "openItem\\.recordChanged"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: one confirmation issues and applies with one entry, one grant per leg, and a replay returns the first receipt",
+          "expected": "openItem\\.recordChanged"
+        }
+      ]
+    },
+    {
+      "name": "acct-doc-core-zero-total-void",
+      "claim": "A zero-total item with nothing applied voids and releases the quantities it claimed.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "          stateBefore === states.settled &&",
+      "replacement": "          false &&",
+      "test": {
+        "files": ["test/postgres/open-item-issue-apply.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: a zero-total item voids and releases its claims",
+          "expected": "openItem\\.notOpen"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: a zero-total item voids and releases its claims",
+          "expected": "openItem\\.notOpen"
+        }
+      ]
+    },
+    {
+      "name": "acct-doc-core-stock-line-expense",
+      "claim": "A stock line, in a company enrolled in stock accounting, refuses every expense counter by name, in both directions.",
+      "file": "db/migrations/0141_open_item_issue_apply.sql",
+      "original": "    IF account_role IS NOT NULL THEN RAISE EXCEPTION 'openItemPost.stockLineExpense: %',account_role; END IF; END IF;",
+      "replacement": "    IF account_role IS NOT NULL THEN PERFORM account_role; END IF; END IF;",
+      "test": {
+        "files": ["test/postgres/open-item-issue-apply.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: a stock line in an enrolled company refuses every expense counter by name",
+          "expected": "a stock line posted to expense in an enrolled company"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: a stock line in an enrolled company refuses every expense counter by name",
+          "expected": "a stock line posted to expense in an enrolled company"
+        }
+      ]
+    },
+    {
+      "name": "acct-doc-core-zero-total-issue-apply",
+      "claim": "A zero-total issue-with-application refuses openItem.amountInvalid before any write: no number, entry, disposition or application.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "    if (units(prepared.arguments.total, binding.issue.item.scale) === 0n)",
+      "replacement": "    if (false)",
+      "test": {
+        "files": ["test/postgres/open-item-issue-apply.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: a zero-total issue-with-application refuses openItem.amountInvalid and draws nothing",
+          "expected": "a zero-total issue-with-application did not refuse openItem\\.amountInvalid"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: a zero-total issue-with-application refuses openItem.amountInvalid and draws nothing",
+          "expected": "a zero-total issue-with-application did not refuse openItem\\.amountInvalid"
+        }
+      ]
+    },
+    {
+      "name": "acct-doc-core-leg-consumed",
+      "claim": "The apply leg of an issue-with-application is consumed under the issue's invocation; without it every combined confirmation refuses openItemPost.legMissing at commit.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "            'SELECT platform.open_item_consume_leg($1,$2,$3,$4,$5,$6,$7,$8,$9)',",
+      "replacement": "            'SELECT $1::uuid,$2::uuid,$3::text,$4::uuid,$5::bigint,$6::text,$7::uuid,$8::jsonb,$9::text',",
+      "test": {
+        "files": ["test/postgres/open-item-issue-apply.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: one confirmation issues and applies with one entry, one grant per leg, and a replay returns the first receipt",
+          "expected": "openItemPost\\.legMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: neither end commits alone",
+          "expected": "one end committed alone"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: the commit check ties the application to the target and ID the person confirmed",
+          "expected": "openItemPost\\.legMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: a combined confirmation locks its target before the journal writer",
+          "expected": "openItemPost\\.legMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: inherited controls hold on the combined path (closed period, apply bound, company wall, void mirror)",
+          "expected": "openItemPost\\.legMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: a zero-total item voids and releases its claims",
+          "expected": "openItemPost\\.legMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: one confirmation issues and applies with one entry, one grant per leg, and a replay returns the first receipt",
+          "expected": "openItemPost\\.legMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: neither end commits alone",
+          "expected": "one end committed alone"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: the commit check ties the application to the target and ID the person confirmed",
+          "expected": "openItemPost\\.legMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: a combined confirmation locks its target before the journal writer",
+          "expected": "openItemPost\\.legMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: inherited controls hold on the combined path (closed period, apply bound, company wall, void mirror)",
+          "expected": "openItemPost\\.legMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: a zero-total item voids and releases its claims",
+          "expected": "openItemPost\\.legMissing"
+        }
+      ]
+    },
+    {
+      "name": "acct-doc-core-leg-missing",
+      "claim": "An issue leg whose apply leg was never consumed does not commit (openItemPost.legMissing).",
+      "file": "db/migrations/0141_open_item_issue_apply.sql",
+      "original": "    RAISE EXCEPTION 'openItemPost.legMissing'; END IF;",
+      "replacement": "    PERFORM NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/open-item-issue-apply.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: an issue leg whose apply leg was never consumed refuses openItemPost.legMissing",
+          "expected": "an issue leg committed without its apply leg"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: an issue leg whose apply leg was never consumed refuses openItemPost.legMissing",
+          "expected": "an issue leg committed without its apply leg"
+        }
+      ]
+    },
+    {
+      "name": "acct-doc-core-lead-transaction",
+      "claim": "platform.open_item_consume_leg consumes a leg only under a lead consumed in the same transaction.",
+      "file": "db/migrations/0141_open_item_issue_apply.sql",
+      "original": "  IF NOT FOUND OR lead.consumed_xact IS DISTINCT FROM pg_current_xact_id()",
+      "replacement": "  IF NOT FOUND",
+      "test": {
+        "files": ["test/postgres/open-item-issue-apply.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "platform.open_item_consume_leg refuses a leg without its lead’s transaction, operation or person",
+          "expected": "a leg was consumed with lead from an earlier transaction"
+        }
+      ]
+    },
+    {
+      "name": "acct-doc-core-confirmed-application",
+      "claim": "The commit check ties the stored application to the target and application ID the person confirmed.",
+      "file": "db/migrations/0141_open_item_issue_apply.sql",
+      "original": "     OR issue.input#>'{arguments,application}' IS DISTINCT FROM jsonb_build_object('applicationId',line->'applicationId','target',line->'target') THEN",
+      "replacement": "     OR false THEN",
+      "test": {
+        "files": ["test/postgres/open-item-issue-apply.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: the commit check ties the application to the target and ID the person confirmed",
+          "expected": "the commit check accepted an application to a target the person did not confirm"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: the commit check ties the application to the target and ID the person confirmed",
+          "expected": "the commit check accepted an application to a target the person did not confirm"
+        }
+      ]
+    },
+    {
+      "name": "acct-doc-core-lock-order",
+      "claim": "A combined confirmation locks its target row before the journal writer's counter, as every other posting path.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "        await this.#lock(client, request, end.item, prepared.company, end.id);",
+      "replacement": "        await Promise.resolve(end.id);",
+      "test": {
+        "files": ["test/postgres/open-item-issue-apply.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: a combined confirmation locks its target before the journal writer",
+          "expected": "the combined confirmation held the journal counter while it waited for its target"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: a combined confirmation locks its target before the journal writer",
+          "expected": "the combined confirmation held the journal counter while it waited for its target"
+        }
+      ]
+    },
+    {
+      "name": "acct-doc-core-declared-move",
+      "claim": "The combined operation declares the one move it performs on its source, draft -> settled.",
+      "file": "packages/canonical-model/src/engine-transition-moves.ts",
+      "original": "        ...itemMoves(operation.operationId, binding.apply.source, [\n          ['draft', 'settled'],",
+      "replacement": "        ...itemMoves(operation.operationId, binding.apply.source, [\n          ['draft', 'open'], ['open', 'settled'],",
+      "test": {
+        "files": ["test/unit/workflow-triggers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/workflow-triggers.test.ts",
+          "name": "an issue-with-application declares the one move it performs on its source, draft -> settled",
+          "expected": "the combined operation declares a move it does not perform"
+        }
+      ]
+    },
+    {
+      "name": "acct-doc-core-direction-recheck",
+      "claim": "The run-time direction recheck covers the combined binding's apply leg.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "    const moved = isOpenItemIssueApply(binding)",
+      "replacement": "    const moved = false",
+      "test": {
+        "files": ["test/unit/open-item-issue-apply.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-issue-apply.test.ts",
+          "name": "the run-time direction recheck covers the combined binding’s apply leg",
+          "expected": "a combined confirmation applied across directions at run time"
+        }
+      ]
+    },
+    {
+      "name": "acct-doc-core-r5-stocked-item",
+      "claim": "R5: in an enrolled company a line naming an item is a stock line whatever its flag (one shared function), so it refuses an expense counter.",
+      "file": "db/migrations/0141_open_item_issue_apply.sql",
+      "original": "      OR (line->>'item' IS NOT NULL AND (line->'nonStock' IS DISTINCT FROM 'true'::jsonb",
+      "replacement": "      OR (false AND (line->'nonStock' IS DISTINCT FROM 'true'::jsonb",
+      "test": {
+        "files": ["test/postgres/open-item-issue-apply.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: a stock line in an enrolled company refuses every expense counter by name",
+          "expected": "a stocked item on an unflagged line posted to expense"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: a stock line in an enrolled company refuses every expense counter by name",
+          "expected": "a stocked item on an unflagged line posted to expense"
+        }
+      ]
+    },
+    {
+      "name": "acct-doc-core-undeclared-facts",
+      "claim": "A posting rule without stockLines reads no item or receipt key: facts and plan digests are unchanged.",
+      "file": "db/migrations/0141_open_item_issue_apply.sql",
+      "original": "      || CASE WHEN $12::text IS NULL THEN ''{}''::jsonb ELSE",
+      "replacement": "      || CASE WHEN false THEN ''{}''::jsonb ELSE",
+      "test": {
+        "files": ["test/postgres/open-item-issue-apply.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: a stock line in an enrolled company refuses every expense counter by name",
+          "expected": "an undeclared stock lines member changed the posting facts"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: a stock line in an enrolled company refuses every expense counter by name",
+          "expected": "an undeclared stock lines member changed the posting facts"
+        }
+      ]
+    },
+    {
+      "name": "acct-doc-core-stock-lines-floor",
+      "claim": "A release declaring stockLines is refused by a runtime below the ACCT-DOC-CORE operation reader.",
+      "file": "packages/canonical-model/src/open-item.ts",
+      "original": "              rule.counterRole.stockLines !== undefined),",
+      "replacement": "              false),",
+      "test": {
+        "files": ["test/unit/open-item-issue-apply.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-issue-apply.test.ts",
+          "name": "a release declaring only stock lines is refused by a runtime below reader 109",
+          "expected": "a release declaring stock lines is served below reader 109"
+        }
+      ]
+    }
+  ]
+}

@@ -64,6 +64,37 @@ export const CARD_COLLECTION_OPERATION_READER = 38;
 export const OPEN_ITEM_POSTING_READER = 15;
 export const MAPPED_POSTING_OPERATION_READER = 24;
 export const PAYABLE_POSTING_OPERATION_READER = 25;
+/**
+ * ACCT-DOC-CORE: issue-with-application and the declared stock line. A
+ * runtime below this rung would issue without the application or post a
+ * stock line to expense, so a release declaring either is refused below it.
+ */
+export const ISSUE_APPLY_OPERATION_READER = 109;
+export const ISSUE_APPLY_BINDING_VERSION = 'openItem.issueApply/v1' as const;
+
+/**
+ * True when the definition declares an ACCT-DOC-CORE contract: issue with
+ * application, the stock line flag, or the stock lines member.
+ */
+export function declaresIssueApplyContract(definition: unknown): boolean {
+  return (
+    isRecord(definition) &&
+    ((Array.isArray(definition.openItemApplications) &&
+      definition.openItemApplications.some(
+        (application) =>
+          isRecord(application) &&
+          application.issueWithApplication !== undefined,
+      )) ||
+      (Array.isArray(definition.openItemPostings) &&
+        definition.openItemPostings.some(
+          (rule) =>
+            isRecord(rule) &&
+            isRecord(rule.counterRole) &&
+            (rule.counterRole.stockLineFieldId !== undefined ||
+              rule.counterRole.stockLines !== undefined),
+        )))
+  );
+}
 export const LEDGER_MAP_PUT_CAPABILITY =
   'northstar.ledger:capability.ledger_map_put';
 
@@ -255,19 +286,29 @@ const applicationBinding = z.strictObject({
   amountFieldId: id,
 });
 
+const issueV1 = z.strictObject({
+  bindingVersion: z.literal('openItem.issue/v1'),
+  item: itemBinding,
+  // TAX-2: the document's tax block, read by operation reader 14.
+  tax: DocumentTaxBinding.optional(),
+});
+const issueV2 = z.strictObject({
+  bindingVersion: z.literal('openItem.issue/v2'),
+  item: itemBinding,
+  tax: DocumentTaxBinding.optional(),
+});
+const applyEnds = {
+  application: applicationBinding,
+  source: itemBinding,
+  target: itemBinding,
+  sourceLedger: ledger,
+  targetLedger: ledger,
+};
+
 /** The compiled key an issue, apply, void or unapply operation carries. */
 export const OpenItemOperationBinding = z.discriminatedUnion('bindingVersion', [
-  z.strictObject({
-    bindingVersion: z.literal('openItem.issue/v1'),
-    item: itemBinding,
-    // TAX-2: the document's tax block, read by operation reader 14.
-    tax: DocumentTaxBinding.optional(),
-  }),
-  z.strictObject({
-    bindingVersion: z.literal('openItem.issue/v2'),
-    item: itemBinding,
-    tax: DocumentTaxBinding.optional(),
-  }),
+  issueV1,
+  issueV2,
   z.strictObject({
     bindingVersion: z.literal('openItem.apply/v1'),
     cardCollection: z
@@ -278,11 +319,7 @@ export const OpenItemOperationBinding = z.discriminatedUnion('bindingVersion', [
         invoiceRead: id,
       })
       .optional(),
-    application: applicationBinding,
-    source: itemBinding,
-    target: itemBinding,
-    sourceLedger: ledger,
-    targetLedger: ledger,
+    ...applyEnds,
   }),
   z.strictObject({
     bindingVersion: z.literal('openItem.void/v1'),
@@ -291,11 +328,19 @@ export const OpenItemOperationBinding = z.discriminatedUnion('bindingVersion', [
   }),
   z.strictObject({
     bindingVersion: z.literal('openItem.unapply/v1'),
-    application: applicationBinding,
-    source: itemBinding,
-    target: itemBinding,
-    sourceLedger: ledger,
-    targetLedger: ledger,
+    ...applyEnds,
+  }),
+  // ACCT-DOC-CORE: issue the source and apply its whole total to one target,
+  // one confirmation and one grant per leg. Each leg is the ordinary binding
+  // of its capability, so the poster and the deferred checks read a leg as
+  // they read that capability's own operation (operation reader 109).
+  z.strictObject({
+    bindingVersion: z.literal(ISSUE_APPLY_BINDING_VERSION),
+    issue: z.discriminatedUnion('bindingVersion', [issueV1, issueV2]),
+    apply: z.strictObject({
+      bindingVersion: z.literal('openItem.apply/v1'),
+      ...applyEnds,
+    }),
   }),
 ]);
 /** The capability each binding version is executed by. */
@@ -307,8 +352,18 @@ export const OPEN_ITEM_BINDING_CAPABILITY: Readonly<
   'openItem.apply/v1': OPEN_ITEM_APPLY_CAPABILITY,
   'openItem.void/v1': OPEN_ITEM_VOID_CAPABILITY,
   'openItem.unapply/v1': OPEN_ITEM_UNAPPLY_CAPABILITY,
+  [ISSUE_APPLY_BINDING_VERSION]: OPEN_ITEM_ISSUE_CAPABILITY,
 });
 export type OpenItemOperationBinding = z.infer<typeof OpenItemOperationBinding>;
+
+export function isOpenItemIssueApply(
+  binding: OpenItemOperationBinding | undefined,
+): binding is Extract<
+  OpenItemOperationBinding,
+  { bindingVersion: typeof ISSUE_APPLY_BINDING_VERSION }
+> {
+  return binding?.bindingVersion === ISSUE_APPLY_BINDING_VERSION;
+}
 
 export function isOpenItemIssue(
   binding: OpenItemOperationBinding | undefined,
@@ -628,6 +683,48 @@ export function bindOpenItems(
       )
         return reject(
           'The line role must be a stored text field of the item’s own lines.',
+        );
+    }
+    if (role.stockLineFieldId) {
+      const source =
+        item.lines &&
+        relations.get(item.lines.relationId)?.sourceEntity.targetId;
+      if (
+        !source ||
+        fieldOf(source, role.stockLineFieldId)?.fieldType.kind !==
+          'booleanFieldType'
+      )
+        return reject(
+          'The stock line flag must be a stored yes/no field of the item’s own lines.',
+        );
+    }
+    if (role.stockLines) {
+      // BILL-CLAIM amendment 1: the item and receipt are the lines' own
+      // reference links, the quantity a stored decimal of the lines.
+      const source =
+        item.lines &&
+        relations.get(item.lines.relationId)?.sourceEntity.targetId;
+      const link = (relationId: string) => {
+        const relation = relations.get(relationId);
+        return (
+          relation !== undefined &&
+          relation.lifecycle === 'active' &&
+          relation.ownership !== 'parentScopedChild' &&
+          relation.sourceEntity.targetId === source
+        );
+      };
+      const { itemFieldId, quantityFieldId, receiptLink } = role.stockLines;
+      if (
+        !source ||
+        !link(itemFieldId) ||
+        !link(receiptLink) ||
+        itemFieldId === receiptLink ||
+        fieldOf(source, quantityFieldId)?.fieldType.kind !==
+          'exactDecimalFieldType' ||
+        computed.has(quantityFieldId)
+      )
+        return reject(
+          'Stock lines name the item’s own lines’ item link, receipt link and stored quantity.',
         );
     }
   }
@@ -1132,6 +1229,28 @@ export function bindOpenItems(
         );
       claimed.add(application.unapplyOperationId);
     }
+    if (application.issueWithApplication !== undefined) {
+      const combined = application.issueWithApplication.operationId;
+      const sourceIssue = items.find(
+        (candidate) => candidate.entityId === source.entityId,
+      )?.issue.operationId;
+      if (
+        !capabilityOperation(
+          combined,
+          OPEN_ITEM_ISSUE_CAPABILITY,
+          source.entityId,
+        ) ||
+        claimed.has(combined) ||
+        combined === sourceIssue ||
+        operationBindings.has(combined)
+      )
+        return refuse(
+          path,
+          combined,
+          'Issue with application is its own active, person-confirmed open-item issue operation that reads the source back.',
+        );
+      claimed.add(combined);
+    }
     pending.push({ application, source, target });
   }
   // Each item type's ledger: every application type naming it at one end.
@@ -1197,6 +1316,38 @@ export function bindOpenItems(
       entityId,
       new Set([...(protectedFields.get(entityId) ?? []), tax.taxTotalFieldId]),
     );
+  }
+  // ACCT-DOC-CORE: each leg is its capability's own binding, read after TAX-2
+  // so the issue leg carries the source's tax block.
+  for (const { application, source, target } of pending) {
+    if (application.issueWithApplication === undefined) continue;
+    const sourceIssue = items.find(
+      (candidate) => candidate.entityId === source.entityId,
+    )!.issue.operationId;
+    const issue = operationBindings.get(sourceIssue);
+    if (!isOpenItemIssue(issue))
+      return refuse(
+        '$.openItemApplications',
+        application.issueWithApplication.operationId,
+        'Issue with application needs the source type’s own issue.',
+      );
+    operationBindings.set(application.issueWithApplication.operationId, {
+      bindingVersion: ISSUE_APPLY_BINDING_VERSION,
+      issue,
+      apply: {
+        bindingVersion: 'openItem.apply/v1',
+        application: {
+          entityId: application.entityId,
+          sourceRelationId: application.sourceRelationId,
+          targetRelationId: application.targetRelationId,
+          amountFieldId: application.amountFieldId,
+        },
+        source,
+        target,
+        sourceLedger: ledgerOf(source.entityId),
+        targetLedger: ledgerOf(target.entityId),
+      },
+    });
   }
   const collectionReceipts = new Set<string>();
   for (const declaration of v6.cardCollections ?? []) {

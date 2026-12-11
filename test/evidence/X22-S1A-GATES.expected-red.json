@@ -5,7 +5,7 @@
     {
       "name": "x22-bill-counters",
       "claim": "SQL refuses both direct payable counters even if a declaration permits them.",
-      "file": "db/migrations/0103_ledger_stock_gates.sql",
+      "file": "db/migrations/0141_open_item_issue_apply.sql",
       "original": "IF payable AND EXISTS (SELECT FROM jsonb_array_elements(facts->'lines') l",
       "replacement": "IF false AND payable AND EXISTS (SELECT FROM jsonb_array_elements(facts->'lines') l",
       "test": {

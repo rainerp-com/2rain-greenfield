@@ -3,6 +3,7 @@ import { DOCUMENT_POSTING_ENGINES } from './document-posting-engines.js';
 import type { EngineFactMove } from './engine-facts.js';
 import {
   isOpenItemIssue,
+  isOpenItemIssueApply,
   OpenItemOperationBinding,
   OPEN_ITEM_BINDING_CAPABILITY,
   type OpenItemTypeBinding,
@@ -84,7 +85,24 @@ export function engineTransitionMoves(
       );
     else if (binding.bindingVersion === 'openItem.void/v1')
       moves.push(
-        ...itemMoves(operation.operationId, binding.item, [['open', 'void']]),
+        ...itemMoves(operation.operationId, binding.item, [
+          ['open', 'void'],
+          // ACCT-DOC-CORE: a zero-total item with nothing applied.
+          ['settled', 'void'],
+        ]),
+      );
+    else if (isOpenItemIssueApply(binding))
+      moves.push(
+        // The source never stays open: one confirmation records the one
+        // move it performs, draft -> settled (netMoves in the executor).
+        ...itemMoves(operation.operationId, binding.apply.source, [
+          ['draft', 'settled'],
+        ]),
+        ...itemMoves(operation.operationId, binding.apply.target, [
+          ['open', 'partiallySettled'],
+          ['open', 'settled'],
+          ['partiallySettled', 'settled'],
+        ]),
       );
     else {
       const pairs: readonly [State, State][] =

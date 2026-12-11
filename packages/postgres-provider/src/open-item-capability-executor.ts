@@ -1,10 +1,11 @@
 import { assertRecordStateMove } from './record-state-move.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import type { PoolClient } from 'pg';
 
 import {
   isOpenItemIssue,
+  isOpenItemIssueApply,
   OPEN_ITEM_APPLY_CAPABILITY,
   OPEN_ITEM_EVENT_SCHEMA_VERSION,
   OPEN_ITEM_ISSUE_CAPABILITY,
@@ -107,6 +108,33 @@ type Bound<V extends Version> = Extract<
   OpenItemOperationBinding,
   { bindingVersion: V }
 >;
+
+/**
+ * ACCT-DOC-CORE: the apply leg's grant of an issue-with-application, derived
+ * from the person's one confirmation, so a replay attests the same leg.
+ */
+export function applyLegGrant(grant: string): string {
+  const hex = createHash('sha256')
+    .update(`northstar.openitem:leg.apply:${grant}`)
+    .digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+/**
+ * One move per record, from its first state to its last: an
+ * issue-with-application moves its source draft -> open -> settled in one
+ * command, and only the last state is stored (as a zero issue records
+ * draft -> settled). A single-move command is unchanged.
+ */
+function netMoves(moves: readonly ItemMove[]): ItemMove[] {
+  const merged = new Map<string, ItemMove>();
+  for (const move of moves) {
+    const key = `${move.entity.entityId}:${move.recordId}`;
+    const first = merged.get(key);
+    merged.set(key, first ? { ...first, to: move.to } : move);
+  }
+  return [...merged.values()].filter((move) => move.from !== move.to);
+}
 
 const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -283,7 +311,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     if (
       !binding ||
       (this.kind === 'issue'
-        ? !isOpenItemIssue(binding)
+        ? !isOpenItemIssue(binding) && !isOpenItemIssueApply(binding)
         : binding.bindingVersion !== VERSION[this.kind]) ||
       request.definition.effect.capability.targetId !== this.capabilityId ||
       request.readBackDefinition.queryType !== 'get' ||
@@ -325,6 +353,45 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         return refused('openItem.duplicateLine');
       source = binding.source;
       readBackEntityId = binding.application.entityId;
+    } else if (isOpenItemIssueApply(binding)) {
+      // ACCT-DOC-CORE: the issue's own arguments plus the one application.
+      const issue = binding.issue;
+      const lines = issue.item.lines !== undefined;
+      const application = args.application;
+      if (
+        Object.keys(args).some(
+          (key) =>
+            ![
+              'total',
+              'application',
+              ...(lines ? ['lineSetDigest'] : []),
+              ...(issue.bindingVersion === 'openItem.issue/v2'
+                ? ['postingDigest']
+                : []),
+            ].includes(key),
+        ) ||
+        typeof args.total !== 'string' ||
+        !AMOUNT.test(args.total) ||
+        (lines &&
+          (typeof args.lineSetDigest !== 'string' ||
+            !DIGEST.test(args.lineSetDigest))) ||
+        !object(application) ||
+        Object.keys(application).length !== 2 ||
+        typeof application.applicationId !== 'string' ||
+        !UUID.test(application.applicationId) ||
+        typeof application.target !== 'string' ||
+        !UUID.test(application.target)
+      )
+        return refused();
+      applications = [
+        Object.freeze({
+          applicationId: application.applicationId,
+          target: application.target,
+          amount: args.total,
+        }),
+      ];
+      source = issue.item;
+      readBackEntityId = issue.item.entityId;
     } else if (isOpenItemIssue(binding)) {
       const lines = binding.item.lines !== undefined;
       if (
@@ -388,13 +455,18 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       return refused();
     // Amendment 4 at run time too: amounts move within one direction, from
     // a credit-side item to a debit-side one. Decided on the binding alone,
-    // before any record is read.
+    // before any record is read; the combined binding's apply leg included.
+    const moved = isOpenItemIssueApply(binding)
+      ? binding.apply
+      : binding.bindingVersion === 'openItem.apply/v1' ||
+          binding.bindingVersion === 'openItem.unapply/v1'
+        ? binding
+        : undefined;
     if (
-      (binding.bindingVersion === 'openItem.apply/v1' ||
-        binding.bindingVersion === 'openItem.unapply/v1') &&
-      (binding.source.direction !== binding.target.direction ||
-        binding.source.side !== 'credit' ||
-        binding.target.side !== 'debit')
+      moved &&
+      (moved.source.direction !== moved.target.direction ||
+        moved.source.side !== 'credit' ||
+        moved.target.side !== 'debit')
     )
       return refused('openItem.directionMismatch');
     // The company is the STORED company of the source and of every target,
@@ -456,9 +528,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             )
               return refused('openItem.companyMismatch');
           }
-          if (binding.bindingVersion === 'openItem.apply/v1') {
+          if (
+            binding.bindingVersion === 'openItem.apply/v1' ||
+            isOpenItemIssueApply(binding)
+          ) {
+            const ends = isOpenItemIssueApply(binding)
+              ? binding.apply
+              : binding;
             const targets = await stored(
-              this.#storage.item(binding.target),
+              this.#storage.item(ends.target),
               applications.map((line) => line.target),
             );
             if (targets.length !== applications.length)
@@ -547,8 +625,43 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       ],
     );
     const binding = prepared.binding;
-    const recordType =
-      isOpenItemIssue(binding) || binding.bindingVersion === 'openItem.void/v1'
+    // ACCT-DOC-CORE: one confirmation, one grant per leg. The apply leg is
+    // attested from the same confirmation and consumed under the issue's
+    // invocation; the deferred check refuses either leg alone at commit.
+    const leg = isOpenItemIssueApply(binding)
+      ? {
+          grant: applyLegGrant(grant),
+          input: {
+            recordId: prepared.recordId,
+            expectedRevision: prepared.expectedRevision + 1,
+            arguments: {
+              lines: prepared.applications.map((line) => ({ ...line })),
+            },
+          },
+        }
+      : undefined;
+    if (leg)
+      await this.context.approvalPool.query(
+        'SELECT platform.open_item_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
+        [
+          leg.grant,
+          OPEN_ITEM_APPLY_CAPABILITY,
+          request.context.tenantId,
+          request.context.environmentId,
+          request.context.principalId,
+          human,
+          request.view.release.releaseId,
+          request.view.pointer.fence,
+          request.definition.operationId,
+          request.idempotencyKey,
+          JSON.stringify(leg.input),
+          request.channel,
+        ],
+      );
+    const recordType = isOpenItemIssueApply(binding)
+      ? binding.issue.item.entityId
+      : isOpenItemIssue(binding) ||
+          binding.bindingVersion === 'openItem.void/v1'
         ? binding.item.entityId
         : binding.source.entityId;
     const trust = await new PostgresTrustService(
@@ -586,6 +699,21 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         const invocationId = consumed.rows[0]?.invocation;
         if (typeof invocationId !== 'string' || !UUID.test(invocationId))
           throw new Error('open-item grant consumption returned no invocation');
+        if (leg)
+          await client.query(
+            'SELECT platform.open_item_consume_leg($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+            [
+              leg.grant,
+              grant,
+              OPEN_ITEM_APPLY_CAPABILITY,
+              request.view.release.releaseId,
+              request.view.pointer.fence,
+              request.definition.operationId,
+              request.idempotencyKey,
+              JSON.stringify(leg.input),
+              request.channel,
+            ],
+          );
         // The policy the gateway decided under still holds: its epoch row is
         // held FOR SHARE to commit, so a revoked permission or membership
         // waits behind this write or refuses it.
@@ -604,43 +732,48 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         )
           return refused('openItem.policyChanged');
         const moves: ItemMove[] = [];
-        const applied = isOpenItemIssue(binding)
-          ? await this.#issue(client, request, prepared, binding, grant, moves)
-          : binding.bindingVersion === 'openItem.apply/v1'
-            ? await this.#apply(client, request, prepared, binding, moves)
-            : binding.bindingVersion === 'openItem.void/v1'
-              ? await this.#void(
-                  client,
-                  request,
-                  prepared,
-                  binding,
-                  grant,
-                  moves,
-                )
-              : await this.#unapply(client, request, prepared, binding, moves);
+        const applied = isOpenItemIssueApply(binding)
+          ? await this.#issueApply(
+              client,
+              request,
+              prepared,
+              binding,
+              grant,
+              moves,
+            )
+          : isOpenItemIssue(binding)
+            ? await this.#issue(
+                client,
+                request,
+                prepared,
+                binding,
+                grant,
+                moves,
+              )
+            : binding.bindingVersion === 'openItem.apply/v1'
+              ? await this.#apply(client, request, prepared, binding, moves)
+              : binding.bindingVersion === 'openItem.void/v1'
+                ? await this.#void(
+                    client,
+                    request,
+                    prepared,
+                    binding,
+                    grant,
+                    moves,
+                  )
+                : await this.#unapply(
+                    client,
+                    request,
+                    prepared,
+                    binding,
+                    moves,
+                  );
         if (
           isOpenItemIssue(binding) ||
           binding.bindingVersion === 'openItem.void/v1'
-        ) {
-          await client
-            .query('SELECT platform.open_item_post($1,$2,$3,$4)', [
-              grant,
-              request.view.release.releaseId,
-              request.definition.operationId,
-              prepared.recordId,
-            ])
-            .catch((error: unknown) => {
-              if (
-                error instanceof Error &&
-                /^openItemPost\.(previewChanged|unearnedSuppliedLine)$/u.test(
-                  error.message,
-                )
-              )
-                return refused(error.message);
-              throw error;
-            });
-        }
-        for (const move of moves)
+        )
+          await this.#post(client, request, prepared, grant);
+        for (const move of netMoves(moves))
           await recordTransitions(
             client,
             move.entity,
@@ -1224,6 +1357,95 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     );
   }
 
+  /** The core's one posting call for a confirmed issue or void. */
+  async #post(
+    client: PoolClient,
+    request: Execution,
+    prepared: Prepared,
+    grant: string,
+  ): Promise<void> {
+    await client
+      .query('SELECT platform.open_item_post($1,$2,$3,$4)', [
+        grant,
+        request.view.release.releaseId,
+        request.definition.operationId,
+        prepared.recordId,
+      ])
+      .catch((error: unknown) => {
+        if (
+          error instanceof Error &&
+          /^openItemPost\.(previewChanged|unearnedSuppliedLine)$/u.test(
+            error.message,
+          )
+        )
+          return refused(error.message);
+        throw error;
+      });
+  }
+
+  /**
+   * ACCT-DOC-CORE: issue the source, post its one entry, then apply its whole
+   * total to the one target, in this transaction. Lock order, as every other
+   * posting path: the counterparty, then the item rows in apply's sorted
+   * order (source and target), then the journal writer's counter. Applying
+   * writes no entry. A zero total refuses before any write. Any refusal rolls
+   * back both legs.
+   */
+  async #issueApply(
+    client: PoolClient,
+    request: Execution,
+    prepared: Prepared,
+    binding: Bound<'openItem.issueApply/v1'>,
+    grant: string,
+    moves: ItemMove[],
+  ): Promise<Applied> {
+    if (units(prepared.arguments.total, binding.issue.item.scale) === 0n)
+      return refused('openItem.amountInvalid');
+    const source = this.#storage.item(binding.issue.item);
+    const ends = [
+      { id: prepared.recordId, item: source },
+      ...prepared.applications.map((line) => ({
+        id: line.target,
+        item: this.#storage.item(binding.apply.target),
+      })),
+    ].sort((left, right) =>
+      left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
+    );
+    await withModuleRuntimeRole(client, async () => {
+      await this.#counterparty(client, request, source, prepared);
+      for (const end of ends)
+        await this.#lock(client, request, end.item, prepared.company, end.id);
+    });
+    const issued = await this.#issue(
+      client,
+      request,
+      prepared,
+      binding.issue,
+      grant,
+      moves,
+    );
+    await this.#post(client, request, prepared, grant);
+    const applied = await this.#apply(
+      client,
+      request,
+      { ...prepared, expectedRevision: issued.revision },
+      binding.apply,
+      moves,
+    );
+    const after = new Map(
+      applied.changes.map((change) => [change.fieldId, change.after]),
+    );
+    return {
+      revision: applied.revision,
+      changes: issued.changes.map((change) =>
+        after.has(change.fieldId)
+          ? { ...change, after: after.get(change.fieldId)! }
+          : change,
+      ),
+      metadata: { ...issued.metadata, ...applied.metadata },
+    };
+  }
+
   async #issue(
     client: PoolClient,
     request: Execution,
@@ -1725,7 +1947,19 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         return refused('openItem.recordChanged');
       const stateColumn = item.column(binding.item.stateFieldId);
       const balanceColumn = item.column(binding.item.balanceFieldId);
-      if (row[unquote(stateColumn)] !== states.open)
+      // ACCT-DOC-CORE: an item issued at zero is settled with nothing
+      // applied; voiding it releases what it claimed (every declared type).
+      const stateBefore = String(row[unquote(stateColumn)]);
+      if (
+        stateBefore !== states.open &&
+        !(
+          stateBefore === states.settled &&
+          units(
+            row[unquote(item.column(binding.item.totalFieldId))] ?? null,
+            scale,
+          ) === 0n
+        )
+      )
         return refused('openItem.notOpen');
       const applied = units(
         row[unquote(item.column(binding.item.appliedFieldId))] ?? null,
@@ -1771,7 +2005,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           },
           {
             fieldId: binding.item.stateFieldId,
-            before: states.open,
+            before: stateBefore,
             after: states.void,
           },
         ],

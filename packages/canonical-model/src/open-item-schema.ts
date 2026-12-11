@@ -58,6 +58,12 @@ export interface OpenItemApplicationDeclaration {
   readonly applyOperationId: string;
   /** Withdraw application lines of one source: the amounts return. */
   readonly unapplyOperationId?: string | undefined;
+  /**
+   * ACCT-DOC-CORE (opt-in): one person-confirmed operation on the source
+   * that issues it and applies its whole total to one target in the same
+   * transaction. One grant per leg, one journal entry, one application.
+   */
+  readonly issueWithApplication?: { readonly operationId: string } | undefined;
 }
 
 export function postingCounterRole(id: z.ZodType<string>) {
@@ -65,6 +71,27 @@ export function postingCounterRole(id: z.ZodType<string>) {
     defaultRoleId: id,
     allowedRoleIds: z.array(id).min(1).max(32),
     lineRoleFieldId: id.optional(),
+    /**
+     * ACCT-DOC-CORE (opt-in): a yes/no line field that declares the line
+     * stock-moving. In a company enrolled in stock accounting such a line
+     * refuses every expense counter by name.
+     */
+    stockLineFieldId: id.optional(),
+    /**
+     * ACCT-DOC-CORE (BILL-CLAIM amendment 1, opt-in): the line's item and
+     * receipt links and its quantity. In a company enrolled in stock
+     * accounting a line is stock if its flag is true, its receipt link is
+     * set, or it names an item (one shared SQL function decides it, for this
+     * refusal and for the bill's claim admission). `itemFieldId` and
+     * `receiptLink` name the line's own reference relations.
+     */
+    stockLines: z
+      .strictObject({
+        itemFieldId: id,
+        quantityFieldId: id,
+        receiptLink: id,
+      })
+      .optional(),
   });
 }
 
@@ -112,6 +139,9 @@ export function openItemSchemas(canonicalId: z.ZodType<string>) {
       amountFieldId: canonicalId,
       applyOperationId: canonicalId,
       unapplyOperationId: canonicalId.optional(),
+      issueWithApplication: z
+        .strictObject({ operationId: canonicalId })
+        .optional(),
     },
   );
   return {
