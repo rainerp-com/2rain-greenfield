@@ -1,6 +1,6 @@
 # PARTS-FROM-STOCK-S2 — approval and line stock agree in either order; a move (Start, Parts used) takes the lines from stock
 
-Status: STOP (fix round: findings 1-3, 5-7 fixed; finding 4, one transaction, needs the posting kernel: STOP (d))
+Status: STOP (b) only (screen form and drafter entry); STOP (d) resolved by ATOMIC-TASK-S1 (2026-12-11)
 CI tier: pending full
 Critical by content (stock guard); no §4 Critical pathspec, no migration, no rung (strict `lineStock/v1` key). Branch from
 `origin/packet/TRAIN-3` `5ea65f0fd`. MFG-GAPS blocks 9 and 6 (`origin/packet/MFG-AUDIT-1`), read am. 5 and 9.
@@ -40,12 +40,11 @@ Stops: **two** — the screen form and drafter entry; finding 4 (below). Cost (m
 `declareLineStock`'s form and drafter live in CUSTOMIZE-FORMS-1 (reverted on TRAIN-3 `c1b5c1d1c`, alive on its branch);
 building them here duplicates that lane. Recommend: after FORMS-1 lands, this lane adds `take` to `LineStockDraft`.
 
-## STOP (d): finding 4, take and move in one transaction
+## STOP (d): finding 4, take and move in one transaction — resolved by ATOMIC-TASK-S1
 
-The slip's stock post runs in the posting kernel's own transaction (`inventory-posting-service.ts` `#post`, §4 Critical)
-under a grant for the slip operation; its observed-write-set check refuses any write it does not derive, a host move
-included. One transaction needs a kernel design, serialized with the other kernel verticals. Today the move never
-commits without its stock. Owner: (1) design a "post and move" kernel entry (INV-VALUATION lane), or (2) rule stock-first.
+`packet/ATOMIC-TASK-S1` merges this branch (never rebased) and emits a take on the move as ONE `together` Task (take →
+confirm the slip → move) in one transaction; Take and confirm alone are refused on such a record (owner answer A). The
+guard here stays as the backstop. Record: `docs/execution/packets/ATOMIC-TASK-S1.md`.
 
 ## Controls
 

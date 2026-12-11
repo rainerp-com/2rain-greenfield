@@ -12,7 +12,68 @@
         "files": ["test/postgres/atomic-task.test.ts"],
         "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(a) Parts used with 2 hoses: van -2, the order at Parts used, one slip Taken",
+          "expected": "SEMANTIC_OPERATION_EXECUTION_FAILED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(c) Retry with the same key after success replays: one movement set, one receipt",
+          "expected": "SEMANTIC_OPERATION_EXECUTION_FAILED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(k) the same key with another request refuses TASK_KEY_REUSED and changes nothing",
+          "expected": "SEMANTIC_OPERATION_EXECUTION_FAILED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(b) stale revision: the order changed after the review; nothing is kept",
+          "expected": "the van is unchanged"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(b) the move permission is revoked between the review and the confirmation: nothing is kept",
+          "expected": "The input did not match the regular expression \\/SEMANTIC_OPERATION_POL"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(d) a refusal after the attest, then the cause fixed: Retry with the same key succeeds once",
+          "expected": "SEMANTIC_OPERATION_EXECUTION_FAILED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(e) a deadlock (40P01) between steps rolls everything back and retries once",
+          "expected": "SEMANTIC_OPERATION_EXECUTION_FAILED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(g) a slip already waiting from before: the Task confirms it, then moves",
+          "expected": "SEMANTIC_OPERATION_EXECUTION_FAILED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(i) two Tasks on the same stock: one commits, the other is refused whole",
+          "expected": "exactly one Task commits"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(j) the connection dies between steps: nothing is kept, and Retry succeeds once",
+          "expected": "SEMANTIC_OPERATION_EXECUTION_FAILED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(o) Retry after a commit answers Already done before any pre-check, even with a stale grant",
+          "expected": "SEMANTIC_OPERATION_EXECUTION_FAILED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(p) a stock fact write no enlisted posting reported refuses the whole Task",
+          "expected": "The input did not match the regular expression \\/TASK_FOREIGN_STOCK_WRI"
+        }
+      ]
     },
     {
       "name": "atomic-late-stock-lock",
@@ -24,7 +85,13 @@
         "files": ["test/postgres/atomic-task.test.ts"],
         "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(m, n) on a Task connection a stock lock is asserted, never taken; pg_locks sees a negative and a positive key",
+          "expected": "Missing expected rejection\\."
+        }
+      ]
     },
     {
       "name": "atomic-step-receipt-replays",
@@ -36,7 +103,13 @@
         "files": ["test/postgres/atomic-task.test.ts"],
         "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(l) a step key already used outside the Task refuses TASK_STEP_ALREADY_COMMITTED",
+          "expected": "The input did not match the regular expression \\/TASK_STEP_ALREADY_COMM"
+        }
+      ]
     },
     {
       "name": "atomic-step-permission-skipped",
@@ -48,7 +121,13 @@
         "files": ["test/postgres/atomic-task.test.ts"],
         "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(b) the move permission is revoked between the review and the confirmation: nothing is kept",
+          "expected": "The input did not match the regular expression \\/SEMANTIC_OPERATION_POL"
+        }
+      ]
     },
     {
       "name": "atomic-baseline-at-begin",
@@ -60,7 +139,63 @@
         "files": ["test/postgres/atomic-task.test.ts"],
         "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(a) Parts used with 2 hoses: van -2, the order at Parts used, one slip Taken",
+          "expected": "INVENTORY_POSTING_STORAGE_REJECTED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(c) Retry with the same key after success replays: one movement set, one receipt",
+          "expected": "INVENTORY_POSTING_STORAGE_REJECTED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(k) the same key with another request refuses TASK_KEY_REUSED and changes nothing",
+          "expected": "INVENTORY_POSTING_STORAGE_REJECTED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(b) the move permission is revoked between the review and the confirmation: nothing is kept",
+          "expected": "The input did not match the regular expression \\/SEMANTIC_OPERATION_POL"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(d) a refusal after the attest, then the cause fixed: Retry with the same key succeeds once",
+          "expected": "INVENTORY_POSTING_STORAGE_REJECTED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(e) a deadlock (40P01) between steps rolls everything back and retries once",
+          "expected": "INVENTORY_POSTING_STORAGE_REJECTED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(g) a slip already waiting from before: the Task confirms it, then moves",
+          "expected": "INVENTORY_POSTING_STORAGE_REJECTED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(i) two Tasks on the same stock: one commits, the other is refused whole",
+          "expected": "exactly one Task commits"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(j) the connection dies between steps: nothing is kept, and Retry succeeds once",
+          "expected": "INVENTORY_POSTING_STORAGE_REJECTED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(o) Retry after a commit answers Already done before any pre-check, even with a stale grant",
+          "expected": "INVENTORY_POSTING_STORAGE_REJECTED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(p) a stock fact write no enlisted posting reported refuses the whole Task",
+          "expected": "The input did not match the regular expression \\/TASK_FOREIGN_STOCK_WRI"
+        }
+      ]
     },
     {
       "name": "atomic-locks-lost-to-savepoint",
@@ -72,7 +207,68 @@
         "files": ["test/postgres/atomic-task.test.ts"],
         "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(a) Parts used with 2 hoses: van -2, the order at Parts used, one slip Taken",
+          "expected": "TASK_STOCK_NOT_PLANNED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(c) Retry with the same key after success replays: one movement set, one receipt",
+          "expected": "TASK_STOCK_NOT_PLANNED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(k) the same key with another request refuses TASK_KEY_REUSED and changes nothing",
+          "expected": "TASK_STOCK_NOT_PLANNED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(b) the move permission is revoked between the review and the confirmation: nothing is kept",
+          "expected": "The input did not match the regular expression \\/SEMANTIC_OPERATION_POL"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(d) a refusal after the attest, then the cause fixed: Retry with the same key succeeds once",
+          "expected": "TASK_STOCK_NOT_PLANNED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(e) a deadlock (40P01) between steps rolls everything back and retries once",
+          "expected": "TASK_STOCK_NOT_PLANNED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(g) a slip already waiting from before: the Task confirms it, then moves",
+          "expected": "TASK_STOCK_NOT_PLANNED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(i) two Tasks on the same stock: one commits, the other is refused whole",
+          "expected": "exactly one Task commits"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(j) the connection dies between steps: nothing is kept, and Retry succeeds once",
+          "expected": "TASK_STOCK_NOT_PLANNED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(o) Retry after a commit answers Already done before any pre-check, even with a stale grant",
+          "expected": "TASK_STOCK_NOT_PLANNED"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(p) a stock fact write no enlisted posting reported refuses the whole Task",
+          "expected": "The input did not match the regular expression \\/TASK_FOREIGN_STOCK_WRI"
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(m, n) on a Task connection a stock lock is asserted, never taken; pg_locks sees a negative and a positive key",
+          "expected": "The record changed; check and confirm again\\."
+        }
+      ]
     },
     {
       "name": "atomic-reader-ignores-together",
@@ -83,7 +279,13 @@
       "test": {
         "files": ["test/unit/atomic-task.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/unit/atomic-task.test.ts",
+          "name": "a together Task raises the surface reader floor to its rung; the rung is registered once",
+          "expected": "Expected values to be strictly equal:"
+        }
+      ]
     },
     {
       "name": "atomic-slip-ids-not-from-key",
@@ -95,7 +297,13 @@
         "files": ["test/postgres/atomic-task.test.ts"],
         "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(a) Parts used with 2 hoses: van -2, the order at Parts used, one slip Taken",
+          "expected": "Expected values to be strictly equal:"
+        }
+      ]
     },
     {
       "name": "atomic-nothing-to-take-blocks",
@@ -107,7 +315,18 @@
         "files": ["test/postgres/atomic-task.test.ts"],
         "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(g) nothing to take: labour only, the move runs with no stock lock and no slip",
+          "expected": "Nothing on this record is left to take from stock\\."
+        },
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(l) a step key already used outside the Task refuses TASK_STEP_ALREADY_COMMITTED",
+          "expected": "Nothing on this record is left to take from stock\\."
+        }
+      ]
     },
     {
       "name": "atomic-waiting-slip-blocks",
@@ -119,7 +338,13 @@
         "files": ["test/postgres/atomic-task.test.ts"],
         "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(g) a slip already waiting from before: the Task confirms it, then moves",
+          "expected": "LINE_STOCK_DRAFT_REFUSED"
+        }
+      ]
     },
     {
       "name": "atomic-take-alone-on-move-record",
@@ -131,7 +356,13 @@
         "files": ["test/postgres/atomic-task.test.ts"],
         "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(h) Take or confirm alone on a take-on-move record is refused",
+          "expected": "The input did not match the regular expression \\/Use \\.\\*; it takes the p"
+        }
+      ]
     },
     {
       "name": "atomic-receipt-after-precheck",
@@ -143,7 +374,13 @@
         "files": ["test/postgres/atomic-task.test.ts"],
         "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(o) Retry after a commit answers Already done before any pre-check, even with a stale grant",
+          "expected": "SEMANTIC_OPERATION_CONFIRMATION_INVALID"
+        }
+      ]
     },
     {
       "name": "atomic-foreign-fact-write",
@@ -155,7 +392,13 @@
         "files": ["test/postgres/atomic-task.test.ts"],
         "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(p) a stock fact write no enlisted posting reported refuses the whole Task",
+          "expected": "The input did not match the regular expression \\/TASK_FOREIGN_STOCK_WRI"
+        }
+      ]
     },
     {
       "name": "atomic-deadlock-not-retried",
@@ -167,7 +410,13 @@
         "files": ["test/postgres/atomic-task.test.ts"],
         "namePattern": "^ATOMIC-TASK S1: Parts used takes the parts and moves the order together, or does nothing$"
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/atomic-task.test.ts",
+          "name": "(e) a deadlock (40P01) between steps rolls everything back and retries once",
+          "expected": "TASK_STEP_FAILED"
+        }
+      ]
     }
   ]
 }

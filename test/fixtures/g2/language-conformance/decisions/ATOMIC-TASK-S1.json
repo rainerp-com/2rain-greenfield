@@ -1,0 +1,11 @@
+{
+  "packet": "ATOMIC-TASK-S1",
+  "rationale": {
+    "unobserved": "Packet tests outside the G2 corpus exercise the optional `commit: 'together'` key on a record surface Task and the take-on-move binding it is emitted for (PARTS-FROM-STOCK-S2's `host.takeMoves`): test/unit/atomic-task.test.ts applies the take on the move through Customize, checks the emitted Task and its compiler checks and compiles the release floor; test/postgres/atomic-task.test.ts runs the Task on PostgreSQL (shard 57)."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].lineStock.host.takeMoves.$presence",
+    "authoredLanguage:$.surfaces[].composition.actions[].commit",
+    "authoredLanguage:$.surfaces[].composition.actions[].commit.$presence"
+  ]
+}

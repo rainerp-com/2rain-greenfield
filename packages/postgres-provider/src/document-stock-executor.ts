@@ -201,8 +201,8 @@ export class DocumentStockExecutor {
   async prepareIssueReview(
     request: IssueReviewRequest,
   ): Promise<OperationReview> {
-    refuseConfirmOutsideTask(request.view, request.definition);
     const binding = this.#binding(request.definition);
+    refuseConfirmOutsideTask(request.view, request.definition);
     const { image } = await this.#discover(
       request,
       binding,
@@ -314,8 +314,8 @@ export class DocumentStockExecutor {
     };
   }
   async prepareAuthorization(request: Preparation): Promise<Authorization> {
-    refuseConfirmOutsideTask(request.view, request.definition);
     const binding = this.#binding(request.definition);
+    refuseConfirmOutsideTask(request.view, request.definition);
     const v = request.input;
     if (
       !object(v) ||
