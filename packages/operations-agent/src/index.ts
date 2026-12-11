@@ -75,6 +75,8 @@ export {
   CONFIRMATION_CLASSES,
   confirmationClassOf,
   planConfirmationClass,
+  planConfirmationClasses,
+  settingsRunPlan,
   type ConfirmationChoice,
   type ConfirmationClass,
   type ConfirmationSettings,

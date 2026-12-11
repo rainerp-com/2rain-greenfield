@@ -241,15 +241,34 @@ export function confirmationClassOf(
   return risk.riskClass === 'reversible' ? 'reversibleEdit' : 'createUpdate';
 }
 
+/** The classes a plan touches: its steps', plus bulk when it is large. */
+export function planConfirmationClasses(
+  classes: readonly ConfirmationClass[],
+): readonly ConfirmationClass[] {
+  return classes.length > BULK_PLAN_STEPS ? [...classes, 'bulk'] : [...classes];
+}
+
+/**
+ * Whether the owner's settings let a plan run without asking: only when no
+ * class the plan touches is set to ask (review fix 2: an "ask" on a lower
+ * class is never skipped because a riskier class runs).
+ */
+export function settingsRunPlan(
+  settings: ConfirmationSettings,
+  classes: readonly ConfirmationClass[],
+): boolean {
+  return planConfirmationClasses(classes).every(
+    (value) => settings[value] !== 'ask',
+  );
+}
+
 /** The riskiest class of a plan, counting a large plan as bulk. */
 export function planConfirmationClass(
   classes: readonly ConfirmationClass[],
 ): ConfirmationClass {
   const rank = (value: ConfirmationClass) =>
     CONFIRMATION_CLASSES.indexOf(value);
-  const counted: ConfirmationClass[] =
-    classes.length > BULK_PLAN_STEPS ? [...classes, 'bulk'] : [...classes];
-  return counted.reduce<ConfirmationClass>(
+  return planConfirmationClasses(classes).reduce<ConfirmationClass>(
     (riskiest, value) => (rank(value) > rank(riskiest) ? value : riskiest),
     'read',
   );

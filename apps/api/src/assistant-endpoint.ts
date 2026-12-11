@@ -194,7 +194,13 @@ export function createAssistantEndpoint(
     conversations.delete(id);
     // A dropped AI-employee conversation ends its issuance: nothing more is
     // written under it (SQL refuses).
-    void conversation?.employee?.end().catch(() => undefined);
+    // A failed end (the person's session lapsed) is logged; ending stale
+    // issuances on restart is S2's (runs replace issuances).
+    void conversation?.employee?.end().catch((error: unknown) => {
+      console.warn(
+        `assistant: the AI-employee issuance ${conversation.employee?.issuanceId ?? ''} was not ended: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
   };
   const sweep = () => {
     const cutoff = now() - limits.idleMs;

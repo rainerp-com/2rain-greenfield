@@ -75,6 +75,7 @@ import {
   confirmationClassOf,
   operationRisk,
   planConfirmationClass,
+  settingsRunPlan,
   type ConfirmationClass,
   type ConfirmationSettings,
   type OperationRisk,
@@ -1927,10 +1928,11 @@ export class OperationsAgentSession {
       // Act-then-undo is a host option: only a host that offers Undo (the
       // panel) turns it on; anywhere else a reversible plan asks too.
       const ai = this.#options.aiEmployee;
+      const stepClasses = ai
+        ? steps.map((step) => confirmationClassOf(step.operation, step.risk))
+        : [];
       const confirmationClass = ai
-        ? planConfirmationClass(
-            steps.map((step) => confirmationClassOf(step.operation, step.risk)),
-          )
+        ? planConfirmationClass(stepClasses)
         : undefined;
       const automatic =
         riskClass === 'reversible' &&
@@ -1942,7 +1944,7 @@ export class OperationsAgentSession {
       const bySetting =
         ai !== undefined &&
         !personsUndo &&
-        (await ai.confirmation())[confirmationClass!] !== 'ask';
+        settingsRunPlan(await ai.confirmation(), stepClasses);
       const approved =
         automatic || bySetting || personsUndo
           ? true
