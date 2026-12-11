@@ -2022,6 +2022,25 @@ export class SemanticOperationGateway {
     }
   }
 
+  /** ATOMIC-TASK (note §10): the committed Task receipt, read only
+   * (`erp_verify`); null when nothing committed under `K`. */
+  async readTaskReceipt(
+    view: IssuedRequestRuntimeView,
+    actionId: string,
+    idempotencyKey: string,
+  ): Promise<StoredTaskReceipt | null> {
+    assertRequestRuntimeView(view);
+    const stored = await this.executor?.findTaskReceipt?.(
+      view,
+      actionId,
+      idempotencyKey,
+    );
+    return stored &&
+      stored.principalId.toLowerCase() === view.principalId.toLowerCase()
+      ? stored
+      : null;
+  }
+
   /** §4.4: the issue step's reviewed input, derived inside the Task. */
   async #deriveTaskIssue(
     view: IssuedRequestRuntimeView,

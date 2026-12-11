@@ -76,6 +76,11 @@ import { capabilityChildren } from '../../domain/src/app/capability-children.js'
 import { referenceTargets } from '../../domain/src/app/record-references.js';
 import type { ImmediateEditDeclaration } from '../../canonical-model/src/reversibility.js';
 import { asData, type OperationsAgentToolId } from './tools.js';
+import {
+  TASK_REQUEST_VERSION,
+  TaskRefusedError,
+  type TaskReview,
+} from '../../runtime/src/atomic-task-contract.js';
 
 export type AgentRuntime = Pick<
   ComposedApplicationRuntime,
@@ -291,6 +296,8 @@ const hostOwnedKeys = new Set([
 export class OperationsAgentSession {
   readonly #options: OperationsAgentSessionOptions;
   readonly #plans = new Map<string, StoredPlan>();
+  /** ATOMIC-TASK: planned together Tasks, by plan id (note §10). */
+  readonly #tasks = new Map<string, StoredTask>();
   readonly #mint: () => string;
   /** Eligibility decisions by principal, policy version and release. */
   readonly #usable = new Map<string, Map<string, boolean>>();
@@ -981,6 +988,23 @@ export class OperationsAgentSession {
           company: 'one company, supplied by the host',
           operations: operations.length,
           queries: queries.length,
+          // ATOMIC-TASK (note §10): a together Task is ONE plannable entry.
+          tasks: togetherTasks(view)
+            .filter((task) =>
+              task.steps.every((step) =>
+                usable.operations.has(step.operation.targetId),
+              ),
+            )
+            .map((task) => ({
+              task: `task:${task.actionId}`,
+              label: task.label,
+              steps: task.steps.map(
+                (step) =>
+                  catalog.operation(step.operation.targetId)?.label ??
+                  localName(step.operation.targetId),
+              ),
+              note: 'done together: every step happens or none does; plan it with {"intents":[{"task":...,"target":"<record id>"}]}',
+            })),
           entities,
           howTo:
             'search finds operation and query ids; contracts loads up to 5 full contracts; resolve turns a name or number into a record id. Writes go through a plan the person approves.',
@@ -1690,6 +1714,11 @@ export class OperationsAgentSession {
       return Promise.resolve({ outcome: 'customization-request' });
     if (intents.some((intent) => isRecord(intent) && 'kind' in intent))
       throw new ToolInputError('Request a customization on its own.');
+    if (intents.some((intent) => isRecord(intent) && 'task' in intent)) {
+      if (intents.length !== 1 || !isRecord(intents[0]))
+        throw new ToolInputError('Plan a task on its own: it is one step.');
+      return this.#planTask(intents[0]);
+    }
     return this.#run(async (view) => {
       const catalog = pinnedCatalog(view);
       const steps: PlanStep[] = [];
@@ -2258,6 +2287,237 @@ export class OperationsAgentSession {
     };
   }
 
+  // ----------------------------------------------------- together Tasks
+
+  /** ATOMIC-TASK (note §10): one review, one confirmation card. */
+  async #planTask(
+    intent: Record<string, ImmutableJsonValue>,
+  ): Promise<ImmutableJsonValue> {
+    const name = requiredText(intent.task, 'task');
+    const recordId = requiredText(intent.target, 'target');
+    if (!name.startsWith('task:') || !uuidPattern.test(recordId))
+      throw new ToolInputError('task must be "task:<id>" and target a record id');
+    for (const key of Object.keys(intent))
+      if (key !== 'task' && key !== 'target')
+        throw new ToolInputError(`a task takes no ${key}: its steps are declared`);
+    const actionId = name.slice('task:'.length);
+    return this.#run(async (view) => {
+      const catalog = pinnedCatalog(view);
+      const action = togetherTasks(view).find((t) => t.actionId === actionId);
+      if (!action)
+        return {
+          outcome: 'unsupported',
+          reason: 'no together task has this id; the plan was not created',
+        };
+      const readBack = action.steps
+        .map((step) => catalog.operation(step.operation.targetId))
+        .find((op) => op && effectKind(op) === 'transitionStateEffect');
+      const record = readBack
+        ? await readRecord(
+            this.#options.runtime,
+            view,
+            catalog,
+            readBack.readBackQueryId,
+            recordId,
+            this.#options.companyId,
+          ).catch(() => null)
+        : null;
+      if (!record)
+        return {
+          outcome: 'refused',
+          reason: "the record can't be read; nothing was planned",
+        };
+      let steps: { stepId: string; input: Record<string, ImmutableJsonValue> }[];
+      try {
+        steps = action.steps.map((step) => {
+          const input: Record<string, ImmutableJsonValue> = {};
+          for (const binding of step.bindings) {
+            const value = binding.value;
+            const resolved: ImmutableJsonValue =
+              value.source === 'record'
+                ? value.field === 'recordId'
+                  ? record.recordId
+                  : value.field === 'revision'
+                    ? record.revision
+                    : (record.values[value.field ?? ''] ?? null)
+                : value.source === 'literal'
+                  ? ((value as { value?: ImmutableJsonValue }).value ?? null)
+                  : value.source === 'step'
+                    ? null
+                    : (() => {
+                        throw new ToolInputError(
+                          'this task needs values only its page asks for',
+                        );
+                      })();
+            let target = input;
+            for (const part of binding.path.slice(0, -1))
+              target = (target[part] ??= {}) as Record<string, ImmutableJsonValue>;
+            target[binding.path.at(-1)!] = resolved;
+          }
+          return { stepId: step.stepId, input };
+        });
+      } catch (error) {
+        if (error instanceof ToolInputError)
+          return { outcome: 'unsupported', reason: error.message };
+        throw error;
+      }
+      const { operationGateway, operationMediation } = this.#options.runtime;
+      let review: TaskReview;
+      try {
+        review = await operationGateway.prepareTaskReview(
+          view,
+          operationMediation.issueInvocation(
+            view,
+            'AGENT',
+            this.#options.companyId,
+          ),
+          actionId,
+          recordId,
+          steps,
+        );
+      } catch (error) {
+        return {
+          outcome: 'refused',
+          reason: taskSentence(action.label, error),
+          note: 'nothing was written; the plan was not created',
+        };
+      }
+      const planId = this.#mint();
+      const rows = review.steps.flatMap((step) =>
+        Array.isArray(step.reviewed)
+          ? step.reviewed.map((line) => {
+              const l = line as Record<string, ImmutableJsonValue>;
+              return [String(l.itemId), String(l.locationId), String(l.quantity)];
+            })
+          : [],
+      );
+      const approved = await this.#options.approve({
+        planId,
+        summary: `${action.label}: every step happens together, or none does`,
+        reasons: ['it moves stock'],
+        steps: [
+          {
+            step: 1,
+            operationId: actionId,
+            operationLabel: action.label,
+            review: { columns: ['Item', 'Location', 'Quantity'], rows },
+            effect: 'task',
+            target: recordId,
+            targetLabel: null,
+            confirmation: 'humanRequired',
+            inputs: {},
+          },
+        ],
+      });
+      this.approvals.push({
+        planId,
+        approved,
+        steps: 1,
+        by: 'person',
+        riskClass: 'needsYes',
+      });
+      this.#tasks.set(planId, {
+        planId,
+        actionId,
+        label: action.label,
+        recordId,
+        steps,
+        review,
+        status: approved ? 'approved' : 'declined',
+      });
+      return {
+        planId,
+        task: `task:${actionId}`,
+        approval: approved ? 'approved by the person' : 'declined by the person',
+        takes: rows.map(([item, location, quantity]) => ({
+          item: item ?? null,
+          location: location ?? null,
+          quantity: quantity ?? null,
+        })),
+        ...(approved
+          ? { next: 'call erp_execute with this planId and a fresh executionIdempotencyKey (a UUID)' }
+          : { next: 'do not execute; ask the person what to change' }),
+      };
+    });
+  }
+
+  /** ATOMIC-TASK: one invokeTask; a refusal is one sentence, nothing kept. */
+  async #executeTask(
+    task: StoredTask,
+    key: string,
+  ): Promise<ImmutableJsonValue> {
+    if (task.status === 'declined')
+      throw new ToolInputError('the person did not approve this plan; it cannot run');
+    if (!uuidPattern.test(key))
+      throw new ToolInputError('executionIdempotencyKey must be a UUID');
+    if (task.key !== undefined && task.key !== key)
+      throw new ToolInputError(
+        'this task was already run under another key; plan again to repeat it',
+      );
+    task.key = key;
+    return this.#run(async (view) => {
+      const { operationGateway, operationMediation } = this.#options.runtime;
+      try {
+        const result = await operationGateway.invokeTask(
+          view,
+          {
+            schemaVersion: TASK_REQUEST_VERSION,
+            actionId: task.actionId,
+            recordId: task.recordId,
+            idempotencyKey: key,
+            confirmationGrant: task.review.grant,
+            steps: task.steps,
+          },
+          operationMediation.issueInvocation(
+            view,
+            'AGENT',
+            this.#options.companyId,
+          ),
+        );
+        task.status = 'executed';
+        return {
+          outcome: 'succeeded',
+          replayed: result.replayed,
+          steps: result.steps.map((s) => ({
+            step: s.stepId,
+            done: !s.skipped,
+          })),
+          next: 'call erp_verify with this planId as operationSessionId',
+        };
+      } catch (error) {
+        return {
+          outcome: 'refused',
+          reason: taskSentence(task.label, error),
+          note: 'nothing was changed: every step or none',
+        };
+      }
+    });
+  }
+
+  /** ATOMIC-TASK: verified when the Task receipt is committed. */
+  async #verifyTask(task: StoredTask): Promise<ImmutableJsonValue> {
+    if (!task.key)
+      throw new ToolInputError(`task ${task.planId} was not executed`);
+    const key = task.key;
+    return this.#run(async (view) => {
+      const receipt = await this.#options.runtime.operationGateway.readTaskReceipt(
+        view,
+        task.actionId,
+        key,
+      );
+      return receipt
+        ? {
+            verified: true,
+            task: `task:${task.actionId}`,
+            steps: receipt.steps.map((s) => ({
+              step: s.stepId,
+              done: !s.skipped,
+            })),
+          }
+        : { verified: false, reason: 'no committed task under this key: nothing was changed' };
+    });
+  }
+
   // ----------------------------------------------------------------- execute
 
   async #execute(
@@ -2269,6 +2529,8 @@ export class OperationsAgentSession {
       input.executionIdempotencyKey,
       'executionIdempotencyKey',
     );
+    const task = this.#tasks.get(planId);
+    if (task) return this.#executeTask(task, key);
     const plan = this.#plans.get(planId);
     if (!plan) throw new ToolInputError(`no plan ${planId} in this session`);
     if (plan.execution) {
@@ -2554,6 +2816,8 @@ export class OperationsAgentSession {
       input.operationSessionId ?? input.planId,
       'operationSessionId',
     );
+    const task = this.#tasks.get(planId);
+    if (task) return this.#verifyTask(task);
     const plan = this.#plans.get(planId);
     if (!plan?.execution)
       throw new ToolInputError(`no executed plan ${planId} in this session`);
@@ -3292,4 +3556,64 @@ function boundedInteger(
 function cursorOffset(value: ImmutableJsonValue | undefined): number {
   const parsed = typeof value === 'string' ? Number.parseInt(value, 10) : 0;
   return Number.isInteger(parsed) && parsed > 0 ? parsed : 0;
+}
+
+interface StoredTask {
+  readonly planId: string;
+  readonly actionId: string;
+  readonly label: string;
+  readonly recordId: string;
+  readonly steps: readonly {
+    readonly stepId: string;
+    readonly input: Record<string, ImmutableJsonValue>;
+  }[];
+  readonly review: TaskReview;
+  status: 'approved' | 'declined' | 'executed';
+  key?: string;
+}
+
+interface PinnedTask {
+  readonly actionId: string;
+  readonly label: string;
+  readonly commit?: 'together';
+  readonly steps: readonly {
+    readonly stepId: string;
+    readonly operation: { readonly targetId: string };
+    readonly bindings: readonly {
+      readonly path: readonly string[];
+      readonly value: { readonly source: string; readonly field?: string };
+    }[];
+  }[];
+}
+
+/** The together Tasks the pinned release declares (note §10). */
+function togetherTasks(view: RequestRuntimeView): readonly PinnedTask[] {
+  const surfaces =
+    (
+      view.projections.surface.payload as unknown as {
+        surfaces?: { composition?: { actions?: PinnedTask[] } }[];
+      }
+    ).surfaces ?? [];
+  return surfaces
+    .flatMap((surface) => surface.composition?.actions ?? [])
+    .filter((action) => action.commit === 'together');
+}
+
+/** The Task's one refusal sentence for the agent (note §9). */
+function taskSentence(label: string, error: unknown): string {
+  const code =
+    error instanceof TaskRefusedError
+      ? error.code
+      : String((error as { code?: unknown } | null)?.code ?? '');
+  const cause =
+    error instanceof TaskRefusedError ? (error.cause ?? error) : error;
+  const message =
+    cause instanceof Error && cause.name === 'LineStockDraftRefusal'
+      ? cause.message.replace(/\.$/u, '')
+      : cause instanceof Error && cause.name === 'SemanticOperationPolicyDeniedError'
+        ? 'the person is not allowed to do every step'
+        : code === 'TASK_KEY_REUSED'
+          ? 'this key was already used for another request'
+          : `a step was refused (${code || 'refused'})`;
+  return `${label} was not done: ${message}. Nothing was changed.`;
 }
