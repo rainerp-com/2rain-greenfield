@@ -88,6 +88,11 @@
           "file": "test/postgres/dated-factors.test.ts",
           "name": "a company never reads another company or environment",
           "expected": "company B read company A's rate"
+        },
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "a tenant never reads another tenant with the same environment ID",
+          "expected": "another tenant's rate answered the lookup"
         }
       ]
     },
@@ -178,6 +183,186 @@
           "file": "test/postgres/dated-factors.test.ts",
           "name": "recording refuses rather than rounds",
           "expected": "recorded USD/CAD 1.3741000000001"
+        }
+      ]
+    },
+    {
+      "name": "fx-rates-record-finite",
+      "claim": "Recording refuses NaN, Infinity and a factor numeric(24,12) cannot hold with ledger.rateInvalid (review finding 1, 5).",
+      "file": "db/migrations/0141_dated_factors.sql",
+      "original": "     OR value >= 1000000000000\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/dated-factors.test.ts"],
+        "namePattern": "^dated factors: lookup, refusals, frozen rows and boundaries$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "recording refuses rather than rounds",
+          "expected": "recorded USD/CAD NaN"
+        }
+      ]
+    },
+    {
+      "name": "fx-rates-check-finite",
+      "claim": "The table itself refuses a NaN factor from any writer (review finding 1).",
+      "file": "db/migrations/0141_dated_factors.sql",
+      "original": "CHECK (factor > 0 AND factor <> 'NaN'::numeric)",
+      "replacement": "CHECK (factor > 0)",
+      "test": {
+        "files": ["test/postgres/dated-factors.test.ts"],
+        "namePattern": "^dated factors: lookup, refusals, frozen rows and boundaries$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "recording refuses rather than rounds",
+          "expected": "the table stored a NaN factor"
+        }
+      ]
+    },
+    {
+      "name": "fx-rates-company-precedence",
+      "claim": "On one date a company's own row precedes the environment-wide row, even a later revision of it (review finding 2).",
+      "file": "db/migrations/0141_dated_factors.sql",
+      "original": "(f.company_id IS NULL), ",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/dated-factors.test.ts"],
+        "namePattern": "^dated factors: lookup, refusals, frozen rows and boundaries$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "a company never reads another company or environment",
+          "expected": "the shared row preceded the company's own row"
+        }
+      ]
+    },
+    {
+      "name": "fx-rates-tenant-boundary",
+      "claim": "The lookup never answers another tenant's row, even in an environment with the same ID (review finding 3).",
+      "file": "db/migrations/0141_dated_factors.sql",
+      "original": "    WHERE (f.tenant_id, f.environment_id) = (t, e)\n",
+      "replacement": "    WHERE f.environment_id = e AND t IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/dated-factors.test.ts"],
+        "namePattern": "^dated factors: lookup, refusals, frozen rows and boundaries$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "a tenant never reads another tenant with the same environment ID",
+          "expected": "another tenant's rate answered the lookup"
+        }
+      ]
+    },
+    {
+      "name": "fx-rates-by-id-tenant",
+      "claim": "A pinned row ID never reads another tenant's row (review finding 3).",
+      "file": "db/migrations/0141_dated_factors.sql",
+      "original": "f.tenant_id = t AND f.environment_id = e AND f.factor_id = pinned",
+      "replacement": "t IS NOT NULL AND f.environment_id = e AND f.factor_id = pinned",
+      "test": {
+        "files": ["test/postgres/dated-factors.test.ts"],
+        "namePattern": "^dated factors: lookup, refusals, frozen rows and boundaries$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "a tenant never reads another tenant with the same environment ID",
+          "expected": "a pinned ID crossed tenants"
+        }
+      ]
+    },
+    {
+      "name": "fx-rates-by-id-environment",
+      "claim": "A pinned row ID never reads another environment's row (review finding 3).",
+      "file": "db/migrations/0141_dated_factors.sql",
+      "original": "f.tenant_id = t AND f.environment_id = e AND f.factor_id = pinned",
+      "replacement": "f.tenant_id = t AND e IS NOT NULL AND f.factor_id = pinned",
+      "test": {
+        "files": ["test/postgres/dated-factors.test.ts"],
+        "namePattern": "^dated factors: lookup, refusals, frozen rows and boundaries$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "a company never reads another company or environment",
+          "expected": "a pinned ID crossed environments"
+        }
+      ]
+    },
+    {
+      "name": "fx-rates-by-id-company",
+      "claim": "A pinned row ID reads only the caller company's row or an environment-wide row (review finding 4).",
+      "file": "db/migrations/0141_dated_factors.sql",
+      "original": "(f.company_id IS NULL OR f.company_id = company)",
+      "replacement": "(f.company_id IS NULL OR true)",
+      "test": {
+        "files": ["test/postgres/dated-factors.test.ts"],
+        "namePattern": "^dated factors: lookup, refusals, frozen rows and boundaries$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "by ID a company reads only its own or the shared rows",
+          "expected": "company B read company A's row by ID"
+        }
+      ]
+    },
+    {
+      "name": "fx-rates-record-source",
+      "claim": "A malformed source refuses ledger.rateInvalid, not a raw check violation (review finding 5).",
+      "file": "db/migrations/0141_dated_factors.sql",
+      "original": " OR src !~ '^[a-z][A-Za-z0-9_.:-]{0,127}$'",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/dated-factors.test.ts"],
+        "namePattern": "^dated factors: lookup, refusals, frozen rows and boundaries$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "recording refuses rather than rounds",
+          "expected": "recorded source Manual!"
+        }
+      ]
+    },
+    {
+      "name": "fx-rates-record-ref",
+      "claim": "A source ref over 500 characters refuses ledger.rateInvalid, not a raw check violation (review finding 5).",
+      "file": "db/migrations/0141_dated_factors.sql",
+      "original": "     OR length(ref) > 500\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/dated-factors.test.ts"],
+        "namePattern": "^dated factors: lookup, refusals, frozen rows and boundaries$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "recording refuses rather than rounds",
+          "expected": "recorded a 501-character source ref"
+        }
+      ]
+    },
+    {
+      "name": "fx-rates-record-lock",
+      "claim": "Two simultaneous corrections of one key take consecutive revisions, never a raw unique violation (review finding 6).",
+      "file": "db/migrations/0141_dated_factors.sql",
+      "original": "  PERFORM pg_advisory_xact_lock(hashtextextended(concat_ws('|', 'dated_factor', t, e, company, kind, from_u, to_u,\n    day, src), 0));\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/dated-factors.test.ts"],
+        "namePattern": "^dated factors: lookup, refusals, frozen rows and boundaries$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/dated-factors.test.ts",
+          "name": "two simultaneous corrections take consecutive revisions",
+          "expected": "two corrections took one revision"
         }
       ]
     }
