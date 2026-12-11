@@ -10,7 +10,11 @@ import { customPermissionBindings } from '../../packages/customization/src/index
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { startRuntime } from './customization-fixture.js';
 import { rentalApplication } from './line-totals-fixture.js';
-import { type EphemeralPostgres, withEphemeralPostgres } from './postgres.js';
+import {
+  type EphemeralPostgres,
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from './postgres.js';
 import {
   type ChainNames,
   FABRICATOR_CHAIN,
@@ -330,5 +334,8 @@ export async function inChain(
         await suite.close();
       }
     },
+    // TRAIN-8: each chain installs the release lineage and successor
+    // releases; the train's longer lineage filled the default 256 MB (CI).
+    LINEAGE_INSTALL_VOLUME,
   );
 }
