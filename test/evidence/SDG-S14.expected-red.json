@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "SDG-S14",
+  "entries": [
+    {
+      "name": "sdg-s14-kind",
+      "claim": "C1: the document-template revision admits documentKind receipt (K01 no longer reads `documentKind: Invalid option`).",
+      "file": "packages/canonical-model/src/document-template-schema.ts",
+      "original": "    'customerStatement',\n    'receipt',\n  ]),\n",
+      "replacement": "    'customerStatement',\n  ]),\n",
+      "test": {
+        "files": ["test/integration/document-pdf.test.ts"],
+        "namePattern": "^(?:SDG\\-S14:\\ a\\ receipt\\ prints\\ from\\ a\\ record\\ type\\ you\\ built,\\ on\\ till\\-roll\\ paper)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/document-pdf.test.ts",
+          "name": "SDG-S14: a receipt prints from a record type you built, on till-roll paper",
+          "expected": "the receipt document kind was not admitted"
+        }
+      ]
+    },
+    {
+      "name": "sdg-s14-narrow",
+      "claim": "C2: a till-roll template renders an 80 mm wide page (226.77 pt), not a full sheet.",
+      "file": "packages/postgres-provider/src/document-pdf-worker.ts",
+      "original": "size: narrow ? [226.77, 841.89] : input.paper,",
+      "replacement": "size: narrow ? 'A4' : input.paper,",
+      "test": {
+        "files": ["test/integration/document-pdf.test.ts"],
+        "namePattern": "^(?:SDG\\-S14:\\ a\\ receipt\\ prints\\ from\\ a\\ record\\ type\\ you\\ built,\\ on\\ till\\-roll\\ paper)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/document-pdf.test.ts",
+          "name": "SDG-S14: a receipt prints from a record type you built, on till-roll paper",
+          "expected": "a receipt did not print at till-roll width"
+        }
+      ]
+    },
+    {
+      "name": "sdg-s14-builtin",
+      "claim": "C3: a receipt on a built-in record type (the built-in customer payment) is refused until S8b; the same template as an invoice on Letter compiles.",
+      "file": "packages/compiler/src/document-templates.ts",
+      "original": "      revision.documentKind === 'receipt' &&\n      !(entityId",
+      "replacement": "      revision.documentKind === 'never' &&\n      !(entityId",
+      "test": {
+        "files": ["test/integration/document-pdf.test.ts"],
+        "namePattern": "^(?:SDG\\-S14:\\ a\\ receipt\\ prints\\ from\\ a\\ record\\ type\\ you\\ built,\\ on\\ till\\-roll\\ paper)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/document-pdf.test.ts",
+          "name": "SDG-S14: a receipt prints from a record type you built, on till-roll paper",
+          "expected": "a built-in payment printed a receipt before S8b"
+        }
+      ]
+    },
+    {
+      "name": "sdg-s14-roll-kind",
+      "claim": "C4: till-roll paper is for receipts only; a work order on ROLL_80MM is refused at compile.",
+      "file": "packages/compiler/src/document-templates.ts",
+      "original": "      revision.documentKind !== 'receipt'\n    )",
+      "replacement": "      revision.documentKind === 'never'\n    )",
+      "test": {
+        "files": ["test/integration/document-pdf.test.ts"],
+        "namePattern": "^(?:SDG\\-S14:\\ a\\ receipt\\ prints\\ from\\ a\\ record\\ type\\ you\\ built,\\ on\\ till\\-roll\\ paper)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/document-pdf.test.ts",
+          "name": "SDG-S14: a receipt prints from a record type you built, on till-roll paper",
+          "expected": "a full-page document kind took till-roll paper"
+        }
+      ]
+    }
+  ]
+}
