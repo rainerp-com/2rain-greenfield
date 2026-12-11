@@ -74,7 +74,7 @@
     },
     {
       "name": "s13c-create-grant",
-      "claim": "C5: the same-type button checks its own grant, a copy of the type's create grant; a person without the create grant (so without its copy) is refused.",
+      "claim": "C5: the same-type button checks its own grant, a copy of the type's create grant; a person without the create grant (so without its copy) is refused. The same mutation kills X5-DOCGEN-1's C4 scene (any button off its dedicated grant).",
       "file": "packages/customization/src/apply/document-generation.ts",
       "original": "    permission: ref('permissionReference', ids.permissionId),\n",
       "replacement": "    permission: update.permission as Json,\n",
@@ -82,6 +82,11 @@
         "files": ["test/postgres/docgen-raise.test.ts"]
       },
       "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "C4: the generation grant decides at runtime: the target's create grant alone is refused, the generation grant alone may press",
+          "expected": "holding the repair order create grant without the generation grant is refused"
+        },
         {
           "file": "test/postgres/docgen-raise.test.ts",
           "name": "SDG-S13c: a person without the job create grant is refused and raises nothing",
