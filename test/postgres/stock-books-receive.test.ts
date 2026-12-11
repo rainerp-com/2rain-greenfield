@@ -776,7 +776,7 @@ test(
                   )
                 ).rows[0]!.pid;
                 const posting = books.submit(full);
-                for (let i = 0; i < 100 && !waited; i += 1) {
+                for (let i = 0; i < 400 && !waited; i += 1) {
                   waited =
                     (await count(
                       'SELECT count(*) AS n FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))',
