@@ -156,6 +156,11 @@
           "file": "test/unit/clearing-relief.test.ts",
           "name": "property: 10000 seeded sequences of partial bills and voids match the oracle to the cent",
           "expected": "run \\d+: Rm"
+        },
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "stored settlements with negative, non-bigint, excess or unit-less money refuse by name",
+          "expected": "a settlement of no units carries 200 minor units"
         }
       ]
     },
