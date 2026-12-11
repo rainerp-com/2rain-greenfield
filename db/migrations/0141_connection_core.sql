@@ -17,8 +17,6 @@
 -- that has none: no trigger, policy or grant touches an existing table.
 CREATE ROLE north_star_connector_worker LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB;
 GRANT USAGE ON SCHEMA platform TO north_star_connector_worker;
-CREATE SCHEMA north_star_secrets;
-REVOKE ALL ON SCHEMA north_star_secrets FROM PUBLIC;
 
 CREATE TABLE platform.connections (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL,
@@ -49,11 +47,13 @@ CREATE TABLE platform.connections_history (
   FOREIGN KEY (tenant_id,environment_id,company_id,connection_id) REFERENCES platform.connections
 );
 
--- Envelope-encrypted secret slots (owner decision D1). The ciphertext is sealed
+-- Envelope-encrypted secret slots (owner decision D1). No login holds a grant on
+-- the table and only the worker's function opens a row (a schema of its own would
+-- sit outside the managed-catalog attribution every install verifies). The ciphertext is sealed
 -- by the host (INT-1b) with AES-256-GCM under a key-encryption key the database
 -- never sees; the additional data is derived here from the row's own identity
 -- so a sealed value cannot be replayed into another company, slot or version.
-CREATE TABLE north_star_secrets.connection_secret_slots (
+CREATE TABLE platform.connection_secret_slots (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, connection_id uuid NOT NULL,
   slot text NOT NULL CHECK (slot ~ '^[a-z][a-z0-9_]{0,47}$'), version integer NOT NULL CHECK (version > 0),
   kek_id text NOT NULL CHECK (kek_id ~ '^[A-Za-z0-9._-]{1,64}$'),
@@ -200,7 +200,7 @@ CREATE TABLE platform.webhook_event_sources (
 );
 
 DO $$ DECLARE tab regclass; BEGIN
-  FOREACH tab IN ARRAY ARRAY['platform.connections','platform.connections_history','north_star_secrets.connection_secret_slots',
+  FOREACH tab IN ARRAY ARRAY['platform.connections','platform.connections_history','platform.connection_secret_slots',
     'platform.connection_links','platform.connection_runs','platform.connection_items','platform.connection_attempts',
     'platform.connection_item_actions','platform.connection_inbox','platform.connection_inbox_conflicts',
     'platform.connection_reconciliations','platform.webhook_subscriptions','platform.webhook_event_sources']::regclass[] LOOP
@@ -215,7 +215,7 @@ DO $$ DECLARE tab regclass; BEGIN
         FOR EACH STATEMENT EXECUTE FUNCTION platform.refuse_staff_audit_change()',tab); END IF; END LOOP; END $$;
 -- Business rows are never deleted: retire, revoke, skip.
 DO $$ DECLARE tab regclass; BEGIN
-  FOREACH tab IN ARRAY ARRAY['platform.connections','north_star_secrets.connection_secret_slots','platform.connection_links',
+  FOREACH tab IN ARRAY ARRAY['platform.connections','platform.connection_secret_slots','platform.connection_links',
     'platform.connection_runs','platform.connection_items','platform.webhook_subscriptions']::regclass[] LOOP
     EXECUTE format('CREATE TRIGGER no_delete BEFORE DELETE OR TRUNCATE ON %s
       FOR EACH STATEMENT EXECUTE FUNCTION platform.refuse_staff_audit_change()',tab); END LOOP; END $$;
@@ -361,14 +361,14 @@ DECLARE c platform.connections; latest integer; BEGIN
   PERFORM north_star_internal.connection_guard(scope_company,'work');
   c := north_star_internal.connection_row(scope_company,scope_connection,false);
   IF c.status = 'revoked' THEN RAISE EXCEPTION 'connection.notActive' USING ERRCODE='55000'; END IF;
-  SELECT max(s.version) INTO latest FROM north_star_secrets.connection_secret_slots s
+  SELECT max(s.version) INTO latest FROM platform.connection_secret_slots s
    WHERE (s.tenant_id,s.environment_id,s.company_id,s.connection_id,s.slot) =
          (c.tenant_id,c.environment_id,scope_company,c.connection_id,scope_slot);
   IF next_version <> coalesce(latest,0) + 1 THEN RAISE EXCEPTION 'secret.versionTaken' USING ERRCODE='40001'; END IF;
-  UPDATE north_star_secrets.connection_secret_slots s SET retired_at = clock_timestamp()
+  UPDATE platform.connection_secret_slots s SET retired_at = clock_timestamp()
    WHERE (s.tenant_id,s.environment_id,s.company_id,s.connection_id,s.slot) =
          (c.tenant_id,c.environment_id,scope_company,c.connection_id,scope_slot) AND s.retired_at IS NULL;
-  INSERT INTO north_star_secrets.connection_secret_slots(tenant_id,environment_id,company_id,connection_id,slot,version,kek_id,nonce,ciphertext)
+  INSERT INTO platform.connection_secret_slots(tenant_id,environment_id,company_id,connection_id,slot,version,kek_id,nonce,ciphertext)
   VALUES (c.tenant_id,c.environment_id,scope_company,c.connection_id,scope_slot,next_version,sealed_kek,sealed_nonce,sealed_ciphertext);
   RETURN c.tenant_id::text||'|'||c.environment_id::text||'|'||scope_company::text||'|'||c.connection_id::text||'|'||scope_slot||'|'||next_version::text; END $$;
 
@@ -376,7 +376,7 @@ CREATE FUNCTION platform.connection_secret_retire(scope_company uuid, scope_conn
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE retired integer; BEGIN
   PERFORM north_star_internal.connection_guard(scope_company,'manage');
-  UPDATE north_star_secrets.connection_secret_slots r SET retired_at = clock_timestamp()
+  UPDATE platform.connection_secret_slots r SET retired_at = clock_timestamp()
    WHERE (r.tenant_id,r.environment_id,r.company_id,r.connection_id,r.slot) =
          (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),scope_company,scope_connection,scope_slot)
      AND r.retired_at IS NULL;
@@ -386,7 +386,7 @@ CREATE FUNCTION platform.connection_secret_read(scope_company uuid, scope_connec
 RETURNS TABLE (version integer, kek_id text, nonce bytea, ciphertext bytea, aad text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
   PERFORM north_star_internal.connection_guard(scope_company,'worker');
-  RETURN QUERY SELECT o.version,o.kek_id,o.nonce,o.ciphertext,o.aad FROM north_star_secrets.connection_secret_slots o
+  RETURN QUERY SELECT o.version,o.kek_id,o.nonce,o.ciphertext,o.aad FROM platform.connection_secret_slots o
     JOIN platform.connections oc USING (tenant_id,environment_id,company_id,connection_id)
    WHERE (o.tenant_id,o.environment_id,o.company_id,o.connection_id,o.slot) =
          (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),scope_company,scope_connection,scope_slot)

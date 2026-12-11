@@ -1555,7 +1555,7 @@
       "tenantColumn": "tenant_id"
     },
     {
-      "schema": "north_star_secrets",
+      "schema": "platform",
       "table": "connection_secret_slots",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"

@@ -376,7 +376,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
             const added = after.filter((fact) => !prior.has(fact));
             const strange = added.filter(
               (fact) =>
-                !/(connection|webhook|north_star_secrets)/.test(fact) ||
+                !/(connection|webhook)/.test(fact) ||
                 /^acl platform\.(?!connection|webhook)/.test(fact),
             );
             assert.deepEqual(strange, [], 'only connection objects were added');
@@ -923,7 +923,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
               'a version was written twice',
             );
             const tables = await admin.query(
-              "SELECT count(*)::int AS n FROM information_schema.role_table_grants WHERE table_schema='north_star_secrets' AND grantee <> current_user",
+              "SELECT count(*)::int AS n FROM information_schema.role_table_grants WHERE table_schema='platform' AND table_name='connection_secret_slots' AND grantee <> current_user",
             );
             assert.equal(tables.rows[0]!.n, 0);
           },
