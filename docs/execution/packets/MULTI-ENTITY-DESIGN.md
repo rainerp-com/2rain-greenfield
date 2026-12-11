@@ -1,6 +1,6 @@
 # MULTI-ENTITY-DESIGN · Several companies in one tenant, designed
 
-Status: DRAFT (design; design read owed)
+Status: AMENDED (addendum 1 written; design read owed)
 CI tier: docs
 Design only, no product code, no migration · Critical paths touched: none · stops: none.
 Base `origin/packet/TRAIN-3` (migration top 0140). Design note: [`docs/design-notes/MULTI-ENTITY.md`](../../design-notes/MULTI-ENTITY.md).
