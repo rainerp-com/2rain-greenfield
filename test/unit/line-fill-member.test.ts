@@ -22,6 +22,10 @@ import {
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import { fill, field, fillFixture, id } from '../helpers/line-fill-fixture.js';
 import { compileRental } from '../helpers/line-totals-fixture.js';
+import {
+  lineFillEditor,
+  lineFillSubmission,
+} from '../../apps/web/src/customize-screen.js';
 
 const normalized = (authored: Record<string, unknown>) =>
   normalizeApplicationPackage(authored as never);
@@ -181,7 +185,9 @@ function fillFixtureBase(units: { target?: string; batch?: string }) {
 }
 
 test('the preview says what the fill does in plain words', () => {
-  const from = normalized(applyWith([]).authored as never);
+  const host = applyWith([]);
+  assert.ok(host.status === 'applied');
+  const from = normalized(host.authored);
   const to = normalized(memberFixture().authored);
   const text = customization.renderReleaseDiff({
     diff: { changes: [] } as never,
@@ -268,4 +274,45 @@ test('Customize offers the fill and the drafter turns a listed choice into the m
     copy: [{ to: field('sheet_lines_note'), multiply: true }],
   });
   assert.notEqual(scaledText.status, 'parsed', 'a text field was multiplied');
+});
+
+test('the Customize screen asks for the fill and drafts the member with its preview', () => {
+  const host = applyWith([]);
+  assert.ok(host.status === 'applied');
+  const offer = customization
+    .customizationTargets(host.authored as never)
+    .lineFills!.find((o) => o.sourceLink === fill.sourceLink)!;
+  const html = lineFillEditor(offer);
+  assert.match(html, /name="kind" value="declareLineFill"/u);
+  assert.match(html, /How many to make/u);
+  const form: Record<string, string> = {
+    offer: offer.key,
+    quantity: fill.scale.targetQuantityField,
+    batch: fill.scale.sourceBatchField,
+  };
+  offer.pairs.forEach((p, i) => {
+    const mapped = fill.map.find((m) => m.to === p.id);
+    form['pair' + String(i)] = !mapped
+      ? 'skip'
+      : mapped.scaled
+        ? 'multiply'
+        : 'copy';
+  });
+  offer.states.forEach((s, i) => {
+    if (fill.allowedStates.includes(s.id)) form['state' + String(i)] = s.id;
+  });
+  const drafted = lineFillSubmission(offer, form);
+  assert.ok(typeof drafted !== 'string', String(drafted));
+  assert.equal(
+    canonicalize(drafted.member),
+    canonicalize(customization.CustomizationPatchSchema.parse(fillMember())),
+  );
+  assert.match(
+    drafted.sentences.join(' '),
+    /fill its lines from the lines of its Pattern/u,
+  );
+  assert.equal(
+    lineFillSubmission(offer, { ...form, quantity: field('sheet_name') }),
+    'Choose a listed quantity and batch.',
+  );
 });
