@@ -864,6 +864,14 @@ test(
                 )
               ).rows[0]!;
               assert.equal(held.disposition, 'held');
+              assert.equal(
+                await count(
+                  'SELECT count(*) AS n FROM platform.stock_clearing_retirements WHERE movement_id=$1',
+                  [original[0]!.movement_id],
+                ),
+                1,
+                'a mirror did not retire the entitlement',
+              );
               const bill = await pool.connect();
               let waited = false;
               try {

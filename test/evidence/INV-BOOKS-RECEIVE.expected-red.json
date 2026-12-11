@@ -411,6 +411,11 @@
           "file": "test/postgres/stock-books-receive.test.ts",
           "name": "a held mirror retires the entitlement at once and books at release",
           "expected": "a held mirror left the entitlement open"
+        },
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "releasing a held mirror waits for a bill holding a retired entitlement (X22 A8)",
+          "expected": "a mirror did not retire the entitlement"
         }
       ]
     },
