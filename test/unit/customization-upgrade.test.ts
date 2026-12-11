@@ -34,6 +34,7 @@ import {
 import * as customization from '../../packages/customization/src/index.js';
 import * as openItemFixture from '../helpers/open-item-fixture.js';
 import * as lineStockFixture from '../helpers/line-stock-fixture.js';
+import * as structureFixture from '../helpers/structure-fixture.js';
 import {
   billingDraftsAuthored,
   bindRatePlanMember,
@@ -503,6 +504,15 @@ declaration(
 // stock, and the same with the repair order retired.
 const repairOrders = applied(base, [lineStockFixture.hostChange()]) as Base;
 const retiredRepairOrders = structuredClone(repairOrders);
+// BOM-3a: a parts list whose lines may name another parts list.
+const partsLists = applied(base, [structureFixture.listChange()]) as Base;
+const retiredPartsLists = structuredClone(partsLists);
+declaration(
+  retiredPartsLists,
+  'entities',
+  'entityId',
+  structureFixture.LIST,
+).lifecycle = 'retired';
 declaration(
   retiredRepairOrders,
   'entities',
@@ -1131,6 +1141,14 @@ const cases = {
     ),
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
+  },
+  // BOM-3a: the member replays verbatim; a retired parts list identifies it.
+  declareStructure: {
+    source: partsLists,
+    conflict: retiredPartsLists,
+    change: patch(structureFixture.structureMember()),
+    code: 'RETIRED_TARGET',
+    subject: structureFixture.LIST,
   },
   declareJournalCostObject: {
     source: extended,

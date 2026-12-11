@@ -493,6 +493,8 @@ export function renderReleaseDiff(input: {
   }
   // PARTS-FROM-STOCK slice 1: lines that take stock (declareLineStock).
   for (const sentence of lineStockSentences(from, to)) lines.push(sentence);
+  // BOM-3a: lines that can contain another list (declareStructure).
+  for (const sentence of structureSentences(from, to)) lines.push(sentence);
   // TIME-CLOCK slice 1: a time block (addTimeEntries) and the business's
   // time rules (setTimeClockRules), each on its own line.
   for (const sentence of timeClockChangeSentences(from, to))
@@ -2223,6 +2225,29 @@ function lineStockSentences(
   }
   return out;
 }
+/** BOM-3a: one paragraph per newly declared "Lines can contain another list". */
+function structureSentences(from: DiffDefinition, to: DiffDefinition) {
+  const out: string[] = [];
+  const label = (rows: readonly Json[] | undefined, key: string, id: unknown) =>
+    String(rows?.find((row) => row[key] === id)?.label ?? id);
+  for (const operation of to.operations ?? []) {
+    const binding = operation.structure as Json | undefined;
+    if (!binding) continue;
+    const before = (from.operations ?? []).find(
+      (o) => o.operationId === operation.operationId,
+    );
+    if (before?.structure) continue;
+    const record = label(to.entities, 'entityId', binding.entity);
+    const child = label(to.relations, 'relationId', binding.child);
+    const quantity = label(to.fields, 'fieldId', binding.quantity);
+    out.push(
+      `A line of "${record}" may name another ${record} in "${child}"; "${quantity}" says how many. A ${record} can never contain itself, directly or through others: such a line is refused, naming the path.`,
+      `Opening a ${record} lists every level below it (at most ${String(8)} levels) with quantities multiplied through each level${binding.batch ? ` and divided by "${label(to.fields, 'fieldId', binding.batch)}"` : ''}.`,
+    );
+  }
+  return out;
+}
+
 /** X5-DOCGEN §7: the preview of a Raise button, in plain words. */
 function documentGenerationSentence(
   to: DiffDefinition,
