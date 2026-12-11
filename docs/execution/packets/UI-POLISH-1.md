@@ -1,6 +1,6 @@
 # UI-POLISH-1 — every List, record, form, Today and Customize screen fits, folds and lines up
 
-Status: BUILT
+Status: AMENDED (integrates on TRAIN-2; full CI rides TRAIN-3)
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48597731674
 
 Tier: not Critical (web renderers, stylesheet, tests; no migration, no posting, no grant). Base `origin/main` `506750fd6`; branch `packet/UI-POLISH-1`. Owner ask 2026-12-10 (screenshots of the order-entry fixture): fix eight things and "make sure fields are aligned everywhere". Colours and fonts unchanged (`design-tokens.ts` untouched). Every fix is in a shared renderer, so a Customize-built record type gets it too. Stops: none.
@@ -43,6 +43,12 @@ Tier: not Critical (web renderers, stylesheet, tests; no migration, no posting, 
 8. Type sizes and weights of field labels/values and filter labels reverted to today's; the field-grid margin no longer reaches compact `.record-fields`.
 9. One-line rows only for List tables (`[data-declared-list]`); the map filter row keeps 44px controls on every width.
 Gap A: the alignment spec now measures the List filter row (search, selects, Apply, Export, one top and bottom; it was skipping the closed `details`) and the map row; control tests shift Apply / the map button by 5px and require the named failure. Pin `inventory-definition` composed root, `golden-renders.json` and the app release (`apps/web/release`, regenerated for dateOnly) re-recorded; run 48573317403 was red on exactly those; run 48587355002 on the sale-fulfillment spec (Requested date is a date input) and the booking-slot recorded-chain digests (re-recorded). After screenshots refreshed, plus `after-map-*` (no before: the planner-map fixture has no main twin).
+
+## Fix (2026-12-11, onto TRAIN-2)
+TRAIN-2 merged this packet (1889a5ab1) and reverted it (2e59f3443): run 48664905724, shard 34, `declared-list.test.ts` "searches by label" got 4, expected 2. Merged `origin/packet/TRAIN-2` (two-parent, no conflicts, no rung or migration to renumber), then `git revert 2e59f3443` to re-apply the packet unchanged.
+- Cause: the test, not this packet. `storedOrders` had no `ORDER BY`, so the searched term was the first word of whichever row PostgreSQL returned first: "Lethbridge" on TRAIN-2 (3 = 3), "Red" with this packet's rows (the re-compiled release shifts the heap order). Its oracle was a lowercase substring of the spaced name, which predates LIST-SEARCH-1. LIST-SEARCH-1's key removes separators, so "Red" also finds "chestermeREDental group" (2 Red Deer + 2 Chestermere Dental = 4). That match is the owner's rule: search every sensible field, forgiving case, spaces and dashes. No search code in this packet changed.
+- Change (expectation, reason above): rows are read in order-number order, and the expected count uses LIST-SEARCH-1's own oracle (`normalizeSearchText` over number and customer, as in `list-search-key.test.ts`). Control: `q=Red` must equal that oracle and the oracle must exceed the spaced-substring count. The old rule gives 2 there and fails. No gate, limit or assertion loosened.
+- Local (Node 22.23.5, PostgreSQL 16 via the docker shim): `declared-list.test.ts` 2/2 here; the changed test 1/1 on plain TRAIN-2 too; typecheck clean.
 
 ## Gates
 - Full CI: line 4 (fix round 1, run 3 of the round, `2bcb37460`), `gh run view 48597731674 --json conclusion` = success.
