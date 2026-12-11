@@ -45,23 +45,23 @@
     },
     {
       "name": "oo-2a-older-reader",
-      "claim": "A runtime below operation reader 110 refuses a release declaring a carry-in, by name, instead of running a binding it does not know.",
+      "claim": "A runtime below operation reader 114 refuses a release declaring a carry-in, by name, instead of running a binding it does not know.",
       "file": "packages/canonical-model/src/document-posting-engines.ts",
       "original": "  if (declaresCarryIn(revision)) declared.push(CARRY_IN_OPERATION_READER);",
       "replacement": "  if (declaresCarryIn(revision)) void CARRY_IN_OPERATION_READER;",
       "test": {
         "files": ["test/unit/open-item-carry-in.test.ts"],
-        "namePattern": "floors at 110|below reader 110"
+        "namePattern": "floors at 114|below reader 114"
       },
       "kills": [
         {
           "file": "test/unit/open-item-carry-in.test.ts",
-          "name": "a release without a carry-in keeps its bindings and reader floor; one with it floors at 110",
+          "name": "a release without a carry-in keeps its bindings and reader floor; one with it floors at 114",
           "expected": "the carry-in release does not floor at its reader"
         },
         {
           "file": "test/unit/open-item-carry-in.test.ts",
-          "name": "a runtime below reader 110 refuses the carry-in release by name",
+          "name": "a runtime below reader 114 refuses the carry-in release by name",
           "expected": "an older runtime admits the carry-in release"
         }
       ]

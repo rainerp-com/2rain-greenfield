@@ -189,7 +189,7 @@ test('the original gross leaves the fee note’s create and update', () => {
   );
 });
 
-test('a release without a carry-in keeps its bindings and reader floor; one with it floors at 110', () => {
+test('a release without a carry-in keeps its bindings and reader floor; one with it floors at 114', () => {
   const plain = openItemAuthored({ posting: true });
   const carried = openItemAuthored({ posting: true, carryIn: true });
   const before = bound(plain.authored);
@@ -211,7 +211,7 @@ test('a release without a carry-in keeps its bindings and reader floor; one with
   );
 });
 
-test('a runtime below reader 110 refuses the carry-in release by name', () => {
+test('a runtime below reader 114 refuses the carry-in release by name', () => {
   const { authored, bindings } = openItemAuthored({
     posting: true,
     carryIn: true,

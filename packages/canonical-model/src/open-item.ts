@@ -80,7 +80,7 @@ export const ISSUE_APPLY_BINDING_VERSION = 'openItem.issueApply/v1' as const;
  * this rung does not know the carry-in binding, so a release declaring one
  * is refused below it.
  */
-export const CARRY_IN_OPERATION_READER = 110;
+export const CARRY_IN_OPERATION_READER = 114;
 export const CARRY_IN_BINDING_VERSION = 'openItem.carryIn/v1' as const;
 
 /** True when the definition declares a carry-in on any open-item type. */
