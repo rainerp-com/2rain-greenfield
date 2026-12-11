@@ -230,6 +230,17 @@ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_
       RAISE EXCEPTION 'This upload ID already has different input.' USING ERRCODE = 'D0409', HINT = 'FILES_STAGE_GONE'; END IF;
     RETURN; END IF;
   PERFORM platform.retire_document_upload_staging(NULL);
+  -- A fill stages its files and reads them within seconds, and every exit of the fill
+  -- retires them. A live read stage of this person staged more than 5 minutes ago was
+  -- left by a closed page or a crashed browser: staging frees it, so nobody is locked
+  -- out of the 5-file allowance by their own earlier attempt. A stage a running scan
+  -- holds is skipped, never waited for.
+  UPDATE platform.document_upload_staging x SET bytes = NULL, retired_at = clock_timestamp()
+    WHERE (x.tenant_id,x.environment_id,x.upload_id) IN (SELECT y.tenant_id,y.environment_id,y.upload_id
+      FROM platform.document_upload_staging y
+      WHERE (y.tenant_id,y.environment_id,y.principal_id,y.stage_kind) = (i.tenant_id,i.environment_id,i.principal_id,'read')
+        AND y.retired_at IS NULL AND y.expires_at < clock_timestamp() + interval '55 minutes'
+      FOR UPDATE OF y SKIP LOCKED);
   IF octet_length(payload) > read_file_max THEN
     RAISE EXCEPTION 'This file is too large to fill a form from (10 MB at most).'
       USING ERRCODE = 'D0413', HINT = 'FILL_FILE_TOO_BIG'; END IF;
@@ -256,11 +267,15 @@ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_
 
 -- 6. The only reader of a read stage's bytes: the caller's own, live, read-kind stage with a
 -- clean verdict for the scanner policy the caller holds now, under the release and policy
--- epoch it was staged under. Anything else answers the same "no longer available".
+-- epoch it was staged under. Anything else answers the same "no longer available". The
+-- bytes are handed out once: reading retires the stage, so one staged set never feeds two
+-- fills at once (or escapes the meter of the second).
 CREATE FUNCTION platform.read_read_stage(upload uuid, policy text)
 RETURNS TABLE(bytes bytea, content_type text, digest text, file_name text, entity_id text, owner_scope text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ DECLARE
   i record; s platform.document_upload_staging; fence_now bigint; policy_now bigint; BEGIN
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'Document staging requires READ COMMITTED' USING ERRCODE = '25001'; END IF;
   SELECT * INTO i FROM platform.document_identity();
   SELECT fence INTO fence_now FROM platform.active_release_pointers
     WHERE (tenant_id,environment_id) = (i.tenant_id,i.environment_id);
@@ -270,18 +285,25 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ DE
     WHERE (x.tenant_id,x.environment_id,x.principal_id,x.upload_id) = (i.tenant_id,i.environment_id,i.principal_id,upload)
       AND x.stage_kind = 'read' AND x.retired_at IS NULL AND x.expires_at > clock_timestamp()
       AND x.scan_clean IS TRUE AND x.scan_policy = policy AND policy IS NOT NULL AND policy <> ''
-      AND (x.authority_fence,x.authority_policy_version) = (fence_now,coalesce(policy_now,0));
+      AND (x.authority_fence,x.authority_policy_version) = (fence_now,coalesce(policy_now,0))
+    FOR UPDATE OF x SKIP LOCKED;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'One of your files is no longer available to read. Add it again.'
       USING ERRCODE = 'D0404', HINT = 'FILL_STAGE_GONE'; END IF;
+  UPDATE platform.document_upload_staging x SET bytes = NULL, retired_at = clock_timestamp()
+    WHERE (x.tenant_id,x.environment_id,x.upload_id) = (s.tenant_id,s.environment_id,s.upload_id);
   RETURN QUERY SELECT s.bytes, s.content_type, s.digest, s.file_name, s.entity_id, s.owner_scope; END $$;
 
 REVOKE ALL ON FUNCTION platform.stage_read_upload(text,text,uuid,text,text,bytea),
   platform.read_read_stage(uuid,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.stage_read_upload(text,text,uuid,text,text,bytea),
   platform.read_read_stage(uuid,text) TO north_star_runtime;
--- Retiring a read stage at the end of its fill is unstage_document_upload (0136), which
--- already admits every kind but 'attach' for its own uploader.
+-- Retiring a read stage at the end of its fill, or when the browser discards a batch it
+-- could not finish staging, is unstage_document_upload (0136), which already admits every
+-- kind but 'attach' for its own uploader. Sweep rule: an expired stage is never read; its
+-- bytes are nulled by the next staging of any kind in the business
+-- (retire_document_upload_staging(NULL)), and a person's own stale read stages by their
+-- next read staging (above). No timer sweeps an idle business (owed with a sweeper).
 
 -- 7. The fill log (A8): append-only. A 'sent' row is written BEFORE the provider is called:
 -- who sent which files (digests) to which provider and model, for which form, and when. A
