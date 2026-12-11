@@ -8,6 +8,11 @@ import { draftBookingClass } from './booking-class.js';
 import { draftBookableResource, draftBookingSlot } from './booking-slot.js';
 import { draftResourceRowsRevision } from './resource-rows-revision.js';
 import { draftBookingSet } from './booking-set.js';
+import { draftLinkedStep } from './linked-step.js';
+import { draftLineStock } from './line-stock-draft.js';
+import { draftRatePlanBinding } from './billing-binding-draft.js';
+import { draftDocumentGeneration } from './document-generation-draft.js';
+import { draftBookingSlotTasksChoice } from './booking-slot-tasks-draft.js';
 import { draftReport } from './report-revision.js';
 import {
   draftDocumentTemplate,
@@ -364,6 +369,43 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Owners with declared booking roles, for a booking set (roles in slot order with scheduled or tracked, existing sets):',
           ...targets.bookingSets.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.linkedSteps?.length
+      ? [
+          'Linked step targets (addLinkedStep): a record type, its moves a person confirms, and the steps on the record a link names (link and operation IDs):',
+          ...targets.linkedSteps.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.lineStock?.length
+      ? [
+          'Lines that can take stock (declareLineStock): lines, Item links, quantity and unit fields, and Location links on the lines or the record:',
+          ...targets.lineStock.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.documentGenerations?.length
+      ? [
+          'Buttons that create one record from another (declareDocumentGeneration): the record type pressed on (source), the type created (entity), its links back, the states the button may be limited to, and the header and line copies (to, required, from IDs):',
+          ...targets.documentGenerations.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSlotTasks?.length
+      ? [
+          "Booking roles whose owner's page lacks their Tasks (addBookingSlotTasks):",
+          ...targets.bookingSlotTasks.map((o) =>
+            JSON.stringify({
+              slotId: o.slotId,
+              owner: o.ownerLabel,
+              role: o.roleLabel,
+              missing: o.missing,
+            }),
+          ),
+        ]
+      : []),
+    ...(targets.ratePlanBindings
+      ? [
+          'Rate plan binding targets (bindRatePlan): unbound plan versions with their components, record types with their customer, currency, date-time, quantity, text fields and tracked roles, and invoice types with their posting roles:',
+          JSON.stringify(targets.ratePlanBindings),
         ]
       : []),
     ...(targets.resourceRows?.length
@@ -1305,6 +1347,29 @@ function convertMember(
                 'A booking set is drafted against the published app.',
               );
             })(),
+          input,
+        ),
+      ];
+    case 'addLinkedStep':
+      return [draftLinkedStep(local().linkedSteps ?? [], input)];
+    case 'declareLineStock':
+      return [draftLineStock(local().lineStock ?? [], input)];
+    case 'declareDocumentGeneration':
+      return [
+        draftDocumentGeneration(local().documentGenerations ?? [], input),
+      ];
+    case 'addBookingSlotTasks':
+      return [
+        draftBookingSlotTasksChoice(local().bookingSlotTasks ?? [], input),
+      ];
+    case 'bindRatePlan':
+      return [
+        draftRatePlanBinding(
+          local().ratePlanBindings ?? {
+            plans: [],
+            billedTypes: [],
+            invoices: [],
+          },
           input,
         ),
       ];
