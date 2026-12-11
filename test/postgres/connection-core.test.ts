@@ -1655,7 +1655,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
             assert.deepEqual(
               await put(1, 'c1-equal-nodigest'),
               [['held', 'link.revisionConflict']],
-              'an equal revision with no digest was skipped as already imported',
+              'an equal revision with no digest was not held as a conflict',
             );
           },
         );

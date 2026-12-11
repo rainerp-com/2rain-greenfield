@@ -833,6 +833,11 @@
           "file": "test/postgres/connection-core.test.ts",
           "name": "fix 8: the same revision with another body is a held conflict",
           "expected": "an equal revision with a different body was applied"
+        },
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "fix round 2: a revision rank with no digest is never filed as imported",
+          "expected": "an equal revision with no digest was not held as a conflict"
         }
       ]
     },
