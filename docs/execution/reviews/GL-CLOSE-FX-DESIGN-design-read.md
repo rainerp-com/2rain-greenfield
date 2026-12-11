@@ -304,3 +304,7 @@ Three pieces were designed twice tonight (spreading prepaid/deferred amounts, th
 
 ## Orchestrator ruling (2026-12-11)
 GO with amendments 1-30. Wave 1 launched now from origin/packet/TRAIN-3: CLOSE-1, BUDGET-1 (record half), REVERSE-1 (kernel slot: lands in the global writer queue the orchestrator sets after the cross-design reconciliation). RECUR-1 waits for the SCHEDULER-SHARED-DESIGN read so "repeat this record" and the recurrence function are built once. Every FX packet (FX-RATES, FX-1..FX-4, FX-READ) is HELD for the owner's D1 signature (it reverses the owner's 2026-11-24 "currencies stay separate" ruling); the owner is asked now. Accountant questions (CRA rate for GST/HST on foreign invoices, revaluing deposits, tax on unrealised gains, year end without a closing entry) recorded for the owner's accountant.
+
+## Owner decision addendum (2026-12-11)
+Owner reply 2026-12-11 ~03:03Z, verbatim: "Yes, all as recommended" (answering: "Do you approve converting foreign-currency amounts into Canadian dollars, and the other four calls?").
+D1 SIGNED: exchange rates and conversion of foreign-currency amounts into the home currency (CAD) are approved; this reverses the owner's 2026-11-24 'currencies stay separate' ruling (ADR amendment owed by a docs lane before any FX merge). FX packets are no longer held for D1; they follow the waves' other dependencies (FX-1 still waits for REVERSE-1, ME-1 home currency and ME-3a in the writer slot). Company home currency is a valid ME-1a build now.
