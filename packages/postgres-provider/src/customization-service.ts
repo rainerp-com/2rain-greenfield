@@ -69,6 +69,7 @@ import {
   signatureLineageRefusal,
   consentRevisionPlan,
   type ConsentRevisionPlan,
+  type GuideAudience,
 } from '@north-star/customization';
 import {
   PROJECTION_FAMILY_IDS,
@@ -133,6 +134,7 @@ import {
   ModuleStorageMaterializationError,
   PostgresModuleStorageMaterializer,
 } from './module-storage-materializer.js';
+import { readGuideAudience } from './learn-guide-audience.js';
 import { PostgresReleaseActivationService } from './release-activation-service.js';
 import {
   authorizeReverseTransitionIfApplicable,
@@ -1251,6 +1253,53 @@ export class PostgresCustomizationService {
           )
         ).rows[0]?.count ?? null,
     );
+  }
+
+  /**
+   * LEARN-1 S1: the role guide's inputs for the release a request pinned --
+   * that release, its predecessor in the lineage (null for the first), and
+   * what the requester holds. The audience is read under the requester's own
+   * trusted context, never the service's.
+   */
+  async guideInputs(
+    actor: TrustedRequestContext,
+    releaseId: MintedUuid,
+  ): Promise<{
+    readonly release: ParsedRelease;
+    readonly predecessor: ParsedRelease | null;
+    readonly audience: GuideAudience;
+  }> {
+    const context = await this.#context(actor);
+    const audience = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      actor,
+      (client) => readGuideAudience(client, actor),
+    );
+    const release = await this.#loadRelease(context, releaseId);
+    const parsed = parseCompiledApplication(this.options.compiledApplication);
+    const index = parsed.applications.findIndex(
+      (entry) => entry.compiled.releaseRoot === release.compiled.releaseRoot,
+    );
+    if (index >= 0)
+      return {
+        release,
+        predecessor: index > 0 ? parsed.applications[index - 1]! : null,
+        audience,
+      };
+    const lineage = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) => readCustomizationLineage(client, { ...context, releaseId }),
+    ).catch((error: unknown) => {
+      if (error instanceof CustomizationLineageError) return [];
+      throw error;
+    });
+    const previous = lineage[1]?.release_id;
+    return {
+      release,
+      predecessor: previous ? await this.#loadRelease(context, previous) : null,
+      audience,
+    };
   }
 
   async status(actor?: TrustedRequestContext): Promise<CustomizationStatus> {

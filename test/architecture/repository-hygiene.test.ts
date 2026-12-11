@@ -101,6 +101,7 @@ const suiteDefinitions = [
       'test/unit/inventory-valuation.test.ts',
       'test/unit/language-conformance-ledger.test.ts',
       'test/unit/language-coverage-credit.test.ts',
+      'test/unit/learn-guide.test.ts',
       'test/unit/ledger-report.test.ts',
       'test/unit/line-fill-member.test.ts',
       'test/unit/line-fill.test.ts',

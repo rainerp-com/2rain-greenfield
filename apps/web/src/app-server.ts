@@ -24,6 +24,13 @@ import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request
 import { withTimeClockIndicator } from './surface-runtime.js';
 import type { AuthenticatedRequestRuntimeEntryAdapter } from '@north-star/runtime/request-runtime-view';
 import { SURFACE_CLIENT_CSP_HASH } from './surface-client.js';
+import type { TrustedRequestContext } from '@north-star/runtime';
+import type { CompiledCustomization } from '../../../packages/customization/src/candidate.js';
+import {
+  openRoleGuide,
+  type GuideAudience,
+} from '../../../packages/customization/src/learn-guide.js';
+import { renderRoleGuidePage } from './role-guide.js';
 import {
   ASSISTANT_PANEL_CSP_HASH,
   withAssistantPanel,
@@ -99,7 +106,19 @@ export interface SurfaceRuntimeServerOptions {
   readonly assistant?: AssistantMount;
   readonly documents?: DocumentGateway;
   readonly workflowApprovals?: WorkflowApprovalsService;
+  /** LEARN-1 S1: the role guide's inputs; absent, `/?guide` is not served. */
+  readonly roleGuide?: RoleGuideSource;
 }
+
+/** The role guide's inputs for the release a request pinned (LEARN-1 S1). */
+export type RoleGuideSource = (
+  actor: TrustedRequestContext,
+  releaseId: string,
+) => Promise<{
+  readonly release: CompiledCustomization;
+  readonly predecessor: CompiledCustomization | null;
+  readonly audience: GuideAudience;
+}>;
 
 /** Each measured response's `Server-Timing` value, read as it is written. */
 const serverTimings = new WeakMap<ServerResponse, () => string>();
@@ -212,6 +231,7 @@ export function createSurfaceRuntimeServer(
         options.selectedDemoActor,
         origins,
         frames,
+        options.roleGuide,
       );
     };
     const probe = options.requestWork;
@@ -238,6 +258,7 @@ async function handleRequest(
   selectedDemoActor?: (cookie: string | undefined) => 'buyer' | 'manager',
   origins?: ReturnType<typeof mapDisplayOrigins>,
   frames: Readonly<Record<string, MapFrameDocument>> = {},
+  roleGuide?: RoleGuideSource,
 ): Promise<void> {
   response.setHeader('cache-control', 'no-store');
   response.setHeader(
@@ -653,6 +674,39 @@ async function handleRequest(
       writeHtml(
         response,
         assistant ? withAssistantPanel(page, WORKFLOW_APPROVALS_HREF) : page,
+      );
+      return;
+    }
+    // LEARN-1 S1: the read-only role guide. The audience is the request's
+    // own principal; the role is a filter the guide decides on (C2).
+    if (
+      roleGuide &&
+      request.method === 'GET' &&
+      url.searchParams.has('guide')
+    ) {
+      const roleKey = url.searchParams.get('guide') || null;
+      const result = await entry.run(
+        { headers: request.headers },
+        async (view) => {
+          const inputs = await roleGuide(
+            trustedContextForRequestRuntimeView(view),
+            view.release.releaseId,
+          );
+          return renderRoleGuidePage(
+            openRoleGuide({ ...inputs, roleKey }),
+            SURFACE_STYLESHEET.href,
+          );
+        },
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          result,
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          workflowApprovals && WORKFLOW_APPROVALS_HREF,
+        ),
       );
       return;
     }

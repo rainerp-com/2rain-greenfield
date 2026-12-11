@@ -166,6 +166,7 @@ export const reachabilityProducers = [
     'test/unit/ai-import-corpus.test.ts',
     'test/unit/structure.test.ts',
     'test/unit/acct-doc-baseline.test.ts',
+    'test/unit/learn-guide.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
