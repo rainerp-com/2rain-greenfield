@@ -1,6 +1,6 @@
 # LEDGER-STARTER-3 — every new account role tonight's designs need, added once, plus Canadian starter chart v3
 Critical (`db/migrations/**`). INV-VALUATION P2. Base `origin/packet/TRAIN-3` `5ea65f0fd`. Migration 0141. Stops taken: none (STOP (a) is the merge gate below).
-Status: BUILT (owner ratification of role names owed before merge; review owed)
+Status: AMENDED (fix round done; owner approval of role list owed before merge)
 CI tier: full (pending)
 
 ## For the owner: the ten permanent role IDs (ADR-0093 door 2; one-way, never renamed or reclassed)
@@ -14,13 +14,14 @@ CI tier: full (pending)
 | `production_variance` | Expense, either sign | Production variance (5300) | INV-VALUATION (work-order close) |
 | `inventory_adjustment` | Expense, either sign | Inventory adjustments (5400) | INV-VALUATION (count/adjust loss and gain, D4) |
 | `depreciation_expense` | Expense, debit | Depreciation (6200) | REVREC-ASSETS Q2 / amendment 2 |
-| `exchange_realised` | Expense, either sign | Realised exchange gain or loss (6800) | GL-CLOSE-FX D3 (FX D1 signed 2026-12-11) |
-| `exchange_unrealised` | Expense, either sign | Unrealised exchange gain or loss (6810) | GL-CLOSE-FX D3 |
+| `exchange_realized` | Expense, either sign | Realized exchange gain or loss (6800) | GL-CLOSE-FX D3 (FX D1 signed 2026-12-11) |
+| `exchange_unrealized` | Expense, either sign | Unrealized exchange gain or loss (6810) | GL-CLOSE-FX D3 |
 
 On the statements (class-driven today; ACCT-STATEMENTS-1 subtotals by role): the two assets on the balance sheet
 (accumulated depreciation nets against equipment); asset disposal under other income; PPV, labour applied, production
 variance and inventory adjustments within cost of sales; depreciation and both exchange lines under operating/other
-expenses. Accountant to confirm placement (INV read amendment 10). GL-CLOSE-FX's note puts the two exchange roles in
+expenses. Class and normal side are as permanent as the name: owner and accountant approve name, class and side before
+merge; placement can move any time (INV read amendment 10). GL-CLOSE-FX's note puts the two exchange roles in
 FX-1's own migration (M-FX-CORE); per the charter they are added here instead, so the owner ratifies one list.
 
 ## Claims
@@ -36,34 +37,33 @@ FX-1's own migration (M-FX-CORE); per the charter they are added here instead, s
 - `accumulated_depreciation` seeded non-control: the control column admits only the customer/supplier subledgers. Its manual-journal refusal (opening allowed) is ASSET-REGISTER-1's writer change (REVREC read amendment 11); nothing posts it before then.
 - New roles are not added to `counterRoles` (open-item.ts) or the posting-role pickers: each is engine-owned or admitted by its consuming packet (ACCT-DOC S2 for asset_disposal proceeds).
 - WIP designation as its own insert-only table, not a column on the immutable `stock_accounting_companies` (no enrolment-function change).
-- Migration named `ledger_starter_roles` (no digit) so the ledger pin's `_ledger_[a-z_]+` file filter reads it.
-- Schema snapshot: local regeneration plus additions only; the two `attest_booking_approval` overloads kept in CI catalog order (as TRAIN-3). Fresh-tenant replay snapshot regenerated: identical.
-- Clone was shallow; `git fetch --unshallow` fixed 23 history-reading unit reds (no code change), as TRAIN-3 recorded.
+- Migration named `ledger_starter_roles` (no digit) so the ledger pin's `_ledger_[a-z_]+` file filter reads it. Schema snapshot (first round): additions only, the two `attest_booking_approval` overloads in CI catalog order (as TRAIN-3).
+- Fix round (review FIX, Fable 5.2): exchange roles renamed to the repository's -ize spelling per orchestrator ruling (finding 6); starter labels follow ("Realized", "Unrealized"). Ruling's "controls for claims 3 and 5" applied as finding 2's fix: record wording plus the v3 refusal test.
 
-## Controls (test/evidence/LEDGER-STARTER-3.expected-red.json; `check-expected-red.sh --run`: 5/5 killed)
-- `starter-v3-leaves-v2` -> claim 2 · `role-sign-pinned` -> claim 1 (architecture pin and PostgreSQL) · `wip-designation-kind`, `wip-designation-is-origin`, `wip-designation-enrolled` -> claims 4, 5.
+## Controls (test/evidence/LEDGER-STARTER-3.expected-red.json; `check-expected-red.sh --run`: 10/10 killed)
+- `starter-v3-leaves-v2`, `starter-v3-copies-v2-labels`, `starter-v3-new-labels` -> claim 2 · `role-sign-pinned` -> claim 1 (architecture pin and PostgreSQL) · `wip-designation-kind`, `wip-designation-is-origin`, `wip-designation-enrolled`, `wip-forced-rls`, `wip-no-table-grant`, `wip-insert-only` -> claim 4. Claims 3 and 5: positive tests, no control (no code in this packet to mutate).
 
-## Gates (local, tree `183f5b4ea`)
-- typecheck, eslint, prettier green; `regen-shared --check` green (CLASSIFIED and table count regenerated).
-- `test:unit` 1542/1542 after regen (first run 23 red, all shallow-clone `git show`); `rental-customize-discovery` 52/52, slowest step 41.7 s (limit 90 s unchanged).
-- Architecture: ledger-journal-core, tenant-completeness, module-press-law, expected-red-live-target (4 controls pinned by hand), test-reachability, repository-hygiene green except 3 Docker-only tests (no Docker in the sandbox; full suite hung in its Docker leak harness).
-- PostgreSQL 16 (apt, fake-docker): `ledger-starter-roles` 8/8 (new, postgres-64, 2 s), `ledger-books-by-hand` 50/50 (v3 through the real Set up chart operation), `stock-ledger-gates` 7/7, `ledger-journal-core` 41/41, `stock-accounting-rails` 18/18.
-- `check-expected-red` validate OK (1917 entries, 151 manifests). Full CI not run (charter: no full CI, no PR).
+## Gates (local; fix round tree `f9d141e4a`)
+- typecheck, eslint, prettier green; `regen-shared --check` green; `test:unit` 1542/1542 (unshallowed clone); `check-expected-red.sh --run` 10/10 killed, each for its declared message; validate OK (1922 entries).
+- Architecture: ledger-journal-core, expected-red-live-target (6 seed/FK controls pinned by hand) green; first round also tenant-completeness, module-press-law, test-reachability, repository-hygiene (3 Docker-only tests not run).
+- PostgreSQL 16 (apt, fake-docker): `ledger-starter-roles` 9/9, `ledger-books-by-hand` green (v3 setup and v3 refusal through the real operation). `migrations.test.ts` reds locally only on the known two-overload `attest_booking_approval` order: local regeneration differs from the checked-in (CI-order) snapshot in that order alone; no schema change this round, snapshot kept. Full CI not run (charter).
 
 ## Test it yourself
-1. `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/ledger-starter-roles.test.ts` -> 8 pass.
+1. `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/ledger-starter-roles.test.ts` -> 9 pass.
 2. In a fresh company with books started: Bookkeeping -> Set up chart, starter `canada`, version `3`, `CA` -> the v2 accounts plus 1250, 1590, 4600, 5100, 5200, 5300, 5400, 6200, 6800, 6810.
 3. In a company already on v1/v2: Bookkeeping -> Put account, code 1250, kind `work_in_progress`, label "Work in progress" -> it appears; existing accounts and entries are unchanged.
 
 ## Filed
-- Merge gate: owner ratifies the ten names (this table) before merge; then ASSET-REGISTER-1 and FX-1 drop their own role/starter work and depend on this packet.
+- Merge gate: this packet does not merge until the owner approves the full role list above (names, class, normal side); then ASSET-REGISTER-1 and FX-1 drop their own role/starter work and depend on this packet.
+- Review finding 4 carried to the production packet that first writes WIP (INV P9A): decide one-per-company vs many before the first row (the key is insert-only), and carry active / zero-balance / no-live-entry checks in its issuer.
+- Carry (finding 7): this test replays every later migration over a posted entry; FX-1's NOT NULL home-amount columns will need its fixture edited.
 
 ```record-claim
 {
   "schemaVersion": "northstar.record-claim/v1",
   "packet": "LEDGER-STARTER-3",
   "base": "5ea65f0fd7e49eeb23b5e5fc263450df9d069964",
-  "head": "183f5b4ea2961ac1a34227ccfb39f4c44b19a132",
+  "head": "f9d141e4ad2ae3e713cba0f0fa90bec043ffe84d",
   "changedPaths": [
     "db/migrations/0141_ledger_starter_roles.sql",
     "db/schema.snapshot.json",
