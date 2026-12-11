@@ -2,7 +2,8 @@
 -- packet/INV-VALUATION-DESIGN, design read amendments 2, 12-14; BILL-CLAIM amendment 3). In an enrolled company a confirmed goods receipt freezes its
 -- actual cost on the receipt facts and books Dr inventory asset / Cr receipt clearing (GRNI) in the
 -- stock transaction, through the one ledger_write_entry call per transaction. ledger_write_entry is
--- not replaced: this migration makes ledger_claimed_origins real for stock origins instead.
+-- replaced once, only to compute its digest with ledger_entry_digest; ledger_claimed_origins
+-- becomes real for stock origins.
 -- Unknown cost and mixed currencies refuse (X22 A12, amendment 12). A closed ledger day or an
 -- inactive designated account commits stock and holds the journal (X22 Q2); a held receipt is
 -- released once by stock_release_hold. A full reversal mirrors the stored entry penny for penny.
@@ -114,7 +115,8 @@ $$;
 
 -- The one inputs digest (BILL-CLAIM amendment 3), extracted from the writer's inline digest (0103) with its
 -- `accepted` normalisation: line n, the stored account's kind role for a manual or opening entry, the
--- caller's role otherwise, and a cost object only when the line carries one. The writer and every claim
+-- caller's role otherwise, a cost object only when the line carries one, and ME-3a's dimensions only when
+-- the line carries them (0147's accepted normalisation; TRAIN-7 re-cut). The writer and every claim
 -- issuer call it, so a claim's digest and the entry's digest cannot drift apart.
 CREATE FUNCTION north_star_internal.ledger_entry_digest(company uuid,kind text,currency text,entry_day date,lines jsonb,provenance jsonb)
 RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -123,14 +125,16 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     'lines',coalesce((SELECT jsonb_agg(jsonb_build_object('n',x.n,'accountId',(x.l->>'accountId')::uuid,
         'roleId',CASE WHEN kind IN ('manual','opening') THEN a.kind_role_id ELSE x.l->>'roleId' END,
         'qualifier',x.l->'qualifier','side',x.l->>'side','amount',(x.l->>'amount')::bigint) ||
-        CASE WHEN x.l ? 'costObject' THEN jsonb_build_object('costObject',x.l->'costObject') ELSE '{}'::jsonb END ORDER BY x.n)
+        CASE WHEN x.l ? 'costObject' THEN jsonb_build_object('costObject',x.l->'costObject') ELSE '{}'::jsonb END ||
+        CASE WHEN x.l ? 'dimensions' THEN jsonb_build_object('dimensions',x.l->'dimensions') ELSE '{}'::jsonb END ORDER BY x.n)
       FROM jsonb_array_elements(lines) WITH ORDINALITY x(l,n) LEFT JOIN platform.ledger_accounts a
         ON (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(north_star_internal.trusted_tenant_id(),
           north_star_internal.trusted_environment_id(),company,(x.l->>'accountId')::uuid)),'[]'),
     'provenance',coalesce(provenance,'{}'))::text,'UTF8')),'hex')
 $$;
 
--- The writer, latest body (0103) copied; the only change is that its digest is ledger_entry_digest.
+-- The writer, latest body (0147, ME-3a: dimension sets and the 5-argument ledger_dimension_target_sql call)
+-- copied (TRAIN-7 re-cut); the only change is that its digest is ledger_entry_digest.
 CREATE OR REPLACE FUNCTION north_star_internal.ledger_write_entry(
   released uuid, company uuid, kind text, date_basis jsonb, currency text, lines jsonb, provenance jsonb, original_entry uuid
 ) RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -141,7 +145,7 @@ DECLARE
   entry uuid := gen_random_uuid();
   period platform.ledger_companies;
   entry_day date; entry_month date; entry_no bigint; digest text;
-  member jsonb; stored_set uuid; set_ids jsonb := '{}'; original_sets jsonb; cost_catalog jsonb;
+  member jsonb; stored_set uuid; set_ids jsonb := '{}'; original_sets jsonb; cost_catalog jsonb; dimension_catalog jsonb;
   storage jsonb; target_sql text; live boolean;
   line jsonb; n bigint; account uuid; line_role text; line_class text; acct record; accepted jsonb := '[]'; BEGIN
   PERFORM north_star_internal.ledger_require_writer();
@@ -154,7 +158,7 @@ DECLARE
     IF lines IS NOT NULL OR kind <> 'posting' THEN RAISE EXCEPTION 'ledger.invalidEntry'; END IF;
     SELECT jsonb_agg(jsonb_build_object('accountId',l.account_id,'roleId',l.role_id,'qualifier',l.qualifier,
              'side',CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END,'amount',l.amount) ||
-             CASE WHEN s.set_id IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('costObject',s.members->0) END
+             CASE WHEN s.set_id IS NULL THEN '{}'::jsonb ELSE north_star_internal.ledger_dimension_split(s.members) END
              ORDER BY l.line_number),
            jsonb_agg(l.dimension_set_id ORDER BY l.line_number)
       INTO lines,original_sets FROM platform.ledger_lines l LEFT JOIN platform.ledger_dimension_sets s
@@ -192,7 +196,7 @@ DECLARE
       AND a.account_id IN (SELECT (l->>'accountId')::uuid FROM jsonb_array_elements(lines) l)
     ORDER BY a.account_id FOR SHARE;
   FOR line, n IN SELECT value, ordinality FROM jsonb_array_elements(lines) WITH ORDINALITY LOOP
-    IF jsonb_typeof(line) IS DISTINCT FROM 'object' OR line - ARRAY['accountId','roleId','qualifier','side','amount','costObject','expectedRoleId'] <> '{}'
+    IF jsonb_typeof(line) IS DISTINCT FROM 'object' OR line - ARRAY['accountId','roleId','qualifier','side','amount','costObject','dimensions','expectedRoleId'] <> '{}'
       THEN RAISE EXCEPTION 'ledger.invalidEntry'; END IF;
     account := (line->>'accountId')::uuid;
     SELECT a.kind_role_id, a.active, r.role_class, r.control_subledger_id INTO acct
@@ -223,9 +227,14 @@ DECLARE
         OR acct.control_subledger_id IS NOT NULL) THEN RAISE EXCEPTION 'ledger.costObjectRole'; END IF;
     IF line ? 'costObject' AND NOT north_star_internal.ledger_cost_member_valid(line->'costObject')
       THEN RAISE EXCEPTION 'ledger.costObjectUnavailable'; END IF;
+    IF line ? 'dimensions' AND NOT north_star_internal.ledger_dimension_list_valid(line->'dimensions')
+      THEN RAISE EXCEPTION 'ledger.dimensionKind'; END IF;
+    IF line ? 'dimensions' AND (acct.role_class NOT IN ('income','expense') OR line_role <> acct.kind_role_id
+        OR acct.control_subledger_id IS NOT NULL) THEN RAISE EXCEPTION 'ledger.dimensionRole'; END IF;
     accepted := accepted || jsonb_build_array(jsonb_build_object('n', n, 'accountId', account, 'roleId', line_role,
       'qualifier', line->'qualifier', 'side', line->>'side', 'amount', (line->>'amount')::bigint) ||
-      CASE WHEN line ? 'costObject' THEN jsonb_build_object('costObject',line->'costObject') ELSE '{}'::jsonb END); END LOOP;
+      CASE WHEN line ? 'costObject' THEN jsonb_build_object('costObject',line->'costObject') ELSE '{}'::jsonb END ||
+      CASE WHEN line ? 'dimensions' THEN jsonb_build_object('dimensions',line->'dimensions') ELSE '{}'::jsonb END); END LOOP;
   -- IDs and amounts only: labels never enter the digest. One derivation, shared with every claim issuer.
   digest := north_star_internal.ledger_entry_digest(company, kind, currency, entry_day, lines, provenance);
   IF EXISTS (SELECT FROM jsonb_array_elements(accepted) l JOIN platform.ledger_origin_accounts d
@@ -235,24 +244,34 @@ DECLARE
         (t,e,company,released,pg_current_xact_id(),digest)
         AND c.original_entry_id IS NOT DISTINCT FROM original_entry) THEN
     RAISE EXCEPTION 'ledger.originClaimRequired'; END IF;
-  IF original_entry IS NULL AND jsonb_path_exists(accepted,'$[*].costObject') THEN
+  IF original_entry IS NULL AND (jsonb_path_exists(accepted,'$[*].costObject') OR jsonb_path_exists(accepted,'$[*].dimensions')) THEN
     cost_catalog := north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.query-catalog')->'ledgerCostObjects';
+    dimension_catalog := north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.query-catalog')->'ledgerDimensions';
     storage := north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.storage-target');
-    FOR member IN SELECT m FROM (SELECT DISTINCT leg->'costObject' AS m FROM jsonb_array_elements(accepted) leg
-        WHERE leg ? 'costObject') members ORDER BY (m->>'entityId') COLLATE "C",(m->>'recordId') COLLATE "C" LOOP
-      target_sql := north_star_internal.ledger_cost_target_sql(cost_catalog,storage,company,member->>'entityId');
-      IF target_sql IS NULL THEN RAISE EXCEPTION 'ledger.costObjectUnavailable'; END IF;
+    -- ME-3a: every distinct member of every line, in (dimensionId, entityId, recordId) order.
+    FOR member IN SELECT m FROM (SELECT DISTINCT x.m FROM jsonb_array_elements(accepted) leg,
+        jsonb_array_elements(north_star_internal.ledger_dimension_join(leg->'costObject',leg->'dimensions')) x(m)) members
+        ORDER BY (m->>'dimensionId') COLLATE "C",(m->>'entityId') COLLATE "C",(m->>'recordId') COLLATE "C" LOOP
+      IF member->>'dimensionId' = 'costObject' THEN
+        target_sql := north_star_internal.ledger_cost_target_sql(cost_catalog,storage,company,member->>'entityId');
+        IF target_sql IS NULL THEN RAISE EXCEPTION 'ledger.costObjectUnavailable'; END IF;
+      ELSE
+        IF NOT EXISTS (SELECT FROM jsonb_array_elements(dimension_catalog->'kinds') d
+            WHERE d->>'dimensionId'=member->>'dimensionId' AND d->>'entityId'=member->>'entityId')
+          THEN RAISE EXCEPTION 'ledger.dimensionKind'; END IF;
+        target_sql := north_star_internal.ledger_dimension_target_sql(dimension_catalog,storage,company,member->>'dimensionId',member->>'entityId');
+        IF target_sql IS NULL THEN RAISE EXCEPTION 'ledger.dimensionUnavailable'; END IF; END IF;
       EXECUTE 'SELECT EXISTS (' || target_sql || ')' INTO live USING t,e,company,(member->>'recordId')::uuid;
-      IF NOT live THEN RAISE EXCEPTION 'ledger.costObjectUnavailable'; END IF;
+      IF NOT live THEN RAISE EXCEPTION '%', CASE WHEN member->>'dimensionId'='costObject' THEN 'ledger.costObjectUnavailable' ELSE 'ledger.dimensionUnavailable' END; END IF;
       EXECUTE 'SELECT EXISTS (' || target_sql || ' FOR SHARE NOWAIT)' INTO live USING t,e,company,(member->>'recordId')::uuid;
-      IF NOT live THEN RAISE EXCEPTION 'ledger.costObjectUnavailable'; END IF; END LOOP;
+      IF NOT live THEN RAISE EXCEPTION '%', CASE WHEN member->>'dimensionId'='costObject' THEN 'ledger.costObjectUnavailable' ELSE 'ledger.dimensionUnavailable' END; END IF; END LOOP;
     -- All targets are held. Concurrent interns acquire missing unique keys in the same order.
-    FOR member IN SELECT m FROM (SELECT DISTINCT leg->'costObject' AS m FROM jsonb_array_elements(accepted) leg
-        WHERE leg ? 'costObject') members ORDER BY (m->>'entityId') COLLATE "C",(m->>'recordId') COLLATE "C" LOOP
+    FOR member IN SELECT m FROM (SELECT DISTINCT north_star_internal.ledger_dimension_join(leg->'costObject',leg->'dimensions') AS m
+        FROM jsonb_array_elements(accepted) leg WHERE leg ? 'costObject' OR leg ? 'dimensions') members ORDER BY m::text COLLATE "C" LOOP
       INSERT INTO platform.ledger_dimension_sets(tenant_id,environment_id,company_id,members)
-        VALUES(t,e,company,jsonb_build_array(member)) ON CONFLICT (tenant_id,environment_id,company_id,members) DO NOTHING;
+        VALUES(t,e,company,member) ON CONFLICT (tenant_id,environment_id,company_id,members) DO NOTHING;
       SELECT s.set_id INTO STRICT stored_set FROM platform.ledger_dimension_sets s
-        WHERE (s.tenant_id,s.environment_id,s.company_id,s.members)=(t,e,company,jsonb_build_array(member));
+        WHERE (s.tenant_id,s.environment_id,s.company_id,s.members)=(t,e,company,member);
       set_ids := set_ids || jsonb_build_object(member::text,stored_set); END LOOP; END IF;
   -- Lock 6: balance rows, ascending, missing rows included.
   INSERT INTO platform.ledger_balances AS b (tenant_id, environment_id, company_id, account_id, currency_code,
@@ -282,7 +301,7 @@ DECLARE
       qualifier, side, currency_code, amount, dimension_set_id)
     SELECT t, e, entry, (a->>'n')::integer, company, (a->>'accountId')::uuid, a->>'roleId', a->>'qualifier', a->>'side',
       currency, (a->>'amount')::bigint, CASE WHEN original_entry IS NOT NULL THEN (original_sets->>((a->>'n')::integer-1))::uuid
-        ELSE (set_ids->>((a->'costObject')::text))::uuid END FROM jsonb_array_elements(accepted) a;
+        ELSE (set_ids->>(north_star_internal.ledger_dimension_join(a->'costObject',a->'dimensions')::text))::uuid END FROM jsonb_array_elements(accepted) a;
   -- The projection equals the sum of lines and their greatest recorded_at,
   -- recomputed in this transaction for every row this entry touched.
   IF EXISTS (SELECT FROM platform.ledger_balances b

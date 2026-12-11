@@ -44,7 +44,7 @@
     {
       "name": "me3a-void-members",
       "claim": "A void never reads members->0 as the line's cost object: a class member there is refused as a cost object.",
-      "file": "db/migrations/0147_ledger_dimensions.sql",
+      "file": "db/migrations/0148_stock_books_receive.sql",
       "original": "ELSE north_star_internal.ledger_dimension_split(s.members) END",
       "replacement": "ELSE jsonb_build_object('costObject',s.members->0) END",
       "test": {
@@ -78,7 +78,7 @@
     {
       "name": "me3a-x21-bytes",
       "claim": "A cost-object-only line keeps X21's legs, digest and set; a line keeps every declared kind.",
-      "file": "db/migrations/0147_ledger_dimensions.sql",
+      "file": "db/migrations/0148_stock_books_receive.sql",
       "original": "CASE WHEN line ? 'costObject' THEN jsonb_build_object('costObject',line->'costObject') ELSE '{}'::jsonb END ||",
       "replacement": "CASE WHEN line ? 'costObject' THEN jsonb_build_object('dimensions',jsonb_build_array(line->'costObject')) ELSE '{}'::jsonb END ||",
       "test": {
@@ -173,7 +173,7 @@
     {
       "name": "me3a-dimension-role",
       "claim": "Only an income or expense line on its own role carries a dimension (claim 2, ledger.dimensionRole).",
-      "file": "db/migrations/0147_ledger_dimensions.sql",
+      "file": "db/migrations/0148_stock_books_receive.sql",
       "original": "IF line ? 'dimensions' AND (acct.role_class NOT IN ('income','expense')",
       "replacement": "IF line ? 'dimensions' AND false AND (acct.role_class NOT IN ('income','expense')",
       "test": {
@@ -190,7 +190,7 @@
     {
       "name": "me3a-kind-entity",
       "claim": "A member's entity must be its declared kind's entity (finding 3d).",
-      "file": "db/migrations/0147_ledger_dimensions.sql",
+      "file": "db/migrations/0148_stock_books_receive.sql",
       "original": "AND d->>'entityId'=member->>'entityId')",
       "replacement": "AND member->>'entityId' IS NOT NULL)",
       "test": {
@@ -207,7 +207,7 @@
     {
       "name": "me3a-intern-order",
       "claim": "Sets intern in member-text order, so opposite line orders never deadlock (claim 6, forced race).",
-      "file": "db/migrations/0147_ledger_dimensions.sql",
+      "file": "db/migrations/0148_stock_books_receive.sql",
       "original": "FROM jsonb_array_elements(accepted) leg WHERE leg ? 'costObject' OR leg ? 'dimensions') members ORDER BY m::text COLLATE \"C\" LOOP",
       "replacement": ", (leg->>'n')::integer AS k FROM jsonb_array_elements(accepted) leg WHERE leg ? 'costObject' OR leg ? 'dimensions') members ORDER BY k LOOP",
       "test": {
