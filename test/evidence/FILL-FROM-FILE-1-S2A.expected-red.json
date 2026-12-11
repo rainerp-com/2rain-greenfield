@@ -33,6 +33,11 @@
           "file": "test/unit/form-fill-sheet.test.ts",
           "name": "a sheet with a value beyond row 500 is refused by name",
           "expected": "a value in row 501 was read"
+        },
+        {
+          "file": "test/unit/form-fill-sheet.test.ts",
+          "name": "the worker reads a workbook into the same tables, and passes a refusal through by name",
+          "expected": "Missing expected rejection"
         }
       ]
     },
