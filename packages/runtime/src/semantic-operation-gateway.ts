@@ -2565,7 +2565,7 @@ export function assertPinnedOperationDefinition(
       throw invalid('a line-stock binding rides a Take draft operation');
   }
   if (Object.hasOwn(value, 'structure')) {
-    // BOM-3a: the binding rides only its line table's create; a malformed
+    // BOM-3a: the binding rides only the create of its lines; a malformed
     // one refuses the catalog rather than skipping the acyclic check.
     const parsed = StructureBinding.safeParse(value.structure);
     if (
