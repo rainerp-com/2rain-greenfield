@@ -13,7 +13,7 @@ import type { VersionedNormalizedApplicationPackage } from './schemas.js';
  * - A schedule block mints four capability operations carrying the
  *   `workSchedule` binding below, the record's Shifts read and its Tasks.
  *
- * This file is the contract the writer (`0138_work_schedules.sql`), the
+ * This file is the contract the writer (`0141_work_schedules.sql`), the
  * provider, the compiler, Customize and the web renderer share.
  */
 
@@ -27,8 +27,8 @@ export const SCHEDULE_READ_BINDING = 'northstar.schedule:protocol.shifts_v1';
 /** The binding version every schedule operation carries. */
 export const SCHEDULE_BINDING_VERSION = 'schedule.work/v1' as const;
 
-/** Reader rung 106 (operation family): a runtime below it would run a schedule command without its binding. */
-export const SCHEDULE_OPERATION_READER = 106;
+/** Reader rung 109 (operation family): a runtime below it would run a schedule command without its binding. */
+export const SCHEDULE_OPERATION_READER = 109;
 
 const id = z
   .string()
