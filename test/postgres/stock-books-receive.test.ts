@@ -46,12 +46,15 @@ test(
                 'northstar.ledger:role.' + kind,
               ],
             );
-          await db.query(
-            'SELECT north_star_internal.stock_enrol_company($1,$2,$3)',
-            [company, asset, clearing],
-          );
           accounts.set(company, { asset, clearing });
+          await designate(company);
         };
+        const designate = (company: string) =>
+          db.query('SELECT north_star_internal.stock_enrol_company($1,$2,$3)', [
+            company,
+            accounts.get(company)!.asset,
+            accounts.get(company)!.clearing,
+          ]);
         const reconcile = async (company: string = COMPANY) =>
           (
             await db.query<{
@@ -507,7 +510,19 @@ test(
                 },
               ),
             );
-            await enrol(other);
+            const policy = (value: string) =>
+              db.query(
+                'UPDATE platform.inventory_posting_configurations SET negative_stock=$4,revision=revision+1 WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3)',
+                [...keys, other, value],
+              );
+            await policy('allowWithFlag');
+            await assert.rejects(
+              enrol(other),
+              /stockAccounting\.negativePolicy/u,
+              'a company allowing negative stock enrolled',
+            );
+            await policy('reject');
+            await designate(other);
             const received = await books.receive(
               [{ quantity: '2', unitCost: '3' }],
               other,
