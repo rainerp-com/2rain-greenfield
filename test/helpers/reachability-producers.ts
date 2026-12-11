@@ -160,6 +160,8 @@ export const reachabilityProducers = [
     'test/unit/ai-coverage-reachability.test.ts',
     'test/unit/customization-timeline-view.test.ts',
     'test/unit/booking-slot-ui-states.test.ts',
+    'test/unit/inventory-costing-property.test.ts',
+    'test/unit/inventory-costing.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
