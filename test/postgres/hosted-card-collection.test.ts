@@ -241,7 +241,7 @@ test('hosted card collection settles a declared invoice', async () => {
         async function books(company: string) {
           const scope = [tenant, environment, company];
           await pool.query(
-            "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES($1,$2,$3,'2000-01-01') ON CONFLICT(tenant_id,environment_id,company_id) DO UPDATE SET books_start=excluded.books_start",
+            "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start,home_currency,home_currency_source) VALUES($1,$2,$3,'2000-01-01','CAD','default') ON CONFLICT(tenant_id,environment_id,company_id) DO UPDATE SET books_start=excluded.books_start,home_currency=excluded.home_currency,home_currency_source=excluded.home_currency_source",
             scope,
           );
           await pool.query(

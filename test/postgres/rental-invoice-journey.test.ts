@@ -52,7 +52,7 @@ test(
       async (w: BillingDraftsWorld) => {
         const scope = [w.tenant, w.environment];
         await w.pool.query(
-          'INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,$4)',
+          "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start,home_currency,home_currency_source) VALUES ($1,$2,$3,$4,'CAD','default')",
           [...scope, COMPANY, '2000-01-01'],
         );
         await w.pool.query(

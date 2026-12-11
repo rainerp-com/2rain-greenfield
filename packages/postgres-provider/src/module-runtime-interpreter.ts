@@ -89,6 +89,7 @@ import type {
   CompiledAggregateFilter,
   CompiledAggregateWindow,
 } from '../../canonical-model/src/filtered-aggregates.js';
+import type { CompiledRollup } from '../../canonical-model/src/line-totals.js';
 import type {
   ValidationOperand,
   ValidationPredicate,
@@ -2729,7 +2730,9 @@ export class PostgresModuleRuntimeInterpreter
    * in the record's stored company? Decided exactly as a direct get of the
    * target would be: the query boundary, the target get's own permission and,
    * for a company-owned target, the company read scope -- at this write's
-   * policy epoch. Anything undecidable is "no" (fail closed).
+   * policy epoch, for every active record get of the target type (no read
+   * model). A missing get is "no"; a fault is not a decision and propagates
+   * (review N2).
    */
   async #authorizeLinkTargetRead(
     request: SemanticOperationExecutionRequest,
@@ -2749,22 +2752,38 @@ export class PostgresModuleRuntimeInterpreter
         }[];
       }
     ).queries;
-    const get = (Array.isArray(queries) ? queries : []).find(
-      (query) =>
-        query.queryType === 'get' &&
-        query.lifecycle === 'active' &&
-        query.sourceEntityId === targetEntityId,
-    );
-    const definition =
-      typeof get?.queryId === 'string'
-        ? registeredSemanticQueryFromPinnedView(view, get.queryId)
-        : undefined;
-    if (!definition) return false;
-    try {
-      const policy = await this.#validationReadPolicy(view.release.releaseId);
-      const current = (decision: { decision: string; policyVersion: string }) =>
-        decision.decision === 'ALLOW' &&
-        decision.policyVersion === request.policyVersion;
+    // Review N4: every active RECORD get of the target type (get, active, no
+    // read model -- the rule the record page uses for its primary get), in id
+    // order, never the first one the catalog happens to list; the actor may
+    // read the target only if EVERY one of them allows it (fail closed). A
+    // read-model get (a report such as a trial balance) is not a read of the
+    // record and does not decide (S2 review P1).
+    const definitions = (Array.isArray(queries) ? queries : [])
+      .filter(
+        (query) =>
+          query.queryType === 'get' &&
+          query.lifecycle === 'active' &&
+          query.sourceEntityId === targetEntityId &&
+          typeof query.queryId === 'string',
+      )
+      .map((query) => query.queryId as string)
+      .sort()
+      .map((queryId) => registeredSemanticQueryFromPinnedView(view, queryId))
+      .filter(
+        (definition) =>
+          !definition || !('readModel' in definition) || !definition.readModel,
+      );
+    if (!definitions.length || definitions.some((definition) => !definition))
+      return false;
+    // Review N2: no catch-all here. A policy-store fault, a deadlock or a lost
+    // connection propagates under its own name and aborts the write (fail
+    // closed); only a decision that says "no" becomes "not readable".
+    const policy = await this.#validationReadPolicy(view.release.releaseId);
+    const current = (decision: { decision: string; policyVersion: string }) =>
+      decision.decision === 'ALLOW' &&
+      decision.policyVersion === request.policyVersion;
+    for (const definition of definitions) {
+      if (!definition) return false;
       const scope = definition.legalEntityScope?.operand.parameterId;
       if (scope) {
         if (company === null) return false;
@@ -2800,17 +2819,8 @@ export class PostgresModuleRuntimeInterpreter
         );
         if (!current(decision)) return false;
       }
-      return true;
-    } catch (error) {
-      // Review N2: a policy-store fault refuses the write under its own name
-      // (fail closed), never as "that record isn't available".
-      throw failure(
-        'MODULE_LINK_SET_POLICY_UNAVAILABLE',
-        'The permission check could not be completed. Try again.',
-        targetEntityId,
-        { cause: String(error) },
-      );
     }
+    return true;
   }
 
   async #authorizeValidationReads(
@@ -6424,6 +6434,19 @@ export const LINK_SET_REFUSALS = Object.freeze({
     message:
       "This record can't be edited, so its links can't be changed either.",
   },
+  // LINK-SET-LATER S2, review N1: a set to the value the link already has
+  // writes nothing and does not bump the revision (which would stop an open
+  // customer decide link and make a drafted invoice need re-drafting).
+  unchanged: {
+    code: 'MODULE_LINK_SET_UNCHANGED',
+    message: 'This link already points there, so nothing was changed.',
+  },
+  // Review N3: on a company-owned type the entry must name the record's
+  // company; a set is never addressed as "whichever row has the id".
+  company: {
+    code: 'MODULE_LINK_SET_COMPANY_REQUIRED',
+    message: 'Open this record from its company before changing its links.',
+  },
 } as const);
 
 /**
@@ -6495,6 +6518,11 @@ async function prepareLinkSet(
       'a link change names a link of its own record type',
       definition.operationId,
     );
+  // Review N3: on a company-owned type the entry must name the company. (The
+  // authorization stage has already read the owner by id; without a pin its
+  // result is never used for a set, because the set is refused here.)
+  if (entity.legalEntity && !request.recordCompanyId)
+    throw linkSetRefusal('company', relation.relationId);
   // Step 1: the record, locked, in the company the write was authorized for
   // (pinned; `editCompany` comes from the locked owner read, never the body).
   const prior = await loadRawRecord(
@@ -6548,11 +6576,17 @@ async function prepareLinkSet(
     for (const update of updates)
       requirePrecondition(update.precondition, prior.values, 'prior');
     requirePrecondition(definition.precondition, prior.values, 'prior');
-  } catch {
+  } catch (error) {
+    // Review N2: only a precondition that does not hold is "can't be changed
+    // in its current state"; an unexecutable one keeps its own name.
+    if (
+      (error as { code?: unknown }).code !==
+      'MODULE_OPERATION_PRECONDITION_REFUSED'
+    )
+      throw error;
     throw linkSetRefusal('state', relation.relationId);
   }
-  // The prior link value, for the audit row. A set to the same target still
-  // writes (review N1, owed to S2: decide refuse or no-op before S3 emits).
+  // The prior link value, for the audit row and the "nothing changed" case.
   const priorValues: unknown[] = [input.recordId];
   const priorLink = (
     await client.query<{ target: string | null }>(
@@ -6608,6 +6642,10 @@ async function prepareLinkSet(
     if (found.archivedAt !== null)
       throw linkSetRefusal('unavailable', relation.relationId);
   }
+  // Review N1: after the target checks (so an unreadable target still reads
+  // as unavailable), a set to the stored value writes nothing.
+  if ((priorLink?.toLowerCase() ?? null) === (target?.toLowerCase() ?? null))
+    throw linkSetRefusal('unchanged', relation.relationId);
   // Step 4 (P4, A6): every validation rule of the type's active update
   // operations that reads through this link, against the NEW target.
   const projection = request.view.projections.formulaRule;
@@ -12128,8 +12166,10 @@ interface RollupReadPlan {
   readonly fieldId: string;
   readonly lines: StorageEntity;
   readonly parentColumn: string;
-  /** Absent for a count (G13). */
+  /** Absent for a count (G13) and for a total of totals. */
   readonly aggregandColumn: string | null;
+  /** ROLLUPS-S1: each child's own total, computed per child row. */
+  readonly aggregandTotal?: RollupReadPlan;
   readonly operator: 'sum' | 'count' | 'min' | 'max';
   readonly precision: number;
   readonly scale: number;
@@ -12155,6 +12195,8 @@ interface AggregateSpec {
   readonly source: 'lines' | 'link';
   readonly operator: 'sum' | 'count' | 'min' | 'max';
   readonly aggregandFieldId?: string;
+  /** ROLLUPS-S1: the children's own total, read in place of a field. */
+  readonly aggregandTotal?: AggregateSpec;
   readonly precision: number;
   readonly scale: number;
   readonly filter?: CompiledAggregateFilter;
@@ -12201,15 +12243,28 @@ function resolveAggregatePlan(
   );
   const lines = relation && requiredEntity(storage, spec.lineEntityId);
   if (!relation || !lines) throw malformed();
+  // ROLLUPS-S1: a total of totals reads the records of a link, and the
+  // inner total (never itself nested) is resolved against the child type.
+  if (
+    spec.aggregandTotal &&
+    (spec.source !== 'link' ||
+      spec.operator === 'count' ||
+      spec.aggregandFieldId !== undefined ||
+      spec.aggregandTotal.aggregandTotal)
+  )
+    throw malformed();
+  const aggregandTotal = spec.aggregandTotal
+    ? resolveAggregatePlan(storage, lines, spec.aggregandTotal)
+    : undefined;
   const aggregandColumn =
-    spec.operator === 'count'
+    spec.operator === 'count' || aggregandTotal
       ? null
       : spec.aggregandFieldId === undefined
         ? undefined
         : aggregateColumn(lines, spec.aggregandFieldId);
   if (
     aggregandColumn === undefined ||
-    (aggregandColumn === null && spec.operator !== 'count')
+    (aggregandColumn === null && spec.operator !== 'count' && !aggregandTotal)
   )
     throw malformed();
   let filter: RollupReadPlan['filter'];
@@ -12251,6 +12306,7 @@ function resolveAggregatePlan(
     lines,
     parentColumn: relation.relationColumn.physicalName,
     aggregandColumn,
+    ...(aggregandTotal ? { aggregandTotal } : {}),
     operator: spec.operator,
     precision: spec.precision,
     scale: spec.scale,
@@ -12274,22 +12330,29 @@ function rollupReadPlans(
   const allowed = new Set(authorized.authorized);
   return definition.rollups
     .filter((rollup) => allowed.has(rollup.fieldId))
-    .map((rollup) =>
-      resolveAggregatePlan(storage, entity, {
-        fieldId: rollup.fieldId,
-        lineEntityId: rollup.lineEntityId,
-        relationId: rollup.relationId,
-        source: rollup.source === 'link' ? 'link' : 'lines',
-        operator: rollup.operator ?? 'sum',
-        ...(rollup.aggregandFieldId !== undefined
-          ? { aggregandFieldId: rollup.aggregandFieldId }
-          : {}),
-        precision: rollup.precision,
-        scale: rollup.scale,
-        ...(rollup.filter ? { filter: rollup.filter } : {}),
-        ...(rollup.window ? { window: rollup.window } : {}),
-      }),
-    );
+    .map((rollup) => resolveAggregatePlan(storage, entity, rollupSpec(rollup)));
+}
+
+/** A compiled get total as the spec both read paths resolve. */
+function rollupSpec(rollup: CompiledRollup): AggregateSpec {
+  return {
+    fieldId: rollup.fieldId,
+    lineEntityId: rollup.lineEntityId,
+    relationId: rollup.relationId,
+    source: rollup.source === 'link' ? 'link' : 'lines',
+    operator: rollup.operator ?? 'sum',
+    ...(rollup.aggregandFieldId !== undefined
+      ? { aggregandFieldId: rollup.aggregandFieldId }
+      : {}),
+    // ROLLUPS-S1: the inner total, one level deep.
+    ...(rollup.aggregandTotal
+      ? { aggregandTotal: rollupSpec(rollup.aggregandTotal) }
+      : {}),
+    precision: rollup.precision,
+    scale: rollup.scale,
+    ...(rollup.filter ? { filter: rollup.filter } : {}),
+    ...(rollup.window ? { window: rollup.window } : {}),
+  };
 }
 
 const COMPARISON_SQL = {
@@ -12460,12 +12523,54 @@ function rollupExpression(
   index: number,
   readScope: VerifiedLegalEntityReadScope | null | undefined,
   values: unknown[],
-  anchorSql: WindowAnchorSql = (end) =>
-    qualified(ROLLUP_RECORD_ALIAS, end.column),
+  anchorSql?: WindowAnchorSql,
 ): string {
-  const line = `rollup_line_${String(index)}`;
-  const amount =
-    plan.aggregandColumn === null
+  const guarded = rollupSubquery(
+    record,
+    plan,
+    `rollup_line_${String(index)}`,
+    ROLLUP_RECORD_ALIAS,
+    readScope,
+    values,
+    anchorSql,
+  );
+  return `(${guarded})::text AS ${quoted(`rollup_total_${String(index)}`)}`;
+}
+
+/**
+ * One total as a scalar subquery over the children of the row `recordAlias`
+ * names (ROLLUPS-S1: the record, or a child row for an inner total).
+ */
+function rollupSubquery(
+  record: StorageEntity,
+  plan: RollupReadPlan,
+  line: string,
+  recordAlias: string,
+  readScope: VerifiedLegalEntityReadScope | null | undefined,
+  values: unknown[],
+  anchorSql: WindowAnchorSql = (end) => qualified(recordAlias, end.column),
+): string {
+  // ROLLUPS-S1: a total of totals reads each child's own total, computed
+  // once per child row over that child's children (a lateral join), as text
+  // so an inner malformed child refuses the outer total too (B5).
+  const innerAlias = `${line}_total`;
+  // The inner total's record is THIS child row.
+  const innerRecordAlias = line;
+  const innerJoin = plan.aggregandTotal
+    ? `
+        CROSS JOIN LATERAL (SELECT (${rollupSubquery(
+          plan.lines,
+          plan.aggregandTotal,
+          `${line}_inner`,
+          innerRecordAlias,
+          readScope,
+          values,
+        )})::text AS value) AS ${quoted(innerAlias)}`
+    : '';
+  const innerText = qualified(innerAlias, 'value');
+  const amount = plan.aggregandTotal
+    ? `(CASE WHEN ${innerText} = '${MALFORMED_AGGREGATE_TEXT}' THEN NULL ELSE (${innerText})::numeric END)`
+    : plan.aggregandColumn === null
       ? null
       : qualified(line, plan.aggregandColumn);
   const value =
@@ -12475,15 +12580,22 @@ function rollupExpression(
         ? `CASE WHEN count(*) = count(${amount}) THEN coalesce(sum(${amount}), 0) END`
         : `CASE WHEN count(*) = count(${amount}) THEN ${plan.operator}(${amount}) END`;
   const conditions: string[] = [];
-  const malformed = plan.filter
+  const filterMalformed = plan.filter
     ? aggregateFilterMalformedSql(plan.filter, line)
     : null;
   if (plan.filter)
     conditions.push(
-      malformed
-        ? `(${aggregateFilterSql(plan.filter, line, values)} OR ${malformed})`
+      filterMalformed
+        ? `(${aggregateFilterSql(plan.filter, line, values)} OR ${filterMalformed})`
         : aggregateFilterSql(plan.filter, line, values),
     );
+  const innerMalformed = plan.aggregandTotal
+    ? `coalesce(${innerText} = '${MALFORMED_AGGREGATE_TEXT}', false)`
+    : null;
+  const malformed =
+    filterMalformed && innerMalformed
+      ? `(${filterMalformed} OR ${innerMalformed})`
+      : (filterMalformed ?? innerMalformed);
   const anchors: string[] = [];
   if (plan.window) {
     const child = qualified(line, plan.window.column);
@@ -12520,15 +12632,14 @@ function rollupExpression(
     ? `CASE WHEN bool_or(${malformed}) THEN '${MALFORMED_AGGREGATE_TEXT}' ELSE (${value})::text END`
     : value;
   const subquery = `(SELECT ${selected}
-         FROM north_star_module.${quoted(plan.lines.physicalTableName)} AS ${quoted(line)}
-        WHERE ${qualified(line, 'tenant_id')} = ${qualified(ROLLUP_RECORD_ALIAS, 'tenant_id')}
-          AND ${qualified(line, 'environment_id')} = ${qualified(ROLLUP_RECORD_ALIAS, 'environment_id')}
-          AND ${qualified(line, plan.parentColumn)} = ${qualified(ROLLUP_RECORD_ALIAS, record.recordIdentity.column)}
-          AND ${qualified(line, plan.lines.archive.archivedAtColumn)} IS NULL${sameCompanySql(line, plan.lines, ROLLUP_RECORD_ALIAS, record)}${scope}${conditions.map((condition) => `\n          AND ${condition}`).join('')})`;
-  const guarded = anchors.length
+         FROM north_star_module.${quoted(plan.lines.physicalTableName)} AS ${quoted(line)}${innerJoin}
+        WHERE ${qualified(line, 'tenant_id')} = ${qualified(recordAlias, 'tenant_id')}
+          AND ${qualified(line, 'environment_id')} = ${qualified(recordAlias, 'environment_id')}
+          AND ${qualified(line, plan.parentColumn)} = ${qualified(recordAlias, record.recordIdentity.column)}
+          AND ${qualified(line, plan.lines.archive.archivedAtColumn)} IS NULL${sameCompanySql(line, plan.lines, recordAlias, record)}${scope}${conditions.map((condition) => `\n          AND ${condition}`).join('')})`;
+  return anchors.length
     ? `CASE WHEN ${anchors.map((anchor) => `${anchor} IS NULL`).join(' OR ')} THEN NULL ELSE ${subquery} END`
     : subquery;
-  return `(${guarded})::text AS ${quoted(`rollup_total_${String(index)}`)}`;
 }
 
 function withRollupValues(

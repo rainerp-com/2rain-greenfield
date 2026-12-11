@@ -178,9 +178,20 @@ test('the released books-start Task binds the operation arguments its contract a
           surfaceId: string;
           composition?: {
             actions: {
+              inputs: {
+                inputId: string;
+                presentation?: {
+                  kind: string;
+                  options?: { value: string }[];
+                  defaultValue?: string;
+                };
+              }[];
               steps: {
                 operation: { targetId: string };
-                bindings: { path: string[] }[];
+                bindings: {
+                  path: string[];
+                  value: { source: string; inputId?: string };
+                }[];
               }[];
             }[];
           };
@@ -199,9 +210,30 @@ test('the released books-start Task binds the operation arguments its contract a
     [
       'arguments.date',
       'arguments.expectedPrior',
+      'arguments.homeCurrency',
       'expectedRevision',
       'recordId',
     ],
+  );
+  // ME-1a ruling: the default CAD is chosen in the form, so the review before
+  // confirm shows it; the choices are the ledger's currencies (0071).
+  const homeInput = step.bindings.find(
+    (binding) => binding.path.join('.') === 'arguments.homeCurrency',
+  )?.value.inputId;
+  const home = page?.composition?.actions
+    .flatMap((action) => action.inputs)
+    .find((input) => input.inputId === homeInput);
+  assert.deepEqual(
+    home?.presentation,
+    {
+      kind: 'choice',
+      options: ['CAD', 'EUR', 'USD'].map((code) => ({
+        value: code,
+        label: code,
+      })),
+      defaultValue: 'CAD',
+    },
+    'the books-start review does not show the home currency it will set',
   );
   // Putting an account: the same contract, its six arguments bound by its Task.
   const accountPut = 'northstar.app:operation.bookkeeping_account_put';

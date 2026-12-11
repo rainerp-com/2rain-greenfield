@@ -30,6 +30,10 @@ import { ReportDraftSchema } from './report-revision.js';
 import { MeasureDraftSchema } from './measure-revision.js';
 import { VALIDATION_COMPARISONS } from './validation-draft.js';
 import { WorkflowDraftSchema } from './workflow-draft.js';
+import {
+  DocumentTemplateDraftSchema,
+  DocumentTemplateRetireDraftSchema,
+} from './document-template-draft.js';
 
 /**
  * What the AI drafter accepts for each patch kind, and the description of it
@@ -369,6 +373,16 @@ export const DRAFTER_KINDS = {
     guidance:
       'A files field (attachments: PDF, JPEG or PNG) on a record type listed under files targets, or on one created earlier in the change set. maxCount defaults to 1; categories name internal upload categories. accepted is "images" for pictures only (JPEG, PNG; shown as a photo square), default "files" (PDF, JPEG, PNG).',
   },
+  addDocumentTemplateRevision: {
+    input: DocumentTemplateDraftSchema,
+    guidance:
+      'Create or change a printable document template (quote, invoice, work order and so on) on a record type listed under document template targets. To change one, name its listed template ID in templateEdit.template and give only what changes: addFields or removeFields (or fields for the full order) from the listed header fields, heading, text, table (a listed line table and 1 to 6 of its columns; null removes it), currencyField, format, pageNumbers; everything omitted stays as it is. To create one, also give label, documentKind and identityField (the issued number). Text is plain text, never markup. A template that customer links publish is changed in Customize, not drafted.',
+  },
+  retireDocumentTemplate: {
+    input: DocumentTemplateRetireDraftSchema,
+    guidance:
+      'Stop using a listed active document template (templateId). Issued documents keep their copies. A template that customer links publish is retired in Customize, not drafted.',
+  },
   addUploadCategory: {
     input: DRAFTER_SELECTION_SCHEMAS.addUploadCategory,
     guidance:
@@ -417,12 +431,6 @@ export const DRAFTER_KINDS = {
 export const DRAFTER_EXCEPTIONS: Readonly<
   Partial<Record<CustomizationPatchKind, DrafterException>>
 > = Object.freeze({
-  addDocumentTemplateRevision: {
-    since: '2026-11-21',
-    owner: 'AI-BUILD-1 slice 3',
-    reason:
-      'DOCS-1 slice 2 merged after the slice 2 eval. A template binds header and line queries, fields and layout by ID; it needs a choice-shaped builder over listed template targets (rule 10) so the model never invents those IDs, plus eval cases.',
-  },
   addBookingSlotTasks: {
     since: '2026-12-06',
     owner: 'BOOKING-SLOT-UI slice 3',
@@ -470,12 +478,6 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     owner: 'LINKED-STEP drafter (after slice 2)',
     reason:
       'LINKED-STEP slices 1 and 2 land the member by hand (Hand over, then Return). The drafter needs a choice draft over listed actions, their single stored links and the linkable operations of each linked type (rule 10), so the model never names a link or operation ID it was not offered.',
-  },
-  retireDocumentTemplate: {
-    since: '2026-11-21',
-    owner: 'AI-BUILD-1 slice 3',
-    reason:
-      'Ships with the template builder above: retiring needs the listed live template and its current revision ID.',
   },
   amendSignatureConsent: {
     since: '2026-12-06',

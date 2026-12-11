@@ -282,6 +282,37 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
             );
           };
           await t.test(
+            'the company report shows the home currency, and that an owed one is still owed',
+            async () => {
+              const notes = async () =>
+                (await gateway(false, { asOf: '2026-10-15', pageSize: 1 }))
+                  .notes;
+              assert.ok(
+                (await notes()).includes('Home currency CAD'),
+                'the report does not show the home currency',
+              );
+              // As the backfill leaves a company with entries in two currencies
+              // (this one has CAD and USD entries).
+              const owe = (home: string | null, source: string | null) =>
+                admin.query(
+                  `UPDATE platform.ledger_companies SET home_currency = $4::text, home_currency_owed = ($4::text IS NULL),
+                     home_currency_source = $5 WHERE (tenant_id, environment_id, company_id) = ($1,$2,$3)`,
+                  [tenant_id, environment_id, COMPANY, home, source],
+                );
+              await owe(null, null);
+              try {
+                assert.ok(
+                  (await notes()).some((note) =>
+                    note.startsWith('Home currency owed:'),
+                  ),
+                  'the report does not say the home currency is owed',
+                );
+              } finally {
+                await owe('CAD', 'default');
+              }
+            },
+          );
+          await t.test(
             'released trial balance opens the corresponding GL lines',
             async () => {
               const tb = await gateway(false, {
