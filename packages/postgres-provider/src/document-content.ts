@@ -333,6 +333,8 @@ export async function validateReadContent(
 }
 
 const SHEET_OUTPUT_MAX = 64 * 1024 * 1024;
+/** 1 GiB of address space, 4 s of CPU, no core file. */
+const SHEET_WORKER_LIMITS = ['--as=1073741824', '--cpu=4', '--core=0'];
 
 /**
  * Parses one spreadsheet in the no-network worker (E1's pattern): `prlimit`
@@ -357,9 +359,7 @@ export async function readSpreadsheet(
   const worker = spawn(
     'prlimit',
     [
-      '--as=1073741824',
-      '--cpu=4',
-      '--core=0',
+      ...SHEET_WORKER_LIMITS,
       '--',
       process.execPath,
       '--jitless',
