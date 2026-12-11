@@ -1516,6 +1516,49 @@ test(
             },
           );
           await t.test(
+            'TRAIN-8: close runs on the real posting coverage count: nothing missing, admitted with no exceptions',
+            async () => {
+              const real = await company('2025-01-01');
+              await pool.query(realCoverage);
+              try {
+                const findings = (await review(closer, real, '2025-01-31'))
+                  ?.findings as Record<string, unknown> | undefined;
+                assert.equal(
+                  findings?.coverage,
+                  'known',
+                  `the real count was not read as known: ${JSON.stringify(findings)}`,
+                );
+                assert.equal(findings?.exceptionCount, 0);
+                const outcome = await as(
+                  closer,
+                  async (client) => {
+                    await client.query('BEGIN');
+                    const applied = await applyIn(client, {
+                      who: closer,
+                      company: real,
+                      args: { date: '2025-01-31', expectedPrior: '' },
+                    });
+                    const rows =
+                      applied === 'admitted' ? await events(client, real) : [];
+                    return { applied, rows };
+                  },
+                  owner,
+                );
+                assert.equal(
+                  outcome.applied,
+                  'admitted',
+                  `a close on the real coverage count was refused: ${outcome.applied}`,
+                );
+                assert.deepEqual(
+                  outcome.rows.map(({ count, digest }) => ({ count, digest })),
+                  [{ count: 0, digest: null }],
+                );
+              } finally {
+                await installCoverage();
+              }
+            },
+          );
+          await t.test(
             'nothing posts into a closed date: the writer is the one route and refuses every kind',
             async () => {
               // The one route: no routine but the writer inserts, updates or
@@ -1738,49 +1781,6 @@ test(
                   /ledger\.closedBooks/u,
                   `route ${route[0]} is refused for another reason than the date`,
                 );
-              }
-            },
-          );
-          await t.test(
-            'TRAIN-8: close runs on the real posting coverage count: nothing missing, admitted with no exceptions',
-            async () => {
-              const real = await company('2025-01-01');
-              await pool.query(realCoverage);
-              try {
-                const findings = (await review(closer, real, '2025-01-31'))
-                  ?.findings as Record<string, unknown> | undefined;
-                assert.equal(
-                  findings?.coverage,
-                  'known',
-                  `the real count was not read as known: ${JSON.stringify(findings)}`,
-                );
-                assert.equal(findings?.exceptionCount, 0);
-                const outcome = await as(
-                  closer,
-                  async (client) => {
-                    await client.query('BEGIN');
-                    const applied = await applyIn(client, {
-                      who: closer,
-                      company: real,
-                      args: { date: '2025-01-31', expectedPrior: '' },
-                    });
-                    const rows =
-                      applied === 'admitted' ? await events(client, real) : [];
-                    return { applied, rows };
-                  },
-                  owner,
-                );
-                assert.equal(
-                  outcome.applied,
-                  'admitted',
-                  `a close on the real coverage count was refused: ${outcome.applied}`,
-                );
-                assert.deepEqual(
-                  outcome.rows.map(({ count, digest }) => ({ count, digest })),
-                  [{ count: 0, digest: null }],
-                );
-              } finally {
-                await installCoverage();
               }
             },
           );

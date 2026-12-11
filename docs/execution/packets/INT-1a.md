@@ -21,6 +21,7 @@ Tier Critical (`db/migrations/**`, RLS and grants). Branch `packet/INT-1a` from 
 12. The Connections module (`integration_hub`, label "Connections") is mounted empty: no entity, operation, query or surface, so no destination; the release was recompiled from base.
 
 ## Decisions
+- TRAIN-8 (integrator, confirm-2 ruling): 0141/0142 -> 0150/0151; tests "configure on another resource does not authorize" (control `int1a-authority-resource`) and "a signed-in decider without authority over the company is refused through the proof flow" (`-authority-permission`, `-company` declare them). OWNER-DECISIONS-2026-12-11 is NOT on TRAIN-8 (its packet is FIX-confirmed, not merged): the owner's D2/D3 approval stands in this record; the amendment lands separately.
 - Mapping storage is 0142, separate from 0141, so it can be withheld; the owner approved D2/D3 on 2026-12-11 ("Yes, as recommended"); the merge gate is the OWNER-DECISIONS-2026-12-11 amendment being on the train (not yet an ancestor of `origin/packet/TRAIN-3` at this fix round).
 - Webhook subscriptions hang off a connection (the `webhook-out` connector) so destination secrets share the slot table.
 - `revision_rank numeric` orders external revisions (QBO SyncToken, Shopify `updated_at` as epoch); equal rank with another digest is a held conflict.

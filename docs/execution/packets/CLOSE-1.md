@@ -47,7 +47,7 @@ Fix round per `docs/execution/reviews/CLOSE-1-review.md` ruling (items 1-4, 6, 8
 - Whichever of CLOSE-1 and REVERSE-1 lands second adds a merged-tree PostgreSQL test (close refused while a real
   obligation is due) and a control on the read; and retargets `close-route-writer` to the live `ledger_write_entry`
   (REVERSE-1 redefines it; the live-target gate names it) and adds the reversal worker to the route table (review 6).
-- Review 5: on the merged tree, close on the real `ledger_posting_coverage` with none and with one acknowledged missing.
+- Review 5: DONE at TRAIN-8: ledger-close closes on the real 0147 count (nothing missing); in the coverage world Close's findings take count, seeks and digest from the real answer (`close-real-coverage-seek`, `-count`); confirm 5: `close-one-writer-catalogue`. 0141 -> 0152. REVERSE-1 is not on TRAIN-8: the due-reversal test and condition 4 stay owed by the second lander.
 
 ## Controls (test/evidence/CLOSE-1.expected-red.json; 20, all run red at the head below)
 - claim 1: `close-forward-only` (both guards removed; a same-day close commits), `close-future`, `close-own-permission`,

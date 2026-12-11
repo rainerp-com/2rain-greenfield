@@ -15,6 +15,7 @@ Branch `packet/RB-3a` from `origin/packet/TRAIN-3` `5ea65f0fd`; main `c42d0f10` 
 8. I0 (amendment 22): every report fact read -- the grouped report (`executeGrouped`) and, from the fix round, the aging report (`executeOpenItemDetail`, before: the same READ ONLY trusted read through plain `withReadSnapshot`) -- runs in `withReportReadSnapshot`, a READ ONLY REPEATABLE READ snapshot; a write sent through it fails at the database (25006) where the same write outside it commits. The report's only write stays its export receipt, through the trust path.
 
 ## Decisions (one line each)
+- TRAIN-8 (integrator, confirm ruling): the already-bound field's role set is compared with a stored before-list (control `rb3a-bound-field-roles-stored`); a staff report read is sealed READ ONLY, database test + control `rb3a-staff-report-read-only`. Merge condition (2): RB-1 rides TRAIN-9 (parallel); whichever of TRAIN-8/TRAIN-9 lands second adds RB-1's v4 `columns` axis field and its via to report-authorization's permission list, with a test.
 - The field set is the union of choices, operands and columns, so RB-3b's stored bodies are never trusted to list their own dependencies.
 - No null entry (fix round, ruling 1): RB-3b's saved caller passes its own grant; RB-3a ships only the released caller.
 - D3 default grant (a new field granted to every role that reads its list) is owed by RB-3b; today a newly bound field goes only to list readers (local-demo roles) and no staff role (fail closed); the role-set test pins both.
