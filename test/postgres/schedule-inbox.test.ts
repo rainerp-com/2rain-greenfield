@@ -1,9 +1,9 @@
 // postgres-suite: postgres-64 (estimate 8 s)
 /**
  * SCHED-4a (docs/design-notes/SCHEDULER-SHARED.md §3, D10; design read
- * amendments 4 and 21; migration 0141): the scheduler's channel on the one
+ * amendments 4 and 21; migration 0144): the scheduler's channel on the one
  * personal inbox. A scheduled result or a draft waiting for a person lands as
- * one entry per (schedule, occurrence, recipient); a person sees only their
+ * one entry per (schedule, occurrence, recipient, kind); a person sees only their
  * own entries, only while the subject's owner says they may read it, only in a
  * company they are an active member of. Discussion entries are unchanged.
  */
