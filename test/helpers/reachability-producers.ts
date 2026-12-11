@@ -102,6 +102,7 @@ export const reachabilityProducers = [
     'test/unit/rollups-nested.test.ts',
     'test/unit/location-definition.test.ts',
     'test/unit/logical-field.test.ts',
+    'test/unit/logistics-discovery.test.ts',
     'test/unit/merge-queue.test.ts',
     'test/unit/module-provider-error-mappings.test.ts',
     'test/unit/observability.test.ts',
