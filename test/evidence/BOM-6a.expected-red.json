@@ -28,12 +28,12 @@
       "replacement": "      `${ids.namespace}:permission.tax_code_read`,\n",
       "test": {
         "files": ["test/unit/catalog-planning-fields.test.ts"],
-        "namePattern": "^the planning read is one item under the item read permission, with every planning field$"
+        "namePattern": "^the planning read lists items under the item read permission, with every planning field$"
       },
       "kills": [
         {
           "file": "test/unit/catalog-planning-fields.test.ts",
-          "name": "the planning read is one item under the item read permission, with every planning field",
+          "name": "the planning read lists items under the item read permission, with every planning field",
           "expected": "the planning read is guarded by another permission than the item read"
         }
       ]

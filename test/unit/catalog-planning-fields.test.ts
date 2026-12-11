@@ -13,7 +13,7 @@ import { catalogModuleDefinition } from '../../packages/domain/src/catalog/defin
 const ns = 'northstar.app';
 const LEAD_TIME = `${ns}:field.item_lead_time_days`;
 const SUPPLIER = `${ns}:field.item_preferred_supplier_id`;
-const PLANNING_READ = `${ns}:query.item_planning_get`;
+const PLANNING_READ = `${ns}:query.item_planning_list`;
 
 type Row = Record<string, unknown>;
 const app = composedApplicationDefinition() as unknown as {
@@ -48,14 +48,29 @@ test('only the planning read selects the lead time and the preferred supplier; n
     );
 });
 
-test('the planning read is one item under the item read permission, with every planning field', () => {
+test('the planning read lists items under the item read permission, with every planning field', () => {
   const read = app.queries.find((query) => query.queryId === PLANNING_READ)!;
   const get = app.queries.find(
     (query) => query.queryId === `${ns}:query.item_get`,
   )!;
-  assert.equal(read.queryType, 'get');
+  // A list, not a second get: Customize offers an item's one get as its
+  // detail read and refuses two.
+  assert.equal(read.queryType, 'list');
+  // The item's detail reads stay exactly one: item_get (a read model such
+  // as inventory_value_get is never offered).
+  assert.deepEqual(
+    app.queries
+      .filter(
+        (query) =>
+          query.queryType === 'get' &&
+          !query.readModel &&
+          targetOf(query.sourceEntity) === `${ns}:entity.item`,
+      )
+      .map((query) => query.queryId),
+    [`${ns}:query.item_get`],
+  );
   assert.equal(read.tier, 'q0');
-  assert.equal(read.maximumResultCount, 1);
+  assert.equal(read.maximumResultCount, 100);
   assert.equal(targetOf(read.sourceEntity), `${ns}:entity.item`);
   assert.equal(
     targetOf(read.permission),

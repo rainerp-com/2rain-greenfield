@@ -186,8 +186,10 @@ export function catalogModuleDefinition(
     ...withExtras([fieldIds.inventoryPolicy, fieldIds.reorderRule]),
   ];
   // Everything the planner needs of an item in one read: its levels, its
-  // rule, its lead time and its preferred supplier (BOM-6a). A get only, so
-  // no list, search or resolve -- and no screen -- gains a column.
+  // rule, its lead time and its preferred supplier (BOM-6a). A list of its
+  // own, so no current get, list, search or resolve -- and no screen --
+  // gains a column. Not a get: the item's one get is what Customize offers
+  // as the item's detail read (a booking class refuses two).
   const planningFields = [
     fieldIds.sku,
     fieldIds.name,
@@ -1062,7 +1064,7 @@ function entityQueries(
   }));
 }
 
-/** The item's planning read (BOM-6a): one item, the planner's fields. */
+/** The item's planning read (BOM-6a): items, with the planner's fields. */
 function planningQuery(
   ids: CatalogIds,
   entityId: string,
@@ -1070,21 +1072,21 @@ function planningQuery(
 ): Record<string, unknown> {
   return {
     kind: 'queryDefinition',
-    maximumResultCount: 1,
+    maximumResultCount: 100,
     module: reference('moduleReference', ids.moduleId),
     permission: reference(
       'permissionReference',
       `${ids.namespace}:permission.item_read`,
     ),
-    queryId: `${ids.namespace}:query.item_planning_get`,
-    queryType: 'get',
+    queryId: `${ids.namespace}:query.item_planning_list`,
+    queryType: 'list',
     schemaVersion: version,
     selections: selectedFieldIds.map((fieldId, index) => ({
       field: reference('fieldReference', fieldId),
       kind: 'querySelection',
       orderKey: (index + 1) * 10,
       schemaVersion: version,
-      selectionId: `${ids.namespace}:selection.item_planning_get_${String(index + 1)}`,
+      selectionId: `${ids.namespace}:selection.item_planning_list_${String(index + 1)}`,
     })),
     sourceEntity: reference('entityReference', entityId),
     tier: 'q0',

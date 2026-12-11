@@ -59,6 +59,15 @@ async function stored(fixture: Fixture, itemId: string) {
   ).rows[0]!;
 }
 
+/** The item's row in the planning read (one page; the demo has few items). */
+async function planning(fixture: Fixture, itemId: string) {
+  const record = (
+    await read(fixture, 'item_planning_list', { includeArchived: false })
+  ).find((value) => value.recordId === itemId);
+  assert.ok(record, 'the item is in the planning read');
+  return record;
+}
+
 async function read(
   fixture: Fixture,
   local: string,
@@ -129,9 +138,7 @@ test(
       const before = await stored(fixture, fixture.item);
       assert.equal(before.lead, null);
       assert.equal(before.supplier, null);
-      const unset = (
-        await read(fixture, 'item_planning_get', { recordId: fixture.item })
-      )[0]!;
+      const unset = await planning(fixture, fixture.item);
       assert.equal(unset.recordId, fixture.item);
       assert.equal(unset.values[LEAD_TIME], null, 'unset lead time read as 0');
       assert.equal(unset.values[SUPPLIER], null);
@@ -147,9 +154,7 @@ test(
       const row = await stored(fixture, fixture.item);
       assert.equal(row.lead, '14');
       assert.equal(row.supplier, fixture.customer);
-      const planned = (
-        await read(fixture, 'item_planning_get', { recordId: fixture.item })
-      )[0]!;
+      const planned = await planning(fixture, fixture.item);
       assert.equal(String(planned.values[LEAD_TIME]), row.lead);
       assert.equal(planned.values[SUPPLIER], row.supplier);
       assert.equal(
@@ -179,9 +184,7 @@ test(
       assert.equal(cleared.outcome, 'succeeded', JSON.stringify(cleared));
       assert.equal((await stored(fixture, fixture.item)).lead, null);
       assert.equal(
-        (
-          await read(fixture, 'item_planning_get', { recordId: fixture.item })
-        )[0]!.values[LEAD_TIME],
+        (await planning(fixture, fixture.item)).values[LEAD_TIME],
         null,
       );
 
