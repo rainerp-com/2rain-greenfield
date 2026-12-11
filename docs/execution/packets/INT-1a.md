@@ -38,12 +38,13 @@ Fix round (one per finding, review numbering): 1 `int1a-link-one-record`; 2 `-ma
 - Not controlled: the execute grants (GRANT is unclassifiable; the test asserts `permission denied` for the runtime on worker functions).
 
 ## Gates
-- Local: typecheck, eslint, prettier; `check:app-release`, `check:demo-release`; `check:expected-red` OK; module-press-law, surface-grammar (Connections 6, as Books measured surfaceless), tenant-completeness, expected-red-live-target (CLASSIFIED via `regen-shared`), test-reachability green; `connection-core.test.ts` 44/44; `rental-customize-discovery` green.
-- Schema snapshots: evidence run https://github.com/rainerp-com/2rain-greenfield/actions/runs/48716300370 at `e7a4272f` (fresh-tenant replay IDENTICAL; `db/schema.snapshot.json` DIFFERS +20719 -13866). Its artifact host is blocked from this sandbox, so the file was regenerated locally (PostgreSQL 16) with the known `attest_booking_approval` overload-order collation swap restored; the result has exactly CI's +20719 -13866. The train's schema step checks it.
-- `test:unit` 1508 run: failures only in files edited mid-run; each re-run alone is green (booking-slot-ui, inventory-definition after re-pins). `test:compiler` 234/235 (determinism pins Node 22.22.2; this sandbox has 22.23.5). `test:agent` 99/100 (the one needs PostgreSQL; green alone with the fake docker). repository-hygiene 9 needs real docker (environment).
+- Fix round, local at `bf64fe9c` (record commits after it are docs only): typecheck, `eslint .`, `prettier --check .` green; `expected-red.mjs validate` OK and `run` 48/48; `connection-core.test.ts` 55/55; `staff-decision-registry.test.ts` 11/11 (its kind list gains `connectionActivate`, a one-line bridge); expected-red-live-target and tenant-completeness 21/21 (CLASSIFIED 740 via `regen-shared`, `--check` current).
+- `test:unit`: 1542 tests, 1542 pass, 0 fail (530 s). A first run in the shallow clone failed 21 on `git show` of missing history; after `git fetch --unshallow` the full re-run is the line above. `rental-customize-discovery` alone: 52/52 in 92 s total, under the unchanged 90 s per-compile sandbox limit.
+- Schema snapshots: `db/schema.snapshot.json` regenerated locally (PostgreSQL 16, sandbox recipe): only connection objects changed (two internal functions, the decision functions, `carries_money`, the case-folded and tenant account indexes, `connections_enabled_by_decision`, `connection_links_record_once`). The raw local file passes `check:schema`; the committed file restores the known `attest_booking_approval` overload-order collation swap, which is the only difference from the raw file. The fresh-tenant replay snapshot regenerated IDENTICAL. The train's schema step checks both.
+- Earlier round: evidence run https://github.com/rainerp-com/2rain-greenfield/actions/runs/48716300370 at `e7a4272f`; `test:compiler` 234/235 (Node 22.22.2 pin), `test:agent` 99/100 (PostgreSQL; green alone).
 
 ## Test it yourself
-1. `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/connection-core.test.ts`: 44 subtests, among them "nothing changes for a business that adds no connection".
+1. `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/connection-core.test.ts`: 55 subtests, among them "nothing changes for a business that adds no connection".
 2. Open the app: the menu is unchanged (Connections has no destination yet).
 
 ## Filed
