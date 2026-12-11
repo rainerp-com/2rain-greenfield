@@ -1628,6 +1628,95 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
         );
 
         await t.test(
+          'fix round 2: a revision rank with no digest is never filed as imported',
+          async () => {
+            const put = (rank: number, key: string) =>
+              q<{ state: string; reason_code: string | null }>(
+                worker,
+                W1,
+                'SELECT state,reason_code FROM platform.connection_item_put($1,$2,NULL,$3,$4,$5,$6,NULL,$7,$8)',
+                [
+                  companyA,
+                  conn,
+                  'inbound',
+                  'customer',
+                  'C-1',
+                  rank,
+                  hex(key),
+                  '{}',
+                ],
+                false,
+              ).then((rows) => rows.map((r) => [r.state, r.reason_code]));
+            assert.deepEqual(
+              await put(2, 'c1-newer-nodigest'),
+              [['pending', null]],
+              'a newer revision with no digest was skipped as already imported',
+            );
+            assert.deepEqual(
+              await put(1, 'c1-equal-nodigest'),
+              [['held', 'link.revisionConflict']],
+              'an equal revision with no digest was skipped as already imported',
+            );
+          },
+        );
+
+        await t.test(
+          'fix round 2: only a manager of the company in its tenant may decide a connection',
+          async () => {
+            // A member of company A whose role grants another permission.
+            const viewer = randomUUID();
+            const role = randomUUID();
+            await admin.query(
+              "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,'r'||$4)",
+              [t1, env, role, role.slice(0, 8)],
+            );
+            await admin.query(
+              'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)',
+              [t1, env, viewer, role, companyA],
+            );
+            await admin.query(
+              'INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES ($1,$2,$3,$4,$5)',
+              [
+                t1,
+                env,
+                role,
+                'northstar.runtime:permission.connector_view',
+                CONNECTIONS,
+              ],
+            );
+            const may = async (principal: string, company: string | null) =>
+              (
+                await admin.query<{ v: boolean }>(
+                  "SELECT north_star_internal.connection_staff_authority($1,$2,$3,$4,'connectionActivate','activate',ARRAY[]::uuid[]) AS v",
+                  [t1, env, principal, company],
+                )
+              ).rows[0]!.v;
+            assert.equal(await may(manager, companyA), true);
+            assert.equal(await may(wide, companyA), true);
+            assert.equal(
+              await may(viewer, companyA),
+              false,
+              'a member without the configure permission may decide a connection',
+            );
+            assert.equal(
+              await may(managerB, companyA),
+              false,
+              "company B's manager may decide company A's connection",
+            );
+            assert.equal(
+              await may(foreign, companyA),
+              false,
+              "another tenant's manager may decide this tenant's connection",
+            );
+            assert.equal(
+              await may(wide, null),
+              false,
+              'a connection decision with no company was authorized',
+            );
+          },
+        );
+
+        await t.test(
           'fix 8: the same revision with another body is a held conflict',
           async () => {
             await refused(

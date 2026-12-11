@@ -784,9 +784,9 @@
     },
     {
       "name": "int1a-link-null-rank",
-      "claim": "An inbound object with no revision rank or digest is never re-queued once linked (review finding 7).",
+      "claim": "An inbound object with no revision rank is never re-queued once linked (review finding 7; confirm item 1 narrowed it to a NULL rank).",
       "file": "db/migrations/0141_connection_core.sql",
-      "original": "    WHEN incoming_rank IS NULL OR incoming_digest IS NULL THEN 'unchanged'",
+      "original": "    WHEN incoming_rank IS NULL THEN 'unchanged'",
       "replacement": "    WHEN false THEN 'unchanged'",
       "test": {
         "files": ["test/postgres/connection-core.test.ts"],
@@ -923,6 +923,96 @@
           "file": "test/postgres/connection-core.test.ts",
           "name": "fix 10: activation consumes a decision proof and records it",
           "expected": "a live connection was stored with no activating decision"
+        }
+      ]
+    },
+    {
+      "name": "int1a-link-rank-without-digest",
+      "claim": "A linked object's revision with a rank but no digest is ordered (queued or held), never skipped as already imported (INT-1a-confirm item 1).",
+      "file": "db/migrations/0141_connection_core.sql",
+      "original": "    WHEN incoming_rank IS NULL THEN 'unchanged'",
+      "replacement": "    WHEN incoming_rank IS NULL OR incoming_digest IS NULL THEN 'unchanged'",
+      "test": {
+        "files": ["test/postgres/connection-core.test.ts"],
+        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "fix round 2: a revision rank with no digest is never filed as imported",
+          "expected": "a newer revision with no digest was skipped as already imported"
+        }
+      ]
+    },
+    {
+      "name": "int1a-authority-permission",
+      "claim": "Only a role granting connector_configure on the connections resource may decide a connection (INT-1a-confirm item 6).",
+      "file": "db/migrations/0141_connection_core.sql",
+      "original": "      AND (dg.permission_id,dg.resource_id) = ('northstar.runtime:permission.connector_configure','northstar.runtime:connector.connections'))",
+      "replacement": "      AND true)",
+      "test": {
+        "files": ["test/postgres/connection-core.test.ts"],
+        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "fix round 2: only a manager of the company in its tenant may decide a connection",
+          "expected": "a member without the configure permission may decide a connection"
+        }
+      ]
+    },
+    {
+      "name": "int1a-authority-company",
+      "claim": "A manager decides only for a company its membership covers (INT-1a-confirm item 6).",
+      "file": "db/migrations/0141_connection_core.sql",
+      "original": "      AND (dm.legal_entity_id IS NULL OR dm.legal_entity_id = c)",
+      "replacement": "      AND true",
+      "test": {
+        "files": ["test/postgres/connection-core.test.ts"],
+        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "fix round 2: only a manager of the company in its tenant may decide a connection",
+          "expected": "company B's manager may decide company A's connection"
+        }
+      ]
+    },
+    {
+      "name": "int1a-authority-tenant",
+      "claim": "A manager in another tenant decides nothing here (INT-1a-confirm item 6).",
+      "file": "db/migrations/0141_connection_core.sql",
+      "original": "    WHERE (dm.tenant_id,dm.environment_id,dm.principal_id) = (t,e,p)",
+      "replacement": "    WHERE (dm.environment_id,dm.principal_id) = (e,p)",
+      "test": {
+        "files": ["test/postgres/connection-core.test.ts"],
+        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "fix round 2: only a manager of the company in its tenant may decide a connection",
+          "expected": "another tenant's manager may decide this tenant's connection"
+        }
+      ]
+    },
+    {
+      "name": "int1a-authority-company-required",
+      "claim": "A connection decision with no company is refused, even for a tenant-wide manager (INT-1a-confirm item 6).",
+      "file": "db/migrations/0141_connection_core.sql",
+      "original": "  SELECT t IS NOT NULL AND e IS NOT NULL AND p IS NOT NULL AND c IS NOT NULL AND EXISTS (",
+      "replacement": "  SELECT t IS NOT NULL AND e IS NOT NULL AND p IS NOT NULL AND EXISTS (",
+      "test": {
+        "files": ["test/postgres/connection-core.test.ts"],
+        "namePattern": "^connection\\ core:\\ storage,\\ walls\\ and\\ the\\ nothing\\-twice\\ rules$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/connection-core.test.ts",
+          "name": "fix round 2: only a manager of the company in its tenant may decide a connection",
+          "expected": "a connection decision with no company was authorized"
         }
       ]
     }

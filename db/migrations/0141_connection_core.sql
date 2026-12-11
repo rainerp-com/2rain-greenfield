@@ -495,7 +495,9 @@ CREATE FUNCTION north_star_internal.connection_link_verdict(l platform.connectio
   incoming_digest text) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT CASE WHEN l.connection_id IS NULL THEN 'new'
-    WHEN incoming_rank IS NULL OR incoming_digest IS NULL THEN 'unchanged'
+    -- No rank: nothing orders it against the link, so a linked object is held as
+    -- imported. A rank with no digest is still ordered (newer, stale or conflict).
+    WHEN incoming_rank IS NULL THEN 'unchanged'
     WHEN incoming_rank < l.revision_rank THEN 'stale'
     WHEN incoming_rank = l.revision_rank AND incoming_digest = l.source_digest THEN 'unchanged'
     WHEN incoming_rank = l.revision_rank THEN 'conflict'
