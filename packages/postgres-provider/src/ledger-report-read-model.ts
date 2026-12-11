@@ -365,8 +365,16 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       )
         return stale();
       const pageSize = ask.pageSize ?? REPORT_READER_POLICY.page;
+      let home: unknown;
       const raw = await withTrustedRequestRead(pool, ctx, async (client) => {
         await setTransactionDeadline(client, remaining);
+        // ME-1a: the stored home currency, or that its owner still owes it.
+        home = (
+          await client.query<{ home: unknown }>(
+            'SELECT platform.ledger_report_home_currency($1,$2,$3,$4) AS home',
+            access,
+          )
+        ).rows[0]?.home;
         return (
           await client.query<{ answer: unknown }>(
             'SELECT platform.ledger_report_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) AS answer',
@@ -470,6 +478,7 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       output.notes.push(
         'Company ' + company,
         'Books start ' + meta.booksStart,
+        homeCurrencyNote(home),
         'Accounting closed through ' + (meta.closedThrough ?? 'open'),
         periodBoundaryLabel(
           view.projections.surface.payload,
@@ -752,6 +761,18 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       throw error;
     }
   };
+}
+const homeCurrency = z.object({
+  homeCurrency: z.string().nullable(),
+  owed: z.boolean(),
+});
+/** The company's home currency as the report states it (ME-1a). */
+export function homeCurrencyNote(value: unknown): string {
+  const read = homeCurrency.safeParse(value);
+  if (!read.success) return 'Home currency unavailable';
+  if (read.data.owed || !read.data.homeCurrency)
+    return 'Home currency owed: its entries are in more than one currency. Set it once with Set books start, using the current books start.';
+  return 'Home currency ' + read.data.homeCurrency;
 }
 export const reportReadRegistration = {
   binding: JOURNAL_INQUIRY_BINDING,

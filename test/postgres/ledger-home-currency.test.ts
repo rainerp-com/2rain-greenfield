@@ -91,8 +91,20 @@ test(
             () => 'admitted',
             (error: unknown) => String((error as Error).message),
           );
+        /** Where each stored home currency came from (backfill, owner or default). */
+        const source = async (id: string) =>
+          (
+            await admin.query<{ source: string | null }>(
+              'SELECT home_currency_source AS source FROM platform.ledger_companies WHERE (tenant_id, environment_id, company_id) = ($1,$2,$3)',
+              [tenant, environment, id],
+            )
+          ).rows[0]!.source;
         /** The setter as a definer caller, in a transaction it commits. */
-        const set = async (id: string, currency: string | null) => {
+        const set = async (
+          id: string,
+          currency: string | null,
+          by = 'owner',
+        ) => {
           const client = await pool.connect();
           try {
             await client.query(
@@ -101,8 +113,8 @@ test(
             );
             return await settled(
               client.query(
-                'SELECT north_star_internal.ledger_set_home_currency($1,$2)',
-                [id, currency],
+                'SELECT north_star_internal.ledger_set_home_currency($1,$2,$3)',
+                [id, currency, by],
               ),
             );
           } finally {
@@ -143,6 +155,20 @@ test(
           },
         );
         await t.test(
+          'the backfill records its values as backfilled, never as chosen by the owner',
+          async () => {
+            assert.deepEqual(
+              await Promise.all(
+                [cadBooks, usdOnly, noEntries, notStarted, twoCurrencies].map(
+                  source,
+                ),
+              ),
+              ['backfill', 'backfill', 'backfill', 'backfill', null],
+              'a backfilled home currency reads as chosen by the owner',
+            );
+          },
+        );
+        await t.test(
           'books start without a home currency is refused, except for the owed company',
           async () => {
             const fresh = randomUUID();
@@ -177,6 +203,27 @@ test(
               /ledger\.unknownCurrency/u,
             );
             assert.equal((await stored(noEntries)).home, 'CAD');
+            assert.equal(await source(noEntries), 'owner');
+          },
+        );
+        await t.test(
+          'the owner naming the stored value records it as chosen; a default never overwrites the owner',
+          async () => {
+            assert.equal(
+              await source(notStarted),
+              'backfill',
+              'a backfilled home currency reads as chosen by the owner',
+            );
+            assert.equal(await set(notStarted, 'CAD', 'default'), 'admitted');
+            assert.equal(await source(notStarted), 'backfill');
+            assert.equal(await set(notStarted, 'CAD'), 'admitted');
+            assert.equal(await source(notStarted), 'owner');
+            assert.equal(await set(notStarted, 'CAD', 'default'), 'admitted');
+            assert.equal(await source(notStarted), 'owner');
+            assert.match(
+              await set(notStarted, 'CAD', 'backfill'),
+              /ledger\.invalidOperation/u,
+            );
           },
         );
         await t.test(
@@ -204,6 +251,7 @@ test(
               home: 'CAD',
               owed: false,
             });
+            assert.equal(await source(twoCurrencies), 'owner');
             assert.match(
               await set(twoCurrencies, 'EUR'),
               /ledger\.homeCurrencyFrozen/u,
@@ -217,8 +265,8 @@ test(
             const { rows } = await admin.query<{ role: string }>(
               `SELECT r.rolname AS role FROM pg_roles r
                 WHERE NOT r.rolsuper
-                  AND r.oid <> (SELECT proowner FROM pg_proc WHERE oid = 'north_star_internal.ledger_set_home_currency(uuid,text)'::regprocedure)
-                  AND has_function_privilege(r.oid, 'north_star_internal.ledger_set_home_currency(uuid,text)', 'EXECUTE')`,
+                  AND r.oid <> (SELECT proowner FROM pg_proc WHERE oid = 'north_star_internal.ledger_set_home_currency(uuid,text,text)'::regprocedure)
+                  AND has_function_privilege(r.oid, 'north_star_internal.ledger_set_home_currency(uuid,text,text)', 'EXECUTE')`,
             );
             assert.deepEqual(rows, []);
           },

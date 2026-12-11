@@ -187,7 +187,7 @@ test(
             }),
           );
           await pool.query(
-            "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start,home_currency) VALUES ($1,$2,$3,'2000-01-01','CAD')",
+            "INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start,home_currency,home_currency_source) VALUES ($1,$2,$3,'2000-01-01','CAD','default')",
             [tenantId, environmentId, COMPANY],
           );
           await pool.query(

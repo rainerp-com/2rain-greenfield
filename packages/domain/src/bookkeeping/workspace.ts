@@ -4,6 +4,9 @@ export interface BookkeepingCompanyColumn {
   readonly label: string;
 }
 
+/** The ledger's currencies (0071), offered as a company's home currency. */
+export const HOME_CURRENCIES = Object.freeze(['CAD', 'EUR', 'USD'] as const);
+
 /**
  * The company's record page with the ledger's books-start command
  * (ACCOUNTING-1 slice 1a-ii). The company is the legal-entity record another
@@ -57,7 +60,7 @@ export function bookkeepingCompanyWorkspace(
         actionId: id('action', 'bookkeeping_books_start_set'),
         label: 'Set books start',
         description:
-          'Type the first day of these books as YYYY-MM-DD, and the current books start to change it. Home currency (CAD, EUR or USD) is what this company reports in. Neither changes once an entry is recorded.',
+          'Type the first day of these books as YYYY-MM-DD, and the current books start to change it. Home currency is what this company reports in. Neither changes once an entry is recorded.',
         orderKey: 10,
         conditions: [],
         inputs: [
@@ -77,10 +80,20 @@ export function bookkeepingCompanyWorkspace(
           },
           {
             inputId: home,
-            label: 'Home currency (empty: current, else CAD)',
+            label: 'Home currency',
             orderKey: 30,
             type: 'text',
             required: false,
+            // ME-1a ruling: the default is chosen in the form, so the review
+            // before confirm shows the currency the books start will set.
+            presentation: {
+              kind: 'choice',
+              options: HOME_CURRENCIES.map((code) => ({
+                value: code,
+                label: code,
+              })),
+              defaultValue: 'CAD',
+            },
           },
         ],
         steps: [

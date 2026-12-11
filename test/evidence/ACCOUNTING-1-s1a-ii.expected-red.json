@@ -112,7 +112,7 @@
     {
       "name": "ledger-books-start-locked",
       "claim": "Books start never moves once the company has an entry.",
-      "file": "db/migrations/0074_ledger_books_by_hand.sql",
+      "file": "db/migrations/0141_ledger_home_currency.sql",
       "original": "IF EXISTS (SELECT FROM platform.ledger_entries x WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company)) THEN",
       "replacement": "IF false AND EXISTS (SELECT FROM platform.ledger_entries x WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company)) THEN",
       "test": {
@@ -241,7 +241,7 @@
     {
       "name": "ledger-op-prior",
       "claim": "Books start replaces only the value the person expected.",
-      "file": "db/migrations/0074_ledger_books_by_hand.sql",
+      "file": "db/migrations/0141_ledger_home_currency.sql",
       "original": "IF to_char(prior, 'YYYY-MM-DD') IS DISTINCT FROM nullif(args->>'expectedPrior', '') THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -451,7 +451,7 @@
     {
       "name": "ledger-op-revision",
       "claim": "The person's expectedRevision is compared with the company record under its FOR SHARE (trust read amendment 6).",
-      "file": "db/migrations/0074_ledger_books_by_hand.sql",
+      "file": "db/migrations/0141_ledger_home_currency.sql",
       "original": "IF stored IS DISTINCT FROM (input->>'expectedRevision')::bigint THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -468,7 +468,7 @@
     {
       "name": "ledger-op-policy",
       "claim": "The apply refuses unless the gateway decided under the policy epoch it holds locked (trust read amendment 7).",
-      "file": "db/migrations/0074_ledger_books_by_hand.sql",
+      "file": "db/migrations/0141_ledger_home_currency.sql",
       "original": "IF policy_version IS DISTINCT FROM 'northstar.current-policy/' || locked THEN",
       "replacement": "IF false THEN",
       "test": {
