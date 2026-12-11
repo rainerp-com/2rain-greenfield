@@ -24,8 +24,8 @@
       "name": "bom5-c4-one-lines-table-counted-twice",
       "claim": "C4 (amendment 14; review finding 3; a wrong quantity: demand counted twice): one lines table counts once per direction; declared again, the flow changes in place under its figure id instead of adding a second sum.",
       "file": "packages/customization/src/apply/item-flow.ts",
-      "original": "          sameDirection.has(sum.figureId),",
-      "replacement": "          sameDirection.has(sum.figureId) && false,",
+      "original": "        sameDirection.has(sum.figureId),",
+      "replacement": "        sameDirection.has(sum.figureId) && false,",
       "test": {
         "files": ["test/unit/item-flow-customize.test.ts"],
         "namePattern": "^amendment 14: one lines table counts once per direction, and at most four flows$"
