@@ -65,6 +65,42 @@
           "expected": "an older runtime admits the carry-in release"
         }
       ]
+    },
+    {
+      "name": "oo-2a-carry-in-has-no-executor",
+      "claim": "Nothing executes the declared carry-in yet: no executor registers its capability, so the gateway refuses the invocation (NoSuchRegisteredCapabilityError) before any executor prepares a grant, a number or a posting.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "  unapply: OPEN_ITEM_UNAPPLY_CAPABILITY,",
+      "replacement": "  unapply: OPEN_ITEM_UNAPPLY_CAPABILITY && 'northstar.openitem:capability.open_item_carry_in',",
+      "test": {
+        "files": ["test/unit/open-item-carry-in.test.ts"],
+        "namePattern": "invoking the carry-in is refused at the gateway"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "invoking the carry-in is refused at the gateway: no executor is registered on its capability",
+          "expected": "an executor answered the carry-in"
+        }
+      ]
+    },
+    {
+      "name": "oo-2a-carry-in-withheld-from-agent",
+      "claim": "The assistant is not offered the declared carry-in until it can execute: the operation stays out of agent discovery (operations and reversibility) while it remains in the operation catalog.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "      isOpenItemCarryIn(binding) ? [operationId] : [],",
+      "replacement": "      isOpenItemCarryIn(binding) && false ? [operationId] : [],",
+      "test": {
+        "files": ["test/unit/open-item-carry-in.test.ts"],
+        "namePattern": "the assistant is not offered the carry-in"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "the assistant is not offered the carry-in until it can execute (OO-2b)",
+          "expected": "agent discovery offers the carry-in"
+        }
+      ]
     }
   ]
 }
