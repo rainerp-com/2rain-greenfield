@@ -39,7 +39,10 @@ import {
   type ReportResult,
 } from './declared-report.js';
 import { requestDeadline } from './request-deadline.js';
-import { reportDependencies } from './report-authorization.js';
+import {
+  reportCollection,
+  reportDependencies,
+} from './report-authorization.js';
 import { recordCatalogParse } from './catalog-parse-count.js';
 import {
   PROGRESS_REMAINING_CAPABILITY,
@@ -743,7 +746,7 @@ export class SemanticQueryGateway {
   ) {
     assertRequestRuntimeView(view);
     if (!this.executor?.executeGrouped) return null;
-    const collection = report.revision.body.source;
+    const collection = reportCollection(report);
     const list = registeredQueryFromPinnedView(view, collection.queryId);
     if (
       !list ||

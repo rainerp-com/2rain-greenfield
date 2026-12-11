@@ -74,6 +74,11 @@ export function reportBodyFields(report: RegisteredReport): FieldPath[] {
   return [...seen.values()].sort((a, b) => (pathKey(a) < pathKey(b) ? -1 : 1));
 }
 
+/** The list a report reads: its query, record type and read grant. */
+export function reportCollection(report: RegisteredReport) {
+  return report.revision.body.source;
+}
+
 export interface ReportDependencies {
   /** Each must be ALLOWed, live, or the whole report is withheld. */
   readonly required: readonly string[];
