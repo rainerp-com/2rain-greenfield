@@ -6,8 +6,8 @@
       "name": "acct-doc-core-one-end-alone",
       "claim": "Neither end of an issue-with-application commits alone: the issue leg commits only with its application stored live for the issued total.",
       "file": "db/migrations/0141_open_item_issue_apply.sql",
-      "original": "    RAISE EXCEPTION 'openItemPost.applicationMissing'; END IF; END $$;",
-      "replacement": "    PERFORM NULL; END IF; END $$;",
+      "original": "RAISE EXCEPTION 'openItemPost.applicationMissing';",
+      "replacement": "PERFORM NULL;",
       "test": {
         "files": ["test/postgres/open-item-issue-apply.test.ts"]
       },
