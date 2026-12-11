@@ -104,6 +104,20 @@ Control owners: receivable, customer_credit and customer_deposits belong to Rece
 payable, supplier_prepayments and supplier_credit belong to Payables and its supplier mirror. Manual journals cannot
 post to a control role. Qualifiers come from a stored field: `tax_payable[component]`, `tax_recoverable[component]`.
 
+**Amended 2026-12-11 (LEDGER-STARTER-3; door 2, owner ratification of these ten names owed before merge).** Additive
+only; no row above changes. Sources: INV-VALUATION §3 (stock), REVREC-ASSETS §4 Q2 and read amendment 11 (assets),
+GL-CLOSE-FX D3 (exchange). Starter v3 carries one account for each.
+
+| Class | Role name (normal balance) |
+| --- | --- |
+| Asset | work_in_progress (Dr), accumulated_depreciation (Cr, contra-asset) |
+| Income | asset_disposal (either sign) |
+| Expense | purchase_price_variance (either sign), labour_applied (Cr, contra-expense), production_variance (either sign), inventory_adjustment (either sign), depreciation_expense (Dr), exchange_realised (either sign), exchange_unrealised (either sign) |
+
+None is a control role (the control column admits only the customer and supplier subledgers). A work-in-progress
+account is protected by designation of an enrolled company (`ledger_origin_accounts`), never by a role refusal; the
+manual-journal refusal on `accumulated_depreciation` (opening allowed) is ASSET-REGISTER-1's writer change.
+
 **Canadian starter (owner N2).** The 1a starter chart and tax codes cover GST plus PST for BC, SK and MB (Manitoba's
 RST). Starter default: GST is recoverable only for a GST-registered company (registration is tax-lane company data),
 posting to `tax_recoverable`; for an unregistered small supplier it is a cost. PST/RST is not recoverable and posts to

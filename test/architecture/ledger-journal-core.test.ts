@@ -58,8 +58,8 @@ test('the core role list is pinned to ADR-0093 section 3 and never renamed or re
   }
   assert.equal(
     pinned.length,
-    30,
-    'ADR-0093 section 3 no longer lists 30 roles',
+    40,
+    'ADR-0093 section 3 (with its 2026-12-11 amendment) no longer lists 40 roles',
   );
   const seeded = [
     ...code().matchAll(
@@ -74,7 +74,7 @@ test('the core role list is pinned to ADR-0093 section 3 and never renamed or re
   const counts = Object.values(classes).map(
     (name) => pinned.filter((entry) => entry.split(' ')[1] === name).length,
   );
-  assert.deepEqual(counts, [11, 8, 3, 3, 5]);
+  assert.deepEqual(counts, [13, 8, 3, 4, 12]);
 });
 
 test('accounting dates come only from the company business-day resolver', () => {

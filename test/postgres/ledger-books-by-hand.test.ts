@@ -1390,6 +1390,23 @@ test(
                 v2.sort(),
                 [...facts, 'account1200', 'account2350'].sort(),
               );
+              // LEDGER-STARTER-3: v3 is v2 plus one account per new role.
+              const v3 = await tryChart({
+                who: unscoped,
+                company: companyD,
+                version: '3',
+              });
+              assert.ok(Array.isArray(v3), String(v3));
+              assert.deepEqual(
+                v3.sort(),
+                [
+                  ...v2,
+                  ...['1250', '1590', '4600', '5100', '5200', '5300']
+                    .concat(['5400', '6200', '6800', '6810'])
+                    .map((code) => 'account' + code),
+                ].sort(),
+                'starter v3 is not v2 plus the ten new-role accounts',
+              );
             },
           );
           await t.test(
