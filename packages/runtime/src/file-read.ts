@@ -66,6 +66,12 @@ export interface FormFillSettings {
   readonly maxPdfPages: number;
   /** USD per person per UTC day. */
   readonly dailyCapUsd: number;
+  /**
+   * Field ids the owner never fills from a file (§9 `neverFill`), on top of
+   * the Recommended preset `NEVER_FILL_RECOMMENDED`, which slice 1 always
+   * applies (bank account, IBAN and payment-terms fields, §3.2, §3.8).
+   */
+  readonly neverFill: readonly string[];
 }
 
 export const FORM_FILL_RECOMMENDED: FormFillSettings = Object.freeze({
@@ -76,7 +82,27 @@ export const FORM_FILL_RECOMMENDED: FormFillSettings = Object.freeze({
   maxFilesPerFill: 5,
   maxPdfPages: 20,
   dailyCapUsd: 2,
+  neverFill: Object.freeze([]),
 });
+
+/**
+ * The Recommended `neverFill` preset (§3.2, §3.8, A23): bank account, IBAN
+ * and payment-terms fields are never offered to the AI, so a forged invoice
+ * cannot steer where money goes or when it is due. Field ids are
+ * `<record type>_<name>`, so the preset matches the name's own words: a
+ * payment record's amount or date is not on it, its bank account would be.
+ */
+const NEVER_FILL_WORDS =
+  /(?:^|[._-])(?:bank|iban|bic|swift|payment[._-]terms?|account[._-]number|account[._-]holder|routing[._-]number|sort[._-]code)(?:$|[._-])/u;
+
+/** Whether a field is kept out of every fill (the preset or the owner's list). */
+export function isNeverFilled(
+  fieldId: string,
+  settings: Pick<FormFillSettings, 'neverFill'> = FORM_FILL_RECOMMENDED,
+): boolean {
+  const local = fieldId.split(':').pop() ?? fieldId;
+  return NEVER_FILL_WORDS.test(local) || settings.neverFill.includes(fieldId);
+}
 
 export const PROVIDER_OFF_SENTENCE =
   'Your business has turned off sending files to the AI provider.';
@@ -233,9 +259,16 @@ export type ProposalOutcome =
 
 const decimal = /^-?\d+(?:\.\d+)?$/u;
 const identifierWords =
-  /(?:^|[._])(?:number|no|code|reference|ref|iban|bic|swift|account|tax|vat|sku|serial|id)(?:$|[._])/u;
+  /(?:^|[._-])(?:number|no|nr|code|reference|ref|iban|bic|swift|account|tax|vat|sku|serial|id|phone|mobile|fax|email|licen[cs]e|plate|vin|po)(?:$|[._-])/u;
 
-/** A10: values that are money, quantities or identifiers. */
+/**
+ * A10: values that are money, quantities or identifiers. Money, quantity and
+ * number fields are known by their kind; an identifier is GUESSED from the
+ * English words of the field id (number, code, reference, phone, email, ...)
+ * -- a text field named otherwise is not marked. Enum and yes/no values are
+ * not number-like; the fields where a picked option moves money (payment
+ * terms) are on the never-fill preset instead.
+ */
 export function isCheckedKind(field: FillField): boolean {
   if (
     field.kind === 'moneyFieldType' ||
@@ -426,6 +459,26 @@ export interface FormFillUsage {
 }
 
 /**
+ * A floor for the input tokens of a read that ended without a usage report
+ * (stopped, failed or cut off): the provider bills the files it received,
+ * so the daily cap counts at least this much (FILL fix round 1, review 7).
+ * A photo is at most ~1,600 tokens after the browser shrinks it; a PDF is
+ * counted at 1,500 tokens per started 100 KB.
+ */
+export function fileReadFloorTokens(
+  files: readonly Pick<FileReadInput, 'contentType' | 'bytes'>[],
+): number {
+  return files.reduce(
+    (sum, file) =>
+      sum +
+      (file.contentType === 'application/pdf'
+        ? 1_500 * Math.max(1, Math.ceil(file.bytes.byteLength / 100_000))
+        : 1_600),
+    0,
+  );
+}
+
+/**
  * Where the fill keeps its files and its log: the `read` stage of the
  * staging table and `platform.form_fill_log` (migration, FILL s1). Every
  * method acts as the request's own person.
@@ -447,14 +500,18 @@ export interface FileReadStore {
     readonly digest: string;
     readonly contentType: FileReadContentType;
   }>;
-  /** The caller's own live, clean read stage; anything else is refused. */
+  /**
+   * The caller's own live, clean read stage, handed out ONCE: reading it
+   * retires it, so one staged set never feeds two fills (or two meters).
+   * Anything else is refused.
+   */
   read(
     view: RequestRuntimeView,
     stageId: string,
   ): Promise<
     FileReadInput & { readonly entityId: string; readonly scope: string }
   >;
-  /** Retires the bytes of these read stages (end of the fill). */
+  /** Retires the bytes of the caller's own read stages (end of the fill, or a discard). */
   retire(view: RequestRuntimeView, stageIds: readonly string[]): Promise<void>;
   logSent(view: RequestRuntimeView, row: FormFillLogRow): Promise<void>;
   logUsage(

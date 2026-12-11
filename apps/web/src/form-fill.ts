@@ -18,18 +18,21 @@
  * before any file is read or model called (C2); the company is the page's,
  * proved through the person's workspace entry, never the request's (C8).
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 
 import type { CompiledPopup } from '../../../packages/canonical-model/src/popup-actions.js';
 import {
   admitProposal,
+  fileReadFloorTokens,
   fileReadParts,
   fillOutputSchema,
   fillSystemPrompt,
   FileReadRefusal,
   FORM_FILL_RECOMMENDED,
   isFillableKind,
+  isNeverFilled,
   PROVIDER_OFF_SENTENCE,
   ProposalStreamParser,
   type FileReaderModel,
@@ -48,6 +51,7 @@ import {
   parsePinnedOperationCatalog,
   type RegisteredOperationInputContract,
   type SemanticOperationGateway,
+  type SemanticOperationMediationAuthority,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -57,6 +61,10 @@ import {
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import { dateTimeBindings } from './date-time-field.js';
 import { escapeHtml } from './html.js';
+import {
+  compositionValueResolver,
+  loadSurfaceComposition,
+} from './surface-composition.js';
 import {
   formFieldIds,
   readCompiledSurfaceDataBinding,
@@ -68,6 +76,29 @@ import {
 
 type View = RuntimeViewContract.RequestRuntimeView;
 export type FillMode = 'create' | 'edit';
+
+/**
+ * Fix round 1, review 1: the button is drawn only where the fill route is
+ * composed for THIS request. The page server runs the request inside this
+ * store when (and only when) it holds the route; the renderer finds no
+ * store anywhere else and draws nothing. The store also carries the owner
+ * settings the route answers with, so the renderer and the route agree.
+ */
+const formFillOffer = new AsyncLocalStorage<{
+  readonly settings: FormFillSettings;
+}>();
+
+export function withFormFillOffer<T>(
+  settings: FormFillSettings,
+  work: () => T,
+): T {
+  return formFillOffer.run({ settings }, work);
+}
+
+/** The settings of the request's composed fill route, or null without one. */
+function offeredSettings(): FormFillSettings | null {
+  return formFillOffer.getStore()?.settings ?? null;
+}
 
 function inputContract(
   view: View,
@@ -104,9 +135,16 @@ export function fillableFieldIds(
   surface: CompiledSurfaceDefinition,
   operation: CompiledSurfaceOperationBinding,
   mode: FillMode,
+  settings: Pick<FormFillSettings, 'neverFill'> = offeredSettings() ??
+    FORM_FILL_RECOMMENDED,
 ): string[] {
   const contract = inputContract(view, operation.operationId);
   if (!contract || operation.inputFields === null) return [];
+  // Review 6: with a stored layout the form draws only the fields it places.
+  const layout = surface.layouts?.find((l) => l.body.mode === mode)?.body;
+  const placed = layout
+    ? new Set(layout.sections.flatMap((s) => s.fields.map((f) => f.id)))
+    : null;
   const rendered = new Map(
     operation.inputFields.map((field) => [field.fieldId, field]),
   );
@@ -123,6 +161,8 @@ export function fillableFieldIds(
       writable.has(fieldId) &&
       !owned.has(fieldId) &&
       !dateTimes.has(fieldId) &&
+      (placed === null || placed.has(fieldId)) &&
+      !isNeverFilled(fieldId, settings) &&
       isFillableKind(field.kind)
     );
   });
@@ -133,7 +173,12 @@ export function fillableFieldIds(
  * never `recordField` or `constant`, and only fields the target operation
  * accepts as written input.
  */
-export function popupFillableFieldIds(view: View, popup: CompiledPopup) {
+export function popupFillableFieldIds(
+  view: View,
+  popup: CompiledPopup,
+  settings: Pick<FormFillSettings, 'neverFill'> = offeredSettings() ??
+    FORM_FILL_RECOMMENDED,
+) {
   const contract = inputContract(view, popup.revision.target.operationId);
   if (!contract) return [];
   const writable = new Set(contract.writableFieldIds);
@@ -145,6 +190,7 @@ export function popupFillableFieldIds(view: View, popup: CompiledPopup) {
         input.source.kind === 'userEntry' &&
         writable.has(input.binding) &&
         !owned.has(input.binding) &&
+        !isNeverFilled(input.binding, settings) &&
         isFillableKind(kinds.get(input.binding) ?? ''),
     )
     .map((input) => input.binding);
@@ -193,6 +239,16 @@ const humanName = (id: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
+/** A pop-up input's own label (review 8), else the field's name. */
+function popupLabel(popup: CompiledPopup, fieldId: string) {
+  const label = popup.task?.inputs.find(
+    (input) => String(input.inputId) === fieldId,
+  )?.label as unknown;
+  if (typeof label === 'string') return label;
+  const text = (label as { text?: unknown } | undefined)?.text;
+  return typeof text === 'string' ? text : undefined;
+}
+
 function formLabels(surface: CompiledSurfaceDefinition, mode: FillMode) {
   const labels = new Map<string, string>();
   for (const field of surface.form?.fields ?? [])
@@ -204,8 +260,9 @@ function formLabels(surface: CompiledSurfaceDefinition, mode: FillMode) {
 }
 
 /**
- * The button (§2): on by default. With the provider switched off by the
- * owner it is shown disabled with the reason, and reads nothing.
+ * The button (§2): on by default, and only where the fill route is composed
+ * for this request (review 1). With the provider switched off by the owner
+ * it is shown disabled with the reason, and reads nothing.
  */
 export function renderFillButton(
   target: {
@@ -220,9 +277,9 @@ export function renderFillButton(
   settings: Pick<
     FormFillSettings,
     'sendFilesToProvider'
-  > = FORM_FILL_RECOMMENDED,
+  > | null = offeredSettings(),
 ): string {
-  if (target.fieldIds.length === 0) return '';
+  if (settings === null || target.fieldIds.length === 0) return '';
   if (!settings.sendFilesToProvider)
     return `<div class="form-fill" data-form-fill-off><button type="button" class="secondary-action" disabled>Fill from file</button><p class="form-fill__status">${escapeHtml(PROVIDER_OFF_SENTENCE)}</p></div>`;
   const attributes = [
@@ -283,6 +340,12 @@ export interface FormFillEndpointOptions {
   /** The owner settings; Recommended until `ai_settings` exists (§9). */
   readonly settings?: () => FormFillSettings;
   readonly provider?: string;
+  /**
+   * The page's own Task gateways, so a pop-up whose condition reads a
+   * declared value (a booking slot) is offered exactly as the page offers
+   * it (review 1). Absent, such a condition fails closed, as on the page.
+   */
+  readonly operationMediation?: SemanticOperationMediationAuthority;
 }
 
 interface ResolvedTarget {
@@ -317,6 +380,7 @@ async function resolveTarget(
   options: FormFillEndpointOptions,
   view: View,
   claim: Record<string, unknown>,
+  settings: FormFillSettings,
 ): Promise<ResolvedTarget> {
   const str = (key: string) =>
     typeof claim[key] === 'string' ? (claim[key] as string) : '';
@@ -336,9 +400,11 @@ async function resolveTarget(
     view,
     surface.dataSourceQueryId,
   );
-  if (!query || (query.legalEntityScope && !company))
-    throw new Refusal(404, UNAVAILABLE);
-  const scope = query.legalEntityScope ? company!.companyId : 'shared';
+  if (!query) throw new Refusal(404, UNAVAILABLE);
+  // C8: the company is the page's, proved through the person's workspace
+  // entry; a company the request merely names is never used.
+  const scope = query.legalEntityScope ? company?.companyId : 'shared';
+  if (!scope) throw new Refusal(404, UNAVAILABLE);
   const recordId = str('record');
   const readRecord = async (): Promise<SemanticRecordDto> => {
     if (!/^[0-9a-f-]{36}$/u.test(recordId)) throw new Refusal(404, UNAVAILABLE);
@@ -376,12 +442,31 @@ async function resolveTarget(
     );
     if (!popup) throw new Refusal(404, UNAVAILABLE);
     const record = await readRecord();
+    // The page's own resolver for conditions over declared values (review 1).
+    const resolve =
+      surface.composition && options.operationMediation
+        ? compositionValueResolver(
+            await loadSurfaceComposition(
+              view,
+              surface,
+              record,
+              `/${search.startsWith('?') ? search : `?${search}`}`,
+              query.legalEntityScope ? scope : (company?.companyId ?? null),
+              {
+                queryGateway: options.queryGateway,
+                operationGateway: options.operationGateway,
+                operationMediation: options.operationMediation,
+              },
+            ).catch(() => undefined),
+          )
+        : undefined;
     const offered = await availablePopups(
       view,
       [popup],
       record,
       query.legalEntityScope ? scope : null,
       options.operationGateway,
+      resolve,
     );
     if (offered.length !== 1) throw new Refusal(404, UNAVAILABLE);
     const operationId = popup.revision.target.operationId;
@@ -399,8 +484,8 @@ async function resolveTarget(
         view,
         surface,
         operationId,
-        popupFillableFieldIds(view, popup),
-        () => undefined,
+        popupFillableFieldIds(view, popup, settings),
+        (id) => popupLabel(popup, id),
       ),
     };
   }
@@ -412,12 +497,14 @@ async function resolveTarget(
       candidate.intent === (fillMode === 'edit' ? 'update' : 'create'),
   );
   if (!operation) throw new Refusal(404, UNAVAILABLE);
+  // Claim 4 on edit: the record is read as this person, in the page's
+  // company, and the update's precondition holds on it.
   if (fillMode === 'edit') {
-    const record = await readRecord();
+    const current = await readRecord();
     if (
       evaluateRegisteredOperationPrecondition(
         operation.precondition,
-        record.values,
+        current.values,
       ).outcome !== 'holds'
     )
       throw new Refusal(404, UNAVAILABLE);
@@ -440,18 +527,27 @@ async function resolveTarget(
       view,
       surface,
       operation.operationId,
-      fillableFieldIds(view, surface, operation, fillMode),
+      fillableFieldIds(view, surface, operation, fillMode, settings),
       (id) => labels.get(id),
     ),
   };
 }
 
 export interface FormFillEndpoint {
+  /** The owner settings this route answers with (and the renderer draws). */
+  settings(): FormFillSettings;
   handle(
     request: IncomingMessage,
     response: ServerResponse,
     url: URL,
   ): Promise<boolean>;
+}
+
+/** The stage ids a start or discard names (at most what one fill takes). */
+function stageIdsOf(body: Record<string, unknown>): string[] {
+  return Array.isArray(body.stages)
+    ? body.stages.filter((s): s is string => typeof s === 'string').slice(0, 20)
+    : [];
 }
 
 export function createFormFillEndpoint(
@@ -460,6 +556,7 @@ export function createFormFillEndpoint(
   const settingsOf = options.settings ?? (() => FORM_FILL_RECOMMENDED);
   const provider = options.provider ?? 'anthropic';
   return {
+    settings: () => settingsOf(),
     async handle(request, response, url) {
       const action = url.searchParams.get('formFill');
       if (action === null) return false;
@@ -472,6 +569,7 @@ export function createFormFillEndpoint(
         await options.entry.run({ headers: request.headers }, async (view) => {
           if (action === 'stage') await stage(view, request, response, url);
           else if (action === 'start') await start(view, request, response);
+          else if (action === 'discard') await discard(view, request, response);
           else throw new Refusal(404, 'This request is unavailable.');
         });
       } catch (error) {
@@ -499,9 +597,10 @@ export function createFormFillEndpoint(
     url: URL,
   ) {
     const claim = Object.fromEntries(url.searchParams);
-    const target = await resolveTarget(options, view, claim);
+    const settings = settingsOf();
+    const target = await resolveTarget(options, view, claim, settings);
     // C9: the owner's switch. Off, nothing is staged, read or sent.
-    if (!settingsOf().sendFilesToProvider)
+    if (!settings.sendFilesToProvider)
       throw new Refusal(403, PROVIDER_OFF_SENTENCE);
     if (target.fields.length === 0) throw new Refusal(404, UNAVAILABLE);
     const bytes = await readBody(request, MAX_FILE_BYTES);
@@ -521,142 +620,178 @@ export function createFormFillEndpoint(
     send(response, 201, staged);
   }
 
+  /**
+   * Review 4: the browser stages files one by one; when one is refused it
+   * discards the ones already staged. Only the caller's own read stages are
+   * retired (unstage_document_upload binds the uploader).
+   */
+  async function discard(
+    view: View,
+    request: IncomingMessage,
+    response: ServerResponse,
+  ) {
+    await options.store.retire(view, stageIdsOf(await readJson(request)));
+    send(response, 200, { discarded: true });
+  }
+
   async function start(
     view: View,
     request: IncomingMessage,
     response: ServerResponse,
   ) {
     const body = await readJson(request);
-    // C2/A6: target, record, company and permission before anything else.
-    const target = await resolveTarget(options, view, body);
+    const stageIds = stageIdsOf(body);
+    // Review 4: every exit of a start -- refused, failed, stopped or done --
+    // retires the stages it names, so none outlives its attempt.
+    try {
+      await read(view, body, stageIds, response);
+    } finally {
+      // A2: the bytes are retired when the fill ends, not after an hour.
+      await options.store.retire(view, stageIds);
+    }
+  }
+
+  async function read(
+    view: View,
+    body: Record<string, unknown>,
+    stageIds: readonly string[],
+    response: ServerResponse,
+  ) {
     const settings = settingsOf();
+    // C2/A6: target, record, company and permission before anything else.
+    const target = await resolveTarget(options, view, body, settings);
     // C9: the owner's switch is checked before any file is read.
     const providerOff = !settings.sendFilesToProvider;
     if (providerOff) throw new Refusal(403, PROVIDER_OFF_SENTENCE);
-    const stageIds = Array.isArray(body.stages)
-      ? body.stages.filter((s): s is string => typeof s === 'string')
-      : [];
     if (stageIds.length === 0 || stageIds.length > settings.maxFilesPerFill)
       throw new Refusal(
         400,
         `Add 1 to ${String(settings.maxFilesPerFill)} files to fill from.`,
       );
-    try {
-      if (target.fields.length === 0) throw new Refusal(404, UNAVAILABLE);
-      const files: FileReadInput[] = [];
-      for (const stageId of stageIds) {
-        const file = await options.store.read(view, stageId);
-        if (file.entityId !== target.entityId || file.scope !== target.scope)
-          throw new Refusal(
-            404,
-            'One of your files is no longer available to read. Add it again.',
-          );
-        files.push(file);
-      }
-      const capMicroUsd = settings.dailyCapUsd * 1_000_000;
-      if ((await options.store.spentTodayMicroUsd(view)) >= capMicroUsd)
+    if (target.fields.length === 0) throw new Refusal(404, UNAVAILABLE);
+    const files: FileReadInput[] = [];
+    for (const stageId of stageIds) {
+      const file = await options.store.read(view, stageId);
+      if (file.entityId !== target.entityId || file.scope !== target.scope)
         throw new Refusal(
-          429,
-          'You have used today’s AI allowance for reading files. Try again tomorrow.',
+          404,
+          'One of your files is no longer available to read. Add it again.',
         );
-      const modelId =
-        body.tryHarder === true ? settings.strongModel : settings.fastModel;
-      const model = await options.model(modelId);
-      if ('unavailable' in model || !model.read)
-        throw new Refusal(
-          503,
-          'unavailable' in model
-            ? model.unavailable
-            : 'Reading files needs the Anthropic provider.',
-        );
-      const row: FormFillLogRow = {
-        fillId: randomUUID(),
-        scope: target.scope,
-        surfaceId: target.surface.surfaceId,
-        operationId: target.operationId,
-        formKind: target.formKind,
-        digests: files.map((f) => f.digest),
-        provider,
-        modelId: model.modelId,
-      };
-      // A8: the audit row is written BEFORE the files leave the app.
-      await options.store.logSent(view, row);
-      response.writeHead(200, {
-        'content-type': 'application/x-ndjson; charset=utf-8',
-      });
-      const emit = (event: Record<string, unknown>) =>
-        response.write(`${JSON.stringify(event)}\n`);
-      emit({ type: 'started', fieldIds: target.fields.map((f) => f.fieldId) });
-      const filled = new Set<string>();
-      let dropped = 0;
-      const parser = new ProposalStreamParser();
-      const take = (objects: unknown[]) => {
-        for (const object of objects) {
-          const outcome = admitProposal(target.fields, files, object, settings);
-          if (
-            outcome.kind === 'dropped' ||
-            filled.has(outcome.proposal.fieldId)
-          ) {
-            dropped += 1;
-            continue;
-          }
-          filled.add(outcome.proposal.fieldId);
-          emit(outcome.proposal as unknown as Record<string, unknown>);
-        }
-      };
-      const controller = new AbortController();
-      response.once('close', () => controller.abort());
-      let usage = { inputTokens: 0, outputTokens: 0 };
-      let outcome: 'filled' | 'empty' | 'failed' | 'stopped' = 'failed';
-      try {
-        const turn = await model.read({
-          system: fillSystemPrompt(target.formName, target.fields, null),
-          parts: fileReadParts(files),
-          schema: fillOutputSchema(target.fields),
-          signal: controller.signal,
-          onText: (delta) => take(parser.push(delta)),
-        });
-        usage = turn.usage;
-        outcome =
-          turn.stop === 'refusal'
-            ? 'failed'
-            : filled.size > 0
-              ? 'filled'
-              : 'empty';
-        if (turn.stop === 'refusal')
-          emit({
-            type: 'notice',
-            message: 'The AI declined to read this file.',
-          });
-      } catch {
-        outcome = controller.signal.aborted ? 'stopped' : 'failed';
-        if (!controller.signal.aborted)
-          emit({
-            type: 'notice',
-            message: 'The file could not be read. Try again.',
-          });
-      }
-      // The usage row and the retirement land before the stream closes, so
-      // the person's "done" means the files are gone from the app.
-      await options.store.logUsage(view, row, {
-        ...usage,
-        costMicroUsd: options.cost(model.modelId, usage),
-        outcome,
-        fieldsProposed: filled.size,
-      });
-      await options.store.retire(view, stageIds);
-      emit({
-        type: 'done',
-        notFilled: target.fields
-          .map((f) => f.fieldId)
-          .filter((id) => !filled.has(id)),
-        dropped,
-      });
-      response.end();
-    } finally {
-      // A2: the bytes are retired when the fill ends, not after an hour.
-      await options.store.retire(view, stageIds);
+      files.push(file);
     }
+    const capMicroUsd = settings.dailyCapUsd * 1_000_000;
+    if ((await options.store.spentTodayMicroUsd(view)) >= capMicroUsd)
+      throw new Refusal(
+        429,
+        'You have used today’s AI allowance for reading files. Try again tomorrow.',
+      );
+    const modelId =
+      body.tryHarder === true ? settings.strongModel : settings.fastModel;
+    const model = await options.model(modelId);
+    if ('unavailable' in model || !model.read)
+      throw new Refusal(
+        503,
+        'unavailable' in model
+          ? model.unavailable
+          : 'Reading files needs the Anthropic provider.',
+      );
+    const row: FormFillLogRow = {
+      fillId: randomUUID(),
+      scope: target.scope,
+      surfaceId: target.surface.surfaceId,
+      operationId: target.operationId,
+      formKind: target.formKind,
+      digests: files.map((f) => f.digest),
+      provider,
+      modelId: model.modelId,
+    };
+    // A8: the audit row is written BEFORE the files leave the app.
+    await options.store.logSent(view, row);
+    response.writeHead(200, {
+      'content-type': 'application/x-ndjson; charset=utf-8',
+    });
+    const emit = (event: Record<string, unknown>) =>
+      response.write(`${JSON.stringify(event)}\n`);
+    emit({ type: 'started', fieldIds: target.fields.map((f) => f.fieldId) });
+    const filled = new Map<string, string>();
+    let dropped = 0;
+    const parser = new ProposalStreamParser();
+    const take = (objects: unknown[]) => {
+      for (const object of objects) {
+        const outcome = admitProposal(target.fields, files, object, settings);
+        if (
+          outcome.kind === 'dropped' ||
+          filled.has(outcome.proposal.fieldId)
+        ) {
+          dropped += 1;
+          continue;
+        }
+        filled.set(outcome.proposal.fieldId, outcome.proposal.value);
+        emit(outcome.proposal as unknown as Record<string, unknown>);
+      }
+    };
+    const controller = new AbortController();
+    response.once('close', () => controller.abort());
+    // Review 7: a read the provider received is counted even when it ends
+    // without a usage report (stopped, failed): at least the files' floor.
+    let usage = { inputTokens: 0, outputTokens: 0 };
+    let outcome: 'filled' | 'empty' | 'failed' | 'stopped' = 'failed';
+    try {
+      const turn = await model.read({
+        system: fillSystemPrompt(target.formName, target.fields, null),
+        parts: fileReadParts(files),
+        schema: fillOutputSchema(target.fields),
+        signal: controller.signal,
+        onText: (delta) => take(parser.push(delta)),
+      });
+      usage = turn.usage;
+      outcome =
+        turn.stop === 'refusal'
+          ? 'failed'
+          : filled.size > 0
+            ? 'filled'
+            : 'empty';
+      if (turn.stop === 'refusal')
+        emit({
+          type: 'notice',
+          message: 'The AI declined to read this file.',
+        });
+      // Review 7: a reply cut off at the output limit says so.
+      else if (turn.stop === 'limit')
+        emit({
+          type: 'notice',
+          message:
+            'The AI stopped before the end of the file; some fields may be missing.',
+        });
+    } catch {
+      outcome = controller.signal.aborted ? 'stopped' : 'failed';
+      if (!controller.signal.aborted)
+        emit({
+          type: 'notice',
+          message: 'The file could not be read. Try again.',
+        });
+    }
+    const metered = {
+      inputTokens: Math.max(usage.inputTokens, fileReadFloorTokens(files)),
+      outputTokens: usage.outputTokens,
+    };
+    // The usage row and the retirement land before the stream closes, so
+    // the person's "done" means the files are gone from the app.
+    await options.store.logUsage(view, row, {
+      ...metered,
+      costMicroUsd: options.cost(model.modelId, metered),
+      outcome,
+      fieldsProposed: filled.size,
+    });
+    await options.store.retire(view, stageIds);
+    emit({
+      type: 'done',
+      notFilled: target.fields
+        .map((f) => f.fieldId)
+        .filter((id) => !filled.has(id)),
+      dropped,
+    });
+    response.end();
   }
 }
 

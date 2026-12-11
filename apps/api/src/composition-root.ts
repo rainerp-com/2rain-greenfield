@@ -293,6 +293,7 @@ export async function startComposedApplication(
         ? createFormFillEndpoint({
             entry: runtime.entry,
             operationGateway: runtime.operationGateway,
+            operationMediation: runtime.operationMediation,
             queryGateway: runtime.queryGateway,
             store: runtime.fileReads,
             company: (view, page) =>
@@ -464,14 +465,22 @@ function keyFileReaderModel() {
   };
 }
 
-/** Micro-USD for a fill, at the model's list prices (A9). */
-function fileReadCost(
+/**
+ * Micro-USD for a fill, at the model's list prices (A9). A prompt above
+ * 100K input tokens is priced at the long-context tier, 5x on both sides
+ * (the adapter's own price note; large PDFs sit there).
+ */
+export function fileReadCost(
   modelId: string,
   usage: { inputTokens: number; outputTokens: number },
 ) {
   const prices =
     modelId === HAIKU_MODEL ? HAIKU_PRICES : ASSISTANT_DEFAULT_PRICES;
-  return usage.inputTokens * prices.input + usage.outputTokens * prices.output;
+  const tier = usage.inputTokens > 100_000 ? 5 : 1;
+  return (
+    tier *
+    (usage.inputTokens * prices.input + usage.outputTokens * prices.output)
+  );
 }
 
 /** The panel's default model: the key file, read once on first use. */

@@ -1,5 +1,5 @@
 import { mapCentre } from '@north-star/canonical-model';
-import type { FormFillEndpoint } from './form-fill.js';
+import { withFormFillOffer, type FormFillEndpoint } from './form-fill.js';
 import {
   type MapFrameDocument,
   type mapDisplayOrigins,
@@ -213,21 +213,27 @@ export function createSurfaceRuntimeServer(
           return;
         }
       }
-      return handleRequest(
-        entry,
-        gateways,
-        request,
-        response,
-        demoActors,
-        customize,
-        options.readSnapshot,
-        gateways ? options.assistant : undefined,
-        documents,
-        options.workflowApprovals,
-        options.selectedDemoActor,
-        origins,
-        frames,
-      );
+      const page = () =>
+        handleRequest(
+          entry,
+          gateways,
+          request,
+          response,
+          demoActors,
+          customize,
+          options.readSnapshot,
+          gateways ? options.assistant : undefined,
+          documents,
+          options.workflowApprovals,
+          options.selectedDemoActor,
+          origins,
+          frames,
+        );
+      // FILL-FROM-FILE review 1: forms draw the button only when this
+      // request is served beside the composed fill route.
+      return fill && !options.staffTransport
+        ? withFormFillOffer(fill.settings(), page)
+        : page();
     };
     const probe = options.requestWork;
     void (probe

@@ -7,13 +7,21 @@ import { toContentBlock } from '../../packages/operations-agent/src/anthropic-mo
 import { ModelKey } from '../../packages/operations-agent/src/keys.js';
 import { scriptedReader } from '../../packages/operations-agent/src/model.js';
 import { openAiModel } from '../../packages/operations-agent/src/openai-model.js';
+import { fileReadCost } from '../../apps/api/src/composition-root.js';
+import {
+  renderFillButton,
+  withFormFillOffer,
+} from '../../apps/web/src/form-fill.js';
 import {
   admitProposal,
   admitValue,
+  fileReadFloorTokens,
   fileReadParts,
   fillOutputSchema,
   fillSystemPrompt,
   FORM_FILL_RECOMMENDED,
+  isCheckedKind,
+  isNeverFilled,
   ProposalStreamParser,
   type FillField,
 } from '../../packages/runtime/src/file-read.js';
@@ -283,5 +291,89 @@ test('the OpenAI adapter refuses to read files (A9)', async () => {
   await assert.rejects(
     model.read!({ system: '', parts: [], schema: {} }),
     /Anthropic provider/u,
+  );
+});
+
+test('bank, IBAN and payment-terms fields are never filled (the Recommended preset)', () => {
+  for (const id of [
+    'northstar.app:field.party_payment_terms',
+    'northstar.app:field.vendor_bill_payment_terms',
+    'northstar.app:field.party_iban',
+    'northstar.app:field.party_bank_account',
+    'northstar.app:field.vendor-account-number',
+    'northstar.app:field.supplier_swift',
+  ])
+    assert.equal(isNeverFilled(id), true, id);
+  for (const id of [
+    'northstar.app:field.vendor_payment_amount',
+    'northstar.app:field.customer_payment_payment_date',
+    'northstar.app:field.party_name',
+  ])
+    assert.equal(isNeverFilled(id), false, id);
+  assert.equal(
+    isNeverFilled('northstar.app:field.party_name', {
+      neverFill: ['northstar.app:field.party_name'],
+    }),
+    true,
+    "the owner's own list is honoured too",
+  );
+});
+
+test('identifiers are guessed from the words of the field id (A10, a name guess)', () => {
+  const text = (fieldId: string) =>
+    isCheckedKind(field({ fieldId: `northstar.app:field.${fieldId}` }));
+  for (const id of [
+    'party_phone',
+    'party_email',
+    'vehicle_plate',
+    'vehicle_vin',
+    'bill_po',
+    'driver-licence',
+    'party_tax_number',
+  ])
+    assert.equal(text(id), true, id);
+  assert.equal(text('party_notes'), false);
+});
+
+test('a read is metered at least at its files, and long prompts at the long tier (review 7)', () => {
+  assert.equal(
+    fileReadFloorTokens([
+      { contentType: 'image/jpeg', bytes: new Uint8Array(10) },
+      { contentType: 'application/pdf', bytes: new Uint8Array(250_000) },
+    ]),
+    1_600 + 3 * 1_500,
+  );
+  const short = fileReadCost('claude-haiku-5-5', {
+    inputTokens: 100_000,
+    outputTokens: 0,
+  });
+  const long = fileReadCost('claude-haiku-5-5', {
+    inputTokens: 100_001,
+    outputTokens: 0,
+  });
+  assert.ok(long > 4.9 * short, 'a long prompt was priced at the short tier');
+});
+
+test('the button is drawn only where the fill route serves this request (review 1)', () => {
+  const target = {
+    surfaceId: 's',
+    operationId: 'o',
+    mode: 'create' as const,
+    recordId: null,
+    fieldIds: ['f'],
+    namePrefix: 'value:',
+  };
+  assert.equal(renderFillButton(target), '', 'a button with nothing behind it');
+  assert.match(
+    withFormFillOffer(FORM_FILL_RECOMMENDED, () => renderFillButton(target)),
+    /data-form-fill=""/u,
+  );
+  assert.match(
+    withFormFillOffer(
+      { ...FORM_FILL_RECOMMENDED, sendFilesToProvider: false },
+      () => renderFillButton(target),
+    ),
+    /data-form-fill-off/u,
+    'with the switch off the page says so before a file is picked',
   );
 });
