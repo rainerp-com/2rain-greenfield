@@ -38,8 +38,13 @@ export function progressReaderProblem(revision: Revision): string | undefined {
     const parent = revision.relations.find(
       (r) => r.relationId === measure?.sourceParentRelation,
     );
+    // P2P-2: a chained cap reads the named links' lines as well.
+    const named =
+      measure?.cap.kind === 'link'
+        ? [...measure.cap.linkIds, ...(measure.cap.reduceLinkIds ?? [])]
+        : [];
     const links = revision.progressLinks?.filter(
-      (l) => l.measureId === model.binding,
+      (l) => l.measureId === model.binding || named.includes(l.id),
     );
     if (
       !measure ||
@@ -65,7 +70,12 @@ export function progressReaderProblem(revision: Revision): string | undefined {
       return q.queryId;
     const fields = new Map<string, string[]>([
       [parent.targetEntity.targetId, []],
-      [measure.sourceLineType, [measure.unitField, measure.cap.fieldId]],
+      [
+        measure.sourceLineType,
+        measure.cap.kind === 'storedField'
+          ? [measure.unitField, measure.cap.fieldId]
+          : [measure.unitField],
+      ],
     ]);
     for (const link of links) {
       if (!fields.has(link.targetHeaderType))
