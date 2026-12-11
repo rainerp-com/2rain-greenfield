@@ -72,7 +72,7 @@ Findings 1-2 are the reason for FIX; 3-6 are small and can ride the same fix com
    with a pre-store raised record for the fallback or delete the fallback (no tenant has pre-store rows).
 
 7. Note, to file: restoring an archived raised record gives two live records for one line.
-   packages/postgres-provider/src/docgen-capability-executor.ts:655-662; db/migrations/0142_docgen_raised_records.sql
+   packages/postgres-provider/src/docgen-capability-executor.ts:655-662; db/migrations/0143_docgen_raised_records.sql
    (docgen_release_raised, lines 93-108); tenant types get a restore operation
    (packages/customization/src/apply/record-type.ts:362). Ticket T1 archived -> next press releases its row and
    raises T2 -> T1 restored: two live tickets for one finding, one live store row. I1 as worded ("at most one live
@@ -80,7 +80,7 @@ Findings 1-2 are the reason for FIX; 3-6 are small and can ride the same fix com
    from reading, not run.
 
 8. Note, to file: `docgen_release_raised` does not tie `target_table` to `target_entity`.
-   db/migrations/0142_docgen_raised_records.sql:93-108. It proves "archived" in whichever module table the caller
+   db/migrations/0143_docgen_raised_records.sql:93-108. It proves "archived" in whichever module table the caller
    names. Only the runtime role can execute it and the executor passes the target's own table
    (docgen-capability-executor.ts:659-662), so no person reaches it today; pin it before the store gets a second caller.
 
