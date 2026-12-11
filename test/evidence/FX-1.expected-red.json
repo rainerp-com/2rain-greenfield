@@ -410,7 +410,7 @@
     },
     {
       "name": "fx1-untouched-not-owner",
-      "claim": "Ruling 2: a Home currency the owner never touched (form sends the field empty) is never the owner's choice; a USD company's USD entries are not converted into CAD after it. The mutation restores the preselect: an empty field reads as CAD named by the owner.",
+      "claim": "Ruling 2: a Home currency the owner never touched (form sends the field empty) is never the owner's choice; a USD company's USD entries are not converted into CAD after it. The mutation restores the preselect: an empty field reads as CAD named by the owner. It also reds ME-1a's own untouched-form, field-less and owed subtests, which hold the same rule upstream.",
       "file": "db/migrations/0141_ledger_home_currency.sql",
       "original": "  named := upper(nullif(args->>'homeCurrency', ''));",
       "replacement": "  named := upper(coalesce(nullif(args->>'homeCurrency', ''), 'CAD'));",
@@ -419,6 +419,36 @@
         "namePattern": "^ledger books by hand: books start through the gateway, attested and consumed once$"
       },
       "kills": [
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "books start sets the home currency named, else CAD, as a second fact after the unchanged first",
+          "expected": "a form left untouched set a company a home currency nobody picked"
+        },
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "a books start without the field, or with it empty, keeps the stored home currency",
+          "expected": "a books start without the field reset the stored home currency"
+        },
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "after the first entry books start never changes the home currency",
+          "expected": "a books start without the field ran after the first entry"
+        },
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "a field-less books start attests the exact pinned input, and homeCurrency passes through the executor",
+          "expected": "source: 'owner'[\\s\\S]*source: 'default'"
+        },
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "the owed company names its home currency once through books start, then it is frozen",
+          "expected": "a books start without the field set the owed company a home currency"
+        },
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "an untouched form on a USD company moves books start and leaves USD with its source unchanged",
+          "expected": "an untouched form changed the stored home currency or its source"
+        },
         {
           "file": "test/postgres/ledger-books-by-hand.test.ts",
           "name": "FX-1: an untouched form on a USD company does not convert its USD entries into CAD",
