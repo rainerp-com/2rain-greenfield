@@ -15,6 +15,7 @@ import { PresentationRevisionPatchSchema } from './presentation-revision.js';
 import { BoardViewRevisionSchema } from './board-revision.js';
 import { CalendarViewRevisionSchema } from './calendar-revision.js';
 import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js';
+import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
 import { LayoutRevisionSchema } from './layout-revision.js';
 import { AddDerivedValueSchema } from './derived-value.js';
@@ -44,6 +45,7 @@ import {
   BookingSlotPatch,
   BookingSlotTasksPatch,
 } from './booking-slot.js';
+import { BookingStatesPatch } from './booking-states.js';
 import {
   CustomerLinkDefinitionSchema,
   DocumentTemplateRevisionSchema,
@@ -57,6 +59,7 @@ import { DeclareLineStockSchema, recordLineStockIds } from './line-stock.js';
 import { DeclareLineFillSchema, recordLineFillIds } from './line-fill.js';
 import { TimeClockRulesPatch, TimeEntriesPatch } from './time-clock.js';
 import { WorkLogPatch } from './work-log.js';
+import { GuardMovePatch } from './guard-move.js';
 import {
   DeclareDocumentGenerationSchema,
   recordGenerationIds,
@@ -520,6 +523,8 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   BookableResourcePatch,
   BookingSlotPatch,
   BookingSlotTasksPatch,
+  // BOOKING-SLOT-UI slice 3: when each role may be booked.
+  BookingStatesPatch,
   addRatePlanVersion,
   // BILLING-BINDINGS 1a: usually rides with addRatePlanVersion.
   BindRatePlanSchema,
@@ -556,6 +561,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   BoardViewRevisionSchema,
   CalendarViewRevisionSchema,
   CalendarResourceRowsRevisionSchema,
+  TimelineViewRevisionSchema,
   BookingSetPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
@@ -663,6 +669,8 @@ const singlePatchKinds = [
     kind: z.literal('saveWorkflow'),
     workflow: WorkflowDefinitionSchema,
   }),
+  // CROSS-RECORD-RULES S1: a move that waits for a linked record (its own draft).
+  GuardMovePatch,
   z.strictObject({
     kind: z.literal('narrowPermission'),
     target: z.strictObject({
@@ -754,6 +762,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'declareBookableResource',
   'declareBookingSlot',
   'addBookingSlotTasks',
+  'limitBookingStates',
   'addRatePlanVersion',
   'bindRatePlan',
   'declareLineStock',
@@ -785,12 +794,14 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addBoardViewRevision',
   'addCalendarViewRevision',
   'addCalendarResourceRowsRevision',
+  'addTimelineViewRevision',
   'declareBookingSet',
   'addRecordTemplateBindingRevision',
   'addReportRevision',
   'addMeasureRevision',
   'saveListView',
   'addValidation',
+  'guardMove',
   'addCalculatedDisplayField',
   'addDerivedValue',
   'addMetricCard',
@@ -853,6 +864,11 @@ export function parseCustomizationPatch(
           return unsupported(
             'validation in a grouped draft',
             'Validation needs its own draft.',
+          );
+        if (memberKind === 'guardMove')
+          return unsupported(
+            'move rules in a grouped draft',
+            'A rule on an action needs its own draft.',
           );
         if (
           memberKind === 'narrowPermission' ||

@@ -35,6 +35,9 @@ export const AUTHORING_RULES: Readonly<
   CUSTOMIZE_BOOKING_SLOT_CONFLICT: [
     'A role is declared after its resource is declared bookable (earlier in the change set or already published). The owner is a company-owned record type with an offered detail query and update permission, and is not the resource itself. A role name is used once per owner and is permanent.',
   ],
+  CUSTOMIZE_BOOKING_STATES_CONFLICT: [
+    'Limit a listed booking role to listed states of its owner record. A role has at most one active rule; open the old rule in the same change before setting a new one. Cancel is always allowed. Remove or re-place a placed Hold or Confirm button first.',
+  ],
   CUSTOMIZE_RECORD_TYPE_EXISTS: [
     'A new record type label must differ from every existing record type label.',
   ],
@@ -64,6 +67,9 @@ export const AUTHORING_RULES: Readonly<
   ],
   CUSTOMIZE_BOOKING_SET_CONFLICT: [
     'A booking set books 2 to 20 declared scheduled roles of one company-owned record type together, with a resource-row calendar that shows every role. A set name is permanent; a revision only appends roles; a retired set keeps Cancel and cannot be revised.',
+  ],
+  CUSTOMIZE_TIMELINE_VIEW_CONFLICT: [
+    'A timeline shows the records of a type with a List, one row per record a single link of that type points to, and a bar from a start to a finish field of the same kind, with up to three facts from its List.',
   ],
   CUSTOMIZE_CALENDAR_CONFLICT: [
     'Choose a listed date or compatible endpoints, an axis zone and up to three facts.',
@@ -107,6 +113,9 @@ export const AUTHORING_RULES: Readonly<
   ],
   CUSTOMIZE_WORK_LOG_INVALID: [
     'addWorkLog puts a work log on one company-owned record type you built, once per record type: an Add log entry action and a Work log section where each entry records who wrote it and when, and is never edited or deleted. Say whether entries have a kind (such as Found, Did, Next; required or optional) and who may add entries. Never supply ids.',
+  ],
+  CUSTOMIZE_GUARD_MOVE_INVALID: [
+    'guardMove makes an action of a record type wait for the record it links to: choose a listed action, a listed link and stages of the linked record type. Every action into the same stage waits too. It needs its own draft. Never supply ids.',
   ],
   CUSTOMIZE_DOCUMENT_GENERATION_INVALID: [
     'declareDocumentGeneration puts a button on one company-owned record type you built that creates one record of another (target kind create): a link on the new record type back to the first one, header and line values copied field to field of the same kind (never into a calculated, numbered or state field), every required field and link of the new record filled. Billing lines onto an invoice (target kind bill) is not available yet. Never supply ids.',

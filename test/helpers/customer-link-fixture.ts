@@ -21,7 +21,11 @@ import { scoped } from '../../apps/api/src/staff-identity.js';
 import { digest, secret } from '../../apps/api/src/staff-protocol.js';
 import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
 import { worldOver, seededId } from '../agent/agent-world.js';
-import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+  type EphemeralPostgresOptions,
+} from './postgres.js';
 
 const id = (suffix: string) => 'northstar.app:' + suffix;
 export const company = COMPOSED_APPLICATION_INVENTORY_SCOPE.legalEntityId;
@@ -31,6 +35,11 @@ export async function withCustomerLink<T>(
   origin = 'https://contact.customer.test',
   identityOrigin = 'https://login.staff.test',
   fiveBusinesses = false,
+  /**
+   * Room for the release lineage this run installs; a test that publishes
+   * more releases than the preset holds asks for more (sqlstate 53100).
+   */
+  volume: Readonly<EphemeralPostgresOptions> = LINEAGE_INSTALL_VOLUME,
 ) {
   return withEphemeralPostgres(
     name,
@@ -128,7 +137,7 @@ export async function withCustomerLink<T>(
         await rm(temp, { recursive: true, force: true });
       }
     },
-    LINEAGE_INSTALL_VOLUME,
+    volume,
   );
 }
 

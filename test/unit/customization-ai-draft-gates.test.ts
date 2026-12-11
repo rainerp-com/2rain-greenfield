@@ -98,6 +98,7 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_BOARD_CONFLICT: true,
   CUSTOMIZE_CALENDAR_CONFLICT: true,
   CUSTOMIZE_RESOURCE_ROWS_CONFLICT: true,
+  CUSTOMIZE_TIMELINE_VIEW_CONFLICT: true,
   CUSTOMIZE_BOOKING_SET_CONFLICT: true,
   CUSTOMIZE_LAYOUT_CONFLICT: true,
   CUSTOMIZE_RECORD_TEMPLATE_CONFLICT: true,
@@ -107,6 +108,7 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_BOOKING_CLASS_CONFLICT: true,
   CUSTOMIZE_BOOKABLE_RESOURCE_CONFLICT: true,
   CUSTOMIZE_BOOKING_SLOT_CONFLICT: true,
+  CUSTOMIZE_BOOKING_STATES_CONFLICT: true,
   // A button bound to a Task the person may not run: final (filed).
   CUSTOMIZE_POPUP_CONFLICT: false,
   // REPORTS (merged 2026-11-22): final on main, not in the allowlist (filed).
@@ -128,6 +130,8 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_TIME_CLOCK_INVALID: false,
   // WORK-LOG slice 1: the drafter does not emit addWorkLog yet (slice 4).
   CUSTOMIZE_WORK_LOG_INVALID: false,
+  // CROSS-RECORD-RULES S1: the drafter emits guardMove from listed choices.
+  CUSTOMIZE_GUARD_MOVE_INVALID: true,
 };
 
 test('(b) a drafted outcome is accepted', () => {
