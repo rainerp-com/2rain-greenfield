@@ -49,7 +49,6 @@ const suiteDefinitions = [
       'test/unit/canonical-model/surface-list.test.ts',
       'test/unit/catalog-definition.test.ts',
       'test/unit/catalog-extras.test.ts',
-      'test/unit/catalog-planning-fields.test.ts',
       'test/unit/cca-pool.test.ts',
       'test/unit/close-fixture-app.test.ts',
       'test/unit/commercial-amounts.test.ts',

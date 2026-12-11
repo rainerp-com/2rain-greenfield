@@ -3,7 +3,6 @@
 const fieldsByTarget: Readonly<Record<string, readonly string[]>> = {
   party: [
     'customer_invoice_customer_party_id',
-    'item_preferred_supplier_id',
     'party_default_salesperson_party_id',
     'price_list_assignment_party_id',
     'purchase_order_supplier_party_id',

@@ -302,7 +302,6 @@ exists (`session.ts:1170`). **Gap G-REPORT (see G):** pinned report measures and
 | item_buying_list | list | yes | n/a | n/a | n/a |
 | item_get | get | yes | n/a | n/a | n/a |
 | item_list | list | yes | n/a | n/a | n/a |
-| item_planning_list | list | yes | n/a | n/a | n/a |
 | item_resolve | resolve | yes | n/a | n/a | n/a |
 | item_search | search | yes | n/a | n/a | n/a |
 | item_stock_list | list | yes | n/a | n/a | n/a |
