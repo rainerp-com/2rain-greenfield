@@ -37,12 +37,13 @@ Walls (one subtest per function, each attacked by company B's manager and by a t
 
 ## Gates
 - Local: typecheck, eslint, prettier; `check:app-release`, `check:demo-release`; `check:expected-red` OK; module-press-law, surface-grammar (Connections 6, as Books measured surfaceless), tenant-completeness, expected-red-live-target (CLASSIFIED via `regen-shared`), test-reachability green; `connection-core.test.ts` 44/44; `rental-customize-discovery` green.
-- Schema snapshots: SNAPSHOT_LINE
-- UNIT_LINE
+- Schema snapshots: evidence run https://github.com/rainerp-com/2rain-greenfield/actions/runs/48716300370 at `e7a4272f` (fresh-tenant replay IDENTICAL; `db/schema.snapshot.json` DIFFERS +20719 -13866). Its artifact host is blocked from this sandbox, so the file was regenerated locally (PostgreSQL 16) with the known `attest_booking_approval` overload-order collation swap restored; the result has exactly CI's +20719 -13866. The train's schema step checks it.
+- `test:unit` 1508 run: failures only in files edited mid-run; each re-run alone is green (booking-slot-ui, inventory-definition after re-pins). `test:compiler` 234/235 (determinism pins Node 22.22.2; this sandbox has 22.23.5). `test:agent` 99/100 (the one needs PostgreSQL; green alone with the fake docker). repository-hygiene 9 needs real docker (environment).
 
 ## Test it yourself
 1. `PATH=/tmp/fakebin:$PATH node --import tsx --test test/postgres/connection-core.test.ts`: 44 subtests, among them "nothing changes for a business that adds no connection".
 2. Open the app: the menu is unchanged (Connections has no destination yet).
 
 ## Filed
-- Booking-slot chain digests re-recorded (the authored app gained a module), as UI-POLISH-1 did.
+- Booking-slot chain digests and the X9 composed fixture's release root re-pinned (the authored app gained a module), as UI-POLISH-1 did.
+- The secret slots stay in `platform` (no grant, forced RLS): a schema of their own fails managed-catalog attribution at every install (design §6 said a separate schema).
