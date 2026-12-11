@@ -27,6 +27,28 @@ const SYMBOLS: Readonly<Record<string, string | null>> = {
   '£': 'GBP',
 };
 
+/**
+ * ISO 4217 active alphabetic codes (data, not names). A three-letter prefix or
+ * suffix is a currency only when it is one of these; INV1001, SKU123, "5 PCS"
+ * and "JOB 1001" are therefore not amounts (AIM-1b review finding 2).
+ */
+export const ISO_4217_CODES: ReadonlySet<string> = new Set(
+  (
+    'AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND ' +
+    'BOB BRL BSD BTN BWP BYN BZD CAD CDF CHF CLP CNY COP CRC CUP CVE CZK DJF ' +
+    'DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD ' +
+    'HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW ' +
+    'KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR ' +
+    'MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN ' +
+    'PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN ' +
+    'SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VES ' +
+    'VND VUV WST XAF XCD XCG XOF XPF YER ZAR ZMW ZWG'
+  ).split(' '),
+);
+
+/** A stored number's exponent beyond this is outside IEEE double range: not a number (finding 10). */
+const MAX_EXPONENT = 400;
+
 const DOT_BODY = /^(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?$/u;
 const COMMA_BODY = /^(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?$/u;
 const EXPONENT_BODY = /^(\d+)(?:\.(\d+))?e([+-]?\d+)$/iu;
@@ -74,7 +96,11 @@ export function parseAmount(
       body = body.slice(1).trimStart();
     }
     const code = /^([A-Z]{3})\s*/u.exec(body);
-    if (code !== null && /\d/u.test(body.charAt(code[0].length))) {
+    if (
+      code !== null &&
+      ISO_4217_CODES.has(code[1] ?? '') &&
+      /\d/u.test(body.charAt(code[0].length))
+    ) {
       marked = true;
       currency = code[1] ?? null;
       body = body.slice(code[0].length);
@@ -82,7 +108,7 @@ export function parseAmount(
     if (body === before) break;
   }
   const trailingCode = /\s*([A-Z]{3})$/u.exec(body);
-  if (trailingCode !== null) {
+  if (trailingCode !== null && ISO_4217_CODES.has(trailingCode[1] ?? '')) {
     marked = true;
     currency = trailingCode[1] ?? null;
     body = body.slice(0, trailingCode.index);
@@ -121,6 +147,7 @@ export function parseStoredNumber(text: string): ExactDecimal | null {
   if (exponent !== null) {
     const base = fromDigits(exponent[1] ?? '', exponent[2] ?? '');
     const shift = Number.parseInt(exponent[3] ?? '0', 10);
+    if (!(Math.abs(shift) <= MAX_EXPONENT)) return null;
     value =
       shift >= base.scale
         ? { units: base.units * 10n ** BigInt(shift - base.scale), scale: 0 }

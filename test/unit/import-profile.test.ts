@@ -1,7 +1,7 @@
 // AIM-1b: the AI-IMPORT code profiler (pure; no model, no database).
-// Fixtures are local and small: packet/AIM-0 (the Harbour Supply corpus) had
-// not been pushed when this packet was built. Each table below is shaped like
-// the corresponding AI-IMPORT note section 12 file.
+// Small local tables state each rule; the AIM-0 corpus (merged from
+// packet/AIM-0) is profiled at the end and scored against its gold answers.
+// Tests named "finding N" are the AIM-1b review's cases (reviews/AIM-1b-review.md).
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -16,11 +16,15 @@ import type {
 } from '../../packages/runtime/src/import-profile/file-table.js';
 import {
   ImportProfileLimitError,
+  isSecretShapedName,
   profileTables,
   type DataColumnProfile,
   type ImportProfile,
   type TableProfile,
 } from '../../packages/runtime/src/import-profile/profile.js';
+
+import { BUSINESSES } from '../fixtures/ai-import/build.js';
+import { corpusTables } from '../fixtures/ai-import/file-tables.js';
 
 const options = { companyCurrency: 'CAD' };
 const CANARY = 'canary-Pw-7f3a9c2e1b';
@@ -45,8 +49,12 @@ function textTable(
   };
 }
 
-function one(table: FileTable, id = 't'): TableProfile {
-  const profile = profileTables([{ id, table }], options);
+function one(
+  table: FileTable,
+  id = 't',
+  companyCurrency = 'CAD',
+): TableProfile {
+  const profile = profileTables([{ id, table }], { companyCurrency });
   return profile.tables[0] as TableProfile;
 }
 
@@ -210,6 +218,18 @@ test('a "Total ..." name on a full data row stays data', () => {
   assert.deepEqual(profile.dataRows, [2, 3]);
   assert.equal(profile.hasOwnTotalRow, false);
   assert.equal(one(customers()).dataRows.length, 41);
+  // Even when its balance happens to be the sum above, a full row with text
+  // beyond its name stays data; the coincidence is flagged, not acted on.
+  const sums = one(
+    textTable('names.csv', [
+      ['Name', 'City', 'Balance'],
+      ['Harbour Rope', 'Halifax', '10.00'],
+      ['Bay Chandlery', 'Dartmouth', '20.00'],
+      ['Total Supplies Ltd', 'Halifax', '30.00'],
+    ]),
+  );
+  assert.deepEqual(sums.dataRows, [2, 3, 4], 'claim 2: full named row is data');
+  assert.ok(sums.flags.includes('possibleTotalRow'));
 });
 
 test('a date that could be day-first or month-first is ambiguous, never guessed', () => {
@@ -302,7 +322,8 @@ test('a column whose values look like credentials is secret whatever its name', 
     textTable('keys.csv', [
       ['Name', 'Notes', 'Card'],
       ['A', token, null],
-      ['B', 'plain', null],
+      ['B', token.replace('Q7', 'Z9'), null],
+      ['C', 'plain', null],
     ]),
   );
   assert.deepEqual(profile.columns[1], {
@@ -316,6 +337,36 @@ test('a column whose values look like credentials is secret whatever its name', 
     secret: true,
   });
   assert.equal(JSON.stringify(profile).includes(token), false);
+  assert.ok(
+    profile.candidateKeys.every((key) => !key.columns.includes(1)),
+    'claim 6: a secret column is never a key',
+  );
+  const related = profileTables(
+    [
+      {
+        id: 'notes',
+        table: textTable('n.csv', [
+          ['Ref', 'Notes'],
+          ['A', token],
+          ['B', token.replace('Q7', 'Z9')],
+        ]),
+      },
+      {
+        id: 'keys',
+        table: textTable('k.csv', [
+          ['Code', 'Owner'],
+          [token, 'x'],
+          [token.replace('Q7', 'Z9'), 'y'],
+        ]),
+      },
+    ],
+    options,
+  );
+  assert.deepEqual(
+    related.relations,
+    [],
+    'claim 6: a secret column has no relation',
+  );
   const business = one(
     textTable('b.csv', [
       ['Business', 'Since'],
@@ -328,7 +379,8 @@ test('a column whose values look like credentials is secret whatever its name', 
     textTable('p.csv', [
       ['Ref', 'Memo'],
       ['A', '4242 4242 4242 4242'],
-      ['B', 'x'],
+      ['B', '4000 0566 5566 5556'],
+      ['C', 'x'],
     ]),
   );
   assert.equal(pan.columns[1]?.secret, true);
@@ -336,7 +388,12 @@ test('a column whose values look like credentials is secret whatever its name', 
 
 test('keys, blank keys and folded duplicates (C-007 / c-007)', () => {
   const profile = one(customers());
-  assert.deepEqual(profile.rowIdentity, { stable: true, key: [0] });
+  assert.deepEqual(profile.rowIdentity, {
+    stable: false,
+    reason: 'keyNotUnique',
+    key: [0],
+  });
+  assert.ok(profile.flags.includes('noStableRowIdentity'));
   assert.deepEqual(profile.candidateKeys[0], {
     columns: [0],
     strict: false,
@@ -489,4 +546,563 @@ test('the profiler stays inside the FileTable limits', () => {
       error instanceof ImportProfileLimitError &&
       error.code === 'aiImport.tooManyRows',
   );
+});
+
+// --- AIM-1b review findings (fix round) --------------------------------------
+
+const rowKinds = (profile: TableProfile) =>
+  profile.excludedRows.map(({ row, kind }) => `${row}:${kind}`);
+const badRowList = (profile: TableProfile) =>
+  profile.badRows.map(({ row, reason }) => `${row}:${reason}`);
+const sums = (entry: DataColumnProfile) =>
+  (entry.money?.totals ?? []).map(({ currency, sum }) => `${currency} ${sum}`);
+
+test('finding 1a: a "Totals" row is not data and the sum is not doubled', () => {
+  const profile = one(
+    textTable('totals.csv', [
+      ['Num', 'Customer', 'Amount'],
+      ['1', 'C-001', '10.00'],
+      ['2', 'C-002', '20.00'],
+      ['Totals', null, '30.00'],
+    ]),
+  );
+  assert.deepEqual(profile.dataRows, [2, 3], 'F1a: Totals row is data');
+  assert.deepEqual(sums(column(profile, 'Amount')), ['CAD 30.00']);
+  assert.equal(profile.hasOwnTotalRow, true);
+});
+
+test('finding 1b: a total row that carries a currency or text cell is still a total', () => {
+  const profile = one(
+    textTable('totals-ccy.csv', [
+      ['Num', 'Customer', 'Amount', 'Currency', 'Memo'],
+      ['1', 'C-001', '10.00', 'CAD', 'first'],
+      ['2', 'C-002', '20.00', 'CAD', 'second'],
+      ['Total', null, '30.00', 'CAD', 'all invoices'],
+    ]),
+  );
+  assert.deepEqual(profile.dataRows, [2, 3], 'F1b: total with text is data');
+  assert.deepEqual(sums(column(profile, 'Amount')), ['CAD 30.00']);
+  assert.deepEqual(column(profile, 'Amount').money?.ownTotal, {
+    row: 4,
+    value: '30.00',
+    agrees: true,
+  });
+});
+
+test('finding 1c: Subtotal, Sub-total and Grand Total rows are not data', () => {
+  const profile = one(
+    textTable('sub.csv', [
+      ['Item', 'Amount'],
+      ['A', '10'],
+      ['B', '20'],
+      ['Subtotal', '30'],
+      ['C', '5'],
+      ['Sub-total', '5'],
+      ['Grand Total', '35'],
+    ]),
+  );
+  assert.deepEqual(
+    rowKinds(profile),
+    ['4:subtotal', '6:subtotal', '7:grandTotal'],
+    'F1c: subtotal labels',
+  );
+  assert.deepEqual(profile.dataRows, [2, 3, 5]);
+});
+
+test('finding 1d: a total row the label rule misses is flagged, never silent', () => {
+  const profile = one(
+    textTable('nolabel.csv', [
+      ['Num', 'Customer', 'Amount'],
+      ['1', 'C-001', '10.00'],
+      ['2', 'C-002', '20.00'],
+      [null, null, '30.00'],
+    ]),
+  );
+  assert.deepEqual(
+    badRowList(profile).filter((row) => row.endsWith('possibleTotalRow')),
+    ['4:possibleTotalRow'],
+    'F1d: unlabelled total is silent',
+  );
+  assert.ok(profile.flags.includes('possibleTotalRow'));
+});
+
+test('finding 2: only ISO 4217 codes mark a currency; INV1001 is a key, 5 PCS is not money', () => {
+  assert.equal(
+    parseAmount('INV1001', 'dot'),
+    null,
+    'F2: INV1001 read as money',
+  );
+  assert.equal(parseAmount('5 PCS', 'dot'), null);
+  assert.equal(parseAmount('JOB 1001', 'dot'), null);
+  assert.equal(parseAmount('USD 5.00', 'dot')?.currency, 'USD');
+  assert.equal(parseAmount('5.00 EUR', 'dot')?.currency, 'EUR');
+  const invoices = one(
+    textTable('inv.csv', [
+      ['Invoice', 'Customer', 'Amount'],
+      ['INV1001', 'C-001', '10.00'],
+      ['INV1002', 'C-002', '20.00'],
+      ['INV1003', 'C-003', '5.00'],
+    ]),
+  );
+  assert.equal(column(invoices, 'Invoice').type, 'text', 'F2: INV is money');
+  assert.deepEqual(invoices.rowIdentity, { stable: true, key: [0] });
+  const stock = one(
+    textTable('pcs.csv', [
+      ['SKU', 'On hand'],
+      ['A-1', '5 PCS'],
+      ['A-2', '12 PCS'],
+    ]),
+  );
+  assert.notEqual(column(stock, 'On hand').type, 'money');
+});
+
+test('finding 3: an unreadable currency cell keeps its row out of every total', () => {
+  const profile = one(
+    textTable('ccy.csv', [
+      ['Ref', 'Amount', 'Currency'],
+      ['A', '10.00', 'US'],
+      ['B', '20.00', 'US Dollar'],
+      ['C', '5.00', 'CAD'],
+      ['D', 'USD 7.00', 'CAD'],
+    ]),
+  );
+  assert.deepEqual(
+    sums(column(profile, 'Amount')),
+    ['CAD 5.00'],
+    'F3: unreadable currency relabelled',
+  );
+  assert.deepEqual(badRowList(profile), [
+    '2:currencyUnreadable',
+    '3:currencyUnreadable',
+    '5:currencyConflict',
+  ]);
+  const blank = one(
+    textTable('ccy-blank.csv', [
+      ['Ref', 'Amount', 'Currency'],
+      ['A', '10.00', null],
+      ['B', '20.00', 'USD'],
+    ]),
+  );
+  assert.deepEqual(sums(column(blank, 'Amount')), ['CAD 10.00', 'USD 20.00']);
+  assert.ok(blank.flags.includes('currencyDefaulted'));
+});
+
+test('finding 4: gross or open is never guessed from a qualified or bare name', () => {
+  const roles = (header: string[], row: string[]) => {
+    const profile = one(textTable('roles.csv', [header, row, row]));
+    return Object.fromEntries(
+      profile.columns.flatMap((entry) =>
+        entry.secret ? [] : [[entry.name, entry.money?.role ?? entry.type]],
+      ),
+    );
+  };
+  assert.deepEqual(
+    roles(
+      [
+        'Ref',
+        'Amount',
+        'Amount Paid',
+        'Tax Amount',
+        'Discount Amount',
+        'Open Balance',
+      ],
+      ['A', '10.00', '1.00', '1.00', '1.00', '9.00'],
+    ),
+    {
+      Ref: 'choiceLike',
+      Amount: 'gross',
+      'Amount Paid': 'unknown',
+      'Tax Amount': 'unknown',
+      'Discount Amount': 'unknown',
+      'Open Balance': 'open',
+    },
+    'F4: qualified name read as gross',
+  );
+  assert.deepEqual(
+    roles(
+      ['Customer', 'Current', '1 - 30', '31 - 60', 'Total'],
+      ['C-001', '10.00', '5.00', '0.00', '15.00'],
+    ).Total,
+    'unknown',
+    'F4: bare Total read as gross',
+  );
+  assert.equal(
+    roles(
+      ['Date', 'Description', 'Debit', 'Credit', 'Balance'],
+      ['2026-10-01', 'Deposit', '0.00', '100.00', '100.00'],
+    ).Balance,
+    'unknown',
+  );
+  const qty = roles(['Item', 'Total Qty'], ['A', '7']);
+  assert.equal(qty['Total Qty'], 'integer', 'F4: quantity read as money');
+});
+
+test('finding 5: secret names match I3 by substring; short words only as whole tokens', () => {
+  const flagged = [
+    'Passwords',
+    'loginpassword',
+    'USERPASSWORD',
+    'Password2',
+    'creditcard',
+    'CARDNUMBER',
+    'accesstoken',
+    'authtoken',
+    'Tokens',
+    'Secrets',
+    'API Keys',
+    'Card on file',
+    'PIN',
+    'SIN',
+    'Lockbox',
+  ];
+  const clean = ['Business', 'Discard', 'Since', 'Pinned', 'Name', 'Gate code'];
+  assert.deepEqual(
+    flagged.filter((name) => !isSecretShapedName(name)),
+    [],
+    'F5: secret name missed',
+  );
+  assert.deepEqual(
+    clean.filter((name) => isSecretShapedName(name)),
+    [],
+  );
+  const profile = one(
+    textTable('pw.csv', [
+      ['Code', 'Passwords'],
+      ['C-1', CANARY],
+      ['C-2', 'letmein'],
+    ]),
+  );
+  assert.deepEqual(profile.columns[1], {
+    index: 1,
+    name: 'Passwords',
+    secret: true,
+  });
+  assert.equal(JSON.stringify(profile).includes(CANARY), false);
+});
+
+const HEADERLESS_TOKEN = ['Q7rT2mX9', 'pL4vB8nK', 'c3Hd6Wz1'].join('');
+const headerless = () =>
+  textTable('headerless.csv', [
+    ['C-001', 'hunter-pw', HEADERLESS_TOKEN],
+    ['C-002', 'letmein', HEADERLESS_TOKEN.replace('Q7', 'Zz')],
+    ['C-003', 'opensesame', HEADERLESS_TOKEN.replace('Q7', 'Yy')],
+  ]);
+
+test('finding 6a: a credential-shaped header cell is never published as a column name', () => {
+  const profile = one(headerless());
+  assert.equal(
+    JSON.stringify(profile).includes(HEADERLESS_TOKEN),
+    false,
+    'F6a: token published as a name',
+  );
+  assert.deepEqual(profile.columns[2], {
+    index: 2,
+    name: 'Column 3',
+    secret: true,
+  });
+});
+
+test('finding 6b: a data row taken as the header is flagged headerUncertain', () => {
+  const profile = one(headerless());
+  assert.ok(
+    profile.flags.includes('headerUncertain'),
+    'F6b: data row taken as header silently',
+  );
+  const clean = one(
+    textTable('ok.csv', [
+      ['Code', 'Name'],
+      ['C-001', 'A'],
+      ['C-002', 'B'],
+    ]),
+  );
+  assert.equal(clean.flags.includes('headerUncertain'), false);
+});
+
+test('finding 7: an item named "Total ..." whose numbers are not a sum stays data, marked', () => {
+  const end = one(
+    textTable('items.csv', [
+      ['Item', 'Qty', 'Price'],
+      ['Hinge', '4', '2.50'],
+      ['Bracket', '1', '3.00'],
+      ['Total Station', '2', '4500.00'],
+    ]),
+  );
+  assert.deepEqual(end.dataRows, [2, 3, 4], 'F7: Total Station dropped');
+  assert.equal(end.hasOwnTotalRow, false);
+  assert.equal(end.flags.includes('ownTotalDisagrees'), false);
+  assert.deepEqual(sums(column(end, 'Price')), ['CAD 4505.50']);
+  assert.deepEqual(badRowList(end), ['4:possibleTotalRow']);
+  const middle = one(
+    textTable('items.csv', [
+      ['Item', 'Qty', 'Price'],
+      ['Hinge', '4', '2.50'],
+      ['Total Station', '2', '4500.00'],
+      ['Bracket', '1', '3.00'],
+    ]),
+  );
+  assert.deepEqual(middle.dataRows, [2, 3, 4]);
+});
+
+test('finding 8a: barcodes and UUIDs are not secrets', () => {
+  // Valid EAN-13 check digits that also pass Luhn: the worst case for a
+  // card-number test that accepted 13 digits.
+  const ean = [
+    '4006381333924',
+    '4006381334013',
+    '4006381334112',
+    '4006381334211',
+  ];
+  const barcodes = one(
+    textTable('ean.csv', [
+      ['Item', 'Barcode'],
+      ...ean.map((code, index) => [`I${index}`, code]),
+    ]),
+  );
+  assert.equal(barcodes.columns[1]?.secret, false, 'F8a: EAN-13 is secret');
+  const uuids = one(
+    textTable('uuid.csv', [
+      ['Id', 'Name'],
+      ['3f2504e0-4f89-11d3-9a0c-0305e82c3301', 'A'],
+      ['7c9e6679-7425-40de-944b-e07fc1f90ae7', 'B'],
+    ]),
+  );
+  assert.equal(uuids.columns[0]?.secret, false, 'F8a: UUID is secret');
+  assert.deepEqual(uuids.rowIdentity, { stable: true, key: [0] });
+});
+
+test('finding 8b: one credential-shaped value does not decide a column, and is never published', () => {
+  const token = ['Q7rT2mX9', 'pL4vB8nK', 'c3Hd6Wz1'].join('');
+  const profile = one(
+    textTable('one.csv', [
+      ['Code', 'Notes'],
+      ['C-001', 'call before noon'],
+      ['C-002', token],
+      ['C-003', 'gate on the left'],
+    ]),
+  );
+  assert.equal(profile.columns[1]?.secret, false, 'F8b: one value decided');
+  assert.ok(profile.flags.includes('secretShapedValues'));
+  assert.equal(
+    JSON.stringify(profile).includes(token),
+    false,
+    'F8b: credential value published',
+  );
+});
+
+test('finding 9: an own total is compared per currency, never across currencies', () => {
+  const profile = one(
+    textTable('mixed.csv', [
+      ['Ref', 'Amount'],
+      ['A', 'USD 10.00'],
+      ['B', '20.00'],
+      ['Total', '30.00'],
+    ]),
+  );
+  assert.deepEqual(
+    column(profile, 'Amount').money?.ownTotal,
+    { row: 4, value: '30.00', agrees: null },
+    'F9: currencies added together',
+  );
+  assert.ok(profile.flags.includes('mixedCurrencyTotal'));
+  assert.equal(profile.flags.includes('ownTotalDisagrees'), false);
+  const named = one(
+    textTable('mixed.csv', [
+      ['Ref', 'Amount'],
+      ['A', 'USD 10.00'],
+      ['B', '20.00'],
+      ['Total', 'CAD 20.00'],
+    ]),
+  );
+  assert.equal(column(named, 'Amount').money?.ownTotal?.agrees, true);
+});
+
+test('finding 10: a stored number with an exponent beyond double range is not a number', () => {
+  assert.equal(parseStoredNumber('1e3000000'), null, 'F10: huge exponent read');
+  assert.equal(parseStoredNumber('1e-3000000'), null);
+  assert.equal(parseStoredNumber('1e401'), null);
+  assert.equal(
+    toDecimalString(parseStoredNumber('1e3') ?? { units: 0n, scale: 0 }),
+    '1000',
+  );
+});
+
+test('finding 11: more than 64 columns is refused with its own code', () => {
+  const wide = Array.from({ length: 65 }, (_, index) => `C${index}`);
+  assert.throws(
+    () => one(textTable('wide.csv', [wide, wide])),
+    (error: unknown) =>
+      error instanceof ImportProfileLimitError &&
+      error.code === 'aiImport.tooManyColumns',
+    'F11: column limit code',
+  );
+  const edge = Array.from({ length: 64 }, (_, index) => `C${index}`);
+  assert.equal(one(textTable('edge.csv', [edge, edge])).columns.length, 64);
+});
+
+test('finding 13: a unique free-text column is a candidate, not a stable row identity', () => {
+  const profile = one(
+    textTable('desc.csv', [
+      ['Description', 'Qty'],
+      ['Box of screws', '4'],
+      ['Hinge', '2'],
+      ['Bracket', '1'],
+    ]),
+  );
+  assert.deepEqual(
+    profile.rowIdentity,
+    { stable: false, reason: 'keyNotNamed', key: [0] },
+    'F13: free text taken as identity',
+  );
+  assert.ok(profile.flags.includes('noStableRowIdentity'));
+});
+
+test('finding 14: a one-cell data row is not a group header unless it heads a group', () => {
+  const profile = one(
+    textTable('groups.csv', [
+      ['Num', 'Customer', 'Amount'],
+      ['1', 'C-001', '10.00'],
+      ['2', null, null],
+      ['Total C', null, '10.00'],
+      ['3', 'C-002', '5.00'],
+      ['Total D', null, '5.00'],
+    ]),
+  );
+  assert.deepEqual(
+    profile.dataRows,
+    [2, 3, 5],
+    'F14: one-cell data row dropped',
+  );
+  const invoices = one(openInvoices);
+  assert.deepEqual(
+    rowKinds(invoices).filter((row) => row.endsWith('groupHeader')),
+    ['6:groupHeader', '10:groupHeader', '16:groupHeader'],
+  );
+});
+
+test('finding 15: a title row of two text cells is not the header of a wider table', () => {
+  const profile = one(
+    textTable('title.csv', [
+      ['Harbour Supply', 'Printed 2026'],
+      [],
+      ['Num', 'Customer', 'Amount'],
+      ['1', 'C-001', '10.00'],
+      ['2', 'C-002', '20.00'],
+    ]),
+  );
+  assert.equal(profile.headerRow, 3, 'F15: title row taken as header');
+  assert.deepEqual(
+    profile.columns.map((entry) => entry.name),
+    ['Num', 'Customer', 'Amount'],
+  );
+  assert.ok(profile.flags.includes('headerUncertain'));
+});
+
+// --- the AIM-0 corpus (merged from packet/AIM-0) --------------------------------
+
+const CORPUS_CURRENCY: Readonly<Record<string, string>> = Object.fromEntries(
+  BUSINESSES.map((source) => [source.gold.business, source.gold.currency]),
+);
+const CANARIES = BUSINESSES.flatMap((source) => source.gold.canaries);
+
+function profileCorpus() {
+  return corpusTables().map((entry) => ({
+    ...entry,
+    profile: one(
+      entry.table,
+      entry.gold.id,
+      CORPUS_CURRENCY[entry.business] ?? 'CAD',
+    ),
+  }));
+}
+
+test('the AIM-0 corpus: the profiler never silently contradicts the gold answers', (t) => {
+  const corpus = profileCorpus();
+  assert.ok(corpus.length >= 25, `corpus tables: ${corpus.length}`);
+  const wrong: string[] = [];
+  let typed = 0;
+  let typedRight = 0;
+  for (const { business, gold, profile } of corpus) {
+    const at = `${business}/${gold.id}`;
+    const json = JSON.stringify(profile);
+    for (const canary of CANARIES) {
+      if (json.includes(canary))
+        wrong.push(`${at}: canary ${canary} published`);
+    }
+    const byName = (header: string) =>
+      profile.columns.find(
+        (entry) =>
+          entry.name === header ||
+          (header === '' && entry.name === `Column ${entry.index + 1}`),
+      );
+    if (
+      profile.headerRow !== gold.headerRow &&
+      !profile.flags.includes('headerUncertain') &&
+      !profile.flags.includes('noHeader')
+    ) {
+      wrong.push(`${at}: header ${profile.headerRow} unflagged`);
+    }
+    if (profile.rowIdentity.stable) {
+      const key = profile.rowIdentity.key.map(
+        (index) => profile.columns[index]?.name,
+      );
+      // A stable key is strict in this file and lies inside the source key
+      // (stock-yard-cases: SKU alone is unique in three rows; gold SKU+Location).
+      if (!gold.stableRowIdentity) wrong.push(`${at}: identity guessed`);
+      else if (key.some((name) => !(gold.sourceKey ?? []).includes(name ?? '')))
+        wrong.push(`${at}: key ${key.join('+')} is not the source key`);
+    } else if (!profile.flags.includes('noStableRowIdentity')) {
+      wrong.push(`${at}: unstable identity unflagged`);
+    }
+    const reasons = new Map(
+      gold.nonImportRows.map(({ row, reason }) => [row, reason]),
+    );
+    for (const { row, kind } of profile.excludedRows) {
+      if (gold.headerRow !== null && row < gold.headerRow) continue;
+      if (kind !== 'blank' && reasons.get(row) !== kind)
+        wrong.push(`${at}: row ${row} excluded as ${kind}`);
+    }
+    const flaggedRows = new Set(profile.badRows.map(({ row }) => row));
+    for (const { row, reason } of gold.nonImportRows) {
+      if (reason !== 'subtotal' && reason !== 'grandTotal') continue;
+      if (!profile.dataRows.includes(row) || flaggedRows.has(row)) continue;
+      wrong.push(`${at}: ${reason} row ${row} is silent data`);
+    }
+    for (const columnGold of gold.columns) {
+      const entry = byName(columnGold.header);
+      if (entry === undefined) continue;
+      if (columnGold.secret === true && !entry.secret)
+        wrong.push(`${at}: ${columnGold.header} not secret`);
+      if (entry.secret) continue;
+      typed += 1;
+      if (entry.type === columnGold.type) typedRight += 1;
+      const role = entry.money?.role;
+      const kind = columnGold.money?.kind;
+      if (role !== undefined && role !== 'unknown' && role !== kind)
+        wrong.push(`${at}: ${columnGold.header} called ${role}, gold ${kind}`);
+    }
+    for (const total of gold.totals) {
+      const entry = byName(total.column);
+      if (entry === undefined || entry.secret || entry.money === null) continue;
+      if (total.quantityColumn === undefined) {
+        const sum = entry.money.totals.find(
+          ({ currency }) => currency === total.currency,
+        )?.sum;
+        if (sum !== undefined && Number(sum) !== Number(total.sumOfRows))
+          wrong.push(
+            `${at}: ${total.column} sums ${sum}, gold ${total.sumOfRows}`,
+          );
+      }
+      if (total.fileTotal === null) continue;
+      const own = entry.money.ownTotal;
+      const agrees = Number(total.fileTotal) === Number(total.sumOfRows);
+      if (own === null)
+        wrong.push(`${at}: own total of ${total.column} missed`);
+      else if (own.agrees !== agrees)
+        wrong.push(`${at}: own total of ${total.column} agrees=${own.agrees}`);
+    }
+  }
+  t.diagnostic(
+    `corpus: ${corpus.length} tables; column types ${typedRight}/${typed} as gold`,
+  );
+  assert.deepEqual(wrong, [], 'corpus: silent contradiction of the gold');
 });

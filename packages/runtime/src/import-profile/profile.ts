@@ -22,6 +22,7 @@ import { CURRENCY_MINOR_UNITS_V0 } from '../../../canonical-model/src/constants.
 import {
   add,
   equal,
+  ISO_4217_CODES,
   normalize,
   parseAmount,
   parseStoredNumber,
@@ -80,7 +81,8 @@ export interface MoneyColumn {
   readonly ownTotal: {
     readonly row: number;
     readonly value: string;
-    readonly agrees: boolean;
+    /** null: the column holds more than one currency and the total row names none. */
+    readonly agrees: boolean | null;
   } | null;
 }
 
@@ -122,7 +124,13 @@ export type BadRowReason =
   | 'negativeQuantity'
   | 'amountScale'
   | 'blankKey'
-  | 'totalMismatch';
+  | 'totalMismatch'
+  /** A filled currency cell that is not an ISO code: kept out of every total. */
+  | 'currencyUnreadable'
+  /** The cell's own currency and the currency column disagree: kept out of every total. */
+  | 'currencyConflict'
+  /** A data row that looks like a total (label, or every number is a sum of the rows above). */
+  | 'possibleTotalRow';
 
 export interface BadRow {
   readonly row: number;
@@ -140,7 +148,13 @@ export interface CandidateKey {
 
 export type RowIdentity =
   | { readonly stable: true; readonly key: readonly number[] }
-  | { readonly stable: false; readonly reason: 'noSourceKey' };
+  | { readonly stable: false; readonly reason: 'noSourceKey' }
+  /** The best key has blanks or duplicates, or no column names itself a key. */
+  | {
+      readonly stable: false;
+      readonly reason: 'keyNotUnique' | 'keyNotNamed';
+      readonly key: readonly number[];
+    };
 
 export interface DuplicateGroups {
   readonly exactRows: readonly (readonly number[])[];
@@ -156,9 +170,14 @@ export interface DuplicateGroups {
 
 export type TableFlag =
   | 'noHeader'
+  | 'headerUncertain'
   | 'duplicateHeader'
   | 'noStableRowIdentity'
   | 'ownTotalDisagrees'
+  | 'mixedCurrencyTotal'
+  | 'possibleTotalRow'
+  | 'currencyDefaulted'
+  | 'secretShapedValues'
   | 'numberStyleAmbiguous'
   | 'dateOrderAmbiguous';
 
@@ -195,35 +214,58 @@ export interface ImportProfile {
 }
 
 export class ImportProfileLimitError extends Error {
-  readonly code = 'aiImport.tooManyRows' as const;
+  constructor(
+    readonly code: 'aiImport.tooManyRows' | 'aiImport.tooManyColumns',
+    message: string,
+  ) {
+    super(message);
+  }
 }
 
 // --- vocabulary (data, not first-party names; amendment 1) ------------------
 
-const TOTAL_LABEL = /^(?:grand\s+)?total\b|\btotal$/iu;
+// Total, Totals, Subtotal, Sub-total, Sub total, Grand Total, Sum (finding 1).
+const TOTAL_LABEL =
+  /^(?:grand\s*)?(?:sub[\s-]*)?totals?\b|\b(?:sub[\s-]*)?totals?$|^sum\b/iu;
+// Money roles (finding 4): a strong word decides; a bare Amount/Total decides
+// gross only beside an open column, a bare Balance open only beside a gross
+// column; any qualifying word makes the role unknown. Never guessed.
 const OPEN_WORDS =
-  /\b(?:open|balance|due|outstanding|remaining|residual|unpaid|owing)\b/iu;
-const GROSS_WORDS = /\b(?:amount|gross|original|total|subtotal)\b/iu;
+  /\b(?:open|due|outstanding|remaining|residual|unpaid|owing)\b/iu;
+const BARE_OPEN_WORDS = /\bbalance\b/iu;
+const GROSS_WORDS = /\b(?:gross|original)\b|\binvoice\s+amount\b/iu;
+const BARE_GROSS_WORDS = /\b(?:amount|total|subtotal)\b/iu;
+const ROLE_QUALIFIERS =
+  /\b(?:paid|tax|taxes|discount|credit|debit|net|fee|fees|qty|quantity|hours|hrs|rate|deposit|limit)\b/iu;
 const MONEY_WORDS =
   /\b(?:amount|price|cost|total|subtotal|balance|due|open|gross|net|paid|value|debit|credit|tax|fee|charge)\b/iu;
-const QUANTITY_WORDS = /\b(?:qty|quantity|count|counted|on\s*hand)\b/iu;
-const KEY_WORDS = /\b(?:id|code|key|sku|no|num|number|ref|reference)\b|#/iu;
+// Quantity words beat money words for typing (Total Qty is not money).
+const QUANTITY_WORDS =
+  /\b(?:qty|quantity|count|counted|on\s*hand|hours|hrs|units|pcs)\b/iu;
+const KEY_WORDS =
+  /\b(?:id|code|key|sku|no|num|number|ref|reference|acct|account|unit|invoice|contract|order|line)\b|#/iu;
 const CURRENCY_HEADER = /^(?:currency|ccy|cur|currency\s+code)$/iu;
-// INTEGRATIONS note I3: one secret-shape classifier. Matched on whole name
-// tokens so "Business" never reads as "sin"; INT-3 adopts or replaces it.
-const SECRET_TOKENS = new Set([
+// INTEGRATIONS note I3 (substring match), plus lockbox/passcode: one
+// secret-shape classifier; INT-3 adopts or replaces it (finding 5). The
+// unambiguous stems match anywhere in the folded name (Passwords,
+// USERPASSWORD, accesstoken, "API Keys"); the short ones only as a whole
+// name token, plural allowed, so Business, Discard and Since never match.
+const SECRET_STEMS = [
   'token',
   'secret',
   'password',
   'passwd',
+  'passcode',
   'apikey',
   'authorization',
   'signature',
-  'card',
   'iban',
-  'ssn',
-  'sin',
-]);
+  'creditcard',
+  'cardnumber',
+  'cardno',
+  'lockbox',
+];
+const SECRET_TOKENS = new Set(['sin', 'ssn', 'card', 'pin', 'cvv', 'cvc']);
 
 const MAX_SAMPLES = 3;
 const MAX_SAMPLE_LENGTH = 64;
@@ -236,21 +278,20 @@ export function fold(value: string): string {
   return value.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
 }
 
-function nameTokens(name: string): string[] {
-  const tokens = name
+export function isSecretShapedName(name: string): boolean {
+  const lower = name.normalize('NFKC').toLowerCase();
+  const squashed = lower.replace(/[^a-z0-9]+/gu, '');
+  if (SECRET_STEMS.some((stem) => squashed.includes(stem))) return true;
+  return name
+    .normalize('NFKC')
     .replace(/([a-z])([A-Z])/gu, '$1 $2')
     .toLowerCase()
     .split(/[^a-z0-9]+/u)
-    .filter((token) => token !== '');
-  const joined: string[] = [...tokens];
-  for (let index = 0; index + 1 < tokens.length; index += 1) {
-    joined.push(`${tokens[index]}${tokens[index + 1]}`);
-  }
-  return joined;
-}
-
-export function isSecretShapedName(name: string): boolean {
-  return nameTokens(name).some((token) => SECRET_TOKENS.has(token));
+    .some(
+      (token) =>
+        SECRET_TOKENS.has(token) ||
+        (token.endsWith('s') && SECRET_TOKENS.has(token.slice(0, -1))),
+    );
 }
 
 function luhn(digits: string): boolean {
@@ -266,8 +307,18 @@ function luhn(digits: string): boolean {
   return sum % 10 === 0;
 }
 
+/** A value as the profile may publish it: a credential-shaped one never is. */
+const SECRET_PLACEHOLDER = '(secret-shaped value)';
+function published(value: string): string {
+  return isSecretShapedValue(value) ? SECRET_PLACEHOLDER : value;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
 export function isSecretShapedValue(value: string): boolean {
   const text = value.trim();
+  // A canonical UUID is a record id, not a credential (finding 8).
+  if (UUID.test(text)) return false;
   if (
     /^[A-Za-z0-9+/=_-]{24,}$/u.test(text) &&
     /[0-9]/u.test(text) &&
@@ -280,7 +331,16 @@ export function isSecretShapedValue(value: string): boolean {
   }
   if (/^[\d -]+$/u.test(text)) {
     const digits = text.replace(/[ -]/gu, '');
-    if (digits.length >= 13 && digits.length <= 19 && luhn(digits)) return true;
+    // A card number: 15-19 digits, a card-network first digit, Luhn. An
+    // EAN-13 barcode is 13 digits and never matches (finding 8).
+    if (
+      digits.length >= 15 &&
+      digits.length <= 19 &&
+      /^[2-6]/u.test(digits) &&
+      luhn(digits)
+    ) {
+      return true;
+    }
   }
   return false;
 }
@@ -381,6 +441,43 @@ function groupBy<T>(
   return groups;
 }
 
+type ParsedAmountLike = { readonly currency: string | null };
+
+/**
+ * Gross or open from the column name, never guessed (finding 4). A qualifier
+ * (paid, tax, discount, credit, debit, net, fee, quantity, hours, rate...)
+ * makes it unknown. A strong open word (open, due, outstanding...) or gross
+ * word (gross, original, invoice amount) decides. A bare Amount/Total is gross
+ * only beside an open money column; a bare Balance is open only beside a
+ * gross money column (a bank statement's running Balance is unknown).
+ */
+function moneyRoles(
+  money: readonly { readonly index: number; readonly name: string }[],
+): Map<number, MoneyRole> {
+  const strong = new Map<number, MoneyRole | 'bareGross' | 'bareOpen'>();
+  for (const { index, name } of money) {
+    if (ROLE_QUALIFIERS.test(name)) strong.set(index, 'unknown');
+    else if (OPEN_WORDS.test(name)) strong.set(index, 'open');
+    else if (GROSS_WORDS.test(name)) strong.set(index, 'gross');
+    else if (BARE_OPEN_WORDS.test(name)) strong.set(index, 'bareOpen');
+    else if (BARE_GROSS_WORDS.test(name)) strong.set(index, 'bareGross');
+    else strong.set(index, 'unknown');
+  }
+  const has = (self: number, ...kinds: string[]) =>
+    [...strong.entries()].some(
+      ([index, kind]) => index !== self && kinds.includes(kind),
+    );
+  const roles = new Map<number, MoneyRole>();
+  for (const [index, kind] of strong) {
+    if (kind === 'bareGross')
+      roles.set(index, has(index, 'open', 'bareOpen') ? 'gross' : 'unknown');
+    else if (kind === 'bareOpen')
+      roles.set(index, has(index, 'gross', 'bareGross') ? 'open' : 'unknown');
+    else roles.set(index, kind);
+  }
+  return roles;
+}
+
 // --- one table -----------------------------------------------------------------
 
 interface Line {
@@ -414,32 +511,113 @@ function isHeaderShaped(line: Line): boolean {
   );
 }
 
-function findHeader(lines: readonly Line[], declared: number | null): number {
+function widthOf(line: Line): number {
+  let width = 0;
+  line.texts.forEach((text, index) => {
+    if (text !== '') width = index + 1;
+  });
+  return width;
+}
+
+/** Letters to `a`, digit runs to `9`: C-001 and C-002 share a shape, Code does not. */
+function shapeOf(text: string): string {
+  return text.replace(/\p{L}+/gu, 'a').replace(/\d+/gu, '9');
+}
+
+/**
+ * True when a detected header row looks like the rows under it: a cell with a
+ * digit whose shape is the shape of most of its column below (C-001 over
+ * C-002), or a cell shaped like a credential (finding 6).
+ */
+function headerLooksLikeData(header: Line, below: readonly Line[]): boolean {
+  const rows = below.filter((line) => nonEmptyCount(line) > 0).slice(0, 10);
+  return header.texts.some((text, column) => {
+    if (text === '') return false;
+    if (isSecretShapedValue(text)) return true;
+    if (!/\d/u.test(text)) return false;
+    const shape = shapeOf(text);
+    const same = rows.filter(
+      (line) => shapeOf(line.texts[column] ?? '') === shape,
+    ).length;
+    return rows.length > 0 && same * 2 >= rows.length;
+  });
+}
+
+/** The most common value; a tie goes to the larger. */
+function modeOf(values: readonly number[]): number {
+  const counts = new Map<number, number>();
+  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
+  let best = 0;
+  let bestCount = 0;
+  for (const [value, count] of counts) {
+    if (count > bestCount || (count === bestCount && value > best)) {
+      best = value;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+
+interface HeaderChoice {
+  readonly index: number;
+  readonly uncertain: boolean;
+}
+
+/**
+ * The header is a header-shaped row (two or more text cells, none a number or
+ * a date) whose width matches the rows that follow; a title row of two text
+ * cells above a wider table is not it (finding 15). When two rows qualify, or
+ * none does and the first filled row is taken, or the row taken looks like
+ * data, the choice is flagged `headerUncertain`, never silently made.
+ */
+function findHeader(
+  lines: readonly Line[],
+  declared: number | null,
+): HeaderChoice {
   if (declared !== null) {
     const index = lines.findIndex((line) => line.row === declared);
     if (index < 0)
       throw new RangeError(`header row ${declared} is not in the table`);
-    return index;
+    return { index, uncertain: false };
   }
+  let skipped = false;
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index] as Line;
-    const followed = lines
+    if (!isHeaderShaped(line)) continue;
+    const following = lines
       .slice(index + 1)
-      .some((next) => nonEmptyCount(next) > 0);
-    if (isHeaderShaped(line) && followed) return index;
+      .filter((next) => nonEmptyCount(next) > 0)
+      .slice(0, 10)
+      .map(widthOf);
+    if (following.length === 0) break;
+    if (widthOf(line) >= modeOf(following)) {
+      return {
+        index,
+        uncertain: skipped || headerLooksLikeData(line, lines.slice(index + 1)),
+      };
+    }
+    skipped = true;
   }
-  return lines.findIndex((line) => nonEmptyCount(line) > 0);
+  const shaped = lines.findIndex(isHeaderShaped);
+  if (shaped >= 0) {
+    // Header-only, or no header-shaped row is as wide as the data below it.
+    return { index: shaped, uncertain: skipped };
+  }
+  const index = lines.findIndex((line) => nonEmptyCount(line) > 0);
+  return { index, uncertain: index >= 0 };
 }
 
 function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
   const { table } = input;
   if (table.rows.length > FILE_TABLE_LIMITS.rows) {
     throw new ImportProfileLimitError(
+      'aiImport.tooManyRows',
       `${table.sheet}: more than ${FILE_TABLE_LIMITS.rows} rows`,
     );
   }
   if (table.rows.some((row) => row.cells.length > FILE_TABLE_LIMITS.columns)) {
     throw new ImportProfileLimitError(
+      'aiImport.tooManyColumns',
       `${table.sheet}: more than ${FILE_TABLE_LIMITS.columns} columns`,
     );
   }
@@ -452,9 +630,11 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
   const excluded: { row: number; kind: ExcludedRowKind }[] = [];
   const badRows: BadRow[] = [];
 
-  const headerIndex = findHeader(lines, table.headerRow);
+  const headerChoice = findHeader(lines, table.headerRow);
+  const headerIndex = headerChoice.index;
   const header = headerIndex >= 0 ? (lines[headerIndex] as Line) : null;
   if (header === null) flags.add('noHeader');
+  else if (headerChoice.uncertain) flags.add('headerUncertain');
   for (const line of lines.slice(0, Math.max(headerIndex, 0))) {
     excluded.push({
       row: line.row,
@@ -466,10 +646,13 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
   headerTexts.forEach((text, index) => {
     if (text !== '') width = index + 1;
   });
-  const names = Array.from(
-    { length: width },
-    (_, index) => headerTexts[index] || `Column ${index + 1}`,
-  );
+  // A header cell shaped like a credential is never published as a name.
+  const names = Array.from({ length: width }, (_, index) => {
+    const text = headerTexts[index] ?? '';
+    return text === '' || isSecretShapedValue(text)
+      ? `Column ${index + 1}`
+      : text;
+  });
   if (new Set(names.map(fold)).size !== names.length) {
     flags.add('duplicateHeader');
   }
@@ -496,50 +679,122 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
     return readNumber(line.cells[column], line.texts[column] ?? '', style);
   };
 
-  // Total rows: a "Total" label as the first filled cell, every other filled
-  // cell a number, and the numbers equal a sum of the rows above.
+  // Total rows (findings 1, 7, 14). A row is total-shaped when its first
+  // filled cell carries a total label (Total, Totals, Subtotal, Sub-total,
+  // Grand Total, Sum) and another filled cell is a number. It is excluded only
+  // when the label AND the arithmetic agree. A "full" row — one that fills
+  // every column most rows fill — is a data row unless its numbers are exactly
+  // the sum above; if its numbers disagree it stays data with a
+  // `possibleTotalRow` mark (Total Station, 2, 4500.00). A row with text beyond
+  // its label and currency is never excluded when full (Total Supplies Ltd).
   const labelIndex = (line: Line) =>
     line.texts.findIndex((text) => text !== '');
-  const totalShaped = candidates.map((line) => {
-    const label = labelIndex(line);
-    if (!TOTAL_LABEL.test(line.texts[label] ?? '')) return false;
-    const others = line.texts
-      .map((text, column) => ({ text, column }))
-      .filter(({ text, column }) => text !== '' && column !== label);
-    return (
-      others.length > 0 &&
-      others.every(({ column }) => numberAt(line, column) !== null)
+  const labelled = candidates.map((line) =>
+    TOTAL_LABEL.test(line.texts[labelIndex(line)] ?? ''),
+  );
+  const unlabelled = candidates.filter((_, index) => !labelled[index]);
+  const required = names.flatMap((_, column) =>
+    unlabelled.filter((line) => (line.texts[column] ?? '') !== '').length * 2 >
+    unlabelled.length
+      ? [column]
+      : [],
+  );
+  const isFull = (line: Line) =>
+    required.length > 0 &&
+    required.every((column) => (line.texts[column] ?? '') !== '');
+  const currencyColumnIndex = names.findIndex((name) =>
+    CURRENCY_HEADER.test(name),
+  );
+  const numberColumnsOf = (line: Line) =>
+    line.texts.flatMap((text, column) =>
+      text !== '' &&
+      column !== labelIndex(line) &&
+      column !== currencyColumnIndex &&
+      numberAt(line, column) !== null
+        ? [column]
+        : [],
     );
-  });
+  const onlyNumbers = (line: Line) =>
+    line.texts.every(
+      (text, column) =>
+        text === '' ||
+        column === labelIndex(line) ||
+        column === currencyColumnIndex ||
+        numberAt(line, column) !== null,
+    );
+  const totalShaped = candidates.map(
+    (line, index) =>
+      (labelled[index] ?? false) &&
+      numberColumnsOf(line).length > 0 &&
+      (!isFull(line) || onlyNumbers(line)),
+  );
+  // The currency a cell names itself, or its row's currency-column code.
+  const namedCurrency = (line: Line, column: number): string | null => {
+    const style = styles[column];
+    const own =
+      line.cells[column]?.kind === 'text' &&
+      style !== undefined &&
+      style !== 'ambiguous'
+        ? (parseAmount(line.texts[column] ?? '', style)?.currency ?? null)
+        : null;
+    const written = (line.texts[currencyColumnIndex] ?? '').toUpperCase();
+    return own ?? (ISO_4217_CODES.has(written) ? written : null);
+  };
+  // A total that names its currency (Total, CAD 20.00) is a sum of that
+  // currency's rows only; an unnamed one is compared with every row.
+  const sumOf = (
+    rows: readonly Line[],
+    column: number,
+    currency: string | null,
+  ) =>
+    rows.reduce(
+      (sum, row) =>
+        currency !== null &&
+        (namedCurrency(row, column) ?? options.companyCurrency) !== currency
+          ? sum
+          : add(sum, numberAt(row, column) ?? ZERO),
+      ZERO,
+    );
+  const isSumOf = (line: Line, rows: readonly Line[]) => {
+    const columns = numberColumnsOf(line);
+    return (
+      rows.length > 0 &&
+      columns.length > 0 &&
+      columns.every((column) =>
+        equal(
+          numberAt(line, column) ?? ZERO,
+          sumOf(rows, column, namedCurrency(line, column)),
+        ),
+      )
+    );
+  };
   const kinds: ('data' | ExcludedRowKind)[] = candidates.map(() => 'data');
   const totalAgrees = new Map<number, boolean>();
+  const marked = new Set<number>();
   let segment: Line[] = [];
   const above: Line[] = [];
   candidates.forEach((line, index) => {
-    if (!totalShaped[index]) {
+    const keepAsData = () => {
       segment.push(line);
       above.push(line);
+    };
+    if (!totalShaped[index]) {
+      keepAsData();
       return;
     }
-    const columns = line.texts
-      .map((text, column) => ({ text, column }))
-      .filter(({ text, column }) => text !== '' && column !== labelIndex(line))
-      .map(({ column }) => column);
-    const sumOf = (rows: readonly Line[], column: number) =>
-      rows.reduce((sum, row) => add(sum, numberAt(row, column) ?? ZERO), ZERO);
-    const agreesWith = (rows: readonly Line[]) =>
-      rows.length > 0 &&
-      columns.every((column) =>
-        equal(numberAt(line, column) ?? ZERO, sumOf(rows, column)),
-      );
     const dataFollows = candidates
       .slice(index + 1)
       .some((_, offset) => !totalShaped[index + 1 + offset]);
-    if (agreesWith(above) && !dataFollows) {
+    if (isSumOf(line, above) && !dataFollows) {
       kinds[index] = 'grandTotal';
       totalAgrees.set(index, true);
-    } else if (agreesWith(segment)) {
+    } else if (isSumOf(line, segment)) {
       kinds[index] = 'subtotal';
+    } else if (isFull(line)) {
+      // A full row whose numbers are not a sum: a real item named "Total ...".
+      marked.add(index);
+      keepAsData();
+      return;
     } else if (!dataFollows && !totalShaped.slice(index + 1).includes(true)) {
       kinds[index] = 'grandTotal';
       totalAgrees.set(index, false);
@@ -556,13 +811,41 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
   );
   for (const index of grandIndexes.slice(0, -1)) kinds[index] = 'subtotal';
   const grandIndex = grandIndexes.at(-1);
-  if (kinds.includes('subtotal')) {
-    candidates.forEach((line, index) => {
-      if (kinds[index] === 'data' && nonEmptyCount(line) === 1) {
-        kinds[index] = 'groupHeader';
-      }
-    });
-  }
+  // Group headers (finding 14): a row with one filled cell, in the column the
+  // subtotal labels sit in, where that column is otherwise empty or a later
+  // subtotal names the group ("C-001" ... "Total C-001"). Anything else with
+  // one filled cell stays data and is checked like data.
+  const subtotalLabels = candidates.flatMap((line, index) =>
+    kinds[index] === 'subtotal'
+      ? [
+          {
+            column: labelIndex(line),
+            text: fold(line.texts[labelIndex(line)] ?? ''),
+          },
+        ]
+      : [],
+  );
+  const labelColumns = new Set(subtotalLabels.map(({ column }) => column));
+  const mostlyEmpty = (column: number) =>
+    candidates.filter(
+      (line, index) =>
+        kinds[index] === 'data' &&
+        nonEmptyCount(line) > 1 &&
+        (line.texts[column] ?? '') !== '',
+    ).length === 0;
+  candidates.forEach((line, index) => {
+    if (kinds[index] !== 'data' || nonEmptyCount(line) !== 1) return;
+    const column = labelIndex(line);
+    if (!labelColumns.has(column)) return;
+    const text = fold(line.texts[column] ?? '');
+    const named = subtotalLabels.some(
+      (label) =>
+        label.column === column &&
+        label.text !== text &&
+        label.text.endsWith(` ${text}`),
+    );
+    if (named || mostlyEmpty(column)) kinds[index] = 'groupHeader';
+  });
   const data: Line[] = [];
   candidates.forEach((line, index) => {
     const kind = kinds[index] ?? 'data';
@@ -572,8 +855,70 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
   excluded.sort((left, right) => left.row - right.row);
   const grandLine =
     grandIndex === undefined ? undefined : candidates[grandIndex];
-  if (grandIndex !== undefined && totalAgrees.get(grandIndex) === false) {
-    flags.add('ownTotalDisagrees');
+  const grandDisagrees =
+    grandIndex !== undefined && totalAgrees.get(grandIndex) === false;
+
+  // A total the label rule missed is never silent: a data row whose every
+  // number is the sum of the two or more data rows above it (or of its
+  // group) is marked `possibleTotalRow` and flagged, and stays data.
+  {
+    // Running per-column sums, so a 500-row table stays linear.
+    const sums = () => names.map(() => ZERO);
+    let run = { rows: 0, sums: sums() };
+    const before = { rows: 0, sums: sums() };
+    const allNumberColumns = (line: Line) =>
+      line.texts.flatMap((text, column) =>
+        text !== '' &&
+        column !== currencyColumnIndex &&
+        numberAt(line, column) !== null
+          ? [column]
+          : [],
+      );
+    const matches = (
+      line: Line,
+      totals: { rows: number; sums: ExactDecimal[] },
+    ) => {
+      const columns = allNumberColumns(line);
+      return (
+        totals.rows >= 2 &&
+        columns.length > 0 &&
+        columns.every((column) =>
+          equal(numberAt(line, column) ?? ZERO, totals.sums[column] ?? ZERO),
+        )
+      );
+    };
+    const addTo = (
+      line: Line,
+      totals: { rows: number; sums: ExactDecimal[] },
+    ) => {
+      totals.rows += 1;
+      totals.sums = totals.sums.map((sum, column) =>
+        add(sum, numberAt(line, column) ?? ZERO),
+      );
+    };
+    candidates.forEach((line, index) => {
+      if (kinds[index] !== 'data') {
+        if (kinds[index] === 'subtotal' || kinds[index] === 'totalMismatch')
+          run = { rows: 0, sums: sums() };
+        return;
+      }
+      const nonZero = allNumberColumns(line).some(
+        (column) => (numberAt(line, column)?.units ?? 0n) !== 0n,
+      );
+      if (
+        marked.has(index) ||
+        (nonZero && (matches(line, before) || matches(line, run)))
+      ) {
+        badRows.push({
+          row: line.row,
+          reason: 'possibleTotalRow',
+          column: null,
+        });
+        flags.add('possibleTotalRow');
+      }
+      addTo(line, run);
+      addTo(line, before);
+    });
   }
 
   for (const line of data) {
@@ -583,18 +928,21 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
   }
 
   // Columns.
-  const currencyColumn = names.findIndex((name) => CURRENCY_HEADER.test(name));
+  const currencyColumn = currencyColumnIndex;
   const exponents = options.currencyExponents ?? CURRENCY_MINOR_UNITS_V0;
   const values = new Map<number, Map<string, string>>();
-  const columns: ColumnProfile[] = names.map((name, column) => {
+  const rawColumns: ColumnProfile[] = names.map((name, column) => {
     const filled = data.filter((line) => (line.texts[column] ?? '') !== '');
     const texts = filled.map((line) => line.texts[column] ?? '');
-    if (
-      isSecretShapedName(name) ||
-      texts.some((text) => isSecretShapedValue(text))
-    ) {
+    // Secret (finding 8): the name, or most of the values. One credential-
+    // shaped value alone never decides a column: the column keeps its type,
+    // key and relations, the value is never published, and the table is
+    // flagged `secretShapedValues` for a person to look at.
+    const secretValues = texts.filter((text) => isSecretShapedValue(text));
+    if (isSecretShapedName(name) || secretValues.length * 2 > texts.length) {
       return { index: column, name, secret: true };
     }
+    if (secretValues.length > 0) flags.add('secretShapedValues');
     const distinctValues = new Map<string, string>();
     for (const text of texts) {
       if (!distinctValues.has(fold(text))) distinctValues.set(fold(text), text);
@@ -612,6 +960,7 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
         0,
       ),
       samples: exactDistinct
+        .filter((text) => !isSecretShapedValue(text))
         .slice(0, MAX_SAMPLES)
         .map((text) => [...text].slice(0, MAX_SAMPLE_LENGTH).join('')),
     };
@@ -702,7 +1051,8 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
         }
       }
       const isMoney =
-        MONEY_WORDS.test(name) || read.some(({ amount }) => amount.marked);
+        read.some(({ amount }) => amount.marked) ||
+        (MONEY_WORDS.test(name) && !QUANTITY_WORDS.test(name));
       if (!isMoney) {
         return {
           ...base,
@@ -712,17 +1062,34 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
           scale,
         };
       }
-      const byCurrency = groupBy(read, ({ amount, line }) => {
-        const fromColumn =
-          currencyColumn >= 0 ? (line.texts[currencyColumn] ?? '') : '';
-        return (
-          amount.currency ??
-          (/^[A-Za-z]{3}$/u.test(fromColumn)
-            ? fromColumn.toUpperCase()
-            : null) ??
-          options.companyCurrency
-        );
+      // Currency (finding 3): the cell's own code or symbol, else the
+      // currency column's ISO code, else — only when the cell is empty or
+      // there is no currency column — the company's currency. A filled
+      // currency cell that is not an ISO code, or one that contradicts the
+      // amount's own code, keeps the row out of every total (a bad row).
+      const currencyOf = (amount: ParsedAmountLike, line: Line) => {
+        if (currencyColumn < 0)
+          return amount.currency ?? options.companyCurrency;
+        const written = (line.texts[currencyColumn] ?? '').toUpperCase();
+        if (written === '') {
+          if (amount.currency === null) flags.add('currencyDefaulted');
+          return amount.currency ?? options.companyCurrency;
+        }
+        if (!ISO_4217_CODES.has(written)) {
+          badRows.push({ row: line.row, reason: 'currencyUnreadable', column });
+          return null;
+        }
+        if (amount.currency !== null && amount.currency !== written) {
+          badRows.push({ row: line.row, reason: 'currencyConflict', column });
+          return null;
+        }
+        return written;
+      };
+      const priced = read.flatMap((entry) => {
+        const currency = currencyOf(entry.amount, entry.line);
+        return currency === null ? [] : [{ ...entry, currency }];
       });
+      const byCurrency = groupBy(priced, ({ currency }) => currency);
       const totals: MoneyTotal[] = [...byCurrency.entries()]
         .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
         .map(([currency, entries]) => {
@@ -754,25 +1121,45 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
             rows: entries.length,
           };
         });
-      const role: MoneyRole = OPEN_WORDS.test(name)
-        ? 'open'
-        : GROSS_WORDS.test(name)
-          ? 'gross'
-          : 'unknown';
+      // The file's own total (finding 9): compared per currency. With more
+      // than one currency in the column and none named on the total row, the
+      // comparison is not made (agrees null, `mixedCurrencyTotal`).
       let ownTotal: MoneyColumn['ownTotal'] = null;
       const ownValue =
         grandLine === undefined ? null : numberAt(grandLine, column);
       if (grandLine !== undefined && ownValue !== null) {
-        const rowsSum = read.reduce(
-          (total, { amount }) => add(total, amount.value),
-          ZERO,
-        );
+        const ownText = grandLine.texts[column] ?? '';
+        const ownCode =
+          (grandLine.cells[column]?.kind === 'text'
+            ? parseAmount(ownText, style)?.currency
+            : null) ??
+          (currencyColumn >= 0 &&
+          ISO_4217_CODES.has(
+            (grandLine.texts[currencyColumn] ?? '').toUpperCase(),
+          )
+            ? (grandLine.texts[currencyColumn] ?? '').toUpperCase()
+            : null);
+        const sumIn = (currency: string) =>
+          (byCurrency.get(currency) ?? []).reduce(
+            (total, { amount }) => add(total, amount.value),
+            ZERO,
+          );
+        let agrees: boolean | null;
+        if (ownCode !== null) agrees = equal(ownValue, sumIn(ownCode));
+        else if (byCurrency.size > 1) {
+          agrees = null;
+          flags.add('mixedCurrencyTotal');
+        } else {
+          const only = [...byCurrency.keys()][0];
+          agrees = only !== undefined && equal(ownValue, sumIn(only));
+        }
         ownTotal = {
           row: grandLine.row,
           value: toDecimalString(ownValue),
-          agrees: equal(ownValue, rowsSum),
+          agrees,
         };
       }
+      const role: MoneyRole = 'unknown';
       return {
         ...base,
         ...plain,
@@ -790,6 +1177,29 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
         : 'text';
     return { ...base, ...plain, type };
   });
+
+  const moneyColumns = rawColumns.filter(
+    (entry): entry is DataColumnProfile =>
+      !entry.secret && entry.money !== null,
+  );
+  const roles = moneyRoles(moneyColumns);
+  const columns: ColumnProfile[] = rawColumns.map((entry) =>
+    entry.secret || entry.money === null
+      ? entry
+      : {
+          ...entry,
+          money: { ...entry.money, role: roles.get(entry.index) ?? 'unknown' },
+        },
+  );
+  const ownTotals = moneyColumns.flatMap((entry) =>
+    entry.money?.ownTotal ? [entry.money.ownTotal] : [],
+  );
+  if (
+    ownTotals.some((own) => own.agrees === false) ||
+    (grandDisagrees && !ownTotals.some((own) => own.agrees === null))
+  ) {
+    flags.add('ownTotalDisagrees');
+  }
 
   // Keys: single columns, then pairs when no single column is a key.
   // An integer column is a key only when its name says so: a unique count or
@@ -834,6 +1244,7 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
       (left, right) =>
         Number(KEY_WORDS.test(right.column.name)) -
           Number(KEY_WORDS.test(left.column.name)) ||
+        Number(right.key.strict) - Number(left.key.strict) ||
         left.column.index - right.column.index,
     )
     .map(({ key }) => key);
@@ -850,11 +1261,22 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
       }
     }
   }
+  // Row identity (finding 13): stable only for a strict key (no blank, no
+  // duplicate after folding) with a column whose name says it is a key. A
+  // unique free-text column (Description, Name) is listed as a candidate but
+  // is not taken as the file's identity; neither is a key with blanks or
+  // duplicates. Both are flagged, never silently trusted.
   const primary = candidateKeys[0];
+  const named = (key: CandidateKey) =>
+    key.columns.some((index) => KEY_WORDS.test(names[index] ?? ''));
   const rowIdentity: RowIdentity =
     primary === undefined
       ? { stable: false, reason: 'noSourceKey' }
-      : { stable: true, key: primary.columns };
+      : !primary.strict
+        ? { stable: false, reason: 'keyNotUnique', key: primary.columns }
+        : !named(primary)
+          ? { stable: false, reason: 'keyNotNamed', key: primary.columns }
+          : { stable: true, key: primary.columns };
   if (!rowIdentity.stable) flags.add('noStableRowIdentity');
   if (primary !== undefined) {
     for (const line of data) {
@@ -882,7 +1304,10 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
       (line) => line.texts[column] ?? '',
     )) {
       if (group.length > 1)
-        sameKey.push({ value, rows: group.map((l) => l.row) });
+        sameKey.push({
+          value: published(value),
+          rows: group.map((l) => l.row),
+        });
     }
     for (const group of groupBy(keyed, (line) =>
       fold(line.texts[column] ?? ''),
@@ -892,7 +1317,7 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
       ];
       if (spellings.length > 1) {
         sameKeyFolded.push({
-          values: spellings,
+          values: spellings.map(published),
           rows: group.map((l) => l.row),
         });
       }
@@ -907,9 +1332,14 @@ function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
   );
   const flagOrder: readonly TableFlag[] = [
     'noHeader',
+    'headerUncertain',
     'duplicateHeader',
     'noStableRowIdentity',
     'ownTotalDisagrees',
+    'mixedCurrencyTotal',
+    'possibleTotalRow',
+    'currencyDefaulted',
+    'secretShapedValues',
     'numberStyleAmbiguous',
     'dateOrderAmbiguous',
   ];
@@ -964,7 +1394,7 @@ export function profileTables(
           if (keyValues === undefined) continue;
           const misses = [...sourceValues.entries()]
             .filter(([folded]) => !keyValues.has(folded))
-            .map(([, original]) => original);
+            .map(([, original]) => published(original));
           const contained = sourceValues.size - misses.length;
           if (
             contained >= 2 &&
