@@ -188,6 +188,23 @@ export async function readGroupedSnapshotV2(
       return { kind: 'narrow' };
     months = rangeMonths(range.from, range.until);
   }
+  const columnOperand = axis && columnOf(axis);
+  const columnSpec: ReportDimensionSpec | undefined = axis && {
+    operand: axis.fieldId,
+    kind: axis.kind,
+    type: columnOperand!.type,
+    ...(columnOperand!.basis && { basis: columnOperand!.basis }),
+    ...(axis.kind === 'calendar' && { unit: axis.unit }),
+    ...(axis.kind === 'age' && { bands: axis.bands }),
+    ...(axis.kind === 'direct' &&
+      columnOperand!.type === 'choice' &&
+      columnOperand!.options && {
+        options: columnOperand!.options.map((o) => o.id),
+      }),
+  };
+  const declaredColumns = columnSpec ? columnMembers(columnSpec, months) : [];
+  if (declaredColumns.filter((k) => k !== null).length > REPORT_COLUMN_CEILING)
+    return { kind: 'narrow' };
   const groupDims: (ReportDimension | ReportColumnAxis)[] = [
     ...body.dimensions,
     ...(axis ? [axis] : []),
@@ -359,23 +376,6 @@ export async function readGroupedSnapshotV2(
         subtotals: pivot.subtotals,
       })
     : undefined;
-  const columnOperand = axis && columnOf(axis);
-  const columnSpec: ReportDimensionSpec | undefined = axis && {
-    operand: axis.fieldId,
-    kind: axis.kind,
-    type: columnOperand!.type,
-    ...(columnOperand!.basis && { basis: columnOperand!.basis }),
-    ...(axis.kind === 'calendar' && { unit: axis.unit }),
-    ...(axis.kind === 'age' && { bands: axis.bands }),
-    ...(axis.kind === 'direct' &&
-      columnOperand!.type === 'choice' &&
-      columnOperand!.options && {
-        options: columnOperand!.options.map((o) => o.id),
-      }),
-  };
-  const declaredColumns = columnSpec ? columnMembers(columnSpec, months) : [];
-  if (declaredColumns.filter((k) => k !== null).length > REPORT_COLUMN_CEILING)
-    return { kind: 'narrow' };
   // Every legitimate result fits this many rows: grid rows (at most
   // `groups`, across partitions) times columns (declared members, absence
   // and Restricted), plus one row per level above them (amendment 6).

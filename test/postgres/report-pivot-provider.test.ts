@@ -249,13 +249,28 @@ test('RB-1: the v4 pivot reads every level for its own grouping set, per currenc
         currency: f.currency,
         amount: f.amount,
       }));
+      // Every statement the provider sends that reads the report's table.
+      const reads: string[] = [];
+      const spied = new Proxy(client, {
+        get: (target, property, receiver) =>
+          property === 'query'
+            ? (text: unknown, ...rest: unknown[]) => {
+                const sql = typeof text === 'string' ? text : '';
+                if (/north_star_module\."?t_inv\b/u.test(sql)) reads.push(sql);
+                return (target.query as (...a: unknown[]) => unknown)(
+                  text,
+                  ...rest,
+                );
+              }
+            : Reflect.get(target, property, receiver),
+      });
       const run = async (
         report: RegisteredReport,
         parameters: Record<string, unknown> = {},
         limits: ReportLimits = REPORT_READER_POLICY,
       ) =>
         readGroupedSnapshotV2(
-          client,
+          spied,
           { physicalTableName: 't_inv', legalEntity: {} } as never,
           [] as never,
           {
@@ -374,7 +389,9 @@ test('RB-1: the v4 pivot reads every level for its own grouping set, per currenc
         ),
         'month columns differ',
       );
-      // Without the range, or past 24 months, nothing is read.
+      // Without the range, or past 24 months, nothing is read: no statement
+      // touches the table, the candidate probe included.
+      reads.length = 0;
       assert.deepEqual(await run(months), { kind: 'narrow' });
       assert.deepEqual(
         await run(months, {
@@ -382,6 +399,7 @@ test('RB-1: the v4 pivot reads every level for its own grouping set, per currenc
         }),
         { kind: 'narrow' },
       );
+      assert.deepEqual(reads, [], 'a narrow month axis read rows first');
       for (const [axis, axisSpec, declared] of [
         [direct('paid'), spec('paid', { type: 'boolean' }), ['false', 'true']],
         [
@@ -415,6 +433,30 @@ test('RB-1: the v4 pivot reads every level for its own grouping set, per currenc
           ),
           'a ' + axis.kind + ' axis differs',
         );
+
+      // A choice row grouping with a blank status (D's) is one more grid
+      // row, column-filled like the declared ones (review finding 1).
+      const byStatus = same(
+        await run(
+          registered({
+            dimensions: [direct('status')],
+            columns: direct('paid'),
+          }),
+        ),
+        evaluatePivotFacts(
+          [statusAxis],
+          spec('paid', { type: 'boolean' }),
+          false,
+          specs,
+          reference,
+          calendar,
+          ['false', 'true'],
+        ),
+        'a choice row grouping differs',
+      );
+      assert.ok(
+        byStatus.groups.some((g) => g.keys[0] === null && g.keys[1] === 'true'),
+      );
 
       // 3. The ceiling counts grid rows, never cells (amendment 6). By
       //    customer and status there are six grid rows over four columns.

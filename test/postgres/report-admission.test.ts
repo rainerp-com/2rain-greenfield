@@ -217,6 +217,44 @@ test('release admission refuses an analysed report or a named measure whose rele
       { code },
     );
   }
+  // RB-1 claim 7, the other direction: a release with no v4 report that
+  // claims the pivot rung is refused by the pivot check itself.
+  const { compiled, normalizedDefinitionBytes: bytes } =
+    await compileReportFixture([
+      {
+        kind: 'changeSet',
+        patches: [
+          ...(reportAnalysisTypes as { patches: CustomizationPatch[] }).patches,
+          linked,
+        ],
+      } as CustomizationPatch,
+    ]);
+  const overstated = rewriteProjectionPayload(
+    compiled,
+    PROJECTION_FAMILY_IDS.surfaceManifest,
+    () => {},
+    REPORT_PIVOT_SURFACE_READER,
+  );
+  const repository = new PostgresImmutableReleaseRepository(pool);
+  t.mock.method(repository, 'getAppPackageRevision', async () => ({
+    ...revisionCommand(context, revisionA, bytes),
+    createdAt: '2026-11-25T00:00:00.000Z',
+  }));
+  await assert.rejects(
+    repository.stageTenantReleaseCandidate(context, {
+      appPackageRevisionId: revisionA,
+      compiledRelease: overstated,
+      createdBy: context.principalId,
+      environmentId: context.environmentId,
+      releaseId: releaseA,
+      tenantId: context.tenantId,
+    }),
+    {
+      code: 'REPORT_ANALYSIS_READER_MISMATCH',
+      message: /Pivot reports and the surface reader floor disagree/u,
+    },
+    'a release without a pivot report claimed the pivot reader rung',
+  );
 });
 
 function rewriteProjectionPayload(

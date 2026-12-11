@@ -93,20 +93,92 @@
       ]
     },
     {
-      "name": "rb1-i0-read-only-snapshot",
-      "claim": "I0: a report run reads only inside the request's READ ONLY snapshot (executeGrouped refuses without one), so no report path can write a ledger, stock or booking row.",
+      "name": "rb1-v4-company-master-link",
+      "claim": "A v4 report grouped by a link to the company master resolves only the working company's master row: another company's id and name never reach a group.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "                      linkGroupsBody(report.revision.body) &&",
+      "replacement": "                      report.revision.body.version === 'grouped-report/v3' &&",
+      "test": {
+        "files": ["test/postgres/link-grouped-views.test.ts"],
+        "namePattern": "^link\\ grouping\\ uses\\ scoped\\ target\\ reads\\ and\\ requires\\ the\\ new\\ Map\\ and\\ report\\ readers$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-grouped-views.test.ts",
+          "name": "link grouping uses scoped target reads and requires the new Map and report readers",
+          "expected": "a v4 pivot resolved another company’s master row"
+        }
+      ]
+    },
+    {
+      "name": "rb1-v4-axis-keeps-link-required",
+      "claim": "A column axis reached through a link keeps that link required: a viewer who cannot read the link's target gets no report, never one built on a withheld link.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "          ...reportColumnAxes(body),",
+      "replacement": "          ...(reportColumnAxes(body) && []),",
+      "test": {
+        "files": ["test/postgres/link-grouped-views.test.ts"],
+        "namePattern": "^link\\ grouping\\ uses\\ scoped\\ target\\ reads\\ and\\ requires\\ the\\ new\\ Map\\ and\\ report\\ readers$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-grouped-views.test.ts",
+          "name": "link grouping uses scoped target reads and requires the new Map and report readers",
+          "expected": "an axis through a hidden link was served"
+        }
+      ]
+    },
+    {
+      "name": "rb1-v4-reader-floor-overstated",
+      "claim": "Admission refuses a release that claims the pivot reader rung without carrying a v4 report (the floor agrees both ways).",
+      "file": "packages/postgres-provider/src/release-repository.ts",
+      "original": "      : surfaceFloor === REPORT_PIVOT_SURFACE_READER",
+      "replacement": "      : false",
+      "test": {
+        "files": ["test/postgres/report-admission.test.ts"],
+        "namePattern": "^release\\ admission\\ refuses\\ an\\ analysed\\ report\\ or\\ a\\ named\\ measure\\ whose\\ release\\ understates\\ its\\ reader\\ floor$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-admission.test.ts",
+          "name": "release admission refuses an analysed report or a named measure whose release understates its reader floor",
+          "expected": "a release without a pivot report claimed the pivot reader rung"
+        }
+      ]
+    },
+    {
+      "name": "rb1-i0-report-read-only",
+      "claim": "I0: a report run refuses a snapshot that is not READ ONLY (executeGrouped checks transaction_read_only), so a report path cannot write a ledger, stock or booking row.",
       "file": "packages/postgres-provider/src/request-context.ts",
       "original": "          : 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY',",
       "replacement": "          : 'BEGIN ISOLATION LEVEL REPEATABLE READ',",
       "test": {
-        "files": ["test/postgres/read-snapshot.test.ts"],
-        "namePattern": "^SPEED\\-1\\ read\\ snapshot:\\ one\\ transaction\\ per\\ page,\\ writes\\ apart,\\ policy\\ changes\\ discard\\ the\\ page$"
+        "files": ["test/postgres/link-grouped-views.test.ts"],
+        "namePattern": "^link\\ grouping\\ uses\\ scoped\\ target\\ reads\\ and\\ requires\\ the\\ new\\ Map\\ and\\ report\\ readers$"
       },
       "kills": [
         {
-          "file": "test/postgres/read-snapshot.test.ts",
-          "name": "SPEED-1 read snapshot: one transaction per page, writes apart, policy changes discard the page",
-          "expected": "read_only"
+          "file": "test/postgres/link-grouped-views.test.ts",
+          "name": "link grouping uses scoped target reads and requires the new Map and report readers",
+          "expected": "I0: its snapshot must be read-only"
+        }
+      ]
+    },
+    {
+      "name": "rb1-i0-staff-snapshot-sealed",
+      "claim": "I0: a signed-in staff session's read snapshot (the one a manager's report run reads in) is sealed READ ONLY after session verification.",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "        await client.query('SET TRANSACTION READ ONLY');",
+      "replacement": "        await client.query('SELECT 1');",
+      "test": {
+        "files": ["test/postgres/staff-signin.test.ts"],
+        "namePattern": "^staff\\ sessions\\ derive\\ one\\ live\\ scoped\\ principal\\ at\\ entry\\ and\\ again\\ at\\ the\\ protected\\ write$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-signin.test.ts",
+          "name": "staff sessions derive one live scoped principal at entry and again at the protected write",
+          "expected": "a staff read snapshot is writable"
         }
       ]
     }

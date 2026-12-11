@@ -670,3 +670,132 @@ test('RB-1: the Customize form offers finite columns and submits the axis and su
   });
   assert.equal(patch.body.subtotals, 'firstDimension');
 });
+
+// Review finding 1: a pivot whose row groupings are all choices, with one
+// record that has no value in the row choice. Finding 4: options declared in
+// a non-alphabetical order keep that order as columns.
+const jobOptions = [
+  { id: 'open', label: 'Open' },
+  { id: 'done', label: 'Done' },
+  { id: 'cancelled', label: 'Cancelled' },
+];
+const jobAxis: ReportDimensionSpec = {
+  operand: 'status',
+  kind: 'direct',
+  type: 'choice',
+  options: jobOptions.map((o) => o.id),
+};
+const paidAxis: ReportDimensionSpec = {
+  operand: 'paid',
+  kind: 'direct',
+  type: 'boolean',
+};
+const jobFacts = [
+  { status: 'open', paid: 'true', region: 'East', currency: 'CAD' },
+  { status: null, paid: 'true', region: 'West', currency: 'CAD' },
+  { status: 'cancelled', paid: 'false', region: 'East', currency: 'CAD' },
+];
+const jobReport = (dimension: string, axis: string) =>
+  ({
+    ...report,
+    revision: {
+      ...report.revision,
+      body: {
+        ...report.revision.body,
+        dimensions: [{ kind: 'direct', fieldId: F(dimension) }],
+        columns: { kind: 'direct', fieldId: F(axis) },
+        subtotals: undefined,
+      },
+    },
+    columns: [
+      {
+        ...operand('status', 'choice'),
+        columnName: 'status',
+        label: 'Status',
+        options: jobOptions,
+      },
+      { ...operand('paid', 'boolean'), columnName: 'paid', label: 'Paid' },
+      { ...operand('region', 'text'), columnName: 'region', label: 'Region' },
+    ],
+  }) as unknown as RegisteredReport;
+const jobSnapshot = (
+  dims: ReportDimensionSpec[],
+  axis: ReportDimensionSpec,
+  declared: string[],
+): ReportSnapshot => ({
+  ...evaluatePivotFacts(dims, axis, false, measures, jobFacts, calendar, [
+    ...declared,
+  ]),
+  facts: jobFacts.length,
+  horizon: {
+    readInstant: '2026-12-11T12:00:00.000Z',
+    businessDate: '2026-12-11',
+    zone: 'UTC',
+    boundary: '00:00:00',
+  },
+});
+
+test('RB-1: a pivot grouped by a choice renders a record with no value in it as a blank grid row, zero-filled', () => {
+  const result = reportPage(
+    view,
+    jobReport('status', 'paid'),
+    { ...request(), pageSize: 10 },
+    jobSnapshot([jobAxis], paidAxis, ['false', 'true']),
+    REPORT_READER_POLICY,
+  );
+  assert.equal(result.kind, 'page', JSON.stringify(result));
+  const page = result as ReportPage;
+  // Every declared status is a grid row (rows fill: the dimension is
+  // finite; row order is v2's), and the blank status is one more, last.
+  assert.deepEqual(
+    page.groups.map((g) => [g.keys, g.cells[0]!.value]),
+    [
+      [['cancelled'], '1'],
+      [['done'], '0'],
+      [['open'], '1'],
+      [[null], '1'],
+    ],
+  );
+  assert.deepEqual(
+    page.pivot!.rows.map((row) => row.map((cells) => cells[0]!.value)),
+    [
+      ['1', '0'],
+      ['0', '0'],
+      ['0', '1'],
+      ['0', '1'],
+    ],
+  );
+});
+
+test('RB-1: pivot columns keep the declared option order, then absence', () => {
+  const snap = jobSnapshot(
+    [regionDim],
+    jobAxis,
+    jobOptions.map((o) => o.id),
+  );
+  assert.deepEqual(snap.pivot!.columnKeys, ['open', 'done', 'cancelled', null]);
+  const page = reportPage(
+    view,
+    jobReport('region', 'status'),
+    { ...request(), pageSize: 10 },
+    snap,
+    REPORT_READER_POLICY,
+  ) as ReportPage;
+  assert.deepEqual(
+    page.pivot!.columns.map((c) => c.label),
+    ['Open', 'Done', 'Cancelled', 'Unspecified'],
+  );
+  // East: open 1, done 0, cancelled 1; West: the blank status only.
+  assert.deepEqual(
+    page.pivot!.rows.map((row) => row.map((cells) => cells[0]!.value)),
+    [
+      ['1', '0', '1', '0'],
+      ['0', '0', '0', '1'],
+    ],
+  );
+  // The cells of a grid row are in column order too (the CSV walks them).
+  assert.deepEqual(
+    snap.groups.filter((g) => g.keys[0] === 'East').map((g) => g.keys[1]),
+    ['open', 'done', 'cancelled', null],
+  );
+});

@@ -171,6 +171,22 @@ export function finishPivot(
   const partitions = totals.map((t) => t.partition);
   const rowMembers = dims.map(membersOf);
   const rowFinite = rowMembers.every(Boolean);
+  // Declared members keep their declared order (a choice's options as
+  // authored, never sorted by id); observed extras follow, then Restricted,
+  // then absence (compareKeys ranks those last).
+  const declaredAt = new Map(
+    declaredColumns.flatMap((k, i) =>
+      typeof k === 'string' ? [[k, i] as const] : [],
+    ),
+  );
+  const compareColumns = (a: GroupKey, b: GroupKey) => {
+    const x = typeof a === 'string' ? declaredAt.get(a) : undefined;
+    const y = typeof b === 'string' ? declaredAt.get(b) : undefined;
+    if (x !== undefined && y !== undefined) return x - y;
+    if (x !== undefined) return -1;
+    if (y !== undefined) return 1;
+    return compareKeys([column!], [a], [b]);
+  };
   const columnKeys = column
     ? [
         ...new Map(
@@ -179,17 +195,13 @@ export function finishPivot(
             ...levels.columnTotals.map((r) => r.keys[0]!),
           ].map((k) => [JSON.stringify(k), k] as const),
         ).values(),
-      ].sort((a, b) => compareKeys([column], [a], [b]))
+      ].sort(compareColumns)
     : [];
   const fill = (
     rows: GroupedRow[],
     positions: readonly number[],
     withColumn: boolean,
   ) => {
-    const specs = [
-      ...positions.map((p) => dims[p]!),
-      ...(withColumn ? [column!] : []),
-    ];
     const seen = new Set(
       rows.map((r) => JSON.stringify([r.partition, r.keys])),
     );
@@ -213,7 +225,11 @@ export function finishPivot(
         product = product.flatMap((t) => rowMembers[p]!.map((k) => [...t, k]));
       for (const partition of partitions)
         for (const keys of product) tuples.push({ partition, keys });
-    } else if (withColumn) {
+    }
+    // Every observed grid row is column-filled, finite or not: a choice's
+    // members exclude absence and Restricted, so a record with no value in
+    // a finite row dimension is a grid row the product never names.
+    if (withColumn && positions.length > 0) {
       const observed = new Map<string, (typeof tuples)[number]>();
       for (const r of rows) {
         const keys = r.keys.slice(0, positions.length);
@@ -239,10 +255,17 @@ export function finishPivot(
           partition: t.partition,
           cells: measures.map(emptyCell),
         });
+    const rowSpecs = positions.map((p) => dims[p]!);
     return rows.sort(
       (a, b) =>
         comparePartitions(a.partition, b.partition) ||
-        compareKeys(specs, a.keys, b.keys),
+        compareKeys(rowSpecs, a.keys, b.keys) ||
+        (withColumn
+          ? compareColumns(
+              a.keys[positions.length] ?? null,
+              b.keys[positions.length] ?? null,
+            )
+          : 0),
     );
   };
   const rowPositions = dims.map((_, i) => i);

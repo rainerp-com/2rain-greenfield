@@ -834,10 +834,14 @@ export class PostgresModuleRuntimeInterpreter
       () =>
         withTrustedRequestRead(this.pool, context, async (client, held) => {
           if (!held) throw new Error('Report snapshot unavailable');
-          await client.query(
-            "SELECT pg_catalog.set_config('statement_timeout',$1,true)",
+          // I0: a report run reads only inside a READ ONLY snapshot, staff
+          // sessions included; it never writes a ledger, stock or booking row.
+          const sealed = await client.query<{ read_only: string }>(
+            "SELECT pg_catalog.set_config('statement_timeout',$1,true), pg_catalog.current_setting('transaction_read_only') AS read_only",
             [String(Math.min(limits.statementMs, remaining()))],
           );
+          if (sealed.rows[0]?.read_only !== 'on')
+            throw new Error('Report snapshot is not read-only');
           const storage = await this.#loadPinnedStorageTarget(client, {
             view,
             context,
