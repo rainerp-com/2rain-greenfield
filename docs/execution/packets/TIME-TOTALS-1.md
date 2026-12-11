@@ -1,6 +1,6 @@
 # TIME-TOTALS-1 — total over time entries (MFG block 10 = FAB-PROJECT-GAPS row 6): STOPPED before code
 
-Status: STOP (design read owed: labour-cost rate source and who sees it; no code written)
+Status: DRAFT (design addendum written; design read owed)
 CI tier: full (pending)
 Branch `packet/TIME-TOTALS-1` = `origin/packet/FAB-GAPS-3-S1` `56c3781f` (F1/F2, block 8) + this record only.
 No migration, no rung, no Critical path touched. Narrative-only: no record-claim block owed.
