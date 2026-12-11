@@ -134,6 +134,7 @@ const suiteDefinitions = [
       'test/unit/resolved-values.test.ts',
       'test/unit/rollups-nested.test.ts',
       'test/unit/sales-definition.test.ts',
+      'test/unit/schedule-spread.test.ts',
       'test/unit/search-key.test.ts',
       'test/unit/signature-receipt.test.ts',
       'test/unit/signature-slot-admission.test.ts',
