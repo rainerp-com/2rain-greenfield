@@ -30,6 +30,7 @@ const suiteDefinitions = [
   {
     discoveryPattern: 'test/unit/**/*.test.ts',
     expectedFiles: [
+      'test/unit/account-balances.test.ts',
       'test/unit/address-connector.test.ts',
       'test/unit/apply-split-digests.test.ts',
       'test/unit/billing-binding-customize.test.ts',
