@@ -5,7 +5,10 @@ import {
   renderChoice,
   type ChoicePresentation,
 } from '../../apps/web/src/control-semantics.js';
-import { choiceDefault } from '../../apps/web/src/surface-composition.js';
+import {
+  choiceDefault,
+  taskConditionsHold,
+} from '../../apps/web/src/surface-composition.js';
 import { bookkeepingCompanyWorkspace } from '../../packages/domain/src/bookkeeping/workspace.js';
 import {
   formatJournalAmount,
@@ -133,6 +136,30 @@ test('the books-start form starts at the stored home currency, requires one, and
     home.required,
     true,
     'the home currency is not required where none is stored',
+  );
+  // ME-1a confirm3 ruling 2: a reader without journal_read gets the state
+  // `unavailable` (the read model), and the Task is withheld from them, as the
+  // page judges it (surface-composition taskConditionsHold).
+  const offeredAt = (homeCurrencyState: string) =>
+    taskConditionsHold(
+      task as never,
+      {
+        record: {
+          recordId: 'company',
+          revision: 1,
+          values: { [metric]: 'USD', [state]: homeCurrencyState },
+        },
+      } as never,
+    );
+  assert.equal(
+    offeredAt('open'),
+    true,
+    'the books-start Task is withheld while the home currency is open',
+  );
+  assert.equal(
+    offeredAt('unavailable'),
+    false,
+    'the books-start Task is offered to a reader who cannot read the stored home currency',
   );
   assert.deepEqual(
     task.conditions

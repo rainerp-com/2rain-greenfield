@@ -32,7 +32,8 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
           cash = randomUUID(),
           revenue = randomUUID(),
           unused = randomUUID(),
-          reader = randomUUID();
+          reader = randomUUID(),
+          fresh = randomUUID();
         const world = worldOver(app.runtime, slug, databaseUrl, slug);
         const ns = 'northstar.app:';
         assert.equal(
@@ -382,7 +383,6 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
                   notSet: select ? select.includes('Not set') : null,
                 };
               };
-              const fresh = randomUUID();
               assert.equal(
                 (
                   await world.invoke('legal_entity_create', {
@@ -842,6 +842,65 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
                 (await report(COMPANY, false, null, null, 'CAD'))!.summary,
                 prior,
               );
+            },
+          );
+          // ME-1a confirm3 ruling 2: a reader who may open the company but not
+          // read the journal (no journal_read) gets the state `unavailable`:
+          // no stored currency is shown and the Task that could change it is
+          // withheld, even on a company that is still open (`fresh`, USD, no
+          // entry). Last, because withholding the grant moves the policy epoch.
+          await t.test(
+            'a reader without journal_read sees the home currency unavailable and is not offered the books-start Task',
+            async () => {
+              const shown = async () => {
+                const url = new URL('/', app.baseUrl);
+                url.searchParams.set(
+                  'surface',
+                  ns + 'surface.legal_entity_detail',
+                );
+                url.searchParams.set('record', fresh);
+                const response = await fetch(url, {
+                  signal: AbortSignal.timeout(20_000),
+                });
+                assert.equal(response.status, 200);
+                const body = await response.text();
+                return {
+                  fact: /<dt>Home currency<\/dt><dd>([^<]*)<\/dd>/u.exec(
+                    body,
+                  )?.[1],
+                  offered: body.includes(
+                    `value="${ns}action.bookkeeping_books_start_set"`,
+                  ),
+                };
+              };
+              assert.deepEqual(await shown(), { fact: 'USD', offered: true });
+              const withheld = (
+                await admin.query<{ role_id: string }>(
+                  `UPDATE platform.current_policy_permission_grants SET revoked_at = now()
+                    WHERE (tenant_id, environment_id, permission_id) = ($1,$2,'northstar.ledger:permission.journal_read')
+                      AND revoked_at IS NULL RETURNING role_id`,
+                  [tenant_id, environment_id],
+                )
+              ).rows.map((row) => row.role_id);
+              assert.ok(
+                withheld.length > 0,
+                'no journal_read grant to withhold',
+              );
+              try {
+                assert.deepEqual(
+                  await shown(),
+                  { fact: '—', offered: false },
+                  'the books-start Task is offered to a reader without journal_read',
+                );
+              } finally {
+                await admin.query(
+                  `UPDATE platform.current_policy_permission_grants SET revoked_at = NULL
+                    WHERE (tenant_id, environment_id, permission_id) = ($1,$2,'northstar.ledger:permission.journal_read')
+                      AND role_id = ANY($3::uuid[])`,
+                  [tenant_id, environment_id, withheld],
+                );
+              }
+              assert.deepEqual(await shown(), { fact: 'USD', offered: true });
             },
           );
         } finally {

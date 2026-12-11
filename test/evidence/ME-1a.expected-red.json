@@ -386,6 +386,40 @@
           "expected": "the books-start Task is offered after the company has an entry"
         }
       ]
+    },
+    {
+      "name": "home-currency-unavailable-without-journal-read",
+      "claim": "A reader without journal_read gets the home currency state `unavailable`, so the page shows no stored currency and withholds the books-start Task (confirm3 ruling 2).",
+      "file": "packages/postgres-provider/src/ledger-report-read-model.ts",
+      "original": "    if (!read.success) return stated(null, 'unavailable');",
+      "replacement": "    if (!read.success) return stated(null, 'required');",
+      "test": {
+        "files": ["test/postgres/ledger-report-reads.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-report-reads.test.ts",
+          "name": "a reader without journal_read sees the home currency unavailable and is not offered the books-start Task",
+          "expected": "the books-start Task is offered to a reader without journal_read"
+        }
+      ]
+    },
+    {
+      "name": "home-currency-task-withheld-unavailable",
+      "claim": "The books-start Task is withheld where the home currency state is `unavailable` (a reader without journal_read), so it never asks them to choose one (confirm3 ruling 2).",
+      "file": "packages/domain/src/bookkeeping/workspace.ts",
+      "original": "          { value: state, operator: 'notEquals', compare: 'unavailable' },\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/ledger-report.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ledger-report.test.ts",
+          "name": "the books-start form starts at the stored home currency, requires one, and is not offered once frozen (ME-1a)",
+          "expected": "the books-start Task is offered to a reader who cannot read the stored home currency"
+        }
+      ]
     }
   ]
 }
