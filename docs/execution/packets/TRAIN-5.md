@@ -1,7 +1,7 @@
 # TRAIN-5 - integration train: 5 AMENDED packets (no migration, no rung), cut from main (#274)
 
-Status: BUILT at full CI green (run 48751631011)
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48751631011
+Status: BUILT at full CI green (run 48755472356)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48755472356
 
 Branch `packet/TRAIN-5` cut from `origin/main` `c42d0f106` (includes TRAIN-3). Each packet a two-parent
 `git merge --no-ff` at its branch tip; every member based on `origin/packet/TRAIN-3` `5ea65f0fd` (on main), each
@@ -56,7 +56,12 @@ record's line 3 reads AMENDED, each review and ruling file read on its branch. S
 - Full CI round 1: [48741091909](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48741091909) at `b217f5245`: red (causes under RB-1, BOM-2).
 - Full CI round 2: [48746068551](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48746068551) at `5d18efa1b`: red only on
   PostgreSQL composed application (BOM-6a, above), with reachability and gate following; 104 jobs green.
-- Full CI round 3: [48751631011](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48751631011) at `09bb70414`: success (107 jobs green, 2 skipped). Later commits are records only.
+- Full CI round 3: [48751631011](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48751631011) at `09bb70414`: success (107 jobs green, 2 skipped).
+- PR-path fix `11571d793`: the promoted PR run (merge commit, `git diff --check main...HEAD`) reported AIM-0's CRLF corpus CSVs
+  as trailing whitespace (the dispatched run checks only `git show --check HEAD`); `.gitattributes` adds `whitespace=cr-at-eol`
+  to the `-text` corpus rule (bytes unchanged; other trailing whitespace still reported).
+- Full CI round 4: [48755472356](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48755472356) at `11571d793`: success
+  (107 green, 2 skipped); the PR merge-commit run [48755846883](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48755846883) also success. Later commits are records only.
 
 ## Decisions
 - Drops after the first push: `revert -m 1` (no force push), tail first. AIM-1b dropped before any push (local reset of its merge).
