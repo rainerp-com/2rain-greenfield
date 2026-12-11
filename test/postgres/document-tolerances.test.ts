@@ -32,6 +32,8 @@ import { withEphemeralPostgres } from '../helpers/postgres.js';
 
 const SALES = 'example.sales:setting.shipment_invoice_tolerance';
 const MILL = 'example.fabrication:setting.mill_bill_tolerance';
+// Refused puts aim here, so a control that admits one changes no other subtest.
+const PROBE = 'example.fabrication:setting.refusal_probe';
 const off: DocumentToleranceValue = {
   pricePercent: null,
   lineAbsoluteMinor: 0n,
@@ -318,7 +320,7 @@ test('document tolerance settings', { timeout: 600_000 }, async (t) => {
           'a member without the configure grant is refused',
           async () => {
             await assert.rejects(
-              put(clerk, companyA, SALES, 1, DOCUMENT_TOLERANCE_STORED_DEFAULT),
+              put(clerk, companyA, PROBE, 0, DOCUMENT_TOLERANCE_STORED_DEFAULT),
               refusal('DOCUMENT_TOLERANCE_DENIED'),
               'a member without the grant changed tolerances',
             );
@@ -333,8 +335,8 @@ test('document tolerance settings', { timeout: 600_000 }, async (t) => {
               put(
                 scopedB,
                 companyA,
-                SALES,
-                1,
+                PROBE,
+                0,
                 DOCUMENT_TOLERANCE_STORED_DEFAULT,
               ),
               refusal('DOCUMENT_TOLERANCE_DENIED'),
@@ -413,7 +415,7 @@ test('document tolerance settings', { timeout: 600_000 }, async (t) => {
             [a.tenant, a.environment, leaver],
           );
           await assert.rejects(
-            put(leaver, companyA, MILL, 2, DOCUMENT_TOLERANCE_STORED_DEFAULT),
+            put(leaver, companyA, PROBE, 0, DOCUMENT_TOLERANCE_STORED_DEFAULT),
             refusal('DOCUMENT_TOLERANCE_DENIED'),
             'a revoked member changed tolerances',
           );
@@ -421,13 +423,13 @@ test('document tolerance settings', { timeout: 600_000 }, async (t) => {
 
         await t.test('every revision is kept with who stored it', async () => {
           const history = await as(owner, (c) =>
-            documentToleranceHistory(c, companyA, SALES),
+            documentToleranceHistory(c, companyA, MILL),
           );
           assert.deepEqual(
             history.map((row) => [row.revision, row.preset, row.principalId]),
             [
-              [1, 'custom', owner],
-              [2, 'storedDefault', owner],
+              [1, 'recommended', owner],
+              [2, 'custom', leaver],
             ],
             'the change history lost a revision or its author',
           );
@@ -447,7 +449,7 @@ test('document tolerance settings', { timeout: 600_000 }, async (t) => {
           'a limit finer than four decimal places is refused, never rounded',
           async () => {
             await assert.rejects(
-              rawPut(owner, companyB, MILL, 0, '1.00005', null, null, '0'),
+              rawPut(owner, companyB, PROBE, 0, '1.00005', null, null, '0'),
               sqlRefusal('DOCUMENT_TOLERANCE_INVALID'),
               'a limit was silently rounded',
             );
