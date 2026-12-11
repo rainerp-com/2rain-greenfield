@@ -69,7 +69,9 @@ test('every first-party operation carries a declaration, and the canonical reade
   // operations), Mark ready, Reopen and the post (none/outward).
   // Purchase amendments now use the declared receiving capability. The three
   // retired purchase-approval entities and their operations leave the census.
-  assert.equal(declaration.operations.length, 174);
+  // BUDGET-1: the budget and its lines (eight record operations), Approve and
+  // Supersede.
+  assert.equal(declaration.operations.length, 184);
   const amendment = declaration.operations.find(
     (entry) =>
       local(entry.operationId) === 'purchase_order_line_apply_amendment',
@@ -82,12 +84,13 @@ test('every first-party operation carries a declaration, and the canonical reade
     const key = `${operation.undo}/${operation.reach}`;
     classes[key] = (classes[key] ?? 0) + 1;
   }
+  // BUDGET-1: Approve and Supersede have no way back (none/internal).
   assert.deepEqual(classes, {
-    'exact/internal': 37,
-    'exact/record': 69,
-    'none/internal': 3,
+    'exact/internal': 39,
+    'exact/record': 73,
+    'none/internal': 5,
     'none/outward': 31,
-    'residue/record': 34,
+    'residue/record': 36,
   });
   // A capability declares nothing yet, so it is the worst case.
   for (const operation of declaration.operations)
@@ -425,8 +428,9 @@ test('census: the plain edits the derivation alone would let act at once, per op
         ]);
   const total = [...act.values()].reduce((sum, list) => sum + list.length, 0);
   // G15 consumes 17 formerly record-only fields and the order date that fixes
-  // line prices. X26 adds the draft supplier total.
-  assert.equal(total, 218);
+  // line prices. X26 adds the draft supplier total. BUDGET-1 adds the
+  // budget's four header and four line fields.
+  assert.equal(total, 226);
   assert.ok(
     act.get('vendor_bill_update')?.includes('vendor_bill_supplier_total'),
   );

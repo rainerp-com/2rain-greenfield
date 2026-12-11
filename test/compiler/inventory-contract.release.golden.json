@@ -266,6 +266,14 @@
       {
         "classification": "entityOwned",
         "familyId": "bookkeeping_draft_line"
+      },
+      {
+        "classification": "entityOwned",
+        "familyId": "bookkeeping_budget"
+      },
+      {
+        "classification": "entityOwned",
+        "familyId": "bookkeeping_budget_line"
       }
     ],
     "relations": [
@@ -473,6 +481,11 @@
         "semantics": "sameEntity",
         "sourceFamilyId": "bookkeeping_draft_line",
         "targetFamilyId": "bookkeeping_draft"
+      },
+      {
+        "semantics": "sameEntity",
+        "sourceFamilyId": "bookkeeping_budget_line",
+        "targetFamilyId": "bookkeeping_budget"
       }
     ],
     "undeclaredFamily": {
@@ -555,7 +568,7 @@
     ],
     "kind": "quantityOnlyMovement"
   },
-  "releaseRoot": "c8ea48ffa8421bd1853dd57e9228987b4835132e597e4a9c6620abca165b8669",
+  "releaseRoot": "9aacb8f53b0882acd79af1a8edc084669386a3a54c446f8e671a6cf4352ea56e",
   "storageTargetPayloadVersions": {
     "entityOwned": "northstar.storage-target-payload/v3",
     "tenantShared": "northstar.storage-target-payload/v1"
