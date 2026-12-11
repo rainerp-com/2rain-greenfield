@@ -542,7 +542,11 @@ test('a decider the base release declares keeps its one binding (SDG-S19)', () =
   const release = builtInApproval([
     { kind: 'requireApproval', entity: order, action: 'Release order' },
   ]);
-  assert.deepEqual(release.bindings, []);
+  assert.deepEqual(
+    release.bindings,
+    [],
+    'SDG-S19: a decider the base release declares is not bound a second time',
+  );
   assert.equal(
     release.codes,
     'compiled',
@@ -555,13 +559,17 @@ test('the sale order Confirm approval is bound, and refused as a capability move
   const confirm = builtInApproval([
     { kind: 'requireApproval', entity: order, action: 'Confirm order' },
   ]);
-  assert.deepEqual(confirm.bindings, [
-    {
-      action: 'transition',
-      permissionId: `${NS}:permission.sales_order_approve_confirm_order`,
-      resource: order,
-    },
-  ]);
+  assert.deepEqual(
+    confirm.bindings,
+    [
+      {
+        action: 'transition',
+        permissionId: `${NS}:permission.sales_order_approve_confirm_order`,
+        resource: order,
+      },
+    ],
+    'SDG-S19: the sale order Confirm decider is bound to its own transition permission',
+  );
   // Confirm is performed by the receivables capability (credit check), which
   // consumes no move decision: the compiler refuses the block there (X5), and
   // no longer for an unbound permission. Admitting it is a design fork.
