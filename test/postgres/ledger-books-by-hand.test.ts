@@ -912,6 +912,16 @@ test(
                 'naming the stored home currency after the first entry was refused: ' +
                   String(renamed),
               );
+              // ME-1a confirm2 ruling 3: the exact facts, as before round 2,
+              // plus the re-naming fact (confirm ruling 2).
+              assert.deepEqual(
+                renamed,
+                [
+                  fact('booksStart', '2026-01-01', '2026-01-01'),
+                  fact('homeCurrency', 'CAD', 'CAD'),
+                ],
+                'naming the stored home currency after the first entry recorded other facts',
+              );
             },
           );
           await t.test(
@@ -1285,8 +1295,72 @@ test(
             },
           );
 
-          // ME-1a confirm ruling 1 and 2, committed through the gateway: the
-          // Task binds a Home currency left Not set as null.
+          // ME-1a confirm2 ruling 4: a books start with the field present but
+          // empty, on a company with no home currency stored, is refused
+          // ledger.homeCurrencyRequired through the gateway itself.
+          await t.test(
+            'without a stored home currency the gateway refuses an empty one ledger.homeCurrencyRequired',
+            async () => {
+              const fresh = randomUUID();
+              const made = await world.invoke('legal_entity_create', {
+                recordId: fresh,
+                relations: {},
+                values: {
+                  [NS + 'field.legal_entity_name']: 'Company LEDGERNEW',
+                  [NS + 'field.legal_entity_code']: 'LEDGERNEW',
+                  [NS + 'field.legal_entity_is_default']: false,
+                  [NS + 'field.legal_entity_status']:
+                    NS + 'option.legal_entity_status_active',
+                },
+              });
+              assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+              const outcome = await viaGateway('2026-01-01', fresh, {
+                date: '2026-01-01',
+                expectedPrior: null,
+                homeCurrency: null,
+              });
+              // One assertion per control (ME-1a confirm2 ruling 2): the
+              // executor admits the field; the ledger refuses it empty.
+              assert.doesNotMatch(
+                outcome,
+                /ledger\.invalidOperation/u,
+                'the executor refused an empty home currency as an unknown argument',
+              );
+              assert.match(
+                outcome,
+                /ledger\.homeCurrencyRequired/u,
+                'the gateway did not refuse a new company without a home currency',
+              );
+              assert.equal(
+                await booksStart(fresh),
+                null,
+                'a refused books start started the new company',
+              );
+              const owed = await seededCompany(
+                'LEDGERREQ',
+                { home: null, owed: true, source: null },
+                ['CAD', 'EUR'],
+              );
+              assert.match(
+                await viaGateway('2026-01-01', owed, {
+                  date: '2026-01-01',
+                  expectedPrior: '2026-01-01',
+                  homeCurrency: '',
+                }),
+                /ledger\.homeCurrencyRequired/u,
+                'the gateway did not refuse the owed company without a home currency',
+              );
+              assert.deepEqual(await homeOf(owed), {
+                home: null,
+                owed: true,
+                source: null,
+              });
+            },
+          );
+
+          // ME-1a confirm ruling 1 and 2, committed through the gateway: a call
+          // with the field present but empty (the Task itself now starts at
+          // the stored currency and requires one, confirm2 ruling 1).
           await t.test(
             'an untouched form on a USD company moves books start and leaves USD with its source unchanged',
             async () => {
@@ -1295,7 +1369,6 @@ test(
                 { home: 'USD', owed: false, source: 'backfill' },
                 [],
               );
-              // The Task binds a Home currency left Not set as null.
               const moved = await viaGateway('2026-02-01', company, {
                 date: '2026-02-01',
                 expectedPrior: '2026-01-01',
@@ -1307,10 +1380,17 @@ test(
                 'an untouched form could not move books start: ' + moved,
               );
               assert.equal(await booksStart(company), '2026-02-01');
+              // Two assertions, one per control (ME-1a confirm2 ruling 2).
+              const kept = await homeOf(company);
+              assert.equal(
+                kept?.home,
+                'USD',
+                'an untouched form changed the stored home currency',
+              );
               assert.deepEqual(
-                await homeOf(company),
+                kept,
                 { home: 'USD', owed: false, source: 'backfill' },
-                'an untouched form changed the stored home currency or its source',
+                'an untouched form changed the stored source',
               );
               assert.deepEqual(
                 await receiptFacts(company),
@@ -1338,6 +1418,13 @@ test(
                 expectedPrior: '2026-01-01',
                 homeCurrency: 'CAD',
               });
+              // Two assertions, one per control (ME-1a confirm2 ruling 2):
+              // the books start itself is not re-set, and nothing refuses.
+              assert.doesNotMatch(
+                named,
+                /booksStartLocked/u,
+                'renaming the stored home currency after postings re-set books start',
+              );
               assert.equal(
                 named,
                 'succeeded',

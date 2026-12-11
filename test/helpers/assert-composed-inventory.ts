@@ -46,6 +46,8 @@ const EDITED_DOCUMENTS: Readonly<Record<string, string>> = {
  */
 const LIST_QUERIES: Readonly<Record<string, string>> = {
   inventory_transaction_list: 'inventory_document_list',
+  // The company page reads its record with the stored home currency (ME-1a).
+  legal_entity_detail: 'bookkeeping_company_get',
 };
 /** Read-only document compositions: their line datasets, by parent relation. */
 const DOCUMENT_LINES: Readonly<Record<string, readonly [string, string][]>> = {

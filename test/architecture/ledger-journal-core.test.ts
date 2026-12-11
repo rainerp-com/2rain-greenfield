@@ -216,16 +216,16 @@ test('the released books-start Task binds the operation arguments its contract a
       'recordId',
     ],
   );
-  // ME-1a confirm ruling 1: no currency is preselected, so a form left
-  // untouched sends none and never resets a stored one; the choices are the
-  // ledger's currencies (0071).
+  // ME-1a confirm2 ruling 1: the choice is required and starts at the stored
+  // home currency the page reads (bookkeeping_company_get), never at a
+  // declared CAD; the choices are the ledger's currencies (0071).
   const homeInput = step.bindings.find(
     (binding) => binding.path.join('.') === 'arguments.homeCurrency',
   )?.value.inputId;
   const home = page?.composition?.actions
     .flatMap((action) => action.inputs)
     .find((input) => input.inputId === homeInput);
-  assert.equal(home?.required, false, 'the home currency input is required');
+  assert.equal(home?.required, true, 'the home currency input is optional');
   assert.deepEqual(
     home?.presentation,
     {
@@ -234,8 +234,12 @@ test('the released books-start Task binds the operation arguments its contract a
         value: code,
         label: code,
       })),
+      defaultFrom: {
+        source: 'record',
+        field: 'northstar.app:metric.bookkeeping_company_home_currency',
+      },
     },
-    'the books-start form preselects a home currency',
+    'the books-start form does not start at the stored home currency',
   );
   // Putting an account: the same contract, its six arguments bound by its Task.
   const accountPut = 'northstar.app:operation.bookkeeping_account_put';

@@ -1,3 +1,5 @@
+import { COMPANY_HOME_CURRENCY_OUTPUTS } from './reports.js';
+
 /** One fact of the company record the page shows, declared by its owner. */
 export interface BookkeepingCompanyColumn {
   readonly field: string;
@@ -27,12 +29,21 @@ export function bookkeepingCompanyWorkspace(
   const id = (kind: string, name: string) => `${namespace}:${kind}.${name}`;
   const column = (index: number) =>
     id('column', `bookkeeping_books_company_${index}`);
-  const columns = [company.title, ...company.facts].map((fact, index) => ({
-    columnId: column(index),
-    label: fact.label,
-    orderKey: (index + 1) * 10,
-    field: fact.field,
-  }));
+  // ME-1a confirm2 ruling 1: the page reads the company through
+  // bookkeeping_company_get, which states the stored home currency and its
+  // state; the page shows it as a fact, read-only.
+  const metric = (key: keyof typeof COMPANY_HOME_CURRENCY_OUTPUTS) =>
+    id('metric', COMPANY_HOME_CURRENCY_OUTPUTS[key]);
+  const homeFact = { field: metric('homeCurrency'), label: 'Home currency' };
+  const columns = [company.title, ...company.facts, homeFact].map(
+    (fact, index) => ({
+      columnId: column(index),
+      label: fact.label,
+      orderKey: (index + 1) * 10,
+      field: fact.field,
+    }),
+  );
+  const state = { source: 'record', field: metric('homeCurrencyState') };
   const date = id('input', 'bookkeeping_books_start_date');
   const prior = id('input', 'bookkeeping_books_start_prior');
   const home = id('input', 'bookkeeping_books_start_home_currency');
@@ -60,9 +71,15 @@ export function bookkeepingCompanyWorkspace(
         actionId: id('action', 'bookkeeping_books_start_set'),
         label: 'Set books start',
         description:
-          'Type the first day of these books as YYYY-MM-DD, and the current books start to change it. Home currency: Not set keeps the stored one (the trial balance shows it); a new company must choose. Neither changes after an entry.',
+          'Type the first day of these books as YYYY-MM-DD, and the current books start to change it. Home currency starts at the stored one; without one, choose it. Neither changes after an entry.',
         orderKey: 10,
-        conditions: [],
+        // Offered while the home currency can still change: not once the
+        // company has an entry (the fact above shows it, read-only), and not
+        // where the reader cannot see the stored one.
+        conditions: [
+          { value: state, operator: 'notEquals', compare: 'frozen' },
+          { value: state, operator: 'notEquals', compare: 'unavailable' },
+        ],
         inputs: [
           {
             inputId: date,
@@ -83,16 +100,18 @@ export function bookkeepingCompanyWorkspace(
             label: 'Home currency',
             orderKey: 30,
             type: 'text',
-            required: false,
-            // ME-1a confirm ruling 1: nothing is preselected. Left Not set the
-            // form sends no currency, so the stored one stays with its source;
-            // a company with none refuses ledger.homeCurrencyRequired.
+            // ME-1a confirm2 ruling 1: required, starting at the stored home
+            // currency; with none stored it starts empty ("Choose home
+            // currency"), never "Not set" and never a preselected CAD.
+            // Submitting the stored one keeps it with its source.
+            required: true,
             presentation: {
               kind: 'choice',
               options: HOME_CURRENCIES.map((code) => ({
                 value: code,
                 label: code,
               })),
+              defaultFrom: { source: 'record', field: metric('homeCurrency') },
             },
           },
         ],

@@ -157,14 +157,18 @@ test(
         await t.test(
           'the backfill records its values as backfilled, never as chosen by the owner',
           async () => {
+            // Two assertions, one per control (ME-1a confirm2 ruling 2).
             assert.deepEqual(
               await Promise.all(
-                [cadBooks, usdOnly, noEntries, notStarted, twoCurrencies].map(
-                  source,
-                ),
+                [cadBooks, usdOnly, noEntries, notStarted].map(source),
               ),
-              ['backfill', 'backfill', 'backfill', 'backfill', null],
+              ['backfill', 'backfill', 'backfill', 'backfill'],
               'a backfilled home currency reads as chosen by the owner',
+            );
+            assert.equal(
+              await source(twoCurrencies),
+              null,
+              'the two-currency company has a source but no home currency',
             );
           },
         );
@@ -212,7 +216,7 @@ test(
             assert.equal(
               await source(notStarted),
               'backfill',
-              'a backfilled home currency reads as chosen by the owner',
+              'the not-started company lost its backfill source before anyone named it',
             );
             assert.equal(await set(notStarted, 'CAD', 'default'), 'admitted');
             assert.equal(await source(notStarted), 'backfill');

@@ -44,7 +44,7 @@
         {
           "file": "test/postgres/ledger-home-currency.test.ts",
           "name": "the backfill records its values as backfilled, never as chosen by the owner",
-          "expected": "a backfilled home currency reads as chosen by the owner"
+          "expected": "the two-currency company has a source but no home currency"
         },
         {
           "file": "test/postgres/ledger-home-currency.test.ts",
@@ -95,7 +95,7 @@
         {
           "file": "test/postgres/ledger-books-by-hand.test.ts",
           "name": "an untouched form on a USD company moves books start and leaves USD with its source unchanged",
-          "expected": "an untouched form changed the stored home currency or its source"
+          "expected": "an untouched form changed the stored home currency"
         }
       ]
     },
@@ -123,7 +123,7 @@
         {
           "file": "test/postgres/ledger-books-by-hand.test.ts",
           "name": "renaming the stored home currency after postings is a fact and keeps its source",
-          "expected": "renaming the stored home currency after postings was refused"
+          "expected": "renaming the stored home currency after postings re-set books start"
         }
       ]
     },
@@ -192,6 +192,11 @@
           "file": "test/postgres/ledger-books-by-hand.test.ts",
           "name": "renaming the stored home currency after postings is a fact and keeps its source",
           "expected": "renaming the stored home currency after postings was refused"
+        },
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "without a stored home currency the gateway refuses an empty one ledger.homeCurrencyRequired",
+          "expected": "the executor refused an empty home currency as an unknown argument"
         }
       ]
     },
@@ -214,7 +219,7 @@
         {
           "file": "test/postgres/ledger-home-currency.test.ts",
           "name": "naming the stored value keeps its source; a changed value records who changed it",
-          "expected": "a backfilled home currency reads as chosen by the owner"
+          "expected": "the not-started company lost its backfill source before anyone named it"
         }
       ]
     },
@@ -232,7 +237,7 @@
         {
           "file": "test/postgres/ledger-books-by-hand.test.ts",
           "name": "an untouched form on a USD company moves books start and leaves USD with its source unchanged",
-          "expected": "an untouched form changed the stored home currency or its source"
+          "expected": "an untouched form changed the stored source"
         },
         {
           "file": "test/postgres/ledger-books-by-hand.test.ts",
@@ -243,7 +248,7 @@
     },
     {
       "name": "home-currency-untouched-required",
-      "claim": "A form left untouched on a company with no home currency (new or owed) refuses ledger.homeCurrencyRequired; CAD is never stored as if a person picked it (confirm ruling 1).",
+      "claim": "A form left untouched on a company with no home currency (new or owed) refuses ledger.homeCurrencyRequired; CAD is never stored as if a person picked it (confirm ruling 1). Asserted through the gateway too (confirm2 ruling 4).",
       "file": "db/migrations/0141_ledger_home_currency.sql",
       "original": "  IF named IS NULL AND prior_home IS NULL AND args ? 'homeCurrency' THEN",
       "replacement": "  IF named IS NULL AND prior_home IS NULL AND false THEN",
@@ -261,12 +266,17 @@
           "file": "test/postgres/ledger-books-by-hand.test.ts",
           "name": "the owed company names its home currency once through books start, then it is frozen",
           "expected": "an untouched form set the owed company a home currency"
+        },
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "without a stored home currency the gateway refuses an empty one ledger.homeCurrencyRequired",
+          "expected": "the gateway did not refuse a new company without a home currency"
         }
       ]
     },
     {
       "name": "home-currency-renamed-is-a-fact",
-      "claim": "Re-naming the stored home currency after postings records a homeCurrency change fact (confirm ruling 2).",
+      "claim": "Re-naming the stored home currency after postings records a homeCurrency change fact (confirm ruling 2). The SQL subtest asserts the exact facts again (confirm2 ruling 3).",
       "file": "db/migrations/0141_ledger_home_currency.sql",
       "original": "  IF home IS DISTINCT FROM prior_home OR named IS NOT NULL THEN",
       "replacement": "  IF home IS DISTINCT FROM prior_home THEN",
@@ -279,23 +289,96 @@
           "file": "test/postgres/ledger-books-by-hand.test.ts",
           "name": "renaming the stored home currency after postings is a fact and keeps its source",
           "expected": "renaming the stored home currency after postings recorded no fact"
+        },
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "after the first entry books start never changes the home currency",
+          "expected": "naming the stored home currency after the first entry recorded other facts"
         }
       ]
     },
     {
       "name": "home-currency-form-not-preselected",
-      "claim": "The books-start form preselects no home currency, so a form left untouched sends none (confirm ruling 1).",
+      "claim": "The books-start form never preselects CAD: a company without a home currency starts at \"Choose home currency\" (confirm2 ruling 1).",
       "file": "packages/domain/src/bookkeeping/workspace.ts",
-      "original": "                label: code,\n              })),\n            },",
-      "replacement": "                label: code,\n              })),\n              defaultValue: 'CAD',\n            },",
+      "original": "              defaultFrom: { source: 'record', field: metric('homeCurrency') },",
+      "replacement": "              defaultFrom: { source: 'record', field: metric('homeCurrency') },\n              defaultValue: 'CAD',",
       "test": {
         "files": ["test/unit/ledger-report.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/ledger-report.test.ts",
-          "name": "the books-start form preselects no home currency, so left untouched it sends none (ME-1a)",
-          "expected": "the books-start form preselects a home currency"
+          "name": "the books-start form starts at the stored home currency, requires one, and is not offered once frozen (ME-1a)",
+          "expected": "a company without a home currency is preselected one"
+        }
+      ]
+    },
+    {
+      "name": "home-currency-form-shows-stored",
+      "claim": "The company page reads the stored home currency: its fact shows it and the books-start form starts at it, so \"Not set\" never stands for a stored one (confirm2 ruling 1).",
+      "file": "packages/postgres-provider/src/ledger-report-read-model.ts",
+      "original": "    return stated(read.data.homeCurrency, read.data.posted ? 'frozen' : 'open');",
+      "replacement": "    return stated(null, read.data.posted ? 'frozen' : 'open');",
+      "test": {
+        "files": ["test/postgres/ledger-report-reads.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-report-reads.test.ts",
+          "name": "the company form shows the stored home currency, read-only once postings exist",
+          "expected": "the company form does not show the stored home currency"
+        }
+      ]
+    },
+    {
+      "name": "home-currency-read-only-once-posted",
+      "claim": "Once the company has an entry its home currency is shown read-only: the Task that could change it is not offered (confirm2 ruling 1).",
+      "file": "db/migrations/0141_ledger_home_currency.sql",
+      "original": "      || jsonb_build_object('posted', EXISTS (SELECT FROM platform.ledger_entries x",
+      "replacement": "      || jsonb_build_object('posted', false AND EXISTS (SELECT FROM platform.ledger_entries x",
+      "test": {
+        "files": ["test/postgres/ledger-report-reads.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-report-reads.test.ts",
+          "name": "the company form shows the stored home currency, read-only once postings exist",
+          "expected": "the home currency is offered for change after postings"
+        }
+      ]
+    },
+    {
+      "name": "home-currency-form-required",
+      "claim": "The Home currency choice is required, so a company without one is asked for it before confirm (confirm2 ruling 1).",
+      "file": "packages/domain/src/bookkeeping/workspace.ts",
+      "original": "            // Submitting the stored one keeps it with its source.\n            required: true,",
+      "replacement": "            // Submitting the stored one keeps it with its source.\n            required: false,",
+      "test": {
+        "files": ["test/unit/ledger-report.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ledger-report.test.ts",
+          "name": "the books-start form starts at the stored home currency, requires one, and is not offered once frozen (ME-1a)",
+          "expected": "the home currency is not required where none is stored"
+        }
+      ]
+    },
+    {
+      "name": "home-currency-task-withheld-once-frozen",
+      "claim": "The books-start Task is withheld once the company has an entry, so the stored home currency is read-only there (confirm2 ruling 1).",
+      "file": "packages/domain/src/bookkeeping/workspace.ts",
+      "original": "          { value: state, operator: 'notEquals', compare: 'frozen' },\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/ledger-report.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ledger-report.test.ts",
+          "name": "the books-start form starts at the stored home currency, requires one, and is not offered once frozen (ME-1a)",
+          "expected": "the books-start Task is offered after the company has an entry"
         }
       ]
     }

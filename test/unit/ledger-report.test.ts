@@ -5,6 +5,7 @@ import {
   renderChoice,
   type ChoicePresentation,
 } from '../../apps/web/src/control-semantics.js';
+import { choiceDefault } from '../../apps/web/src/surface-composition.js';
 import { bookkeepingCompanyWorkspace } from '../../packages/domain/src/bookkeeping/workspace.js';
 import {
   formatJournalAmount,
@@ -89,42 +90,97 @@ test('a read permission reaches only its registered reader binding', () => {
     [],
   );
 });
-test('the books-start form preselects no home currency, so left untouched it sends none (ME-1a)', () => {
+test('the books-start form starts at the stored home currency, requires one, and is not offered once frozen (ME-1a)', () => {
+  const metric = 'northstar.app:metric.bookkeeping_company_home_currency';
+  const state = 'northstar.app:metric.bookkeeping_company_home_currency_state';
   const page = bookkeepingCompanyWorkspace('northstar.app', {
     title: { field: 'name', label: 'Name' },
     facts: [],
   }) as {
+    fields: { label: string; field: string }[];
     actions: {
+      label: string;
+      conditions: {
+        value: { source: string; field: string };
+        operator: string;
+        compare: unknown;
+      }[];
       inputs: {
         inputId: string;
         label: string;
+        orderKey: number;
+        type: 'text';
         required: boolean;
-        presentation?: ChoicePresentation;
+        presentation?: ChoicePresentation & {
+          defaultFrom?: { source: 'record'; field: string };
+        };
       }[];
     }[];
   };
-  const home = page.actions
-    .flatMap((action) => action.inputs)
-    .find((input) => input.label === 'Home currency');
+  const task = page.actions.find(
+    (action) => action.label === 'Set books start',
+  )!;
+  const home = task.inputs.find((input) => input.label === 'Home currency');
   assert.ok(home?.presentation?.kind === 'choice');
-  assert.equal(home.required, false);
-  // As the Task renders it on first open: nothing submitted yet, so its
-  // declared default (surface-composition choiceDefault).
-  const select = renderChoice(
-    home.presentation,
-    '',
-    home.presentation.defaultValue ?? '',
-    {
-      required: home.required,
-      keepCurrent: false,
-      label: home.label,
-    },
+  // ME-1a confirm2 ruling 1, one assertion per control.
+  assert.ok(
+    page.fields.some(
+      (fact) => fact.label === 'Home currency' && fact.field === metric,
+    ),
+    'the company page does not show its stored home currency',
   );
   assert.equal(
-    [...select.matchAll(/<option value="([^"]*)"[^>]* selected>/gu)]
-      .map((match) => match[1])
-      .join(','),
-    '',
-    'the books-start form preselects a home currency: ' + select,
+    home.required,
+    true,
+    'the home currency is not required where none is stored',
+  );
+  assert.deepEqual(
+    task.conditions
+      .filter((c) => c.value.source === 'record' && c.value.field === state)
+      .map((c) => [c.operator, c.compare]),
+    [
+      ['notEquals', 'frozen'],
+      ['notEquals', 'unavailable'],
+    ],
+    'the books-start Task is offered after the company has an entry',
+  );
+  // As the Task renders it on first open (surface-composition choiceDefault).
+  const opened = (stored: string | null) => {
+    const select = renderChoice(
+      home.presentation!,
+      '',
+      choiceDefault(
+        home as never,
+        {
+          record: {
+            recordId: 'company',
+            revision: 1,
+            values: {
+              [metric]: stored,
+              [state]: stored ? 'open' : 'required',
+            },
+          },
+        } as never,
+      ),
+      { required: home.required, keepCurrent: false, label: home.label },
+    );
+    return {
+      selected: [
+        ...select.matchAll(/<option value="[^"]*"[^>]* selected>([^<]*)/gu),
+      ]
+        .map((match) => match[1])
+        .join(','),
+      notSet: select.includes('Not set'),
+    };
+  };
+  assert.deepEqual(
+    opened('USD'),
+    { selected: 'USD', notSet: false },
+    'the books-start form does not start at the stored home currency',
+  );
+  assert.deepEqual(
+    opened(null),
+    { selected: 'Choose home currency', notSet: false },
+    'a company without a home currency is preselected one',
   );
 });

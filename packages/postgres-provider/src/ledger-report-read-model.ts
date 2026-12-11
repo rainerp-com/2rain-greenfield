@@ -2,6 +2,7 @@ import { performance } from 'node:perf_hooks';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import {
+  COMPANY_HOME_CURRENCY_BINDING,
   JOURNAL_INQUIRY_BINDING,
   JOURNAL_INQUIRY_CAPABILITY,
 } from '../../canonical-model/src/ledger-report.js';
@@ -208,8 +209,76 @@ async function sourceReference(
   }
 }
 
+/**
+ * The company's record with its stored home currency (ME-1a confirm2 ruling
+ * 1), read under the report's own access check: `homeCurrency` is the stored
+ * code or null; `homeCurrencyState` is `required` (none stored), `open`,
+ * `frozen` (the company has an entry) or `unavailable` (not readable here).
+ */
+function companyHomeCurrencyRead(pool: Pool): SemanticQueryReadModelExecutor {
+  return async ({ view, definition, result }) => {
+    const fields = definition.readModel?.resultFields ?? {};
+    const record = result.records[0];
+    if (
+      result.outcome !== 'exact' ||
+      result.records.length !== 1 ||
+      !record ||
+      Object.keys(fields).length !== 2 ||
+      !fields.homeCurrency ||
+      !fields.homeCurrencyState
+    )
+      return result;
+    const stated = (homeCurrency: string | null, state: string) => ({
+      ...result,
+      records: [
+        {
+          ...record,
+          values: {
+            ...record.values,
+            [fields.homeCurrency!]: homeCurrency,
+            [fields.homeCurrencyState!]: state,
+          },
+        },
+      ],
+    });
+    if (record.archived) return stated(null, 'unavailable');
+    const end = performance.now() + REPORT_READER_POLICY.deadlineMs;
+    const remaining = () => {
+      const ms = Math.ceil(end - performance.now());
+      if (ms <= 0) throw new Error('Report deadline exceeded');
+      return Math.min(REPORT_READER_POLICY.statementMs, ms);
+    };
+    const home = await withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) => {
+        await setTransactionDeadline(client, remaining);
+        return (
+          await client.query<{ home: unknown }>(
+            'SELECT platform.ledger_report_home_currency($1,$2,$3,$4) AS home',
+            [
+              record.recordId,
+              view.release.releaseId,
+              view.pointer.fence,
+              view.entryPolicyVersion,
+            ],
+          )
+        ).rows[0]?.home;
+      },
+    );
+    const read = storedHomeCurrency.safeParse(home);
+    if (!read.success) return stated(null, 'unavailable');
+    if (read.data.owed || !read.data.homeCurrency)
+      return stated(null, 'required');
+    return stated(read.data.homeCurrency, read.data.posted ? 'frozen' : 'open');
+  };
+}
+
 function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
+  const companyRead = companyHomeCurrencyRead(pool);
   return async (req) => {
+    if (req.definition.readModel?.binding === COMPANY_HOME_CURRENCY_BINDING)
+      return companyRead(req);
     const { view, definition, arguments: args, result } = req;
     const model = definition.readModel;
     const scope = definition.legalEntityScope;
@@ -765,6 +834,11 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
 const homeCurrency = z.object({
   homeCurrency: z.string().nullable(),
   owed: z.boolean(),
+});
+// owed is null for a company the ledger has not provisioned yet.
+const storedHomeCurrency = homeCurrency.extend({
+  owed: z.boolean().nullable(),
+  posted: z.boolean(),
 });
 /** The company's home currency as the report states it (ME-1a). */
 export function homeCurrencyNote(value: unknown): string {

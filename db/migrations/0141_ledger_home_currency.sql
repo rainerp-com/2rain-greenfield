@@ -145,16 +145,23 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
   RETURN jsonb_build_object('invocationId', invocation, 'policyVersion', 'northstar.current-policy/' || locked,
     'revision', stored, 'changes', changes); END $$;
 
--- The read the company page shows beside books start: the stored home
--- currency, where it came from, and whether the owner still owes it. Under the
--- report's own access check, so it shows exactly where the report shows.
+-- The stored home currency, where it came from, whether the owner still owes
+-- it, and whether the company has an entry (so it is frozen). The company
+-- report's notes read it, and the company page reads it through
+-- bookkeeping_company_get (the Home currency fact, the books-start choice's
+-- starting value, and whether that Task is offered). Under the report's own
+-- access check, so it shows exactly where the report shows. A company the
+-- ledger has not provisioned yet answers too: no currency, owed null, no entry.
 CREATE FUNCTION platform.ledger_report_home_currency(company uuid, released uuid, pinned_fence bigint, epoch text)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT jsonb_build_object('homeCurrency', c.home_currency, 'source', c.home_currency_source, 'owed', c.home_currency_owed)
-    FROM platform.ledger_companies c
-   WHERE platform.ledger_report_access(company, released, pinned_fence, epoch)
-     AND (c.tenant_id, c.environment_id, c.company_id)
+      || jsonb_build_object('posted', EXISTS (SELECT FROM platform.ledger_entries x
+        WHERE (x.tenant_id, x.environment_id, x.company_id)
+          = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company)))
+    FROM (SELECT) one LEFT JOIN platform.ledger_companies c
+      ON (c.tenant_id, c.environment_id, c.company_id)
        = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company)
+   WHERE platform.ledger_report_access(company, released, pinned_fence, epoch)
 $$;
 REVOKE ALL ON FUNCTION platform.ledger_report_home_currency(uuid, uuid, bigint, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.ledger_report_home_currency(uuid, uuid, bigint, text) TO north_star_runtime;

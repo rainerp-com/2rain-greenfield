@@ -312,6 +312,145 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
               }
             },
           );
+          // ME-1a confirm2 ruling 1: the company page itself shows the stored
+          // home currency, the books-start form starts at it (required, never
+          // "Not set"), and once the company has an entry it is shown
+          // read-only: the Task that could change it is not offered.
+          await t.test(
+            'the company form shows the stored home currency, read-only once postings exist',
+            async () => {
+              const action = ns + 'action.bookkeeping_books_start_set';
+              const input = ns + 'input.bookkeeping_books_start_home_currency';
+              const page = (company: string) => {
+                const url = new URL('/', app.baseUrl);
+                url.searchParams.set(
+                  'surface',
+                  ns + 'surface.legal_entity_detail',
+                );
+                url.searchParams.set('record', company);
+                return url;
+              };
+              const html = async (company: string, form?: object) => {
+                const response = await fetch(page(company), {
+                  signal: AbortSignal.timeout(20_000),
+                  ...(form
+                    ? {
+                        method: 'POST',
+                        headers: {
+                          'content-type': 'application/x-www-form-urlencoded',
+                        },
+                        body: new URLSearchParams(
+                          form as Record<string, string>,
+                        ).toString(),
+                      }
+                    : {}),
+                });
+                assert.equal(response.status, 200);
+                return response.text();
+              };
+              // The page's Home currency fact, whether the Task is offered,
+              // and the Task's Home currency control as it first opens.
+              const shown = async (company: string) => {
+                const body = await html(company);
+                const fact = /<dt>Home currency<\/dt><dd>([^<]*)<\/dd>/u.exec(
+                  body,
+                )?.[1];
+                const offered = body.includes(`value="${action}"`);
+                const select = offered
+                  ? new RegExp(
+                      `<select name="${input.replaceAll('.', '\\.')}"[^>]*>[\\s\\S]*?</select>`,
+                      'u',
+                    ).exec(
+                      await html(company, { compositionAction: action }),
+                    )?.[0]
+                  : undefined;
+                return {
+                  fact,
+                  offered,
+                  required: select
+                    ? /^<select[^>]* required/u.test(select)
+                    : null,
+                  selected: select
+                    ? [
+                        ...select.matchAll(
+                          /<option value="([^"]*)"[^>]* selected>([^<]*)/gu,
+                        ),
+                      ]
+                        .map((m) => m[2])
+                        .join(',')
+                    : null,
+                  notSet: select ? select.includes('Not set') : null,
+                };
+              };
+              const fresh = randomUUID();
+              assert.equal(
+                (
+                  await world.invoke('legal_entity_create', {
+                    recordId: fresh,
+                    relations: {},
+                    values: {
+                      [ns + 'field.legal_entity_code']: 'LRF',
+                      [ns + 'field.legal_entity_name']: 'Fresh company',
+                      [ns + 'field.legal_entity_is_default']: false,
+                      [ns + 'field.legal_entity_status']:
+                        ns + 'option.legal_entity_status_active',
+                    },
+                  })
+                ).outcome,
+                'succeeded',
+              );
+              // A new company: nothing stored, so the choice starts empty and
+              // is required.
+              assert.deepEqual(
+                await shown(fresh),
+                {
+                  fact: '—',
+                  offered: true,
+                  required: true,
+                  selected: 'Choose home currency',
+                  notSet: false,
+                },
+                'a company without a home currency is not asked for one',
+              );
+              // USD stored, no entry yet: shown, and the form starts at USD.
+              await admin.query(
+                'SELECT north_star_internal.ledger_provision_company($1)',
+                [fresh],
+              );
+              await admin.query(
+                "SELECT north_star_internal.ledger_set_books_start($1,'2026-01-01')",
+                [fresh],
+              );
+              await admin.query(
+                `UPDATE platform.ledger_companies SET home_currency = 'USD', home_currency_source = 'owner'
+                  WHERE (tenant_id, environment_id, company_id) = ($1,$2,$3)`,
+                [tenant_id, environment_id, fresh],
+              );
+              assert.deepEqual(
+                await shown(fresh),
+                {
+                  fact: 'USD',
+                  offered: true,
+                  required: true,
+                  selected: 'USD',
+                  notSet: false,
+                },
+                'the company form does not show the stored home currency',
+              );
+              // With entries: shown, and no Task offers to change it.
+              assert.deepEqual(
+                await shown(COMPANY),
+                {
+                  fact: 'CAD',
+                  offered: false,
+                  required: null,
+                  selected: null,
+                  notSet: null,
+                },
+                'the home currency is offered for change after postings',
+              );
+            },
+          );
           await t.test(
             'released trial balance opens the corresponding GL lines',
             async () => {

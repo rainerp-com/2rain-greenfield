@@ -2352,7 +2352,10 @@ function shownInput(input: TaskInput, value: string): string {
 }
 
 /** A choice input's initial value: a stored record value it offers, else its declared default. */
-function choiceDefault(input: TaskInput, data: CompositionData | null): string {
+export function choiceDefault(
+  input: TaskInput,
+  data: CompositionData | null,
+): string {
   const presentation = input.presentation;
   if (presentation?.kind !== 'choice') return '';
   if (presentation.defaultFrom && data) {

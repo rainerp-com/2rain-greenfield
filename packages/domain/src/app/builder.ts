@@ -10,7 +10,10 @@ import {
   salesWorkspaceQueries,
   packingWorkspace,
 } from '../sales/workspace.js';
-import { journalInquiryQueries } from '../bookkeeping/reports.js';
+import {
+  companyHomeCurrencyQuery,
+  journalInquiryQueries,
+} from '../bookkeeping/reports.js';
 import { bookkeepingModuleDefinition } from '../bookkeeping/definition.js';
 import { bookkeepingCompanyWorkspace } from '../bookkeeping/workspace.js';
 import { catalogModuleDefinition } from '../catalog/definition.js';
@@ -282,6 +285,8 @@ const RECORD_DATA_SOURCES: Readonly<Record<string, string>> = Object.freeze({
   purchase_order_detail: 'commercial_purchase_order_get',
   // A customer's page states its credit (SALES-EXTRAS).
   party_detail: 'party_credit_get',
+  // A company's page shows its stored home currency (ME-1a).
+  legal_entity_detail: 'bookkeeping_company_get',
 });
 
 /**
@@ -372,16 +377,19 @@ export function composedApplicationDefinition(): Record<string, unknown> {
     APPLICATION_NAMESPACE,
     merged(definitions, 'queries') as Record<string, unknown>[],
   );
+  const companyGet = moduleQueries.find(
+    (query) =>
+      query.queryId === `${APPLICATION_NAMESPACE}:query.legal_entity_get`,
+  )!;
   const inquiries = journalInquiryQueries(
     APPLICATION_NAMESPACE,
-    moduleQueries.find(
-      (query) =>
-        query.queryId === `${APPLICATION_NAMESPACE}:query.legal_entity_get`,
-    )!,
+    companyGet,
     `${APPLICATION_NAMESPACE}:query.inventory_period_lock_get`,
   );
   const queries = [
     ...inquiries,
+    // The company page reads its record with the stored home currency (ME-1a).
+    companyHomeCurrencyQuery(APPLICATION_NAMESPACE, companyGet),
     // An item's value and cost, read in one company through Inventory's
     // valuation (VALUATION).
     ...valuationQueries(
