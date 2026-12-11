@@ -314,7 +314,7 @@ test('X9 compiles a quantity-only issue with its required cost link on either sc
       // Pin the composed fixture (re-pinned at INT-1a: the Connections module joined).
       assert.equal(
         result.releaseRoot,
-        '4e5841865436bb696b73071c5462445c7fbb1beb07087d8b32cd325cd89b6c70',
+        'ecde4f42ad04a48273b6714b586998aa4087e850fb99d510633e8116b4e62a5b',
       );
     }
     const issued = operations.operations.find(

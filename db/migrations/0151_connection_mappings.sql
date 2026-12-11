@@ -1,7 +1,7 @@
 -- INT-1a, mapping storage (INTEGRATIONS design §3.3; owner decisions D2 and D3,
 -- approved 2026-12-11 "Yes, as recommended"; amends ADR-0080:19, :48, :101 and
 -- plan 10.4 rung 8 / 12.3 through the OWNER-DECISIONS-2026-12-11 docs packet).
--- Kept in its own migration so it can be withheld without touching 0141.
+-- Kept in its own migration so it can be withheld without touching 0150.
 --
 -- A mapping revision is connection-scoped, versioned tenant data: for one
 -- external object kind and one target record type, which source path fills

@@ -3,18 +3,18 @@ VERDICT: FIX
 Read of origin/packet/INT-1a @ 06cce6132 against its merge-base with origin/packet/TRAIN-3 (5ea65f0fd). Read-only: git archive into a scratch dir, no checkout, no pnpm, no Docker. "Observed" = run against a private scratch PostgreSQL 16 cluster with migrations 0001-0142 applied by psql, as the runtime login with the context settings the suite uses; "by reading" = not run. The suite itself and the 31 controls were not replayed.
 Money: the packet's only money arithmetic is a bigint minor-unit equality (0141:171, :515, :531); no float, no rounding, nothing to place. Correct.
 
-1. The same external object at the same revision can be imported into a second record — db/migrations/0141_connection_core.sql:445 before :446
+1. The same external object at the same revision can be imported into a second record — db/migrations/0150_connection_core.sql:445 before :446
    'unchanged' returns before the target comparison, which only runs for 'newer'.
    Observed: link C-1 -> record R1 (rank 1, digest D); connection_link_apply(C-1, record R2, rank 1, D) returns 'unchanged' with no error. Scenario: two pending items for one object under two idempotency keys (a new mapping revision queued before the first import linked); both workers write a record; the second gets 'unchanged' and commits R2 unlinked. That is "nothing twice" (claim 5, I1) broken silently.
    Fix: for any existing link, raise link.duplicateExternal when (entity_id, record_id) differs from the target, before the 'unchanged' return. Test + control.
 
-2. The closed mapping check accepts on NULL — db/migrations/0142_connection_mappings.sql:47-53, :63
+2. The closed mapping check accepts on NULL — db/migrations/0151_connection_mappings.sql:47-53, :63
    Missing keys and NULL array elements make the disjuncts NULL, and NULL is treated as "no violation".
    Observed: rules [{"converter":"text"}] (no source, no target) -> accepted; [{"source":"a","converter":"text"}] -> accepted; target "f.secret" with fields ARRAY['f.name',NULL] -> accepted, also through connection_mapping_propose (revision 1 stored); the same target with ARRAY['f.name'] is correctly refused. rules NULL returns NULL so `IF NOT NULL` does not raise (the NOT NULL column then stops it, by accident).
    Claim 10 and control int1a-mapping-listed-targets do not hold for these inputs: a rule can reach a field the revision does not list, which also escapes the later staleness fence.
    Fix: `IF connection_mapping_rules_closed(...) IS NOT TRUE THEN raise`; require `r ? 'source'` and `r ? 'target'`; refuse `array_position(fields, NULL) IS NOT NULL`; wrap each disjunct so NULL counts as a violation. Subtests for each.
 
-3. Link write skips the permission check when no principal is set — db/migrations/0141_connection_core.sql:434-437
+3. Link write skips the permission check when no principal is set — db/migrations/0150_connection_core.sql:434-437
    `c.service_principal IS DISTINCT FROM connection_principal()` is false when both are NULL, and NULL is every connection's default service principal. A runtime session with tenant and environment set and an empty principal then skips connection_guard entirely.
    Observed: runtime login, principal '', company A's active connection: connection_link_apply(... invocation X) returned 'unchanged' for an existing link, raised link.staleRevision for a lower rank (a read oracle on A's links), and returned 'new' for a fresh external id (the row is then held only by the deferred same-transaction trigger). connection_list in the same session is refused with connection.denied, so the wall is inconsistent. connection_row also runs (row lock, notFound vs notActive) before any authorization.
    Fix: take the service-principal branch only when `c.service_principal IS NOT NULL AND c.service_principal = connection_principal()`; otherwise guard 'manage' first. Add a subtest (empty principal refused) and a control.

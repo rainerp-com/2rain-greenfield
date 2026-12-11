@@ -24,7 +24,7 @@ import { digest, secret } from '../../apps/api/src/staff-protocol.js';
 // mutated function that lets an attack through changes nothing another
 // subtest reads: each expected-red control kills exactly its own subtest.
 
-const CORE = '0141_connection_core.sql';
+const CORE = '0150_connection_core.sql';
 const CONFIGURE = 'northstar.runtime:permission.connector_configure';
 const CONNECTIONS = 'northstar.runtime:connector.connections';
 const ENTITY = 'example.office:entity.customer';
@@ -50,12 +50,12 @@ interface Scope {
 }
 
 test('connection core: storage, walls and the nothing-twice rules', async (t) => {
-  // A database that stops before 0141: the "nothing changes" baseline. Roles
+  // A database that stops before 0150: the "nothing changes" baseline. Roles
   // are cluster-wide, so it is a server of its own.
   const coreAt = (await loadMigrations('db/migrations')).findIndex(
     (m) => m.name === CORE,
   );
-  assert.ok(coreAt > 0, 'migration 0141 is in the stream');
+  assert.ok(coreAt > 0, 'migration 0150 is in the stream');
   const baselineFacts = await withEphemeralPostgres(
     'connection-core-baseline',
     async ({ pool }) => {

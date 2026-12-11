@@ -36,7 +36,7 @@ const standardSurfaceCapability = (namespace: string) => ({
  * and changes nothing a business sees. INT-2 (Needs attention), INT-3
  * (mappings), INT-5 and INT-9a (connect) and INT-10 (subscriptions) add theirs
  * here, one at a time. Its storage is the platform's connection block
- * (migrations 0141 and 0142), reached through SECURITY DEFINER functions, never
+ * (migrations 0150 and 0151), reached through SECURITY DEFINER functions, never
  * a module table; the module's local names stay out of generic code (the name
  * law), which speaks only of connections.
  */

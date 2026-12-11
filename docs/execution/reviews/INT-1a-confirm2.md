@@ -2,7 +2,7 @@ VERDICT: MERGE
 
 Second confirming read of origin/packet/INT-1a @ a82f11207 against 8f16b1ef2 (fix round 2 only: 4 commits, 7 files). Read-only: git archive into a scratch dir, no checkout, no pnpm, no Docker. "Observed" = run on a private socket-only PostgreSQL 16 cluster with migrations 0001-0142 applied by psql, calling the two changed/controlled functions directly as superuser. "By reading" = not run. No required item.
 
-1. Ruling item 1 is fixed as ruled, not wider — db/migrations/0141_connection_core.sql:497-500
+1. Ruling item 1 is fixed as ruled, not wider — db/migrations/0150_connection_core.sql:497-500
    The skip clause is now "rank is NULL" only. Observed on a link at rank 1: rank 2 with no digest -> newer (queued); rank 1 with no digest -> conflict (held); rank 0 -> stale; no rank (with or without digest) -> unchanged; unlinked -> new. item_put (0141:685-688) maps these to pending / held link.revisionConflict / skipped, by reading. link_decide (:517) reports the same verdicts; link_apply (:551-563) refuses stale and conflict, and for a newer rank with no digest moves the link to that rank with an empty digest (as before round 1), after which the same rank again is held, never skipped. Nothing else in 0141 or 0142 changed; no grant, policy or signature moved.
 
 2. Item 1 has a test and a control for both sides — test/postgres/connection-core.test.ts:1630-1661; test/evidence/INT-1a.expected-red.json:935-950, :786-790, :837-841

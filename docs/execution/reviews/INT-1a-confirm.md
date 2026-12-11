@@ -2,7 +2,7 @@ VERDICT: FIX
 
 Confirming read of origin/packet/INT-1a @ 818a38036 against f42b3d239 (fix round only). Read-only: git archive into a scratch dir, no checkout, no pnpm, no Docker. "Observed" = run on a private socket-only PostgreSQL 16 cluster with migrations 0001-0142 applied by psql, as the runtime and worker logins with the suite's context settings (connections made active by a superuser shortcut, not through the proof flow). "By reading" = not run. One required item (1); everything else holds.
 
-1. REQUIRED — the finding-7 fix went wider than the ruling and now drops a newer revision silently — db/migrations/0141_connection_core.sql:498
+1. REQUIRED — the finding-7 fix went wider than the ruling and now drops a newer revision silently — db/migrations/0150_connection_core.sql:498
    The new clause answers 'unchanged' when the rank OR the digest is NULL. Observed: object linked at rank 1; an item arrives at rank 2 with no digest -> state skipped, reason link.alreadyImported. Before the fix the same item was queued as pending (old 0141:402-406), and at equal rank it was held as a conflict; either way a person or a loud error saw it. Now a real update is filed as "already imported" and never reaches Needs attention.
    The ruling said NULL rank only. Nothing guarantees a digest: connection_items.source_digest is nullable (0141:114) and the design names no rule. No connector exists yet, which was also true of finding 7 itself.
    Fix: skip only when the rank is NULL; for a rank with no digest refuse the item (22023) or hold it with a reason. One subtest (linked object, higher rank, NULL digest is not skipped) and one control; int1a-link-null-rank covers only the both-NULL case. Cheap now, a new migration after merge.

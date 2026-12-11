@@ -3,7 +3,7 @@
 -- connector, its secret slots, the external-id links ("nothing twice"), every
 -- unit of work as an item with append-only attempts and audited person actions,
 -- runs with their reconciliation, the verified inbound inbox and outbound
--- webhook subscriptions. Mappings are 0142 (owner decisions D2/D3), kept apart.
+-- webhook subscriptions. Mappings are 0151 (owner decisions D2/D3), kept apart.
 --
 -- The wall. No role holds a table grant; every table forces RLS with no policy.
 -- Every read and write is a SECURITY DEFINER function below that takes tenant,
