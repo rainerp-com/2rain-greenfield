@@ -5,7 +5,7 @@
     {
       "name": "docgen3-store-key-by-operation",
       "claim": "I1, am. 2 (repeated record): the once-store is keyed by what was raised from what (company, source, line, target type), never by the button; keyed by the operation too, a button retired and declared again raises the same finding twice.",
-      "file": "db/migrations/0142_docgen_raised_records.sql",
+      "file": "db/migrations/0143_docgen_raised_records.sql",
       "original": "   coalesce(source_line_id, '00000000-0000-0000-0000-000000000000'::uuid), target_entity_id)\n",
       "replacement": "   coalesce(source_line_id, '00000000-0000-0000-0000-000000000000'::uuid), target_entity_id, operation_id)\n",
       "kills": [
@@ -22,7 +22,7 @@
     {
       "name": "docgen3-release-live",
       "claim": "I1 (repeated record): a raised record frees its line only once it is archived; the store releases nothing the definer does not itself read as archived.",
-      "file": "db/migrations/0142_docgen_raised_records.sql",
+      "file": "db/migrations/0143_docgen_raised_records.sql",
       "original": "  IF archived <> (SELECT count(DISTINCT x) FROM unnest(ids) x) THEN RAISE EXCEPTION 'docgen.releaseRefused'; END IF;\n",
       "replacement": "  IF archived < 0 THEN RAISE EXCEPTION 'docgen.releaseRefused'; END IF;\n",
       "kills": [
@@ -198,7 +198,7 @@
     {
       "name": "docgen3b-grant-any-company",
       "claim": "Company wall, am. 6 (crossed company): the target create grant counts only in the source's company; counting a membership scoped to another company lets a person who may create purchase orders only in company A raise one in company B.",
-      "file": "db/migrations/0142_docgen_raised_records.sql",
+      "file": "db/migrations/0143_docgen_raised_records.sql",
       "original": "      AND (m.legal_entity_id IS NULL OR m.legal_entity_id = company)\n",
       "replacement": "      AND (m.legal_entity_id IS NULL OR m.legal_entity_id = company OR company IS NOT NULL)\n",
       "test": {
@@ -469,7 +469,7 @@
     {
       "name": "docgen3-release-table-untied",
       "claim": "I1 (fix round finding 8): docgen_release_raised proves 'archived' only in the named type's own table; untied, an archived record of another table carrying a raised ticket's ID releases the live ticket's line.",
-      "file": "db/migrations/0142_docgen_raised_records.sql",
+      "file": "db/migrations/0143_docgen_raised_records.sql",
       "original": "  IF target_table IS DISTINCT FROM (SELECT v->>'physicalTableName'\n",
       "replacement": "  IF target_table IS NULL AND target_table IS DISTINCT FROM (SELECT v->>'physicalTableName'\n",
       "kills": [
