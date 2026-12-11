@@ -70,6 +70,11 @@ import {
   bindValidationAggregate,
   formulaFieldType,
 } from '../../canonical-model/src/formula-validation-bindings.js';
+import {
+  bindLineTotals,
+  decimalOperandType,
+} from '../../canonical-model/src/line-totals.js';
+import type { DisplayDecimalType } from '../../canonical-model/src/calculated-display.js';
 import { resolveValidationPath } from '../../canonical-model/src/formula-validation-path.js';
 import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-validation.js';
 import {
@@ -676,6 +681,62 @@ export function customizationTargets(definition: {
                 ]
               : [];
           });
+          // FAB-GAPS-2: what a division reads, typed as the binder types an
+          // operand: stored-currency money, totals and derived totals too.
+          const bound = bindLineTotals(
+            definition as unknown as Parameters<typeof bindLineTotals>[0],
+          );
+          const totalTypes =
+            bound.status === 'bound'
+              ? bound.binding.totalTypes
+              : new Map<string, DisplayDecimalType>();
+          const ratioOperands = [
+            ...definition.fields.flatMap((field) => {
+              if (
+                (field.entity as Json | undefined)?.targetId !== entityId ||
+                field.lifecycle !== 'active' ||
+                (field.classification !== 'public' &&
+                  field.classification !== 'internal')
+              )
+                return [];
+              const type = decimalOperandType(
+                definition as unknown as Parameters<
+                  typeof decimalOperandType
+                >[0],
+                field as unknown as Parameters<typeof decimalOperandType>[1],
+              );
+              return type
+                ? [
+                    {
+                      fieldId: String(field.fieldId),
+                      label: String(field.label),
+                      valueType: { kind: 'decimal' as const, ...type },
+                      total: false,
+                    },
+                  ]
+                : [];
+            }),
+            ...(
+              [
+                ...(((definition as { rollups?: readonly Json[] }).rollups ??
+                  []) as readonly Json[]),
+                ...(((definition as { derivedTotals?: readonly Json[] })
+                  .derivedTotals ?? []) as readonly Json[]),
+              ] as readonly Json[]
+            ).flatMap((total) => {
+              const type = totalTypes.get(String(total.fieldId));
+              return total.entityId === entityId && type
+                ? [
+                    {
+                      fieldId: String(total.fieldId),
+                      label: String(total.label),
+                      valueType: { kind: 'decimal' as const, ...type },
+                      total: true,
+                    },
+                  ]
+                : [];
+            }),
+          ];
           return fields.length
             ? [
                 {
@@ -683,6 +744,7 @@ export function customizationTargets(definition: {
                   label,
                   operationIds,
                   fields,
+                  ratioOperands,
                   ...(relatedFields.length ? { relatedFields } : {}),
                   ...(totals.length ? { totals } : {}),
                 },

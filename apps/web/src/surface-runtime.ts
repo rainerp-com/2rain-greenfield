@@ -6201,7 +6201,7 @@ export async function recordDisplayName(
 /** B's block: a titled list, or nothing when no run names this record. */
 export function renderLinkedStepRuns(lines: readonly string[]): string {
   if (lines.length === 0) return '';
-  return `<section class="linked-step-runs" data-linked-step-runs aria-label="Linked hand-overs"><h2>Linked hand-overs</h2><ul>${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul></section>`;
+  return `<section class="linked-step-runs" data-linked-step-runs aria-label="Linked steps"><h2>Linked steps</h2><ul>${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul></section>`;
 }
 
 /**

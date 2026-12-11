@@ -1489,6 +1489,7 @@ export function lineTotalsOf(
         rollups: new Map(),
         createOnly: new Map(),
         derivedTotals: new Map(),
+        totalTypes: new Map(),
         chained: false,
         dateMaths: false,
         transitionLocked: new Map(),

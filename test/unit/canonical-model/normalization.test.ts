@@ -679,3 +679,44 @@ function replaceVersion(value: unknown, from: string, to: string): unknown {
   }
   return value;
 }
+
+test('COMPILE-PERF-1: canonicalize prints and refuses exactly as the one-pass builder did', () => {
+  const code = (value: unknown) => {
+    try {
+      canonicalize(value);
+      return 'printed';
+    } catch (error) {
+      assert.ok(error instanceof CanonicalModelError);
+      return error.diagnostics.map((d) => `${d.code} ${d.path}`).join();
+    }
+  };
+  // Key order is code-unit order, not the integer-first order an ordinary
+  // object enumerates in, and `__proto__` is a plain key.
+  const indexKeys = JSON.parse('{"b":1,"10":2,"9":3,"a":[true,null,"x"]}');
+  assert.equal(
+    canonicalize(indexKeys),
+    '{"10":2,"9":3,"a":[true,null,"x"],"b":1}',
+  );
+  const proto = JSON.parse('{"z":0,"__proto__":{"y":"\\u00e9"},"A":-5}');
+  assert.equal(canonicalize(proto), '{"A":-5,"__proto__":{"y":"é"},"z":0}');
+  assert.equal(
+    canonicalize({ q: 'a"b\\c\n\u0001 ', '\u{1f600}': '\u{1f600}' }),
+    '{"q":"a\\"b\\\\c\\n\\u0001 ","\u{1f600}":"\u{1f600}"}',
+  );
+  assert.equal(canonicalize(Object.create(null)), '{}');
+  // Every refusal is the builder's, first in printing order.
+  assert.equal(code({ a: '\ud800' }), 'CANON_UNICODE_LONE_SURROGATE $');
+  assert.equal(code([1, -0]), 'CANON_NUMBER_NOT_SAFE_INTEGER $');
+  assert.equal(code({ a: 1.5 }), 'CANON_NUMBER_NOT_SAFE_INTEGER $');
+  assert.equal(code({ a: undefined }), 'CANON_VALUE_UNSUPPORTED $');
+  assert.equal(code([1, undefined, 2]), 'CANON_VALUE_UNSUPPORTED $');
+  // A hole was printed as nothing (the builder's `map` skipped it); kept.
+  // eslint-disable-next-line no-sparse-arrays
+  assert.equal(canonicalize([1, , [, 'x']]), '[1,,[,"x"]]');
+  assert.equal(code({ a: new Uint8Array(1) }), 'CANON_VALUE_UNSUPPORTED $');
+  assert.equal(code({ a: new Date(0) }), 'CANON_VALUE_UNSUPPORTED $');
+  assert.equal(
+    code({ b: '\udc00', a: 2 ** 53 }),
+    'CANON_NUMBER_NOT_SAFE_INTEGER $',
+  );
+});

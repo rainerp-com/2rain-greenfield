@@ -754,6 +754,31 @@ export function renderReleaseDiff(input: {
         purpose.disclosedFieldIds.map((id) => fieldLabel(to, id)).join(', ') +
         '. The Record records each authorized read.',
     );
+    // FAB-GAPS-2: a record with no line table is locked after a decision
+    // the way a line-table record is: changed only while it is in its first
+    // state. Say so before the owner accepts.
+    if (purpose.kind === 'decide') {
+      const hasLines = (to.relations ?? []).some(
+        (r) =>
+          r.ownership === 'parentScopedChild' &&
+          (r.targetEntity as Json | undefined)?.targetId === link.entityId,
+      );
+      const machine = (to.stateMachines ?? []).find(
+        (m) => (m.entity as Json | undefined)?.targetId === link.entityId,
+      );
+      if (!hasLines && machine) {
+        const initial = String((machine.initialState as Json).targetId);
+        const first = (machine.states as Json[]).find(
+          (state) => state.stateId === initial,
+        );
+        lines.push(
+          entityLabel(to, link.entityId) +
+            ' can then be changed only while ' +
+            String(first?.label ?? initial) +
+            '.',
+        );
+      }
+    }
   }
   for (const link of from.customerLinks ?? [])
     if (!to.customerLinks?.some((c) => c.definitionId === link.definitionId))
@@ -1110,11 +1135,15 @@ export function renderReleaseDiff(input: {
           ? `(the ${String(term.unit)} from ${formula(term.from as Json)} to ${formula(term.to as Json)}, ${rounded(term)}${term.unit === 'days' ? ', counted on the calendar' : ''})`
           : term.kind === 'shift'
             ? `(${formula(term.from as Json)} + ${formula(term.amount as Json)} ${term.unit === 'days' ? 'calendar days' : String(term.unit)})`
-            : `(${formula(term.left as Json)} ${
-                { add: '+', subtract: '−', multiply: '×' }[
-                  String(term.operator) as 'add'
-                ]
-              } ${formula(term.right as Json)})`;
+            : term.operator === 'divide'
+              ? // FAB-GAPS-2: a quotient names its rounding and what an
+                // empty divisor does.
+                `(${formula(term.left as Json)} ÷ ${formula(term.right as Json)}, ${rounded(term)}; empty when ${formula(term.right as Json)} is zero)`
+              : `(${formula(term.left as Json)} ${
+                  { add: '+', subtract: '−', multiply: '×' }[
+                    String(term.operator) as 'add'
+                  ]
+                } ${formula(term.right as Json)})`;
   // G13: an aggregate names what it computes, over which records, and
   // exactly which of them it counts (the filter and the window).
   const relationOf = (relationId: string) =>
@@ -2117,15 +2146,28 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
       ? entityLabel(to, String(booking.resourceEntity))
       : 'unit';
     const lower = (text: string) => text.toLowerCase();
+    // LINKED-STEP S2: Return, the second linkable operation.
+    if (booking?.operation === 'return') {
+      lines.push(
+        `When a person moves a ${a} to ${toState}, that same confirmation also returns the ${resource} on the ${target} it links to (Return), all of it that is out, recorded when they confirm. If the person's review showed it already returned on that ${lower(target)}'s booking, and nothing changed before they confirm, the ${lower(a)} completes and both records say who returned it and when. If it cannot be returned — it is not out, or there is no booking — the ${lower(a)} does not move.`,
+        'A person confirms; no workflow or assistant can do this step on its own.',
+      );
+      continue;
+    }
     lines.push(
       `When a person moves a ${a} to ${toState}, that same confirmation also marks the ${resource} on the ${target} it links to as Out (Hand over), recorded when they confirm. If the person's review showed the unit already handed over on that ${lower(target)}'s booking, and nothing changed before they confirm, the ${lower(a)} completes and both records say who handed it over and when. If the unit cannot be handed over — the booking is not confirmed, there is no open booking, or its hours have not started or have already ended — the ${lower(a)} does not move. A ${lower(a)} completed before the booked hours start cannot be completed until they do.`,
       'A person confirms; no workflow or assistant can do this step on its own.',
     );
   }
-  for (const [stepId, { machine, transition }] of before) {
+  for (const [stepId, { step, machine, transition }] of before) {
     if (after.has(stepId)) continue;
+    const operation = ((from.operations ?? []) as Json[]).find(
+      (op) => op.operationId === step.operationId,
+    );
+    const returns =
+      (operation?.booking as Json | undefined)?.operation === 'return';
     lines.push(
-      `${entityLabel(from, String((machine.entity as Json).targetId))} "${String(transition.label)}" no longer also hands over on the linked record.`,
+      `${entityLabel(from, String((machine.entity as Json).targetId))} "${String(transition.label)}" no longer also ${returns ? 'returns' : 'hands over'} on the linked record.`,
     );
   }
   return lines;
