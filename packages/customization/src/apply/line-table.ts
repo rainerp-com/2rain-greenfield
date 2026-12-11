@@ -51,6 +51,19 @@ export function addLineTable(
       'Choose a tenant record type for this line table.',
     );
 
+  // ROLLUPS-S1: line tables are one level deep (a child is never a parent,
+  // normalize.ts); say so here instead of failing at normalization.
+  if (
+    list(authored, 'relations').some(
+      (relation) =>
+        relation.ownership === 'parentScopedChild' &&
+        (relation.sourceEntity as Json).targetId === patch.entity,
+    )
+  )
+    return unsupported(
+      'line tables on a line table',
+      'A line table cannot have its own line table: make it a record type that links here, and add its lines there.',
+    );
   const namespace = namespaceOf(authored);
   const parentLocal = localOf(patch.entity);
   const childRelations = list(authored, 'relations').filter(

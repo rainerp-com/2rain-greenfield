@@ -21,7 +21,15 @@ export const LINKED_STEP_OPERATION_READER = 103;
  * read the step as a hand-over, so a release declaring one is refused below
  * it. Operation family; next above the base's top, renumbered at merge.
  */
-export const LINKED_STEP_MOVE_OPERATION_READER = 107;
+export const LINKED_STEP_MOVE_OPERATION_READER = 109;
+
+/**
+ * LINKED-STEP slice 2 (note §11 S2): Return is the second linkable operation.
+ * A runtime at rung 103 would refuse a Return step at review (its state read
+ * reads Hand over only), so a release declaring one asks for this rung.
+ * Operation family; next above the base's top, renumbered at merge.
+ */
+export const LINKED_STEP_RETURN_OPERATION_READER = 108;
 
 /** The one refusal code family a step raises (`linkedStep.<reason>`). */
 export const LINKED_STEP_REFUSALS = [
@@ -33,6 +41,8 @@ export const LINKED_STEP_REFUSALS = [
   'notRecorded',
   'notStarted',
   'ended',
+  // S2 Return: the booking in that role is not out (held or confirmed).
+  'notOut',
   'stale',
   'permission',
   'unavailable',
@@ -85,7 +95,7 @@ export const CompiledLinkedStep = z.strictObject({
   targetEntityId: id,
   time: z.literal('confirmation'),
   whenLinkEmpty: z.literal('stop'),
-  /** LINKED-STEP-MOVE: present only on a move step (rung 107). */
+  /** LINKED-STEP-MOVE: present only on a move step (rung 109). */
   operationKind: z.literal('move').optional(),
 });
 export type CompiledLinkedStep = z.infer<typeof CompiledLinkedStep>;
@@ -98,7 +108,7 @@ export const ReviewedLinkedStep = z.strictObject({
   targetRevision: z.int().min(1),
   bookingId: z.uuid(),
   bookingRevision: z.int().min(1),
-  expect: z.enum(['handOver', 'alreadyOut']),
+  expect: z.enum(['handOver', 'alreadyOut', 'return', 'alreadyReturned']),
 });
 export type ReviewedLinkedStep = z.infer<typeof ReviewedLinkedStep>;
 
@@ -159,7 +169,7 @@ interface StepSource {
   }[];
 }
 
-/** LINKED-STEP-MOVE: does any active move declare a move step (rung 107)? */
+/** LINKED-STEP-MOVE: does any active move declare a move step (rung 109)? */
 export function declaresLinkedMove(definition: unknown): boolean {
   const machines = (definition as Partial<StepSource> | null)?.stateMachines;
   return (
@@ -198,9 +208,10 @@ const record = (v: unknown): v is Record<string, unknown> =>
 
 /**
  * The booking binding of a linkable operation, or null. S1: Hand over
- * (`start`) on a unit or pool `booking.fulfilment/v1` role, confirmed by a
- * person. A class role is refused (it consumes grants through
- * `booking_apply_class` and refuses any time).
+ * (`start`); S2: Return (`return`); each on a unit or pool
+ * `booking.fulfilment/v1` role, confirmed by a person. A class role is
+ * refused (it consumes grants through `booking_apply_class` and refuses any
+ * time).
  */
 export function linkableBooking(operation: {
   readonly confirmation: string;
@@ -212,6 +223,7 @@ export function linkableBooking(operation: {
   readonly resourceEntity: string;
   readonly slotId: string;
   readonly kind: 'unit' | 'pool';
+  readonly operation: 'start' | 'return';
 } | null {
   const b = operation.booking;
   if (
@@ -220,7 +232,7 @@ export function linkableBooking(operation: {
     operation.effect.kind !== 'registeredCapabilityEffect' ||
     !record(b) ||
     b.bindingVersion !== 'booking.fulfilment/v1' ||
-    b.operation !== 'start' ||
+    (b.operation !== 'start' && b.operation !== 'return') ||
     (b.kind !== 'unit' && b.kind !== 'pool') ||
     typeof b.ownerEntity !== 'string' ||
     typeof b.resourceEntity !== 'string' ||
@@ -232,6 +244,7 @@ export function linkableBooking(operation: {
     resourceEntity: b.resourceEntity,
     slotId: b.slotId,
     kind: b.kind,
+    operation: b.operation,
   };
 }
 
@@ -289,6 +302,29 @@ export function linkableMove(
       problem: 'A linked step cannot do a move that has a linked step itself.',
     };
   return { transitionId, problem: null };
+}
+
+/** S2: does any active move step into a Return (rung 108)? */
+export function declaresLinkedReturn(revision: unknown): boolean {
+  const source = revision as Partial<StepSource> | null;
+  if (!Array.isArray(source?.stateMachines)) return false;
+  const returns = new Set(
+    (source.operations ?? [])
+      .filter((op) => linkableBooking(op)?.operation === 'return')
+      .map((op) => op.operationId),
+  );
+  return source.stateMachines.some(
+    (machine: StepSource['stateMachines'][number]) =>
+      machine.lifecycle !== 'retired' &&
+      machine.transitions?.some(
+        (
+          transition: StepSource['stateMachines'][number]['transitions'][number],
+        ) =>
+          (transition.linkedSteps ?? []).some((step: LinkedStepDefinition) =>
+            returns.has(step.operationId),
+          ),
+      ),
+  );
 }
 
 export type LinkedStepProblem = {
@@ -430,8 +466,8 @@ export function compiledLinkedSteps(revision: StepSource): {
           operation &&
             record(operation.booking) &&
             operation.booking.kind === 'class'
-            ? 'A linked step cannot hand over a class booking.'
-            : 'A linked step does Hand over on a unit or pool booking of the linked record type.',
+            ? 'A linked step cannot hand over or return a class booking.'
+            : 'A linked step does Hand over or Return on a unit or pool booking of the linked record type.',
         );
         continue;
       }

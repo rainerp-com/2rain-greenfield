@@ -105,7 +105,8 @@ import {
   languageHasMaterializedStateFields,
   languageHasV3Features,
   canonicalize,
-  canonicalizeAndHash,
+  canonicalizeNormalized,
+  canonicalTextAndHash,
   parseNormalizedApplicationPackageJson,
   type CanonicalDiagnostic,
   type NormalizedApplicationPackage,
@@ -144,6 +145,7 @@ import {
   DATE_MATHS_OPERATION_READER,
   FILTERED_AGGREGATE_OPERATION_READER,
   FILTERED_AGGREGATE_QUERY_READER,
+  NESTED_AGGREGATE_QUERY_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
@@ -1441,7 +1443,9 @@ function decodeNormalizedPackage(bytes: Uint8Array):
   | { diagnostics: CompilerDiagnostic[] } {
   try {
     const packageRevision = parseNormalizedApplicationPackageJson(bytes);
-    const canonical = canonicalizeAndHash(packageRevision);
+    const canonical = canonicalTextAndHash(
+      canonicalizeNormalized(packageRevision),
+    );
     if (!equalBytes(bytes, canonical.bytes)) {
       return {
         diagnostics: [
@@ -2027,7 +2031,7 @@ function decorateV3ProjectionPlans(
       };
       // ADR-0094: each active get of a totalled record carries its on-read
       // totals; emitted only when declared.
-      const { rollups, derivedTotals, filteredAggregates } =
+      const { rollups, derivedTotals, filteredAggregates, nestedAggregates } =
         lineTotalsOf(packageRevision);
       const rollupsOf = (query: (typeof packageRevision.queries)[number]) => {
         const declared = readsRollups(query)
@@ -2075,6 +2079,7 @@ function decorateV3ProjectionPlans(
                   rollups.size > 0 ? ROLLUP_QUERY_READER : 0,
                   derivedTotals.size > 0 ? DERIVED_TOTAL_QUERY_READER : 0,
                   filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
+                  nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
                 ),
               },
             }
@@ -2781,6 +2786,9 @@ function verifyCompleteness(
     ledgerCostObjectCatalog(packageRevision) ? COST_OBJECT_QUERY_READER : 0,
     lineTotalsOf(packageRevision).filteredAggregates
       ? FILTERED_AGGREGATE_QUERY_READER
+      : 0,
+    lineTotalsOf(packageRevision).nestedAggregates
+      ? NESTED_AGGREGATE_QUERY_READER
       : 0,
     lineTotalsOf(packageRevision).derivedTotals.size > 0
       ? DERIVED_TOTAL_QUERY_READER

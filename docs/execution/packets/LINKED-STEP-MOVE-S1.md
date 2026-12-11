@@ -3,7 +3,7 @@
 Status: BUILT
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48665263407
 
-Tier Critical (lifecycle writes on two records, trust evidence, migration, RLS/grant SQL). Base `origin/main` `506750fd6`; branch `packet/LINKED-STEP-MOVE-S1` (design branch merged for the note). Design `docs/design-notes/LINKED-STEP-MOVE.md` (Status AMENDED: design read amendments 1-17 folded; this is slice **MOVE-S1a**, a move step alone, per amendment 17). Migration `0138_linked_move_runs.sql` (next on `origin/main`; LINKED-STEP-S2 also takes 0138 — orchestrator renumbers). Reader rung 107 (`LINKED_STEP_MOVE_OPERATION_READER`, operation family; renumbered from 106 at the #230 merge). Shard `postgres-83` (77-82 reserved for parallel lanes; 76 is LINK-SET-LATER-S1). Stops: none.
+Tier Critical (lifecycle writes on two records, trust evidence, migration, RLS/grant SQL). Base `origin/main` `506750fd6`; branch `packet/LINKED-STEP-MOVE-S1` (design branch merged for the note). Design `docs/design-notes/LINKED-STEP-MOVE.md` (Status AMENDED: design read amendments 1-17 folded; this is slice **MOVE-S1a**, a move step alone, per amendment 17). Migration `0141_linked_move_runs.sql` (next on `origin/main`; LINKED-STEP-S2 also takes 0138 — orchestrator renumbers). Reader rung 107 (`LINKED_STEP_MOVE_OPERATION_READER`, operation family; renumbered from 106 at the #230 merge). Shard `postgres-83` (77-82 reserved for parallel lanes; 76 is LINK-SET-LATER-S1). Stops: none.
 
 ## Claims
 1. `addLinkedStep` naming a lifecycle move of the linked type writes a step with `operationKind: 'move'` and id `<step>.move`; every S1 hand-over step keeps its bytes. Release asks for rung 107; an older reader fails closed.

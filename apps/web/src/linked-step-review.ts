@@ -7,7 +7,7 @@ import type {
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 
 /**
- * LINKED-STEP S1 (note §4, §5, §7): the plain lines a person reads about a
+ * LINKED-STEP S1 + S2 (note §4, §5, §7, §11): the plain lines a person reads about a
  * linked step -- on the move page of record A before confirming, and on the
  * linked record B afterwards. Generic: any record type whose move declares a
  * linked step, and any record type such a step lands on. Read-only; the engine
@@ -45,7 +45,14 @@ export function linkedStepLine(
   line: LinkedStepReviewLine,
   names: LinkedStepNames,
 ): string {
+  const returning = line.operation === 'return';
   switch (line.outcome) {
+    case 'return':
+      return `This will also ${names.step} ${unitRef(names)} on ${targetRef(names)} (all of it that is out), recorded as ${line.viewerName ?? 'you'} when you confirm.`;
+    case 'alreadyReturned':
+      return `${cap(unitRef(names))} was already returned on ${targetRef(names)} by ${line.returnedByName ?? 'someone'} at ${minute(line.returnedAt)}. Confirming records that, as ${line.viewerName ?? 'you'}; nothing is returned again.`;
+    case 'notOut':
+      return `${cap(unitRef(names))} isn't out on ${targetRef(names)} yet, so there is nothing to return.`;
     case 'handOver':
       return `This will also ${names.step} ${unitRef(names)} on ${targetRef(names)}, recorded as ${line.viewerName ?? 'you'} when you confirm.`;
     case 'alreadyOut':
@@ -57,6 +64,8 @@ export function linkedStepLine(
     case 'linkEmpty':
       return `This record isn't linked to a ${names.target.toLowerCase()}.`;
     case 'noBooking':
+      if (returning && line.latestState === 'returned')
+        return `The booking on ${targetRef(names)} was returned, and no return was recorded.`;
       return line.latestState === 'cancelled'
         ? `The booking on ${targetRef(names)} was cancelled.`
         : line.latestState === 'noShow'
@@ -71,7 +80,7 @@ export function linkedStepLine(
     case 'ended':
       return `The booked hours on ${targetRef(names)} ended at ${minute(line.agreed?.end)}; change the booking's hours on the ${names.target.toLowerCase()} before handing over.`;
     case 'permission':
-      return `You can't hand over on ${names.target.toLowerCase()}s.`;
+      return `You can't ${returning ? 'return' : 'hand over'} on ${names.target.toLowerCase()}s.`;
     case 'tryAgain':
       return 'Something changed while you confirmed; try again.';
     case 'stale':
@@ -81,7 +90,7 @@ export function linkedStepLine(
     case 'refused':
     case 'wrongState':
     case 'rule':
-      return `${cap(targetRef(names))} could not be handed over.`;
+      return `${cap(targetRef(names))} could not be ${returning ? 'returned' : 'handed over'}.`;
   }
 }
 
@@ -196,9 +205,16 @@ export function linkedStepRunLine(
   move: string,
 ): string {
   const by = ` by ${run.handedOverByName ?? 'someone'}`;
-  return run.outcome === 'handedOver'
-    ? `Handed over${by} at ${minute(run.handedOverAt)}, from ${source}.`
-    : `${source} (${move}) on ${minute(run.createdAt)}; already handed over${by} at ${minute(run.handedOverAt)}.`;
+  switch (run.outcome) {
+    case 'handedOver':
+      return `Handed over${by} at ${minute(run.handedOverAt)}, from ${source}.`;
+    case 'returned':
+      return `Returned${by} at ${minute(run.handedOverAt)}, from ${source}.`;
+    case 'alreadyReturned':
+      return `${source} (${move}) on ${minute(run.createdAt)}; already returned${by} at ${minute(run.handedOverAt)}.`;
+    default:
+      return `${source} (${move}) on ${minute(run.createdAt)}; already handed over${by} at ${minute(run.handedOverAt)}.`;
+  }
 }
 
 /**

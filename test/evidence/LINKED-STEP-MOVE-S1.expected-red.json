@@ -203,7 +203,7 @@
     {
       "name": "linked-move-decide-edge",
       "claim": "M10 (amendment 6), definer half: platform.contact_decision_edge refuses a move whose transition carries a linked step, so the customer Decide door can never move A without the step. The mutant drops the refusal; M-T15 sees the stepped Complete admitted as a Decide edge.",
-      "file": "db/migrations/0138_linked_move_runs.sql",
+      "file": "db/migrations/0141_linked_move_runs.sql",
       "original": "    OR move ? 'linkedSteps'\n",
       "replacement": "    OR (move ? 'linkedSteps' AND false)\n",
       "test": {
