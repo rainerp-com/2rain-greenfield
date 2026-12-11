@@ -67,6 +67,8 @@ import {
   type SandboxStep,
   signatureLineageRefusal,
   type GuideAudience,
+  consentRevisionPlan,
+  type ConsentRevisionPlan,
 } from '@north-star/customization';
 import {
   PROJECTION_FAMILY_IDS,
@@ -1196,6 +1198,55 @@ export class PostgresCustomizationService {
       predecessor: previous ? await this.#loadRelease(context, previous) : null,
       audience,
     };
+  }
+
+  /**
+   * SIGN-SLOT-CUSTOMIZE S2 (note section 4.3): the next consent revision of a
+   * slot, from its current revision (0 on add) and the highest revision this
+   * tenant and environment have stored for the consent, read by
+   * platform.consent_revision_floor, which takes no tenant argument. Null when
+   * the stored maximum cannot be read (no identity, K10) or the step-up does
+   * not fit one change set; the S3 form then shows C10.
+   */
+  async nextConsentRevision(
+    consentId: string,
+    currentRevision: number,
+    actor?: TrustedRequestContext,
+  ): Promise<ConsentRevisionPlan | null> {
+    const context = await this.#context(actor);
+    const floor = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      async (client) =>
+        (
+          await client.query<{ floor: number | null }>(
+            'SELECT platform.consent_revision_floor($1) AS floor',
+            [consentId],
+          )
+        ).rows[0]?.floor ?? null,
+    );
+    return consentRevisionPlan(currentRevision, floor);
+  }
+
+  /**
+   * S2 (note section 5.4, A5): sign invitations still waiting for a contact in
+   * this tenant and environment. Every publish and Roll back ends them. Null
+   * when it cannot be read; the page then warns without a number.
+   */
+  async liveSignInvitationCount(
+    actor?: TrustedRequestContext,
+  ): Promise<number | null> {
+    const context = await this.#context(actor);
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      async (client) =>
+        (
+          await client.query<{ count: number | null }>(
+            'SELECT platform.live_sign_invitation_count() AS count',
+          )
+        ).rows[0]?.count ?? null,
+    );
   }
 
   async status(actor?: TrustedRequestContext): Promise<CustomizationStatus> {

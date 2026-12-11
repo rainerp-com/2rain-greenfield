@@ -20,9 +20,9 @@ import type { TrustedActorEnvelope } from '../../platform-runtime/src/trust/cont
 import { buildBookingCommand } from './booking-capability-executor.js';
 
 /**
- * LINKED-STEP S1 (docs/design-notes/LINKED-STEP.md §3): the serving
- * interpreter's half of a move that also does Hand over on the booking of the
- * record its stored link names.
+ * LINKED-STEP S1 + S2 (docs/design-notes/LINKED-STEP.md §3, §11): the serving
+ * interpreter's half of a move that also does Hand over (S1) or Return (S2)
+ * on the booking of the record its stored link names.
  *
  * No grant is written here. The step's booking grant is attested by the
  * existing issuer login (`platform.attest_booking_approval`, the 11-argument
@@ -91,11 +91,27 @@ export function linkedStepKeys(
 export interface LinkedStepState {
   readonly ownerCompany: string | null;
   readonly ownerRevision: number;
+  /** The step operation's own permission on B (Hand over, or Return; R4). */
   readonly mayHandOver: boolean;
+  /** The role's operation: Hand over (`start`, S1) or Return (S2). */
+  readonly operation?: 'start' | 'return';
   /** The confirming person's name (staff account), when they have one. */
   readonly viewerName?: string | null;
   readonly now: string;
   readonly latestState: string | null;
+  /**
+   * S2 Return role, no live booking: the latest booking in that role, and if
+   * it was returned, who returned it and when (its return history row).
+   */
+  readonly latest?: {
+    readonly bookingId: string;
+    readonly state: string;
+    readonly revision: number;
+    readonly resourceId: string | null;
+    readonly returnedAt: string | null;
+    readonly returnedBy: string | null;
+    readonly returnedByName?: string | null;
+  } | null;
   readonly live: {
     readonly bookingId: string;
     readonly state: 'hold' | 'confirmed' | 'inUse';
@@ -109,14 +125,76 @@ export interface LinkedStepState {
   } | null;
 }
 
+export type LinkedStepRunnable =
+  'handOver' | 'alreadyOut' | 'return' | 'alreadyReturned';
+const RUNNABLE: ReadonlySet<string> = new Set([
+  'handOver',
+  'alreadyOut',
+  'return',
+  'alreadyReturned',
+]);
+export const isRunnable = (outcome: string): outcome is LinkedStepRunnable =>
+  RUNNABLE.has(outcome);
+
 /**
- * The outcome the booking state gives (note §5): `handOver` and `alreadyOut`
- * can run; every other value stops the move with its own sentence.
+ * The booking a step acts on, and the outcome its state gives, ignoring
+ * permission and hours (R1: what review and confirm compare). Hand over: the
+ * live booking in that role. Return: the live booking; when none is live,
+ * the latest one if it was returned with a return row ("already returned").
+ * Null: no booking in that role (`noBooking`).
+ */
+export function linkedStepBooking(state: LinkedStepState): {
+  readonly bookingId: string;
+  readonly revision: number;
+  readonly outcome: LinkedStepRunnable | LinkedStepRefusal;
+} | null {
+  const live = state.live;
+  if (state.operation === 'return') {
+    if (live)
+      return {
+        bookingId: live.bookingId,
+        revision: live.revision,
+        // Return needs the booking in use (booking.fulfilment `return`).
+        outcome: live.state === 'inUse' ? 'return' : 'notOut',
+      };
+    const latest = state.latest;
+    return latest &&
+      latest.state === 'returned' &&
+      latest.returnedAt &&
+      latest.returnedBy
+      ? {
+          bookingId: latest.bookingId,
+          revision: latest.revision,
+          outcome: 'alreadyReturned',
+        }
+      : null;
+  }
+  if (!live) return null;
+  return {
+    bookingId: live.bookingId,
+    revision: live.revision,
+    outcome:
+      live.state === 'inUse'
+        ? live.handedOverAt && live.handedOverBy
+          ? 'alreadyOut'
+          : 'notRecorded'
+        : live.state === 'confirmed'
+          ? 'handOver'
+          : 'notConfirmed',
+  };
+}
+
+/**
+ * The outcome the booking state gives (note §5): `handOver`, `alreadyOut`,
+ * `return` and `alreadyReturned` can run; every other value stops the move
+ * with its own sentence.
  */
 export function linkedStepOutcome(
   state: LinkedStepState,
-): 'handOver' | 'alreadyOut' | LinkedStepRefusal {
+): LinkedStepRunnable | LinkedStepRefusal {
   if (!state.mayHandOver) return 'permission';
+  if (state.operation === 'return')
+    return linkedStepBooking(state)?.outcome ?? 'noBooking';
   const live = state.live;
   if (!live) return 'noBooking';
   // An imported in-use booking has no hand-over row: nobody recorded who
@@ -304,24 +382,34 @@ export async function previewLinkedSteps(
       continue;
     }
     const outcome = linkedStepOutcome(state);
+    const booking = linkedStepBooking(state);
     lines.push({
       ...base,
       outcome,
-      resourceRecordId: state.live?.resourceId ?? null,
+      resourceRecordId:
+        state.live?.resourceId ?? state.latest?.resourceId ?? null,
       agreed: state.live?.agreed ?? null,
       handedOverBy: state.live?.handedOverBy ?? null,
       handedOverByName: state.live?.handedOverByName ?? null,
       handedOverAt: state.live?.handedOverAt ?? null,
       viewerName: state.viewerName ?? null,
       latestState: state.latestState,
+      operation: state.operation ?? 'start',
+      ...(state.operation === 'return'
+        ? {
+            returnedBy: state.latest?.returnedBy ?? null,
+            returnedByName: state.latest?.returnedByName ?? null,
+            returnedAt: state.latest?.returnedAt ?? null,
+          }
+        : {}),
     });
-    if ((outcome === 'handOver' || outcome === 'alreadyOut') && state.live)
+    if (isRunnable(outcome) && booking)
       reviewed.push({
         stepId: step.stepId,
         targetRecordId: a.target,
         targetRevision: state.ownerRevision,
-        bookingId: state.live.bookingId,
-        bookingRevision: state.live.revision,
+        bookingId: booking.bookingId,
+        bookingRevision: booking.revision,
         expect: outcome,
       });
   }
@@ -338,7 +426,7 @@ export async function previewLinkedSteps(
 export interface PreparedLinkedStep {
   readonly compiled: CompiledLinkedStep;
   readonly reviewed: ReviewedLinkedStep;
-  /** handOver only: the derived booking request key, grant id and command. */
+  /** handOver / return only: the derived booking request key, grant id and command. */
   readonly requestKey?: string;
   readonly grantId?: string;
   readonly command?: Record<string, ImmutableJsonValue>;
@@ -351,8 +439,10 @@ export interface LinkedStepPlan {
 /**
  * Before A's transaction (note §3.3, A2): the interpreter's own verify of the
  * token, the reviewed steps read from the verified token (never the request
- * body), and, for each hand-over, one command built once and attested by the
- * existing issuer login. An already-out step attests nothing (R3).
+ * body), and, for each hand-over or return, one command built once and
+ * attested by the existing issuer login. An already-out or already-returned
+ * step attests nothing (R3). A Return sends no `returnedQuantity` (S2, Q8):
+ * the engine returns what is out.
  */
 export async function prepareLinkedSteps(
   authority: LinkedStepAuthority | undefined,
@@ -409,7 +499,10 @@ export async function prepareLinkedSteps(
   const steps: PreparedLinkedStep[] = [];
   for (const [index, reviewed] of parsed.data.entries()) {
     const step = compiled[index]!;
-    if (reviewed.expect === 'alreadyOut') {
+    if (
+      reviewed.expect === 'alreadyOut' ||
+      reviewed.expect === 'alreadyReturned'
+    ) {
       steps.push({ compiled: step, reviewed });
       continue;
     }
@@ -449,11 +542,25 @@ export async function prepareLinkedSteps(
   return { human, steps };
 }
 
+export type LinkedStepRunOutcome =
+  'handedOver' | 'alreadyOut' | 'returned' | 'alreadyReturned';
+const RUN_OUTCOME: Readonly<Record<LinkedStepRunnable, LinkedStepRunOutcome>> =
+  {
+    handOver: 'handedOver',
+    alreadyOut: 'alreadyOut',
+    return: 'returned',
+    alreadyReturned: 'alreadyReturned',
+  };
+/** The step calls the engine (hand-over, return); the others record only. */
+const appliesBooking = (expect: LinkedStepRunnable) =>
+  expect === 'handOver' || expect === 'return';
+
 export interface LinkedStepRun {
   readonly stepId: string;
   readonly targetRecordId: string;
-  readonly outcome: 'handedOver' | 'alreadyOut';
+  readonly outcome: LinkedStepRunOutcome;
   readonly bookingRequestKey: string | null;
+  /** Who and when the booking event was recorded (hand-over or return row). */
   readonly handedOverBy: string;
   readonly handedOverAt: string;
 }
@@ -520,27 +627,21 @@ export async function runLinkedSteps(
       throw new LinkedStepRefusalError('unavailable', step.stepId);
     if (state.ownerRevision !== reviewed.targetRevision)
       throw new LinkedStepRefusalError('stale', step.stepId);
-    const live = state.live;
-    if (!live) throw new LinkedStepRefusalError('noBooking', step.stepId);
+    // Re-derived in this transaction, never taken from the review.
+    const booking = linkedStepBooking(state);
+    if (!booking) throw new LinkedStepRefusalError('noBooking', step.stepId);
     // R1: the same booking, the same revision, the same outcome as reviewed.
-    const outcome =
-      live.state === 'inUse'
-        ? live.handedOverAt && live.handedOverBy
-          ? 'alreadyOut'
-          : 'notRecorded'
-        : live.state === 'confirmed'
-          ? 'handOver'
-          : null;
     if (
-      live.bookingId !== reviewed.bookingId ||
-      live.revision !== reviewed.bookingRevision ||
-      outcome !== reviewed.expect
+      booking.bookingId !== reviewed.bookingId ||
+      booking.revision !== reviewed.bookingRevision ||
+      booking.outcome !== reviewed.expect
     )
       throw new LinkedStepRefusalError('stale', step.stepId);
-    // R4: Hand over permission on B, on both branches.
+    // R4: the step operation's permission on B (Hand over or Return), on
+    // every branch, the already-done ones included.
     if (!state.mayHandOver)
       throw new LinkedStepRefusalError('permission', step.stepId);
-    if (reviewed.expect === 'handOver') {
+    if (appliesBooking(reviewed.expect)) {
       let answer: { refused?: string };
       try {
         const response = await client.query<{ result: { refused?: string } }>(
@@ -598,8 +699,8 @@ export async function runLinkedSteps(
           recordId,
           definition.operationId,
           a.target,
-          live.bookingId,
-          reviewed.expect === 'handOver' ? 'handedOver' : 'alreadyOut',
+          booking.bookingId,
+          RUN_OUTCOME[reviewed.expect],
           prepared.requestKey ?? null,
           plan.human,
         ],
@@ -619,7 +720,7 @@ export async function runLinkedSteps(
     runs.push({
       stepId: step.stepId,
       targetRecordId: a.target,
-      outcome: reviewed.expect === 'handOver' ? 'handedOver' : 'alreadyOut',
+      outcome: RUN_OUTCOME[reviewed.expect],
       bookingRequestKey: prepared.requestKey ?? null,
       handedOverBy: row.rows[0]!.result.handedOverBy,
       handedOverAt: row.rows[0]!.result.handedOverAt,

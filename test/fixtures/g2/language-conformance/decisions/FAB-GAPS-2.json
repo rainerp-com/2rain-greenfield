@@ -1,0 +1,41 @@
+{
+  "packet": "FAB-GAPS-2",
+  "rationale": {
+    "unobserved": "A quotient's declared scale and rounding on an arithmetic term of a stored derived value or a derived total. The first-party release declares no division; test/unit/fab-gaps-2.test.ts and test/postgres/fab-gaps-2.test.ts exercise it through parse, typing, the rung, Customize apply and an installed release with stored and on-read quotients."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.derivedDecimals[].expression.amount.from.rounding",
+    "authoredLanguage:$.derivedDecimals[].expression.amount.from.rounding.$presence",
+    "authoredLanguage:$.derivedDecimals[].expression.amount.from.scale.$presence",
+    "authoredLanguage:$.derivedDecimals[].expression.amount.rounding.$presence",
+    "authoredLanguage:$.derivedDecimals[].expression.amount.scale.$presence",
+    "authoredLanguage:$.derivedDecimals[].expression.amount.to.rounding",
+    "authoredLanguage:$.derivedDecimals[].expression.amount.to.rounding.$presence",
+    "authoredLanguage:$.derivedDecimals[].expression.amount.to.scale.$presence",
+    "authoredLanguage:$.derivedDecimals[].expression.from.amount.rounding",
+    "authoredLanguage:$.derivedDecimals[].expression.from.amount.rounding.$presence",
+    "authoredLanguage:$.derivedDecimals[].expression.from.amount.scale.$presence",
+    "authoredLanguage:$.derivedDecimals[].expression.from.from.rounding",
+    "authoredLanguage:$.derivedDecimals[].expression.from.from.rounding.$presence",
+    "authoredLanguage:$.derivedDecimals[].expression.from.from.scale.$presence",
+    "authoredLanguage:$.derivedDecimals[].expression.from.rounding.$presence",
+    "authoredLanguage:$.derivedDecimals[].expression.from.scale.$presence",
+    "authoredLanguage:$.derivedDecimals[].expression.from.to.rounding",
+    "authoredLanguage:$.derivedDecimals[].expression.from.to.rounding.$presence",
+    "authoredLanguage:$.derivedDecimals[].expression.from.to.scale.$presence",
+    "authoredLanguage:$.derivedDecimals[].expression.rounding.$presence",
+    "authoredLanguage:$.derivedDecimals[].expression.scale.$presence",
+    "authoredLanguage:$.derivedDecimals[].expression.to.amount.rounding",
+    "authoredLanguage:$.derivedDecimals[].expression.to.amount.rounding.$presence",
+    "authoredLanguage:$.derivedDecimals[].expression.to.amount.scale.$presence",
+    "authoredLanguage:$.derivedDecimals[].expression.to.from.rounding",
+    "authoredLanguage:$.derivedDecimals[].expression.to.from.rounding.$presence",
+    "authoredLanguage:$.derivedDecimals[].expression.to.from.scale.$presence",
+    "authoredLanguage:$.derivedDecimals[].expression.to.rounding",
+    "authoredLanguage:$.derivedDecimals[].expression.to.rounding.$presence",
+    "authoredLanguage:$.derivedDecimals[].expression.to.scale.$presence",
+    "authoredLanguage:$.derivedTotals[].expression.rounding",
+    "authoredLanguage:$.derivedTotals[].expression.rounding.$presence",
+    "authoredLanguage:$.derivedTotals[].expression.scale.$presence"
+  ]
+}

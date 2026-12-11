@@ -191,6 +191,9 @@ export interface BillingDraftsOptions {
     /** Fix round 3: a Job type with its own Equipment role, a kit Hold from
      * a Job over both roles, and the agreement role's recordExisting. */
     readonly handBuilt?: boolean;
+    /** LINKED-STEP-S2: a Pickup linked to its agreement, whose Complete also
+     * does Return on the agreement's Equipment booking (addLinkedStep). */
+    readonly pickup?: boolean;
     readonly earlyReturn?: {
       readonly bill: 'agreedEnd' | 'actualEnd';
       readonly minimumTerm?: {
@@ -256,6 +259,34 @@ export function possessionSlotPatches(
   );
   return [resource, slot, jobSlot];
 }
+
+/** LINKED-STEP-S2: the pickup's record type, link, lifecycle and step. */
+export const PICKUP = `${NS}:entity.custom_pickup`;
+export const PICKUP_COMPLETE = operation('pickup_action_complete');
+export const pickupPatches = () => [
+  {
+    kind: 'addRecordType',
+    label: 'Pickup',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text' }],
+  },
+  { kind: 'addLink', entity: PICKUP, label: 'Agreement', target: AGREEMENT_ID },
+  {
+    kind: 'declareLifecycle',
+    entity: PICKUP,
+    initial: 'Open',
+    states: [{ label: 'Open' }, { label: 'Completed', role: 'success' }],
+    transitions: [{ from: 'Open', to: 'Completed', label: 'Complete' }],
+  },
+  {
+    kind: 'addLinkedStep',
+    entity: PICKUP,
+    action: 'Complete',
+    link: `${NS}:relation.custom_pickup_agreement`,
+    operation: possessionOperation('return'),
+  },
+];
+const AGREEMENT_ID = `${NS}:entity.custom_agreement`;
 
 /** The hand-built kit Hold and recordExisting, cloned from the members' own
  * operations (the dispatch-definition precedent). */
@@ -362,6 +393,9 @@ export function billingDraftsAuthored(options: BillingDraftsOptions = {}): {
   if (options.member || options.possession) {
     const bound = customization.applyCustomizationPatches(authored, [
       customization.CustomizationPatchSchema.parse(bindRatePlanMember(options)),
+      ...(options.possession?.pickup ? pickupPatches() : []).map((patch) =>
+        customization.CustomizationPatchSchema.parse(patch),
+      ),
     ]);
     assert.ok(bound.status === 'applied', JSON.stringify(bound));
     bindings = [...bound.permissionBindings];

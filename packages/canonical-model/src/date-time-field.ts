@@ -600,6 +600,9 @@ export function dateTimeConsumerRefusal(
     }
     if (value && typeof value === 'object') {
       const node = value as Json;
+      // One key and ancestor stack, pushed and popped around each child,
+      // rather than two fresh copies per node visited.
+      ancestors.push(node);
       for (const [key, child] of Object.entries(node)) {
         if (
           key === 'calendar' &&
@@ -608,8 +611,11 @@ export function dateTimeConsumerRefusal(
           node.lifecycle === 'retired'
         )
           continue;
-        walk(child, [...keys, key], [...ancestors, node]);
+        keys.push(key);
+        walk(child, keys, ancestors);
+        keys.pop();
       }
+      ancestors.pop();
     }
   };
   walk(def, [], []);

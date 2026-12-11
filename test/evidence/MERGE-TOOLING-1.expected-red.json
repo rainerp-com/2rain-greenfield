@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "packet": "MERGE-TOOLING-1",
+  "entries": [
+    {
+      "name": "regen-shared-misordered-unit-list",
+      "claim": "A hand-misordered package.json test:unit list is refused by regen-shared --check and the unit gate.",
+      "file": "package.json",
+      "original": "stdout test/unit/apply-split-digests.test.ts test/unit/billing-binding-customize.test.ts ",
+      "replacement": "stdout test/unit/billing-binding-customize.test.ts test/unit/apply-split-digests.test.ts ",
+      "test": {
+        "files": ["test/unit/regen-shared.test.ts"],
+        "namePattern": "^the committed tree is what regen-shared generates$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/regen-shared.test.ts",
+          "name": "the committed tree is what regen-shared generates",
+          "expected": "shared derived values are stale: run node scripts/regen-shared\\.mjs"
+        }
+      ]
+    }
+  ]
+}

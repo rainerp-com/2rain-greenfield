@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "FAB-GAPS-2",
+  "entries": [
+    {
+      "name": "division-rounds-half-away",
+      "claim": "A quotient is rounded once, half away from zero, to its declared places; a truncating division would store a silently wrong amount (16.66 for 50.00 / 3, -0.12 for -1 / 8).",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "  if ((n % d) * 2n >= d) quotient += 1n;\n  return { coefficient: negative ? -quotient : quotient, scale };",
+      "replacement": "  if (false && (n % d) * 2n >= d) quotient += 1n;\n  return { coefficient: negative ? -quotient : quotient, scale };",
+      "test": {
+        "files": ["test/unit/fab-gaps-2.test.ts"],
+        "namePattern": "a quotient is exact and rounded once, half away from zero, to its declared places"
+      },
+      "kills": [
+        {
+          "file": "test/unit/fab-gaps-2.test.ts",
+          "name": "a quotient is exact and rounded once, half away from zero, to its declared places",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "division-by-zero-is-empty",
+      "claim": "A zero divisor leaves the derived value empty; without the guard the write fails with a division-by-zero error instead of saving.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "  if (right.coefficient === 0n) return null;",
+      "replacement": "  if (false && right.coefficient === 0n) return null;",
+      "test": {
+        "files": ["test/unit/fab-gaps-2.test.ts"],
+        "namePattern": "a zero divisor leaves the value empty, never an error or an infinity"
+      },
+      "kills": [
+        {
+          "file": "test/unit/fab-gaps-2.test.ts",
+          "name": "a zero divisor leaves the value empty, never an error or an infinity",
+          "expected": "Division by zero"
+        }
+      ]
+    },
+    {
+      "name": "division-takes-its-rung",
+      "claim": "A release that divides takes operation reader rung 107, so a runtime that cannot read a quotient refuses the release instead of serving it.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "  if (declaresDivision(revision)) declared.push(DIVISION_OPERATION_READER);",
+      "replacement": "  if (false && declaresDivision(revision)) declared.push(DIVISION_OPERATION_READER);",
+      "test": {
+        "files": ["test/unit/fab-gaps-2.test.ts"],
+        "namePattern": "a release that divides takes the division rung"
+      },
+      "kills": [
+        {
+          "file": "test/unit/fab-gaps-2.test.ts",
+          "name": "a release that divides takes the division rung; one that does not keeps its floor",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "money-divided-by-money-is-a-number",
+      "claim": "Money divided by money of the same currency is a plain number; keeping the currency would show a ratio as an amount of money.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "        : 'A number or quantity cannot be divided by money.';\n    currency = null;",
+      "replacement": "        : 'A number or quantity cannot be divided by money.';\n    currency = left.currency;",
+      "test": {
+        "files": ["test/unit/fab-gaps-2.test.ts"],
+        "namePattern": "money and units"
+      },
+      "kills": [
+        {
+          "file": "test/unit/fab-gaps-2.test.ts",
+          "name": "money and units: money / money is a number, money / number is money, a number cannot be divided by money",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "decide-link-locks-lineless-record",
+      "claim": "A decide link on a record with no line table locks the record to its first state, so an approved version cannot be edited after the customer decides.",
+      "file": "packages/customization/src/apply/document.ts",
+      "original": "  update.precondition = statePrecondition(",
+      "replacement": "  void statePrecondition;\n  update.precondition ??= undefined && statePrecondition(",
+      "test": {
+        "files": ["test/unit/fab-gaps-2.test.ts"],
+        "namePattern": "a decide link on a record with no line table locks the record"
+      },
+      "kills": [
+        {
+          "file": "test/unit/fab-gaps-2.test.ts",
+          "name": "a decide link on a record with no line table locks the record to its first state, as the compiler requires",
+          "expected": "Cannot read properties of undefined"
+        }
+      ]
+    },
+    {
+      "name": "nested-quotient-keeps-the-multiplier-places",
+      "claim": "A division inside x 100 keeps the value's places plus two; at six places earned 4937.99 / planned 40000 x 100 stores 12.35 instead of 12.34 (rounded twice).",
+      "file": "packages/customization/src/apply/derived-value.ts",
+      "original": "(top ? ownScale : nestedScale)",
+      "replacement": "(top ? ownScale : DEFAULT_NESTED_QUOTIENT_SCALE)",
+      "test": {
+        "files": ["test/unit/fab-gaps-2.test.ts"],
+        "namePattern": "earned / planned x 100 at 2 places is 12.34"
+      },
+      "kills": [
+        {
+          "file": "test/unit/fab-gaps-2.test.ts",
+          "name": "earned / planned x 100 at 2 places is 12.34 on the hand, drafter and form paths (6 places first would give 12.35)",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    }
+  ]
+}

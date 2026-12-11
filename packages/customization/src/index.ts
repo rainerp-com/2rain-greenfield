@@ -1,10 +1,12 @@
 export * from './upgrade-diagnostics.js';
+export * from './signature-consent.js';
 export { finalFormulaConflict } from './upgrade-replay.js';
 export * from './board-revision.js';
 export * from './calendar-revision.js';
 export * from './resource-rows-revision.js';
 export * from './booking-set.js';
 export * from './record-template-binding.js';
+export * from './document-template-draft.js';
 export * from './map-revision.js';
 export * from './layout-revision.js';
 export * from './apply.js';

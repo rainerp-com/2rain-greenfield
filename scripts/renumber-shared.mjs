@@ -144,9 +144,18 @@ export function readText(root, name) {
 /**
  * Replace every exact `from` with its `to` in one pass per file, so a chain
  * (a -> b while b -> c) can never compound. `boundary` keeps a stem from
- * matching inside a longer identifier. Returns the files written.
+ * matching inside a longer identifier. Returns the files written. A control
+ * (expected-red entry) on a non-migration file this rewrote has its `original`
+ * rewritten too, or a `check by hand` line is pushed to `notes`.
  */
-export function rewriteExact(root, files, replacements, boundary, moves = []) {
+export function rewriteExact(
+  root,
+  files,
+  replacements,
+  boundary,
+  moves = [],
+  notes = [],
+) {
   const keys = [...replacements.keys()].sort((a, b) => b.length - a.length);
   if (keys.length === 0) return [];
   const escaped = keys.map((key) =>
@@ -158,6 +167,10 @@ export function rewriteExact(root, files, replacements, boundary, moves = []) {
         'gu',
       )
     : new RegExp(`(${escaped.join('|')})`, 'gu');
+  const replace = (value) =>
+    value.replace(pattern, (whole, key) =>
+      whole.replace(key, replacements.get(key)),
+    );
   const written = [];
   for (const name of files) {
     // Only CI regenerates snapshots. A migration rename preserves its SQL blob.
@@ -196,7 +209,44 @@ export function rewriteExact(root, files, replacements, boundary, moves = []) {
       written.push(name);
     }
   }
+  checkControls(root, files, written, replace, notes);
   return written;
+}
+
+/** After the pass: a control whose target file moved must still find its `original`. */
+function checkControls(root, files, written, replace, notes) {
+  const moved = new Set(written);
+  for (const name of files) {
+    if (!/^test\/evidence\/[^/]+\.expected-red\.json$/u.test(name)) continue;
+    const text = readText(root, name);
+    if (text === undefined) continue;
+    const manifest = JSON.parse(text);
+    let changed = false;
+    for (const entry of manifest.entries) {
+      if (
+        typeof entry.original !== 'string' ||
+        entry.file.startsWith('db/migrations/') ||
+        !moved.has(entry.file)
+      )
+        continue;
+      const target = readText(root, entry.file) ?? '';
+      if (target.includes(entry.original)) continue;
+      const rewritten = replace(entry.original);
+      if (rewritten !== entry.original && target.includes(rewritten)) {
+        entry.original = rewritten;
+        if (typeof entry.replacement === 'string')
+          entry.replacement = replace(entry.replacement);
+        changed = true;
+      } else
+        notes.push(
+          `check by hand: ${name} control ${String(entry.name)} \`original\` is no longer found in ${entry.file}, which was rewritten`,
+        );
+    }
+    if (changed) {
+      writeFileSync(join(root, name), JSON.stringify(manifest, null, 2) + '\n');
+      if (!written.includes(name)) written.push(name);
+    }
+  }
 }
 
 export function parseArguments(argv) {
