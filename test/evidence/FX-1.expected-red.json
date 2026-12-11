@@ -470,7 +470,7 @@
         {
           "file": "test/postgres/ledger-home-amounts.test.ts",
           "name": "the conversion is exact at non-zero exponents (test currencies of 0 and 3 decimals)",
-          "expected": "XTA 100 at 0.0093 into CAD (exponent 2) is not the oracle's"
+          "expected": "XTA 100 at 0\\.0093 into CAD \\(exponent 2\\) is not the oracle's"
         }
       ]
     },
