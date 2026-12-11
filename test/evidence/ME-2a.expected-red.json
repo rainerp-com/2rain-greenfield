@@ -5,7 +5,7 @@
     {
       "name": "me2a-company-may-scope",
       "claim": "company_may permits a company-scoped membership in its own company only.",
-      "file": "db/migrations/0145_company_may.sql",
+      "file": "db/migrations/0149_company_may.sql",
       "original": "      AND (m.legal_entity_id IS NULL OR m.legal_entity_id = company)\n",
       "replacement": "      AND (m.legal_entity_id IS NULL OR m.legal_entity_id IS NOT NULL)\n",
       "test": {
@@ -28,7 +28,7 @@
     {
       "name": "me2a-company-may-revoked-membership",
       "claim": "company_may never permits through a revoked membership.",
-      "file": "db/migrations/0145_company_may.sql",
+      "file": "db/migrations/0149_company_may.sql",
       "original": "      AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL\n",
       "replacement": "      AND r.revoked_at IS NULL AND g.revoked_at IS NULL\n",
       "test": {
@@ -51,7 +51,7 @@
     {
       "name": "me2a-company-may-revoked-role",
       "claim": "company_may never permits through a revoked role.",
-      "file": "db/migrations/0145_company_may.sql",
+      "file": "db/migrations/0149_company_may.sql",
       "original": "      AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL\n",
       "replacement": "      AND m.revoked_at IS NULL AND g.revoked_at IS NULL\n",
       "test": {
@@ -74,7 +74,7 @@
     {
       "name": "me2a-company-may-revoked-grant",
       "claim": "company_may never permits through a revoked grant.",
-      "file": "db/migrations/0145_company_may.sql",
+      "file": "db/migrations/0149_company_may.sql",
       "original": "      AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL\n",
       "replacement": "      AND m.revoked_at IS NULL AND r.revoked_at IS NULL\n",
       "test": {
@@ -97,7 +97,7 @@
     {
       "name": "me2a-review-choices-bound-per-company",
       "claim": "Review choices are bounded per company, so one company's volume never pushes another company's choice out (finding 5).",
-      "file": "db/migrations/0146_company_walk_fixes.sql",
+      "file": "db/migrations/0150_company_walk_fixes.sql",
       "original": "        row_number() OVER (PARTITION BY r.company ORDER BY r.created_at DESC,r.id) AS n\n",
       "replacement": "        row_number() OVER (ORDER BY r.created_at DESC,r.id) AS n\n",
       "test": {
@@ -115,7 +115,7 @@
     {
       "name": "me2a-review-choices-membership-first",
       "claim": "A choice in a company the reviewer holds no live membership in is dropped before the list's bound (finding 5).",
-      "file": "db/migrations/0146_company_walk_fixes.sql",
+      "file": "db/migrations/0150_company_walk_fixes.sql",
       "original": "    WHERE c.company IS NULL OR EXISTS (SELECT FROM platform.current_policy_memberships m\n",
       "replacement": "    WHERE true OR EXISTS (SELECT FROM platform.current_policy_memberships m\n",
       "test": {
@@ -133,7 +133,7 @@
     {
       "name": "me2a-choices-reader-unbounded",
       "claim": "No company-kind choices reader bounds its rows across companies (finding 5).",
-      "file": "db/migrations/0146_company_walk_fixes.sql",
+      "file": "db/migrations/0150_company_walk_fixes.sql",
       "original": "  SELECT occurrence,company_id,created_at FROM platform.card_collections WHERE (tenant_id,environment_id)=(t,e) AND status='draft'\n",
       "replacement": "  SELECT occurrence,company_id,created_at FROM platform.card_collections WHERE (tenant_id,environment_id)=(t,e) AND status='draft' ORDER BY created_at DESC LIMIT 64\n",
       "test": {
@@ -151,7 +151,7 @@
     {
       "name": "me2a-own-open-entry-company",
       "claim": "The person's own open entries name a company only while the person holds a live membership there (finding 5).",
-      "file": "db/migrations/0146_company_walk_fixes.sql",
+      "file": "db/migrations/0150_company_walk_fixes.sql",
       "original": "            AND (m.legal_entity_id IS NULL OR m.legal_entity_id=h.company_id)) THEN h.company_id END,\n",
       "replacement": "            AND (m.legal_entity_id IS NULL OR m.legal_entity_id=h.company_id)) OR true THEN h.company_id END,\n",
       "test": {

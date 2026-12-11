@@ -30,7 +30,7 @@ FINDINGS
    Then word claim 4 as what is proved.
 
 2. The migration's comment states a proof that does not exist.
-   db/migrations/0145_company_may.sql:8-13 says the walk "proves this predicate equal to each of" eight
+   db/migrations/0149_company_may.sql:8-13 says the walk "proves this predicate equal to each of" eight
    definers: ledger_may, ledger_may_read, tax_granted, document_granted, booking_company_visible,
    address_company_access, card_may_operate, record_import_in_scope.
    test/postgres/company-access-walk.test.ts:142-146 compares the first four only. The record (claim 1) also
