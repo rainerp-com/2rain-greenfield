@@ -10,6 +10,7 @@ import {
   type TimeClockRulesChoices,
 } from './time-clock.js';
 import { workLogTargets, type WorkLogTarget } from './work-log.js';
+import { guardMoveTargets, type GuardMoveTarget } from './guard-move.js';
 import type { CustomizationPatch } from './patch.js';
 import {
   customerUploadTargets,
@@ -129,6 +130,11 @@ export interface TimeEntriesOffer {
 }
 
 export interface CustomizationTargets {
+  /**
+   * CROSS-RECORD-RULES §2.4: record types whose moves can wait for a linked
+   * record: their moves and their links to record types with stages.
+   */
+  readonly guardMoves?: readonly GuardMoveTarget[];
   /** WORK-LOG §5.3: record types that may carry a work log. */
   readonly workLogs?: readonly WorkLogTarget[];
   /** TIME-CLOCK: record types that may record time, and the rules in force. */
@@ -1232,6 +1238,7 @@ export function customizationTargets(definition: {
     ...(customerLinkTargets.length ? { customerLinkTargets } : {}),
     ...timeClockOffers(definition),
     ...workLogOffers(definition),
+    ...guardMoveOffers(definition),
     ...uploadTargets(definition),
     ...(documentTemplateTargets.length > 0 ? { documentTemplateTargets } : {}),
     ...(metricLists.length ? { metricLists } : {}),
@@ -1346,6 +1353,20 @@ function timeClockOffers(definition: unknown): {
         }
       : null,
   };
+}
+
+/** CROSS-RECORD-RULES §2.4: the moves that can wait, from the definition. */
+function guardMoveOffers(definition: unknown): {
+  guardMoves?: readonly GuardMoveTarget[];
+} {
+  try {
+    const offered = guardMoveTargets(
+      definition as Parameters<typeof guardMoveTargets>[0],
+    );
+    return offered.length ? { guardMoves: offered } : {};
+  } catch {
+    return {};
+  }
 }
 
 /** WORK-LOG §5.3: the Customize entries for a work log, from the definition. */

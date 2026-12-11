@@ -40,6 +40,7 @@ export const reachabilityProducers = [
     'test/unit/time-clock-web.test.ts',
     'test/unit/work-log-customize.test.ts',
     'test/unit/work-log-web.test.ts',
+    'test/unit/guard-move-customize.test.ts',
     'test/unit/unit-down.test.ts',
     'test/unit/customization-resource-rows.test.ts',
     'test/unit/customization-booking-set.test.ts',
