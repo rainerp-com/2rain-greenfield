@@ -46,7 +46,7 @@ clock, such as 07:00 or 17:30." It has no date and no time zone and is never con
 
 ## Gates
 - Local (Node 22.23.5): typecheck clean; eslint and prettier clean on changed files; `test/unit/logical-field.test.ts`
-  31/31; `test:unit` UNITRESULT; expected-red 4/4 reproduced and restored; `rental-customize-discovery` RENTALRESULT.
+  31/31; `test:unit` 1423/1424 (the one red was `record-import-task` "import controls…", tree not frozen while I edited the record; it passes on the committed tree); expected-red 4/4 reproduced and restored; `rental-customize-discovery` 51/51 (limit unchanged).
 - PostgreSQL (sandbox recipe): `test/postgres/time-of-day-field.test.ts` 1/1 (113 s).
 - Architecture: shard budget and hygiene green; the matrix-lock test fails locally only because there is no docker.
 - Full CI: pending (integration train).
