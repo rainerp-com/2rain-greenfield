@@ -453,7 +453,7 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     since: '2026-12-11',
     owner: 'BOM-6b PLAN-READ',
     reason:
-      'BOM-5 lands the member through the Customize screen and by hand; the choice draft over listed record types with lines, their Item links, number fields and lifecycle states comes with the planner that reads flows, so the model never names an ID it was not offered (design §8).',
+      'BOM-5 lands the member applied by hand (the typed change through the Customize service; the Customize screen has no form for it and only names it in the change list); its form and the choice draft over listed record types with lines, their Item links, number fields and lifecycle states come with the planner that reads flows, so the model never names an ID it was not offered (design §8).',
   },
   addTimeEntries: {
     since: '2026-12-08',

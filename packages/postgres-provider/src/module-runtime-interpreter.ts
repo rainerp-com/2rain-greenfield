@@ -9145,6 +9145,7 @@ function listSupplyPlan(
     entity: covering,
     matchColumn: toLine.relationColumn.physicalName,
     quantityColumn: null,
+    floored: false,
   });
   const item = column(
     lines,
@@ -9300,6 +9301,7 @@ function listSupplyFromSql(
                    entity: supply.coverage.entity,
                    matchColumn: supply.coverage.lineColumn,
                    quantityColumn: null,
+                   floored: false,
                  },
                  cover,
                  held,
@@ -9464,6 +9466,12 @@ interface FigureRowsPlan {
    */
   readonly matchColumn: string;
   readonly quantityColumn: string | null;
+  /**
+   * BOM-5: rows matched through a link are lines built in Customize, whose
+   * numbers carry no minimum -- each is read never below zero, so a negative
+   * correction line cannot cancel another line's open demand or supply.
+   */
+  readonly floored: boolean;
 }
 
 interface FigureWithinPlan {
@@ -9646,6 +9654,7 @@ function figurePartsPlanner(
     };
     return Object.freeze({
       entity: target,
+      floored: matchThrough === 'relation',
       matchColumn:
         matchThrough === 'relation'
           ? linked()
@@ -10057,8 +10066,12 @@ function figureSumSql(
   readScope: VerifiedLegalEntityReadScope | null,
   values: unknown[],
 ): string {
+  // BOM-5: a line built in Customize counts never below zero, and what it
+  // records as done never adds to what remains.
   const quantity = sum.rows.quantityColumn
-    ? qualified(aliases.rows, sum.rows.quantityColumn)
+    ? sum.rows.floored
+      ? `greatest(${qualified(aliases.rows, sum.rows.quantityColumn)}, 0)`
+      : qualified(aliases.rows, sum.rows.quantityColumn)
     : null;
   const related = sum.related
     ? figureRelatedTotalSql(
@@ -10070,7 +10083,7 @@ function figureSumSql(
         values,
       )
     : sum.settledColumn
-      ? `coalesce(${qualified(aliases.rows, sum.settledColumn)}, 0)`
+      ? `greatest(coalesce(${qualified(aliases.rows, sum.settledColumn)}, 0), 0)`
       : null;
   const term =
     sum.sum === 'rows'

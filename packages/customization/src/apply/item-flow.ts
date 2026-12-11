@@ -10,6 +10,12 @@
  * Everything is written on a copy and committed only when every check
  * passes. Apply says in a sentence what it refuses; the list statement, which
  * re-authorizes every figure query per request, stays the authority.
+ *
+ * Declaring a flow again for the same lines and direction changes that flow
+ * in place (its figure keeps its id), and a state a later `extendLifecycle`
+ * adds to the record joins every flow of that record when records can leave
+ * it (`joinItemFlowStates`): a record moved into it is never silently
+ * dropped from Committed or On order.
  */
 import {
   ITEM_FLOW_LIMIT,
@@ -42,6 +48,25 @@ const targetOf = (value: unknown): string | undefined =>
 const active = (row: Json | undefined): row is Json =>
   row !== undefined && row.lifecycle !== 'retired';
 
+/**
+ * A flow's figure id local. A label whose letters or digits are not all
+ * Latin (Japanese, Greek, ...) would lose them to `slug`, so two different
+ * names would share one id: such a label takes a short hash of itself.
+ */
+export function itemFlowSlug(label: string): string {
+  const base = slug(label);
+  const letters = label.normalize('NFKD').replace(/\p{M}/gu, '');
+  if (!/[^a-zA-Z0-9]/u.test(letters.replace(/[^\p{L}\p{N}]/gu, '')))
+    return base;
+  // FNV-1a, 32 bits: deterministic, and the same in every runtime.
+  let hash = 0x811c9dc5;
+  for (const unit of label.trim()) {
+    hash ^= unit.codePointAt(0)!;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `${base}_${hash.toString(16).padStart(8, '0')}`;
+}
+
 /** Refusal sentences, each said once here. */
 export const ITEM_FLOW_SENTENCES = Object.freeze({
   notCompanyOwned:
@@ -60,8 +85,10 @@ export const ITEM_FLOW_SENTENCES = Object.freeze({
     `Choose states of ${record} its lines count in: not its first state (a draft never counts) and not one it never leaves.`,
   lists:
     'Stock by item and the Buying worklist are not in this release, so there is nothing to count on.',
-  sameDirection: (lines: string, direction: string) =>
-    `${lines} already count as ${direction}. Change that setting instead of adding another, so no line is counted twice.`,
+  hiddenColumn: (list: string, column: string) =>
+    `${column} is hidden on ${list}. Show it again first: Committed and On order are placed and named beside Incoming and Open demand.`,
+  joinedTooMany: (record: string) =>
+    `Lines of ${record} count toward stock planning in at most 8 states; this new state would be the ninth. Declare the flow again with fewer states first.`,
   label: (label: string) =>
     `A flow named “${label}” already counts on the stock lists. Choose another name.`,
   tooMany: `The stock lists already count ${String(ITEM_FLOW_LIMIT)} flows; that is the most they read.`,
@@ -159,7 +186,7 @@ export function declareItemFlow(
 
   const work = structuredClone(authored);
   const surfaces = list(work, 'surfaces');
-  const flowSlug = slug(patch.label);
+  const flowSlug = itemFlowSlug(patch.label);
   for (const local of ITEM_FLOW_LISTS) {
     const surface = surfaces.find(
       (s) => s.surfaceId === `${namespace}:surface.${local}`,
@@ -179,30 +206,25 @@ export function declareItemFlow(
         (totals.find((t) => t.figureId === intoTotal)?.plus ?? []) as Json[]
       ).map((operand) => operand.figure),
     );
-    if (
-      existing.some(
-        (sum) =>
-          (sum.within as Json | undefined)?.relation === patch.lines &&
-          sameDirection.has(sum.figureId),
-      )
-    )
-      return invalid(
-        ITEM_FLOW_SENTENCES.sameDirection(
-          String(lineEntity.label),
-          patch.direction,
-        ),
-      );
-    if (existing.some((sum) => sum.figureId === ids.flow(flowSlug)))
+    // Declared again: the flow of these lines and this direction changes in
+    // place and keeps its figure id, so no line is ever counted twice.
+    const same = existing.find(
+      (sum) =>
+        (sum.within as Json | undefined)?.relation === patch.lines &&
+        sameDirection.has(sum.figureId),
+    );
+    if (!same && existing.some((sum) => sum.figureId === ids.flow(flowSlug)))
       return invalid(ITEM_FLOW_SENTENCES.label(patch.label));
-    if (existing.length >= ITEM_FLOW_LIMIT)
+    if (!same && existing.length >= ITEM_FLOW_LIMIT)
       return invalid(ITEM_FLOW_SENTENCES.tooMany);
-    addFlow(
+    const refused = addFlow(
+      surface!,
       target,
       figures,
       ids,
       local,
       {
-        figureId: ids.flow(flowSlug),
+        figureId: same ? same.figureId : ids.flow(flowSlug),
         rows: {
           query: {
             kind: 'queryReference',
@@ -228,7 +250,9 @@ export function declareItemFlow(
           : { sum: 'rows' }),
       },
       patch.direction,
+      same,
     );
+    if (refused) return refused;
   }
   for (const key of Object.keys(work)) authored[key] = work[key];
   return null;
@@ -242,16 +266,40 @@ export function declareItemFlow(
  * Committed, so Suggested and the bands judge what the flows count.
  */
 function addFlow(
+  surface: Json,
   target: Json,
   figures: Json,
   ids: ReturnType<typeof itemFlowFigureIds>,
   local: ItemFlowList,
   sum: Json,
   direction: 'demand' | 'supply',
-): void {
-  (figures.sums as Json[]).push(sum);
+  same: Json | undefined,
+): Outcome | null {
+  const sums = figures.sums as Json[];
+  if (same) {
+    sums[sums.indexOf(same)] = sum;
+    return null;
+  }
+  sums.push(sum);
   const totals = (figures.totals ??= []) as Json[];
   if (!totals.some((total) => total.figureId === ids.committed)) {
+    // A person may have hidden Incoming or Open demand (arrangeLayout):
+    // Committed and On order would have nowhere to stand, so say which.
+    const columns = target.columns as Json[];
+    const column = (name: string) =>
+      columns.find(
+        (c) =>
+          c.columnId ===
+          `${ids.committed.split(':')[0]}:list_column.${local}_${name}`,
+      );
+    for (const [name, shipped] of [
+      ['incoming', 'Incoming'],
+      ['open_demand', 'Open demand'],
+    ] as const)
+      if (!column(name))
+        return invalid(
+          ITEM_FLOW_SENTENCES.hiddenColumn(String(surface.label), shipped),
+        );
     const projectedAt = totals.findIndex(
       (total) => total.figureId === ids.projected,
     );
@@ -269,16 +317,12 @@ function addFlow(
     projected.plus = [{ figure: ids.usable }, { figure: ids.onOrder }];
     projected.minus = [{ figure: ids.committed }];
     // The columns: purchase and sales orders keep their figures under the
-    // names they now are, beside what they add into.
-    const columns = target.columns as Json[];
-    const column = (name: string) =>
-      columns.find(
-        (c) =>
-          c.columnId ===
-          `${ids.committed.split(':')[0]}:list_column.${local}_${name}`,
-      );
-    column('incoming')!.label = 'Purchase orders';
-    column('open_demand')!.label = 'Sales orders';
+    // names they now are, beside what they add into -- unless a person
+    // already named them in their own words, which stay.
+    const incoming = column('incoming')!;
+    const openDemand = column('open_demand')!;
+    if (incoming.label === 'Incoming') incoming.label = 'Purchase orders';
+    if (openDemand.label === 'Open demand') openDemand.label = 'Sales orders';
     const priority = Math.max(...columns.map((c) => Number(c.priority))) + 1;
     const shown = (
       name: string,
@@ -294,10 +338,14 @@ function addFlow(
       priority: rank,
       sortable: false,
     });
-    const after = (name: string) => Number(column(name)!.orderKey) + 5;
     columns.push(
-      shown('on_order', 'On order', after('incoming'), priority),
-      shown('committed', 'Committed', after('open_demand'), priority + 1),
+      shown('on_order', 'On order', Number(incoming.orderKey) + 5, priority),
+      shown(
+        'committed',
+        'Committed',
+        Number(openDemand.orderKey) + 5,
+        priority + 1,
+      ),
     );
     columns.sort((a, b) => Number(a.orderKey) - Number(b.orderKey));
   }
@@ -306,4 +354,51 @@ function addFlow(
       total.figureId === (direction === 'demand' ? ids.committed : ids.onOrder),
   )!;
   (into.plus as Json[]).push({ figure: sum.figureId });
+  return null;
+}
+
+/**
+ * `extendLifecycle` added `added` to `machine`: each one records can leave
+ * (not terminal) joins the counted states of every flow of that record, on
+ * both Lists, so a record moved into it stays in Committed or On order. A
+ * state records cannot leave is done, and is not counted.
+ */
+export function joinItemFlowStates(
+  authored: Json,
+  machine: Json,
+  added: readonly string[],
+): Outcome | null {
+  const namespace = namespaceOf(authored);
+  const stateFieldId = `${namespace}:derived_state_field.${String(machine.machineId).split(':')[1]}`;
+  const joining = ((machine.states ?? []) as Json[])
+    .filter((state) => added.includes(String(state.stateId)))
+    .filter((state) => state.terminal !== true)
+    .map((state) => String(state.stateId));
+  if (joining.length === 0) return null;
+  const record = list(authored, 'entities').find(
+    (e) => e.entityId === targetOf(machine.entity),
+  );
+  for (const local of ITEM_FLOW_LISTS) {
+    const surface = list(authored, 'surfaces').find(
+      (s) => s.surfaceId === `${namespace}:surface.${local}`,
+    );
+    const figures = (surface?.list as Json | undefined)?.figures as
+      Json | undefined;
+    if (!figures) continue;
+    for (const sum of flowsOn(figures, itemFlowFigureIds(namespace, local))) {
+      const within = sum.within as Json | undefined;
+      if (within?.field !== stateFieldId) continue;
+      const values = within.values as string[];
+      const next = [
+        ...values,
+        ...joining.filter((stateId) => !values.includes(stateId)),
+      ];
+      if (next.length > 8)
+        return invalid(
+          ITEM_FLOW_SENTENCES.joinedTooMany(String(record?.label ?? '')),
+        );
+      within.values = next;
+    }
+  }
+  return null;
 }

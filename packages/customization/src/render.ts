@@ -2195,14 +2195,18 @@ function lineStockDraftOf(
 /** One paragraph per newly declared "Lines take stock" (design §4.2). */
 /** One sentence per flow the release adds to the stock Lists (BOM-5). */
 function itemFlowSentences(from: DiffDefinition, to: DiffDefinition): string[] {
-  const before = new Set(itemFlowsOf(from).map((flow) => flow.figureId));
+  // A flow declared again, or joined by a new state, keeps its figure id:
+  // said as what it now counts.
+  const before = new Map(
+    itemFlowsOf(from).map((flow) => [flow.figureId, JSON.stringify(flow)]),
+  );
   const label = (entityId: string) =>
     String(
       to.entities.find((entity) => entity.entityId === entityId)?.label ??
         entityId,
     );
   return itemFlowsOf(to)
-    .filter((flow) => !before.has(flow.figureId))
+    .filter((flow) => before.get(flow.figureId) !== JSON.stringify(flow))
     .map((flow) => {
       const parent = (to.relations ?? []).find(
         (r) => r.relationId === flow.parentRelationId,
@@ -2214,7 +2218,8 @@ function itemFlowSentences(from: DiffDefinition, to: DiffDefinition): string[] {
         .filter((state) => flow.states.includes(String(state.stateId)))
         .map((state) => `“${String(state.label)}”`)
         .join(', ');
-      return `${lines} of "${record}" count toward stock planning as ${flow.direction === 'demand' ? 'demand (Committed)' : 'supply (On order)'} on Stock by item and the Buying worklist while the ${record.toLowerCase()} is ${states}${flow.settledFieldId ? ', less what each line records as done' : ''}.`;
+      const now = before.has(flow.figureId) ? 'now count' : 'count';
+      return `${lines} of "${record}" ${now} toward stock planning as ${flow.direction === 'demand' ? 'demand (Committed)' : 'supply (On order)'} on Stock by item and the Buying worklist while the ${record.toLowerCase()} is ${states}${flow.settledFieldId ? ', less what each line records as done' : ''}.`;
     });
 }
 

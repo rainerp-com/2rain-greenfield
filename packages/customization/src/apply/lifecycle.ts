@@ -5,6 +5,7 @@
 import { MAXIMUM_LIFECYCLE_STATES } from '@north-star/canonical-model';
 import { lineStockMintedEntities } from '../../../canonical-model/src/line-stock.js';
 import { ownerBookingsIds } from '../booking-slot.js';
+import { joinItemFlowStates } from './item-flow.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { MAXIMUM_LIFECYCLE_TRANSITIONS, unsupported } from '../patch.js';
 import {
@@ -213,6 +214,13 @@ export function extendLifecycle(
     state.terminal = !transitions.some(
       (transition) => (transition.fromState as Json).targetId === state.stateId,
     );
+  // BOM-5: a new state records can leave joins the record's item flows.
+  const joined = joinItemFlowStates(
+    authored,
+    machine,
+    newSlugs.map((name) => stateIdOf.get(name)!),
+  );
+  if (joined) return joined;
   if (lineHeader) {
     lineLifecycleSurface(
       authored,
