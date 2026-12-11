@@ -835,7 +835,13 @@ test(FORM_FILL_TEST, { timeout: 1_200_000 }, async (t) => {
             'SELECT owner_scope FROM platform.document_upload_staging WHERE upload_id = $1',
             [named.body.stageId],
           );
-          assert.equal(scope.rows[0]?.owner_scope, company);
+          // The storage floor admits any company the operation's grant
+          // covers, so the route is the one company guard here.
+          assert.equal(
+            scope.rows[0]?.owner_scope,
+            company,
+            'the fill took the company the request named instead of the page’s',
+          );
           const run = await start([named.body.stageId!], app.baseUrl, target);
           assert.equal(run.status, 200, run.text);
           assert.deepEqual(run.events[0]?.fieldIds, buttonFields(html));
