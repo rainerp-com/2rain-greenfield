@@ -121,6 +121,7 @@ export const reachabilityProducers = [
     'test/unit/record-writer-request-key.test.ts',
     'test/unit/remerge-packet.test.ts',
     'test/unit/rental-customize-discovery.test.ts',
+    'test/unit/dist-discovery.test.ts',
     'test/unit/fab-project-discovery.test.ts',
     'test/unit/fab-gaps-2.test.ts',
     'test/unit/request-work-meter.test.ts',
