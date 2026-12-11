@@ -2602,6 +2602,10 @@ async function submitSurfaceRuntimeIntentInContext(
         'lineFill.stalePreview': 'The records changed. Review the lines again.',
         'lineFill.targetNotEmpty':
           'This fill already has live lines on the record.',
+        'lineFill.sourceAlreadyFilled':
+          'These lines were already added from this source. Remove them first, or add again after the source changes.',
+        'lineFill.unknownSourceFilled':
+          'This record has lines from an earlier fill that did not record its source. Remove the lines that fill added first.',
         'lineFill.stateRefused':
           'The record is no longer in an editable state.',
         'lineFill.roundsToZero': 'A nonzero quantity would round to zero.',

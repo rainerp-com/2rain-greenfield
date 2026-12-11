@@ -96,6 +96,9 @@ export const DRAFTER_SELECTION_SCHEMAS = {
       .min(1)
       .max(24),
     states: z.array(id).min(1).max(12),
+    // BOM-2: add after existing lines; round up to whole units.
+    append: z.boolean().optional(),
+    roundUp: z.boolean().optional(),
   }),
   addReportRevision: z.strictObject({
     kind: z.literal('addReportRevision'),
@@ -330,7 +333,7 @@ export const DRAFTER_KINDS = {
   declareLineFill: {
     input: DRAFTER_SELECTION_SCHEMAS.declareLineFill,
     guidance:
-      "Fill a record's lines from the lines of the record one of its links names, multiplied by a quantity: a work order from its parts list, a quote from a kit, a job from a template. Choose one listed line fill offer (its link, lines and source lines), the quantity field, optionally the batch field (how many one source makes), the fields to copy (multiply: true only for a listed number) and the states where the button is offered. A person reviews the lines before they are added; the copy does not follow later changes to the source.",
+      "Fill a record's lines from the lines of the record one of its links names, multiplied by a quantity: a work order from its parts list, a quote from a kit, a job from a template. Choose one listed line fill offer (its link, lines and source lines), the quantity field, optionally the batch field (how many one source makes), the fields to copy (multiply: true only for a listed number) and the states where the button is offered. append: true adds after the lines a record already has (the same source once until it changes); roundUp: true rounds multiplied numbers up to whole units (bolts, sheets). A person reviews the lines before they are added; the copy does not follow later changes to the source.",
   },
   addValidation: {
     input: DRAFTER_SELECTION_SCHEMAS.addValidation,

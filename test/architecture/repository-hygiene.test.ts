@@ -105,6 +105,7 @@ const suiteDefinitions = [
       'test/unit/learn-guide.test.ts',
       'test/unit/learn-tour.test.ts',
       'test/unit/ledger-report.test.ts',
+      'test/unit/line-fill-append.test.ts',
       'test/unit/line-fill-member.test.ts',
       'test/unit/line-fill.test.ts',
       'test/unit/line-logical-field.test.ts',
