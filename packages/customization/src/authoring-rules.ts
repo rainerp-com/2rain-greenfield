@@ -104,6 +104,7 @@ export const AUTHORING_RULES: Readonly<
   ],
   CUSTOMIZE_STRUCTURE_INVALID: [
     'declareStructure lets the lines of a company-owned record type you built name another record of the same type: a lines table, an optional link on the lines to that same record type (add it with addLink first), and a number field on the lines for the quantity; batch, item, makes, isDefault and explode are optional. Leave rollUp out for now.',
+  ],
   CUSTOMIZE_ITEM_FLOW_INVALID: [
     'declareItemFlow makes the lines of a company-owned record type you built count toward stock planning, as demand (Committed) or supply (On order) on Stock by item and the Buying worklist: a lines table, a line link to an Item, a number field for the quantity, optionally a number field for what is already done, and the states of the record in which its lines count -- never its first state and never one it cannot leave. One flow per lines table and direction, at most four.',
   ],
