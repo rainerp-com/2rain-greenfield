@@ -363,7 +363,8 @@ const STEPS: readonly Step[] = [
   { id: 'L15 price per stop and per zone pair / weight break (a lookup table)', kind: 'none exists', drafter: false, expect: 'unsupported',
     text: 'This version does not support patch kind "addRateTable".',
     build: () => ({ kind: 'addRateTable', entity: ent('shipment') }) },
-  { id: 'L16 quote document template (delivery receipt / quote)', kind: 'addDocumentTemplateRevision', drafter: false, expect: 'accepted', text: '',
+  // TRAIN-4 re-record (DRAFTER-COVERAGE-S1, TRAIN-3): the drafter now covers addDocumentTemplateRevision.
+  { id: 'L16 quote document template (delivery receipt / quote)', kind: 'addDocumentTemplateRevision', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'addDocumentTemplateRevision', schemaVersion: 'northstar.document-template-revision/v1', templateId, revisionId, previousRevisionId: null, entityId: ent('shipment'), label: 'Delivery receipt', documentKind: 'quote', headerQueryId: `${NS}:query.custom_shipment_get`, identityFieldId: fld('shipment_name'), currencyFieldId: null, format: { locale: 'en-CA', timeZone: 'America/Edmonton', currency: 'CAD', dateStyle: 'medium', numberGrouping: true, pageSize: 'LETTER' }, layout: [{ kind: 'heading', text: 'Delivery receipt' }, { kind: 'field', label: 'Reference', fieldId: fld('shipment_name') }], pageNumbers: true }) },
   { id: 'L17 customer tracking link (view) on the shipment', kind: 'declareCustomerLink (view)', drafter: true, expect: 'accepted', text: '',
     build: () => ({ ...linkBase, purpose: { kind: 'view', ...linkPurpose } }) },
@@ -431,8 +432,9 @@ const STEPS: readonly Step[] = [
   { id: 'L30 driver availability and days off (shifts / availability windows)', kind: 'none exists', drafter: false, expect: 'unsupported',
     text: 'This version does not support patch kind "declareAvailability".',
     build: () => ({ kind: 'declareAvailability', target: PARTY }) },
-  { id: 'L31 a timeline of trips grouped by driver, drag to reassign', kind: 'none exists', drafter: false, expect: 'unsupported',
-    text: 'This version does not support patch kind "addTimelineViewRevision".',
+  // TRAIN-4 re-record (TIMELINE-VIEW-S1): addTimelineViewRevision exists and is drafted; this placeholder shape is now refused as invalid.
+  { id: 'L31 a timeline of trips grouped by driver, drag to reassign', kind: 'addTimelineViewRevision', drafter: true, expect: 'invalid',
+    text: 'revisionId: Invalid input: expected string, received undefined | predecessor: Invalid input: expected string, received undefined | body: Invalid input: expected object, received undefined | resultDigest: Invalid input: expected string, received undefined | schemaVersion: Invalid input: expected "v6" | version: Invalid input: expected 1 | surfaceId: Invalid input: expected string, received undefined | label: Invalid input: expected string, received undefined | lifecycle: Invalid option: expected one of "active"|"retired" | Unrecognized key: "entity"',
     build: () => ({ kind: 'addTimelineViewRevision', entity: ent('trip') }) },
   // ---- 4. Stops in order, windows, map ------------------------------------
   { id: 'L32 stop record: trip, shipment, place, sequence, window, arrived / departed, address', kind: 'addRecordType + addLink + addDateTimeField + addAddressField', drafter: true, expect: 'accepted', text: '',
