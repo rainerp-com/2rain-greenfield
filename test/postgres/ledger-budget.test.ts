@@ -1,4 +1,4 @@
-// postgres-suite: postgres-64 (estimate 150 s)
+// postgres-suite: postgres-64 (estimate 120 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -293,7 +293,7 @@ test(
                     'succeeded',
                     `${write} on a ${label} budget was admitted`,
                   );
-                assert.equal((await lineRow(line))!.amount, '500');
+                assert.equal((await lineRow(line))!.amount, '500.00');
               };
               await attempts('Approved');
               ok(

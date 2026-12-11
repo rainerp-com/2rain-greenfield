@@ -36,6 +36,7 @@ const suiteDefinitions = [
       'test/unit/billing-binding-customize.test.ts',
       'test/unit/booking-slot-tracked.test.ts',
       'test/unit/booking-slot-ui.test.ts',
+      'test/unit/bookkeeping-budget.test.ts',
       'test/unit/calculated-display.test.ts',
       'test/unit/canonical-model/diagnostic-ordering.test.ts',
       'test/unit/canonical-model/disclosure-tier.test.ts',
