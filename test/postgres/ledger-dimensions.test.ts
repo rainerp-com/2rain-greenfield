@@ -792,7 +792,7 @@ test(
                   )
                 ).status,
                 'ledger.dimensionRole',
-                'a cash line carried a dimension',
+                'a cash line with a dimension was not refused as ledger.dimensionRole',
               );
               // Storage refuses an unsorted or five-member set on its own.
               for (const members of [

@@ -43,7 +43,7 @@
     },
     {
       "name": "me3a-void-members",
-      "claim": "A void never reads members->0 as the line's cost object: a class member there is refused as a cost object.",
+      "claim": "A void never reads members->0 as the line's cost object. Mutated, the writer reads the class member as a cost object and throws ledger.costObjectUnavailable: the control kills on that thrown refusal (the void cannot post), not on a bucket assertion.",
       "file": "db/migrations/0148_stock_books_receive.sql",
       "original": "ELSE north_star_internal.ledger_dimension_split(s.members) END",
       "replacement": "ELSE jsonb_build_object('costObject',s.members->0) END",
@@ -172,7 +172,7 @@
     },
     {
       "name": "me3a-dimension-role",
-      "claim": "Only an income or expense line on its own role carries a dimension (claim 2, ledger.dimensionRole).",
+      "claim": "Only an income or expense line on its own role carries a dimension, refused by name as ledger.dimensionRole (claim 2). With this check removed the 0102 trigger ledger_dimension_role_guard still refuses the line (as ledger.costObjectRole): the control reds on the answer code, not on an admitted line.",
       "file": "db/migrations/0148_stock_books_receive.sql",
       "original": "IF line ? 'dimensions' AND (acct.role_class NOT IN ('income','expense')",
       "replacement": "IF line ? 'dimensions' AND false AND (acct.role_class NOT IN ('income','expense')",
@@ -183,13 +183,13 @@
         {
           "file": "test/postgres/ledger-dimensions.test.ts",
           "name": "malformed member lists are refused by kind",
-          "expected": "a cash line carried a dimension"
+          "expected": "a cash line with a dimension was not refused as ledger.dimensionRole"
         }
       ]
     },
     {
       "name": "me3a-kind-entity",
-      "claim": "A member's entity must be its declared kind's entity (finding 3d).",
+      "claim": "A member's entity must be its declared kind's entity, refused by name as ledger.dimensionKind (finding 3d). Loosened, the keyed target read still refuses (ledger.dimensionUnavailable): the control reds on the answer code, not on an admitted member.",
       "file": "db/migrations/0148_stock_books_receive.sql",
       "original": "AND d->>'entityId'=member->>'entityId')",
       "replacement": "AND member->>'entityId' IS NOT NULL)",
