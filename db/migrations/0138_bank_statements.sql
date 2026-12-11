@@ -2,7 +2,8 @@
 -- amendments 15a-e, 16, 17): bank statement import and matching. Nothing here writes the
 -- journal. A bank account binds one active cash account of the company and one currency.
 -- A statement file is reserved by its digest, its original bytes are attached only by the
--- scanner login, and the statement and its lines are stored once, immutable. A person
+-- scanner login, and the statement and its lines are stored once, immutable. The file's
+-- currency (OFX CURDEF, or the one declared for a CSV) must be the bank account's own. A person
 -- confirms a match of one statement line to one or more journal lines on the bound account
 -- whose amounts sum exactly to the line, and may end it with a reason. A statement with no
 -- live match may be withdrawn (kept, marked with who, when and why) so its corrected file
