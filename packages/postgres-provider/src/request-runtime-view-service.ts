@@ -10,6 +10,10 @@ import {
   hasLedgerCostObjects,
   COST_OBJECT_QUERY_READER,
 } from '../../canonical-model/src/ledger-cost-object.js';
+import {
+  hasLedgerDimensions,
+  LEDGER_DIMENSION_QUERY_READER,
+} from '../../canonical-model/src/ledger-dimension.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { calendarBindingsProblem } from './calendar-admission.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
@@ -1418,6 +1422,9 @@ function definitionFromSnapshotRows(
     hasRecordInquiries(query.payload) ? RECORD_INQUIRY_QUERY_READER : 0,
     hasLedgerCostObjects(declarations.definition)
       ? COST_OBJECT_QUERY_READER
+      : 0,
+    hasLedgerDimensions(declarations.definition)
+      ? LEDGER_DIMENSION_QUERY_READER
       : 0,
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,

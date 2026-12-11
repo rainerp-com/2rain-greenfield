@@ -1,5 +1,6 @@
 import { stockAccountingProblem } from '../../canonical-model/src/stock-accounting.js';
 import { ledgerCostObjectCatalog } from '../../canonical-model/src/ledger-cost-object.js';
+import { ledgerDimensionCatalog } from '../../canonical-model/src/ledger-dimension.js';
 import { documentStockDependencies } from './document-stock-dependencies.js';
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
@@ -24,6 +25,18 @@ const record = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 const rows = (value: unknown, key: string): Record<string, unknown>[] =>
   record(value) && Array.isArray(value[key]) ? value[key].filter(record) : [];
+
+/** ME-3a: the released dimension catalog, classified by the pinned family rules. */
+export function ledgerDimensionCatalogOf(
+  revision: VersionedNormalizedApplicationPackage,
+) {
+  return ledgerDimensionCatalog(revision, (entityId) => {
+    const entity = revision.entities.find((e) => e.entityId === entityId);
+    const family =
+      entity && resolveLegalEntityFamily(revision.package.packageId, entity);
+    return family?.status === 'classified' ? family.classification : null;
+  });
+}
 
 /** A progress allocation may only follow a stored key scoped to the company on both ends. */
 export function storageRelationCarriesCompany(
@@ -169,7 +182,16 @@ export function documentPostingReleaseProblem(
       operationId: revision.package.packageId,
       reason: 'costObjectCatalog',
     };
-  if (declared.length === 0 && !costObjects) return undefined;
+  const dimensions = ledgerDimensionCatalogOf(revision);
+  if (
+    canonicalize(dimensions ?? null) !==
+    canonicalize((record(queries) && queries.ledgerDimensions) || null)
+  )
+    return {
+      operationId: revision.package.packageId,
+      reason: 'dimensionCatalog',
+    };
+  if (declared.length === 0 && !costObjects && !dimensions) return undefined;
   const entity = (id: string) =>
     revision.entities.find((e) => e.entityId === id);
   const owned = (id: string) => {
@@ -203,6 +225,28 @@ export function documentPostingReleaseProblem(
     return {
       operationId: revision.package.packageId,
       reason: 'costObjectRead',
+    };
+  // ME-3a: a company-owned kind is read in the entry company; a tenant-shared
+  // kind needs shared storage (no company column) and an unscoped get.
+  if (
+    dimensions &&
+    (new Set(dimensions.kinds.map((k) => k.entityId)).size !==
+      dimensions.kinds.length ||
+      dimensions.kinds.some(
+        (k) =>
+          !k.read?.labelFieldId ||
+          (k.shared
+            ? storage !== undefined &&
+              !rows(storage, 'entities').some(
+                (e) => e.entityId === k.entityId && !('legalEntity' in e),
+              )
+            : !owned(k.entityId)),
+      ) ||
+      dimensions.sources.some((s) => !s.read || !s.headerRead || !s.lineRead))
+  )
+    return {
+      operationId: revision.package.packageId,
+      reason: 'dimensionRead',
     };
   const storedRelation = (id: string) =>
     rows(storage, 'relations').find((r) => r.relationId === id);

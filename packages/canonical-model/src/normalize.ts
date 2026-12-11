@@ -584,6 +584,12 @@ function normalizeParsed(
         ),
       }),
     ...(authored.languageVersion === 'v6' &&
+      authored.ledgerDimensions && {
+        ledgerDimensions: [...authored.ledgerDimensions].sort((a, b) =>
+          compareCodeUnits(a.dimensionId, b.dimensionId),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
       authored.cardCollections && {
         cardCollections: [...authored.cardCollections].sort((a, b) =>
           compareCodeUnits(a.receiptEntityId, b.receiptEntityId),
