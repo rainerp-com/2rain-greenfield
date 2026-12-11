@@ -71,7 +71,7 @@ relieves the entire remaining book value. A full return restores the original
 allocation, including its rounding cent. The public moving-average read is
 labelled **Operational estimate** and may change after a receipt or bill.
 
-Partial and unknown coverage hold the whole posting with its reason. Negative
+Partial and unknown coverage hold the whole posting with its reason (_amended 2026-12-11 for gains only, INV D4, see below_). Negative
 coverage poisons the item across subsequent receipts and issues. Its hold stays
 visible until an explicit, authorized revaluation. X22 owes that operation and
 the corresponding journal entry. Previously confirmed costs remain immutable.

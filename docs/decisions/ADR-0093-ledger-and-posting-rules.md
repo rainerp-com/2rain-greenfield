@@ -125,7 +125,7 @@ New platform tables in `db/migrations` (number taken at merge per MIGRATION-RULE
   Its target entity ID and record UUID form the canonical `costObject` member in that company's immutable interned set.
   Income and expense lines admit the member. Empty optional links produce SQL NULL. An unreadable assignment refuses.
   The writer copies original sets on reversal. The counterparty column remains reserved and NULL.
-- **Money (owner door 1, ratified 2026-11-25).** Side plus a positive `bigint` count of the currency's own smallest
+- **Money (owner door 1, ratified 2026-11-25).** Side plus a positive `bigint` (*amended 2026-12-11, D1:* a home-only line carries 0, see the 2026-12-11 amendment) count of the currency's own smallest
   unit, its ISO 4217 minor-unit exponent (cents for CAD, USD and EUR; zero- and three-decimal currencies work the same
   way). Each line carries its currency, so the exponent is fixed by the currency through a pinned platform currency
   table; the line's currency must equal the entry's. A source amount finer than the currency's minor unit is never
@@ -448,13 +448,16 @@ progress and labour section. Ruling file: `docs/execution/rulings/2026-12-11-own
   X37 import row, annotated there). Partial settlement uses §4's cumulative form: released home through application
   k = floor(carried home × cumulative applied / item total), each release is the difference, the last takes the
   remainder. Period-end revaluation posts unrealised gain or loss as one `revaluation` entry per currency. Stock
-  cost pools stay per cost currency; conversion and revaluation never touch inventory or work in progress (ADR-0067's
+  cost pools stay per cost currency; *(ruling 2026-12-11, fix round 2, source wording INV-VALUATION read amendment 37:)* revaluation never touches inventory or work in progress, until FX-1 lands; the earlier words "conversion and" are withdrawn (ADR-0067's
   "no FX or cross-currency total" stands, annotated there). Plan §2.3's "multi-currency" launch exclusion is amended
   to match.
 - **What changes in §4 and §9 (door 1's form is kept, its positivity is widened).** Two entry kinds are added:
   `exchange` (realised) and `revaluation` (unrealised). A home-only line (the one rounding line, and the gain or loss
   lines of `exchange` and `revaluation` entries) carries transaction amount 0 and its money in the home amount; no
-  other line may carry 0, and every other line's amount stays positive. §4's kind list, line amount, money and storage
+  other line may carry 0, and every other line's amount stays positive. *(Ruling 2026-12-11, fix round 2, one rule:)*
+  every posted line carries a nonzero home amount; a zero transaction-currency amount is allowed only on exchange
+  lines (realised or unrealised gain or loss, wherever they appear, including as a line of the settling entry),
+  revaluation lines and rounding lines. This reconciles the Conversion bullet's "as a line of the settling entry". §4's kind list, line amount, money and storage
   invariant bullets and §9's Double entry row are annotated inline to match. Door 1's whole-number minor-unit amount
   with a separate side marker, one currency per entry and the append-only kernel are unchanged.
 - **Work in progress and labour (INV-VALUATION; extends the 2026-11-29 amendment, which covered inventory value and
@@ -475,7 +478,7 @@ progress and labour section. Ruling file: `docs/execution/rulings/2026-12-11-own
   average cost), D5's split for stock still on hand (variance or stock), D7 (how completion relieves work in progress:
   the design recommends proportional to the remaining planned quantity, the last completion or close taking the rest,
   a residual with nothing completed to production variance), D8 (no overhead in v1; labour rate wage-only or
-  burdened), and where each new role sits on the P&L. The recommendations are the build default until answered.
+  burdened), and where each new role sits on the P&L. *(Added 2026-12-11, fix round 2; GL-CLOSE-FX, also open:* D2 (rate for GST/HST on foreign invoices), D3 (P&L placement), D4 (which balances are revalued), D6 (revalue-and-reverse, tax on unrealised gains), D7 (year end).) The recommendations are the build default until answered.
 - **Not ratified by this amendment:** the permanent names of the new roles (purchase price variance, work in
   progress, labour applied, production variance, inventory adjustment, and the exchange gain and loss roles). Door 2
   stands; the owner ratifies the LEDGER-STARTER-3 table separately, and nothing that depends on an unratified role

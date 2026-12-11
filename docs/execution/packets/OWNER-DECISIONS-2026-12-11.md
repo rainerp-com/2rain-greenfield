@@ -1,6 +1,6 @@
 # OWNER-DECISIONS-2026-12-11 — ADR and plan amendments for the owner's 2026-12-11 decisions
 
-Status: AMENDED (fix round done; rides a train)
+Status: AMENDED (fix round 2 done)
 CI tier: docs
 Docs only: no code, no migration · Critical paths touched: none · stops: none. Branched from `origin/packet/TRAIN-3`.
 
