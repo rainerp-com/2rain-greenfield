@@ -39,6 +39,7 @@ import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
 import { timeClockChangeSentences } from './time-clock.js';
 import { workLogChangeSentences } from './work-log.js';
 import { workScheduleChangeSentences } from './work-schedule.js';
+import { bookingStatesChangeSentences } from './booking-states.js';
 import {
   currencyHolderEntity,
   deriveLogicalFieldBindings,
@@ -514,6 +515,9 @@ export function renderReleaseDiff(input: {
   for (const sentence of workLogChangeSentences(from, to)) lines.push(sentence);
   // SHIFTS slice 1: shift patterns and schedule blocks.
   for (const sentence of workScheduleChangeSentences(from, to))
+    lines.push(sentence);
+  // BOOKING-SLOT-UI slice 3: when each booking role may be booked.
+  for (const sentence of bookingStatesChangeSentences(from, to))
     lines.push(sentence);
   for (const plan of from.billingPlans ?? [])
     if (!to.billingPlans?.some((p) => sameVersion(p, plan)))

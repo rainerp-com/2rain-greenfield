@@ -18,6 +18,10 @@ import {
   DIVISION_OPERATION_READER,
 } from './derived-division.js';
 import {
+  BOOKING_STATE_LIMIT_OPERATION_READER,
+  hasBookingStateLimit,
+} from './booking.js';
+import {
   declaresLinkedSteps,
   LINKED_STEP_OPERATION_READER,
   LINKED_STEP_RETURN_OPERATION_READER,
@@ -101,5 +105,9 @@ export function postingOperationReaderFloors(
   // LINKED-STEP S2: a runtime below rung 108 would refuse a Return step.
   if (declaresLinkedReturn(revision))
     declared.push(LINKED_STEP_RETURN_OPERATION_READER);
+  // BOOKING-SLOT-UI slice 3: a runtime below rung 109 would ignore a
+  // booking state limit (§2.1 reader floor 3).
+  if (hasBookingStateLimit(revision))
+    declared.push(BOOKING_STATE_LIMIT_OPERATION_READER);
   return declared.length ? [Math.max(...declared, ...floors)] : floors;
 }

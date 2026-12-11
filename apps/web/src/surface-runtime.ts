@@ -61,8 +61,13 @@ import {
   canonicalDecimal,
   compositionValueResolver,
   recordDisplayName,
+  allowedStates,
   type CompositionData,
 } from './surface-composition.js';
+import {
+  bookingRefusal,
+  refusalCode,
+} from '../../../packages/runtime/src/refusal-sentences.js';
 import {
   workspaceList,
   workspaceSearch,
@@ -6473,22 +6478,52 @@ async function bookingSetTask(
     const args = (
       d.b.operation === 'hold' ? ExactSetHoldInput : ExactSetChangeInput
     ).parse(JSON.parse(s.prepared));
-    const answer = await gateways.operationGateway.invoke(
-      view,
-      {
-        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-        operationId: d.op.operationId,
-        input: {
-          recordId,
-          expectedRevision: Number(s.expectedRevision),
-          arguments: args,
+    // BOOKING-SLOT-UI-3: a member's state limit refuses the set in plain
+    // words, naming the member's role and its allowed states (never the root's).
+    const limitRefusal = (error: unknown) => {
+      if (refusalCode(error, 'booking') !== 'booking.ownerStateNotAllowed')
+        throw error;
+      const limit = allowedStates(view, d.op.operationId);
+      const slotId = limit?.slotIds.length === 1 ? limit.slotIds[0] : undefined;
+      return bookingRefusal(
+        'booking.ownerStateNotAllowed',
+        d.b.operation,
+        {
+          unit: '',
+          owner: label,
+          role:
+            sources.find((source) => source.slotId === slotId)?.roleLabel ??
+            title,
+          zone: null,
+          pinnedDeadline: null,
+          verb: d.b.operation,
+          states: limit?.words ?? null,
         },
-        idempotencyKey: s.idempotencyKey,
-        confirmationGrant: s.confirmationGrant,
-      },
-      gateways.operationMediation.issueInvocation(view, 'UI', company),
-    );
-    if (answer.outcome === 'succeeded') {
+        Date.now(),
+      )!.sentence;
+    };
+    let refusedSentence: string | null = null;
+    const answer = await gateways.operationGateway
+      .invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId: d.op.operationId,
+          input: {
+            recordId,
+            expectedRevision: Number(s.expectedRevision),
+            arguments: args,
+          },
+          idempotencyKey: s.idempotencyKey,
+          confirmationGrant: s.confirmationGrant,
+        },
+        gateways.operationMediation.issueInvocation(view, 'UI', company),
+      )
+      .catch((error: unknown) => {
+        refusedSentence = limitRefusal(error);
+        return null;
+      });
+    if (answer?.outcome === 'succeeded') {
       const receipt = answer.capabilityResult;
       const groupId =
         receipt && typeof receipt === 'object' && 'groupId' in receipt
@@ -6526,7 +6561,9 @@ async function bookingSetTask(
           '</ul>',
       };
     }
-    message = 'No longer available. Review the current resources and hours.';
+    message =
+      refusedSentence ??
+      'No longer available. Review the current resources and hours.';
   }
   const pages = await Promise.all(
     sources.map(async (source, i) => {

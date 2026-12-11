@@ -3678,6 +3678,12 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'O01-O02 are written (OPEN_ITEM_CASES) but not yet in BUILD_CASES; they need a capped live run.',
     },
+    limitBookingStates: {
+      since: '2026-12-10',
+      owner: 'BOOKING-SLOT-UI slice 4',
+      reason:
+        'BS06 ("Equipment is booked only once the visit is under contract") is scored with a scripted model in test/unit/booking-slot-ui-states.test.ts, against the screen form; a BUILD_CASES entry needs a scorer outcome for a state limit and a capped live run.',
+    },
     declareCustomerLink: {
       since: '2026-11-30',
       owner: 'X14-CUSTOMER-LINKS',

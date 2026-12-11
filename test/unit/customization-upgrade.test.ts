@@ -63,6 +63,10 @@ import { withoutDocumentPosting } from '../helpers/without-document-posting.js';
 import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
 import { DELIVERY, rolesChain } from '../helpers/resource-rows-fixture.js';
 import { setFixture } from '../helpers/booking-set-fixture.js';
+import {
+  lifecycle as statesLifecycle,
+  limitTo,
+} from '../helpers/booking-states-fixture.js';
 
 type Base = Record<string, unknown>;
 const file = 'apps/web/release/app.authored.json';
@@ -1142,6 +1146,29 @@ const cases = {
       }),
       conflict,
       subject: id('surface.custom_visit_detail'),
+      code: 'INCOMPATIBLE_TYPE',
+    };
+  })(),
+  // BOOKING-SLOT-UI-3: a state limit replays on a new base; a destination
+  // whose owner lost its lifecycle names the owner.
+  limitBookingStates: (() => {
+    const source = applied(base, [...slotChain.slice(0, 3), statesLifecycle]);
+    const conflict = structuredClone(source);
+    declaration(
+      conflict,
+      'stateMachines',
+      'machineId',
+      id('machine.custom_visit'),
+    ).lifecycle = 'retired';
+    return {
+      source,
+      prefix: [slotChain[3], slotChain[4]],
+      change: limitTo(
+        applied(source, [slotChain[3]!, slotChain[4]!] as never),
+        ['Contract'],
+      )[0],
+      conflict,
+      subject: id('entity.custom_visit'),
       code: 'INCOMPATIBLE_TYPE',
     };
   })(),

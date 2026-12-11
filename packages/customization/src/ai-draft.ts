@@ -17,6 +17,7 @@ import {
 } from './booking-rules.js';
 import { draftBookingClass } from './booking-class.js';
 import { draftBookableResource, draftBookingSlot } from './booking-slot.js';
+import { draftBookingStates } from './booking-states.js';
 import { draftResourceRowsRevision } from './resource-rows-revision.js';
 import { draftTimelineViewFromInput } from './timeline-view-revision.js';
 import { draftBookingSet } from './booking-set.js';
@@ -380,6 +381,23 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Company-owned record types that can book a named resource in a role (detail query and update permission IDs):',
           ...targets.bookingOwners.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingStates?.length
+      ? [
+          'Booking roles whose owner has states, for limitBookingStates (slotId, owner states by label, current limit or null when open):',
+          ...targets.bookingStates.map((o) =>
+            JSON.stringify({
+              slotId: o.slotId,
+              role: o.roleLabel,
+              owner: o.ownerLabel,
+              states: o.states.map((s) => s.label),
+              current:
+                o.current?.map(
+                  (c) => o.states.find((s) => s.stateId === c)?.label ?? c,
+                ) ?? null,
+            }),
+          ),
         ]
       : []),
     ...(targets.bookingSets?.length
@@ -1325,6 +1343,9 @@ function convertMember(
       return [draftBookingClass(local().bookingClasses ?? [], input)];
     case 'declareBookableResource':
       return [draftBookableResource(local().bookableResources ?? [], input)];
+    // BOOKING-SLOT-UI slice 3: when a listed role may be booked.
+    case 'limitBookingStates':
+      return draftBookingStates(local().bookingStates ?? [], input);
     case 'declareBookingSlot':
       return [
         draftBookingSlot(

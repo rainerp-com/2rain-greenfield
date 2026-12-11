@@ -614,6 +614,8 @@ jobs:
         # LINKED-STEP-S2: linked-step-return (about 300 s), shard 80.
         # TIMELINE-VIEW-S1: timeline-view-tenant-shared (100 s), shard 81 (76 at its pin).
         # SHIFTS-S1: work-schedule (200 s), shard 82 (88 at its pin).
+        # BOOKING-SLOT-UI-3: booking-slot-ui-states (state limits), shard 83 (92 at its pin).
+        # BOOKING-SLOT-UI-3: booking-slot-ui-states-set, shard 84 (93 at its pin).
         shard:
           [
             1,
@@ -695,6 +697,8 @@ jobs:
             80,
             81,
             82,
+            83,
+            84,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -958,6 +962,12 @@ jobs:
       - name: Run PostgreSQL shard 82
         if: matrix.shard == 82
         run: corepack pnpm test:postgres:82
+      - name: Run PostgreSQL shard 83
+        if: matrix.shard == 83
+        run: corepack pnpm test:postgres:83
+      - name: Run PostgreSQL shard 84
+        if: matrix.shard == 84
+        run: corepack pnpm test:postgres:84
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale

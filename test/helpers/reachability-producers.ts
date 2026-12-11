@@ -160,6 +160,7 @@ export const reachabilityProducers = [
     'test/unit/customization-timeline-view.test.ts',
     'test/unit/work-schedule-customize.test.ts',
     'test/unit/work-schedule-web.test.ts',
+    'test/unit/booking-slot-ui-states.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
@@ -263,6 +264,10 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-81', 'postgres', 'test:postgres:81'),
   // SHIFTS-S1: shard 82.
   postgresSuiteProducer('postgres-82', 'postgres', 'test:postgres:82'),
+  // BOOKING-SLOT-UI-3: shard 83.
+  postgresSuiteProducer('postgres-83', 'postgres', 'test:postgres:83'),
+  // BOOKING-SLOT-UI-3 (exact-set journey): shard 84.
+  postgresSuiteProducer('postgres-84', 'postgres', 'test:postgres:84'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

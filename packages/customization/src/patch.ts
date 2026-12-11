@@ -45,6 +45,7 @@ import {
   BookingSlotPatch,
   BookingSlotTasksPatch,
 } from './booking-slot.js';
+import { BookingStatesPatch } from './booking-states.js';
 import {
   CustomerLinkDefinitionSchema,
   DocumentTemplateRevisionSchema,
@@ -522,6 +523,8 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   BookableResourcePatch,
   BookingSlotPatch,
   BookingSlotTasksPatch,
+  // BOOKING-SLOT-UI slice 3: when each role may be booked.
+  BookingStatesPatch,
   addRatePlanVersion,
   // BILLING-BINDINGS 1a: usually rides with addRatePlanVersion.
   BindRatePlanSchema,
@@ -760,6 +763,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'declareBookableResource',
   'declareBookingSlot',
   'addBookingSlotTasks',
+  'limitBookingStates',
   'addRatePlanVersion',
   'bindRatePlan',
   'declareLineStock',

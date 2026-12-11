@@ -3963,6 +3963,8 @@ export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'CUSTOMIZE_BOOKING_SLOT_CONFLICT',
   // CROSS-RECORD-RULES S1: a guardMove naming an action, link or stage not offered.
   'CUSTOMIZE_GUARD_MOVE_INVALID',
+  // BOOKING-SLOT-UI slice 3: a state limit naming a role or state not offered.
+  'CUSTOMIZE_BOOKING_STATES_CONFLICT',
 ] satisfies readonly PatchRefusalCode[]);
 
 export function classifyDraftOutcome(

@@ -1,3 +1,7 @@
+import {
+  bookingStatesTargets,
+  type BookingStatesTarget,
+} from './booking-states.js';
 import { bookingSetTargets, type BookingSetTarget } from './booking-set.js';
 import {
   resourceRowsTargets,
@@ -170,6 +174,8 @@ export interface CustomizationTargets {
   readonly bookingClasses?: readonly BookingClassTarget[];
   readonly bookableResources?: readonly BookableResourceTarget[];
   readonly bookingOwners?: readonly BookingOwnerTarget[];
+  /** BOOKING-SLOT-UI slice 3: booking roles whose owner has states to limit them to. */
+  readonly bookingStates?: readonly BookingStatesTarget[];
   readonly maps?: readonly MapTarget[];
   readonly presentation?: readonly PresentationTarget[];
   readonly reports?: readonly ReportTarget[];
@@ -1205,6 +1211,7 @@ export function customizationTargets(definition: {
     bookingClasses: bookingClassTargets(definition),
     bookableResources: bookableResourceTargets(definition),
     bookingOwners: bookingOwnerTargets(definition),
+    ...bookingStatesOffers(definition),
     ...(documentTaxTargets.length ? { documentTaxTargets } : {}),
     ...(validationTargets.length ? { validationTargets } : {}),
     ...(calculatedDisplayTargets.length ? { calculatedDisplayTargets } : {}),
@@ -1399,6 +1406,18 @@ function guardMoveOffers(definition: unknown): {
       definition as Parameters<typeof guardMoveTargets>[0],
     );
     return offered.length ? { guardMoves: offered } : {};
+  } catch {
+    return {};
+  }
+}
+
+/** BOOKING-SLOT-UI slice 3: the roles a state limit may be set on. */
+function bookingStatesOffers(definition: unknown): {
+  bookingStates?: readonly BookingStatesTarget[];
+} {
+  try {
+    const offered = bookingStatesTargets(definition);
+    return offered.length ? { bookingStates: offered } : {};
   } catch {
     return {};
   }

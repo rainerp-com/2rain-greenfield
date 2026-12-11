@@ -53,6 +53,18 @@ export {
   ownerBookingsIds,
   bookingTaskIds,
 } from './booking-slot.js';
+export {
+  BOOKING_STATES_REFUSALS,
+  BookingStatesDraft,
+  BookingStatesPatch,
+  bookingStatesChangeSentences,
+  bookingStatesPrecondition,
+  bookingStatesRevision,
+  bookingStatesSentence,
+  bookingStatesTargets,
+  draftBookingStates,
+  type BookingStatesTarget,
+} from './booking-states.js';
 export * from './authoring-rules.js';
 export * from './field-member-draft.js';
 export * from './presentation-revision.js';
