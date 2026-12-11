@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/ledger-journal-core.test.ts",
           "name": "storage refuses an unbalanced entry at commit",
-          "expected": "Missing expected rejection: an unbalanced entry committed"
+          "expected": "an unbalanced entry committed"
         }
       ]
     },
@@ -343,7 +343,7 @@
         {
           "file": "test/postgres/ledger-journal-core.test.ts",
           "name": "no entry posts before books start is set",
-          "expected": "Missing expected rejection: an entry posted with no books start"
+          "expected": "an entry posted with no books start"
         }
       ]
     },

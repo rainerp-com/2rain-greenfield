@@ -192,24 +192,24 @@ test('FX-1: the writer converts every entry into its home currency, checked in b
         { accountId: c.revenue, side: 'C', amount },
       ];
       /** Dr cash 0.01, Dr bank 0.01, Cr revenue 0.02: at 1.35 the homes are 1, 1, 3. */
-      const residueLines = (c: Company, roles = false) => [
-        {
-          accountId: c.cash,
-          side: 'D',
-          amount: 1,
-          ...(roles ? { roleId: role('cash') } : {}),
-        },
-        {
-          accountId: c.bank,
-          side: 'D',
-          amount: 1,
-          ...(roles ? { roleId: role('cash') } : {}),
-        },
+      const residueLines = (c: Company) => [
+        { accountId: c.cash, side: 'D', amount: 1 },
+        { accountId: c.bank, side: 'D', amount: 1 },
+        { accountId: c.revenue, side: 'C', amount: 2 },
+      ];
+      /**
+       * An issued invoice: Dr cash 100.01, Dr bank 0.01, Cr revenue 100.02. At
+       * 1.35 the homes are 135.01, 0.01, 135.03 and a 0.01 debit rounding line;
+       * at 1.40 every home amount differs (140.01, 0.01, 140.03).
+       */
+      const invoiceLines = (c: Company) => [
+        { accountId: c.cash, side: 'D', amount: 10001, roleId: role('cash') },
+        { accountId: c.bank, side: 'D', amount: 1, roleId: role('cash') },
         {
           accountId: c.revenue,
           side: 'C',
-          amount: 2,
-          ...(roles ? { roleId: role('revenue') } : {}),
+          amount: 10002,
+          roleId: role('revenue'),
         },
       ];
       const entry = async (id: string): Promise<StoredEntry> =>
@@ -1029,16 +1029,10 @@ test('FX-1: the writer converts every entry into its home currency, checked in b
           const c = await company();
           const first = await rate('USD', '2026-05-04', '1.35');
           const record = randomUUID();
-          const id = await write(
-            c,
-            '2026-05-04',
-            'USD',
-            residueLines(c, true),
-            {
-              kind: 'posting',
-              provenance: issueProvenance(record, 1, 'openItem.issue'),
-            },
-          );
+          const id = await write(c, '2026-05-04', 'USD', invoiceLines(c), {
+            kind: 'posting',
+            provenance: issueProvenance(record, 1, 'openItem.issue'),
+          });
           const before = {
             entry: await entry(id),
             lines: await lines(id),
@@ -1085,22 +1079,26 @@ test('FX-1: the writer converts every entry into its home currency, checked in b
           await rate('USD', '2026-06-01', '1.35');
           await rate('USD', '2026-06-03', '1.40');
           const record = randomUUID();
-          const issued = await write(
-            c,
-            '2026-06-01',
-            'USD',
-            residueLines(c, true),
-            {
-              kind: 'posting',
-              provenance: issueProvenance(record, 1, 'openItem.issue'),
-            },
-          );
+          const issued = await write(c, '2026-06-01', 'USD', invoiceLines(c), {
+            kind: 'posting',
+            provenance: issueProvenance(record, 1, 'openItem.issue'),
+          });
           const voided = await write(c, '2026-06-03', 'USD', [], {
             kind: 'posting',
             provenance: issueProvenance(record, 2, 'openItem.void'),
             original: issued,
           });
           const [original, mirror] = [await entry(issued), await entry(voided)];
+          assert.deepEqual(
+            (await lines(issued)).map((l) => [l.line_kind, l.home_amount]),
+            [
+              ['ordinary', '13501'],
+              ['ordinary', '1'],
+              ['ordinary', '13503'],
+              ['rounding', '1'],
+            ],
+            'the invoice did not convert at 1.35 with its rounding line',
+          );
           assert.deepEqual(
             [mirror.rate, mirror.rate_date, mirror.rate_factor_id],
             [original.rate, original.rate_date, original.rate_factor_id],
