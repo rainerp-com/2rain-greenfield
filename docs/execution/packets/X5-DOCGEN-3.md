@@ -37,8 +37,8 @@ allow-lists, admission, store write) and the fix round's 10 below. `docgen1-once
 
 ## Gates
 
-Build: unit 1555/1555, `docgen-raise` 24/24, lineage 4 -> 5; re-pinned (cause `generationTarget`): booking.slot v1/v2
-digests, X9 release root. Fix round below. No full CI. No PR.
+Build: unit 1555/1555, `docgen-raise` 24/24, lineage 4 -> 5; re-pinned (cause `generationTarget`): booking.slot v1/v2 digests, X9 release root. Fix round below. No full CI. No PR.
+Train-drop fix: merged the fixed X5-DOCGEN-2 (`8e3402eeb`; `origin/main` `c42d0f106` already in); migration `0142_docgen_raised_records.sql` -> `0143_docgen_raised_records.sql` after X5-DOCGEN-2's 0142 (TRAIN-4 holds 0141; until it lands the stream has a gap at 0141); expected-red paths and the record follow; no pin changed. Gates: typecheck, eslint, prettier, regen-shared --check, expected-red validate 1949; unit 1556/1556, language coverage; with contiguous local numbering: `docgen-raise` 27/27, the four migration-path controls red as declared, schema snapshots unchanged (CI order kept).
 
 ## Fix round 1 (`reviews/X5-DOCGEN-3-review.md`, orchestrator ruling 2026-12-11)
 
