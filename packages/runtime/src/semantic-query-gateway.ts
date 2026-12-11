@@ -126,6 +126,60 @@ export function isCompanyListQuery(
   );
 }
 
+/**
+ * ME-2a COMPANY-ACCESS-WALK: current policy reads every company operand it
+ * finds in a query's arguments (`legalEntityId`, `*_legal_entity_id`,
+ * `*_legal_entity_scope`, at any depth) and then needs a membership in that
+ * company only. A query that declares no company scope reads rows of every
+ * company or of none, so for it a company operand would turn the global grant
+ * it needs into a grant in any one company. Only the company's own record may
+ * be read that way: a get of the company master whose one operand is the
+ * top-level `legalEntityId` naming the record read (the ledger report's anchor).
+ */
+export function unscopedCompanyOperandAdmitted(
+  definition: Pick<
+    RegisteredSemanticQueryDefinition,
+    'legalEntityScope' | 'queryType' | 'sourceEntityId'
+  >,
+  args: unknown,
+): boolean {
+  if (definition.legalEntityScope !== undefined) return true;
+  const found: { key: string; value: unknown; depth: number }[] = [];
+  const visit = (value: unknown, depth: number): void => {
+    if (Array.isArray(value)) {
+      value.forEach((member) => visit(member, depth + 1));
+      return;
+    }
+    if (typeof value !== 'object' || value === null) return;
+    for (const [key, member] of Object.entries(value)) {
+      if (
+        key === 'legalEntityId' ||
+        key === 'legal_entity_id' ||
+        key.endsWith('_legal_entity_id') ||
+        key.endsWith('_legal_entity_scope')
+      )
+        found.push({ key, value: member, depth });
+      else visit(member, depth + 1);
+    }
+  };
+  visit(args, 0);
+  if (found.length === 0) return true;
+  const recordId =
+    typeof args === 'object' && args !== null && !Array.isArray(args)
+      ? (args as Record<string, unknown>).recordId
+      : undefined;
+  return (
+    definition.queryType === 'get' &&
+    definition.sourceEntityId === COMPANY_LIST_QUERY.sourceEntityId &&
+    found.length === 1 &&
+    found[0]!.depth === 0 &&
+    found[0]!.key === 'legalEntityId' &&
+    typeof found[0]!.value === 'string' &&
+    typeof recordId === 'string' &&
+    found[0]!.value.toLowerCase() === recordId.toLowerCase()
+  );
+}
+
 export const SEMANTIC_QUERY_REQUEST_VERSION =
   'northstar.semantic-query-request/v1' as const;
 export const SEMANTIC_QUERY_RESULT_VERSION =
@@ -1296,6 +1350,11 @@ export class SemanticQueryGateway {
     ) {
       throw new MalformedSemanticQueryRequestError(
         'query result shape does not match the selected gateway method',
+      );
+    }
+    if (!unscopedCompanyOperandAdmitted(definition, request.arguments)) {
+      throw new MalformedSemanticQueryRequestError(
+        'a company operand is admitted only through the query company scope',
       );
     }
     const progress =
