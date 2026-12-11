@@ -29,7 +29,7 @@
       "claim": "I9: lowering a chained cap's linkIds net below live consumption is refused (PROGRESS_FLOOR_BELOW_CONSUMED).",
       "file": "db/migrations/0141_progress_chain.sql",
       "original": "IF base_after < base_before AND used > cap THEN RAISE EXCEPTION 'PROGRESS_FLOOR_BELOW_CONSUMED'; END IF;",
-      "replacement": "",
+      "replacement": "NULL;",
       "test": {
         "files": ["test/postgres/progress-chain.test.ts"]
       },
@@ -51,7 +51,7 @@
       "claim": "Raising consumption of a chained measure above its cap is refused under the source line lock, including an undone credit.",
       "file": "db/migrations/0141_progress_chain.sql",
       "original": "IF used > used_before AND used > cap THEN RAISE EXCEPTION 'PROGRESS_QUANTITY_EXCEEDED'; END IF;",
-      "replacement": "",
+      "replacement": "NULL;",
       "test": {
         "files": ["test/postgres/progress-chain.test.ts"]
       },
@@ -113,7 +113,7 @@
       "claim": "The staging reader shows the same chained cap the allocation check enforces.",
       "file": "db/migrations/0141_progress_chain.sql",
       "original": "IF measure#>'{cap,reduceLinkIds}' ? posted.link_id THEN cap := cap - posted.quantity; END IF;",
-      "replacement": "",
+      "replacement": "NULL;",
       "test": {
         "files": ["test/postgres/progress-chain.test.ts"]
       },
