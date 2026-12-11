@@ -165,7 +165,10 @@ export function finishPivot(
   levels: PivotLevelRows,
   declaredColumns: readonly GroupKey[],
 ): { groups: GroupedRow[]; totals: GroupedRow[]; pivot: ReportPivot } {
-  const partitions = levels.totals.map((t) => t.partition);
+  const totals = [...levels.totals].sort((a, b) =>
+    comparePartitions(a.partition, b.partition),
+  );
+  const partitions = totals.map((t) => t.partition);
   const rowMembers = dims.map(membersOf);
   const rowFinite = rowMembers.every(Boolean);
   const columnKeys = column
@@ -248,7 +251,7 @@ export function finishPivot(
     : finishGroups(dims, measures, levels.cells, partitions);
   return {
     groups,
-    totals: levels.totals,
+    totals,
     pivot: {
       byColumn: !!column,
       columnKeys,

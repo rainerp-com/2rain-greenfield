@@ -374,7 +374,7 @@ export async function readGroupedSnapshotV2(
       }),
   };
   const declaredColumns = columnSpec ? columnMembers(columnSpec, months) : [];
-  if (declaredColumns.length > REPORT_COLUMN_CEILING + 1)
+  if (declaredColumns.filter((k) => k !== null).length > REPORT_COLUMN_CEILING)
     return { kind: 'narrow' };
   // Every legitimate result fits this many rows: grid rows (at most
   // `groups`, across partitions) times columns (declared members, absence
