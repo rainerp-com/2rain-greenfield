@@ -5,7 +5,7 @@
     {
       "name": "docgen2-consume-once-index",
       "claim": "D4 (repeated posting): a consume-once row is counted among draft AND issued rows under its key, so a line on an issued invoice can never be supplied again; a non-unique index lets the second row in.",
-      "file": "db/migrations/0141_open_item_consumed_once.sql",
+      "file": "db/migrations/0142_open_item_consumed_once.sql",
       "original": "CREATE UNIQUE INDEX open_item_supplied_lines_consumed_key ON platform.open_item_supplied_lines\n",
       "replacement": "CREATE INDEX open_item_supplied_lines_consumed_key ON platform.open_item_supplied_lines\n",
       "test": {
