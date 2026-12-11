@@ -195,6 +195,11 @@ export interface CompiledRollup {
    * record's own company; from the release, never from a request.
    */
   readonly timePermissionId?: string;
+  /**
+   * TIME-TOTALS-1: a roll-up of clocked-time totals reads at most this many
+   * records in its one time read (the relation's declared line maximum).
+   */
+  readonly maximumLines?: number;
   /** G13: a child counts only when this holds (TRUE, not unknown). */
   readonly filter?: CompiledAggregateFilter;
   /** G13: a child counts only when its date is inside this window. */
@@ -549,6 +554,7 @@ export function parseCompiledRollups(
     'aggregandFieldId',
     'aggregandTotal',
     'filter',
+    'maximumLines',
     'operator',
     'source',
     'timePermissionId',
@@ -635,7 +641,9 @@ export function parseCompiledRollups(
       // TIME-TOTALS-1: clocked-time totals are added, never compared.
       if (
         aggregandTotal?.source === TIME_TOTAL_SOURCE &&
-        operator !== undefined
+        (operator !== undefined ||
+          !Number.isSafeInteger(entry.maximumLines) ||
+          Number(entry.maximumLines) < 1)
       )
         return null;
     } else if (
@@ -645,6 +653,11 @@ export function parseCompiledRollups(
     )
       return null;
     if (entry.source !== undefined && entry.source !== 'link') return null;
+    if (
+      entry.maximumLines !== undefined &&
+      aggregandTotal?.source !== TIME_TOTAL_SOURCE
+    )
+      return null;
     const filter =
       entry.filter === undefined
         ? undefined
@@ -664,6 +677,9 @@ export function parseCompiledRollups(
           ? {}
           : { aggregandFieldId: entry.aggregandFieldId as string }),
         ...(aggregandTotal ? { aggregandTotal } : {}),
+        ...(aggregandTotal?.source === TIME_TOTAL_SOURCE
+          ? { maximumLines: Number(entry.maximumLines) }
+          : {}),
         precision: Number(entry.precision),
         scale: Number(entry.scale),
         lineQueryId: entry.lineQueryId,
@@ -2897,6 +2913,9 @@ export function bindLineTotals(
         relationId: relationId,
         ...(aggregandId !== undefined ? { aggregandFieldId: aggregandId } : {}),
         ...(aggregandTotal ? { aggregandTotal } : {}),
+        ...(aggregandTotal?.source === TIME_TOTAL_SOURCE
+          ? { maximumLines: declaration.maximumLines }
+          : {}),
         precision,
         scale: resultType.scale,
         lineQueryId,

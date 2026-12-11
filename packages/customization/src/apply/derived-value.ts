@@ -7,6 +7,7 @@ import {
   DEFAULT_MAXIMUM_LINES,
   MAXIMUM_ROLLUP_PRECISION,
 } from '../../../canonical-model/src/line-totals.js';
+import { DEFAULT_TIME_TOTAL_SCALE } from '../../../canonical-model/src/time-totals.js';
 import { formulaFieldType } from '../../../canonical-model/src/formula-validation-bindings.js';
 import {
   DEFAULT_NESTED_QUOTIENT_SCALE,
@@ -194,7 +195,46 @@ export function addDerivedValue(
           'CUSTOMIZE_DUPLICATE_LABEL',
           'A field of this record already uses that name.',
         );
+      if (value.kind === 'total' && value.source) {
+        // TIME-TOTALS-1: the time clocked on this record. The compiler
+        // refuses a type with no clock-in, by name.
+        const operator = value.operator ?? 'sum';
+        if (
+          value.relationId !== undefined ||
+          value.aggregandFieldId !== undefined ||
+          value.where ||
+          value.stages ||
+          value.window ||
+          (operator !== 'sum' && operator !== 'count') ||
+          (operator === 'count' && value.scale !== undefined)
+        )
+          return refusal(
+            'CUSTOMIZE_TARGET_NOT_FOUND',
+            'A total of clocked time adds the hours (or counts the entries) clocked on this record: it names no records, field, condition, stage or window.',
+          );
+        append('rollups', {
+          schemaVersion: 'v6',
+          fieldId,
+          entityId: patch.entity,
+          label: value.label,
+          source: { kind: 'timeEntries' },
+          operator,
+          ...(operator === 'sum'
+            ? { scale: value.scale ?? DEFAULT_TIME_TOTAL_SCALE }
+            : {}),
+          maximumLines: value.maximumLines ?? DEFAULT_MAXIMUM_LINES,
+          materialize: 'onRead',
+        });
+        return null;
+      }
       if (value.kind === 'total') {
+        if (value.relationId === undefined || value.scale !== undefined)
+          return refusal(
+            'CUSTOMIZE_TARGET_NOT_FOUND',
+            value.relationId === undefined
+              ? 'Choose the records to total, or the time clocked on this record.'
+              : 'Only a total of clocked time names its decimal places.',
+          );
         const operator = value.operator ?? 'sum';
         if ((operator === 'count') !== (value.aggregandFieldId === undefined))
           return refusal(
