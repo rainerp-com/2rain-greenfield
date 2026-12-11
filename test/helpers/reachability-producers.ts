@@ -31,6 +31,7 @@ export const reachabilityProducers = [
   nodeProducer('unit', 'unit', 'test:unit', [
     'test/unit/apply-split-digests.test.ts',
     'test/unit/form-fill.test.ts',
+    'test/unit/form-fill-sheet.test.ts',
     'test/unit/billing-binding-customize.test.ts',
     'test/unit/line-stock-customize.test.ts',
     'test/unit/booking-slot-tracked.test.ts',
@@ -243,6 +244,8 @@ export const reachabilityProducers = [
   // FILL-FROM-FILE-1-S1: shard 77 (one Customize activation pair; 76 held
   // no room beside link-set-later).
   postgresSuiteProducer('postgres-77', 'postgres', 'test:postgres:77'),
+  // FILL-FROM-FILE-1-S2A: shard 78 (77 holds form-fill at 330 s).
+  postgresSuiteProducer('postgres-78', 'postgres', 'test:postgres:78'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

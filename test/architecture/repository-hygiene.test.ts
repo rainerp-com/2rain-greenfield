@@ -84,6 +84,7 @@ const suiteDefinitions = [
       'test/unit/filtered-aggregates-member.test.ts',
       'test/unit/filtered-aggregates.test.ts',
       'test/unit/fixture-process.test.ts',
+      'test/unit/form-fill-sheet.test.ts',
       'test/unit/form-fill.test.ts',
       'test/unit/formula-validation.test.ts',
       'test/unit/g16-linked-reads.test.ts',

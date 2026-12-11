@@ -203,7 +203,8 @@ function buildTable(sheet, index, grid, hiddenRows, hiddenColumns) {
     for (const column of grid.get(row).keys())
       if (
         !hiddenColumns.has(column) &&
-        grid.get(row).get(column).kind !== 'empty'
+        (grid.get(row).get(column).kind !== 'empty' ||
+          grid.get(row).get(column).note)
       )
         columnCount = Math.max(columnCount, column);
   const rows = [];
@@ -283,7 +284,7 @@ function csvText(buffer) {
         else odd += 1;
       }
     return refuseEncoding(
-      even + odd > 16 && (even === 0 || odd === 0)
+      even + odd >= 4 && (even === 0 || odd === 0)
         ? 'UTF-16 without a byte order mark'
         : 'an unknown encoding (it holds binary bytes)',
     );
@@ -481,8 +482,6 @@ const localName = (name) => {
  * `onText(text)` for one XML part.
  */
 function walkXml(xml, onOpen, onClose, onText) {
-  if (/<!DOCTYPE/iu.test(xml) || /<!ENTITY/iu.test(xml))
-    unsafeXml('a document type declaration');
   let i = 0;
   const n = xml.length;
   while (i < n) {
@@ -513,6 +512,8 @@ function walkXml(xml, onOpen, onClose, onText) {
       if (onText) onText(xml.slice(lt + 9, end));
       i = end + 3;
     } else if (xml[lt + 1] === '!') {
+      // <!DOCTYPE, <!ENTITY and every other declaration: no DTD is read, so
+      // no entity can expand and nothing outside the file is fetched.
       unsafeXml('a document type declaration');
     } else if (xml[lt + 1] === '/') {
       const end = xml.indexOf('>', lt);

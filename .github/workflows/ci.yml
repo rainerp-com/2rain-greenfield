@@ -607,6 +607,7 @@ jobs:
         # BOOKING-START-GUARD-1: booking-start-guard (240 s), shard 75.
         # LINK-SET-LATER-S1: link-set-later, shard 76.
         # FILL-FROM-FILE-1-S1: form-fill (two Customize activations), shard 77.
+        # FILL-FROM-FILE-1-S2A: form-fill-sheet (one app start), shard 78.
         shard:
           [
             1,
@@ -684,6 +685,7 @@ jobs:
             75,
             76,
             77,
+            78,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -935,6 +937,9 @@ jobs:
       - name: Run PostgreSQL shard 77
         if: matrix.shard == 77
         run: corepack pnpm test:postgres:77
+      - name: Run PostgreSQL shard 78
+        if: matrix.shard == 78
+        run: corepack pnpm test:postgres:78
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale
