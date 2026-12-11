@@ -54,6 +54,7 @@ import type {
   StorageTransitionEnvelope,
 } from '@north-star/compiler';
 import {
+  AGENT_WITHHELD_NOT_YET_EXECUTABLE,
   PROJECTION_FAMILY_IDS,
   STORAGE_TRANSITION_ENVELOPE_VERSION,
 } from '@north-star/compiler';
@@ -1900,7 +1901,23 @@ export function assertAgentOperationsPlannable(release: ParsedRelease): void {
   const profile = payload(PROJECTION_FAMILY_IDS.agentDiscovery) as {
     operations: { operationId: string; readBackQueryId: string }[];
     queries: { queryId: string }[];
+    withheldOperations?: { operationId: string; reason: string }[];
   };
+  // OO-2a: an operation the release declares withheld from the assistant (by
+  // name and reason, in its agent discovery) is excluded from this parity
+  // check, and only such an operation. Any other reason, or a withheld
+  // operation the assistant is still offered, refuses the release.
+  const withheld = new Set<string>();
+  for (const entry of profile.withheldOperations ?? []) {
+    if (
+      entry.reason !== AGENT_WITHHELD_NOT_YET_EXECUTABLE ||
+      profile.operations.some((op) => op.operationId === entry.operationId)
+    )
+      throw new Error(
+        `Assistant withholding of operation ${String(entry.operationId)} is not a declared not-yet-executable withholding`,
+      );
+    withheld.add(entry.operationId);
+  }
   const operations = new Map(
     parsePinnedOperationCatalog(payload(PROJECTION_FAMILY_IDS.operationCatalog))
       .filter((op) => op.lifecycle === 'active')
@@ -1925,6 +1942,7 @@ export function assertAgentOperationsPlannable(release: ParsedRelease): void {
   const readBacks = new Map(gets.map((q) => [q.queryId, q.sourceEntityId]));
   const readableEntities = new Set(readBacks.values());
   for (const action of actions) {
+    if (withheld.has(action.operationId)) continue;
     const op = operations.get(action.operationId);
     const query = action.readBack.targetId;
     const entity = readBacks.get(query);

@@ -45,6 +45,19 @@ export interface OpenItemDeclaration {
    */
   readonly void?:
     { readonly operationId: string; readonly transitionId: string } | undefined;
+  /**
+   * OO-2a (opt-in, OPENING-OPEN-ITEMS note §2): the person-confirmed
+   * operation that carries an item open at cut-over into the books as the
+   * amount still owed (create), or adopts an issued item whose issue never
+   * posted. `legacyGrossFieldId` keeps the old system's gross as evidence;
+   * it is never posted. Needs the type's own posting rule.
+   */
+  readonly carryIn?:
+    | {
+        readonly operationId: string;
+        readonly legacyGrossFieldId?: string | undefined;
+      }
+    | undefined;
 }
 
 export interface OpenItemApplicationDeclaration {
@@ -128,6 +141,12 @@ export function openItemSchemas(canonicalId: z.ZodType<string>) {
     }),
     void: z
       .strictObject({ operationId: canonicalId, transitionId: canonicalId })
+      .optional(),
+    carryIn: z
+      .strictObject({
+        operationId: canonicalId,
+        legacyGrossFieldId: canonicalId.optional(),
+      })
       .optional(),
   });
   const application: z.ZodType<OpenItemApplicationDeclaration> = z.strictObject(

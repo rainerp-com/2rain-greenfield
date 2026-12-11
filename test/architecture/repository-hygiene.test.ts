@@ -125,6 +125,7 @@ const suiteDefinitions = [
       'test/unit/merge-queue.test.ts',
       'test/unit/module-provider-error-mappings.test.ts',
       'test/unit/observability.test.ts',
+      'test/unit/open-item-carry-in.test.ts',
       'test/unit/open-item-customize.test.ts',
       'test/unit/open-item-detail.test.ts',
       'test/unit/open-item-issue-apply.test.ts',

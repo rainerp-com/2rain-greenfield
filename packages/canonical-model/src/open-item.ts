@@ -46,12 +46,16 @@ export const OPEN_ITEM_VOID_CAPABILITY =
   'northstar.openitem:capability.open_item_void';
 export const OPEN_ITEM_UNAPPLY_CAPABILITY =
   'northstar.openitem:capability.open_item_unapply';
+/** OO-2a: carry an item open at cut-over into the books (note §2). */
+export const OPEN_ITEM_CARRY_IN_CAPABILITY =
+  'northstar.openitem:capability.open_item_carry_in';
 /** Every capability the core executes. */
 export const OPEN_ITEM_CAPABILITIES: readonly string[] = Object.freeze([
   OPEN_ITEM_ISSUE_CAPABILITY,
   OPEN_ITEM_APPLY_CAPABILITY,
   OPEN_ITEM_VOID_CAPABILITY,
   OPEN_ITEM_UNAPPLY_CAPABILITY,
+  OPEN_ITEM_CARRY_IN_CAPABILITY,
 ]);
 /** The event every core operation emits. */
 export const OPEN_ITEM_EVENT_SCHEMA_VERSION = 'northstar.open-item-event/v1';
@@ -71,6 +75,24 @@ export const PAYABLE_POSTING_OPERATION_READER = 25;
  */
 export const ISSUE_APPLY_OPERATION_READER = 112;
 export const ISSUE_APPLY_BINDING_VERSION = 'openItem.issueApply/v1' as const;
+/**
+ * OO-2a: the declared carry-in (OPENING-OPEN-ITEMS note §2). A runtime below
+ * this rung does not know the carry-in binding, so a release declaring one
+ * is refused below it.
+ */
+export const CARRY_IN_OPERATION_READER = 110;
+export const CARRY_IN_BINDING_VERSION = 'openItem.carryIn/v1' as const;
+
+/** True when the definition declares a carry-in on any open-item type. */
+export function declaresCarryIn(definition: unknown): boolean {
+  return (
+    isRecord(definition) &&
+    Array.isArray(definition.openItems) &&
+    definition.openItems.some(
+      (item) => isRecord(item) && item.carryIn !== undefined,
+    )
+  );
+}
 
 /**
  * True when the definition declares an ACCT-DOC-CORE contract: issue with
@@ -330,6 +352,17 @@ export const OpenItemOperationBinding = z.discriminatedUnion('bindingVersion', [
     bindingVersion: z.literal('openItem.unapply/v1'),
     ...applyEnds,
   }),
+  // OO-2a: carry one item into the books at cut-over (create), or adopt an
+  // issued item whose issue never posted. The item binding carries its
+  // posting rule; the ledger is the item's, for adopt's balance check.
+  z.strictObject({
+    bindingVersion: z.literal(CARRY_IN_BINDING_VERSION),
+    item: itemBinding,
+    ledger,
+    documentDateFieldId: id,
+    dueDateFieldId: id.optional(),
+    legacyGrossFieldId: id.optional(),
+  }),
   // ACCT-DOC-CORE: issue the source and apply its whole total to one target,
   // one confirmation and one grant per leg. Each leg is the ordinary binding
   // of its capability, so the poster and the deferred checks read a leg as
@@ -353,6 +386,7 @@ export const OPEN_ITEM_BINDING_CAPABILITY: Readonly<
   'openItem.void/v1': OPEN_ITEM_VOID_CAPABILITY,
   'openItem.unapply/v1': OPEN_ITEM_UNAPPLY_CAPABILITY,
   [ISSUE_APPLY_BINDING_VERSION]: OPEN_ITEM_ISSUE_CAPABILITY,
+  [CARRY_IN_BINDING_VERSION]: OPEN_ITEM_CARRY_IN_CAPABILITY,
 });
 export type OpenItemOperationBinding = z.infer<typeof OpenItemOperationBinding>;
 
@@ -363,6 +397,15 @@ export function isOpenItemIssueApply(
   { bindingVersion: typeof ISSUE_APPLY_BINDING_VERSION }
 > {
   return binding?.bindingVersion === ISSUE_APPLY_BINDING_VERSION;
+}
+
+export function isOpenItemCarryIn(
+  binding: OpenItemOperationBinding | undefined,
+): binding is Extract<
+  OpenItemOperationBinding,
+  { bindingVersion: typeof CARRY_IN_BINDING_VERSION }
+> {
+  return binding?.bindingVersion === CARRY_IN_BINDING_VERSION;
 }
 
 export function isOpenItemIssue(
@@ -611,6 +654,8 @@ export function bindOpenItems(
   // application type is read: claimed here, bound after both loops.
   const claimed = new Set<string>();
   const voids = new Map<string, string>();
+  // OO-2a: carry-in operation -> its item type, bound with the ledger below.
+  const carryIns = new Map<string, OpenItemDeclaration>();
   // Every item type numbers in the same companies, so one prefix is one series.
   const prefixes = new Map<string, string>();
   const issuers = new Map<string, DocumentTaxIssuer>();
@@ -1025,6 +1070,57 @@ export function bindOpenItems(
     const posting = postings.find(
       (rule) => rule.openItemEntityId === item.entityId,
     );
+    // OO-2a: a carry-in posts one opening entry under the type's own rule,
+    // so a later void has a rule identity to cite (note §2).
+    const legacyGrossFieldId = item.carryIn?.legacyGrossFieldId;
+    if (item.carryIn) {
+      const carry = item.carryIn.operationId;
+      if (!posting)
+        return refuse(
+          path,
+          carry,
+          'openItem.carryInWithoutPosting: a carry-in posts under the type’s own posting rule; declare one first.',
+        );
+      if (
+        !capabilityOperation(
+          carry,
+          OPEN_ITEM_CARRY_IN_CAPABILITY,
+          item.entityId,
+        ) ||
+        claimed.has(carry) ||
+        carryIns.has(carry) ||
+        carry === item.issue.operationId ||
+        operationBindings.has(carry)
+      )
+        return refuse(
+          path,
+          carry,
+          'Carry-in is its own active, person-confirmed open-item carry-in operation that reads the item back, for one type.',
+        );
+      if (legacyGrossFieldId !== undefined) {
+        const gross = fieldOf(item.entityId, legacyGrossFieldId);
+        if (
+          !gross ||
+          scaleOf(gross) !== scale ||
+          computed.has(legacyGrossFieldId) ||
+          gross.presence === 'required' ||
+          [
+            ...written,
+            item.currencyFieldId,
+            item.amountFieldId,
+            item.documentDateFieldId,
+            item.dueDateFieldId,
+          ].includes(legacyGrossFieldId)
+        )
+          return refuse(
+            path,
+            legacyGrossFieldId,
+            'The original gross is its own optional exact decimal field of the item, at its scale, written only by the carry-in.',
+          );
+      }
+      claimed.add(carry);
+      carryIns.set(carry, item);
+    }
     const binding: OpenItemTypeBinding = {
       ...(posting && {
         posting: {
@@ -1063,7 +1159,11 @@ export function bindOpenItems(
       scale: scale!,
     };
     bound.set(item.entityId, binding);
-    protectedFields.set(item.entityId, new Set(written));
+    // OO-2a: the original gross is written only by the carry-in.
+    const coreWritten = legacyGrossFieldId
+      ? [...written, legacyGrossFieldId]
+      : written;
+    protectedFields.set(item.entityId, new Set(coreWritten));
     issuers.set(item.entityId, {
       entityId: item.entityId,
       direction: item.direction,
@@ -1075,6 +1175,7 @@ export function bindOpenItems(
         ...(item.documentDateFieldId ? [item.documentDateFieldId] : []),
         ...(item.dueDateFieldId ? [item.dueDateFieldId] : []),
         ...(item.amountFieldId ? [item.amountFieldId] : []),
+        ...(legacyGrossFieldId === undefined ? [] : [legacyGrossFieldId]),
         stateFieldId,
       ],
       lineEntityId: lines?.entityId,
@@ -1303,6 +1404,19 @@ export function bindOpenItems(
       bindingVersion: 'openItem.void/v1',
       item: bound.get(entityId)!,
       ledger: ledgerOf(entityId),
+    });
+  for (const [operationId, item] of carryIns)
+    operationBindings.set(operationId, {
+      bindingVersion: CARRY_IN_BINDING_VERSION,
+      item: bound.get(item.entityId)!,
+      ledger: ledgerOf(item.entityId),
+      documentDateFieldId: item.documentDateFieldId!,
+      ...(item.dueDateFieldId === undefined
+        ? {}
+        : { dueDateFieldId: item.dueDateFieldId }),
+      ...(item.carryIn?.legacyGrossFieldId === undefined
+        ? {}
+        : { legacyGrossFieldId: item.carryIn.legacyGrossFieldId }),
     });
   // TAX-2: each taxed type's issue carries its tax block; its tax total is
   // core-written, so it leaves every create and update.

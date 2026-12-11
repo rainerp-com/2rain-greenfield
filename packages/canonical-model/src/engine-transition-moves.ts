@@ -2,6 +2,7 @@ import { DocumentPostingBinding } from './document-posting-schema.js';
 import { DOCUMENT_POSTING_ENGINES } from './document-posting-engines.js';
 import type { EngineFactMove } from './engine-facts.js';
 import {
+  isOpenItemCarryIn,
   isOpenItemIssue,
   isOpenItemIssueApply,
   OpenItemOperationBinding,
@@ -76,6 +77,9 @@ export function engineTransitionMoves(
     const binding = OpenItemOperationBinding.parse(operation.openItem);
     if (OPEN_ITEM_BINDING_CAPABILITY[binding.bindingVersion] !== capability)
       continue;
+    // OO-2a: a carry-in creates its item open, or adopts an open one: it
+    // moves no state across a transition.
+    if (isOpenItemCarryIn(binding)) continue;
     if (isOpenItemIssue(binding))
       moves.push(
         ...itemMoves(operation.operationId, binding.item, [

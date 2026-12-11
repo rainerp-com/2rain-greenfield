@@ -10,6 +10,8 @@ import {
   STOCK_VALUED_BINDING_VERSION,
 } from './document-posting-schema.js';
 import {
+  CARRY_IN_OPERATION_READER,
+  declaresCarryIn,
   declaresIssueApplyContract,
   ISSUE_APPLY_OPERATION_READER,
   openItemPostingReaderFloors,
@@ -130,5 +132,7 @@ export function postingOperationReaderFloors(
   // application or post a declared stock line to expense.
   if (declaresIssueApplyContract(revision))
     declared.push(ISSUE_APPLY_OPERATION_READER);
+  // OO-2a: a runtime below rung 110 does not know the carry-in binding.
+  if (declaresCarryIn(revision)) declared.push(CARRY_IN_OPERATION_READER);
   return declared.length ? [Math.max(...declared, ...floors)] : floors;
 }

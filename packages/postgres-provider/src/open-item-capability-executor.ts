@@ -4,7 +4,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 
 import {
+  type CARRY_IN_BINDING_VERSION,
   isOpenItemIssue,
+  isOpenItemCarryIn,
   isOpenItemIssueApply,
   OPEN_ITEM_APPLY_CAPABILITY,
   OPEN_ITEM_EVENT_SCHEMA_VERSION,
@@ -263,7 +265,10 @@ const unquote = (identifier: string) => identifier.slice(1, -1);
 
 interface Prepared {
   readonly request: Preparation;
-  readonly binding: OpenItemOperationBinding;
+  readonly binding: Exclude<
+    OpenItemOperationBinding,
+    { bindingVersion: typeof CARRY_IN_BINDING_VERSION }
+  >;
   readonly company: string;
   readonly recordId: string;
   readonly expectedRevision: number;
@@ -310,6 +315,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const scope = request.readBackDefinition.legalEntityScope;
     if (
       !binding ||
+      // OO-2a: the carry-in binding is declared; its executor is OO-2b's.
+      isOpenItemCarryIn(binding) ||
       (this.kind === 'issue'
         ? !isOpenItemIssue(binding) && !isOpenItemIssueApply(binding)
         : binding.bindingVersion !== VERSION[this.kind]) ||

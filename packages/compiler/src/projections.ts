@@ -118,6 +118,7 @@ import {
 import {
   bindOpenItems,
   declaresOpenItems,
+  isOpenItemCarryIn,
   LEDGER_MAP_PUT_CAPABILITY,
   OPEN_ITEM_OPERATION_READER,
   type BoundOpenItems,
@@ -687,6 +688,7 @@ export function lowerBaseProjectionPayloads(
         verificationPackageRevision,
         confirmationRequiredFor,
         reversibility,
+        notYetExecutable(verificationPackageRevision),
       ),
       undefined,
       agentFloor > agentCapability.minimumVersion
@@ -2785,6 +2787,7 @@ function agentDiscoveryPayload(
   original: VersionedNormalizedApplicationPackage,
   confirmationRequiredFor: readonly string[],
   reversibility: ReversibilityDeclaration | undefined,
+  withheld: ReadonlySet<string>,
 ): unknown {
   const declared = new Map(
     original.queries.map((query) => [String(query.queryId), query]),
@@ -2815,10 +2818,12 @@ function agentDiscoveryPayload(
     kind: 'agentDiscoveryPayload',
     ...(confirmationRequiredFor.length ? { confirmationRequiredFor } : {}),
     operations: [
-      ...packageRevision.operations.map((operation) => ({
-        operationId: operation.operationId,
-        readBackQueryId: operation.readBack.targetId,
-      })),
+      ...packageRevision.operations
+        .filter((operation) => !withheld.has(operation.operationId))
+        .map((operation) => ({
+          operationId: operation.operationId,
+          readBackQueryId: operation.readBack.targetId,
+        })),
       ...lineFillOperations(original).map(
         ({ operationId, readBackQueryId }) => ({
           operationId,
@@ -2848,11 +2853,51 @@ function agentDiscoveryPayload(
     })),
     ...(listPresets.length > 0 ? { listPresets } : {}),
     ...(metricCards.length > 0 ? { metricCards } : {}),
-    ...(reversibility ? { reversibility } : {}),
+    ...(reversibility
+      ? {
+          reversibility: {
+            ...reversibility,
+            operations: reversibility.operations.filter(
+              ({ operationId }) => !withheld.has(operationId),
+            ),
+          },
+        }
+      : {}),
     schemaVersion: payloadSchemaVersions[PROJECTION_FAMILY_IDS.agentDiscovery],
     surfaces: packageRevision.surfaces.map((surface) => surface.surfaceId),
     toolIds: [...OPERATIONS_AGENT_TOOL_IDS],
+    // The declared marker: each withheld operation by name and reason, so the
+    // activation parity check excludes exactly these (OO-2a round 2). Absent
+    // when nothing is withheld, so other releases' payloads are unchanged.
+    ...(withheld.size > 0
+      ? {
+          withheldOperations: [...withheld]
+            .sort(compare)
+            .map((operationId) => ({
+              operationId,
+              reason: AGENT_WITHHELD_NOT_YET_EXECUTABLE,
+            })),
+        }
+      : {}),
   };
+}
+
+/** The one reason an operation is withheld from agent discovery today. */
+export const AGENT_WITHHELD_NOT_YET_EXECUTABLE = 'notYetExecutable';
+
+/**
+ * OO-2a: operations the release declares but no executor runs yet stay out of
+ * agent discovery, so the assistant is never offered a dead action. The
+ * declared carry-in is withheld until OO-2b registers its executor.
+ */
+function notYetExecutable(
+  revision: VersionedNormalizedApplicationPackage,
+): ReadonlySet<string> {
+  return new Set(
+    [...openItemsOf(revision).operations].flatMap(([operationId, binding]) =>
+      isOpenItemCarryIn(binding) ? [operationId] : [],
+    ),
+  );
 }
 
 function hasSavedListLayouts(original: VersionedNormalizedApplicationPackage) {

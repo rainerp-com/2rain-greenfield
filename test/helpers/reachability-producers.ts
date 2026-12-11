@@ -174,6 +174,7 @@ export const reachabilityProducers = [
     'test/unit/open-item-issue-apply.test.ts',
     'test/unit/reverse-on-surface.test.ts',
     'test/unit/g16-linked-reads-s2.test.ts',
+    'test/unit/open-item-carry-in.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',

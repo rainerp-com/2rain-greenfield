@@ -19,7 +19,10 @@ export {
   lowerQueryPredicate,
   type PredicateLoweringTableRow,
 } from './predicate-lowering.js';
-export { requiredProjectionFamily } from './projections.js';
+export {
+  AGENT_WITHHELD_NOT_YET_EXECUTABLE,
+  requiredProjectionFamily,
+} from './projections.js';
 export {
   executeVerificationPlan,
   validateExecutedVerificationPlan,
