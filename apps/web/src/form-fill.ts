@@ -647,7 +647,7 @@ export function createFormFillEndpoint(
       await read(view, body, stageIds, response);
     } finally {
       // A2: the bytes are retired when the fill ends, not after an hour.
-      await options.store.retire(view, stageIds);
+      await options.store.retire(view, stageIds); // every exit
     }
   }
 
