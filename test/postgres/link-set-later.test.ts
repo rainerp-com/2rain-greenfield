@@ -1,4 +1,4 @@
-// postgres-suite: postgres-76 (estimate 300 s)
+// postgres-suite: postgres-76 (estimate 360 s)
 /**
  * LINK-SET-LATER S1 (docs/design-notes/LINK-SET-LATER.md §2, §3, §6; ADR-0052
  * §4 amended 2026-12-06; confirm2 B1-B4): a link is set, changed or cleared
@@ -6,13 +6,31 @@
  * operation, always confirmed by a person. C-numbers are the note's controls.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test, { after, before } from 'node:test';
 import pg from 'pg';
+
+import { declaredViewerFilters } from '../../apps/web/src/list-declaration.js';
+import {
+  CONTEXT_OPERAND_IDS,
+  normalizeApplicationPackage,
+  type SurfaceList,
+} from '../../packages/canonical-model/src/index.js';
+import { customPermissionBindings } from '../../packages/customization/src/apply.js';
+import {
+  applyCustomizationPatches,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
+import { customizationTargets } from '../../packages/customization/src/targets.js';
+import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 
 import { auditFieldId } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import {
+  parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type TrustedInvocationChannel,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
@@ -583,5 +601,405 @@ test('a person who cannot read Accounts gets the same refusal as for an unknown 
     assert.equal(await own.revision(site), 1);
   } finally {
     await own.close();
+  }
+});
+
+// ---- SDG-S3b: "mine" through one link (Stop -> Trip -> Driver) ----
+// Customize-built, company-owned Trips with a Driver link to the workers, and
+// Stops linked to a Trip. A saved "My stops" view says mine THROUGH the Trip:
+// the person looking sees the stops of the trips they drive, in the company
+// they read, and nothing when they may not read Trips (never a wider read).
+const tripStop = {
+  trip: `${NS}:entity.custom_trip`,
+  stopSurface: `${NS}:surface.custom_stop_list`,
+  driver: `${NS}:relation.custom_trip_driver`,
+  stopTrip: `${NS}:relation.custom_stop_trip`,
+};
+function mineThroughRelease() {
+  const base = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Record<string, unknown>;
+  const setup = [
+    {
+      kind: 'changeSet',
+      patches: [
+        {
+          kind: 'addRecordType',
+          label: 'Trip',
+          companyOwnership: 'entityOwned',
+          fields: [{ label: 'Name', type: 'text', required: true }],
+        },
+        {
+          kind: 'addRecordType',
+          label: 'Stop',
+          companyOwnership: 'entityOwned',
+          fields: [{ label: 'Name', type: 'text', required: true }],
+        },
+        {
+          kind: 'addLink',
+          entity: tripStop.trip,
+          label: 'Driver',
+          target: `${NS}:entity.party`,
+          required: false,
+        },
+        {
+          kind: 'addLink',
+          entity: `${NS}:entity.custom_stop`,
+          label: 'Trip',
+          target: tripStop.trip,
+          required: false,
+        },
+      ],
+    },
+  ] as unknown as CustomizationPatch[];
+  const before = applyCustomizationPatches(base, setup);
+  assert.equal(before.status, 'applied', JSON.stringify(before).slice(0, 800));
+  const columns = customizationTargets(
+    (before as unknown as { authored: never }).authored,
+  )
+    .lists.find((list) => list.surfaceId === tripStop.stopSurface)!
+    .savedView!.columns.map((column) => column.columnId);
+  const applied = applyCustomizationPatches(base, [
+    ...setup,
+    {
+      kind: 'saveListView',
+      surface: tripStop.stopSurface,
+      label: 'My stops',
+      columns,
+      sort: [],
+      filters: [
+        {
+          field: tripStop.driver,
+          viewer: 'linkedRecord',
+          through: tripStop.stopTrip,
+        },
+      ],
+    } as unknown as CustomizationPatch,
+  ]);
+  assert.equal(
+    applied.status,
+    'applied',
+    JSON.stringify(applied).slice(0, 800),
+  );
+  const authored = (applied as unknown as { authored: Record<string, unknown> })
+    .authored;
+  authored.package = base.package;
+  const list = (
+    normalizeApplicationPackage(authored as never) as unknown as {
+      surfaces: { surfaceId: string; list?: SurfaceList }[];
+    }
+  ).surfaces.find(
+    (surface) => surface.surfaceId === tripStop.stopSurface,
+  )!.list!;
+  return {
+    list,
+    release: nextPlatformRelease(
+      JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+      authored,
+      customPermissionBindings(authored),
+    ),
+  };
+}
+
+test('SDG-S3b: "My stops" lists the stops of the trips the person looking drives, in their company, and nothing when they may not read Trips', async () => {
+  const { list, release: compiled } = mineThroughRelease();
+  const viewerFilters = declaredViewerFilters(
+    list.views.find((view) => view.label === 'My stops')!,
+  );
+  assert.deepEqual(viewerFilters, [
+    {
+      fieldId: tripStop.driver,
+      operand: CONTEXT_OPERAND_IDS.currentRecord,
+      through: {
+        relationId: tripStop.stopTrip,
+        queryId: `${NS}:query.custom_trip_list`,
+      },
+    },
+  ]);
+  const world = (await worlds.fresh('mine-through-link', compiled)) as World;
+  const admin = new pg.Pool({ connectionString: world.databaseUrl });
+  admin.on('error', () => undefined);
+  try {
+    const [tenant, environment, principal, activated] =
+      await world.runtime.entry.run(MANAGER, async (view) => [
+        view.tenantId,
+        view.environmentId,
+        view.principalId,
+        parsePinnedOperationCatalog(view.projections.operation.payload).some(
+          (operation) =>
+            operation.operationId === `${NS}:operation.custom_stop_create`,
+        ),
+      ]);
+    // The release repository asks the query reader as the compiler did.
+    assert.ok(
+      activated,
+      'S3b-C4: the release with a "mine through a link" view was not activated',
+    );
+    await admin.query(
+      `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
+       VALUES($1,$2,$3,$4,'Ana Ruiz','attended','active') ON CONFLICT DO NOTHING`,
+      [tenant, environment, principal, randomBytes(32)],
+    );
+    const worker = async (name: string) => {
+      const recordId = randomUUID();
+      const made = await world.invoke('party_create', {
+        recordId,
+        values: {
+          [`${NS}:field.party_name`]: name,
+          [`${NS}:field.party_number`]: `D-${recordId.slice(0, 8)}`,
+        },
+        relations: {},
+      });
+      assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+      const role = await world.invoke('party_role_create', {
+        recordId: randomUUID(),
+        values: {
+          [`${NS}:field.party_role_kind`]: `${NS}:option.worker`,
+          [`${NS}:field.party_role_status`]: `${NS}:option.active`,
+        },
+        relations: { [`${NS}:relation.party_role_party`]: recordId },
+      });
+      assert.equal(role.outcome, 'succeeded', JSON.stringify(role));
+      return recordId;
+    };
+    const driverA = await worker('Driver A');
+    const driverB = await worker('Driver B');
+    const linkTo = async (record: string) => {
+      await admin.query(
+        `UPDATE platform.staff_record_links SET unlinked_at=clock_timestamp(), unlinked_by=$3
+          WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND unlinked_at IS NULL`,
+        [tenant, environment, principal],
+      );
+      await admin.query(
+        `INSERT INTO platform.staff_record_links(tenant_id,environment_id,principal_id,entity_id,record_id,linked_by)
+         VALUES($1,$2,$3,$4,$5,$3)`,
+        [tenant, environment, principal, `${NS}:entity.party`, record],
+      );
+    };
+    const secondCompany = randomUUID();
+    const company = await world.invoke('legal_entity_create', {
+      recordId: secondCompany,
+      values: {
+        [`${NS}:field.legal_entity_code`]: `S3B-${secondCompany.slice(0, 4)}`,
+        [`${NS}:field.legal_entity_name`]: 'Second company',
+        [`${NS}:field.legal_entity_is_default`]: false,
+        [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
+      },
+    });
+    assert.equal(company.outcome, 'succeeded', JSON.stringify(company));
+    const over = (legalEntity: string) =>
+      worldOver(
+        world.runtime,
+        world.databaseName,
+        world.databaseUrl,
+        world.tenantSlug,
+        legalEntity,
+      );
+    const trip = async (
+      name: string,
+      driver: string | null,
+      legalEntity: string = COMPANY,
+    ) =>
+      (
+        await over(legalEntity).create(
+          'custom_trip',
+          { name },
+          driver ? { driver } : {},
+        )
+      ).recordId;
+    const stop = async (
+      name: string,
+      onTrip: string | null,
+      legalEntity: string = COMPANY,
+    ) =>
+      (
+        await over(legalEntity).create(
+          'custom_stop',
+          { name },
+          onTrip ? { trip: onTrip } : {},
+        )
+      ).recordId;
+    const tripA = await trip('Trip A', driverA);
+    const tripB = await trip('Trip B', driverB);
+    const tripNobody = await trip('Trip unassigned', null);
+    const ofA = [await stop('A one', tripA), await stop('A two', tripA)];
+    const ofB = await stop('B one', tripB);
+    const unassigned = await stop('On an unassigned trip', tripNobody);
+    const loose = await stop('No trip', null);
+    const tripAElsewhere = await trip(
+      'Trip A elsewhere',
+      driverA,
+      secondCompany,
+    );
+    const elsewhere = await stop('A elsewhere', tripAElsewhere, secondCompany);
+    const read = async (
+      extra: Record<string, unknown>,
+      legalEntity: string = COMPANY,
+    ) =>
+      world.runtime.entry.run(MANAGER, async (view) =>
+        world.runtime.queryGateway.invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: `${NS}:query.custom_stop_list`,
+          arguments: {
+            includeArchived: false,
+            [`${NS}:parameter.custom_stop_list_legal_entity_scope`]:
+              legalEntity,
+            list: {
+              cursor: null,
+              matchMode: 'substring',
+              pageSize: 50,
+              relationLabels: [],
+              schemaVersion: SHARED_LIST_QUERY_VERSION,
+              search: '',
+              sort: [],
+              ...extra,
+            },
+          },
+        }),
+      );
+    const ids = (result: Awaited<ReturnType<typeof read>>) =>
+      result.records.map((row) => row.recordId).sort();
+    await linkTo(driverA);
+    const all = ids(await read({}));
+    assert.ok(
+      [...ofA, ofB, unassigned, loose].every((id) => all.includes(id)),
+      'the list without the view lost rows',
+    );
+    const forA = await read({ viewerFilters });
+    assert.deepEqual(
+      ids(forA),
+      [...ofA].sort(),
+      'S3b-C3: "My stops" showed a stop of a trip another driver drives',
+    );
+    assert.deepEqual(forA.listCoverage?.viewer, { linked: true });
+    assert.ok(
+      !JSON.stringify(forA.listCoverage).includes(driverA),
+      'the resolved driver leaked into the list answer',
+    );
+    // The tab count follows the same join.
+    const counted = await read({
+      viewCounts: [
+        { viewId: `${NS}:view.my_stops`, filters: [], viewerFilters },
+      ],
+    });
+    assert.equal(
+      counted.listCoverage?.viewCounts?.[0]?.totalCount,
+      2,
+      'S3b-C3: the "My stops" tab counted stops of other drivers',
+    );
+    // Linked to driver B, the same person sees B's stop and nothing of A's.
+    await linkTo(driverB);
+    assert.deepEqual(
+      ids(await read({ viewerFilters })),
+      [ofB],
+      'S3b-C3: "My stops" did not follow the person looking',
+    );
+    // Another company's Trip: its stops are not shown in this company, and
+    // in that company only its own stops are.
+    await linkTo(driverA);
+    assert.ok(!ids(forA).includes(elsewhere));
+    assert.deepEqual(
+      ids(await read({ viewerFilters }, secondCompany)),
+      [elsewhere],
+      'S3b-C2: "My stops" crossed the company boundary',
+    );
+    // A hop the request names that is not a to-one link of the Stop to a
+    // record with a worker link is refused, never ignored.
+    await assert.rejects(
+      read({
+        viewerFilters: [
+          {
+            ...viewerFilters[0],
+            through: {
+              relationId: tripStop.driver,
+              queryId: `${NS}:query.custom_trip_list`,
+            },
+          },
+        ],
+      }),
+      (error: unknown) => {
+        assert.equal(
+          (error as { code?: string }).code,
+          'MODULE_LIST_FIELD_INVALID',
+        );
+        return true;
+      },
+    );
+    // Trips read in the second company only: in this company the hop is not
+    // readable, so the view is empty (decided for the companies read).
+    const tripPermission = `${NS}:permission.custom_trip_read`;
+    const roles = await admin.query<{ role_id: string }>(
+      `SELECT DISTINCT m.role_id::text AS role_id
+         FROM platform.current_policy_memberships AS m
+         JOIN platform.current_policy_permission_grants AS g
+           ON (g.tenant_id, g.environment_id, g.role_id) = (m.tenant_id, m.environment_id, m.role_id)
+        WHERE (m.tenant_id, m.environment_id, m.principal_id) = ($1, $2, $3)
+          AND m.revoked_at IS NULL AND g.revoked_at IS NULL AND g.resource_id = $4`,
+      [tenant, environment, principal, tripStop.trip],
+    );
+    assert.ok(roles.rows.length > 0, 'the person held no Trip grant');
+    const tripGrants = await admin.query<{
+      permission_id: string;
+    }>(
+      `SELECT DISTINCT g.permission_id FROM platform.current_policy_permission_grants AS g
+        WHERE (g.tenant_id, g.environment_id) = ($1, $2) AND g.resource_id = $3 AND g.revoked_at IS NULL`,
+      [tenant, environment, tripStop.trip],
+    );
+    assert.ok(
+      tripGrants.rows.some((row) => row.permission_id === tripPermission),
+      JSON.stringify(tripGrants.rows),
+    );
+    await admin.query(
+      `UPDATE platform.current_policy_permission_grants AS g
+          SET revoked_at = transaction_timestamp()
+         FROM platform.current_policy_memberships AS m
+        WHERE (m.tenant_id, m.environment_id, m.principal_id) = ($1, $2, $3)
+          AND m.revoked_at IS NULL
+          AND (g.tenant_id, g.environment_id, g.role_id) = (m.tenant_id, m.environment_id, m.role_id)
+          AND g.resource_id = $4 AND g.revoked_at IS NULL`,
+      [tenant, environment, principal, tripStop.trip],
+    );
+    const companyRole = randomUUID();
+    await admin.query(
+      `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'s3b-trip-reader')`,
+      [tenant, environment, companyRole],
+    );
+    await admin.query(
+      `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+       VALUES($1,$2,$3,$4,$5)`,
+      [tenant, environment, companyRole, tripPermission, tripStop.trip],
+    );
+    await admin.query(
+      `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
+       VALUES($1,$2,gen_random_uuid(),$3,$4,$5)`,
+      [tenant, environment, principal, companyRole, secondCompany],
+    );
+    assert.deepEqual(
+      ids(await read({ viewerFilters }, secondCompany)),
+      [elsewhere],
+      'a Trip read granted in the second company did not answer there',
+    );
+    const unreadable = await read({ viewerFilters });
+    assert.deepEqual(
+      ids(unreadable),
+      [],
+      'S3b-C1: a person who may not read Trips in this company saw stops through them',
+    );
+    // The list itself is untouched: the view only narrows.
+    assert.ok(ids(await read({})).includes(ofA[0]!));
+    // No Trip read anywhere: the view is empty in every company.
+    await admin.query(
+      `UPDATE platform.current_policy_memberships SET revoked_at = transaction_timestamp()
+        WHERE (tenant_id, environment_id, role_id) = ($1, $2, $3)`,
+      [tenant, environment, companyRole],
+    );
+    assert.deepEqual(
+      ids(await read({ viewerFilters }, secondCompany)),
+      [],
+      'S3b-C1: a person who may not read Trips saw stops through them',
+    );
+  } finally {
+    await admin.end();
+    await world.close();
   }
 });

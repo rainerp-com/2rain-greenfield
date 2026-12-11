@@ -3,6 +3,16 @@ import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { CONTEXT_OPERAND_IDS } from '../../packages/canonical-model/src/index.js';
+import { MINE_THROUGH_QUERY_READER } from '../../packages/canonical-model/src/surface-list.js';
+import {
+  QUERY_READER_MAXIMUM,
+  QUERY_READER_RUNGS,
+} from '../../packages/canonical-model/src/reader-rungs.js';
+import { declaredViewerFilters } from '../../apps/web/src/list-declaration.js';
+import {
+  SHARED_LIST_QUERY_VERSION,
+  SharedListContractError,
+} from '../../packages/runtime/src/list-behavior/index.js';
 import { draftingSystemPrompt } from '../../packages/customization/src/ai-draft.js';
 import { DRAFTER_KINDS } from '../../packages/customization/src/ai-draft-kinds.js';
 import { readFileSync } from 'node:fs';
@@ -3120,6 +3130,320 @@ test('LIST-FILTERS-1: "My jobs" and "On rent" save, compile at the list-filter r
   assert.doesNotMatch(status.text, /derived_state_field|:state\./u);
   const kind = await floorOf([kindView]);
   assert.match(kind.text, /Filter: Kind is Rush\./u);
+});
+
+// ---- SDG-S3b: "mine" through one link (Stop -> Trip -> Driver) ----
+const TRIP = 'northstar.app:entity.custom_trip';
+const STOP = 'northstar.app:entity.custom_stop';
+const TRIP_DRIVER = 'northstar.app:relation.custom_trip_driver';
+const STOP_TRIP = 'northstar.app:relation.custom_stop_trip';
+const STOP_SITE = 'northstar.app:relation.custom_stop_site';
+const STOP_SURFACE = 'northstar.app:surface.custom_stop_list';
+const tripSetup = [
+  patch({
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Site',
+        companyOwnership: 'tenantShared',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
+      {
+        kind: 'addRecordType',
+        label: 'Trip',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
+      {
+        kind: 'addRecordType',
+        label: 'Stop',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
+      {
+        kind: 'addLink',
+        entity: TRIP,
+        label: 'Driver',
+        target: 'northstar.app:entity.party',
+        required: false,
+      },
+      {
+        kind: 'addLink',
+        entity: STOP,
+        label: 'Trip',
+        target: TRIP,
+        required: false,
+      },
+      {
+        kind: 'addLink',
+        entity: STOP,
+        label: 'Site',
+        target: 'northstar.app:entity.custom_site',
+        required: false,
+      },
+    ],
+  }),
+];
+const stopView = (label: string, filters: readonly unknown[]) => ({
+  kind: 'saveListView',
+  surface: STOP_SURFACE,
+  label,
+  columns: customizationTargets(
+    (
+      applyCustomizationPatches(authored, tripSetup) as unknown as {
+        authored: never;
+      }
+    ).authored,
+  )
+    .lists.find((list) => list.surfaceId === STOP_SURFACE)!
+    .savedView!.columns.map((column) => column.columnId),
+  sort: [],
+  filters,
+});
+const myStops = stopView('My stops', [
+  { field: TRIP_DRIVER, viewer: 'linkedRecord', through: STOP_TRIP },
+]);
+const stopApply = (extra: unknown[]) =>
+  applyCustomizationPatches(authored, [
+    ...tripSetup,
+    ...extra.map((input) => patch(input)),
+  ]);
+
+test('SDG-S3b: "My stops" says mine through the Trip link, is offered and drafted, and compiles at the query reader that joins the Trip', async () => {
+  const applied = stopApply([myStops]);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  const stored = (
+    (
+      applied as unknown as {
+        authored: { surfaces: Record<string, unknown>[] };
+      }
+    ).authored.surfaces.find((surface) => surface.surfaceId === STOP_SURFACE)!
+      .list as SurfaceList
+  ).views.find((view) => view.label === 'My stops')!;
+  assert.deepEqual(stored.filters, [
+    {
+      field: TRIP_DRIVER,
+      value: CONTEXT_OPERAND_IDS.currentRecord,
+      through: {
+        relation: STOP_TRIP,
+        query: {
+          kind: 'queryReference',
+          schemaVersion: 'v6',
+          targetId: 'northstar.app:query.custom_trip_list',
+        },
+      },
+    },
+  ]);
+  // The form and the drafter offer the worker of the linked Trip.
+  const targets = customizationTargets(
+    normalizeApplicationPackage(
+      (stopApply([]) as unknown as { authored: never }).authored,
+    ) as never,
+  );
+  const offered = targets.lists.find((list) => list.surfaceId === STOP_SURFACE)!
+    .savedView!.mine;
+  assert.ok(
+    offered?.some(
+      (option) =>
+        option.field === TRIP_DRIVER &&
+        option.through === STOP_TRIP &&
+        option.label === 'Driver of the linked Trip',
+    ),
+    JSON.stringify(offered),
+  );
+  assert.ok(
+    !offered?.some((option) => option.through === STOP_SITE),
+    'a Site has no worker link, so it cannot mean mine',
+  );
+  assert.match(
+    draftingSystemPrompt(targets),
+    /Mine link northstar\.app:relation\.custom_trip_driver through northstar\.app:relation\.custom_stop_trip "Driver of the linked Trip"/u,
+  );
+  assert.match(DRAFTER_KINDS.saveListView.guidance, /through/u);
+  // The query catalog asks the reader that joins the Trip; without the view
+  // the floor stays below it, so an older runtime refuses only this release.
+  const floorOf = async (views: unknown[]) => {
+    const compiled = await compileInSandbox(
+      sandboxRequest([...tripSetup, ...views.map((v) => patch(v))]),
+    );
+    assert.equal(
+      compiled.status,
+      'compiled',
+      JSON.stringify(compiled).slice(0, 1500),
+    );
+    if (compiled.status !== 'compiled') throw new Error('not compiled');
+    const last = compiled.steps.at(-1)!;
+    const { projections } = parseSerializedRelease(last.release).compiled.bundle
+      .releaseManifest;
+    return {
+      floor: projections.find(
+        (projection) =>
+          projection.familyId === PROJECTION_FAMILY_IDS.queryCatalog,
+      )!.requiredRuntimeCapability.minimumVersion,
+      text: last.rendered.text,
+    };
+  };
+  const without = await floorOf([]);
+  assert.ok(
+    without.floor < MINE_THROUGH_QUERY_READER,
+    'S3b-U3: a release without the view moved its query floor',
+  );
+  const mine = await floorOf([myStops]);
+  assert.equal(
+    mine.floor,
+    MINE_THROUGH_QUERY_READER,
+    'S3b-U3: a view through a link must ask the query reader that joins it',
+  );
+  assert.match(
+    mine.text,
+    /Filter: the Driver of the linked Trip is the person looking/u,
+  );
+  // The reader rung is registered, so this runtime admits the release.
+  assert.equal(QUERY_READER_RUNGS.MINE_THROUGH_QUERY_READER, 19);
+  assert.ok(QUERY_READER_MAXIMUM >= MINE_THROUGH_QUERY_READER);
+});
+
+test('SDG-S3b: apply and the canonical List refuse a "through" that is not a to-one link of the list, or whose record has no such worker link', () => {
+  const refusal = (filters: readonly unknown[]) => {
+    const result = stopApply([stopView('Probe', filters)]);
+    return result.status === 'refused'
+      ? `${result.code}: ${result.message}`
+      : JSON.stringify(result).slice(0, 300);
+  };
+  // The Trip's own link is not a link of the Stop list.
+  assert.equal(
+    refusal([
+      { field: TRIP_DRIVER, viewer: 'linkedRecord', through: TRIP_DRIVER },
+    ]),
+    "CUSTOMIZE_LIST_VIEW_INVALID: 'Mine' through a link needs a link from Stop to one other record. Driver is not one.",
+  );
+  // The Site has no link to the workers.
+  assert.equal(
+    refusal([{ field: STOP_SITE, viewer: 'linkedRecord', through: STOP_SITE }]),
+    "CUSTOMIZE_LIST_VIEW_INVALID: Only a link to your workers can mean 'mine'. Site has no such link named Site.",
+  );
+  // The canonical List refuses the same shapes written by hand.
+  const normalized = (mutate: (filter: Record<string, unknown>) => void) => {
+    const result = stopApply([myStops]);
+    assert.equal(result.status, 'applied');
+    const copy = structuredClone(
+      (
+        result as unknown as {
+          authored: { surfaces: Record<string, unknown>[] };
+        }
+      ).authored,
+    );
+    const view = (
+      copy.surfaces.find((surface) => surface.surfaceId === STOP_SURFACE)!
+        .list as {
+        views: { label: string; filters: Record<string, unknown>[] }[];
+      }
+    ).views.find((candidate) => candidate.label === 'My stops')!;
+    mutate(view.filters[0]!);
+    return () => normalizeApplicationPackage(copy as never);
+  };
+  const refusedBecause = (run: () => unknown, reason: RegExp) =>
+    assert.throws(run, (error: unknown) => {
+      assert.ok(error instanceof CanonicalModelError);
+      assert.match(JSON.stringify(error.diagnostics), reason);
+      return true;
+    });
+  assert.doesNotThrow(normalized(() => undefined));
+  refusedBecause(
+    normalized((filter) => {
+      (filter.through as { relation: string }).relation = TRIP_DRIVER;
+    }),
+    /'mine' through a link uses an active to-one link of this record type/u,
+  );
+  refusedBecause(
+    normalized((filter) => {
+      (filter.through as { relation: string }).relation = STOP_SITE;
+    }),
+    /'mine' through a link compares the linked record's link to the account-link entity/u,
+  );
+  refusedBecause(
+    normalized((filter) => {
+      filter.value = CONTEXT_OPERAND_IDS.currentUser;
+    }),
+    /a link is compared to the linked record only/u,
+  );
+  refusedBecause(
+    normalized((filter) => {
+      (filter.through as { query: { targetId: string } }).query.targetId =
+        'northstar.app:query.custom_stop_list';
+    }),
+    /reads the linked record through its own active, unfiltered list query/u,
+  );
+});
+
+test('SDG-S3b: the list request names the hop and its reader, only for the linked-record operand, and the web sends it from the view', () => {
+  const parse = (viewerFilters: unknown) =>
+    parseSharedListArguments(
+      {
+        includeArchived: false,
+        list: {
+          cursor: null,
+          matchMode: 'substring',
+          pageSize: 10,
+          relationLabels: [],
+          schemaVersion: SHARED_LIST_QUERY_VERSION,
+          search: '',
+          sort: [],
+          viewerFilters: viewerFilters as never,
+        },
+      },
+      {
+        declaredParameterIds: [],
+        maximumResultCount: 100,
+        queryId: 'northstar.app:query.custom_stop_list',
+      },
+    );
+  const through = {
+    relationId: STOP_TRIP,
+    queryId: 'northstar.app:query.custom_trip_list',
+  };
+  assert.deepEqual(
+    parse([
+      {
+        fieldId: TRIP_DRIVER,
+        operand: CONTEXT_OPERAND_IDS.currentRecord,
+        through,
+      },
+    ])?.viewerFilters,
+    [
+      {
+        fieldId: TRIP_DRIVER,
+        operand: CONTEXT_OPERAND_IDS.currentRecord,
+        through,
+      },
+    ],
+  );
+  for (const bad of [
+    { fieldId: TRIP_DRIVER, operand: CONTEXT_OPERAND_IDS.currentUser, through },
+    {
+      fieldId: TRIP_DRIVER,
+      operand: CONTEXT_OPERAND_IDS.currentRecord,
+      through: { ...through, value: 'x' },
+    },
+  ])
+    assert.throws(() => parse([bad]), SharedListContractError);
+  const applied = stopApply([myStops]);
+  const view = (
+    (
+      applied as unknown as {
+        authored: { surfaces: Record<string, unknown>[] };
+      }
+    ).authored.surfaces.find((surface) => surface.surfaceId === STOP_SURFACE)!
+      .list as SurfaceList
+  ).views.find((candidate) => candidate.label === 'My stops')!;
+  assert.deepEqual(declaredViewerFilters(view), [
+    {
+      fieldId: TRIP_DRIVER,
+      operand: CONTEXT_OPERAND_IDS.currentRecord,
+      through,
+    },
+  ]);
 });
 
 test("LIST-FILTERS-1: the canonical rule refuses what apply would also refuse, and counts a view's pins with the list filters (P2)", () => {

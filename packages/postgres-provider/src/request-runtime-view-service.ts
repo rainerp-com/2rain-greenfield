@@ -131,6 +131,8 @@ import {
   hasBookingAvailability,
   hasBookingWindow,
   BOOKING_WINDOW_QUERY_READER,
+  declaresMineThrough,
+  MINE_THROUGH_QUERY_READER,
   hasBookingUsage,
   bookingReaderFloor,
   hasBookingExactSet,
@@ -1423,6 +1425,10 @@ function definitionFromSnapshotRows(
     hasBookingWindow(query.payload) ? BOOKING_WINDOW_QUERY_READER : 0,
     hasBookingAvailability(query.payload)
       ? bookingAvailabilityReaderFloor(operation.payload)
+      : 0,
+    // SDG-S3b: a "mine" view through a link (surface, judged from the definition).
+    declaresMineThrough(declarations.definition)
+      ? MINE_THROUGH_QUERY_READER
       : 0,
   );
   const featureFloor =
