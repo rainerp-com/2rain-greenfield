@@ -201,7 +201,7 @@ test('compile refuses a carry-in without the type’s posting rule', () => {
   const result = compileOpenItems(authored, bindings);
   assert.equal(result.status, 'failed');
   assert.match(
-    JSON.stringify(result.status === 'compiled' ? [] : result.diagnostics),
+    JSON.stringify('diagnostics' in result ? result.diagnostics : []),
     /openItem\.carryInWithoutPosting/u,
   );
 });
