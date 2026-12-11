@@ -5,6 +5,10 @@ CI tier: pending full
 Built on `origin/packet/BOM-1` `64f4c5ec`; BOM-1's fix round `4f48d67b5` merged in (`cd35e9a68`, no rebase), re-verified. Design:
 `docs/design-notes/BOM-PLANNING.md` §3.2-§3.3 and the design read (amendments 1, 3, 6, 7; H7) on `origin/packet/BOM-PLANNING-DESIGN`.
 Migration `0141_line_fill_append_source.sql` (Critical path `db/migrations/**`: rides the train); operation rung 109. Stops: none.
+**Train-drop fix (TRAIN-5 round 1):** `origin/main` merged (no rebase). `db/schema.snapshot.json` regenerated from the stream against a
+C-locale cluster (CI's and main's order; a private fake-docker copy with `--locale=C`): only the two `attest_booking_approval`
+overloads and their grants change order. `decisions/BOM-2.json` reviews the 5 `$.lineFills[]` mode/offset/round kinds (unobserved).
+X29's `x29-line-fill-duplicate` now mutates BOM-2's live `line_fill_claims` body in 0141 (bridge into X29's manifest).
 
 ## Claims
 1. Binding keys `mode: 'append'`, `round: 'up'`, `offset` (`canonical-model/src/line-fill-schema.ts`) are optional; absent on every
@@ -50,6 +54,10 @@ Migration `0141_line_fill_append_source.sql` (Critical path `db/migrations/**`: 
 - `bom2-form-defaults` (line number offered as Multiply) -> step 3: "the form’s defaults with append were refused".
 
 ## Gates
+Train-drop fix: typecheck, eslint, prettier, `regen-shared`, preflight coverage, expected-red-live-target 13/13 green; `test:unit`
+1566/1566; check:schema PASS (C locale; an en_US cluster drifts as main does); PostgreSQL line-fill-append, line-fill,
+line-fill-member 1/1 each; `expected-red.mjs run` x29-line-fill-duplicate red as declared ("another release and principal lost
+the live fill claim") and restored.
 typecheck, eslint, prettier green. test:unit 1454/1475 first run; the 21 needed two history commits a shallow clone lacked, 88/88
 green after fetching them. PostgreSQL (sandbox recipe): line-fill-append, line-fill (X29) and line-fill-member (BOM-1) green on
 0141, and again after the BOM-1 merge with all 4 controls plus `bom1-repeat-press`. Schema snapshot regenerated (fresh-tenant replay snapshot identical). regen-shared run. Architecture: repository-hygiene
@@ -67,5 +75,5 @@ green after fetching them. PostgreSQL (sandbox recipe): line-fill-append, line-f
    edit the parts list, press again — lines continue after the last number.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"BOM-2","base":"64f4c5ec2c1311b6d4af3263865dbba390d4586f","head":"4669f2d6c9dba364fcec214e6db825a765f7e1e9","changedPaths":["apps/web/src/customize-screen.ts","apps/web/src/surface-runtime.ts","db/migrations/0141_line_fill_append_source.sql","db/schema.snapshot.json","package.json","packages/canonical-model/src/document-posting-engines.ts","packages/canonical-model/src/line-fill-schema.ts","packages/canonical-model/src/line-fill.ts","packages/canonical-model/src/reader-rungs.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/ai-draft.ts","packages/customization/src/apply/line-fill.ts","packages/customization/src/line-fill.ts","packages/customization/src/render.ts","packages/postgres-provider/src/module-runtime-interpreter.ts","test/architecture/repository-hygiene.test.ts","test/evidence/BOM-1.expected-red.json","test/evidence/BOM-2.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/line-fill-append.test.ts","test/postgres/line-fill-member.test.ts","test/unit/line-fill-append.test.ts"],"symbols":[{"path":"packages/canonical-model/src/line-fill.ts","name":"LINE_FILL_APPEND_OPERATION_READER"},{"path":"packages/canonical-model/src/line-fill.ts","name":"declaresLineFillOptions"},{"path":"packages/canonical-model/src/line-fill.ts","name":"scaledLineValue"},{"path":"packages/customization/src/apply/line-fill.ts","name":"declareLineFill"},{"path":"apps/web/src/customize-screen.ts","name":"lineFillSubmission"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"BOM-2","base":"64f4c5ec2c1311b6d4af3263865dbba390d4586f","head":"4669f2d6c9dba364fcec214e6db825a765f7e1e9","changedPaths":["apps/web/src/customize-screen.ts","apps/web/src/surface-runtime.ts","db/migrations/0141_line_fill_append_source.sql","db/schema.snapshot.json","package.json","packages/canonical-model/src/document-posting-engines.ts","packages/canonical-model/src/line-fill-schema.ts","packages/canonical-model/src/line-fill.ts","packages/canonical-model/src/reader-rungs.ts","packages/customization/src/ai-draft-kinds.ts","packages/customization/src/ai-draft.ts","packages/customization/src/apply/line-fill.ts","packages/customization/src/line-fill.ts","packages/customization/src/render.ts","packages/postgres-provider/src/module-runtime-interpreter.ts","test/architecture/repository-hygiene.test.ts","test/evidence/BOM-1.expected-red.json","test/evidence/BOM-2.expected-red.json","test/evidence/X29-S1-LINE-FILL.expected-red.json","test/fixtures/g2/language-conformance/decisions/BOM-2.json","test/helpers/reachability-producers.ts","test/postgres/line-fill-append.test.ts","test/postgres/line-fill-member.test.ts","test/unit/line-fill-append.test.ts"],"symbols":[{"path":"packages/canonical-model/src/line-fill.ts","name":"LINE_FILL_APPEND_OPERATION_READER"},{"path":"packages/canonical-model/src/line-fill.ts","name":"declaresLineFillOptions"},{"path":"packages/canonical-model/src/line-fill.ts","name":"scaledLineValue"},{"path":"packages/customization/src/apply/line-fill.ts","name":"declareLineFill"},{"path":"apps/web/src/customize-screen.ts","name":"lineFillSubmission"}]}
 ```
