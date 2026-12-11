@@ -91,6 +91,183 @@
           "expected": "a fill ran while the owner had turned off sending files"
         }
       ]
+    },
+    {
+      "name": "fill-c1-one-field-set",
+      "claim": "C1: the route offers the model exactly the set the renderer marks, from the one function fillableFieldIds -- not the form's whole field list.",
+      "file": "apps/web/src/form-fill.ts",
+      "original": "      fillableFieldIds(view, surface, operation, fillMode, settings),",
+      "replacement": "      formFieldIds(surface),",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills only the fields this person may edit, into an unsaved form, and writes no record$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "the form marks exactly the fields the fill offers the model",
+          "expected": "the fill offered the model other fields than the form marks"
+        },
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "bank and payment fields are never offered to the AI",
+          "expected": "a payment-terms field was offered to the AI"
+        },
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "an edit fill reads the record as this person first",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "the company is the page’s, never one the request names",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "fill-never-fill-preset",
+      "claim": "Review 2 (§3.2, §3.8): bank, IBAN and payment-terms fields are never offered to the AI (the Recommended neverFill preset).",
+      "file": "apps/web/src/form-fill.ts",
+      "original": "      !isNeverFilled(fieldId, settings) &&",
+      "replacement": "      true &&",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills only the fields this person may edit, into an unsaved form, and writes no record$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "bank and payment fields are never offered to the AI",
+          "expected": "a payment-terms field was offered to the AI"
+        }
+      ]
+    },
+    {
+      "name": "fill-c3-refused-value-dropped",
+      "claim": "C3: a value the field's own type refuses is dropped, never passed to the form.",
+      "file": "packages/runtime/src/file-read.ts",
+      "original": "  if (value === null || !file)",
+      "replacement": "  if (!file)",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills only the fields this person may edit, into an unsaved form, and writes no record$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a returned key outside the form or a value the field refuses is dropped",
+          "expected": "a value the field refuses or a key outside the form was proposed"
+        }
+      ]
+    },
+    {
+      "name": "fill-c5-route-writes-nothing",
+      "claim": "C5: the fill route writes no business record; a route that invoked the form's operation with the filled values is caught by the unchanged-counts assertion.",
+      "file": "apps/web/src/form-fill.ts",
+      "original": "      usage = turn.usage;",
+      "replacement": "      usage = turn.usage; await options.operationGateway.invoke(view as never, { schemaVersion: 'northstar.semantic-operation-request/v1', operationId: target.operationId, idempotencyKey: row.fillId, input: { recordId: randomUUID(), values: Object.fromEntries(filled) } }, options.operationMediation!.issueInvocation(view as never, 'UI'));",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills only the fields this person may edit, into an unsaved form, and writes no record$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a fill writes no business record and a read stage is never claimable by a record write",
+          "expected": "a fill wrote a business record, receipt or document version"
+        }
+      ]
+    },
+    {
+      "name": "fill-r4-every-exit-retires",
+      "claim": "Review 4: a start refused before any file is read still retires the stages it names.",
+      "file": "apps/web/src/form-fill.ts",
+      "original": "      await options.store.retire(view, stageIds); // every exit",
+      "replacement": "      void stageIds; // every exit",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills only the fields this person may edit, into an unsaved form, and writes no record$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "no attempt leaves read stages behind or locks the person out",
+          "expected": "a refused fill left its read stages live"
+        }
+      ]
+    },
+    {
+      "name": "fill-claim4-edit-reads-record",
+      "claim": "Claim 4 on edit: the record is read as the person (in the page's company) before anything is read or sent.",
+      "file": "apps/web/src/form-fill.ts",
+      "original": "  if (fillMode === 'edit') {",
+      "replacement": "  if (fillMode === 'edit' && false) {",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills only the fields this person may edit, into an unsaved form, and writes no record$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "an edit fill reads the record as this person first",
+          "expected": "a record this person cannot read was filled for edit"
+        }
+      ]
+    },
+    {
+      "name": "fill-c8-page-company",
+      "claim": "C8: the company is the page's, proved through the person's workspace entry; a company the request names is never used.",
+      "file": "apps/web/src/form-fill.ts",
+      "original": "  const scope = query.legalEntityScope ? company?.companyId : 'shared';",
+      "replacement": "  const scope = query.legalEntityScope ? str('company') || company?.companyId : 'shared';",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills only the fields this person may edit, into an unsaved form, and writes no record$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "the company is the page’s, never one the request names",
+          "expected": "the fill took the company the request named instead of the page’s"
+        }
+      ]
+    },
+    {
+      "name": "fill-popup-only-when-offered",
+      "claim": "Claim 3: a pop-up is filled only while availablePopups offers it on this record.",
+      "file": "apps/web/src/form-fill.ts",
+      "original": "    if (offered.length !== 1) throw new Refusal(404, UNAVAILABLE);",
+      "replacement": "    if (offered.length !== 1 && false) throw new Refusal(404, UNAVAILABLE);",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills only the fields this person may edit, into an unsaved form, and writes no record$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a pop-up offers only what the person types, and only while it is offered",
+          "expected": "a pop-up no longer offered on this record was filled"
+        }
+      ]
+    },
+    {
+      "name": "fill-popup-user-entry-only",
+      "claim": "Claim 3 (A5): a pop-up offers only inputs the person enters, never a constant or record-field input.",
+      "file": "apps/web/src/form-fill.ts",
+      "original": "        input.source.kind === 'userEntry' &&",
+      "replacement": "        true &&",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills only the fields this person may edit, into an unsaved form, and writes no record$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a pop-up offers only what the person types, and only while it is offered",
+          "expected": "a pop-up offered an input the person does not type"
+        }
+      ]
     }
   ]
 }
