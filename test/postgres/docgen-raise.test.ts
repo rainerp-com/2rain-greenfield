@@ -853,7 +853,7 @@ test(
           );
 
           await t.test(
-            'X5-DOCGEN-3a I2: a finding archived between the plan and the key refuses the press and commits nothing',
+            'X5-DOCGEN-3a I2: a finding edited between the plan and the key refuses the press and commits nothing',
             async () => {
               const ins = await inspection('INS-32 hoist', COMPANY, [
                 ['Hose', '1', '90'],
@@ -864,17 +864,20 @@ test(
               const pending = pressTickets(ins);
               pending.catch(() => undefined);
               await key.waiting(1);
+              // A line edit does not move the header's revision, so only the
+              // re-read of each planned line under the key can see it.
               succeeded(
-                await world.invoke('custom_inspection_lines_archive', {
+                await world.invoke('custom_inspection_lines_update', {
                   recordId: lines[1]!.record_id,
                   expectedRevision: Number(lines[1]!.revision),
+                  patch: { [f('inspection_lines_part')]: 'Gasket' },
                 }),
               );
               await key.release();
               await assert.rejects(
                 pending,
                 /Something changed on this record/u,
-                'a finding archived after the plan refuses the press',
+                'a finding edited after the plan refuses the press',
               );
               assert.deepEqual(await tickets(ins.recordId), []);
             },

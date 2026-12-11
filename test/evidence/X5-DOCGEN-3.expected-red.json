@@ -37,16 +37,33 @@
       }
     },
     {
+      "name": "docgen3-press-key-dropped",
+      "claim": "I1 (repeated record): two presses on one source serialize on the per-source transaction key, taken in the create transaction before the store is re-read; without the key the presses never wait on it and race (the store index is then the only floor).",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "          \"SELECT pg_advisory_xact_lock(hashtextextended('northstar.docgen:' || $1, 0))\",\n",
+      "replacement": "          \"SELECT hashtextextended('northstar.docgen:' || $1, 0)\",\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a I1: two presses at once raise one set",
+          "expected": "the presses never reached the key"
+        }
+      ]
+    },
+    {
       "name": "docgen3-line-reread-skipped",
-      "claim": "I2 (lost or stale line): under the key each planned line is re-read live at its planned revision; without it a finding archived after the plan is still raised.",
+      "claim": "I2 (stale line copied): under the key each planned line is re-read live at its planned revision; a line edit does not move the header revision, so without the re-read a finding edited after the plan is raised with its old Part.",
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
       "original": "            if (read.planned.some((x) => at.get(x.id) !== x.revision))\n",
       "replacement": "            if (read.planned.some((x) => !at && x.revision === ''))\n",
       "kills": [
         {
           "file": "test/postgres/docgen-raise.test.ts",
-          "name": "X5-DOCGEN-3a I2: a finding archived between the plan and the key refuses the press and commits nothing",
-          "expected": "a finding archived after the plan refuses the press"
+          "name": "X5-DOCGEN-3a I2: a finding edited between the plan and the key refuses the press and commits nothing",
+          "expected": "a finding edited after the plan refuses the press"
         }
       ],
       "test": {
