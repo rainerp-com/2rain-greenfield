@@ -1285,6 +1285,8 @@ test(
             },
           );
 
+          // ME-1a confirm ruling 1 and 2, committed through the gateway: the
+          // Task binds a Home currency left Not set as null.
           await t.test(
             'an untouched form on a USD company moves books start and leaves USD with its source unchanged',
             async () => {
