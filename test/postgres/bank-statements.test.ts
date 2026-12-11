@@ -113,7 +113,8 @@ test(
           });
 
           // Policy: a clerk of each company, and a journal reader of company A.
-          const [clerkA, clerkB, readerA] = [
+          const [clerkA, clerkB, readerA, clerkA2] = [
+            randomUUID(),
             randomUUID(),
             randomUUID(),
             randomUUID(),
@@ -153,6 +154,7 @@ test(
           await grant(clerkA, COMPANY, clerk);
           await grant(clerkB, b, clerk);
           await grant(readerA, COMPANY, [['journal_read', 'journal']]);
+          await grant(clerkA2, COMPANY, clerk);
 
           // The same account ids in both companies.
           const [cash, revenue, expense] = [
@@ -232,13 +234,14 @@ test(
             );
 
           const scanned: string[] = [];
+          const infected = new Set<string>();
           const scanner: DocumentScanner = {
             mode: 'demo',
             label: 'test scanner',
             policyVersion: 'bank-test/1',
             scan: async ({ digest }) => {
               scanned.push(digest);
-              return { clean: true, digest };
+              return { clean: !infected.has(digest), digest };
             },
           };
           const gateway = new PostgresBankStatementGateway(
@@ -252,11 +255,38 @@ test(
               environmentId: environment,
               principalId,
             })).enter({});
-          const [a, bb, reader] = [
+          const [a, bb, reader, a2] = [
             await as(clerkA),
             await as(clerkB),
             await as(readerA),
+            await as(clerkA2),
           ];
+          /** A runtime connection acting as `principal`, for direct definer calls. */
+          const direct = async <T>(
+            principal: string,
+            work: (client: pg.PoolClient) => Promise<T>,
+          ) => {
+            const client = await runtime.connect();
+            try {
+              await client.query(
+                "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false),set_config('north_star.principal_id',$3,false)",
+                [tenant, environment, principal],
+              );
+              return await work(client);
+            } finally {
+              client.release();
+            }
+          };
+          const sha = (bytes: Buffer) =>
+            createHash('sha256').update(bytes).digest('hex');
+          const storedFor = async (digest: string) =>
+            (
+              await admin.query<{ bytes: string; statements: string }>(
+                `SELECT (SELECT count(*) FROM platform.ledger_bank_file_bytes WHERE file_sha256=$1) AS bytes,
+                        (SELECT count(*) FROM platform.ledger_bank_statements WHERE file_sha256=$1) AS statements`,
+                [digest],
+              )
+            ).rows[0]!;
           const bankA = randomUUID(),
             bankB = randomUUID();
           const importA = (
@@ -425,8 +455,8 @@ test(
                 const files = [randomUUID(), randomUUID()];
                 for (const file of files) {
                   await client.query(
-                    'SELECT platform.ledger_bank_reserve($1,$2,$3,$4,$5)',
-                    [COMPANY, bankA, file, digest, 'csv'],
+                    'SELECT platform.ledger_bank_reserve($1,$2,$3,$4,$5,$6)',
+                    [COMPANY, bankA, file, digest, 'csv', 'CAD'],
                   );
                   await scannerPool.query(
                     'SELECT platform.ledger_bank_store_scanned($1,$2,$3,$4,$5,$6,$7)',
@@ -466,6 +496,117 @@ test(
               } finally {
                 client.release();
               }
+            },
+          );
+
+          await t.test(
+            'an infected file is never stored or imported',
+            async () => {
+              const bytes = csv([['2026-10-02', '13.01', 'VIRUS']]);
+              infected.add(sha(bytes));
+              await refused(importA(bytes), 'bank.scanRefused');
+              assert.deepEqual(await storedFor(sha(bytes)), {
+                bytes: '0',
+                statements: '0',
+              });
+            },
+          );
+
+          await t.test(
+            'a reserved file is imported only after its bytes are scanned, and only by its reserver',
+            async () => {
+              const bytes = csv([['2026-10-03', '13.02', 'UNSCANNED']]);
+              const digest = sha(bytes);
+              const lines = JSON.stringify([
+                {
+                  lineNumber: 1,
+                  postedOn: '2026-10-03',
+                  amount: '1302',
+                  description: 'Line UNSCANNED',
+                  reference: 'UNSCANNED',
+                },
+              ]);
+              const store = (client: pg.PoolClient, file: string) =>
+                client.query(
+                  "SELECT platform.ledger_bank_import($1,$2,$3,'test',$4,$5,NULL)",
+                  [COMPANY, file, randomUUID(), JSON.stringify(MAPPING), lines],
+                );
+              const file = randomUUID();
+              await direct(clerkA, async (client) => {
+                await client.query(
+                  'SELECT platform.ledger_bank_reserve($1,$2,$3,$4,$5,$6)',
+                  [COMPANY, bankA, file, digest, 'csv', 'CAD'],
+                );
+                // No bytes row: the scanner never attested this file.
+                await assert.rejects(
+                  store(client, file),
+                  /bank\.fileNotScanned/u,
+                  'an unscanned file was imported',
+                );
+                // The runtime login cannot attest bytes itself.
+                await assert.rejects(
+                  client.query(
+                    'SELECT platform.ledger_bank_store_scanned($1,$2,$3,$4,$5,$6,$7)',
+                    [tenant, environment, COMPANY, file, digest, bytes, 'x'],
+                  ),
+                  /permission denied/u,
+                );
+              });
+              await scannerPool.query(
+                'SELECT platform.ledger_bank_store_scanned($1,$2,$3,$4,$5,$6,$7)',
+                [
+                  tenant,
+                  environment,
+                  COMPANY,
+                  file,
+                  digest,
+                  bytes,
+                  'bank-test/1',
+                ],
+              );
+              // Another clerk of the same company cannot import this reservation.
+              await direct(clerkA2, (client) =>
+                assert.rejects(
+                  store(client, file),
+                  /bank\.fileNotScanned/u,
+                  "another principal's reservation was imported",
+                ),
+              );
+              assert.equal((await storedFor(digest)).statements, '0');
+              await direct(clerkA, (client) => store(client, file));
+              assert.equal((await storedFor(digest)).statements, '1');
+            },
+          );
+
+          await t.test(
+            "a file's currency is checked against the bank account, not the caller",
+            async () => {
+              await refused(
+                gateway.import(a, {
+                  company: COMPANY,
+                  bankAccountId: bankA,
+                  bytes: csv([['2026-10-04', '13.03', 'USDCSV']]),
+                  mapping: MAPPING,
+                  currency: 'USD',
+                }),
+                'bank.currencyMismatch',
+              );
+              const usd = Buffer.from(
+                'OFXHEADER:100\r\nDATA:OFXSGML\r\n\r\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD<BANKTRANLIST>' +
+                  '<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261005<TRNAMT>-13.04<FITID>USDOFX<NAME>Fee</STMTTRN>' +
+                  '</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>',
+              );
+              // The caller agreeing with the file does not make it the account's currency.
+              await refused(
+                gateway.import(a, {
+                  company: COMPANY,
+                  bankAccountId: bankA,
+                  bytes: usd,
+                  currency: 'USD',
+                }),
+                'bank.currencyMismatch',
+              );
+              assert.equal((await storedFor(sha(usd))).statements, '0');
             },
           );
 
@@ -823,8 +964,147 @@ test(
           );
 
           await t.test(
+            'a statement with a live match cannot be withdrawn; once unmatched it can',
+            async () => {
+              const entry = await deposit(COMPANY, '2026-10-10', 9100);
+              const s = await importA(
+                csv([
+                  ['2026-10-10', '91.00', 'W1'],
+                  ['2026-10-11', '92.00', 'W2'],
+                ]),
+              );
+              const match = await gateway.confirm(
+                a,
+                COMPANY,
+                s.statementId,
+                1,
+                [{ entryId: entry, lineNumber: 1 }],
+              );
+              await refused(
+                gateway.withdraw(a, COMPANY, s.statementId, 'wrong mapping'),
+                'bank.statementMatched',
+              );
+              await refused(
+                gateway.withdraw(reader, COMPANY, s.statementId, 'no grant'),
+                'bank.unavailable',
+              );
+              await refused(
+                gateway.withdraw(bb, b, s.statementId, 'other company'),
+                'bank.unavailable',
+              );
+              await gateway.unmatch(a, COMPANY, match, 'statement is wrong');
+              await refused(
+                gateway.withdraw(a, COMPANY, s.statementId, ' '),
+                'bank.reasonRequired',
+              );
+              await gateway.withdraw(
+                a,
+                COMPANY,
+                s.statementId,
+                'wrong mapping',
+              );
+              await refused(
+                gateway.withdraw(a, COMPANY, s.statementId, 'again'),
+                'bank.statementWithdrawn',
+              );
+              const row = (
+                await admin.query<{
+                  by: string;
+                  stamped: boolean;
+                  reason: string;
+                  lines: string;
+                }>(
+                  `SELECT withdrawn_by AS by, withdrawn_at IS NOT NULL AS stamped, withdraw_reason AS reason,
+                     (SELECT count(*) FROM platform.ledger_bank_statement_lines l WHERE l.statement_id=s.statement_id) AS lines
+                   FROM platform.ledger_bank_statements s WHERE statement_id=$1`,
+                  [s.statementId],
+                )
+              ).rows;
+              assert.deepEqual(row, [
+                {
+                  by: clerkA,
+                  stamped: true,
+                  reason: 'wrong mapping',
+                  lines: '2',
+                },
+              ]);
+              assert.deepEqual(
+                (await linesOf(s.statementId)).map((l) => l.match_state),
+                ['withdrawn', 'withdrawn'],
+              );
+            },
+          );
+
+          await t.test(
+            'a withdrawn statement leaves matching, the unmatched list and the duplicate checks',
+            async () => {
+              const bytes = csv([
+                ['2026-10-14', '93.00', 'WD1'],
+                ['2026-10-15', '94.00', 'WD2'],
+              ]);
+              const first = await importA(bytes);
+              const entry = await deposit(COMPANY, '2026-10-14', 9300);
+              await gateway.withdraw(
+                a,
+                COMPANY,
+                first.statementId,
+                'dates read as MM/DD',
+              );
+              assert.ok(
+                !(
+                  await gateway.lines(a, COMPANY, { unmatchedOnly: true })
+                ).some((l) => l.statement_id === first.statementId),
+                'a withdrawn line is still listed unmatched',
+              );
+              await refused(
+                gateway.suggest(a, COMPANY, first.statementId, 1),
+                'bank.statementWithdrawn',
+              );
+              await refused(
+                gateway.confirm(a, COMPANY, first.statementId, 1, [
+                  { entryId: entry, lineNumber: 1 },
+                ]),
+                'bank.statementWithdrawn',
+              );
+              // The corrected file (here the same bytes) imports again, unflagged.
+              const again = await importA(bytes);
+              assert.equal(
+                again.repeatedLines,
+                0,
+                'a line of a withdrawn statement flagged a repeat',
+              );
+              assert.deepEqual(again.overlappingStatements, []);
+              const listed = await gateway.statements(a, COMPANY, bankA);
+              const old = listed.find(
+                (x) => x.statement_id === first.statementId,
+              );
+              assert.ok(old?.withdrawn_at && old.unmatched_count === '0');
+              assert.ok(
+                !listed
+                  .find((x) => x.statement_id === again.statementId)!
+                  .overlapping_statements.includes(first.statementId),
+              );
+              await gateway.confirm(a, COMPANY, again.statementId, 1, [
+                { entryId: entry, lineNumber: 1 },
+              ]);
+            },
+          );
+
+          await t.test(
             'statements and lines are immutable; a match changes only by its end',
             async () => {
+              await assert.rejects(
+                admin.query(
+                  'UPDATE platform.ledger_bank_statements SET line_count=line_count+1',
+                ),
+                /bank\.statementImmutable/u,
+              );
+              await assert.rejects(
+                admin.query(
+                  "UPDATE platform.ledger_bank_statements SET withdraw_reason='changed' WHERE withdrawn_at IS NOT NULL",
+                ),
+                /bank\.statementImmutable/u,
+              );
               await assert.rejects(
                 admin.query(
                   'UPDATE platform.ledger_bank_statement_lines SET amount=amount+1',

@@ -162,7 +162,9 @@ export class PostgresBankStatementGateway {
   /**
    * Parse the whole file first (a bad record refuses before anything is
    * stored), reserve its digest, scan the exact bytes, let the scanner login
-   * attach them, then store the statement and its lines.
+   * attach them, then store the statement and its lines. The file's currency
+   * (an OFX file's CURDEF; for a CSV, `currency` as the person declares it)
+   * is checked by the database against the bank account's own currency.
    */
   async import(
     context: TrustedRequestContext,
@@ -190,16 +192,15 @@ export class PostgresBankStatementGateway {
     } catch (error) {
       return refusal(error);
     }
-    if (parsed.currency && parsed.currency.toUpperCase() !== input.currency)
-      throw new BankStatementRefusal('bank.currencyMismatch');
     const file = randomUUID();
     await this.run(context, (c) =>
-      c.query('SELECT platform.ledger_bank_reserve($1,$2,$3,$4,$5)', [
+      c.query('SELECT platform.ledger_bank_reserve($1,$2,$3,$4,$5,$6)', [
         input.company,
         input.bankAccountId,
         file,
         parsed.sha256,
         parsed.format,
+        parsed.format === 'ofx' ? parsed.currency : input.currency,
       ]),
     );
     const signal = AbortSignal.timeout(SCAN_TIMEOUT_MS);
@@ -261,9 +262,12 @@ export class PostgresBankStatementGateway {
             line_count: number;
             unmatched_count: string;
             overlapping_statements: string[];
+            withdrawn_by: string | null;
+            withdrawn_at: Date | null;
           }>(
             "SELECT statement_id,bank_account_id,to_char(period_from,'YYYY-MM-DD') AS period_from," +
-              "to_char(period_to,'YYYY-MM-DD') AS period_to,line_count,unmatched_count,overlapping_statements " +
+              "to_char(period_to,'YYYY-MM-DD') AS period_to,line_count,unmatched_count,overlapping_statements," +
+              'withdrawn_by,withdrawn_at ' +
               'FROM platform.ledger_bank_statements_read($1,$2)',
             [company, bankAccountId],
           )
@@ -295,7 +299,8 @@ export class PostgresBankStatementGateway {
             repeats_statement_id: string | null;
             repeats_line_number: number | null;
             match_id: string | null;
-            match_state: 'unmatched' | 'matched' | 'sourceChanged';
+            match_state:
+              'unmatched' | 'matched' | 'sourceChanged' | 'withdrawn';
           }>(
             "SELECT statement_id,line_number,to_char(posted_on,'YYYY-MM-DD') AS posted_on,amount::text AS amount," +
               'description,reference,repeats_statement_id,repeats_line_number,match_id,match_state ' +
@@ -394,6 +399,26 @@ export class PostgresBankStatementGateway {
             ],
           )
         ).rows[0]!.id,
+    );
+  }
+
+  /**
+   * A person withdraws a statement with no live match, with a reason: it and
+   * its lines are kept, marked withdrawn, and leave matching, the unmatched
+   * list and the duplicate checks, so the corrected file can be imported.
+   */
+  async withdraw(
+    context: TrustedRequestContext,
+    company: string,
+    statementId: string,
+    reason: string,
+  ) {
+    await this.run(context, (c) =>
+      c.query('SELECT platform.ledger_bank_statement_withdraw($1,$2,$3)', [
+        company,
+        statementId,
+        reason,
+      ]),
     );
   }
 

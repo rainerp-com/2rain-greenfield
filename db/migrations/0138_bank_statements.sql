@@ -4,7 +4,9 @@
 -- A statement file is reserved by its digest, its original bytes are attached only by the
 -- scanner login, and the statement and its lines are stored once, immutable. A person
 -- confirms a match of one statement line to one or more journal lines on the bound account
--- whose amounts sum exactly to the line, and may end it with a reason. Every table is
+-- whose amounts sum exactly to the line, and may end it with a reason. A statement with no
+-- live match may be withdrawn (kept, marked with who, when and why) so its corrected file
+-- can be imported again. Every table is
 -- tenant, environment and company keyed, forces row level security and has no grant: the
 -- definers below are the only path, and each one scopes by the trusted tenant and the
 -- caller's company grant. Amounts are whole minor units, parsed by code, never by AI.
@@ -54,8 +56,9 @@ CREATE TABLE platform.ledger_bank_file_bytes (
     (tenant_id, environment_id, company_id, file_id, file_sha256)
 );
 
--- One statement per scanned file, and one per digest in a company: the same file
--- imported twice is refused, never stored twice (bank.duplicateFile).
+-- One statement per scanned file, and one live (not withdrawn) per digest in a company:
+-- the same file imported twice is refused, never stored twice (bank.duplicateFile). A
+-- withdrawn statement keeps its row and lines; only the withdrawn columns are ever set, once.
 CREATE TABLE platform.ledger_bank_statements (
   tenant_id uuid NOT NULL,
   environment_id uuid NOT NULL,
@@ -74,10 +77,13 @@ CREATE TABLE platform.ledger_bank_statements (
   closing_on date CHECK (isfinite(closing_on)),
   imported_by uuid NOT NULL,
   imported_at timestamptz NOT NULL DEFAULT statement_timestamp(),
+  withdrawn_by uuid,
+  withdrawn_at timestamptz,
+  withdraw_reason text CHECK (btrim(withdraw_reason) <> '' AND length(withdraw_reason) <= 500),
   PRIMARY KEY (tenant_id, environment_id, company_id, statement_id),
   UNIQUE (tenant_id, environment_id, company_id, statement_id, bank_account_id, currency_code),
   UNIQUE (tenant_id, environment_id, company_id, file_id),
-  CONSTRAINT ledger_bank_statements_one_file UNIQUE (tenant_id, environment_id, company_id, file_sha256),
+  CHECK ((withdrawn_at IS NULL) = (withdrawn_by IS NULL) AND (withdrawn_at IS NULL) = (withdraw_reason IS NULL)),
   CHECK (period_from <= period_to),
   CHECK ((closing_balance IS NULL) = (closing_on IS NULL)),
   FOREIGN KEY (tenant_id, environment_id, company_id, file_id, file_sha256) REFERENCES platform.ledger_bank_file_bytes
@@ -110,6 +116,8 @@ CREATE TABLE platform.ledger_bank_statement_lines (
   FOREIGN KEY (tenant_id, environment_id, company_id, repeats_statement_id, repeats_line_number)
     REFERENCES platform.ledger_bank_statement_lines (tenant_id, environment_id, company_id, statement_id, line_number)
 );
+CREATE UNIQUE INDEX ledger_bank_statements_one_file ON platform.ledger_bank_statements
+  (tenant_id, environment_id, company_id, file_sha256) WHERE withdrawn_at IS NULL;
 CREATE INDEX ledger_bank_lines_account_day ON platform.ledger_bank_statement_lines
   (tenant_id, environment_id, company_id, bank_account_id, posted_on, amount);
 
@@ -152,14 +160,21 @@ CREATE TABLE platform.ledger_bank_match_lines (
 CREATE UNIQUE INDEX ledger_bank_match_lines_live ON platform.ledger_bank_match_lines
   (tenant_id, environment_id, entry_id, gl_line_number) WHERE ended_at IS NULL;
 
--- Accounts, files, bytes, statements and lines are append-only for every role.
--- Matches change once: the end columns, from empty to set.
+-- Accounts, files, bytes and lines are append-only for every role. A statement changes
+-- once: the withdrawn columns, from empty to set. Matches change once: the end columns.
 CREATE FUNCTION north_star_internal.ledger_bank_match_end_only() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   IF TG_OP <> 'UPDATE' OR OLD.ended_at IS NOT NULL OR NEW.ended_at IS NULL
     OR (to_jsonb(NEW) - ARRAY['ended_at','ended_by','end_reason']) IS DISTINCT FROM
        (to_jsonb(OLD) - ARRAY['ended_at','ended_by','end_reason']) THEN
     RAISE EXCEPTION 'bank.matchImmutable'; END IF;
+  RETURN NEW; END $$;
+CREATE FUNCTION north_star_internal.ledger_bank_withdraw_only() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF TG_OP <> 'UPDATE' OR OLD.withdrawn_at IS NOT NULL OR NEW.withdrawn_at IS NULL
+    OR (to_jsonb(NEW) - ARRAY['withdrawn_at','withdrawn_by','withdraw_reason']) IS DISTINCT FROM
+       (to_jsonb(OLD) - ARRAY['withdrawn_at','withdrawn_by','withdraw_reason']) THEN
+    RAISE EXCEPTION 'bank.statementImmutable'; END IF;
   RETURN NEW; END $$;
 DO $tables$ DECLARE tab text; BEGIN
   FOREACH tab IN ARRAY ARRAY['ledger_bank_accounts','ledger_bank_files','ledger_bank_file_bytes',
@@ -168,9 +183,13 @@ DO $tables$ DECLARE tab text; BEGIN
     EXECUTE format('ALTER TABLE platform.%I FORCE ROW LEVEL SECURITY', tab);
     EXECUTE format('REVOKE ALL ON platform.%I FROM PUBLIC', tab); END LOOP;
   FOREACH tab IN ARRAY ARRAY['ledger_bank_accounts','ledger_bank_files','ledger_bank_file_bytes',
-      'ledger_bank_statements','ledger_bank_statement_lines'] LOOP
+      'ledger_bank_statement_lines'] LOOP
     EXECUTE format('CREATE TRIGGER %I BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.%I '
       'FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.ledger_append_only()', tab || '_append_only', tab); END LOOP;
+  CREATE TRIGGER ledger_bank_statements_append_only BEFORE DELETE OR TRUNCATE ON platform.ledger_bank_statements
+    FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.ledger_append_only();
+  CREATE TRIGGER ledger_bank_statements_withdraw_only BEFORE UPDATE ON platform.ledger_bank_statements
+    FOR EACH ROW EXECUTE FUNCTION north_star_internal.ledger_bank_withdraw_only();
   FOREACH tab IN ARRAY ARRAY['ledger_bank_matches','ledger_bank_match_lines'] LOOP
     EXECUTE format('CREATE TRIGGER %I BEFORE UPDATE OR DELETE ON platform.%I '
       'FOR EACH ROW EXECUTE FUNCTION north_star_internal.ledger_bank_match_end_only()', tab || '_end_only', tab);
@@ -208,18 +227,22 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF existing.account_id = account AND existing.currency_code = currency AND existing.label = label THEN RETURN bank_account; END IF;
   RAISE EXCEPTION 'bank.accountBound'; END $$;
 
--- Reserve a statement file by its digest before scanning. A digest already imported
--- into this company is refused here, and again by the statement's unique key.
-CREATE FUNCTION platform.ledger_bank_reserve(company uuid, bank_account uuid, file uuid, digest text, format text)
+-- Reserve a statement file by its digest before scanning. The file's currency (an OFX
+-- file's CURDEF; for a CSV, the one the person declares) must be the bank account's own.
+-- A digest of a live statement of this company is refused here, and again by the unique
+-- index; a withdrawn statement's digest may be imported again.
+CREATE FUNCTION platform.ledger_bank_reserve(company uuid, bank_account uuid, file uuid, digest text, format text,
+  file_currency text)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  earlier uuid; BEGIN
+  earlier uuid; account_currency text; BEGIN
   PERFORM north_star_internal.ledger_bank_access(company, 'northstar.ledger:permission.bank_import', true);
-  PERFORM FROM platform.ledger_bank_accounts b
+  SELECT b.currency_code INTO account_currency FROM platform.ledger_bank_accounts b
     WHERE (b.tenant_id, b.environment_id, b.company_id, b.bank_account_id) = (t, e, company, bank_account);
   IF NOT FOUND THEN RAISE EXCEPTION 'bank.unavailable'; END IF;
+  IF file_currency IS DISTINCT FROM account_currency THEN RAISE EXCEPTION 'bank.currencyMismatch'; END IF;
   SELECT s.statement_id INTO earlier FROM platform.ledger_bank_statements s
-    WHERE (s.tenant_id, s.environment_id, s.company_id, s.file_sha256) = (t, e, company, digest);
+    WHERE (s.tenant_id, s.environment_id, s.company_id, s.file_sha256) = (t, e, company, digest) AND s.withdrawn_at IS NULL;
   IF earlier IS NOT NULL THEN RAISE EXCEPTION 'bank.duplicateFile' USING DETAIL = earlier::text; END IF;
   INSERT INTO platform.ledger_bank_files (tenant_id, environment_id, company_id, file_id, bank_account_id, principal_id,
       file_sha256, file_format)
@@ -279,10 +302,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         last_day, n, closing_amount, closing_day, f.principal_id);
   EXCEPTION WHEN unique_violation THEN
     SELECT s.statement_id INTO earlier FROM platform.ledger_bank_statements s
-      WHERE (s.tenant_id, s.environment_id, s.company_id, s.file_sha256) = (t, e, company, f.file_sha256);
+      WHERE (s.tenant_id, s.environment_id, s.company_id, s.file_sha256) = (t, e, company, f.file_sha256)
+        AND s.withdrawn_at IS NULL;
     RAISE EXCEPTION 'bank.duplicateFile' USING DETAIL = coalesce(earlier::text, ''); END;
   -- A line equal in day, amount and reference (or description, when the bank gives no
-  -- reference) to a line of an earlier statement of this bank account is flagged.
+  -- reference) to a line of an earlier live statement of this bank account is flagged.
   INSERT INTO platform.ledger_bank_statement_lines (tenant_id, environment_id, company_id, statement_id, line_number,
       bank_account_id, currency_code, posted_on, amount, description, reference, repeats_statement_id, repeats_line_number)
     SELECT t, e, company, statement, (v->>'lineNumber')::integer, f.bank_account_id, currency,
@@ -294,6 +318,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           AND o.statement_id <> statement AND o.posted_on = to_date(v->>'postedOn', 'YYYY-MM-DD')
           AND o.amount = (v->>'amount')::bigint
           AND coalesce(o.reference, o.description) = coalesce(v->>'reference', v->>'description')
+          AND EXISTS (SELECT FROM platform.ledger_bank_statements w WHERE (w.tenant_id, w.environment_id, w.company_id,
+            w.statement_id) = (o.tenant_id, o.environment_id, o.company_id, o.statement_id) AND w.withdrawn_at IS NULL)
         ORDER BY o.statement_id, o.line_number LIMIT 1) prior ON true;
   SELECT count(*) INTO repeats FROM platform.ledger_bank_statement_lines l
     WHERE (l.tenant_id, l.environment_id, l.company_id, l.statement_id) = (t, e, company, statement)
@@ -301,7 +327,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   SELECT coalesce(jsonb_agg(s.statement_id ORDER BY s.period_from, s.statement_id), '[]') INTO overlapping
     FROM platform.ledger_bank_statements s
     WHERE (s.tenant_id, s.environment_id, s.company_id, s.bank_account_id) = (t, e, company, f.bank_account_id)
-      AND s.statement_id <> statement AND s.period_from <= last_day AND s.period_to >= first_day;
+      AND s.statement_id <> statement AND s.period_from <= last_day AND s.period_to >= first_day
+      AND s.withdrawn_at IS NULL;
   RETURN jsonb_build_object('statementId', statement, 'lineCount', n, 'periodFrom', first_day, 'periodTo', last_day,
     'repeatedLines', repeats, 'overlappingStatements', overlapping); END $$;
 
@@ -322,11 +349,13 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
         (later.tenant_id, later.environment_id, later.entry_id, gl.account_id)))
 $$;
 
--- The company's statements with their unmatched count and overlapping statements.
+-- The company's statements with their unmatched count and overlapping live statements. A
+-- withdrawn statement is listed with who withdrew it and when, and has nothing unmatched.
 CREATE FUNCTION platform.ledger_bank_statements_read(company uuid, bank_account uuid)
 RETURNS TABLE (statement_id uuid, bank_account_id uuid, currency_code text, file_sha256 text, period_from date,
   period_to date, line_count integer, unmatched_count bigint, closing_balance bigint, closing_on date,
-  imported_by uuid, imported_at timestamptz, overlapping_statements uuid[])
+  imported_by uuid, imported_at timestamptz, overlapping_statements uuid[], withdrawn_by uuid, withdrawn_at timestamptz,
+  withdraw_reason text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
   IF NOT north_star_internal.ledger_may_read(company) THEN RAISE EXCEPTION 'bank.unavailable'; END IF;
@@ -336,18 +365,21 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         WHERE (l.tenant_id, l.environment_id, l.company_id, l.statement_id) = (s.tenant_id, s.environment_id, s.company_id, s.statement_id)
           AND NOT EXISTS (SELECT FROM platform.ledger_bank_matches m WHERE (m.tenant_id, m.environment_id, m.company_id,
             m.statement_id, m.line_number) = (l.tenant_id, l.environment_id, l.company_id, l.statement_id, l.line_number)
-            AND m.ended_at IS NULL)),
+            AND m.ended_at IS NULL) AND s.withdrawn_at IS NULL),
       s.closing_balance, s.closing_on, s.imported_by, s.imported_at,
       coalesce((SELECT array_agg(o.statement_id ORDER BY o.period_from, o.statement_id) FROM platform.ledger_bank_statements o
         WHERE (o.tenant_id, o.environment_id, o.company_id, o.bank_account_id) = (s.tenant_id, s.environment_id, s.company_id, s.bank_account_id)
-          AND o.statement_id <> s.statement_id AND o.period_from <= s.period_to AND o.period_to >= s.period_from), '{}')
+          AND o.statement_id <> s.statement_id AND o.period_from <= s.period_to AND o.period_to >= s.period_from
+          AND o.withdrawn_at IS NULL), '{}'),
+      s.withdrawn_by, s.withdrawn_at, s.withdraw_reason
     FROM platform.ledger_bank_statements s
     WHERE (s.tenant_id, s.environment_id, s.company_id) = (t, e, company)
       AND (bank_account IS NULL OR s.bank_account_id = bank_account)
     ORDER BY s.period_from, s.imported_at, s.statement_id; END $$;
 
--- Statement lines with their match state: unmatched, matched, or sourceChanged. With
--- unmatched_only, the lines of every statement of the bank account that have no live match.
+-- Statement lines with their match state: unmatched, matched, sourceChanged, or withdrawn
+-- (its statement was withdrawn). With unmatched_only, the lines of every live statement of
+-- the bank account that have no live match.
 CREATE FUNCTION platform.ledger_bank_lines_read(company uuid, bank_account uuid, statement uuid, unmatched_only boolean)
 RETURNS TABLE (statement_id uuid, line_number integer, posted_on date, amount bigint, currency_code text,
   description text, reference text, repeats_statement_id uuid, repeats_line_number integer, match_id uuid,
@@ -357,7 +389,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF NOT north_star_internal.ledger_may_read(company) THEN RAISE EXCEPTION 'bank.unavailable'; END IF;
   RETURN QUERY SELECT l.statement_id, l.line_number, l.posted_on, l.amount, l.currency_code, l.description, l.reference,
       l.repeats_statement_id, l.repeats_line_number, m.match_id,
-      CASE WHEN m.match_id IS NULL THEN 'unmatched'
+      CASE WHEN st.withdrawn_at IS NOT NULL THEN 'withdrawn' WHEN m.match_id IS NULL THEN 'unmatched'
         WHEN north_star_internal.ledger_bank_source_changed(t, e, company, m.match_id) THEN 'sourceChanged'
         ELSE 'matched' END,
       (SELECT jsonb_agg(jsonb_build_object('entryId', ml.entry_id, 'lineNumber', ml.gl_line_number,
@@ -365,12 +397,14 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         FROM platform.ledger_bank_match_lines ml
         WHERE (ml.tenant_id, ml.environment_id, ml.company_id, ml.match_id) = (t, e, company, m.match_id))
     FROM platform.ledger_bank_statement_lines l
+    JOIN platform.ledger_bank_statements st ON (st.tenant_id, st.environment_id, st.company_id, st.statement_id) =
+      (l.tenant_id, l.environment_id, l.company_id, l.statement_id)
     LEFT JOIN platform.ledger_bank_matches m ON (m.tenant_id, m.environment_id, m.company_id, m.statement_id, m.line_number) =
       (l.tenant_id, l.environment_id, l.company_id, l.statement_id, l.line_number) AND m.ended_at IS NULL
     WHERE (l.tenant_id, l.environment_id, l.company_id) = (t, e, company)
       AND (statement IS NULL OR l.statement_id = statement)
       AND (bank_account IS NULL OR l.bank_account_id = bank_account)
-      AND (NOT unmatched_only OR m.match_id IS NULL)
+      AND (NOT unmatched_only OR (m.match_id IS NULL AND st.withdrawn_at IS NULL))
     ORDER BY l.posted_on, l.statement_id, l.line_number; END $$;
 
 -- Candidate journal lines for one statement line: lines of this company on the bound
@@ -388,6 +422,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   SELECT * INTO s FROM platform.ledger_bank_statement_lines x
     WHERE (x.tenant_id, x.environment_id, x.company_id, x.statement_id, x.line_number) = (t, e, company, statement, line);
   IF NOT FOUND THEN RAISE EXCEPTION 'bank.unavailable'; END IF;
+  PERFORM FROM platform.ledger_bank_statements st
+    WHERE (st.tenant_id, st.environment_id, st.company_id, st.statement_id) = (t, e, company, statement)
+      AND st.withdrawn_at IS NULL;
+  IF NOT FOUND THEN RAISE EXCEPTION 'bank.statementWithdrawn'; END IF;
   SELECT b.account_id INTO STRICT bound FROM platform.ledger_bank_accounts b
     WHERE (b.tenant_id, b.environment_id, b.company_id, b.bank_account_id) = (t, e, company, s.bank_account_id);
   RETURN QUERY SELECT x.entry_id, gl.line_number, x.entry_number, x.accounting_date, x.entry_kind, x.source_type_id,
@@ -417,6 +455,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   SELECT * INTO s FROM platform.ledger_bank_statement_lines x
     WHERE (x.tenant_id, x.environment_id, x.company_id, x.statement_id, x.line_number) = (t, e, company, statement, line);
   IF NOT FOUND THEN RAISE EXCEPTION 'bank.unavailable'; END IF;
+  -- Held FOR SHARE until commit, so a withdrawal waits for this match and then sees it.
+  PERFORM FROM platform.ledger_bank_statements st
+    WHERE (st.tenant_id, st.environment_id, st.company_id, st.statement_id) = (t, e, company, statement)
+      AND st.withdrawn_at IS NULL FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'bank.statementWithdrawn'; END IF;
   SELECT b.account_id INTO STRICT bound FROM platform.ledger_bank_accounts b
     WHERE (b.tenant_id, b.environment_id, b.company_id, b.bank_account_id) = (t, e, company, s.bank_account_id);
   IF jsonb_typeof(gl_lines) IS DISTINCT FROM 'array' OR jsonb_array_length(gl_lines) NOT BETWEEN 1 AND 50
@@ -461,27 +504,53 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   UPDATE platform.ledger_bank_match_lines ml SET ended_at = stamp
     WHERE (ml.tenant_id, ml.environment_id, ml.company_id, ml.match_id) = (t, e, company, ended_match); END $$;
 
+-- A person withdraws a statement that has no live match (end its matches first), with a
+-- reason. The statement and its lines are kept, marked withdrawn with who and when; they
+-- leave matching, the unmatched list and both duplicate checks, so the corrected file can
+-- be imported again. The row lock is taken before the live-match check, so a concurrent
+-- confirmation either commits first and refuses this, or waits and is refused.
+CREATE FUNCTION platform.ledger_bank_statement_withdraw(company uuid, withdrawn uuid, reason text)
+RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  st platform.ledger_bank_statements; BEGIN
+  PERFORM north_star_internal.ledger_bank_access(company, 'northstar.ledger:permission.bank_import', true);
+  IF reason IS NULL OR btrim(reason) = '' OR length(reason) > 500 THEN RAISE EXCEPTION 'bank.reasonRequired'; END IF;
+  SELECT * INTO st FROM platform.ledger_bank_statements s
+    WHERE (s.tenant_id, s.environment_id, s.company_id, s.statement_id) = (t, e, company, withdrawn) FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'bank.unavailable'; END IF;
+  IF st.withdrawn_at IS NOT NULL THEN RAISE EXCEPTION 'bank.statementWithdrawn'; END IF;
+  IF EXISTS (SELECT FROM platform.ledger_bank_matches m
+      WHERE (m.tenant_id, m.environment_id, m.company_id, m.statement_id) = (t, e, company, withdrawn)
+        AND m.ended_at IS NULL)
+    THEN RAISE EXCEPTION 'bank.statementMatched'; END IF;
+  UPDATE platform.ledger_bank_statements s SET withdrawn_at = statement_timestamp(),
+      withdrawn_by = nullif(current_setting('north_star.principal_id', true), '')::uuid, withdraw_reason = reason
+    WHERE (s.tenant_id, s.environment_id, s.company_id, s.statement_id) = (t, e, company, withdrawn); END $$;
+
 DO $access$ DECLARE routine text; BEGIN
   FOREACH routine IN ARRAY ARRAY[
       'north_star_internal.ledger_bank_match_end_only()',
+      'north_star_internal.ledger_bank_withdraw_only()',
       'north_star_internal.ledger_bank_access(uuid,text,boolean)',
       'north_star_internal.ledger_bank_source_changed(uuid,uuid,uuid,uuid)',
       'platform.ledger_bank_account_put(uuid,uuid,text,text,text)',
-      'platform.ledger_bank_reserve(uuid,uuid,uuid,text,text)',
+      'platform.ledger_bank_reserve(uuid,uuid,uuid,text,text,text)',
       'platform.ledger_bank_store_scanned(uuid,uuid,uuid,uuid,text,bytea,text)',
       'platform.ledger_bank_import(uuid,uuid,uuid,text,jsonb,jsonb,jsonb)',
       'platform.ledger_bank_statements_read(uuid,uuid)',
       'platform.ledger_bank_lines_read(uuid,uuid,uuid,boolean)',
       'platform.ledger_bank_candidates(uuid,uuid,integer,integer)',
       'platform.ledger_bank_match_confirm(uuid,uuid,integer,jsonb)',
-      'platform.ledger_bank_match_end(uuid,uuid,text)'] LOOP
+      'platform.ledger_bank_match_end(uuid,uuid,text)',
+      'platform.ledger_bank_statement_withdraw(uuid,uuid,text)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', routine); END LOOP; END $access$;
 GRANT EXECUTE ON FUNCTION platform.ledger_bank_account_put(uuid,uuid,text,text,text),
-  platform.ledger_bank_reserve(uuid,uuid,uuid,text,text),
+  platform.ledger_bank_reserve(uuid,uuid,uuid,text,text,text),
   platform.ledger_bank_import(uuid,uuid,uuid,text,jsonb,jsonb,jsonb),
   platform.ledger_bank_statements_read(uuid,uuid),
   platform.ledger_bank_lines_read(uuid,uuid,uuid,boolean),
   platform.ledger_bank_candidates(uuid,uuid,integer,integer),
   platform.ledger_bank_match_confirm(uuid,uuid,integer,jsonb),
-  platform.ledger_bank_match_end(uuid,uuid,text) TO north_star_runtime;
+  platform.ledger_bank_match_end(uuid,uuid,text),
+  platform.ledger_bank_statement_withdraw(uuid,uuid,text) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION platform.ledger_bank_store_scanned(uuid,uuid,uuid,uuid,text,bytea,text) TO north_star_document_scanner;
