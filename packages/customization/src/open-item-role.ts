@@ -1,6 +1,7 @@
 import {
   CanonicalIdSchema,
   OPEN_ITEM_APPLY_CAPABILITY,
+  OPEN_ITEM_CARRY_IN_CAPABILITY,
   OPEN_ITEM_ISSUE_CAPABILITY,
   OPEN_ITEM_UNAPPLY_CAPABILITY,
   OPEN_ITEM_VOID_CAPABILITY,
@@ -84,7 +85,25 @@ export const DeclareOpenItemApplicationSchema = z.strictObject({
   amountField: id,
 });
 
+/**
+ * OO-2a (OPENING-OPEN-ITEMS note §2): give a declared open-item type its
+ * carry-in, the person-confirmed action that brings an item still open at
+ * cut-over into the books for the amount still owed. Needs the type's posting
+ * rule (declareOpenItemPosting) first. `legacyGrossField` keeps the old
+ * system's original gross as evidence; it is never posted.
+ */
+export const DeclareOpenItemCarryInSchema = z.strictObject({
+  kind: z.literal('declareOpenItemCarryIn'),
+  /** A tenant record type already declared an open item. */
+  entity: id,
+  /** An optional money field of the type for the original gross. */
+  legacyGrossField: id.optional(),
+});
+
 export type DeclareOpenItem = z.infer<typeof DeclareOpenItemSchema>;
+export type DeclareOpenItemCarryIn = z.infer<
+  typeof DeclareOpenItemCarryInSchema
+>;
 export type DeclareOpenItemApplication = z.infer<
   typeof DeclareOpenItemApplicationSchema
 >;
@@ -101,6 +120,10 @@ const ref = (kind: string, targetId: string) => ({
 /** The refusal of a second declaration (upgrade replay reads it as a collision). */
 export const OPEN_ITEM_ROLE_DECLARED =
   'This record type already has its open-item role: its direction, side and number series are fixed once declared.';
+
+/** The refusal of a second carry-in (upgrade replay reads it as a collision). */
+export const OPEN_ITEM_CARRY_IN_DECLARED =
+  'This open-item type already has its carry-in.';
 
 /** A refusal message; the caller wraps it in CUSTOMIZE_OPEN_ITEM_CONFLICT. */
 export type OpenItemRoleProblem = string;
@@ -471,5 +494,67 @@ export function applyDeclareOpenItemApplication(
       unapplyOperationId: String(archive.operationId),
     },
   ];
+  return null;
+}
+
+export function applyDeclareOpenItemCarryIn(
+  authored: Json,
+  patch: DeclareOpenItemCarryIn,
+): OpenItemRoleProblem | null {
+  const items = rows(authored, 'openItems');
+  const item = items.find((entry) => entry.entityId === patch.entity);
+  if (!item || !isTenantLocal(patch.entity))
+    return 'Declare this record type an open item first (declareOpenItem).';
+  if (item.carryIn !== undefined) return OPEN_ITEM_CARRY_IN_DECLARED;
+  if (
+    !rows(authored, 'openItemPostings').some(
+      (rule) => rule.openItemEntityId === patch.entity,
+    )
+  )
+    return 'openItem.carryInWithoutPosting: a carry-in posts under the type’s own posting rule; declare its posting first (declareOpenItemPosting).';
+  if (
+    patch.legacyGrossField !== undefined &&
+    !fieldOf(authored, patch.entity, patch.legacyGrossField)
+  )
+    return `The field ${patch.legacyGrossField} is not a field of this record type.`;
+  const issue = operationOf(
+    authored,
+    String((item.issue as Json | undefined)?.operationId),
+  );
+  if (!issue) return 'The record type keeps its issue action.';
+  const namespace = String((authored.package as Json).namespace);
+  const operationId = `${namespace}:operation.${entityLocal(patch.entity)}_action_carry_in`;
+  if (operationOf(authored, operationId))
+    return `The action ${operationId} already exists.`;
+  // The issue's read-back, module and permission, under its own operation.
+  const carry: Json = { ...structuredClone(issue), operationId };
+  carry.label = 'Carry in';
+  toCore(carry, OPEN_ITEM_CARRY_IN_CAPABILITY);
+  authored.operations = [...rows(authored, 'operations'), carry];
+  requireCapabilities(authored, [OPEN_ITEM_CARRY_IN_CAPABILITY]);
+  if (patch.legacyGrossField !== undefined)
+    // Written only by the carry-in, so no editor offers it.
+    for (const surface of rows(authored, 'surfaces')) {
+      const editor = surface.documentEditor as Json | undefined;
+      if (!editor) continue;
+      for (const key of ['headerFields', 'lineFields', 'createValues'])
+        if (Array.isArray(editor[key]))
+          editor[key] = (editor[key] as Json[]).filter(
+            (entry) => entry.fieldId !== patch.legacyGrossField,
+          );
+    }
+  authored.openItems = items.map((entry) =>
+    entry === item
+      ? {
+          ...entry,
+          carryIn: {
+            operationId,
+            ...(patch.legacyGrossField === undefined
+              ? {}
+              : { legacyGrossFieldId: patch.legacyGrossField }),
+          },
+        }
+      : entry,
+  );
   return null;
 }

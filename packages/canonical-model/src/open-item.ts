@@ -1126,13 +1126,11 @@ export function bindOpenItems(
       scale: scale!,
     };
     bound.set(item.entityId, binding);
-    protectedFields.set(
-      item.entityId,
-      new Set([
-        ...written,
-        ...(legacyGrossFieldId === undefined ? [] : [legacyGrossFieldId]),
-      ]),
-    );
+    // OO-2a: the original gross is written only by the carry-in.
+    const coreWritten = legacyGrossFieldId
+      ? [...written, legacyGrossFieldId]
+      : written;
+    protectedFields.set(item.entityId, new Set(coreWritten));
     issuers.set(item.entityId, {
       entityId: item.entityId,
       direction: item.direction,

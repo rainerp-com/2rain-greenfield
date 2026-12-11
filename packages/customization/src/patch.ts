@@ -50,6 +50,7 @@ import {
 } from '../../canonical-model/src/document-template-schema.js';
 import {
   DeclareOpenItemApplicationSchema,
+  DeclareOpenItemCarryInSchema,
   DeclareOpenItemSchema,
 } from './open-item-role.js';
 import { BindRatePlanSchema, recordBindingIds } from './billing-binding.js';
@@ -532,6 +533,8 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   DeclareDocumentGenerationSchema,
   DeclareOpenItemSchema,
   DeclareOpenItemApplicationSchema,
+  // OO-2a: a declared open-item type's carry-in at cut-over.
+  DeclareOpenItemCarryInSchema,
   AddDateTimeFieldSchema,
   z.strictObject({
     kind: z.literal('addAddressField'),
@@ -796,6 +799,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addUploadCategory',
   'declareOpenItem',
   'declareOpenItemApplication',
+  'declareOpenItemCarryIn',
   'declareCustomerLink',
   'addDocumentTemplateRevision',
   'retireDocumentTemplate',

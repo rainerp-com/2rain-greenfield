@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "packet": "OO-2a",
+  "entries": [
+    {
+      "name": "oo-2a-carry-in-without-posting",
+      "claim": "A carry-in compiles only on a type with its own posting rule (openItem.carryInWithoutPosting): no carried item without a rule identity to post and void under.",
+      "file": "packages/canonical-model/src/open-item.ts",
+      "original": "      if (!posting)",
+      "replacement": "      if (false)",
+      "test": {
+        "files": ["test/unit/open-item-carry-in.test.ts"],
+        "namePattern": "compile refuses a carry-in without the type’s posting rule"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "compile refuses a carry-in without the type’s posting rule",
+          "expected": "the binder accepted it"
+        }
+      ]
+    },
+    {
+      "name": "oo-2a-original-gross-core-written",
+      "claim": "The original gross (the old system's evidence the carry-in checks the outstanding amount against) is written only by the carry-in: it leaves every generic create and update.",
+      "file": "packages/canonical-model/src/open-item.ts",
+      "original": "      ? [...written, legacyGrossFieldId]",
+      "replacement": "      ? written",
+      "test": {
+        "files": ["test/unit/open-item-carry-in.test.ts"],
+        "namePattern": "openItem\\.carryIn/v1 on the type’s own item binding|the original gross leaves"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "a declared carry-in binds openItem.carryIn/v1 on the type’s own item binding",
+          "expected": "the original gross is writable outside the carry-in"
+        },
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "the original gross leaves the fee note’s create and update",
+          "expected": "a generic write offers the original gross"
+        }
+      ]
+    },
+    {
+      "name": "oo-2a-older-reader",
+      "claim": "A runtime below operation reader 110 refuses a release declaring a carry-in, by name, instead of running a binding it does not know.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "  if (declaresCarryIn(revision)) declared.push(CARRY_IN_OPERATION_READER);",
+      "replacement": "  if (declaresCarryIn(revision)) void CARRY_IN_OPERATION_READER;",
+      "test": {
+        "files": ["test/unit/open-item-carry-in.test.ts"],
+        "namePattern": "floors at 110|below reader 110"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "a release without a carry-in keeps its bindings and reader floor; one with it floors at 110",
+          "expected": "the carry-in release does not floor at its reader"
+        },
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "a runtime below reader 110 refuses the carry-in release by name",
+          "expected": "an older runtime admits the carry-in release"
+        }
+      ]
+    }
+  ]
+}

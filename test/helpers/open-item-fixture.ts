@@ -24,6 +24,7 @@ import {
   canonicalize,
   normalizeApplicationPackage,
   OPEN_ITEM_APPLY_CAPABILITY,
+  OPEN_ITEM_CARRY_IN_CAPABILITY,
   OPEN_ITEM_ISSUE_CAPABILITY,
   OPEN_ITEM_UNAPPLY_CAPABILITY,
   OPEN_ITEM_VOID_CAPABILITY,
@@ -81,6 +82,9 @@ export const UNAPPLY_CREDIT = operation('credit_application_archive');
 /** ACCT-DOC-CORE: issue the receipt and apply its total in one confirmation. */
 export const ISSUE_APPLY_RECEIPT = operation('receipt_action_issue_apply');
 export const NOTE_STOCK = line('stock');
+/** OO-2a: the fee note's carry-in and its original-gross evidence field. */
+export const CARRY_IN_NOTE = operation('fee_note_action_carry_in');
+export const NOTE_ORIGINAL_GROSS = note('original_gross');
 /** The item types and application types of the fixture. */
 const ITEMS = ['fee_note', 'receipt', 'credit_note'] as const;
 const APPLICATIONS = ['receipt_application', 'credit_application'] as const;
@@ -528,6 +532,11 @@ export interface OpenItemOptions {
   readonly payable?: boolean;
   /** ACCT-DOC-CORE: a yes/no "Stock" line field the fee note's rule declares. */
   readonly stockLines?: boolean;
+  /**
+   * OO-2a: the fee note declares its carry-in (a second person-confirmed
+   * operation on the fee note); `originalGross` adds the evidence field.
+   */
+  readonly carryIn?: boolean | 'originalGross';
 }
 
 /** The patched package with the open-item role given as data. */
@@ -557,6 +566,15 @@ export function openItemAuthored(
               kind: 'addField',
               entity: NOTE_LINES,
               field: { type: 'yesNo', label: 'Stock' },
+            },
+          ]
+        : []),
+      ...(options.carryIn === 'originalGross'
+        ? [
+            {
+              kind: 'addField',
+              entity: NOTE,
+              field: { label: 'Original gross', ...money },
             },
           ]
         : []),
@@ -787,6 +805,31 @@ export function openItemAuthored(
     ];
     authored.openItemApplications[0].issueWithApplication = {
       operationId: ISSUE_APPLY_RECEIPT,
+    };
+  }
+  if (options.carryIn) {
+    // The fee note's issue, under its own operation on the carry-in capability.
+    const issue = authored.operations.find(
+      (entry: Authored) => entry.operationId === ISSUE_NOTE,
+    );
+    const carry = {
+      ...structuredClone(issue),
+      operationId: CARRY_IN_NOTE,
+      label: 'Carry in',
+    };
+    authored.operations = [...authored.operations, carry];
+    toCore(CARRY_IN_NOTE, OPEN_ITEM_CARRY_IN_CAPABILITY);
+    authored.capabilityRequirements = [
+      ...authored.capabilityRequirements,
+      capabilityRequirement(OPEN_ITEM_CARRY_IN_CAPABILITY),
+    ];
+    authored.openItems.find(
+      (item: Authored) => item.entityId === NOTE,
+    ).carryIn = {
+      operationId: CARRY_IN_NOTE,
+      ...(options.carryIn === 'originalGross'
+        ? { legacyGrossFieldId: NOTE_ORIGINAL_GROSS }
+        : {}),
     };
   }
   if (options.hostedCollection) {

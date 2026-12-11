@@ -56,6 +56,7 @@ import { addMetricCard } from './apply/metric-card.js';
 import {
   declareOpenItem,
   declareOpenItemApplication,
+  declareOpenItemCarryIn,
 } from './apply/open-item.js';
 import { narrowPermission } from './apply/permission.js';
 import { rebindArchivedPopup } from './popup-revision.js';
@@ -370,6 +371,8 @@ export function applyOne(
       return declareOpenItem(authored, patch);
     case 'declareOpenItemApplication':
       return declareOpenItemApplication(authored, patch);
+    case 'declareOpenItemCarryIn':
+      return declareOpenItemCarryIn(authored, patch);
     case 'declareCustomerLink':
       return applyCustomerLink(authored, patch);
     case 'addDocumentTemplateRevision':
