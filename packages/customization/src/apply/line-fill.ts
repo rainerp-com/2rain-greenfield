@@ -5,15 +5,18 @@
  * The member writes one `lineFills` entry, the X29 binding the runtime
  * already serves, and nothing else: no operation, permission or rule is
  * minted (the fill runs under the record type's own edit permission). Apply
- * says in a sentence what the compiler's binder would refuse; the binder
- * (`canonical-model/src/line-fill.ts`) stays the authority for the rest
- * (money, tax, totals and derived targets, measured entries, readers).
+ * says in a sentence what the compiler's binder would refuse, reading the
+ * binder's own sets of unwritable and measured fields (`lineFillGuarded`);
+ * the binder (`canonical-model/src/line-fill.ts`) stays the authority for
+ * the rest (frozen states, priced lines, readers).
  */
 import {
   LINE_FILL_SENTENCES,
   deriveLineFillIds,
   fieldShape,
+  isLineNumberField,
   isNumberField,
+  lineFillGuarded,
   lineTableOf,
   type DeclareLineFill,
 } from '../line-fill.js';
@@ -69,6 +72,12 @@ export function declareLineFill(
     isLineEntity(authored, source)
   )
     return invalid(LINE_FILL_SENTENCES.sourceLink);
+  // Design §3.4: the source belongs to one company, as the target does.
+  if (
+    entities.find((e) => e.entityId === source)?.companyOwnership !==
+    'entityOwned'
+  )
+    return invalid(LINE_FILL_SENTENCES.sourceShared);
   const sourceLine = lineTableOf(catalog, patch.sourceLines, source);
   if (!sourceLine) return invalid(LINE_FILL_SENTENCES.sourceLines);
   const field = (fieldId: string, owner: string) =>
@@ -108,9 +117,14 @@ export function declareLineFill(
       : undefined;
   if (offset?.scaled) return invalid(LINE_FILL_SENTENCES.appendLineNumber);
   const filled = new Set<string>();
+  const guarded = lineFillGuarded(authored);
   for (const pair of patch.map) {
     if (filled.has(pair.to)) return invalid(LINE_FILL_SENTENCES.mapTwice);
     filled.add(pair.to);
+    if (guarded.unwritable(pair.to) || guarded.measured(pair.from))
+      return invalid(LINE_FILL_SENTENCES.unwritable);
+    if (pair.scaled && isLineNumberField(pair.to, targetLine))
+      return invalid(LINE_FILL_SENTENCES.lineNumber);
     const from = field(pair.from, sourceLine),
       to = field(pair.to, targetLine);
     if (from && to) {

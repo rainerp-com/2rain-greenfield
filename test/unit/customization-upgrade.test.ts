@@ -1888,6 +1888,33 @@ for (const [kind, example] of Object.entries<ReplayCase>(cases)) {
   });
 }
 
+// BOM-1 review 7: a destination that retired the record type the fill's
+// link names (the Pattern) identifies it as a retired target too.
+test('upgrade replay of a line fill identifies a destination that retired its source type', () => {
+  const retiredSource = structuredClone(fillHosts);
+  declaration(
+    retiredSource,
+    'entities',
+    'entityId',
+    id('entity.custom_pattern'),
+  ).lifecycle = 'retired';
+  const conflict = inspectReplay(
+    retiredSource,
+    [customization.preparePatchForRecording(patch(fillMember()))],
+    fillHosts,
+  );
+  assert.equal(conflict.status, 'replayConflict');
+  assert.ok(
+    conflict.findings.some(
+      (f) =>
+        f.patchKind === 'declareLineFill' &&
+        f.code === 'RETIRED_TARGET' &&
+        f.subject === id('entity.custom_pattern'),
+    ),
+    JSON.stringify(conflict),
+  );
+});
+
 // BILLING-BINDINGS-1B2 fix round 1 (review nit, design §5.1): a possession
 // binding replays over its tracked slot. The slot member has no retire
 // action, so a retired slot is an absent one: the destination lacks the
