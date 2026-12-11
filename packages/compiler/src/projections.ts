@@ -15,6 +15,10 @@ import {
   readsViewer,
   WORK_LOG_SURFACE_READER,
 } from '../../canonical-model/src/work-log.js';
+import {
+  ATOMIC_TASK_SURFACE_READER,
+  declaresTogetherTask,
+} from '../../canonical-model/src/atomic-task.js';
 import { coupledScenarios } from './coupled-record-witness.js';
 import {
   QUANTITY_ENTRY_OPERATION_READER,
@@ -2051,6 +2055,10 @@ function surfaceManifestPayload(
     // WORK-LOG: the generic viewer value, read on the server for the viewer.
     [...compositions.values()].some((value) => readsViewer(value))
       ? WORK_LOG_SURFACE_READER
+      : 0,
+    // ATOMIC-TASK: an older reader would run a together Task step by step.
+    declaresTogetherTask(compositions.values())
+      ? ATOMIC_TASK_SURFACE_READER
       : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER

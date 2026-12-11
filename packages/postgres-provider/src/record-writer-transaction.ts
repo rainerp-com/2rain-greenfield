@@ -30,6 +30,23 @@ interface HeldWriter {
   readonly client: PoolClient;
   active: boolean;
   pending?: Promise<unknown>;
+  /** ATOMIC-TASK: set when the held transaction is a Task's, not an import's. */
+  readonly task?: HeldTask;
+}
+
+/**
+ * ATOMIC-TASK (note §4.2): the state of one held Task transaction. Steps join
+ * it through the same helpers an import's rows use; the trust service and the
+ * posting kernel read it to refuse a step replay and to report their writes.
+ */
+export interface HeldTask {
+  readonly client: PoolClient;
+  /** True once the Task's own receipt lookup is done and steps run. */
+  stepsRunning: boolean;
+  /** Per relation, the rows enlisted postings wrote (summed over steps). */
+  readonly kernelWrites: Map<string, bigint>;
+  /** The stock fact relations an enlisted posting names (§4.3 item 6). */
+  readonly factRelations: Set<string>;
 }
 
 const held = new AsyncLocalStorage<HeldWriter>();
@@ -164,6 +181,54 @@ export function recordWriterPolicyClient(
   return writer?.active && writer.pool === pool && writer.context === context
     ? writer.client
     : undefined;
+}
+
+/** ATOMIC-TASK coordinator only (`atomic-task.ts`): run `work` with the
+ * Task's transaction held, so every step joins it. */
+export async function runHeldTask<T>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  task: HeldTask,
+  work: () => Promise<T>,
+): Promise<T> {
+  if (held.getStore()) throw new Error('Nested record writer transaction');
+  const writer: HeldWriter = {
+    pool,
+    context,
+    client: task.client,
+    active: true,
+    task,
+  };
+  try {
+    const value = await held.run(writer, work);
+    if (writer.pending)
+      throw new Error('A Task step outlived its transaction callback');
+    return value;
+  } finally {
+    writer.active = false;
+    await writer.pending;
+  }
+}
+
+/** The Task this request holds on this pool, if any (kernel and trust service). */
+export function heldTask(
+  pool: Pool,
+  context: TrustedRequestContext,
+): HeldTask | undefined {
+  const writer = held.getStore();
+  return writer?.task &&
+    writer.active &&
+    writer.pool === pool &&
+    writer.context === context
+    ? writer.task
+    : undefined;
+}
+
+/** Any held Task in this async context (a different pool or request is a
+ * misuse the caller refuses). */
+export function anyHeldTask(): HeldTask | undefined {
+  const writer = held.getStore();
+  return writer?.active ? writer.task : undefined;
 }
 
 export function withRecordWrite<T>(

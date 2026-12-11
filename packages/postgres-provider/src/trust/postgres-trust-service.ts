@@ -29,7 +29,10 @@ import {
 import {
   withIdempotentRecordWrite,
   withRecordWrite,
+  heldTask,
+  type HeldTask,
 } from '../record-writer-transaction.js';
+import { TaskStepAlreadyCommittedError } from '../atomic-task-errors.js';
 import {
   BusinessWriteFenceError,
   holdBusinessWriteFence,
@@ -205,8 +208,57 @@ export class PostgresTrustService {
   ): Promise<AcceptedMutationReceipt<TMutationResult>> {
     assertExecutionAuthority(context, actorEnvelope);
     validateIdempotencyBinding(binding);
+    return withIdempotentRecordWrite(this.pool, context, (client) =>
+      this.#idempotentOn(
+        client,
+        context,
+        actorEnvelope,
+        binding,
+        mutate,
+        lockAfterFence,
+        authorizeBeforeReplay,
+        readReplay,
+        serializeBeforeRequestKey,
+        heldTask(this.pool, context),
+      ),
+    );
+  }
+
+  /**
+   * ATOMIC-TASK coordinator only (note §4.1 steps 6-8): the Task's own receipt
+   * on the Task's held connection. The Task key is locked and looked up first;
+   * a stored Task receipt replays (the only replay inside a Task), otherwise
+   * `mutate` runs every step and the Task receipt commits with them.
+   */
+  async executeTaskOn<TMutationResult>(
+    client: PoolClient,
+    context: TrustedRequestContext,
+    actorEnvelope: TrustedActorEnvelope,
+    binding: IdempotentMutationBinding,
+    mutate: IdempotentBusinessMutation<TMutationResult>,
+  ): Promise<AcceptedMutationReceipt<TMutationResult>> {
+    assertExecutionAuthority(context, actorEnvelope);
+    validateIdempotencyBinding(binding);
+    return this.#idempotentOn(client, context, actorEnvelope, binding, mutate);
+  }
+
+  async #idempotentOn<TMutationResult>(
+    client: PoolClient,
+    context: TrustedRequestContext,
+    actorEnvelope: TrustedActorEnvelope,
+    binding: IdempotentMutationBinding,
+    mutate: IdempotentBusinessMutation<TMutationResult>,
+    lockAfterFence?: BusinessMutation<void>,
+    authorizeBeforeReplay?: BusinessMutation<void>,
+    readReplay?: (
+      client: PoolClient,
+      stored: TMutationResult,
+    ) => Promise<TMutationResult>,
+    serializeBeforeRequestKey?: BusinessMutation<void>,
+    task?: HeldTask,
+  ): Promise<AcceptedMutationReceipt<TMutationResult>> {
     const fenced = !VERIFIER_TRUST_SERVICES.has(this);
-    return withIdempotentRecordWrite(this.pool, context, async (client) => {
+    {
       // WRITE-FENCE-1 fix round F2 (the one lock order, design note): a
       // stock-affecting capability takes the canonical stock serializer before
       // the request key and the pointer, so no writer waits on a stock lock
@@ -221,6 +273,10 @@ export class PostgresTrustService {
         binding,
       );
       if (existing) {
+        // ATOMIC-TASK (ADR-0026 amendment): inside a Task, replay authority is
+        // the Task receipt. Step receipts commit only with it, so a stored
+        // step receipt means its key was used outside this Task: refuse.
+        if (task?.stepsRunning) throw new TaskStepAlreadyCommittedError();
         // A stored receipt is no fresh write: it is authorized, then returned,
         // and needs no fence (ruling A3/A7).
         await authorizeBeforeReplay?.(client);
@@ -292,7 +348,7 @@ export class PostgresTrustService {
       await insertIdempotencyReceipt(client, context, binding, receipt);
       await attempted.afterReceipt?.(client);
       return receipt;
-    });
+    }
   }
 
   async recordNonAcceptedInvocation(
@@ -311,6 +367,16 @@ export class PostgresTrustService {
       );
     }
 
+    // ATOMIC-TASK (note §4.2): a refused step inside a Task writes no row; it
+    // would roll back with the Task, and the coordinator records the one
+    // non-accepted attempt in its own transaction after the rollback.
+    if (heldTask(this.pool, context))
+      return Object.freeze({
+        correlationId: command.correlationId,
+        invocationId: command.invocationId,
+        outcome: command.outcome,
+        recordedAt: new Date(0).toISOString(),
+      });
     return withRecordWrite(this.pool, context, async (client) => {
       await assertPinnedRelease(client, context, prepared);
       const invocation = await insertInvocation(

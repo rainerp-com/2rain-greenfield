@@ -101,6 +101,14 @@ export async function acquireStockIdentityLocks(
   if (targets.length === 0) {
     throw new TypeError('at least one stock identity is required');
   }
+  // ATOMIC-TASK (note §4.3 item 2): on a connection a Task holds, every stock
+  // lock was taken by the coordinator before any savepoint or row lock. A
+  // posting there asserts its identities held and NEVER takes a late lock.
+  const held = heldTaskStockKeys.get(topLevelTransaction);
+  if (held) {
+    await assertStockIdentityLocksHeld(topLevelTransaction, targets, held);
+    return targets;
+  }
 
   await topLevelTransaction.query(`SAVEPOINT ${transactionContractSavepoint}`);
   await topLevelTransaction.query(
@@ -113,6 +121,87 @@ export async function acquireStockIdentityLocks(
     );
   }
   return targets;
+}
+
+/** Raised when a posting on a Task's connection names an identity the Task
+ * did not lock before its first row lock. Never answered with a late lock. */
+export class TaskStockNotPlannedError extends Error {
+  readonly code = 'TASK_STOCK_NOT_PLANNED' as const;
+  override readonly name = 'TaskStockNotPlannedError';
+  constructor() {
+    super('The record changed; check and confirm again.');
+  }
+}
+
+/** Connections a Task holds, with the identity keys it locked up front. Only
+ * `atomic-task.ts` registers (`registerTaskStockLocks`); a WeakMap, so a
+ * released connection is never mistaken for a held one after the Task. */
+const heldTaskStockKeys = new WeakMap<PoolClient, ReadonlySet<number>>();
+
+/** ATOMIC-TASK coordinator only: take every planned identity (ascending,
+ * before any savepoint or row lock) and mark the connection as a Task's, so
+ * any later acquisition on it asserts instead of locking. An empty plan takes
+ * no lock (a Task with nothing to take). */
+export async function acquireTaskStockLocks(
+  topLevelTransaction: PoolClient,
+  identities: readonly ScopedStockIdentityV1[],
+): Promise<readonly StockIdentityLockTargetV1[]> {
+  if (heldTaskStockKeys.has(topLevelTransaction))
+    throw new Error('A Task already holds this connection');
+  const targets = planStockIdentityLocks(identities);
+  if (targets.length > 0) {
+    await topLevelTransaction.query(
+      `SAVEPOINT ${transactionContractSavepoint}`,
+    );
+    await topLevelTransaction.query(
+      `RELEASE SAVEPOINT ${transactionContractSavepoint}`,
+    );
+    for (const target of targets)
+      await topLevelTransaction.query(
+        'SELECT pg_advisory_xact_lock($1::integer, $2::integer)',
+        [STOCK_IDENTITY_LOCK_NAMESPACE, target.identityKey],
+      );
+  }
+  heldTaskStockKeys.set(
+    topLevelTransaction,
+    new Set(targets.map((target) => target.identityKey)),
+  );
+  return targets;
+}
+
+/** The coordinator's `finally`: the connection is no longer a Task's. */
+export function releaseTaskStockLocks(topLevelTransaction: PoolClient): void {
+  heldTaskStockKeys.delete(topLevelTransaction);
+}
+
+/**
+ * The gate observes the fact it asserts: each key must be in the Task's
+ * planned set AND granted to this backend now. `pg_locks` shows a two-key
+ * advisory lock with `classid` = first key, `objid` = second key, both as
+ * unsigned oid, and `objsubid` = 2 (note §4.3 item 2).
+ */
+export async function assertStockIdentityLocksHeld(
+  client: PoolClient,
+  targets: readonly StockIdentityLockTargetV1[],
+  held: ReadonlySet<number>,
+): Promise<void> {
+  if (targets.some((target) => !held.has(target.identityKey)))
+    throw new TaskStockNotPlannedError();
+  const keys = targets.map((target) => target.identityKey);
+  const granted = await client.query<{ n: string }>(
+    `SELECT count(DISTINCT l.objid)::text AS n
+       FROM pg_catalog.pg_locks l
+      WHERE l.locktype = 'advisory'
+        AND l.database = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())
+        AND l.classid = $1::bigint::oid
+        AND l.objid = ANY (SELECT ((k::bigint + 4294967296) % 4294967296)::oid FROM unnest($2::integer[]) AS k)
+        AND l.objsubid = 2
+        AND l.pid = pg_backend_pid()
+        AND l.granted`,
+    [STOCK_IDENTITY_LOCK_NAMESPACE, keys],
+  );
+  if (Number(granted.rows[0]?.n ?? 0) !== new Set(keys).size)
+    throw new TaskStockNotPlannedError();
 }
 
 function validateAndCopyIdentity(

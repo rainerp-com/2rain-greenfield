@@ -825,7 +825,7 @@ function sameIdentity(
   );
 }
 
-async function assertRuntimeLoginRole(
+export async function assertRuntimeLoginRole(
   client: PoolClient,
   expectedRole = 'north_star_runtime',
 ): Promise<void> {

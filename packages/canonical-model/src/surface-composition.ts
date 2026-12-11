@@ -6,6 +6,7 @@ import { CanonicalModelError, diagnostic } from './diagnostics.js';
 import { pickerEligibilityProblem } from './picker-eligibility.js';
 import { compiledApprovalBindings } from './move-approval.js';
 import { MAXIMUM_LINE_RELATIONS } from './line-rows.js';
+import { togetherTaskProblem } from './atomic-task.js';
 import { TIME_CLOCK_NAME_TOKEN, timeClockEntities } from './time-clock.js';
 import { VIEWER_NAME_TOKEN } from './work-log.js';
 
@@ -787,6 +788,8 @@ export function validateSurfaceCompositions(
         fail(surface.surfaceId, 'per-row inputs require declared task rows');
       if (!rows && eachSteps.length)
         fail(surface.surfaceId, 'per-row steps require declared task rows');
+      const together = togetherTaskProblem(action, operations);
+      if (together) fail(surface.surfaceId, together);
       const selectedContext = new Set<string>();
       for (
         let dataset = action.datasetId;

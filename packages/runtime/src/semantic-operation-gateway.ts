@@ -89,6 +89,21 @@ import type { RequestRuntimeView as IssuedRequestRuntimeView } from './request-r
 import type { SemanticRecordDto } from './semantic-query-gateway.js';
 import { DOCUMENT_ATTACH_CAPABILITY } from '../../canonical-model/src/documents.js';
 import {
+  TASK_REQUEST_VERSION,
+  TASK_RESULT_VERSION,
+  TaskRefusedError,
+  taskRecordValue,
+  taskStepKey,
+  type StoredTaskReceipt,
+  type TaskRequestEnvelope,
+  type TaskResultEnvelope,
+  type TaskReview,
+  type TaskRunReceipt,
+  type TaskRunRequest,
+  type TaskStepOutcome,
+  type TaskStepPlan,
+} from './atomic-task-contract.js';
+import {
   CompiledLinkedSteps,
   type CompiledLinkedStep,
   type LinkedStepRefusal,
@@ -520,6 +535,17 @@ export interface SemanticOperationExecutor {
   recordNonAccepted(
     request: SemanticOperationNonAcceptedRequest,
   ): Promise<void>;
+  /** ATOMIC-TASK: hold one transaction for a whole Task (note §4.1). */
+  runTask?(
+    request: TaskRunRequest,
+    steps: () => Promise<readonly TaskStepOutcome[]>,
+  ): Promise<TaskRunReceipt>;
+  /** ATOMIC-TASK: the committed Task receipt for `K`, read first (§4.1 step 1). */
+  findTaskReceipt?(
+    view: IssuedRequestRuntimeView,
+    actionId: string,
+    idempotencyKey: string,
+  ): Promise<StoredTaskReceipt | null>;
 }
 
 /** Presentation values and grant arguments are produced by one governed read. */
@@ -659,12 +685,27 @@ export interface IssueReviewRequest {
   readonly company: string;
 }
 
+export interface TaskStepReviewRequest {
+  readonly view: IssuedRequestRuntimeView;
+  readonly context: TrustedRequestContext;
+  readonly definition: RegisteredCapabilityOperationDefinition;
+  readonly readBackDefinition: RegisteredQueryDefinition;
+  readonly input: ImmutableJsonValue;
+  readonly recordCompanyId?: string;
+  readonly mayPrepareInCompany: (company: string) => Promise<boolean>;
+}
+
 /** Exact-ID registration for capability-backed O1 execution. */
 export interface RegisteredCapabilityOperationExecutor {
   readonly capabilityId: string;
   /** The installed executor opts in only when all of its effects and reads
    * join the importing host's writer context. */
   readonly joinsRecordWriterContext?: true;
+  /** ATOMIC-TASK: every read, decision and write of this executor joins a
+   * held Task transaction (note §4.2); only such a step may run together. */
+  readonly joinsTask?: true;
+  /** ATOMIC-TASK: what this step will do, read before the Task (§5.1). */
+  reviewTaskStep?(request: TaskStepReviewRequest): Promise<TaskStepPlan>;
   prepareIssueReview?(request: IssueReviewRequest): Promise<OperationReview>;
   /** A binary publication is available only inside its issued staging call. */
   resolveStagedOperation?(
@@ -862,6 +903,93 @@ export class SemanticOperationMediationAuthority {
       .update(payload)
       .digest('base64url');
     return `${payload}.${signature}`;
+  }
+
+  /**
+   * ATOMIC-TASK (§6.4): one confirmation for a whole `together` Task. It binds
+   * the person, release, Task, record, every page-resolved step input and each
+   * step's reviewed plan; step grants are minted inside the Task from it.
+   */
+  issueTaskGrant(
+    view: IssuedRequestRuntimeView,
+    actionId: string,
+    recordId: string,
+    stepsDigest: string,
+    plans: readonly (TaskStepPlan & { readonly stepId: string })[],
+  ): string {
+    assertRequestRuntimeView(view);
+    const claims = Object.freeze({
+      schemaVersion: 'northstar.task-confirmation-grant/v1',
+      tenantId: view.tenantId,
+      environmentId: view.environmentId,
+      principalId: view.principalId,
+      releaseId: view.release.releaseId,
+      releaseContentHash: view.release.contentHash,
+      releaseFence: view.pointer.fence,
+      actionId,
+      recordId,
+      stepsDigest,
+      plans,
+    });
+    const payload = Buffer.from(canonicalJson(claims)).toString('base64url');
+    const signature = createHmac('sha256', this.#confirmationKey)
+      .update(`task\u0000${payload}`)
+      .digest('base64url');
+    return `${payload}.${signature}`;
+  }
+
+  /** The reviewed plans a verified Task grant carries, or a stale refusal. */
+  verifyTaskGrant(
+    view: IssuedRequestRuntimeView,
+    token: string,
+    actionId: string,
+    recordId: string,
+    stepsDigest: string,
+  ): readonly (TaskStepPlan & { readonly stepId: string })[] {
+    const [payload, signature, extra] = token.split('.');
+    if (!payload || !signature || extra !== undefined || token.length > 16384)
+      throw new SemanticOperationConfirmationGrantError(
+        'task grant has an invalid envelope',
+      );
+    const expected = createHmac('sha256', this.#confirmationKey)
+      .update(`task\u0000${payload}`)
+      .digest();
+    const received = Buffer.from(signature, 'base64url');
+    if (
+      received.byteLength !== expected.byteLength ||
+      !timingSafeEqual(received, expected)
+    )
+      throw new SemanticOperationConfirmationGrantError(
+        'task grant signature is invalid',
+      );
+    const claims = JSON.parse(
+      Buffer.from(payload, 'base64url').toString('utf8'),
+    ) as Record<string, unknown>;
+    if (
+      claims.schemaVersion !== 'northstar.task-confirmation-grant/v1' ||
+      claims.tenantId !== view.tenantId ||
+      claims.environmentId !== view.environmentId ||
+      claims.principalId !== view.principalId ||
+      claims.releaseId !== view.release.releaseId ||
+      claims.releaseContentHash !== view.release.contentHash ||
+      claims.releaseFence !== view.pointer.fence ||
+      claims.actionId !== actionId ||
+      claims.recordId !== recordId ||
+      claims.stepsDigest !== stepsDigest ||
+      !Array.isArray(claims.plans)
+    )
+      throw new SemanticOperationConfirmationStaleError(actionId);
+    return claims.plans as (TaskStepPlan & { readonly stepId: string })[];
+  }
+
+  /** ATOMIC-TASK: a step grant minted inside the Task (§4.4), after the Task
+   * grant was verified and the derived input matched the reviewed plan. */
+  issueTaskStepGrant(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    input: ImmutableJsonValue,
+  ): string {
+    return this.issueConfirmationGrant(view, operationId, input, reviewedGrant);
   }
 
   assertInvocation(
@@ -1487,6 +1615,483 @@ export class SemanticOperationGateway {
         }
       },
     };
+  }
+
+  /**
+   * ATOMIC-TASK S1 (note §5.1, §6.4): the review of a `together` Task. Each
+   * step's executor says, read-only, what it will do; the plans and every
+   * page-resolved step input are bound into ONE Task grant. Permission here is
+   * a prediction (it hides the confirm button); the decision is in the Task.
+   */
+  async prepareTaskReview(
+    view: IssuedRequestRuntimeView,
+    invocation: TrustedSemanticOperationInvocation,
+    actionId: string,
+    recordId: string,
+    steps: TaskRequestEnvelope['steps'],
+  ): Promise<TaskReview> {
+    assertRequestRuntimeView(view);
+    this.mediation.assertInvocation(view, invocation);
+    const action = this.#togetherAction(view, actionId, steps);
+    const catalog = readPinnedOperationCatalog(view);
+    const plans: (TaskStepPlan & { stepId: string })[] = [];
+    const skipped = new Set<string>();
+    let company: string | null = invocation.recordCompanyId ?? null;
+    for (const [index, declared] of action.steps.entries()) {
+      const definition = catalog.find(
+        (op) => op.operationId === declared.operation.targetId,
+      )!;
+      if (
+        declared.bindings.some(
+          (b) => b.value.source === 'step' && skipped.has(b.value.stepId ?? ''),
+        )
+      ) {
+        skipped.add(declared.stepId);
+        plans.push({
+          stepId: declared.stepId,
+          plan: 'nothing',
+          reviewed: null,
+          identities: [],
+        });
+        continue;
+      }
+      const executor = isRegisteredCapabilityOperation(definition)
+        ? this.#capabilityExecutors.get(definition.effect.capability.targetId)
+        : undefined;
+      const readBackDefinition = registeredQueryFromPinnedView(
+        view,
+        definition.readBackQueryId,
+      );
+      if (
+        executor?.reviewTaskStep &&
+        readBackDefinition &&
+        isRegisteredCapabilityOperation(definition)
+      ) {
+        const plan = await executor.reviewTaskStep({
+          view,
+          context: trustedContextForRequestRuntimeView(view),
+          definition,
+          readBackDefinition,
+          input: steps[index]!.input,
+          ...(company ? { recordCompanyId: company } : {}),
+          mayPrepareInCompany: async (candidate) =>
+            (await this.previewTaskEligibility(
+              view,
+              [definition.operationId],
+              candidate,
+            )) === 'eligible',
+        });
+        if (plan.plan === 'nothing') skipped.add(declared.stepId);
+        company ??= plan.identities[0]?.legalEntityId ?? null;
+        plans.push({ stepId: declared.stepId, ...plan });
+      } else
+        plans.push({
+          stepId: declared.stepId,
+          plan: 'run',
+          reviewed: null,
+          identities: [],
+        });
+    }
+    // A prediction: every step the Task will run must be one this person may
+    // start. Nothing is decided here; the Task decides each step again.
+    if (
+      (await this.previewTaskEligibility(
+        view,
+        action.steps
+          .filter((step) => !skipped.has(step.stepId))
+          .map((step) => step.operation.targetId),
+        company,
+      )) !== 'eligible'
+    )
+      throw new SemanticOperationPolicyDeniedError(actionId, view);
+    const needsPerson = action.steps.some(
+      (step) =>
+        catalog.find((op) => op.operationId === step.operation.targetId)
+          ?.confirmation === 'humanRequired',
+    );
+    return Object.freeze({
+      actionId,
+      recordId,
+      company,
+      steps: plans,
+      grant: needsPerson
+        ? this.mediation.issueTaskGrant(
+            view,
+            actionId,
+            recordId,
+            digestOperationInput(steps as unknown as ImmutableJsonValue),
+            plans,
+          )
+        : null,
+    });
+  }
+
+  /**
+   * ATOMIC-TASK S1 (note §4.1): run a `together` Task. Receipt first; then the
+   * Task grant; then ONE provider transaction in which every declared step
+   * runs through `invoke` -- the same admission and the same decisions as a
+   * standalone call, on the Task's connection. A refusal anywhere rolls back
+   * everything and is reported once, naming the step.
+   */
+  async invokeTask(
+    view: IssuedRequestRuntimeView,
+    request: TaskRequestEnvelope,
+    invocation: TrustedSemanticOperationInvocation,
+  ): Promise<TaskResultEnvelope> {
+    assertRequestRuntimeView(view);
+    this.mediation.assertInvocation(view, invocation);
+    const runTask = this.executor?.runTask?.bind(this.executor);
+    const findTaskReceipt = this.executor?.findTaskReceipt?.bind(this.executor);
+    if (!runTask || !findTaskReceipt)
+      throw new NoSuchRegisteredOperationError(request.actionId, view);
+    if (
+      request.schemaVersion !== TASK_REQUEST_VERSION ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(
+        request.idempotencyKey,
+      )
+    )
+      throw new MalformedSemanticOperationRequestError(
+        'task request is malformed',
+      );
+    // WORKFLOW and IMPORT get no Task grant (LINKED-STEP rule, §6.4).
+    if (invocation.channel !== 'UI' && invocation.channel !== 'AGENT')
+      throw new SemanticOperationConfirmationRequiredError(request.actionId);
+    const stepsDigest = digestOperationInput(
+      request.steps as unknown as ImmutableJsonValue,
+    );
+    const inputDigest = digestOperationInput({
+      actionId: request.actionId,
+      recordId: request.recordId,
+      steps: stepsDigest,
+    });
+    const replay = (stored: StoredTaskReceipt): TaskResultEnvelope =>
+      Object.freeze({
+        schemaVersion: TASK_RESULT_VERSION,
+        kind: 'taskResult',
+        outcome: 'succeeded',
+        actionId: request.actionId,
+        replayed: true,
+        steps: stored.steps,
+        trust: stored.trust,
+      });
+    // 1. Receipt first (§4.1 step 1): no refusal is worded before this, so
+    // "Nothing was changed" is never said of a Task that committed.
+    if (!taskGatewayHooks.receiptAfterPrecheck) {
+      const stored = await findTaskReceipt(
+        view,
+        request.actionId,
+        request.idempotencyKey,
+      );
+      if (stored) {
+        if (
+          stored.inputDigest !== inputDigest ||
+          stored.principalId.toLowerCase() !== view.principalId.toLowerCase()
+        )
+          throw new TaskRefusedError(
+            request.actionId,
+            null,
+            'TASK_KEY_REUSED',
+            null,
+          );
+        return replay(stored);
+      }
+    }
+    let failedStep: string | null = null;
+    try {
+      // 2. Predictions only: the declared steps, the Task grant, the plan.
+      const action = this.#togetherAction(view, request.actionId, request.steps);
+      const catalog = readPinnedOperationCatalog(view);
+      const definitions = action.steps.map(
+        (step) =>
+          catalog.find((op) => op.operationId === step.operation.targetId)!,
+      );
+      const needsPerson = definitions.some(
+        (d) => d.confirmation === 'humanRequired',
+      );
+      const plans =
+        request.confirmationGrant !== null
+          ? this.mediation.verifyTaskGrant(
+              view,
+              request.confirmationGrant,
+              request.actionId,
+              request.recordId,
+              stepsDigest,
+            )
+          : needsPerson
+            ? (() => {
+                throw new SemanticOperationConfirmationRequiredError(
+                  request.actionId,
+                );
+              })()
+            : action.steps.map((step) => ({
+                stepId: step.stepId,
+                plan: 'run' as const,
+                reviewed: null,
+                identities: [],
+              }));
+      if (plans.length !== action.steps.length)
+        throw new SemanticOperationConfirmationStaleError(request.actionId);
+      if (taskGatewayHooks.receiptAfterPrecheck) {
+        const stored = await findTaskReceipt(
+          view,
+          request.actionId,
+          request.idempotencyKey,
+        );
+        if (stored) return replay(stored);
+      }
+      for (const definition of definitions) {
+        if (!isRegisteredCapabilityOperation(definition)) continue;
+        if (
+          this.#capabilityExecutors.get(definition.effect.capability.targetId)
+            ?.joinsTask !== true
+        )
+          throw new TaskRefusedError(
+            request.actionId,
+            null,
+            'TASK_STEP_NOT_ENLISTABLE',
+            null,
+          );
+      }
+      const context = trustedContextForRequestRuntimeView(view);
+      const hostEntity = (() => {
+        const surface = (
+          view.projections.surface.payload as unknown as {
+            surfaces?: {
+              composition?: { actions?: { actionId: string }[] };
+              entity?: { targetId?: string };
+              sourceEntityId?: string;
+            }[];
+          }
+        ).surfaces?.find((candidate) =>
+          candidate.composition?.actions?.some(
+            (a) => a.actionId === request.actionId,
+          ),
+        );
+        return surface?.entity?.targetId ?? surface?.sourceEntityId ?? 'task';
+      })();
+      const identities = plans.flatMap((plan) =>
+        plan.plan === 'nothing' ? [] : plan.identities,
+      );
+      const receipt = await runTask(
+        Object.freeze({
+          view,
+          actionId: request.actionId,
+          idempotencyKey: request.idempotencyKey,
+          inputDigest,
+          channel: invocation.channel,
+          policyVersion: view.entryPolicyVersion,
+          policyEvaluatorVersion: SEMANTIC_OPERATION_POLICY_EVALUATOR_VERSION,
+          record: { entityId: hostEntity, recordId: request.recordId },
+          identities,
+        }),
+        async () => {
+          const results = new Map<string, SemanticRecordDto | null>();
+          const skipped = new Set<string>();
+          const outcomes: TaskStepOutcome[] = [];
+          for (const [index, declared] of action.steps.entries()) {
+            failedStep = declared.stepId;
+            const definition = definitions[index]!;
+            const plan = plans[index]!;
+            const reads = declared.bindings.flatMap((b) =>
+              b.value.source === 'step' ? [b] : [],
+            );
+            if (
+              plan.plan === 'nothing' ||
+              reads.some((b) => skipped.has(b.value.stepId ?? ''))
+            ) {
+              skipped.add(declared.stepId);
+              outcomes.push({
+                stepId: declared.stepId,
+                skipped: true,
+                invocationId: null,
+                recordId: null,
+              });
+              continue;
+            }
+            let input: Record<string, ImmutableJsonValue> = structuredClone(
+              request.steps[index]!.input,
+            ) as Record<string, ImmutableJsonValue>;
+            for (const binding of reads) {
+              let target = input;
+              for (const part of binding.path.slice(0, -1))
+                target = (target[part] ??= {}) as Record<
+                  string,
+                  ImmutableJsonValue
+                >;
+              target[binding.path.at(-1)!] = taskRecordValue(
+                results.get(binding.value.stepId ?? '') ?? null,
+                binding.value.field ?? 'recordId',
+              );
+            }
+            // §4.4: a document issue inside a Task is reviewed HERE, on the
+            // Task's connection (it can see the record an earlier step made),
+            // and must match the take set the person reviewed.
+            if (
+              isRegisteredCapabilityOperation(definition) &&
+              requiresIssueReview(view, definition.operationId)
+            ) {
+              const source = plans.find(
+                (p) => p.stepId === reads[0]?.value.stepId,
+              );
+              input = await this.#deriveTaskIssue(
+                view,
+                definition,
+                String(input.recordId),
+                source,
+              );
+            }
+            const grant =
+              definition.confirmation === 'humanRequired'
+                ? this.mediation.issueTaskStepGrant(
+                    view,
+                    definition.operationId,
+                    input,
+                  )
+                : null;
+            const result = await this.invoke(
+              view,
+              {
+                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                operationId: definition.operationId,
+                input,
+                confirmationGrant: grant,
+                idempotencyKey: taskStepKey(
+                  request.idempotencyKey,
+                  declared.stepId,
+                ),
+              },
+              invocation,
+            );
+            // A returned refusal is a refusal (§4.1 step 7, read item 5).
+            if (
+              result.outcome !== 'succeeded' &&
+              !taskGatewayHooks.ignoreRefusedOutcome
+            )
+              throw new TaskRefusedError(
+                request.actionId,
+                declared.stepId,
+                result.unsupportedReason ?? 'TASK_STEP_REFUSED',
+                null,
+              );
+            results.set(declared.stepId, result.readBack);
+            outcomes.push({
+              stepId: declared.stepId,
+              skipped: false,
+              invocationId: result.trust?.invocationId ?? null,
+              recordId: result.readBack?.recordId ?? null,
+            });
+            await taskGatewayHooks.afterStep?.(declared.stepId);
+          }
+          failedStep = null;
+          return outcomes;
+        },
+      );
+      return Object.freeze({
+        schemaVersion: TASK_RESULT_VERSION,
+        kind: 'taskResult',
+        outcome: 'succeeded',
+        actionId: request.actionId,
+        replayed: receipt.replayed,
+        steps: receipt.steps,
+        trust: receipt.trust,
+      });
+    } catch (error) {
+      const refusal =
+        error instanceof TaskRefusedError
+          ? error
+          : new TaskRefusedError(
+              request.actionId,
+              failedStep,
+              taskFailureCode(error),
+              error,
+            );
+      // One non-accepted attempt, after the rollback, in its own transaction.
+      if (refusal.code !== 'TASK_KEY_REUSED')
+        await this.#recordNonAccepted(
+          view,
+          invocation,
+          request.actionId,
+          error instanceof SemanticOperationPolicyDeniedError
+            ? 'DENIED'
+            : 'FAILED',
+          'TASK_NOT_DONE',
+          error instanceof SemanticOperationPolicyDeniedError ? 'DENY' : 'ALLOW',
+          view.entryPolicyVersion,
+        ).catch(() => undefined);
+      throw refusal;
+    }
+  }
+
+  /** §4.4: the issue step's reviewed input, derived inside the Task. */
+  async #deriveTaskIssue(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredCapabilityOperationDefinition,
+    recordId: string,
+    source: (TaskStepPlan & { readonly stepId: string }) | undefined,
+  ): Promise<Record<string, ImmutableJsonValue>> {
+    const executor = this.#capabilityExecutors.get(
+      definition.effect.capability.targetId,
+    );
+    const readBackDefinition = registeredQueryFromPinnedView(
+      view,
+      definition.readBackQueryId,
+    );
+    const company = source?.identities[0]?.legalEntityId;
+    if (!executor?.prepareIssueReview || !readBackDefinition || !company)
+      throw new SemanticOperationConfirmationStaleError(definition.operationId);
+    const review = await executor.prepareIssueReview({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition,
+      readBackDefinition,
+      recordId,
+      company,
+    });
+    // The drafted image must be exactly the take set the person reviewed:
+    // (item, location, quantity) per line, as a multiset.
+    const key = (row: readonly unknown[]) =>
+      JSON.stringify([String(row[0]), String(row[1]), String(row[2])]);
+    const drafted = review.rows.map((row) => key(row)).sort();
+    const reviewed = (
+      Array.isArray(source.reviewed) ? source.reviewed : []
+    )
+      .map((line) => {
+        const l = line as Record<string, unknown>;
+        return key([l.itemId, l.locationId, l.quantity]);
+      })
+      .sort();
+    if (JSON.stringify(drafted) !== JSON.stringify(reviewed))
+      throw new SemanticOperationConfirmationStaleError(definition.operationId);
+    return review.input;
+  }
+
+  /** The pinned `together` action, its steps exactly as the request lists. */
+  #togetherAction(
+    view: IssuedRequestRuntimeView,
+    actionId: string,
+    steps: TaskRequestEnvelope['steps'],
+  ): PinnedTogetherAction {
+    const surfaces = (
+      view.projections.surface.payload as unknown as {
+        surfaces?: { composition?: { actions?: PinnedTogetherAction[] } }[];
+      }
+    ).surfaces;
+    const action = surfaces
+      ?.flatMap((surface) => surface.composition?.actions ?? [])
+      .find((candidate) => candidate.actionId === actionId);
+    const catalog = readPinnedOperationCatalog(view);
+    if (
+      !action ||
+      action.commit !== 'together' ||
+      action.steps.length !== steps.length ||
+      action.steps.some(
+        (step, index) =>
+          steps[index]?.stepId !== step.stepId ||
+          !catalog.some((op) => op.operationId === step.operation.targetId),
+      )
+    )
+      throw new NoSuchRegisteredOperationError(actionId, view);
+    return action;
   }
 
   async invoke(
@@ -3714,4 +4319,38 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   }
   const prototype = Object.getPrototypeOf(value) as unknown;
   return prototype === Object.prototype || prototype === null;
+}
+
+interface PinnedTogetherAction {
+  readonly actionId: string;
+  readonly commit?: 'together';
+  readonly steps: readonly {
+    readonly stepId: string;
+    readonly operation: { readonly targetId: string };
+    readonly bindings: readonly {
+      readonly path: readonly string[];
+      readonly value: {
+        readonly source: string;
+        readonly stepId?: string;
+        readonly field?: string;
+      };
+    }[];
+  }[];
+}
+
+/** Test seams for the ATOMIC-TASK expected-red controls; product code never
+ * sets them. */
+export const taskGatewayHooks: {
+  afterStep?: (stepId: string) => Promise<void>;
+  ignoreRefusedOutcome?: boolean;
+  receiptAfterPrecheck?: boolean;
+} = {};
+
+function taskFailureCode(error: unknown): string {
+  if (error instanceof SemanticOperationPolicyDeniedError)
+    return 'SEMANTIC_OPERATION_POLICY_DENIED';
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && /^[A-Z][A-Z0-9_]{2,80}$/u.test(code)
+    ? code
+    : 'TASK_STEP_FAILED';
 }

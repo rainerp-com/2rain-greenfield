@@ -1,0 +1,326 @@
+/**
+ * ATOMIC-TASK S1 -- the Task coordinator (docs/design-notes/ATOMIC-TASK.md §4).
+ *
+ * A Task declared `commit: 'together'` runs every step on ONE connection in
+ * ONE transaction and commits once: either every step happens or none does.
+ *
+ *  1. BEGIN read committed; lock_timeout; runtime login; trusted identity.
+ *  2. Every planned stock identity lock, ascending, before any savepoint or
+ *     row lock (an empty plan takes none). The connection is registered as a
+ *     Task's, so any later stock acquisition on it ASSERTS, never locks.
+ *  3. The Task's own request key and receipt (the trust service, on this
+ *     connection): a stored Task receipt replays and no step runs.
+ *  4. The steps, each joining the held transaction (record writer helpers).
+ *  5. SET CONSTRAINTS ALL IMMEDIATE; no stock fact written outside an
+ *     enlisted posting; the Task receipt; COMMIT.
+ *  6. Any error: ROLLBACK. A deadlock or lock timeout retries 1-5 once.
+ *  7. finally: RESET ROLE, RESET ALL, release -- here only, never in a step.
+ */
+import { randomUUID } from 'node:crypto';
+import type { Pool, PoolClient } from 'pg';
+
+import type { TrustedRequestContext } from '@north-star/runtime';
+import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
+import type { TrustedActorEnvelope } from '../../platform-runtime/src/trust/contracts.js';
+import {
+  TaskForeignStockWriteError,
+  TaskKeyReusedError,
+} from './atomic-task-errors.js';
+// The kernel's own wait (owner setting `stockWaitSeconds`, default 15 s, note §13 C).
+import { inventoryPostingLockTimeoutMilliseconds } from './inventory-posting-service.js';
+import { runHeldTask, type HeldTask } from './record-writer-transaction.js';
+import {
+  assertRuntimeLoginRole,
+  setTransactionDeadline,
+  setTrustedIdentity,
+} from './request-context.js';
+import { requestDeadline } from '../../runtime/src/request-deadline.js';
+import {
+  acquireTaskStockLocks,
+  releaseTaskStockLocks,
+  type ScopedStockIdentityV1,
+} from './stock-serializer.js';
+import {
+  PostgresTrustService,
+  TrustEvidenceError,
+  type AcceptedMutationReceipt,
+} from './trust/postgres-trust-service.js';
+
+export {
+  TaskForeignStockWriteError,
+  TaskKeyReusedError,
+  TaskStepAlreadyCommittedError,
+} from './atomic-task-errors.js';
+
+/** What one Task run commits as its own receipt. */
+export interface TaskRunResult {
+  readonly steps: readonly {
+    readonly stepId: string;
+    readonly skipped: boolean;
+    readonly invocationId: string | null;
+    readonly recordId: string | null;
+  }[];
+}
+
+export interface TaskRun {
+  readonly pool: Pool;
+  readonly context: TrustedRequestContext;
+  readonly actor: TrustedActorEnvelope;
+  readonly actionId: string;
+  readonly idempotencyKey: string;
+  readonly inputDigest: string;
+  readonly release: {
+    readonly releaseId: string;
+    readonly contentHash: string;
+    readonly pointerId: string;
+    readonly fence: number;
+  };
+  readonly channel: 'UI' | 'AGENT' | 'API';
+  readonly policyVersion: string;
+  readonly policyEvaluatorVersion: string;
+  /** The record the Task is about (its change document names it). */
+  readonly record: { readonly entityId: string; readonly recordId: string };
+  /** Every stock identity of every kernel step, from the reviewed plan. */
+  readonly identities: readonly ScopedStockIdentityV1[];
+}
+
+export interface TaskOutcome {
+  readonly replayed: boolean;
+  readonly receipt: AcceptedMutationReceipt<TaskRunResult>;
+}
+
+/** Test seam for the expected-red controls; product code never sets it. */
+export const taskCoordinatorHooks: {
+  afterStep?: (stepId: string, client: PoolClient) => Promise<void>;
+} = {};
+
+const RETRYABLE = new Set(['40P01', '55P03']);
+
+function sqlState(error: unknown): string | undefined {
+  if (!(error instanceof Error)) return undefined;
+  const direct = (error as { code?: unknown }).code;
+  if (typeof direct === 'string' && /^[0-9A-Z]{5}$/u.test(direct))
+    return direct;
+  const meta = (error as { providerMetadata?: { sqlstate?: unknown } })
+    .providerMetadata?.sqlstate;
+  if (typeof meta === 'string') return meta;
+  const cause = (error as { cause?: unknown }).cause;
+  return cause ? sqlState(cause) : undefined;
+}
+
+/** True when the error is the one retry this coordinator owns. */
+export function isTaskRetryable(error: unknown): boolean {
+  const state = sqlState(error);
+  return state !== undefined && RETRYABLE.has(state);
+}
+
+async function factCounters(
+  client: PoolClient,
+): Promise<ReadonlyMap<string, bigint>> {
+  const result = await client.query<{ relname: string; written: string }>(
+    `SELECT relname, (n_tup_ins + n_tup_upd + n_tup_del)::text AS written
+       FROM pg_catalog.pg_stat_xact_user_tables
+      WHERE schemaname = 'north_star_module'`,
+  );
+  return new Map(result.rows.map((r) => [r.relname, BigInt(r.written)]));
+}
+
+/** §4.3 item 6: every stock fact row this transaction wrote was written by
+ * an enlisted posting; nothing else may write the ledger inside a Task. */
+async function assertNoForeignFactWrites(
+  client: PoolClient,
+  baseline: ReadonlyMap<string, bigint>,
+  task: HeldTask,
+  factRelations: ReadonlySet<string>,
+): Promise<void> {
+  const current = await factCounters(client);
+  const foreign: string[] = [];
+  for (const relation of new Set([...factRelations, ...task.factRelations])) {
+    const total =
+      (current.get(relation) ?? 0n) - (baseline.get(relation) ?? 0n);
+    if (total !== (task.kernelWrites.get(relation) ?? 0n))
+      foreign.push(relation);
+  }
+  if (foreign.length) throw new TaskForeignStockWriteError(foreign.sort());
+}
+
+/** The stock fact relations of the active release: the movement partitions,
+ * the effect reservation and the posted balance (all `north_star_module`
+ * relations whose name the materializer gives a fact table). Read from the
+ * catalog so a Task with no kernel step is still checked. */
+async function storedFactRelations(client: PoolClient): Promise<Set<string>> {
+  const result = await client.query<{ relname: string }>(
+    `SELECT c.relname
+       FROM pg_catalog.pg_class c
+       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'north_star_module' AND c.relkind = 'r'
+        AND (c.relname LIKE '%movement%' OR c.relname LIKE '%posted_stock_balance%')`,
+  );
+  return new Set(result.rows.map((r) => r.relname));
+}
+
+/**
+ * Run `steps` as one Task. `steps` runs inside the held transaction and
+ * returns the per-step summary the Task receipt records; it must throw on
+ * any refusal (a non-succeeded step result is a refusal, note §4.1 step 7).
+ */
+export async function runTaskTogether(
+  run: TaskRun,
+  steps: () => Promise<TaskRunResult>,
+): Promise<TaskOutcome> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await attemptTask(run, steps);
+    } catch (error) {
+      if (attempt === 0 && isTaskRetryable(error)) continue;
+      throw error;
+    }
+  }
+}
+
+async function attemptTask(
+  run: TaskRun,
+  steps: () => Promise<TaskRunResult>,
+): Promise<TaskOutcome> {
+  const { pool, context } = run;
+  const client = await pool.connect();
+  let open = false;
+  let ranSteps = false;
+  try {
+    await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
+    open = true;
+    await client.query("SELECT set_config('lock_timeout', $1::text, true)", [
+      `${String(inventoryPostingLockTimeoutMilliseconds)}ms`,
+    ]);
+    const remaining = requestDeadline.getStore();
+    if (remaining) await setTransactionDeadline(client, remaining);
+    await assertRuntimeLoginRole(client, 'north_star_runtime');
+    await setTrustedIdentity(client, context);
+    const baseline = await factCounters(client);
+    await acquireTaskStockLocks(client, run.identities);
+    const task: HeldTask = {
+      client,
+      stepsRunning: false,
+      kernelWrites: new Map(),
+      factRelations: new Set(),
+    };
+    const trust = new PostgresTrustService(pool);
+    let receipt: AcceptedMutationReceipt<TaskRunResult>;
+    try {
+      receipt = await runHeldTask(pool, context, task, () =>
+        trust.executeTaskOn<TaskRunResult>(
+          client,
+          context,
+          run.actor,
+          {
+            actionId: run.actionId,
+            idempotencyKey: run.idempotencyKey,
+            inputDigest: run.inputDigest,
+            releaseContentHash: run.release.contentHash,
+            releaseId: run.release.releaseId,
+            pointerId: run.release.pointerId,
+            fence: run.release.fence,
+          },
+          async () => {
+            ranSteps = true;
+            task.stepsRunning = true;
+            const result = await steps();
+            task.stepsRunning = false;
+            // Deferred checks fire now, before the fact observation.
+            await client.query('SET CONSTRAINTS ALL IMMEDIATE');
+            await assertNoForeignFactWrites(
+              client,
+              baseline,
+              task,
+              await storedFactRelations(client),
+            );
+            const metadata = {
+              steps: {
+                classification: 'INTERNAL' as const,
+                value: JSON.stringify(result.steps.map((s) => s.stepId)),
+              },
+            };
+            return {
+              mutationResult: result,
+              command: {
+                actionId: run.actionId,
+                causationId: null,
+                channel: run.channel,
+                correlationId: randomUUID(),
+                invocationId: randomUUID(),
+                metadata,
+                releaseContentHash: run.release.contentHash,
+                releaseId: run.release.releaseId,
+                policy: {
+                  decision: 'ALLOW' as const,
+                  evaluatorVersion: run.policyEvaluatorVersion,
+                  policyVersion: run.policyVersion,
+                  relevantInputs: metadata,
+                  schemaVersion: POLICY_DECISION_EVIDENCE_VERSION,
+                },
+                change: {
+                  changeDocumentId: randomUUID(),
+                  recordId: run.record.recordId,
+                  recordType: run.record.entityId,
+                  revision: 1,
+                  changes: [
+                    {
+                      classification: 'INTERNAL' as const,
+                      fieldId: 'atomic_task',
+                      oldState: { state: 'ABSENT' as const },
+                      newState: {
+                        state: 'VALUE' as const,
+                        value: run.actionId,
+                      },
+                    },
+                  ],
+                },
+                event: {
+                  eventId: randomUUID(),
+                  eventSchemaVersion: 'northstar.atomic-task-event/v1',
+                  eventType: 'northstar.runtime:event.task_done',
+                  payload: metadata,
+                },
+                outbox: {
+                  outboxId: randomUUID(),
+                  deduplicationKey: `${run.actionId}:${context.principalId}:${run.idempotencyKey}`,
+                },
+              },
+            };
+          },
+        ),
+      );
+    } catch (error) {
+      if (
+        error instanceof TrustEvidenceError &&
+        error.code === 'SEMANTIC_OPERATION_IDEMPOTENCY_CONFLICT' &&
+        !ranSteps
+      )
+        throw new TaskKeyReusedError();
+      throw error;
+    }
+    await client.query('COMMIT');
+    open = false;
+    return { replayed: !ranSteps, receipt };
+  } catch (error) {
+    if (open) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        throw new AggregateError(
+          [error, rollbackError],
+          'task and its rollback both failed',
+        );
+      }
+    }
+    throw error;
+  } finally {
+    releaseTaskStockLocks(client);
+    try {
+      await client.query('RESET ROLE');
+      await client.query('RESET ALL');
+    } finally {
+      client.release();
+    }
+  }
+}

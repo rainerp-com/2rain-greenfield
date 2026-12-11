@@ -1107,6 +1107,11 @@ const compositionAction = z.strictObject({
   actionId: CanonicalIdSchema,
   label: LabelSchema,
   description: LabelSchema,
+  /**
+   * ATOMIC-TASK: every step commits together or none does (one transaction).
+   * Absent = step by step. Optional v6 key; raises the surface reader floor.
+   */
+  commit: z.literal('together').optional(),
   /** Server-computed advisory stock changes over declared current read models. Optional v6 key. */
   stockImpacts: z.array(compositionStockImpact).min(1).max(4).optional(),
   orderKey: boundedOrderKey,

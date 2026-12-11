@@ -55,6 +55,8 @@ import {
   loadInventoryPostingConfiguration,
   type InventoryPostingConfiguration,
 } from './migrations.js';
+import { heldTask, type HeldTask } from './record-writer-transaction.js';
+import { TaskStepAlreadyCommittedError } from './atomic-task-errors.js';
 import {
   acquireStockIdentityLocks,
   STOCK_IDENTITY_LOCK_NAMESPACE,
@@ -279,7 +281,7 @@ const authoredTransactionFamilyId = 'inventory_transaction' as const;
 // Finite hang-prevention bound, not a posting-latency budget or SLA. Fifteen
 // seconds leaves room for lock-holder coordination while still terminating an
 // acyclic lock convoy that PostgreSQL's deadlock detector cannot break.
-const inventoryPostingLockTimeoutMilliseconds = 15_000;
+export const inventoryPostingLockTimeoutMilliseconds = 15_000;
 /**
  * PUR-2a. Namespace for companion identity derivation. It is part of the
  * derived name, so changing it changes every companion id this kernel would
@@ -1415,12 +1417,21 @@ export class PostgresInventoryPostingService {
     const identities = movements.map((movement) =>
       stockIdentity(context, parsed.legalEntityId, movement),
     );
-    const client = await this.pool.connect();
+    // ATOMIC-TASK (ADR-0026 amendment 2026-12-11): a Task coordinator that
+    // holds this request's connection ENLISTS the posting. Enlisted, the
+    // kernel runs no BEGIN/COMMIT/ROLLBACK, never resets or releases the
+    // connection, asserts (never takes) its stock locks, asserts identity and
+    // refuses a step replay; the coordinator commits the whole Task once.
+    const task = heldTask(this.pool, context);
+    const client = task ? task.client : await this.pool.connect();
     let transactionOpen = false;
     try {
-      await client.query('BEGIN');
-      transactionOpen = true;
-      // The baseline for the observed write set. Taken INSIDE the transaction
+      if (!task) {
+        await client.query('BEGIN');
+        transactionOpen = true;
+      }
+      // The baseline for the observed write set. Enlisted, it is taken here,
+      // at the step's start, so earlier steps' writes are not this posting's. Taken INSIDE the transaction
       // because these counters are not reset at transaction boundaries and the
       // pool hands out reused connections; see `moduleWriteCounters`.
       const writeBaseline = await moduleWriteCounters(client, this.#binding);
@@ -1437,7 +1448,8 @@ export class PostgresInventoryPostingService {
       // Staff writes lock the account and session during identity setup.
       // Fulfillment takes these same locks before serializing stock on replay.
       await assertRuntimeLogin(client);
-      await setTrustedIdentity(client, context);
+      if (task) await assertTaskTrustedIdentity(client, context);
+      else await setTrustedIdentity(client, context);
       await acquireStockIdentityLocks(client, identities);
       await acquirePostingRequestKeyLock(
         client,
@@ -1592,6 +1604,7 @@ export class PostgresInventoryPostingService {
         );
         if (isDocumentPosting(posting))
           await verifyDocumentFacts(client, posting, replay);
+        if (task) throw new TaskStepAlreadyCommittedError();
         await client.query('COMMIT');
         transactionOpen = false;
         return replay;
@@ -1700,6 +1713,7 @@ export class PostgresInventoryPostingService {
         ordered,
       );
       if (naturalReplay) {
+        if (task) throw new TaskStepAlreadyCommittedError();
         await resetModuleRole(client);
         const replay = await persistAdditionalReceipt(
           client,
@@ -2086,6 +2100,7 @@ export class PostgresInventoryPostingService {
             'a natural effect identity was claimed by a different posting',
           );
         }
+        if (task) throw new TaskStepAlreadyCommittedError();
         await resetModuleRole(client);
         const replay = await persistAdditionalReceipt(
           client,
@@ -2192,6 +2207,8 @@ export class PostgresInventoryPostingService {
         writeBaseline,
         coverage,
       );
+      if (task)
+        await reportEnlistedWrites(client, this.#binding, writeBaseline, task);
       await resetModuleRole(client);
       const ids = mintEvidenceIds(this.mintUuid);
       const resultWithoutTrust = {
@@ -2253,6 +2270,7 @@ export class PostgresInventoryPostingService {
         result,
         action,
       );
+      if (task) return result;
       await client.query('COMMIT');
       transactionOpen = false;
       return result;
@@ -2291,14 +2309,65 @@ export class PostgresInventoryPostingService {
       }
       throw translateInventoryPostingError(error);
     } finally {
-      try {
-        await client.query('RESET ROLE');
-        await client.query('RESET ALL');
-      } finally {
-        client.release();
-      }
+      // Enlisted: the coordinator owns the connection and its session state.
+      if (!task)
+        try {
+          await client.query('RESET ROLE');
+          await client.query('RESET ALL');
+        } finally {
+          client.release();
+        }
     }
   }
+}
+
+/**
+ * ATOMIC-TASK (note §4.3 items 3 and 6). Enlisted, the posting asserts the
+ * identity the coordinator set rather than setting it again.
+ */
+async function assertTaskTrustedIdentity(
+  client: PoolClient,
+  context: TrustedRequestContext,
+): Promise<void> {
+  const { rows } = await client.query<{
+    t: string | null;
+    e: string | null;
+    p: string | null;
+  }>(
+    `SELECT current_setting('north_star.tenant_id', true) AS t,
+            current_setting('north_star.environment_id', true) AS e,
+            current_setting('north_star.principal_id', true) AS p`,
+  );
+  const row = rows[0];
+  if (
+    !row ||
+    row.t?.toLowerCase() !== context.tenantId.toLowerCase() ||
+    row.e?.toLowerCase() !== context.environmentId.toLowerCase() ||
+    row.p?.toLowerCase() !== context.principalId.toLowerCase()
+  )
+    // A defect, never a business refusal: the coordinator set this identity.
+    throw new Error('the enlisting Task holds a different trusted identity');
+}
+
+/** Enlisted: hand the coordinator this step's observed writes and the stock
+ * fact relations, so no other step may write a fact (§4.3 item 6). */
+async function reportEnlistedWrites(
+  client: PoolClient,
+  binding: PostingStorageBinding,
+  baseline: ReadonlyMap<string, bigint>,
+  task: HeldTask,
+): Promise<void> {
+  const current = await moduleWriteCounters(client, binding);
+  for (const [relation, count] of current) {
+    const delta = count - (baseline.get(relation) ?? 0n);
+    if (delta > 0n)
+      task.kernelWrites.set(
+        relation,
+        (task.kernelWrites.get(relation) ?? 0n) + delta,
+      );
+  }
+  for (const entry of binding.writerInventory.values())
+    if (entry.origin !== 'entityTable') task.factRelations.add(entry.relation);
 }
 
 async function lockReviewedStockPolicy(
