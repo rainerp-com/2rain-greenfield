@@ -1,0 +1,253 @@
+{
+  "version": 1,
+  "packet": "BC-0",
+  "entries": [
+    {
+      "name": "bc0-share-of-remaining",
+      "claim": "C1/I1: relief is the share of the remaining amount rounded once, so a fully billed receipt relieves exactly A (never a rounded unit cost times q).",
+      "file": "packages/canonical-model/src/clearing-relief.ts",
+      "original": "return roundHalfUpRatio(remaining.minor * q, rq);",
+      "replacement": "return roundHalfUpRatio(remaining.minor, rq) * q;",
+      "test": {
+        "files": ["test/unit/clearing-relief.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "one bill for the whole receipt relieves exactly A, never a rounded unit cost times q",
+          "expected": "whole receipt must relieve exactly A"
+        },
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "corrected I2: amount exhausted before quantity leaves the rest billable at relief 0",
+          "expected": "billClaim\\.amountInvalid"
+        },
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "property: 10000 seeded sequences of partial bills and voids match the oracle to the cent",
+          "expected": "run \\d+: relief"
+        }
+      ]
+    },
+    {
+      "name": "bc0-round-half-up",
+      "claim": "C2: the one rounding is half up on the exact rational (example B 6667/2 -> 3334), through the base's one BigInt half-away-from-zero divide (exactQuotient), not a second copy.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "if ((n % d) * 2n >= d) quotient += 1n;",
+      "replacement": "// floor: half-up step removed",
+      "test": {
+        "files": ["test/unit/clearing-relief.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "example B: 100.00 over three single-unit bills relieves 3333, 3334, 3333",
+          "expected": "half up on 6667/2"
+        },
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "one bill for the whole receipt relieves exactly A, never a rounded unit cost times q",
+          "expected": "share 66\\.67 rounds to 67"
+        },
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "corrected I2: amount exhausted before quantity leaves the rest billable at relief 0",
+          "expected": "499\\.5 rounds half up"
+        },
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "roundHalfUpRatio rounds exact halves up and refuses a non-positive denominator",
+          "expected": "exact half rounds up"
+        },
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "property: 10000 seeded sequences of partial bills and voids match the oracle to the cent",
+          "expected": "run \\d+: relief"
+        }
+      ]
+    },
+    {
+      "name": "bc0-i2-one-direction",
+      "claim": "C3/corrected I2: Rq = 0 implies Rm = 0 in one direction only; the two-direction rule leaves an unbillable remainder.",
+      "file": "packages/canonical-model/src/clearing-relief.ts",
+      "original": "if (q.digits === 0n && remaining.minor !== 0n) {",
+      "replacement": "if ((q.digits === 0n) !== (remaining.minor === 0n)) {",
+      "test": {
+        "files": ["test/unit/clearing-relief.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "corrected I2: amount exhausted before quantity leaves the rest billable at relief 0",
+          "expected": "billClaim\\.entitlementInconsistent"
+        },
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "property: 10000 seeded sequences of partial bills and voids match the oracle to the cent",
+          "expected": "billClaim\\.entitlementInconsistent"
+        }
+      ]
+    },
+    {
+      "name": "bc0-quantity-bound",
+      "claim": "C4 (quantity limb): a bill line for more than the open quantity refuses by name.",
+      "file": "packages/canonical-model/src/clearing-relief.ts",
+      "original": "if (q > rq) {",
+      "replacement": "if (q < 0n) {",
+      "test": {
+        "files": ["test/unit/clearing-relief.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "a bill for more than is open refuses and relieves nothing",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "bc0-line-cost-tax",
+      "claim": "C5/I3: line cost b = base + frozen non-recoverable tax, and b = c + price variance + tax variance exactly.",
+      "file": "packages/canonical-model/src/clearing-relief.ts",
+      "original": "const lineCostMinor = base + tax;",
+      "replacement": "const lineCostMinor = base;",
+      "test": {
+        "files": ["test/unit/clearing-relief.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "example A: two partial bills clear 80.00 exactly with 6.35 variance",
+          "expected": "line cost carries frozen PST"
+        },
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "example D: a void restores exactly the stored settlement and the rebill clears to zero",
+          "expected": "rebill variance is its frozen PST"
+        },
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "I3: line cost equals relief plus price variance plus tax variance",
+          "expected": "line cost includes non-recoverable tax"
+        },
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "property: 10000 seeded sequences of partial bills and voids match the oracle to the cent",
+          "expected": "run \\d+: line cost"
+        }
+      ]
+    },
+    {
+      "name": "bc0-void-restores-stored",
+      "claim": "C6: remaining figures sum only live stored settlements, so a void gives back exactly the stored quantity and amount.",
+      "file": "packages/canonical-model/src/clearing-relief.ts",
+      "original": "settlements.filter((s) => s.live)",
+      "replacement": "settlements",
+      "test": {
+        "files": ["test/unit/clearing-relief.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "example D: a void restores exactly the stored settlement and the rebill clears to zero",
+          "expected": "void gave back 6 and 4,800"
+        },
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "property: 10000 seeded sequences of partial bills and voids match the oracle to the cent",
+          "expected": "run \\d+: Rm"
+        },
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "stored settlements with negative, non-bigint, excess or unit-less money refuse by name",
+          "expected": "a settlement of no units carries 200 minor units"
+        }
+      ]
+    },
+    {
+      "name": "bc0-settled-money-sign",
+      "claim": "C4 (money limb, the silent one): a negative stored settlement refuses billClaim.amountInvalid; accepted, it raises Rm above A and the next full bill over-relieves clearing.",
+      "file": "packages/canonical-model/src/clearing-relief.ts",
+      "original": "const clearing = checkMinor(settlement.clearingMinor, 'settled clearing');",
+      "replacement": "const clearing = settlement.clearingMinor;",
+      "test": {
+        "files": ["test/unit/clearing-relief.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "stored settlements with negative, non-bigint, excess or unit-less money refuse by name",
+          "expected": "a negative stored clearing refuses"
+        }
+      ]
+    },
+    {
+      "name": "bc0-line-base-sign",
+      "claim": "C4 (money limb): a negative bill line base refuses billClaim.amountInvalid.",
+      "file": "packages/canonical-model/src/clearing-relief.ts",
+      "original": "const base = checkMinor(line.baseMinor, 'line base');",
+      "replacement": "const base = line.baseMinor;",
+      "test": {
+        "files": ["test/unit/clearing-relief.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "a fully billed line, a zero or malformed quantity and negative money refuse by name",
+          "expected": "a negative line base refuses"
+        }
+      ]
+    },
+    {
+      "name": "bc0-open-amount-sign",
+      "claim": "C4 (money limb): a negative open amount Rm refuses billClaim.amountInvalid before any relief is computed.",
+      "file": "packages/canonical-model/src/clearing-relief.ts",
+      "original": "checkMinor(remaining.minor, 'remaining amount');",
+      "replacement": "void remaining.minor;",
+      "test": {
+        "files": ["test/unit/clearing-relief.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "a fully billed line, a zero or malformed quantity and negative money refuse by name",
+          "expected": "a negative open amount refuses"
+        }
+      ]
+    },
+    {
+      "name": "bc0-settled-above-amount",
+      "claim": "C4: live settled money above A with quantity in range refuses billClaim.entitlementInconsistent (0 <= Rm <= A).",
+      "file": "packages/canonical-model/src/clearing-relief.ts",
+      "original": "if (q.digits < 0n || minor < 0n) {",
+      "replacement": "if (q.digits < 0n) {",
+      "test": {
+        "files": ["test/unit/clearing-relief.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "stored settlements with negative, non-bigint, excess or unit-less money refuse by name",
+          "expected": "live settled money above A refuses"
+        }
+      ]
+    },
+    {
+      "name": "bc0-zero-quantity-settlement",
+      "claim": "C9 (review finding 3): a live settlement of zero units carrying money refuses billClaim.entitlementInconsistent; accepted, it relieves clearing for no units.",
+      "file": "packages/canonical-model/src/clearing-relief.ts",
+      "original": "if (s.digits === 0n && clearing !== 0n) {",
+      "replacement": "if (s.digits < 0n && clearing !== 0n) {",
+      "test": {
+        "files": ["test/unit/clearing-relief.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/clearing-relief.test.ts",
+          "name": "stored settlements with negative, non-bigint, excess or unit-less money refuse by name",
+          "expected": "a zero-quantity settlement carrying money refuses"
+        }
+      ]
+    }
+  ]
+}
