@@ -1,4 +1,4 @@
-// postgres-suite: postgres-40 (estimate 150 s)
+// postgres-suite: postgres-73 (estimate 150 s)
 /**
  * ACCT-AP-AGING-1: what the business owes each supplier, by aging band, and
  * what it paid each supplier in a period, read-only, per company, behind its
@@ -33,7 +33,6 @@ import {
 
 const NS = 'northstar.app:';
 const role = (name: string) => 'northstar.ledger:role.' + name;
-const receiptField = (local: string) => `${NS}field.custom_receipt_${local}`;
 const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
 
 test(
