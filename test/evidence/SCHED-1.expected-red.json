@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "SCHED-1",
+  "entries": [
+    {
+      "name": "sched-1-c8-civil-date-key",
+      "claim": "C8: an occurrence is keyed by its civil date, so a DST fold fires once and a worker resumes from the key it fired.",
+      "file": "packages/canonical-model/src/calendar-recurrence.ts",
+      "original": "key: civilDateText(day)!,",
+      "replacement": "key: new Date(dueAt).toISOString(),",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^C8: "
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "C8: the 2027-11-07 fold fires once, keyed by its civil date, at the earlier 01:30 (EDT)",
+          "expected": "occurrence keys are civil dates, not instants"
+        }
+      ]
+    },
+    {
+      "name": "sched-1-c9-dst-gap",
+      "claim": "C9: a wall time in a DST gap fires at the first valid instant after it, never before its time.",
+      "file": "packages/canonical-model/src/calendar-recurrence.ts",
+      "original": "const dueAt = localWallInstant(wall, version.zone);",
+      "replacement": "const dueAt = wall - zoneOffsetSeconds(version.zone, wall + DAY_MS) * 1000;",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^C9: "
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "C9: 2027-03-14 02:30 in the spring gap fires at 03:00 EDT, never before its time",
+          "expected": "a gap time fires at the first valid instant after it"
+        }
+      ]
+    },
+    {
+      "name": "sched-1-c10-day-clamp",
+      "claim": "C10: monthly day 29-31 falls on the month's last day in a shorter month; it never skips the month or rolls into the next.",
+      "file": "packages/canonical-model/src/calendar-recurrence.ts",
+      "original": "wanted === 'last' ? last : Math.min(wanted, last),",
+      "replacement": "wanted === 'last' ? last : wanted,",
+      "test": {
+        "files": ["test/unit/calendar-recurrence.test.ts"],
+        "namePattern": "^C10: "
+      },
+      "kills": [
+        {
+          "file": "test/unit/calendar-recurrence.test.ts",
+          "name": "C10: monthly day 31 falls on the last day of shorter months, never skipping or rolling over",
+          "expected": "February 2027 lands on the 28th"
+        }
+      ]
+    }
+  ]
+}
