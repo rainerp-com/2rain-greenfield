@@ -103,8 +103,14 @@ review file on its branch (test and audit doc only; pre-tenant, nothing waits fo
 - `test:unit` at `bec4b0d4e`: 1703/1704 (19 min, under load); the one red was
   `ai-coverage-reachability` "every customization patch kind has a row in the audit drafter table",
   fixed in `330017e01` (file 4/4).
-- Expected-red controls of SHIFTS-S1 (24), BOOKING-SLOT-UI-3 (3), SIGN-SLOT-CUSTOMIZE-S3 (5): running
-  (`expected-red.mjs run --manifest`, one worktree each); results recorded below when done.
+- `rental-customize-discovery` green inside that `test:unit` run (under load) with the 90 s sandbox
+  compile limit unchanged; alone 54/54 at `969dabc45`, 55/55 at `33b737d11`.
+- PostgreSQL also green: `guard-move` 7/7 (shard 81), `timeline-view-tenant-shared` 1/1, `order-lists`,
+  `order-lists-supply`, `order-pages` 1/1 each.
+- Expected-red controls on the train (`expected-red.mjs run --manifest`, worktrees at `6c7d41d44`/`e8ba9d8b9`;
+  the controlled code is unchanged since): SHIFTS-S1 24/24, BOOKING-SLOT-UI-3 3/3, SIGN-SLOT-CUSTOMIZE-S3
+  5/5 reproduced and restored. Two SHIFTS-S1 entries reported "executed no test" when a session time
+  limit killed their runner mid-run; re-run alone, both killed as declared.
 
 ## Decisions
 - Drops after the first push: `revert -m 1` (no force push), tail first.
