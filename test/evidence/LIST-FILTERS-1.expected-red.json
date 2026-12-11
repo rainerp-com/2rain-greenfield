@@ -114,8 +114,8 @@
       "name": "list-filters-floor-unchanged",
       "claim": "A release without the feature keeps its reader floor.",
       "file": "packages/compiler/src/projections.ts",
-      "original": "listNeedsListFilterReader((surface as { list?: unknown }).list),",
-      "replacement": "true,",
+      "original": "      listNeedsListFilterReader(\n        (surface as { list?: unknown }).list,\n        declaredLinkIds(original),\n      ),\n",
+      "replacement": "      declaredLinkIds(original) !== null,\n",
       "test": {
         "files": ["test/unit/customization.test.ts"],
         "namePattern": "^LIST\\-FILTERS\\-1:\\ \"My\\ jobs\"\\ and\\ \"On\\ rent\"\\ save,\\ compile\\ at\\ the\\ list\\-filter\\ reader,\\ and\\ read\\ in\\ plain\\ words$"
@@ -186,8 +186,8 @@
       "name": "list-filters-floor-standard-link",
       "claim": "A standard (no-layout) view bound to a link lifts the reader floor.",
       "file": "packages/canonical-model/src/surface-list.ts",
-      "original": "        if (isViewerOperand(filter.value))\n          return columns.some(",
-      "replacement": "        if (isViewerOperand(filter.value))\n          return isObject(view.layout) && columns.some(",
+      "original": "        if (isViewerOperand(filter.value))\n          return (\n",
+      "replacement": "        if (isViewerOperand(filter.value))\n          return isObject(view.layout) && (\n",
       "test": {
         "files": ["test/unit/customization.test.ts"],
         "namePattern": "^LIST\\-FILTERS\\-1:\\ a\\ standard\\ view\\ bound\\ to\\ a\\ link\\ lifts\\ the\\ reader\\ floor\\ like\\ a\\ saved\\ one$"
