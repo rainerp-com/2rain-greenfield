@@ -143,7 +143,7 @@
     },
     {
       "name": "tieout-side-sign",
-      "claim": "C4: a credit-side item (a receipt) reduces what customers owe; signed as a debit, a correct ledger reports a difference and a real one can hide.",
+      "claim": "C4: a credit-side item (a receipt) reduces what customers owe; signed as a debit, a correct ledger reports a difference and a real one can hide. (The first part fails before its application, so the second reads an unapplied receipt too.)",
       "file": "db/migrations/0142_close_readiness.sql",
       "original": "      CASE WHEN (item->>'side' = 'debit') = (direction = 'receivable') THEN '1' ELSE '-1' END,\n",
       "replacement": "      '1',\n",
@@ -155,6 +155,11 @@
           "file": "test/postgres/close-subledger.test.ts",
           "name": "issued notes, receipts and their applications tie out per currency",
           "expected": "a debit note and a credit receipt did not tie out to the control lines"
+        },
+        {
+          "file": "test/postgres/close-subledger.test.ts",
+          "name": "a customer balance that differs from the receivables control account fails with the exact difference",
+          "expected": "a changed customer balance was not caught by the receivables tie-out"
         }
       ]
     },
