@@ -1,10 +1,10 @@
 # AI-EMPLOYEE-S1 — An AI employee account that acts across all operations (owner settings, off switch, attribution)
 
-Status: STOP — CI red only on the secret scan of another branch (packet/INT-1b `40ee14f1`); needs an owner/orchestrator call
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48713567330
+Status: CI RUNNING
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48732627037
 
 Tier Critical (migration `0141`, identity, permissions, RLS/grant SQL). Design `docs/design-notes/AI-EMPLOYEE.md` §14 S1
-(`packet/AI-EMPLOYEE-DESIGN`, capability-first amendment). Base `origin/main` `f7375bdf2` (merged at `25b9e99cb`, then after TRAIN-2; migration renumbered to 0141). Five tools
+(`packet/AI-EMPLOYEE-DESIGN`, capability-first amendment). Base `origin/main` `c42d0f106` (merged at `25b9e99cb`, then after TRAIN-2; migration renumbered to 0141). Five tools
 kept. Demo-only until sign-in closes. PR #265. Review: `docs/execution/reviews/AI-EMPLOYEE-S1-review.md` (FIX 7, ruled in S1).
 
 ## Claims
@@ -35,7 +35,7 @@ kept. Demo-only until sign-in closes. PR #265. Review: `docs/execution/reviews/A
 
 ## Controls
 
-`test/evidence/AI-EMPLOYEE-S1.expected-red.json`, 18 entries (CLASSIFIED main 688 → 703): own settings, no policy write, never a
+`test/evidence/AI-EMPLOYEE-S1.expected-red.json`, 18 entries (CLASSIFIED main 693 → 708): own settings, no policy write, never a
 person, names the person, off switch (issuance, write), tenant isolation, intersection, settings decide asking; fix round:
 requester is the person, no staff decision authority, no retry decider, no approval decider, mixed plan asks, never anyone's
 person, stop waits for a write, issuance company, ended issuance. Local run on `0cc1bc7a8` (local
@@ -50,7 +50,7 @@ PostgreSQL 16): `expected-red: OK (18 expected red(s) reproduced and restored)`.
 - 48713567330 (`c1c06027d`, merged head): 103 jobs green; red only the secret scan and reachability/gate after it. Two hits at
   `40ee14f1` on `packet/INT-1b` (the scan reads every remote branch; main and this PR scan clean): synthetic refused-credential
   fixtures, fingerprints `40ee14f1…:test/unit/connector-transport.test.ts:generic-api-key:339` and `:346`. Suppressing them
-  in `.gitleaksignore` is an oversight call, not this lane's.
+  in `.gitleaksignore` was the orchestrator's call: main `f94f9fa14`, merged in `97addbec9` (after TRAIN-3).
 - Local: tsc, prettier, eslint, quality steps; test:architecture 362/368 (6 Docker matrix-lease tests need Docker); agent tests;
   trust-substrate; snapshot from local PostgreSQL 16 with CI's overload order kept.
 
