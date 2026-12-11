@@ -1,0 +1,134 @@
+{
+  "version": 1,
+  "packet": "ACCT-AP-AGING-1",
+  "entries": [
+    {
+      "name": "ap-permission",
+      "claim": "Supplier balances are read only with the page's own aggregate permission.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "...(input.party ? [QUERY_BOUNDARY_PERMISSION_ID, queryId] : []),",
+      "replacement": "...(input.party ? [QUERY_BOUNDARY_PERMISSION_ID] : []),",
+      "test": {
+        "files": ["test/postgres/payable-account-balances.test.ts"],
+        "namePattern": "ACCT-AP-AGING-1 supplier balances reconcile to the payables control account"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payable-account-balances.test.ts",
+          "name": "the supplier balances are visible only with their permission",
+          "expected": "supplier balances were read without their permission"
+        }
+      ]
+    },
+    {
+      "name": "ap-company",
+      "claim": "A company's supplier balances read only its own bills, credits and payments.",
+      "file": "packages/postgres-provider/src/open-item-detail.ts",
+      "original": "AND legal_entity_id=$3::uuid",
+      "replacement": "AND $3::uuid IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/payable-account-balances.test.ts"],
+        "namePattern": "ACCT-AP-AGING-1 supplier balances reconcile to the payables control account"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payable-account-balances.test.ts",
+          "name": "what the business owes each supplier, by aging band, without writing",
+          "expected": "the supplier balances or their bands are wrong"
+        },
+        {
+          "file": "test/postgres/payable-account-balances.test.ts",
+          "name": "the supplier balances reconcile to the payables control account",
+          "expected": "supplier balances differ from the payables control account"
+        },
+        {
+          "file": "test/postgres/payable-account-balances.test.ts",
+          "name": "one company never shows another company’s bills",
+          "expected": "another company’s bills reached this company"
+        }
+      ]
+    },
+    {
+      "name": "ap-gl-reconcile",
+      "claim": "Supplier balances equal the payables control account: a partly paid bill keeps its open residual.",
+      "file": "packages/postgres-provider/src/open-item-detail.ts",
+      "original": "[item.states.open, item.states.partiallySettled],",
+      "replacement": "[item.states.open],",
+      "test": {
+        "files": ["test/postgres/payable-account-balances.test.ts"],
+        "namePattern": "ACCT-AP-AGING-1 supplier balances reconcile to the payables control account"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payable-account-balances.test.ts",
+          "name": "what the business owes each supplier, by aging band, without writing",
+          "expected": "the supplier balances or their bands are wrong"
+        },
+        {
+          "file": "test/postgres/payable-account-balances.test.ts",
+          "name": "the supplier balances reconcile to the payables control account",
+          "expected": "supplier balances differ from the payables control account"
+        }
+      ]
+    },
+    {
+      "name": "ap-payments-unvoided",
+      "claim": "Payments in a period count issued, unvoided payments only.",
+      "file": "packages/postgres-provider/src/open-item-detail.ts",
+      "original": "[item.states.open, item.states.partiallySettled, item.states.settled],",
+      "replacement": "[item.states.open, item.states.partiallySettled, item.states.settled, item.states.void],",
+      "test": {
+        "files": ["test/postgres/payable-account-balances.test.ts"],
+        "namePattern": "ACCT-AP-AGING-1 supplier balances reconcile to the payables control account"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payable-account-balances.test.ts",
+          "name": "payments made to each supplier in a period count issued, unvoided payments by payment date",
+          "expected": "the voided and draft Birch payments must not count"
+        }
+      ]
+    },
+    {
+      "name": "ap-direction",
+      "claim": "A receivable item never enters a payable balances page, and back.",
+      "file": "packages/customization/src/account-balances.ts",
+      "original": "item.direction === patch.direction &&",
+      "replacement": "true &&",
+      "test": {
+        "files": ["test/unit/account-balances.test.ts"],
+        "namePattern": "a receivable item never enters|cannot fill completely"
+      },
+      "kills": [
+        {
+          "file": "test/unit/account-balances.test.ts",
+          "name": "a receivable item never enters the payable population (and back)",
+          "expected": "a receivable source entered the payable page"
+        },
+        {
+          "file": "test/unit/account-balances.test.ts",
+          "name": "the member refuses a page it cannot fill completely, and a second page",
+          "expected": "a page was declared over documents of the other direction"
+        }
+      ]
+    },
+    {
+      "name": "ap-credit-sign",
+      "claim": "A supplier credit or payment reduces what the business owes.",
+      "file": "packages/canonical-model/src/open-item-detail.ts",
+      "original": "net: amount(debit - credit),",
+      "replacement": "net: amount(debit + credit),",
+      "test": {
+        "files": ["test/unit/account-balances.test.ts"],
+        "namePattern": "a supplier credit and payment reduce"
+      },
+      "kills": [
+        {
+          "file": "test/unit/account-balances.test.ts",
+          "name": "a supplier credit and payment reduce what the business owes, in the right band",
+          "expected": "a supplier credit or payment must reduce what is owed"
+        }
+      ]
+    }
+  ]
+}

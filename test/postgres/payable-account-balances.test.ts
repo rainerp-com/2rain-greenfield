@@ -407,22 +407,26 @@ test(
             'what the business owes each supplier, by aging band, without writing',
             async () => {
               const before = await counts();
-              assert.deepEqual(accounts(await run()), {
-                'Birch Freight': {
-                  open: '112.00',
-                  unapplied: '0.00',
-                  net: '112.00',
-                  overdue: '0.00',
-                  bands: { not_due: '112.00' },
+              assert.deepEqual(
+                accounts(await run()),
+                {
+                  'Birch Freight': {
+                    open: '112.00',
+                    unapplied: '0.00',
+                    net: '112.00',
+                    overdue: '0.00',
+                    bands: { not_due: '112.00' },
+                  },
+                  'Maple Supply': {
+                    open: '82.00',
+                    unapplied: '31.20',
+                    net: '50.80',
+                    overdue: '82.00',
+                    bands: { d31_60: '82.00' },
+                  },
                 },
-                'Maple Supply': {
-                  open: '82.00',
-                  unapplied: '31.20',
-                  net: '50.80',
-                  overdue: '82.00',
-                  bands: { d31_60: '82.00' },
-                },
-              });
+                'the supplier balances or their bands are wrong',
+              );
               assert.deepEqual(await counts(), before, 'the read wrote');
             },
           );
@@ -450,15 +454,19 @@ test(
           await t.test(
             'one company never shows another company’s bills',
             async () => {
-              assert.deepEqual(accounts(await run(second)), {
-                'Maple Supply': {
-                  open: '112.00',
-                  unapplied: '0.00',
-                  net: '112.00',
-                  overdue: '112.00',
-                  bands: { d0_30: '112.00' },
+              assert.deepEqual(
+                accounts(await run(second)),
+                {
+                  'Maple Supply': {
+                    open: '112.00',
+                    unapplied: '0.00',
+                    net: '112.00',
+                    overdue: '112.00',
+                    bands: { d0_30: '112.00' },
+                  },
                 },
-              });
+                'another company’s bills reached this company',
+              );
               const scoped = await pool.query(
                 'UPDATE platform.current_policy_memberships SET legal_entity_id=$4 WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND revoked_at IS NULL',
                 [...scope, principalId, COMPANY],

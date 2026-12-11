@@ -49,7 +49,11 @@ const refusal = (authored: Authored, patch: unknown) => {
   const result = customization.applyCustomizationPatches(authored, [
     customization.CustomizationPatchSchema.parse(patch),
   ]);
-  assert.equal(result.status, 'refused', JSON.stringify(result));
+  assert.equal(
+    result.status,
+    'refused',
+    'a page was declared over documents of the other direction',
+  );
   return result.status === 'refused' ? result.message : '';
 };
 
@@ -106,9 +110,11 @@ test('a receivable item never enters the payable population (and back)', () => {
   ]).authored;
   const account = (id: string) =>
     both.surfaces.find((s: Authored) => s.surfaceId === id).openItemAccount;
-  assert.deepEqual(account(payableSurface).sourceQueryIds, [
-    query('receipt_list'),
-  ]);
+  assert.deepEqual(
+    account(payableSurface).sourceQueryIds,
+    [query('receipt_list')],
+    'a receivable source entered the payable page',
+  );
   assert.deepEqual(account(receivableSurface).sourceQueryIds, [
     query('fee_note_list'),
     query('credit_note_list'),
@@ -215,6 +221,7 @@ test('a supplier credit and payment reduce what the business owes, in the right 
   assert.deepEqual(
     [account!.debit, account!.credit, account!.net, account!.overdue],
     ['162.00', '42.00', '120.00', '112.00'],
+    'a supplier credit or payment must reduce what is owed',
   );
   assert.deepEqual(
     account!.bands.map((b) => [b.bandId, b.value]),
