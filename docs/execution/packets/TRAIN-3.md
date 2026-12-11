@@ -82,6 +82,11 @@ Pins (PIN RULE):
   `declared-list` (list search total) 2/2.
 - `check-expected-red` (validate): OK, 1912 entries in 150 manifests, including ROLLUPS-S1 (6),
   DRAFTER-COVERAGE-S1 (3), LINK-SET-LATER-S2 (18).
+- `check-expected-red --run` on the final tree: 26 of 27 controls killed as declared (ROLLUPS-S1 6/6,
+  LINK-SET-LATER-S2 18/18, DRAFTER-COVERAGE-S1 2/3). `drafter-template-listed-field` SURVIVES; it survives identically
+  on `origin/packet/DRAFTER-COVERAGE-S1` itself (bytes of source, test and manifest equal), so not a train effect:
+  the same unlisted field is refused by the later guard at `document-template-draft.ts:420` with the same message,
+  so the claim holds and the control is shadowed. Owed by the lane (re-point the control); not a drop.
 - Full CI: [48690968127](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48690968127) at `00edc24b5`: running. Later commits are records only.
 
 ## Decisions
