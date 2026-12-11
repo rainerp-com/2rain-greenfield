@@ -86,6 +86,11 @@
           "file": "test/postgres/ledger-books-by-hand.test.ts",
           "name": "a books start without the field, or with it empty, keeps the stored home currency",
           "expected": "a books start without the field reset the stored home currency"
+        },
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "an untouched form on a USD company moves books start and leaves USD with its source unchanged",
+          "expected": "an untouched form changed the stored home currency or its source"
         }
       ]
     },
@@ -109,6 +114,11 @@
           "file": "test/postgres/ledger-books-by-hand.test.ts",
           "name": "the owed company names its home currency once through books start, then it is frozen",
           "expected": "the owed company could not name its home currency through books start"
+        },
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "renaming the stored home currency after postings is a fact and keeps its source",
+          "expected": "renaming the stored home currency after postings was refused"
         }
       ]
     },
@@ -144,11 +154,6 @@
           "file": "test/postgres/ledger-books-by-hand.test.ts",
           "name": "books start sets the home currency named, else CAD, as a second fact after the unchanged first",
           "expected": "books start did not set the home currency named"
-        },
-        {
-          "file": "test/postgres/ledger-books-by-hand.test.ts",
-          "name": "a field-less books start attests the exact pinned input, and homeCurrency passes through the executor",
-          "expected": "the executor refused a books start that names its home currency"
         }
       ]
     },
@@ -193,8 +198,89 @@
         },
         {
           "file": "test/postgres/ledger-home-currency.test.ts",
-          "name": "the owner naming the stored value records it as chosen; a default never overwrites the owner",
+          "name": "naming the stored value keeps its source; a changed value records who changed it",
           "expected": "a backfilled home currency reads as chosen by the owner"
+        }
+      ]
+    },
+    {
+      "name": "home-currency-untouched-keeps-source",
+      "claim": "A form left untouched on a company with a stored home currency keeps it and its source; naming the stored value never makes it the owner's (confirm ruling 1, 2).",
+      "file": "db/migrations/0141_ledger_home_currency.sql",
+      "original": "  IF prior IS NOT DISTINCT FROM currency THEN RETURN prior; END IF;",
+      "replacement": "  IF prior IS NOT DISTINCT FROM currency THEN UPDATE platform.ledger_companies SET home_currency_source = source WHERE (tenant_id, environment_id, company_id) = (t, e, company); RETURN prior; END IF;",
+      "test": {
+        "files": ["test/postgres/ledger-books-by-hand.test.ts"],
+        "namePattern": "^ledger books by hand: books start through the gateway, attested and consumed once$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "an untouched form on a USD company moves books start and leaves USD with its source unchanged",
+          "expected": "an untouched form changed the stored home currency or its source"
+        },
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "renaming the stored home currency after postings is a fact and keeps its source",
+          "expected": "renaming the stored home currency after postings changed its source"
+        }
+      ]
+    },
+    {
+      "name": "home-currency-untouched-required",
+      "claim": "A form left untouched on a company with no home currency (new or owed) refuses ledger.homeCurrencyRequired; CAD is never stored as if a person picked it (confirm ruling 1).",
+      "file": "db/migrations/0141_ledger_home_currency.sql",
+      "original": "  IF named IS NULL AND prior_home IS NULL AND args ? 'homeCurrency' THEN",
+      "replacement": "  IF named IS NULL AND prior_home IS NULL AND false THEN",
+      "test": {
+        "files": ["test/postgres/ledger-books-by-hand.test.ts"],
+        "namePattern": "^ledger books by hand: books start through the gateway, attested and consumed once$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "books start sets the home currency named, else CAD, as a second fact after the unchanged first",
+          "expected": "a form left untouched set a company a home currency nobody picked"
+        },
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "the owed company names its home currency once through books start, then it is frozen",
+          "expected": "an untouched form set the owed company a home currency"
+        }
+      ]
+    },
+    {
+      "name": "home-currency-renamed-is-a-fact",
+      "claim": "Re-naming the stored home currency after postings records a homeCurrency change fact (confirm ruling 2).",
+      "file": "db/migrations/0141_ledger_home_currency.sql",
+      "original": "  IF home IS DISTINCT FROM prior_home OR named IS NOT NULL THEN",
+      "replacement": "  IF home IS DISTINCT FROM prior_home THEN",
+      "test": {
+        "files": ["test/postgres/ledger-books-by-hand.test.ts"],
+        "namePattern": "^ledger books by hand: books start through the gateway, attested and consumed once$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "renaming the stored home currency after postings is a fact and keeps its source",
+          "expected": "renaming the stored home currency after postings recorded no fact"
+        }
+      ]
+    },
+    {
+      "name": "home-currency-form-not-preselected",
+      "claim": "The books-start form preselects no home currency, so a form left untouched sends none (confirm ruling 1).",
+      "file": "packages/domain/src/bookkeeping/workspace.ts",
+      "original": "                label: code,\n              })),\n            },",
+      "replacement": "                label: code,\n              })),\n              defaultValue: 'CAD',\n            },",
+      "test": {
+        "files": ["test/unit/ledger-report.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ledger-report.test.ts",
+          "name": "the books-start form preselects no home currency, so left untouched it sends none (ME-1a)",
+          "expected": "the books-start form preselects a home currency"
         }
       ]
     }

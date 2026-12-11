@@ -207,7 +207,7 @@ test(
           },
         );
         await t.test(
-          'the owner naming the stored value records it as chosen; a default never overwrites the owner',
+          'naming the stored value keeps its source; a changed value records who changed it',
           async () => {
             assert.equal(
               await source(notStarted),
@@ -217,8 +217,14 @@ test(
             assert.equal(await set(notStarted, 'CAD', 'default'), 'admitted');
             assert.equal(await source(notStarted), 'backfill');
             assert.equal(await set(notStarted, 'CAD'), 'admitted');
+            assert.equal(
+              await source(notStarted),
+              'backfill',
+              'naming the stored home currency changed its source',
+            );
+            assert.equal(await set(notStarted, 'EUR'), 'admitted');
             assert.equal(await source(notStarted), 'owner');
-            assert.equal(await set(notStarted, 'CAD', 'default'), 'admitted');
+            assert.equal(await set(notStarted, 'EUR', 'default'), 'admitted');
             assert.equal(await source(notStarted), 'owner');
             assert.match(
               await set(notStarted, 'CAD', 'backfill'),

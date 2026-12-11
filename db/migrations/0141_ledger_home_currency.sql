@@ -2,8 +2,9 @@
 -- reports in (MULTI-ENTITY design read amendments 2-4; GL-CLOSE-FX design read
 -- amendment 9: one column, one owner, FX-1 consumes it). It converts nothing:
 -- ADR-0093 is unchanged and every line keeps its own currency, so this needs no
--- exchange rate. Books start sets it (default: the stored one, else CAD) and it
--- is frozen once the company has an entry (`ledger.homeCurrencyFrozen`).
+-- exchange rate. Books start sets it (a call without the field keeps the stored
+-- one, else CAD; the form never preselects one) and it is frozen once the
+-- company has an entry (`ledger.homeCurrencyFrozen`).
 --
 -- Backfill, never a guess: a company whose entries are in exactly one currency
 -- gets that currency; a company with no entry gets CAD (still changeable until
@@ -11,8 +12,9 @@
 -- NULL and marked owed, and its owner sets it once through books start.
 -- `home_currency_source` says where the stored value came from, so FX-1 never
 -- reads a backfilled value as one the owner chose: 'backfill' (this
--- migration), 'owner' (named in a books start), 'default' (CAD left by a books
--- start that named none).
+-- migration), 'owner' (a value the owner named that changed it), 'default' (CAD
+-- left by a books start call without the field). Naming the stored value never
+-- changes its source.
 ALTER TABLE platform.ledger_companies
   ADD COLUMN home_currency text REFERENCES platform.ledger_currencies (currency_code),
   ADD COLUMN home_currency_owed boolean NOT NULL DEFAULT false,
@@ -43,10 +45,10 @@ ALTER TABLE platform.ledger_companies
 -- The one setter. It takes the company row FOR UPDATE, as the books-start
 -- setter does, so no first writer (which holds the row FOR SHARE until it
 -- commits) slips between the entry check and the update. Setting the stored
--- value is a no-op; a change once the company has an entry refuses, except the
--- owed company's one setting. `source` is recorded with the value: the
--- owner naming the stored value records it as the owner's. Returns the value
--- it replaced.
+-- value is a no-op that keeps its source (ME-1a confirm ruling 2: nobody
+-- confirmed it by naming it again); a change once the company has an entry
+-- refuses, except the owed company's one setting. `source` is recorded with a
+-- changed value. Returns the value it replaced.
 CREATE FUNCTION north_star_internal.ledger_set_home_currency(company uuid, currency text, source text) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
@@ -58,10 +60,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF currency IS NULL OR NOT EXISTS (SELECT FROM platform.ledger_currencies k WHERE k.currency_code = currency) THEN
     RAISE EXCEPTION 'ledger.unknownCurrency'; END IF;
   IF source IS NULL OR source NOT IN ('owner', 'default') THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
-  IF prior IS NOT DISTINCT FROM currency THEN
-    IF source = 'owner' THEN UPDATE platform.ledger_companies SET home_currency_source = source
-      WHERE (tenant_id, environment_id, company_id) = (t, e, company); END IF;
-    RETURN prior; END IF;
+  IF prior IS NOT DISTINCT FROM currency THEN RETURN prior; END IF;
   IF prior IS NOT NULL AND EXISTS (SELECT FROM platform.ledger_entries x
       WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company)) THEN
     RAISE EXCEPTION 'ledger.homeCurrencyFrozen'; END IF;
@@ -89,7 +88,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 -- Books start (0074) with an optional `homeCurrency` argument. A call without
 -- it is the call it was: the same accepted input, the same grant digest, the
 -- same refusals and the same first change; its home currency is the stored one,
--- else CAD, and a change of it is recorded as a second fact. With it and the
+-- else CAD. The field present but empty is the form left untouched: it keeps
+-- the stored one and, on a company with none, refuses
+-- `ledger.homeCurrencyRequired` (a person picks it). A named currency is
+-- recorded as a second fact, even when it is the stored one. With it and the
 -- stored books start as the date, the books start is not re-set, so the owner
 -- can name the owed company's home currency once after entries exist; any other
 -- change then refuses `ledger.homeCurrencyFrozen`.
@@ -128,14 +130,17 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
   IF to_char(prior, 'YYYY-MM-DD') IS DISTINCT FROM nullif(args->>'expectedPrior', '') THEN
     RAISE EXCEPTION 'ledger.priorChanged'; END IF;
   -- The home currency first: a books start needs one (ledger_companies_home_currency_set).
-  -- Empty or missing keeps the stored one, else CAD; a named one is the owner's.
+  -- Empty or missing keeps the stored one; a form sends the field empty, and a
+  -- company with none refuses it; missing (an API call without it) is CAD.
+  IF named IS NULL AND prior_home IS NULL AND args ? 'homeCurrency' THEN
+    RAISE EXCEPTION 'ledger.homeCurrencyRequired'; END IF;
   home := coalesce(named, prior_home, 'CAD');
   PERFORM north_star_internal.ledger_set_home_currency(company, home, CASE WHEN named IS NULL THEN 'default' ELSE 'owner' END);
   IF named IS NULL OR day IS DISTINCT FROM prior THEN
     PERFORM north_star_internal.ledger_set_books_start(company, day); END IF;
   changes := jsonb_build_array(jsonb_build_object('fact', 'booksStart',
     'old', to_char(prior, 'YYYY-MM-DD'), 'new', to_char(day, 'YYYY-MM-DD')));
-  IF home IS DISTINCT FROM prior_home THEN
+  IF home IS DISTINCT FROM prior_home OR named IS NOT NULL THEN
     changes := changes || jsonb_build_array(jsonb_build_object('fact', 'homeCurrency', 'old', prior_home, 'new', home)); END IF;
   RETURN jsonb_build_object('invocationId', invocation, 'policyVersion', 'northstar.current-policy/' || locked,
     'revision', stored, 'changes', changes); END $$;
