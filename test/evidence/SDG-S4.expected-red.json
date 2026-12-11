@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "packet": "SDG-S4",
+  "entries": [
+    {
+      "name": "s4-hhmm-seconds",
+      "claim": "A time of day is HH:MM: seconds other than zero are refused at entry (form helper and document editor), never stored as a time the owner cannot see.",
+      "file": "packages/canonical-model/src/time-of-day.ts",
+      "original": "  const match = /^([01]\\d|2[0-3]):([0-5]\\d)(?::00)?$/u.exec(entered.trim());\n",
+      "replacement": "  const match = /^([01]\\d|2[0-3]):([0-5]\\d)(?::\\d{2})?$/u.exec(entered.trim());\n",
+      "test": {
+        "files": ["test/unit/logical-field.test.ts"],
+        "namePattern": "^(?:a\\ time\\ of\\ day\\ is\\ entered\\ HH:MM\\ and\\ stored\\ with\\ zero\\ seconds;\\ anything\\ else\\ is\\ refused|the\\ document\\ editor\\ stores\\ HH:MM\\ and\\ refuses\\ seconds\\ by\\ label)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logical-field.test.ts",
+          "name": "a time of day is entered HH:MM and stored with zero seconds; anything else is refused",
+          "expected": "S4: a time of day with seconds is refused"
+        },
+        {
+          "file": "test/unit/logical-field.test.ts",
+          "name": "the document editor stores HH:MM and refuses seconds by label",
+          "expected": "S4: the editor refuses seconds"
+        }
+      ]
+    },
+    {
+      "name": "s4-canonical-mapping",
+      "claim": "addField timeOfDay maps to the canonical second-precision wall-clock timeFieldType (time(0) without time zone); any other precision is refused at compile by the time-of-day binding.",
+      "file": "packages/customization/src/apply/field-definition.ts",
+      "original": "          kind: 'timeFieldType',\n          precision: 'second',\n",
+      "replacement": "          kind: 'timeFieldType',\n          precision: 'millisecond',\n",
+      "test": {
+        "files": ["test/unit/logical-field.test.ts"],
+        "namePattern": "^(?:addField\\ timeOfDay\\ is\\ accepted\\ and\\ maps\\ to\\ the\\ canonical\\ second-precision\\ wall-clock\\ time|a\\ time-of-day\\ field\\ compiles\\ to\\ time\\(0\\)\\ storage\\ and\\ binds\\ at\\ the\\ logical\\ rung|a\\ time-of-day\\ declaration\\ on\\ anything\\ but\\ a\\ second-precision\\ wall-clock\\ time\\ is\\ refused)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logical-field.test.ts",
+          "name": "addField timeOfDay is accepted and maps to the canonical second-precision wall-clock time",
+          "expected": "S4: a time of day maps to timeFieldType.second, wall-clock"
+        },
+        {
+          "file": "test/unit/logical-field.test.ts",
+          "name": "a time-of-day field compiles to time(0) storage and binds at the logical rung",
+          "expected": "a time of day stores a second-precision wall-clock time"
+        },
+        {
+          "file": "test/unit/logical-field.test.ts",
+          "name": "a time-of-day declaration on anything but a second-precision wall-clock time is refused",
+          "expected": "S4: the applied time of day binds"
+        }
+      ]
+    },
+    {
+      "name": "s4-binding-precision",
+      "claim": "The compile and serving derivation refuses a timeOfDay declaration on a time field that is not second precision, so a forged millisecond field cannot carry the HH:MM meaning.",
+      "file": "packages/canonical-model/src/logical-field-bindings.ts",
+      "original": "          type.kind !== 'timeFieldType' ||\n          type.precision !== 'second' ||\n",
+      "replacement": "          type.kind !== 'timeFieldType' ||\n",
+      "test": {
+        "files": ["test/unit/logical-field.test.ts"],
+        "namePattern": "^(?:a\\ time-of-day\\ declaration\\ on\\ anything\\ but\\ a\\ second-precision\\ wall-clock\\ time\\ is\\ refused)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logical-field.test.ts",
+          "name": "a time-of-day declaration on anything but a second-precision wall-clock time is refused",
+          "expected": "S4: a time of day on a millisecond time field is refused"
+        }
+      ]
+    },
+    {
+      "name": "s4-form-refusal",
+      "claim": "The record form refuses a time of day that is not HH:MM beside its field with the owner sentence, before anything is invoked (the canonical field would admit seconds).",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    return typeof value === 'string' && timeOfDayStoredValue(value) !== value;\n",
+      "replacement": "    return typeof value === 'string' && value === '';\n",
+      "test": {
+        "files": ["test/unit/logical-field.test.ts"],
+        "namePattern": "^(?:a\\ form\\ refuses\\ a\\ time\\ of\\ day\\ that\\ is\\ not\\ HH:MM\\ by\\ its\\ sentence)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/logical-field.test.ts",
+          "name": "a form refuses a time of day that is not HH:MM by its sentence",
+          "expected": "S4: the form refuses 07:00:30"
+        }
+      ]
+    }
+  ]
+}

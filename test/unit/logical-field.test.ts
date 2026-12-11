@@ -993,7 +993,11 @@ test('a time-of-day field compiles to time(0) storage and binds at the logical r
 test('a time-of-day declaration on anything but a second-precision wall-clock time is refused', () => {
   const authored = structuredClone(applied([siteType, opensField]));
   const field = (authored.fields as Forged[]).find((x) => x.fieldId === opens)!;
-  assert.equal(deriveLogicalFieldBindings(authored as never).status, 'bound');
+  assert.equal(
+    deriveLogicalFieldBindings(authored as never).status,
+    'bound',
+    'S4: the applied time of day binds',
+  );
   field.fieldType = { ...field.fieldType, precision: 'millisecond' };
   const outcome = deriveLogicalFieldBindings(authored as never);
   assert.equal(
@@ -1098,7 +1102,11 @@ test('the document editor stores HH:MM and refuses seconds by label', () => {
   const ok = capture('07:30');
   assert.equal(ok.row.values[opens], '07:30:00');
   assert.deepEqual(ok.refused, []);
-  assert.deepEqual(capture('07:00:30').refused, ['Opens']);
+  assert.deepEqual(
+    capture('07:00:30').refused,
+    ['Opens'],
+    'S4: the editor refuses seconds',
+  );
 });
 
 test('the drafter offers a time of day', () => {
