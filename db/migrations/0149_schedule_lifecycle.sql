@@ -47,10 +47,10 @@ CREATE TABLE platform.schedule_actions (
   PRIMARY KEY (tenant_id, environment_id, action_id),
   CONSTRAINT schedule_actions_retry_once UNIQUE (tenant_id, environment_id, schedule_id, occurrence_key, retry_number),
   CONSTRAINT schedule_actions_retry_shape CHECK ((action = 'retry') = (occurrence_key IS NOT NULL AND retry_number IS NOT NULL)),
+  -- The retry's occurrence is bound by schedule_occurrence_final (a retry moves
+  -- the row only with its action row); no foreign key onto the occurrence key.
   FOREIGN KEY (tenant_id, environment_id, company_id, schedule_id)
-    REFERENCES platform.schedules (tenant_id, environment_id, company_id, schedule_id),
-  FOREIGN KEY (tenant_id, environment_id, schedule_id, occurrence_key)
-    REFERENCES platform.schedule_occurrences (tenant_id, environment_id, schedule_id, occurrence_key)
+    REFERENCES platform.schedules (tenant_id, environment_id, company_id, schedule_id)
 );
 ALTER TABLE platform.schedule_actions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.schedule_actions FORCE ROW LEVEL SECURITY;
