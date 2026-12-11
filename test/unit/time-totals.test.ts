@@ -20,11 +20,16 @@ import {
   TIME_TOTAL_QUERY_READER,
 } from '../../packages/canonical-model/src/index.js';
 import { QUERY_READER_MAXIMUM } from '../../packages/canonical-model/src/reader-rungs.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/protocol.js';
+import { unsupportedRuntimeCapability } from '../../packages/runtime/src/request-runtime-view.js';
+import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
+import { readFileSync } from 'node:fs';
 import { bindValidationAggregate } from '../../packages/canonical-model/src/formula-validation-bindings.js';
 import {
   applyCustomizationPatches,
   CustomizationPatchSchema,
   customizationTargets,
+  customPermissionBindings,
   DERIVED_VALUE_DRAFTER_GUIDANCE,
   draftingSystemPrompt,
   renderReleaseDiff,
@@ -35,7 +40,10 @@ import {
   timeTotalSentence,
   type CustomizeScreenService,
 } from '../../apps/web/src/customize-screen.js';
-import { repairOrderId } from '../helpers/time-clock-fixture.js';
+import {
+  repairOrderId,
+  timeClockChain,
+} from '../helpers/time-clock-fixture.js';
 import {
   JOB_HOURS,
   JOB_LINK,
@@ -123,6 +131,65 @@ test('TIME-TOTALS-1: hours and entries over a record’s clocked time compile to
   // The pinned shapes round-trip exactly.
   const pinned = JSON.parse(JSON.stringify([hours, entries, job])) as unknown;
   assert.deepEqual(parseCompiledRollups(pinned), [hours, entries, job]);
+});
+
+/** The compiled release's query-catalog capability requirement. */
+function queryRequirement(definition: Authored) {
+  const release = nextPlatformRelease(
+    JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')),
+    definition,
+    customPermissionBindings(definition as never),
+  ).applications.at(-1) as unknown as {
+    releaseManifest: {
+      projections: {
+        familyId: string;
+        requiredRuntimeCapability: {
+          capabilityId: string;
+          minimumVersion: number;
+        };
+      }[];
+    };
+  };
+  return release.releaseManifest.projections.find(
+    (entry) => entry.familyId === PROJECTION_FAMILY_IDS.queryCatalog,
+  )!.requiredRuntimeCapability;
+}
+
+test('TIME-TOTALS-1: the compiled release’s query floor is the time-total rung, below it without a time total, and a reader one rung older refuses it', () => {
+  const requirement = queryRequirement(authored);
+  assert.equal(
+    requirement.minimumVersion,
+    TIME_TOTAL_QUERY_READER,
+    'a total of clocked time did not raise the compiled query floor',
+  );
+  // The same app without the totals stays below the rung.
+  assert.ok(
+    queryRequirement(timeTotalsAuthored(base, timeClockChain(base)))
+      .minimumVersion < TIME_TOTAL_QUERY_READER,
+  );
+  const family = PROJECTION_FAMILY_IDS.queryCatalog;
+  const reader = (maximumSupportedVersion: number) => ({
+    [family]: {
+      capabilityId: requirement.capabilityId,
+      maximumSupportedVersion,
+    },
+  });
+  assert.match(
+    unsupportedRuntimeCapability(
+      family,
+      requirement,
+      reader(TIME_TOTAL_QUERY_READER - 1),
+    ) ?? '',
+    /requires version 20 and this runtime supports 19/u,
+  );
+  assert.equal(
+    unsupportedRuntimeCapability(
+      family,
+      requirement,
+      reader(TIME_TOTAL_QUERY_READER),
+    ),
+    null,
+  );
 });
 
 test('TIME-TOTALS-1: a pinned time total that reads a field, a condition or a scale on a count, or a roll-up that compares, is refused', () => {

@@ -11,6 +11,8 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
 
+import { renderSurfaceRuntimeWithData } from '../../apps/web/src/surface-runtime.js';
+import { TIME_TOTAL_OPEN_NOTE } from '../../packages/canonical-model/src/index.js';
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
 import {
   ENTRIES_PERMISSION,
@@ -120,7 +122,13 @@ async function read(
   local: string,
   recordId: string,
   company: string = COMPANY,
+  snapshot = false,
 ): Promise<Read> {
+  // As the web page reads it: inside one page read snapshot (SPEED-1).
+  if (snapshot)
+    return w.world.runtime.readSnapshot(() =>
+      read(w, actor, local, recordId, company),
+    );
   return w.run(actor, async (view) => {
     const result = await w.world.runtime.queryGateway.invoke(view, {
       schemaVersion: 'northstar.semantic-query-request/v1',
@@ -139,12 +147,43 @@ async function read(
   });
 }
 
+/** The record's page as the web serves it: rendered in a page read snapshot. */
+async function page(
+  w: TimeWorld,
+  actor: DemoActor,
+  local: string,
+  recordId: string,
+): Promise<string> {
+  const url = `/?${new URLSearchParams({
+    surface: `${NS}:surface.${local}_detail`,
+    record: recordId,
+    [GET_SCOPE(local)]: COMPANY,
+  }).toString()}`;
+  const served = await w.world.runtime.readSnapshot((finishReads) =>
+    w.run(actor, (view) =>
+      renderSurfaceRuntimeWithData(
+        view,
+        url,
+        {
+          queryGateway: w.world.runtime.queryGateway,
+          operationGateway: w.world.runtime.operationGateway,
+          operationMediation: w.world.runtime.operationMediation,
+        },
+        null,
+        { finishReads },
+      ),
+    ),
+  );
+  assert.equal(served.statusCode, 200, served.html);
+  return served.html;
+}
+
 /** Moves the person to a role with every demo grant except the Time list's. */
 async function withoutTimeRead(w: TimeWorld, who: TimeWorld['ben']) {
   const role = randomUUID();
   await w.admin.query(
-    `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'time-totals-no-time')`,
-    [w.tenant, w.environment, role],
+    `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,$4)`,
+    [w.tenant, w.environment, role, `time-totals-no-time-${role}`],
   );
   await w.admin.query(
     `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
@@ -366,4 +405,114 @@ test('C-F4e: a job whose repair order’s time is withheld from the reader shows
   } finally {
     await memberships(w, w.ana, [null]);
   }
+});
+
+test('a record page reads its clocked totals inside the page read snapshot: the hours and the open-clock note to a permitted reader, Hidden to one without the time permission', async () => {
+  const { w, at } = await world();
+  const j = await job(w, 'JOB-PAGE', '1');
+  const ro = await order(w, 'RO-PAGE', j);
+  await clocked(w, at, ro, 30);
+  // The get inside one page read snapshot, as the page sends it.
+  // A read that throws in the snapshot is the failure this test names.
+  const failed = (error: unknown): Read => ({
+    values: { error: String(error) },
+    withheld: [],
+  });
+  const order_ = await read(w, 'manager', REPAIR, ro, COMPANY, true).catch(
+    failed,
+  );
+  assert.equal(
+    order_.values[ORDER_HOURS],
+    '0.5',
+    `a clocked total failed inside the page read snapshot: ${String(order_.values.error)}`,
+  );
+  const total = await read(w, 'manager', JOB, j, COMPANY, true);
+  assert.equal(total.values[JOB_HOURS], '0.5');
+  assert.equal(total.values[JOB_PERCENT], '50');
+  // The page itself, the record's own total and the roll-up.
+  const noted = `0.5 · ${TIME_TOTAL_OPEN_NOTE}`;
+  assert.ok(
+    (await page(w, 'manager', REPAIR, ro)).includes(noted),
+    'the record page does not show the hours with the open-clock note',
+  );
+  assert.ok(
+    (await page(w, 'manager', JOB, j)).includes(noted),
+    'the roll-up page does not show the hours with the open-clock note',
+  );
+  const restore = await withoutTimeRead(w, w.ben);
+  try {
+    const hidden = await read(w, 'buyer', REPAIR, ro, COMPANY, true);
+    assert.ok(hidden.withheld.includes(ORDER_HOURS));
+    for (const [local, recordId] of [
+      [REPAIR, ro],
+      [JOB, j],
+    ] as const) {
+      const html = await page(w, 'buyer', local, recordId);
+      assert.match(
+        html,
+        />Hidden</u,
+        `the ${local} page does not say Hidden to a reader without the time permission`,
+      );
+      assert.doesNotMatch(html, /0\.5/u);
+      assert.ok(!html.includes(TIME_TOTAL_OPEN_NOTE));
+    }
+  } finally {
+    await restore();
+  }
+});
+
+test('C-F4c (empty roll-up): a job with no repair orders is Hidden, never 0, to a reader without the time permission', async () => {
+  const { w } = await world();
+  const empty = await job(w, 'JOB-NONE');
+  assert.equal((await read(w, 'manager', JOB, empty)).values[JOB_HOURS], '0.0');
+  const restore = await withoutTimeRead(w, w.ben);
+  try {
+    const shown = await read(w, 'buyer', JOB, empty);
+    assert.ok(
+      shown.withheld.includes(JOB_HOURS),
+      'a reader without the time permission saw 0 on an empty roll-up',
+    );
+    assert.equal(Object.hasOwn(shown.values, JOB_HOURS), false);
+    assert.match(await page(w, 'buyer', JOB, empty), />Hidden</u);
+  } finally {
+    await restore();
+  }
+});
+
+test('a time read that fails reports its own error, not the role switch after it', async () => {
+  const { w, at } = await world();
+  const ro = await order(w, 'RO-FAILS');
+  await clocked(w, at, ro, 10);
+  const fn = 'platform.time_seconds_for_records(uuid,text,text,uuid[],uuid[])';
+  await w.admin.query(
+    `REVOKE EXECUTE ON FUNCTION ${fn} FROM north_star_runtime`,
+  );
+  try {
+    for (const snapshot of [false, true]) {
+      const error = await read(
+        w,
+        'manager',
+        REPAIR,
+        ro,
+        COMPANY,
+        snapshot,
+      ).then(
+        () => null,
+        (failure: unknown) => failure,
+      );
+      assert.match(
+        String((error as Error | null)?.message ?? error),
+        /sqlstate=42501\b/u,
+        'the role switch after a failed time read masked its error',
+      );
+    }
+  } finally {
+    await w.admin.query(
+      `GRANT EXECUTE ON FUNCTION ${fn} TO north_star_runtime`,
+    );
+  }
+  assert.equal(
+    (await read(w, 'manager', REPAIR, ro)).values[ORDER_HOURS],
+    '0.2',
+  );
 });

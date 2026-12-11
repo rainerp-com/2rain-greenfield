@@ -112,19 +112,145 @@
     },
     {
       "name": "time-totals-withheld-whole",
-      "claim": "C-F4e: a roll-up with any record whose time is withheld from the reader shows Hidden, never the partial sum of the rest.",
+      "claim": "C-F4c/C-F4e: a total is shown only when every record's time is returned to the reader; otherwise it is Hidden whole, never a smaller sum. Inside one company a reader holds the time permission for all its records or none, so C-F4e reduces to all-or-nothing there; across companies the company wall (time-totals-rollup-company-wall) decides.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "      const whole =\n        read.returned === new Set(input.records).size &&",
-      "replacement": "      const whole =\n        true ||",
+      "original": "        read.returned === new Set(input.records).size &&\n",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/time-totals.test.ts"],
-        "namePattern": "^C\\-F4e: a job whose repair order’s time is withheld from the reader shows Hidden, never the partial sum$"
+        "namePattern": "^C\\-F4c: a reader without the Time list permission sees the record, and its hours and the job’s are Hidden, never 0$"
       },
       "kills": [
         {
           "file": "test/postgres/time-totals.test.ts",
-          "name": "C-F4e: a job whose repair order’s time is withheld from the reader shows Hidden, never the partial sum",
-          "expected": "the job showed a partial sum"
+          "name": "C-F4c: a reader without the Time list permission sees the record, and its hours and the job’s are Hidden, never 0",
+          "expected": "a reader without the time permission saw the hours"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-page-snapshot-role",
+      "claim": "Finding 1: inside a page's read snapshot the role switch, its verification and the time read go to the unmemoised connection, so a record page with a clocked total loads.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  const client = unmemoisedClient(memoised);",
+      "replacement": "  const client = memoised;",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^a record page reads its clocked totals inside the page read snapshot: the hours and the open\\-clock note to a permitted reader, Hidden to one without the time permission$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "a record page reads its clocked totals inside the page read snapshot: the hours and the open-clock note to a permitted reader, Hidden to one without the time permission",
+          "expected": "a clocked total failed inside the page read snapshot"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-role-restore-after-failure",
+      "claim": "Finding 1: when the time read fails, retaking the module role on the aborted transaction does not mask the first error.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    await MODULE_RUNTIME_READ_ROLE.assume(client, true).catch(() => undefined);",
+      "replacement": "    await MODULE_RUNTIME_READ_ROLE.assume(client, true);",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^a time read that fails reports its own error, not the role switch after it$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "a time read that fails reports its own error, not the role switch after it",
+          "expected": "the role switch after a failed time read masked its error"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-empty-rollup-hidden",
+      "claim": "Finding 5: a roll-up with no linked records asks for the totalling record itself, so a reader without the time permission sees Hidden, never 0.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      plan.aggregandTotal && stated.records.length === 0",
+      "replacement": "      false && stated.records.length === 0",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^C\\-F4c \\(empty roll\\-up\\): a job with no repair orders is Hidden, never 0, to a reader without the time permission$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "C-F4c (empty roll-up): a job with no repair orders is Hidden, never 0, to a reader without the time permission",
+          "expected": "a reader without the time permission saw 0 on an empty roll-up"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-page-hidden",
+      "claim": "Finding 4 / claim 8: the record page reads Hidden, not Unavailable or a number, for a withheld time total.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "        ? 'Hidden'\n",
+      "replacement": "        ? cells[column.columnId]!\n",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^a record page reads its clocked totals inside the page read snapshot: the hours and the open\\-clock note to a permitted reader, Hidden to one without the time permission$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "a record page reads its clocked totals inside the page read snapshot: the hours and the open-clock note to a permitted reader, Hidden to one without the time permission",
+          "expected": "page does not say Hidden to a reader without the time permission"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-page-open-note",
+      "claim": "Finding 4 / claim 8: the record page appends \"Open clocks are not counted.\" to a shown time total.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "        : `${cells[column.columnId]} · ${TIME_TOTAL_OPEN_NOTE}`;",
+      "replacement": "        : cells[column.columnId]!;",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^a record page reads its clocked totals inside the page read snapshot: the hours and the open\\-clock note to a permitted reader, Hidden to one without the time permission$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "a record page reads its clocked totals inside the page read snapshot: the hours and the open-clock note to a permitted reader, Hidden to one without the time permission",
+          "expected": "the record page does not show the hours with the open-clock note"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-page-rollup-note",
+      "claim": "Finding 4 / claim 8: a roll-up of clocked time is a time total on the page too (the note and Hidden).",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "            rollup.aggregandTotal?.source === 'timeEntries',",
+      "replacement": "            false,",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^a record page reads its clocked totals inside the page read snapshot: the hours and the open\\-clock note to a permitted reader, Hidden to one without the time permission$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "a record page reads its clocked totals inside the page read snapshot: the hours and the open-clock note to a permitted reader, Hidden to one without the time permission",
+          "expected": "the roll-up page does not show the hours with the open-clock note"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-query-floor",
+      "claim": "Finding 4 / claim 7: a release with a time total compiles to query floor 20, which a reader of rung 19 refuses.",
+      "file": "packages/compiler/src/compiler.ts",
+      "original": "                  timeAggregates ? TIME_TOTAL_QUERY_READER : 0,",
+      "replacement": "                  0,",
+      "test": {
+        "files": ["test/unit/time-totals.test.ts"],
+        "namePattern": "^TIME\\-TOTALS\\-1: the compiled release’s query floor is the time\\-total rung, below it without a time total, and a reader one rung older refuses it$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/time-totals.test.ts",
+          "name": "TIME-TOTALS-1: the compiled release’s query floor is the time-total rung, below it without a time total, and a reader one rung older refuses it",
+          "expected": "a total of clocked time did not raise the compiled query floor"
         }
       ]
     }

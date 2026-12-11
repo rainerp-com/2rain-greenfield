@@ -16,6 +16,7 @@ import {
   customPermissionBindings,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { recordComposition } from '../../packages/customization/src/apply/editor.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
 import {
   repairOrderId,
@@ -125,11 +126,44 @@ export const readApp = () =>
 const readCompiled = () =>
   JSON.parse(readFileSync('apps/web/release/app.compiled.json', 'utf8')) as Row;
 
+/**
+ * The totals shown on their record pages, as a column of the page's
+ * composition (the way an added field is placed): "Add a total" does not
+ * place a total on the page by itself.
+ */
+function onPages(authored: Row): Row {
+  const columns: [string, string, string][] = [
+    [repairOrderId, ORDER_HOURS, 'Actual hours'],
+    [repairOrderId, ORDER_ENTRIES, 'Clock entries'],
+    [jobId, JOB_HOURS, 'Actual hours'],
+  ];
+  for (const [entityId, field, label] of columns) {
+    const local = entityId.split(':entity.')[1]!;
+    const surface = (authored.surfaces as Row[]).find(
+      (candidate) => candidate.surfaceId === at(`surface.${local}_detail`),
+    )!;
+    const composition = recordComposition(authored, surface, entityId) as {
+      fields: Row[];
+    };
+    composition.fields.push({
+      columnId: at(`column.${field.split(':field.')[1]!}`),
+      field,
+      label,
+      orderKey:
+        Math.max(
+          ...composition.fields.map((column) => Number(column.orderKey)),
+        ) + 10,
+      showWhenEmpty: true,
+    });
+  }
+  return authored;
+}
+
 let fixture: ReturnType<typeof nextPlatformRelease> | undefined;
 /** The compiled release with the time totals. */
 export function timeTotalsRelease() {
   if (!fixture) {
-    const authored = timeTotalsAuthored(readApp());
+    const authored = onPages(timeTotalsAuthored(readApp()));
     fixture = nextPlatformRelease(
       readCompiled(),
       authored,

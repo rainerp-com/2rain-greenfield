@@ -6994,6 +6994,21 @@ export async function assertScopePolicyCurrent(
  * anything but a plain SELECT or WITH is sent as it is. Each caller gets its
  * own copy of the rows.
  */
+const UNMEMOISED_CLIENT = Symbol('unmemoised-client');
+
+/**
+ * The connection under a snapshot's statement memo (or `client` itself).
+ * TIME-TOTALS-1: a role switch and its verification are never memoised --
+ * a memoised `SELECT current_user` answers with the role of its first send.
+ */
+function unmemoisedClient(client: PoolClient): PoolClient {
+  return (
+    (client as PoolClient & { [UNMEMOISED_CLIENT]?: PoolClient })[
+      UNMEMOISED_CLIENT
+    ] ?? client
+  );
+}
+
 function statementMemoClient(
   client: PoolClient,
   snapshot: ReadSnapshotHandle,
@@ -7027,6 +7042,7 @@ function statementMemoClient(
   return new Proxy(client, {
     get(target, property, receiver) {
       if (property === 'query') return query;
+      if (property === UNMEMOISED_CLIENT) return target;
       const value = Reflect.get(target, property, receiver) as unknown;
       return typeof value === 'function' ? value.bind(target) : value;
     },
@@ -12576,6 +12592,8 @@ interface TimeTotalInput {
   readonly companies: readonly (string | null)[];
   /** A roll-up only: the totalling record's company. */
   readonly parent?: string | null;
+  /** A roll-up only: the totalling record itself. */
+  readonly self?: string;
   readonly malformed?: boolean;
 }
 
@@ -12739,7 +12757,8 @@ function rollupSubquery(
          'records', coalesce(json_agg(kid.record ORDER BY kid.record), '[]'::json),
          'companies', coalesce(json_agg(kid.company ORDER BY kid.record), '[]'::json),
          'malformed', coalesce(bool_or(kid.malformed), false),
-         'parent', ${companySql(recordAlias, record)})
+         'parent', ${companySql(recordAlias, record)},
+         'self', ${qualified(recordAlias, record.recordIdentity.column)})
          FROM ${kids} AS kid)`;
     return anchors.length
       ? `CASE WHEN ${anchors.map((anchor) => `${anchor} IS NULL`).join(' OR ')} THEN NULL ELSE ${timeSubquery} END`
@@ -12852,7 +12871,8 @@ function timeTotalInput(plan: RollupReadPlan, value: unknown): TimeTotalInput {
     !Array.isArray(input.companies) ||
     input.records.length !== input.companies.length ||
     !input.records.every((id) => typeof id === 'string') ||
-    !input.companies.every((id) => id === null || typeof id === 'string')
+    !input.companies.every((id) => id === null || typeof id === 'string') ||
+    (plan.aggregandTotal !== undefined && typeof input.self !== 'string')
   )
     throw malformed();
   return input as TimeTotalInput;
@@ -12868,15 +12888,29 @@ function timeTotalInput(plan: RollupReadPlan, value: unknown): TimeTotalInput {
  * the totalling record. Hours are the summed seconds rounded once in SQL.
  */
 async function resolveTimeTotals(
-  client: PoolClient,
+  memoised: PoolClient,
   rollups: readonly RollupReadPlan[],
   row: QueryResultRow,
 ): Promise<ReadonlyMap<string, string | null>> {
+  // In a page's read snapshot the client memoises SELECTs; the role switch,
+  // its verification and the time read go to the connection itself.
+  const client = unmemoisedClient(memoised);
   const asked = rollups.flatMap((plan, index) => {
     const time = timeTotalPlan(plan);
     const value = row[`rollup_total_${String(index)}`];
     if (!time || value === null || value === undefined) return [];
-    const input = timeTotalInput(plan, value);
+    const stated = timeTotalInput(plan, value);
+    // A roll-up with no linked records asks for the totalling record itself
+    // (none of its entries are of the timed type): an empty roll-up is also
+    // decided by the time permission in its company, Hidden never 0.
+    const input: TimeTotalInput =
+      plan.aggregandTotal && stated.records.length === 0
+        ? {
+            ...stated,
+            records: [stated.self!],
+            companies: [stated.parent ?? null],
+          }
+        : stated;
     if (input.malformed)
       throw failure(
         'MODULE_ROLLUP_VALUE_MALFORMED',
@@ -12936,9 +12970,13 @@ async function resolveTimeTotals(
             : read.hours,
       );
     }
-  } finally {
-    await MODULE_RUNTIME_READ_ROLE.assume(client, true);
+  } catch (error) {
+    // The module role is taken back for whatever follows; on an aborted
+    // transaction that fails too, and the first error is the one reported.
+    await MODULE_RUNTIME_READ_ROLE.assume(client, true).catch(() => undefined);
+    throw error;
   }
+  await MODULE_RUNTIME_READ_ROLE.assume(client, true);
   return values;
 }
 
