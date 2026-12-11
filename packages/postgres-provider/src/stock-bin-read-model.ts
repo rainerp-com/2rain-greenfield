@@ -53,20 +53,34 @@ export const stockBinReadModel: SemanticQueryReadModelExecutor = async ({
   if (typeof scopeId !== 'string')
     throw new Error('Stock bin scope is not exact');
   const field = (name: string) => `${ns}:field.${name}`;
-  const dependency = (key: string) => {
+  // Stock is read in the page's company only: a stock dependency that does
+  // not take the company is refused, never read across companies.
+  const dependency = (key: string, type: 'get' | 'list', scoped: boolean) => {
     const queryId = model.queries[key]?.targetId;
     const query = queryId
       ? registeredSemanticQueryFromPinnedView(view, queryId)
       : null;
-    if (!query || query.queryType !== 'list' || query.readModel)
+    if (
+      !query ||
+      query.queryType !== type ||
+      query.readModel ||
+      (scoped && !query.legalEntityScope)
+    )
       throw new Error('Invalid stock bin read-model dependency');
     return query;
   };
+  const scoped = (
+    query: ReturnType<typeof dependency>,
+  ): Readonly<Record<string, ImmutableJsonValue>> =>
+    query.legalEntityScope
+      ? { [query.legalEntityScope.operand.parameterId]: scopeId }
+      : {};
   const list = async (
     key: string,
+    company: boolean,
     extra: Readonly<Record<string, ImmutableJsonValue>>,
   ) => {
-    const query = dependency(key);
+    const query = dependency(key, 'list', company);
     const records: SemanticRecordDto[] = [];
     let cursor: string | null = null;
     do {
@@ -88,9 +102,7 @@ export const stockBinReadModel: SemanticQueryReadModelExecutor = async ({
               search: '',
               sort: [],
             },
-            ...(query.legalEntityScope
-              ? { [query.legalEntityScope.operand.parameterId]: scopeId }
-              : {}),
+            ...scoped(query),
           },
         }),
       );
@@ -112,11 +124,11 @@ export const stockBinReadModel: SemanticQueryReadModelExecutor = async ({
       )
         throw new Error('Unapplied parent scope');
       records.push(...page.records);
+      // Every page is read: the item's own balances and default bins, however
+      // many bins it is in. A page that does not advance is refused.
       if (
         page.listCoverage.hasMore &&
-        (!page.records.length ||
-          cursor === page.listCoverage.nextCursor ||
-          records.length > 5000)
+        (!page.records.length || cursor === page.listCoverage.nextCursor)
       )
         throw new Error('Incomplete stock bin read model');
       cursor = page.listCoverage.nextCursor;
@@ -137,33 +149,6 @@ export const stockBinReadModel: SemanticQueryReadModelExecutor = async ({
   };
   const key = (value: string) => value.toLowerCase();
 
-  // Where every location is: its containing location and its type.
-  const parentRelation = `${ns}:relation.location_parent`;
-  const index = await withheld(async () =>
-    containmentIndex(
-      (
-        await list('locations', {
-          relationLabels: [
-            {
-              relationId: parentRelation,
-              queryId: dependency('locations').queryId,
-              fieldId: field('location_code'),
-            },
-          ],
-        })
-      ).map((row): LocationContainment => ({
-        recordId: row.recordId,
-        parentId: row.relationLabels?.[parentRelation]?.recordId ?? null,
-        typeId: text(row, 'location_type') ?? '',
-      })),
-    ),
-  );
-  const warehouseType = warehouseTypeId(ns);
-  const warehouse = (location: string | null) =>
-    location === null || index === null
-      ? null
-      : warehouseOf(location, index, warehouseType);
-
   const items = [
     ...new Set(
       result.records
@@ -171,37 +156,147 @@ export const stockBinReadModel: SemanticQueryReadModelExecutor = async ({
         .filter((item): item is string => item !== null),
     ),
   ];
+  // Each item's posted stock in this company and its default bins: null when
+  // withheld.
+  const balancesOf = new Map<string, SemanticRecordDto[] | null>();
+  const binsOf = new Map<string, SemanticRecordDto[] | null>();
+  for (const item of items) {
+    balancesOf.set(
+      key(item),
+      await withheld(() =>
+        list('stock', true, {
+          fieldFilters: [
+            { fieldId: field('posted_stock_balance_item_id'), value: item },
+          ],
+        }),
+      ),
+    );
+    binsOf.set(
+      key(item),
+      await withheld(() =>
+        list('defaults', false, {
+          parentScope: {
+            relationId: `${ns}:relation.item_default_bin_item`,
+            recordId: item,
+          },
+        }),
+      ),
+    );
+  }
+
+  // Where each location the page needs is: only the item's own locations,
+  // its default bins and the locations around them, each read by id --
+  // archived ones too, since an archived bin is still inside its warehouse.
+  const parentRelation = `${ns}:relation.location_parent`;
+  const located = new Map<string, LocationContainment | null>();
+  const archived = new Set<string>();
+  const locate = async (frontier: Iterable<string | null>) => {
+    let next = [
+      ...new Set(
+        [...frontier].filter(
+          (id): id is string => id !== null && !located.has(key(id)),
+        ),
+      ),
+    ];
+    while (next.length) {
+      const query = dependency('location', 'get', false);
+      const found = await Promise.all(
+        next.map(async (recordId) => {
+          const read = await gateway.invoke(view, {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: query.queryId,
+            arguments: {
+              recordId,
+              includeArchived: true,
+              relationTargets: [parentRelation],
+            },
+          });
+          const row =
+            read.outcome === 'exact'
+              ? read.records.find(
+                  (record) => key(record.recordId) === key(recordId),
+                )
+              : undefined;
+          return [
+            recordId,
+            row
+              ? {
+                  recordId: row.recordId,
+                  parentId:
+                    row.relationLabels?.[parentRelation]?.recordId ?? null,
+                  typeId: text(row, 'location_type') ?? '',
+                }
+              : null,
+            row?.archived === true,
+          ] as const;
+        }),
+      );
+      for (const [recordId, location, gone] of found) {
+        located.set(key(recordId), location);
+        if (gone) archived.add(key(recordId));
+      }
+      next = [
+        ...new Set(
+          found
+            .map(([, location]) => location?.parentId ?? null)
+            .filter((id): id is string => id !== null && !located.has(key(id))),
+        ),
+      ];
+    }
+  };
+  const index = await withheld(async () => {
+    await locate([
+      ...result.records.map((row) =>
+        text(row, 'posted_stock_balance_location_id'),
+      ),
+      ...[...balancesOf.values()].flatMap((rows) =>
+        (rows ?? []).map((row) =>
+          text(row, 'posted_stock_balance_location_id'),
+        ),
+      ),
+      ...[...binsOf.values()].flatMap((rows) =>
+        (rows ?? []).flatMap((row) => [
+          text(row, 'item_default_bin_warehouse_id'),
+          text(row, 'item_default_bin_bin_id'),
+        ]),
+      ),
+    ]);
+    return containmentIndex(
+      [...located.values()].filter(
+        (location): location is LocationContainment => location !== null,
+      ),
+    );
+  });
+  const warehouseType = warehouseTypeId(ns);
+  const warehouse = (location: string | null) =>
+    location === null || index === null
+      ? null
+      : warehouseOf(location, index, warehouseType);
+
   // Each item's posted stock in this company, by warehouse and unit.
   const totals = new Map<string, bigint | null>();
   // Each item's default bin in each warehouse, only one inside it.
   const defaults = new Map<string, string | null>();
   for (const item of items) {
-    const balances = await withheld(() =>
-      list('stock', {
-        fieldFilters: [
-          { fieldId: field('posted_stock_balance_item_id'), value: item },
-        ],
-      }),
-    );
+    const balances = balancesOf.get(key(item)) ?? null;
+    // A balance whose location cannot be placed in a warehouse makes every
+    // whole-warehouse figure of the item unknown: never a smaller number.
+    let unplaced = balances === null;
     for (const balance of balances ?? []) {
       const at = warehouse(text(balance, 'posted_stock_balance_location_id'));
       const unit = text(balance, 'posted_stock_balance_unit_id');
-      if (at === null || unit === null) continue;
+      if (at === null || unit === null) {
+        unplaced = true;
+        continue;
+      }
       const total = `${key(item)}|${key(at)}|${unit}`;
       const quantity = units(
         String(balance.values[field('posted_stock_balance_posted_quantity')]),
       );
       totals.set(total, (totals.get(total) ?? 0n) + quantity);
     }
-    if (balances === null) totals.set(`${key(item)}|*`, null);
-    const bins = await withheld(() =>
-      list('defaults', {
-        parentScope: {
-          relationId: `${ns}:relation.item_default_bin_item`,
-          recordId: item,
-        },
-      }),
-    );
+    if (unplaced) totals.set(`${key(item)}|*`, null);
+    const bins = binsOf.get(key(item)) ?? null;
     if (bins === null) defaults.set(`${key(item)}|*`, null);
     // One default bin per warehouse: two live ones for the same warehouse
     // name none there (never a guess between them) until one is removed.
@@ -215,9 +310,15 @@ export const stockBinReadModel: SemanticQueryReadModelExecutor = async ({
     for (const [at, candidates] of named) {
       const [bin] = candidates;
       if (candidates.length !== 1 || bin === undefined) continue;
-      // A bin that is not inside its warehouse is never used.
+      // A bin that is not inside its warehouse, or is archived, is never used.
       const inside = warehouse(bin);
-      if (inside === null || key(inside) !== at || key(bin) === at) continue;
+      if (
+        inside === null ||
+        key(inside) !== at ||
+        key(bin) === at ||
+        archived.has(key(bin))
+      )
+        continue;
       defaults.set(`${key(item)}|${at}`, bin);
     }
   }

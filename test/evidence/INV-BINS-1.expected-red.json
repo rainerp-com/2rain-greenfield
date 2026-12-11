@@ -42,8 +42,8 @@
       "name": "inv-bins-default-inside",
       "claim": "A default bin that is not inside its warehouse is never used, so a put-away never moves stock out of the warehouse it is in.",
       "file": "packages/postgres-provider/src/stock-bin-read-model.ts",
-      "original": "      if (inside === null || key(inside) !== at || key(bin) === at) continue;",
-      "replacement": "      if (inside === null || key(bin) === at) continue;",
+      "original": "        key(inside) !== at ||\n        key(bin) === at ||",
+      "replacement": "        key(bin) === at ||",
       "test": {
         "files": ["test/postgres/inv-bins.test.ts"],
         "namePattern": "^INV-BINS-1: stock reads by warehouse and bin to the unit; a warehouse without bins reads exactly as before; put away moves stock to the default bin with a posted transfer$"
@@ -89,6 +89,150 @@
           "file": "test/postgres/inv-bins.test.ts",
           "name": "INV-BINS-1: stock reads by warehouse and bin to the unit; a warehouse without bins reads exactly as before; put away moves stock to the default bin with a posted transfer",
           "expected": "put away was offered where the stock already is"
+        }
+      ]
+    },
+    {
+      "name": "inv-bins-archived-bin-counted",
+      "claim": "Stock at an archived bin is still counted in its warehouse's In warehouse figure: locations are read for containment including archived ones.",
+      "file": "packages/postgres-provider/src/stock-bin-read-model.ts",
+      "original": "              includeArchived: true,",
+      "replacement": "              includeArchived: false,",
+      "test": {
+        "files": ["test/unit/inv-bins.test.ts"],
+        "namePattern": "^INV-BINS-1: stock at an archived bin is still in its warehouse; a location the read cannot place makes the whole-warehouse figure unknown, never smaller$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inv-bins.test.ts",
+          "name": "INV-BINS-1: stock at an archived bin is still in its warehouse; a location the read cannot place makes the whole-warehouse figure unknown, never smaller",
+          "expected": "stock at an archived bin was dropped from its warehouse"
+        }
+      ]
+    },
+    {
+      "name": "inv-bins-unplaced-unknown",
+      "claim": "A balance whose location cannot be placed makes every In warehouse figure of the item unknown (null), never a smaller number.",
+      "file": "packages/postgres-provider/src/stock-bin-read-model.ts",
+      "original": "        unplaced = true;\n        continue;",
+      "replacement": "        continue;",
+      "test": {
+        "files": ["test/unit/inv-bins.test.ts"],
+        "namePattern": "^INV-BINS-1: stock at an archived bin is still in its warehouse; a location the read cannot place makes the whole-warehouse figure unknown, never smaller$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inv-bins.test.ts",
+          "name": "INV-BINS-1: stock at an archived bin is still in its warehouse; a location the read cannot place makes the whole-warehouse figure unknown, never smaller",
+          "expected": "a balance the read could not place was left out of its warehouse"
+        }
+      ]
+    },
+    {
+      "name": "inv-bins-withheld-null",
+      "claim": "A withheld location, stock or default-bin read states no figure (null) instead of failing or guessing.",
+      "file": "packages/postgres-provider/src/stock-bin-read-model.ts",
+      "original": "      if (error instanceof SemanticQueryPolicyDeniedError) return null;",
+      "replacement": "      if (error instanceof SemanticQueryPolicyDeniedError) throw error;",
+      "test": {
+        "files": ["test/unit/inv-bins.test.ts"],
+        "namePattern": "^INV-BINS-1: a withheld location, stock or default-bin read states no figure and offers no put-away$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inv-bins.test.ts",
+          "name": "INV-BINS-1: a withheld location, stock or default-bin read states no figure and offers no put-away",
+          "expected": "current policy denied query northstar.app:query.location_get"
+        }
+      ]
+    },
+    {
+      "name": "inv-bins-unscoped-stock-refused",
+      "claim": "A stock dependency that does not take the page's company is refused, so stock is never summed across companies.",
+      "file": "packages/postgres-provider/src/stock-bin-read-model.ts",
+      "original": "      (scoped && !query.legalEntityScope)",
+      "replacement": "      false",
+      "test": {
+        "files": ["test/unit/inv-bins.test.ts"],
+        "namePattern": "^INV-BINS-1: a stock dependency that does not take the page's company is refused, never read across companies$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inv-bins.test.ts",
+          "name": "INV-BINS-1: a stock dependency that does not take the page's company is refused, never read across companies",
+          "expected": "an unscoped stock dependency was read"
+        }
+      ]
+    },
+    {
+      "name": "inv-bins-company-scope",
+      "claim": "In warehouse sums only the page's company: another company's balance of the same item in the same bin is not added.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (!columnName) return;",
+      "replacement": "  if (!columnName || entity.entityId.endsWith(':entity.posted_stock_balance'))\n    return;",
+      "test": {
+        "files": ["test/postgres/inv-bins.test.ts"],
+        "namePattern": "^INV-BINS-1: stock reads by warehouse and bin to the unit; a warehouse without bins reads exactly as before; put away moves stock to the default bin with a posted transfer$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inv-bins.test.ts",
+          "name": "INV-BINS-1: stock reads by warehouse and bin to the unit; a warehouse without bins reads exactly as before; put away moves stock to the default bin with a posted transfer",
+          "expected": "another company's stock was counted in this company's warehouse"
+        }
+      ]
+    },
+    {
+      "name": "inv-bins-yard-warehouse",
+      "claim": "The warehouse of a bin is the nearest location of the stored warehouse type, not the outermost location (a warehouse inside a yard).",
+      "file": "packages/postgres-provider/src/warehouse-of.ts",
+      "original": "  return `${namespace}:option.warehouse`;",
+      "replacement": "  return `${namespace}:option.store`;",
+      "test": {
+        "files": ["test/postgres/inv-bins.test.ts"],
+        "namePattern": "^INV-BINS-1: stock reads by warehouse and bin to the unit; a warehouse without bins reads exactly as before; put away moves stock to the default bin with a posted transfer$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inv-bins.test.ts",
+          "name": "INV-BINS-1: stock reads by warehouse and bin to the unit; a warehouse without bins reads exactly as before; put away moves stock to the default bin with a posted transfer",
+          "expected": "stock by warehouse and bin is not exact to the unit"
+        }
+      ]
+    },
+    {
+      "name": "inv-bins-archive-with-stock-refused",
+      "claim": "A location that holds stock is not archived (a movement names it; restrict), so no balance is left at an archived location.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    await assertNoActiveDependents(client, storage, entity, input.recordId);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/inv-bins.test.ts"],
+        "namePattern": "^INV-BINS-1: stock reads by warehouse and bin to the unit; a warehouse without bins reads exactly as before; put away moves stock to the default bin with a posted transfer$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inv-bins.test.ts",
+          "name": "INV-BINS-1: stock reads by warehouse and bin to the unit; a warehouse without bins reads exactly as before; put away moves stock to the default bin with a posted transfer",
+          "expected": "a location holding stock was archived"
+        }
+      ]
+    },
+    {
+      "name": "inv-bins-no-row-cap",
+      "claim": "An item's balances are read whole, page by page: no cap at 5,000 rows makes the dataset fail.",
+      "file": "packages/postgres-provider/src/stock-bin-read-model.ts",
+      "original": "        (!page.records.length || cursor === page.listCoverage.nextCursor)",
+      "replacement": "        (!page.records.length ||\n          cursor === page.listCoverage.nextCursor ||\n          records.length > 5000)",
+      "test": {
+        "files": ["test/unit/inv-bins.test.ts"],
+        "namePattern": "^INV-BINS-1: an item in thousands of bins is read whole, page by page, and reads only its own locations$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inv-bins.test.ts",
+          "name": "INV-BINS-1: an item in thousands of bins is read whole, page by page, and reads only its own locations",
+          "expected": "Incomplete stock bin read model"
         }
       ]
     }

@@ -1,6 +1,9 @@
 // postgres-suite: postgres-64 (estimate 90 s)
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+
+import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
 
 import {
   fulfillmentColumn,
@@ -212,6 +215,14 @@ test(
         await location('CAL-B2', 'location_type_storage', warehouse)
       ).recordId;
       const north = (await location('NOR-WH', 'warehouse')).recordId;
+      // A warehouse inside a yard, with a bin: the warehouse is the nearest
+      // location of the warehouse type, not the outermost one.
+      const yard = (await location('YARD-1', 'location_type_yard')).recordId;
+      const yardWarehouse = (await location('YARD-WH', 'warehouse', yard))
+        .recordId;
+      const yardBin = (
+        await location('YARD-B1', 'location_type_storage', yardWarehouse)
+      ).recordId;
       const store = (await location('STORE-1', 'store')).recordId;
       const counter = (
         await location('STORE-1-C', 'location_type_storage', store)
@@ -227,6 +238,7 @@ test(
           to: string;
           quantity: string;
         }[],
+        company: string = fixture.scope,
       ) => {
         const id = crypto.randomUUID();
         const header = await fixture.create(
@@ -245,6 +257,7 @@ test(
           {},
           true,
           id,
+          company,
         );
         for (const [index, line] of lines.entries())
           await fixture.create(
@@ -258,6 +271,9 @@ test(
               unit_id: 'EA',
             },
             { transaction: header.recordId },
+            true,
+            randomUUID(),
+            company,
           );
         const posted = await fixture.invoke('inventory_transaction_post', {
           recordId: header.recordId,
@@ -273,6 +289,7 @@ test(
       await document('adjustment', [
         { from: null, to: north, quantity: '4' },
         { from: null, to: counter, quantity: '2' },
+        { from: null, to: yardBin, quantity: '1' },
       ]);
 
       const posted = await postedAt(fixture, item);
@@ -293,6 +310,8 @@ test(
           ['NOR-WH', '—', '4', '4'],
           // No warehouse on the chain: the store is the outermost location.
           ['STORE-1', 'STORE-1-C', '2', '2'],
+          // A warehouse inside a yard is the bin's warehouse, not the yard.
+          ['YARD-WH', 'YARD-B1', '1', '1'],
         ]),
         'stock by warehouse and bin is not exact to the unit',
       );
@@ -305,7 +324,77 @@ test(
           ['CAL-WH', '6.749999999999999999'],
           ['NOR-WH', '4'],
           ['STORE-1-C', '2'],
+          ['YARD-B1', '1'],
         ]),
+      );
+
+      // Another company holds 5 of the same item in the same bin: this
+      // company's warehouse still holds exactly 10.
+      const other = randomUUID();
+      await fixture.pool.query(
+        `SELECT platform.provision_inventory_scope($1,$2,$3,'BIN-B','BIN B',$5,$6,$4,1::smallint,'reject',0,'codeAndNarrative','codeOnly','codeAndNarrative','codeAndNarrative','codeAndNarrative',NULL,NULL,NULL,NULL,NULL)`,
+        [
+          fixture.app.runtime.identity.tenantId,
+          fixture.app.runtime.identity.environmentId,
+          other,
+          fixture.app.runtime.releaseRoot,
+          COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone,
+          COMPOSED_APPLICATION_INVENTORY_SCOPE.businessDayBoundary,
+        ],
+      );
+      const company = await fixture.invoke('legal_entity_create', {
+        recordId: other,
+        values: {
+          [`${ns}:field.legal_entity_code`]: 'BIN-B',
+          [`${ns}:field.legal_entity_name`]: 'Bins B company',
+          [`${ns}:field.legal_entity_is_default`]: false,
+          [`${ns}:field.legal_entity_status`]: `${ns}:option.legal_entity_status_active`,
+        },
+      });
+      assert.equal(company.outcome, 'succeeded', JSON.stringify(company));
+      await document(
+        'adjustment',
+        [{ from: null, to: aisle, quantity: '5' }],
+        other,
+      );
+      assert.deepEqual(
+        view(
+          (await datasets()).byBin,
+          'Warehouse',
+          'Bin',
+          'On hand',
+          'In warehouse',
+        ).filter((row) => row[0] === 'CAL-WH'),
+        sorted([
+          ['CAL-WH', '—', '6.749999999999999999', '10'],
+          ['CAL-WH', 'CAL-A1', '3.25', '10'],
+          ['CAL-WH', 'CAL-A1-S1', tiny, '10'],
+        ]),
+        "another company's stock was counted in this company's warehouse",
+      );
+
+      // A bin that holds stock is not archived: a movement names it, and a
+      // location a movement names is never archived (restrict).
+      const locations = (await governedStorageTarget()).entities.find(
+        (value) => value.entityId === `${ns}:entity.location`,
+      )!;
+      // CAL-A1-S1 contains nothing, so only its stock's movements stand in
+      // the way.
+      await assert.rejects(
+        fixture.invoke('location_archive', {
+          recordId: shelf,
+          expectedRevision: Number(
+            (
+              await fixture.pool.query<{ revision: string }>(
+                `SELECT "${locations.optimisticRevision.column}"::text AS revision
+                   FROM ${fulfillmentTable(locations)} WHERE record_id = $1`,
+                [shelf],
+              )
+            ).rows[0]!.revision,
+          ),
+        }),
+        /record has active dependent records/u,
+        'a location holding stock was archived',
       );
 
       // Default bins, through the item page's Task: CAL-B2 in CAL-WH, and
@@ -415,6 +504,7 @@ test(
           ['CAL-WH', 'CAL-A1-S1', 'CAL-B2'],
           ['NOR-WH', '—', '—'],
           ['STORE-1', 'STORE-1-C', '—'],
+          ['YARD-WH', 'YARD-B1', '—'],
         ]),
         'a default bin outside its warehouse, or one of two for a warehouse, was used',
       );
@@ -454,6 +544,7 @@ test(
           location: 'inventory_movement_location_id',
           delta: 'inventory_movement_quantity_delta',
           source: 'inventory_movement_source_id',
+          actor: 'inventory_movement_actor_id',
         })
       ).filter((row) => row.source === transfers[0]!.record_id);
       assert.deepEqual(
@@ -465,6 +556,12 @@ test(
           [pick, '2.5'],
         ].sort(),
       );
+      // The movements carry the person who posted, not the Task's literal.
+      for (const row of movements)
+        assert.ok(
+          row.actor && row.actor !== 'put-away',
+          `a put-away movement carries the actor ${String(row.actor)}`,
+        );
 
       // More than is there: the kernel refuses, nothing moves.
       const afterPut = await datasets();

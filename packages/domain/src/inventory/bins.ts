@@ -9,8 +9,9 @@ import { INVENTORY_READ_MODEL_BINDINGS } from './workspace.js';
  * item's default bin there.
  *
  * The query is a copy of the posted stock List's, so that List stays exactly
- * as it is; its read model reads the posted stock, location and default-bin
- * lists, each under current policy and the page's company.
+ * as it is; its read model reads the item's posted stock (in the page's
+ * company), its default bins and, by id, the locations they are at and those
+ * around them -- each under current policy, never every location.
  */
 export const STOCK_BIN_READ_MODEL_BINDING =
   INVENTORY_READ_MODEL_BINDINGS.stockBin;
@@ -39,7 +40,7 @@ export function stockBinQueries(
   const named = (local: string) =>
     queries.find((query) => query.queryId === `${namespace}:query.${local}`);
   const source = named('posted_stock_balance_list');
-  if (!source || !named('location_list') || !named('item_default_bin_list'))
+  if (!source || !named('location_get') || !named('item_default_bin_list'))
     return [];
   const ref = (kind: string, targetId: string) => ({
     kind,
@@ -75,7 +76,9 @@ export function stockBinQueries(
             'queryReference',
             `${namespace}:query.posted_stock_balance_list`,
           ),
-          locations: ref('queryReference', `${namespace}:query.location_list`),
+          // Each location the item's stock is at, and those around it, read
+          // by id: never every location in the tenant.
+          location: ref('queryReference', `${namespace}:query.location_get`),
           defaults: ref(
             'queryReference',
             `${namespace}:query.item_default_bin_list`,

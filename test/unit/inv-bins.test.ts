@@ -14,6 +14,7 @@ import {
   STOCK_BIN_OUTPUTS,
   STOCK_BIN_READ_MODEL_BINDING,
 } from '../../packages/domain/src/inventory/bins.js';
+import { stockBinReadModel } from '../../packages/postgres-provider/src/stock-bin-read-model.js';
 import {
   containmentIndex,
   LocationContainmentLoopError,
@@ -21,6 +22,15 @@ import {
   warehouseTypeId,
   type LocationContainment,
 } from '../../packages/postgres-provider/src/warehouse-of.js';
+
+import {
+  registeredSemanticQueryFromPinnedView,
+  SemanticQueryPolicyDeniedError,
+  type SemanticRecordDto,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
+import { SHARED_LIST_RESULT_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
+import { REQUEST_RUNTIME_PROJECTION_FAMILIES } from '../../packages/runtime/src/request-runtime-view.js';
+import { governedProjection } from '../helpers/governed-storage-target.js';
 
 type Row = Record<string, unknown>;
 const ns = 'northstar.app';
@@ -116,7 +126,7 @@ test('INV-BINS-1: stock by bin is a read-model copy of the posted stock List; th
     ),
     {
       stock: `${ns}:query.posted_stock_balance_list`,
-      locations: `${ns}:query.location_list`,
+      location: `${ns}:query.location_get`,
       defaults: `${ns}:query.item_default_bin_list`,
     },
   );
@@ -217,4 +227,308 @@ test('INV-BINS-1: the item page keeps what it had and puts away only through the
       (operation.effect as { kind: string }).kind,
       'registeredCapabilityEffect',
     );
+});
+
+/**
+ * The stock-by-bin read model over a stub gateway: the governed head's query
+ * catalog, a warehouse WH with bins A1 (archived, still holding stock) and B2
+ * (the default bin), and a policy that can deny any one dependency.
+ */
+async function binRead(
+  options: {
+    deny?: string;
+    gone?: string;
+    archive?: string;
+    many?: number;
+    catalog?: (queries: Row[]) => void;
+  } = {},
+) {
+  const projection = await governedProjection<{ queries: Row[] }>(
+    REQUEST_RUNTIME_PROJECTION_FAMILIES.query,
+  );
+  const payload = structuredClone(projection.payload);
+  options.catalog?.(payload.queries);
+  const view = {
+    release: { releaseId: 'release', contentHash: 'c'.repeat(64) },
+    projections: {
+      query: {
+        familyId: REQUEST_RUNTIME_PROJECTION_FAMILIES.query,
+        payloadSchemaVersion: 'northstar.query-catalog-payload/v0-provisional',
+        payload,
+      },
+    },
+  } as never;
+  const definition = registeredSemanticQueryFromPinnedView(
+    view,
+    `${ns}:query.posted_stock_bin_list`,
+  ) as Parameters<typeof stockBinReadModel>[0]['definition'];
+  const scope = definition.legalEntityScope!.operand.parameterId;
+  const company = 'c0000000-0000-4000-8000-00000000000a';
+  const ids = {
+    item: 'a0000000-0000-4000-8000-000000000001',
+    wh: 'b0000000-0000-4000-8000-000000000001',
+    a1: 'b0000000-0000-4000-8000-000000000002',
+    b2: 'b0000000-0000-4000-8000-000000000003',
+  };
+  const f = (local: string) => `${ns}:field.${local}`;
+  const dto = (recordId: string, values: Row, extra: Row = {}) =>
+    ({
+      archived: false,
+      entityId: `${ns}:entity.x`,
+      recordId,
+      revision: 1,
+      values,
+      ...extra,
+    }) as unknown as SemanticRecordDto;
+  const balance = (id: string, location: string, quantity: string) =>
+    dto(id, {
+      [f('posted_stock_balance_item_id')]: ids.item,
+      [f('posted_stock_balance_location_id')]: location,
+      [f('posted_stock_balance_unit_id')]: 'EA',
+      [f('posted_stock_balance_posted_quantity')]: quantity,
+    });
+  const balances = options.many
+    ? Array.from({ length: options.many }, (_, index) =>
+        balance(
+          `d1000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+          ids.wh,
+          '1',
+        ),
+      )
+    : [
+        balance('d0000000-0000-4000-8000-000000000001', ids.wh, '6.75'),
+        balance('d0000000-0000-4000-8000-000000000002', ids.a1, '3.25'),
+      ];
+  const locations: Record<string, [string | null, string, boolean]> = {
+    [ids.wh]: [null, warehouseType, false],
+    [ids.a1]: [ids.wh, storage, true],
+    [ids.b2]: [ids.wh, storage, options.archive === ids.b2],
+  };
+  const parent = `${ns}:relation.location_parent`;
+  const reads: string[] = [];
+  const gateway = {
+    invoke: async (
+      _view: unknown,
+      request: { queryId: string; arguments: Row },
+    ) => {
+      const local = request.queryId.split('.').at(-1)!;
+      reads.push(local);
+      if (options.deny === local)
+        throw new SemanticQueryPolicyDeniedError(request.queryId, view);
+      const args = request.arguments;
+      if (local === 'location_get') {
+        const id = args.recordId as string;
+        const found = locations[id];
+        const visible =
+          found && id !== options.gone && (!found[2] || args.includeArchived);
+        return {
+          outcome: visible ? 'exact' : 'not-found',
+          records: visible
+            ? [
+                dto(
+                  id,
+                  { [f('location_type')]: found[1] },
+                  {
+                    archived: found[2],
+                    relationLabels: {
+                      [parent]: { recordId: found[0], label: null },
+                    },
+                  },
+                ),
+              ]
+            : [],
+        };
+      }
+      const list = args.list as Row;
+      const all =
+        local === 'posted_stock_balance_list'
+          ? args[
+              registeredSemanticQueryFromPinnedView(view, request.queryId)!
+                .legalEntityScope!.operand.parameterId
+            ] === company
+            ? balances
+            : []
+          : local === 'item_default_bin_list'
+            ? [
+                dto('e0000000-0000-4000-8000-000000000001', {
+                  [f('item_default_bin_warehouse_id')]: ids.wh,
+                  [f('item_default_bin_bin_id')]: ids.b2,
+                }),
+              ]
+            : (() => {
+                throw new Error(`unexpected read ${local}`);
+              })();
+      // Pages of 100, as the shared list returns them.
+      const offset = list.cursor === null ? 0 : Number(list.cursor);
+      const records = all.slice(offset, offset + 100);
+      const hasMore = offset + records.length < all.length;
+      return {
+        outcome: 'exact',
+        records,
+        listCoverage: {
+          schemaVersion: SHARED_LIST_RESULT_VERSION,
+          effectivePageSize: 100,
+          hasMore,
+          includeArchived: false,
+          matchMode: 'substring',
+          nextCursor: hasMore ? String(offset + records.length) : null,
+          pageOffset: offset,
+          parentScope: list.parentScope ?? null,
+          ...(list.fieldFilters ? { fieldFilters: list.fieldFilters } : {}),
+          projectedSearchValueCount: 0,
+          returnedCount: records.length,
+          totalCount: all.length,
+        },
+      };
+    },
+  } as never;
+  const result = await stockBinReadModel({
+    view,
+    definition,
+    arguments: { [scope]: company },
+    result: { outcome: 'exact', records: balances } as never,
+    gateway,
+  });
+  const out = (name: string) => definition.readModel!.resultFields[name]!;
+  const named = Object.fromEntries(
+    Object.entries(ids).map(([name, id]) => [id, name]),
+  );
+  return {
+    reads,
+    rows: result.records.map((row) =>
+      Object.fromEntries(
+        [
+          ['location', f('posted_stock_balance_location_id')],
+          ...STOCK_BIN_OUTPUTS.map((name) => [name, out(name)]),
+        ].map(([name, id]) => {
+          const value = row.values[id!];
+          return [
+            name,
+            typeof value === 'string' ? (named[value] ?? value) : value,
+          ];
+        }),
+      ),
+    ),
+  };
+}
+
+test('INV-BINS-1: stock at an archived bin is still in its warehouse; a location the read cannot place makes the whole-warehouse figure unknown, never smaller', async () => {
+  const { rows, reads } = await binRead();
+  assert.deepEqual(
+    rows,
+    [
+      {
+        location: 'wh',
+        stock_warehouse: 'wh',
+        stock_bin: null,
+        warehouse_on_hand: '10',
+        default_bin: 'b2',
+        put_away_bin: 'b2',
+      },
+      {
+        location: 'a1',
+        stock_warehouse: 'wh',
+        stock_bin: 'a1',
+        warehouse_on_hand: '10',
+        default_bin: 'b2',
+        put_away_bin: 'b2',
+      },
+    ],
+    'stock at an archived bin was dropped from its warehouse',
+  );
+  // Only the item's own locations are read, each by id: never a location list.
+  assert.deepEqual(reads.filter((read) => read.startsWith('location')).sort(), [
+    'location_get',
+    'location_get',
+    'location_get',
+  ]);
+  const lost = await binRead({ gone: 'b0000000-0000-4000-8000-000000000002' });
+  assert.deepEqual(
+    lost.rows.map((row) => [row.location, row.warehouse_on_hand]),
+    [
+      ['wh', null],
+      ['a1', null],
+    ],
+    'a balance the read could not place was left out of its warehouse',
+  );
+  // An archived bin is still a place stock is in, but never a default bin:
+  // a posting into it is refused.
+  const archived = await binRead({
+    archive: 'b0000000-0000-4000-8000-000000000003',
+  });
+  assert.deepEqual(
+    archived.rows.map((row) => [row.default_bin, row.put_away_bin]),
+    [
+      [null, null],
+      [null, null],
+    ],
+  );
+});
+
+test('INV-BINS-1: a withheld location, stock or default-bin read states no figure and offers no put-away', async () => {
+  const expected = {
+    location_get: {
+      stock_warehouse: null,
+      stock_bin: null,
+      warehouse_on_hand: null,
+      default_bin: null,
+      put_away_bin: null,
+    },
+    posted_stock_balance_list: {
+      stock_warehouse: 'wh',
+      stock_bin: null,
+      warehouse_on_hand: null,
+      default_bin: 'b2',
+      put_away_bin: 'b2',
+    },
+    item_default_bin_list: {
+      stock_warehouse: 'wh',
+      stock_bin: null,
+      warehouse_on_hand: '10',
+      default_bin: null,
+      put_away_bin: null,
+    },
+  };
+  for (const [deny, row] of Object.entries(expected)) {
+    const { rows } = await binRead({ deny });
+    assert.deepEqual(
+      rows[0],
+      { location: 'wh', ...row },
+      `a withheld ${deny} read stated a figure`,
+    );
+  }
+});
+
+test("INV-BINS-1: a stock dependency that does not take the page's company is refused, never read across companies", async () => {
+  await assert.rejects(
+    binRead({
+      catalog: (queries) => {
+        const bins = queries.find(
+          (query) => query.queryId === `${ns}:query.posted_stock_bin_list`,
+        ) as { readModel: { queries: Record<string, { targetId: string }> } };
+        // The default-bin list takes no company.
+        bins.readModel.queries.stock!.targetId = `${ns}:query.item_default_bin_list`;
+      },
+    }),
+    /Invalid stock bin read-model dependency/u,
+    'an unscoped stock dependency was read',
+  );
+});
+
+test('INV-BINS-1: an item in thousands of bins is read whole, page by page, and reads only its own locations', async () => {
+  const { rows, reads } = await binRead({ many: 5_250 });
+  assert.equal(rows.length, 5_250);
+  assert.deepEqual(
+    [...new Set(rows.map((row) => row.warehouse_on_hand))],
+    ['5250'],
+  );
+  assert.equal(
+    reads.filter((read) => read === 'posted_stock_balance_list').length,
+    53,
+  );
+  // One warehouse, its default bin: two locations read, by id.
+  assert.deepEqual(
+    reads.filter((read) => read.startsWith('location')),
+    ['location_get', 'location_get'],
+  );
 });
