@@ -287,8 +287,8 @@
     },
     {
       "name": "close-route-writer",
-      "claim": "C11 (route table, review 6): after a real Close every kind and date basis the one writer accepts is refused at the closed date; refused for manual entries only, an opening, posting or reversal posts into the closed date.",
-      "file": "db/migrations/0103_ledger_stock_gates.sql",
+      "claim": "C11 (route table, review 6): after a real Close every kind and date basis the one writer accepts is refused at the closed date; refused for manual entries only, an opening, posting or reversal posts into the closed date. TRAIN-8: retargeted from 0103 to the live writer (TRAIN-7 re-cut ledger_write_entry in 0146).",
+      "file": "db/migrations/0146_stock_books_receive.sql",
       "original": "  IF period.closed_through IS NOT NULL AND entry_day <= period.closed_through THEN RAISE EXCEPTION 'ledger.closedBooks: %', period.closed_through; END IF;\n",
       "replacement": "  IF period.closed_through IS NOT NULL AND entry_day <= period.closed_through AND kind = 'manual' THEN RAISE EXCEPTION 'ledger.closedBooks: %', period.closed_through; END IF;\n",
       "test": {
