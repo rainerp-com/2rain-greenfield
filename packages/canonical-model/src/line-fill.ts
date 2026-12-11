@@ -66,15 +66,16 @@ export function scaledLineValue(
     b = number(batch);
   if (b.coefficient <= 0n)
     throw new LineFillRefusal('lineFill.nonpositiveBatch');
-  const numerator =
-    s.coefficient * q.coefficient * 10n ** BigInt(b.scale + scale);
+  const numerator = s.coefficient * q.coefficient * 10n ** BigInt(b.scale);
   const denominator = b.coefficient * 10n ** BigInt(s.scale + q.scale);
   const magnitude = numerator < 0n ? -numerator : numerator;
-  // One division of the exact product: half-up, or away from zero (`up`).
+  const places = 10n ** BigInt(scale);
+  // One division of the exact product: half-up at the field's places, or
+  // `up` to whole units, away from zero (BOM-2 review 1: 1 ÷ 3 bolt is 1).
   const rounded =
     round === 'up'
-      ? (magnitude + denominator - 1n) / denominator
-      : (2n * magnitude + denominator) / (2n * denominator);
+      ? ((magnitude + denominator - 1n) / denominator) * places
+      : (2n * magnitude * places + denominator) / (2n * denominator);
   if (rounded === 0n && magnitude !== 0n)
     throw new LineFillRefusal('lineFill.roundsToZero');
   return canonicalDecimalText(numerator < 0n ? -rounded : rounded, scale);

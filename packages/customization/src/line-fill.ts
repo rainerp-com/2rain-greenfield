@@ -404,7 +404,7 @@ export function lineFillSentences(input: {
   readonly stateLabels: readonly string[];
   /** BOM-2: added after the record's lines, not only into an empty record. */
   readonly append?: boolean;
-  /** BOM-2: rounded up (away from zero) instead of half-up. */
+  /** BOM-2: rounded up to whole units (away from zero) instead of half-up. */
   readonly roundUp?: boolean;
 }): string[] {
   const scale = input.batchLabel
@@ -417,7 +417,7 @@ export function lineFillSentences(input: {
       : `A ${input.recordLabel} in ${states} with no filled lines can fill its lines from the lines of its ${input.sourceLabel}.`,
     ...(input.multiplied.length
       ? [
-          `${input.multiplied.map((s) => `“${s}”`).join(', ')} ${input.multiplied.length === 1 ? 'is' : 'are'} multiplied by ${scale}, exactly, ${input.roundUp ? 'rounded up once (away from zero)' : 'rounded once'}.`,
+          `${input.multiplied.map((s) => `“${s}”`).join(', ')} ${input.multiplied.length === 1 ? 'is' : 'are'} multiplied by ${scale}, exactly, ${input.roundUp ? 'rounded up once to whole units (away from zero)' : 'rounded once'}.`,
         ]
       : []),
     ...(input.copied.length

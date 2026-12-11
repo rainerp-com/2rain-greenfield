@@ -3059,11 +3059,12 @@ async function fillRecords(
   id: string,
   suffix: string,
   extra: string[] = [],
+  includeArchived = false,
 ) {
   const predicates = [
     'tenant_id=north_star_internal.trusted_tenant_id()',
     'environment_id=north_star_internal.trusted_environment_id()',
-    ...archivePredicate(entity, false),
+    ...archivePredicate(entity, includeArchived),
     quoted(column) + '=$1',
   ];
   const values = [id];
@@ -3097,13 +3098,17 @@ async function assertLineFillEmpty(
   );
   if (isolation.rows[0]?.transaction_isolation !== 'read committed')
     throw new LineFillRefusal('lineFill.requiresReadCommitted');
-  const claims = await client.query<{ line_entity: string; ids: string[] }>(
-    `SELECT line_entity, array_agg(line_id) AS ids
+  const claims = await client.query<{
+    line_entity: string;
+    unknown: boolean;
+    ids: string[];
+  }>(
+    `SELECT line_entity, (source_id IS NULL) AS unknown, array_agg(line_id) AS ids
        FROM north_star_internal.line_fill_claims($1,$2,$3,$4)
       WHERE invocation_id IS DISTINCT FROM $5::uuid
         AND ($6::uuid IS NULL OR source_id IS NULL
           OR (source_id = $6::uuid AND source_digest = $7::text))
-      GROUP BY line_entity`,
+      GROUP BY line_entity, (source_id IS NULL)`,
     [
       scope.company,
       fill.targetEntity,
@@ -3126,9 +3131,15 @@ async function assertLineFillEmpty(
       AND ${quoted(entity.legalEntity.column)}=$1 AND ${quoted(entity.recordIdentity.column)}=ANY($2::uuid[]) AND ${quoted(entity.archive.archivedAtColumn)} IS NULL LIMIT 1`,
       [scope.company, claim.ids],
     );
+    // BOM-2 review 2: lines whose fill recorded no source never clear by a
+    // source change; the person removes them first.
     if (live.rowCount)
       throw new LineFillRefusal(
-        source ? 'lineFill.sourceAlreadyFilled' : 'lineFill.targetNotEmpty',
+        !source
+          ? 'lineFill.targetNotEmpty'
+          : claim.unknown
+            ? 'lineFill.unknownSourceFilled'
+            : 'lineFill.sourceAlreadyFilled',
       );
   }
 }
@@ -3202,7 +3213,8 @@ async function readLineFillPreview(
     : '1';
   // Check the two header operands even for an empty template or an unscaled map.
   scaledLineValue('0', quantity, batch, 0, round);
-  // BOM-2 offset: copied whole numbers continue after the record's live lines.
+  // BOM-2 offset: copied whole numbers continue after the record's lines,
+  // archived ones included, so a restore never repeats a number (review 5).
   // The target header is held FOR UPDATE, and line writers lock it first.
   let offset = 0n;
   if (binding.mode === 'append' && binding.offset) {
@@ -3217,6 +3229,8 @@ async function readLineFillPreview(
       own.relationColumn.physicalName,
       recordId,
       '',
+      [],
+      true, // archived lines keep their numbers: a restore brings one back
     )) {
       const value = rawRecord(lineEntity, row).values[binding.offset];
       const n = value == null ? 0n : BigInt(String(value));

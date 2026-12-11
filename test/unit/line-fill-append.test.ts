@@ -75,26 +75,42 @@ function oracle(
   return r === 0n ? '0' : (negative ? '-' : '') + trimmed;
 }
 
-test('up rounds once after the exact product: 3 × (1 ÷ 3) is 1, not 1.02', () => {
+test('up rounds once after the exact product: 3 × (1 ÷ 3) is 1, not 3', () => {
   assert.equal(
     scaledLineValue('1', '3', '3', 2, 'up'),
     '1',
     'up was rounded per step, not once after the exact product',
   );
-  assert.equal(scaledLineValue('1', '6', '9', 2, 'up'), '0.67');
-  assert.equal(scaledLineValue('0.1', '1', '3', 2, 'up'), '0.04');
-  assert.equal(scaledLineValue('0.1', '1', '3', 2), '0.03');
   assert.equal(scaledLineValue('2', '5', '1', 0, 'up'), '10');
+  assert.equal(scaledLineValue('2.5', '2', '1', 2, 'up'), '5');
+});
+
+test('up rounds to whole units, not to the field’s decimal places', () => {
+  // BOM-2 review 1: "Up, to whole units" — 1 bolt ÷ 3 is 1 bolt, not 0.34.
+  assert.equal(
+    scaledLineValue('1', '1', '3', 2, 'up'),
+    '1',
+    'up rounded to the field’s decimal places, not to whole units',
+  );
+  assert.equal(scaledLineValue('10', '1', '3', 2, 'up'), '4');
+  assert.equal(scaledLineValue('1', '6', '9', 2, 'up'), '1');
+  assert.equal(scaledLineValue('0.1', '1', '3', 2, 'up'), '1');
+  assert.equal(scaledLineValue('0.1', '1', '3', 2), '0.03');
+  assert.equal(scaledLineValue('10', '1', '3', 2), '3.33');
 });
 
 test('up rounds a negative line away from zero', () => {
-  assert.equal(scaledLineValue('-1', '1', '3', 2, 'up'), '-0.34');
+  assert.equal(
+    scaledLineValue('-1', '1', '3', 2, 'up'),
+    '-1',
+    'up rounded a negative line toward zero',
+  );
   assert.equal(scaledLineValue('-1', '1', '3', 2), '-0.33');
   assert.equal(scaledLineValue('-0.5', '3', '3', 0, 'up'), '-1');
 });
 
 test('up never rounds a nonzero value to zero, and keeps the batch refusal', () => {
-  assert.equal(scaledLineValue('0.001', '1', '1000', 2, 'up'), '0.01');
+  assert.equal(scaledLineValue('0.001', '1', '1000', 2, 'up'), '1');
   assert.throws(
     () => scaledLineValue('0.001', '1', '1000', 2),
     (e: { code?: string }) => e.code === 'lineFill.roundsToZero',
@@ -124,7 +140,8 @@ test('O3: every scaled value equals the exact oracle rounded once (seeded grid)'
       b = decimal(false),
       places = next() % 4;
     for (const round of ['halfUp', 'up'] as const) {
-      const expected = oracle(s, q, b, places, round);
+      // `up` is to whole units (BOM-2 review 1); half-up at the places.
+      const expected = oracle(s, q, b, round === 'up' ? 0 : places, round);
       let actual: string;
       try {
         actual = scaledLineValue(s, q, b, places, round);
@@ -242,7 +259,10 @@ test('the preview, the screen and the drafter say and reach append and round up'
     text,
     /A Sheet in “Draft” can add the lines of its Pattern after the lines it already has\. The same Pattern cannot be added twice until it changes\./u,
   );
-  assert.match(text, /exactly, rounded up once \(away from zero\)\./u);
+  assert.match(
+    text,
+    /exactly, rounded up once to whole units \(away from zero\)\./u,
+  );
 
   const targets = customization.customizationTargets(host.authored as never);
   const offer = targets.lineFills!.find(
@@ -312,4 +332,51 @@ test('the preview, the screen and the drafter say and reach append and round up'
   );
   assert.ok(drafted.status === 'parsed', JSON.stringify(drafted));
   assert.deepEqual(drafted.patch, member);
+});
+
+test('"Test it yourself" step 3: the form’s defaults with "Add after its lines" apply', () => {
+  // BOM-2 review 4: on the BOM-1 base the line number defaulted to Multiply,
+  // and an append refused it. Read every default the editor renders.
+  const host = applyWith([]);
+  assert.ok(host.status === 'applied');
+  const targets = customization.customizationTargets(host.authored as never);
+  const offer = targets.lineFills!.find(
+    (o) => o.sourceLink === fill.sourceLink,
+  )!;
+  const html = lineFillEditor(offer);
+  const form: Record<string, string> = {};
+  for (const [, name, body] of html.matchAll(
+    /<select name="([^"]+)">(.*?)<\/select>/gsu,
+  )) {
+    const options = [
+      ...body!.matchAll(/<option value="([^"]*)"( selected)?/gu),
+    ];
+    form[name!] = (options.find((o) => o[2]) ?? options[0]!)[1]!;
+  }
+  for (const [, name, value] of html.matchAll(
+    /<input type="checkbox" name="([^"]+)" value="([^"]*)" checked>/gu,
+  ))
+    form[name!] = value!;
+  const number = offer.pairs.findIndex(
+    (p) => p.id === field('sheet_lines_line_number'),
+  );
+  assert.ok(number >= 0);
+  form.mode = 'append';
+  form.round = 'up';
+  const screen = lineFillSubmission(offer, form);
+  const applied =
+    typeof screen === 'string'
+      ? { status: 'refused', message: screen }
+      : applyWith([screen.member]);
+  assert.equal(
+    applied.status,
+    'applied',
+    'the form’s defaults with append were refused: ' + JSON.stringify(applied),
+  );
+  assert.equal(form['pair' + String(number)], 'copy');
+  const [written] = fillsOf((applied as { authored: Json }).authored).filter(
+    (f) => f.mode === 'append',
+  );
+  assert.equal(written?.offset, field('sheet_lines_line_number'));
+  assert.equal(written?.round, 'up');
 });

@@ -1,12 +1,14 @@
-// postgres-suite: postgres-57 (estimate 150 s)
+// postgres-suite: postgres-68 (estimate 150 s)
 /**
  * BOM-2: a Customize-built fill with `mode: 'append'` and `round: 'up'`
  * adds the source's lines after the record's own lines (the copied line
- * number continues after the last one), rounds each multiplied value up once,
+ * number continues after the last one, archived lines included), rounds each
+ * multiplied value up once to whole units,
  * never adds the same source image twice (design read amendment 6, H7: the
  * claim records the source and its digest), allows it again after the source
  * changes, and refuses a restore that would put one source image on the
- * record twice. An unknown source (a claim without one) refuses an append.
+ * record twice. An unknown source (a claim without one) refuses an append in
+ * its own words until its lines are removed.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -158,9 +160,9 @@ test(
           assert.deepEqual(
             first.reviewed.rows.map(shown).sort(),
             [
-              // 0.1 × 1 ÷ 3 = 0.0333… up to 0.04 (half-up would say 0.03)
-              ['6', 'Strip', '0.04'],
-              ['7', 'Bolt', '0.34'],
+              // up is to whole units: 0.1 × 1 ÷ 3 = 0.0333… and 1 ÷ 3 are 1
+              ['6', 'Strip', '1'],
+              ['7', 'Bolt', '1'],
             ],
             'an append did not continue after the record’s lines or round up',
           );
@@ -190,8 +192,8 @@ test(
           });
           const second = await press(job.recordId);
           assert.deepEqual(second.reviewed.rows.map(shown).sort(), [
-            ['8', 'Strip', '0.07'],
-            ['9', 'Bolt', '0.34'],
+            ['8', 'Strip', '1'],
+            ['9', 'Bolt', '1'],
           ]);
           assert.deepEqual(await claims(job.recordId), { n: 4, sourced: 4 });
 
@@ -209,6 +211,12 @@ test(
             expectedRevision: 1,
           });
           const again = await press(other.recordId);
+          // The archived line keeps number 1, so a restore cannot repeat it.
+          assert.deepEqual(
+            again.reviewed.rows.map(shown),
+            [['2', 'Plate', '3']],
+            'an append reused an archived line’s number',
+          );
           assert.equal(again.lines.length, 1);
           await assert.rejects(
             world.invoke('custom_sheet_lines_restore', {
@@ -242,11 +250,29 @@ test(
             expectedRevision: kit.revision,
             patch: { [field('pattern_name')]: 'Kit' },
           });
-          await assert.rejects(
-            preview(other.recordId),
-            { code: 'lineFill.sourceAlreadyFilled' },
+          const unknown = await preview(other.recordId).then(
+            () => null,
+            (e: { code?: string }) => e.code,
+          );
+          assert.notEqual(
+            unknown,
+            null,
             'an unknown source did not refuse an append',
           );
+          // Changing the source never clears it: its own code and sentence.
+          assert.equal(
+            unknown,
+            'lineFill.unknownSourceFilled',
+            'an unknown source was refused as the same source',
+          );
+          // Its sentence's advice works: remove those lines, then add again.
+          await world.invoke('custom_sheet_lines_archive', {
+            recordId: archived,
+            expectedRevision: restored.readBack!.revision,
+          });
+          assert.deepEqual((await preview(other.recordId)).rows.map(shown), [
+            ['3', 'Plate', '3'],
+          ]);
         } finally {
           await runtime.close();
         }
