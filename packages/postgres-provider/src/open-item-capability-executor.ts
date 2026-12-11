@@ -120,6 +120,22 @@ export function applyLegGrant(grant: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
+/**
+ * One move per record, from its first state to its last: an
+ * issue-with-application moves its source draft -> open -> settled in one
+ * command, and only the last state is stored (as a zero issue records
+ * draft -> settled). A single-move command is unchanged.
+ */
+function netMoves(moves: readonly ItemMove[]): ItemMove[] {
+  const merged = new Map<string, ItemMove>();
+  for (const move of moves) {
+    const key = `${move.entity.entityId}:${move.recordId}`;
+    const first = merged.get(key);
+    merged.set(key, first ? { ...first, to: move.to } : move);
+  }
+  return [...merged.values()].filter((move) => move.from !== move.to);
+}
+
 const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -752,7 +768,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           binding.bindingVersion === 'openItem.void/v1'
         )
           await this.#post(client, request, prepared, grant);
-        for (const move of moves)
+        for (const move of netMoves(moves))
           await recordTransitions(
             client,
             move.entity,

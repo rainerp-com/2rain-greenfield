@@ -65,8 +65,7 @@ DECLARE g platform.open_item_approval_grants; lead platform.open_item_approval_g
   IF g.attested_at < clock_timestamp() - interval '15 minutes' THEN RAISE EXCEPTION 'openItem.approvalExpired'; END IF;
   UPDATE platform.open_item_approval_grants a
      SET consumed_at = clock_timestamp(), invocation_id = lead.invocation_id, consumed_xact = pg_current_xact_id()
-    WHERE (a.tenant_id, a.environment_id, a.grant_id) = (g.tenant_id, g.environment_id, g.grant_id);
-  END $$;
+    WHERE (a.tenant_id, a.environment_id, a.grant_id) = (g.tenant_id, g.environment_id, g.grant_id); END $$;
 
 -- At commit, for either leg of an issue-with-application: both legs were consumed
 -- together, the issue has its disposition, and the one application the apply leg
