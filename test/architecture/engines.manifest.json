@@ -141,7 +141,8 @@
         "ledger_chart_setup",
         "ledger_report_read",
         "ledger_books_close",
-        "ledger_books_reopen"
+        "ledger_books_reopen",
+        "ledger_close_item_put"
       ],
       "nameScope": "engines-only",
       "businesses": [

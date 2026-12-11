@@ -130,8 +130,8 @@ DECLARE c jsonb; digest text; failing integer; BEGIN
       RAISE EXCEPTION '%: %', c->>'refusal', c->>'count'; END IF; END LOOP;
   digest := north_star_internal.readiness_digest(gate, scope, through, checks);
   IF digest IS DISTINCT FROM nullif(acknowledged, '') THEN
-    SELECT count(*) INTO failing FROM jsonb_array_elements(checks) c
-      WHERE c->>'mode' = 'acknowledgeable' AND c->>'status' = 'fail';
+    SELECT count(*) INTO failing FROM jsonb_array_elements(checks) x
+      WHERE x->>'mode' = 'acknowledgeable' AND x->>'status' = 'fail';
     RAISE EXCEPTION 'readiness.exceptionsChanged: % failing, digest %', failing, coalesce(digest, 'none'); END IF;
   RETURN digest; END $$;
 
@@ -265,7 +265,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF unusable > 0 THEN RETURN jsonb_build_object('status', 'unknown', 'count', 0, 'exceptions', '[]'::jsonb,
     'detail', jsonb_build_object('direction', direction, 'unusable', unusable)); END IF;
   RETURN jsonb_build_object('status', CASE WHEN jsonb_array_length(rows) = 0 THEN 'pass' ELSE 'fail' END,
-    'count', jsonb_array_length(rows), 'exceptions', rows, 'detail', jsonb_build_object('direction', direction)); END $$;
+    'count', jsonb_array_length(rows), 'exceptions', rows, 'detail', jsonb_build_object('direction', direction,
+      'minorUnits', (SELECT jsonb_object_agg(c.currency_code, c.minor_unit) FROM platform.ledger_currencies c))); END $$;
 
 CREATE FUNCTION north_star_internal.ledger_check_receivables(company uuid, released uuid, from_day date, through date)
 RETURNS jsonb LANGUAGE sql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
@@ -494,8 +495,9 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
       'old', to_char(prior, 'YYYY-MM-DD'), 'new', to_char(day, 'YYYY-MM-DD')))); END $$;
 
 -- The close review (CLOSE-1, replaced): what Close would check through
--- `through`, its registered checks and their digest, the person items of that
--- period, and the audit rows of the books lock (newest first, 20 a page, from
+-- `through` (null: the last day of the month before the company's today),
+-- its registered checks and their digest, the person items of that period,
+-- and the audit rows of the books lock (newest first, 20 a page, from
 -- before event number `before`; null = the newest) with each reopen reason.
 -- Under the journal read grant; null when the reader may not read the books
 -- or they have not started.
@@ -503,12 +505,15 @@ DROP FUNCTION platform.ledger_close_review(uuid, uuid, bigint, text, date);
 CREATE FUNCTION platform.ledger_close_review(company uuid, released uuid, pinned_fence bigint, epoch text, through date,
   before bigint DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  prior date; books date; cal record; year_closed date; findings jsonb; checks jsonb; history jsonb; BEGIN
-  IF through IS NULL OR NOT isfinite(through) OR (before IS NOT NULL AND before < 1)
+  prior date; books date; cal record; year_closed date; findings jsonb; checks jsonb; history jsonb; today date; BEGIN
+  IF NOT coalesce(isfinite(through), true) OR (before IS NOT NULL AND before < 1)
      OR platform.ledger_report_access(company, released, pinned_fence, epoch) IS NOT TRUE THEN RETURN NULL; END IF;
   SELECT c.closed_through, c.books_start INTO prior, books FROM platform.ledger_companies c
     WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company);
   IF books IS NULL THEN RETURN NULL; END IF;
+  today := north_star_internal.ledger_business_day(company, clock_timestamp());
+  -- No day asked: the last day of the month before the company's today.
+  through := coalesce(through, date_trunc('month', today)::date - 1);
   IF prior IS NOT NULL THEN
     SELECT * INTO cal FROM north_star_internal.calendar_for_civil_day(t, e, company, prior);
     IF FOUND THEN year_closed := north_star_internal.ledger_fiscal_start(prior + 1, cal.fiscal_month) - 1; END IF; END IF;
@@ -524,10 +529,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       WHERE (x.tenant_id, x.environment_id, x.owner_engine, x.boundary, x.scope_id) =
             (t, e, 'northstar.ledger', 'closedThrough', company) AND (before IS NULL OR x.event_number < before)
       ORDER BY x.event_number DESC LIMIT 21) v;
-  RETURN jsonb_build_object('company', company, 'booksStart', books, 'closedThrough', prior,
-    'fiscalYearClosedThrough', year_closed,
-    'today', north_star_internal.ledger_business_day(company, clock_timestamp()),
-    'findings', findings, 'checks', checks,
+  RETURN jsonb_build_object('company', company, 'through', through, 'booksStart', books, 'closedThrough', prior,
+    'fiscalYearClosedThrough', year_closed, 'today', today, 'findings', findings, 'checks', checks,
     'checksDigest', CASE WHEN checks IS NOT NULL THEN
       north_star_internal.readiness_digest('northstar.ledger:capability.ledger_books_close', company, through, checks) END,
     'items', north_star_internal.readiness_items('northstar.ledger:capability.ledger_books_close', company, through),

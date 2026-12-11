@@ -28,6 +28,11 @@
         "resource": "northstar.app:entity.legal_entity"
       },
       {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_close_item_put",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
         "action": "archive",
         "permissionId": "northstar.app:permission.bookkeeping_draft_archive",
         "resource": "northstar.app:entity.bookkeeping_draft"

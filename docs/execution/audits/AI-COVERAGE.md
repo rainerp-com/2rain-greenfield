@@ -55,6 +55,7 @@ Execution: a single reversible update runs at once with Undo; everything else wa
 | bookkeeping_books_reopen | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_books_start_set | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_chart_setup | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_close_item_put | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_draft_archive | archiveRecord | o0/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_draft_create | createRecord | o0/none | yes | yes | yes | yes |  |
 | bookkeeping_draft_line_archive | archiveRecord | o0/humanRequired | yes | yes | yes | yes |  |
@@ -236,6 +237,7 @@ exists (`session.ts:1170`). **Gap G-REPORT (see G):** pinned report measures and
 | query | type | discover | plan | execute | verify |
 |---|---|---|---|---|---|
 | bill_comparison_get | get | yes | n/a | n/a | n/a |
+| bookkeeping_close_checklist | get | yes | n/a | n/a | n/a |
 | bookkeeping_draft_get | get | yes | n/a | n/a | n/a |
 | bookkeeping_draft_line_get | get | yes | n/a | n/a | n/a |
 | bookkeeping_draft_line_list | list | yes | n/a | n/a | n/a |

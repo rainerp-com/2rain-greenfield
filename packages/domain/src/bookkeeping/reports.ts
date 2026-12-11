@@ -15,50 +15,60 @@ export function journalInquiryQueries(
     schemaVersion: 'v6',
   });
   const permissionId = reportPermissionId(namespace);
-  return ['trialBalance', 'generalLedger'].map((output, i) => {
-    const local =
-      i === 0 ? 'bookkeeping_trial_balance' : 'bookkeeping_gl_detail';
-    const parameterId = id('parameter', local + '_legal_entity_scope');
-    return {
-      ...owner,
-      queryId: id('query', local),
-      tier: 'q0',
-      permission: ref('permissionReference', permissionId),
-      selections: (owner.selections as Record<string, unknown>[])
-        .slice(0, 1)
-        .map((s) => ({ ...s, selectionId: id('selection', local + '_owner') })),
-      parameters: [
-        {
-          kind: 'queryParameterDefinition',
+  // CLOSE-2: the close checklist is the third inquiry on the company record,
+  // read under the same grant as the trial balance (a person or the assistant).
+  return ['trialBalance', 'generalLedger', 'closeChecklist'].map(
+    (output, i) => {
+      const local = [
+        'bookkeeping_trial_balance',
+        'bookkeeping_gl_detail',
+        'bookkeeping_close_checklist',
+      ][i]!;
+      const parameterId = id('parameter', local + '_legal_entity_scope');
+      return {
+        ...owner,
+        queryId: id('query', local),
+        tier: 'q0',
+        permission: ref('permissionReference', permissionId),
+        selections: (owner.selections as Record<string, unknown>[])
+          .slice(0, 1)
+          .map((s) => ({
+            ...s,
+            selectionId: id('selection', local + '_owner'),
+          })),
+        parameters: [
+          {
+            kind: 'queryParameterDefinition',
+            schemaVersion: 'v6',
+            parameterId,
+            orderKey: 10,
+          },
+        ],
+        legalEntityScope: {
+          kind: 'queryLegalEntityScope',
           schemaVersion: 'v6',
-          parameterId,
-          orderKey: 10,
-        },
-      ],
-      legalEntityScope: {
-        kind: 'queryLegalEntityScope',
-        schemaVersion: 'v6',
-        cardinality: 'exactlyOne',
-        operand: {
-          kind: 'queryParameterReference',
-          schemaVersion: 'v6',
-          parameterId,
-        },
-      },
-      readModel: {
-        capability: ref('capabilityReference', JOURNAL_INQUIRY_CAPABILITY),
-        binding: JOURNAL_INQUIRY_BINDING,
-        queries: {
-          inquiryOwner: ref('queryReference', String(owner.queryId)),
-          periodBoundary: {
-            ...ref('queryReference', periodBoundaryQuery),
-            required: false,
+          cardinality: 'exactlyOne',
+          operand: {
+            kind: 'queryParameterReference',
+            schemaVersion: 'v6',
+            parameterId,
           },
         },
-        resultFields: { [output]: id('metric', local) },
-      },
-    };
-  });
+        readModel: {
+          capability: ref('capabilityReference', JOURNAL_INQUIRY_CAPABILITY),
+          binding: JOURNAL_INQUIRY_BINDING,
+          queries: {
+            inquiryOwner: ref('queryReference', String(owner.queryId)),
+            periodBoundary: {
+              ...ref('queryReference', periodBoundaryQuery),
+              required: false,
+            },
+          },
+          resultFields: { [output]: id('metric', local) },
+        },
+      };
+    },
+  );
 }
 
 function reportPermissionId(namespace: string) {

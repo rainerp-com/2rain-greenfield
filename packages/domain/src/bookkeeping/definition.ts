@@ -3,6 +3,7 @@ import { bookkeepingDraftDeclarations } from './draft.js';
 import {
   LEDGER_BOOKS_CLOSE_CAPABILITY_ID,
   LEDGER_BOOKS_REOPEN_CAPABILITY_ID,
+  LEDGER_CLOSE_ITEM_PUT_CAPABILITY_ID,
   bookkeepingCloseIds,
 } from './close.js';
 
@@ -151,6 +152,7 @@ export function bookkeepingModuleDefinition(
         LEDGER_CHART_SETUP_CAPABILITY_ID,
         LEDGER_BOOKS_CLOSE_CAPABILITY_ID,
         LEDGER_BOOKS_REOPEN_CAPABILITY_ID,
+        LEDGER_CLOSE_ITEM_PUT_CAPABILITY_ID,
         draft.capabilityId,
       ].map(ledgerCapability),
       report.capability,
@@ -209,6 +211,13 @@ export function bookkeepingModuleDefinition(
         LEDGER_BOOKS_REOPEN_CAPABILITY_ID,
         closeIds.permissionIds.reopen,
       ),
+      // CLOSE-2: a person item on the close checklist, its own permission.
+      ledgerOperation(
+        closeIds.operationIds.itemPut,
+        'Put close checklist item',
+        LEDGER_CLOSE_ITEM_PUT_CAPABILITY_ID,
+        closeIds.permissionIds.itemPut,
+      ),
       ...draft.operations,
     ],
     package: {
@@ -228,6 +237,10 @@ export function bookkeepingModuleDefinition(
       ledgerPermission(definitionIds.permissionIds.chartSetup, 'Set up chart'),
       ledgerPermission(closeIds.permissionIds.close, 'Close books through'),
       ledgerPermission(closeIds.permissionIds.reopen, 'Reopen books to'),
+      ledgerPermission(
+        closeIds.permissionIds.itemPut,
+        'Put close checklist item',
+      ),
       ...draft.permissions,
       report.permission,
     ],

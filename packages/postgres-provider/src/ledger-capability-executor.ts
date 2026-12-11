@@ -45,6 +45,9 @@ export const LEDGER_BOOKS_CLOSE_CAPABILITY =
   'northstar.ledger:capability.ledger_books_close';
 export const LEDGER_BOOKS_REOPEN_CAPABILITY =
   'northstar.ledger:capability.ledger_books_reopen';
+/** A person item on the close checklist (CLOSE-2). */
+export const LEDGER_CLOSE_ITEM_PUT_CAPABILITY =
+  'northstar.ledger:capability.ledger_close_item_put';
 /** The post of a staged document (DOCUMENT-POSTING slice 1). */
 export const LEDGER_GENERAL_LEDGER_CAPABILITY =
   'northstar.ledger:capability.general_ledger';
@@ -75,6 +78,13 @@ export const LEDGER_BOOKS_CLOSE_GRANT = Object.freeze({
 export const LEDGER_BOOKS_REOPEN_GRANT = Object.freeze({
   action: 'reopen',
   permissionId: 'northstar.ledger:permission.books_reopen',
+  resourceId: 'northstar.ledger:capability.books',
+} as const satisfies CurrentPolicyPermissionBinding);
+
+/** books_close_prepare: the close checklist's person items (CLOSE-2). */
+export const LEDGER_BOOKS_CLOSE_PREPARE_GRANT = Object.freeze({
+  action: 'prepare',
+  permissionId: 'northstar.ledger:permission.books_close_prepare',
   resourceId: 'northstar.ledger:capability.books',
 } as const satisfies CurrentPolicyPermissionBinding);
 
@@ -163,6 +173,7 @@ const BOOKS_CLOSE: LedgerAction = Object.freeze({
     'expectedPrior',
     'span',
     'acknowledged',
+    'acknowledgedChecks',
   ]),
   engineGrants: Object.freeze([
     LEDGER_BOOKS_CLOSE_GRANT,
@@ -176,6 +187,23 @@ const BOOKS_REOPEN: LedgerAction = Object.freeze({
   apply: 'platform.ledger_apply_books_reopen',
   argumentKeys: Object.freeze(['date', 'expectedPrior', 'reason']),
   engineGrants: Object.freeze([LEDGER_BOOKS_REOPEN_GRANT]),
+  target: 'company',
+});
+
+/** Put a person item on a period's close checklist (CLOSE-2). */
+const CLOSE_ITEM_PUT: LedgerAction = Object.freeze({
+  capabilityId: LEDGER_CLOSE_ITEM_PUT_CAPABILITY,
+  apply: 'platform.ledger_apply_close_item_put',
+  argumentKeys: Object.freeze([
+    'item',
+    'expectedVersion',
+    'through',
+    'label',
+    'done',
+    'note',
+    'withdrawn',
+  ]),
+  engineGrants: Object.freeze([LEDGER_BOOKS_CLOSE_PREPARE_GRANT]),
   target: 'company',
 });
 
@@ -584,5 +612,6 @@ export const LEDGER_CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOp
     ledgerFactory(CHART_SETUP),
     ledgerFactory(BOOKS_CLOSE),
     ledgerFactory(BOOKS_REOPEN),
+    ledgerFactory(CLOSE_ITEM_PUT),
     ledgerFactory(DOCUMENT_POST),
   ]);

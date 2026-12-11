@@ -13,16 +13,24 @@ export const LEDGER_BOOKS_CLOSE_CAPABILITY_ID =
   'northstar.ledger:capability.ledger_books_close' as const;
 export const LEDGER_BOOKS_REOPEN_CAPABILITY_ID =
   'northstar.ledger:capability.ledger_books_reopen' as const;
+/**
+ * CLOSE-2: put a person item on the close checklist (the readiness block's
+ * person items; the gate is the close capability above).
+ */
+export const LEDGER_CLOSE_ITEM_PUT_CAPABILITY_ID =
+  'northstar.ledger:capability.ledger_close_item_put' as const;
 
 export function bookkeepingCloseIds(namespace: string) {
   return {
     operationIds: {
       close: `${namespace}:operation.bookkeeping_books_close`,
       reopen: `${namespace}:operation.bookkeeping_books_reopen`,
+      itemPut: `${namespace}:operation.bookkeeping_close_item_put`,
     },
     permissionIds: {
       close: `${namespace}:permission.bookkeeping_books_close`,
       reopen: `${namespace}:permission.bookkeeping_books_reopen`,
+      itemPut: `${namespace}:permission.bookkeeping_close_item_put`,
     },
   } as const;
 }
@@ -90,8 +98,14 @@ export function bookkeepingCloseActions(id: Id): Record<string, unknown>[] {
         ),
         input(
           `${name}_acknowledged`,
-          'Acknowledged missing documents (the digest from the close review; empty if none)',
+          'Acknowledged missing documents (the digest from the close checklist; empty if none)',
           30,
+          false,
+        ),
+        input(
+          `${name}_acknowledged_checks`,
+          'Acknowledged check exceptions (the checks digest from the close checklist; empty if none)',
+          40,
           false,
         ),
       ],
@@ -111,6 +125,10 @@ export function bookkeepingCloseActions(id: Id): Record<string, unknown>[] {
             bound(
               ['arguments', 'acknowledged'],
               fromInput(`${name}_acknowledged`),
+            ),
+            bound(
+              ['arguments', 'acknowledgedChecks'],
+              fromInput(`${name}_acknowledged_checks`),
             ),
           ],
         },
@@ -155,6 +173,53 @@ export function bookkeepingCloseActions(id: Id): Record<string, unknown>[] {
             bound(['arguments', 'date'], fromInput('reopen_date')),
             bound(['arguments', 'expectedPrior'], fromInput('reopen_prior')),
             bound(['arguments', 'reason'], fromInput('reopen_reason')),
+          ],
+        },
+      ],
+    },
+    {
+      actionId: id('action', 'bookkeeping_close_item_put'),
+      label: 'Put close checklist item',
+      description:
+        'Add your own item to the close checklist of a period, or tick it, note it or withdraw it. Items are evidence for whoever closes; they never stand in for a declared check.',
+      orderKey: 70,
+      conditions: [],
+      inputs: [
+        input('item_through', 'Period closed through (YYYY-MM-DD)', 10, true),
+        input('item_label', 'Item', 20, true),
+        input('item_done', 'Done (yes or no)', 30, false),
+        input('item_note', 'Note', 40, false),
+        input(
+          'item_id',
+          'Item ID (empty for a new item; from the close checklist)',
+          50,
+          false,
+        ),
+        input(
+          'item_version',
+          'Item version (empty for a new item; from the close checklist)',
+          60,
+          false,
+        ),
+        input('item_withdrawn', 'Withdraw (yes or no)', 70, false),
+      ],
+      steps: [
+        {
+          stepId: id('step', 'bookkeeping_close_item_put'),
+          operation: {
+            kind: 'operationReference',
+            schemaVersion: 'v6',
+            targetId: id('operation', 'bookkeeping_close_item_put'),
+          },
+          bindings: [
+            ...recordBindings,
+            bound(['arguments', 'through'], fromInput('item_through')),
+            bound(['arguments', 'label'], fromInput('item_label')),
+            bound(['arguments', 'done'], fromInput('item_done')),
+            bound(['arguments', 'note'], fromInput('item_note')),
+            bound(['arguments', 'item'], fromInput('item_id')),
+            bound(['arguments', 'expectedVersion'], fromInput('item_version')),
+            bound(['arguments', 'withdrawn'], fromInput('item_withdrawn')),
           ],
         },
       ],

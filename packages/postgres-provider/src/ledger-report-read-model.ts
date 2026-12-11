@@ -33,6 +33,13 @@ import {
   setTransactionDeadline,
 } from './request-context.js';
 import { LEDGER_JOURNAL_READ_GRANT } from './ledger-capability-executor.js';
+import {
+  ReadinessCheckSchema,
+  ReadinessItemSchema,
+  readinessStatusWords,
+} from '../../canonical-model/src/readiness-checklist.js';
+import { prepareClose } from '../../domain/src/bookkeeping/close-prepare.js';
+import { CLOSE_ACCOUNTANT_SETTINGS } from '../../domain/src/bookkeeping/close-settings.js';
 
 const inquiryArgs = z.strictObject({
   asOf: z.iso.date().optional(),
@@ -208,6 +215,368 @@ async function sourceReference(
   }
 }
 
+/**
+ * The related period lock the inquiry declares (Inventory's "Stock closed
+ * through"), read through its own get under the reader's policy: its instant,
+ * `open`, or `unavailable`. The books lock stays separate (D12); both show.
+ */
+async function relatedClosedThrough(req: Read, company: string) {
+  const { view } = req;
+  const model = req.definition.readModel!;
+  const boundaryQuery = model.queries.periodBoundary?.targetId;
+  const dependency = boundaryQuery
+    ? registeredQueryFromPinnedView(view, boundaryQuery)
+    : undefined;
+  let relatedBoundary = 'unavailable';
+  if (
+    dependency?.queryType === 'get' &&
+    !dependency.readModel &&
+    dependency.selections.length === 1 &&
+    dependency.legalEntityScope?.cardinality === 'exactlyOne'
+  ) {
+    try {
+      const peer = await req.gateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: dependency.queryId,
+        arguments: {
+          recordId: company,
+          [dependency.legalEntityScope.operand.parameterId]: company,
+        },
+      });
+      const row =
+        peer.outcome === 'exact' && peer.records.length === 1
+          ? peer.records[0]
+          : undefined;
+      const fieldId = dependency.selections[0]!.fieldId;
+      const value =
+        row?.recordId === company &&
+        !row.archived &&
+        !row.withheldFieldIds?.includes(fieldId)
+          ? row.values[fieldId]
+          : undefined;
+      if (value === null) relatedBoundary = 'open';
+      else {
+        const instant =
+          typeof value === 'string'
+            ? value
+            : value && typeof value === 'object' && 'instant' in value
+              ? value.instant
+              : undefined;
+        if (typeof instant === 'string' && Number.isFinite(Date.parse(instant)))
+          relatedBoundary = instant;
+      }
+    } catch (error) {
+      if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
+    }
+  }
+  return {
+    boundaryQuery,
+    dependency,
+    relatedBoundary,
+    label: periodBoundaryLabel(
+      view.projections.surface.payload,
+      boundaryQuery,
+      dependency?.selections[0]?.fieldId,
+    ),
+  };
+}
+
+const day = z.iso.date();
+const closeReview = z.object({
+  company: z.uuid(),
+  through: day,
+  booksStart: day,
+  closedThrough: day.nullable(),
+  fiscalYearClosedThrough: day.nullable(),
+  today: day,
+  findings: z
+    .object({
+      from: day,
+      through: day,
+      coverage: z.enum(['known', 'tooMany', 'unknown']),
+      exceptionCount: z.int().nonnegative().nullable(),
+      exceptions: z.array(z.unknown()).max(1000).nullable(),
+      digest: z
+        .string()
+        .regex(/^[0-9a-f]{64}$/u)
+        .nullable(),
+      projection: z.enum(['ok', 'mismatch', 'tooLarge']),
+      reversalsDue: z.int().nonnegative(),
+    })
+    .nullable(),
+  checks: z.array(ReadinessCheckSchema).max(100).nullable(),
+  checksDigest: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/u)
+    .nullable(),
+  items: z.array(ReadinessItemSchema).max(1000),
+  history: z
+    .array(
+      z.object({
+        event: z.int().positive(),
+        action: z.enum(['close', 'reopen']),
+        span: z.enum(['period', 'year']),
+        prior: day.nullable(),
+        through: day,
+        reason: z.string().nullable(),
+        missing: z.int().nonnegative(),
+        checksAcknowledged: z.int().nonnegative(),
+        principal: z.uuid(),
+        recordedAt: z.string(),
+      }),
+    )
+    .max(20),
+  historyBefore: z.int().positive().nullable(),
+});
+
+type Shown = {
+  through: string;
+  notes: string[];
+  tables: RecordInquiry['tables'];
+  next: string | null;
+  facts: ImmutableJsonValue;
+};
+
+/**
+ * CLOSE-2: the close checklist of a company through a day -- CLOSE-1's own
+ * checks, the gate's registered checks (the readiness block), the person
+ * items of the period, what "Prepare close" proposes, the settings awaiting
+ * the accountant and the books lock's audit rows with each reopen reason.
+ * One read of the ledger's close review under the journal read grant; the
+ * assistant reads the same inquiry under the same grant.
+ */
+async function closeChecklist(
+  pool: Pool,
+  ctx: ReturnType<typeof trustedContextForRequestRuntimeView>,
+  remaining: () => number,
+  ask: {
+    access: unknown[];
+    asOf: string | null;
+    /** The sealed cursor's payload: the history page's `before` number. */
+    token: string | null;
+    related: () => ReturnType<typeof relatedClosedThrough>;
+    seal: (last: string, readInstant: string, binding: string) => string;
+    bind: (parts: unknown[]) => string;
+    tokenBinding: { binding: string; expires: number } | null;
+  },
+): Promise<Shown | 'hidden' | 'stale'> {
+  const before = ask.token === null ? null : (JSON.parse(ask.token) as unknown);
+  if (
+    before !== null &&
+    (typeof before !== 'number' || !Number.isSafeInteger(before) || before < 1)
+  )
+    return 'stale';
+  const read = await withTrustedRequestRead(pool, ctx, async (client) => {
+    await setTransactionDeadline(client, remaining);
+    return (
+      await client.query<{ review: unknown; instant: Date }>(
+        'SELECT platform.ledger_close_review($1,$2,$3,$4,$5,$6) AS review, statement_timestamp() AS instant',
+        [...ask.access, ask.asOf, before],
+      )
+    ).rows[0];
+  });
+  if (!read?.review) return 'hidden';
+  const parsed = closeReview.safeParse(read.review);
+  if (!parsed.success) return 'hidden';
+  const review = parsed.data;
+  const readInstant = read.instant.toISOString();
+  const related = await ask.related();
+  const binding = ask.bind([
+    review.through,
+    review.closedThrough,
+    review.findings,
+    review.checks,
+    review.items,
+    related.relatedBoundary,
+  ]);
+  if (
+    ask.tokenBinding &&
+    (binding !== ask.tokenBinding.binding ||
+      Date.parse(readInstant) >= ask.tokenBinding.expires)
+  )
+    return 'stale';
+  const findings = review.findings;
+  const checks = review.checks ?? [];
+  const prepared = prepareClose({
+    through: review.through,
+    closedThrough: review.closedThrough,
+    today: review.today,
+    findings,
+    checks,
+    checksDigest: review.checksDigest,
+    items: review.items,
+  });
+  const yes = (value: boolean) => (value ? 'yes' : 'no');
+  const builtIn: string[][] = findings
+    ? [
+        [
+          'No issued document without a journal entry',
+          findings.coverage === 'unknown'
+            ? 'Could not be read: blocks until it can'
+            : findings.coverage === 'tooMany'
+              ? `${findings.exceptionCount} found: over 1000, blocks`
+              : findings.exceptionCount
+                ? `${findings.exceptionCount} found: blocks unless acknowledged`
+                : 'Passed',
+          'Books',
+        ],
+        [
+          'Account balances equal their journal lines',
+          findings.projection === 'ok' ? 'Passed' : 'Differs: blocks',
+          'Books',
+        ],
+        [
+          'No scheduled reversal due and not posted',
+          findings.reversalsDue
+            ? `${findings.reversalsDue} found: blocks`
+            : 'Passed',
+          'Books',
+        ],
+      ]
+    : [];
+  const tables: RecordInquiry['tables'] = [
+    {
+      label: 'Checks',
+      columns: ['Check', 'State', 'Owner'],
+      rows: [
+        ...builtIn,
+        ...checks.map((check) => [
+          check.label,
+          readinessStatusWords(check),
+          check.owner,
+        ]),
+        [
+          related.label,
+          related.relatedBoundary + ' (shown only: a separate lock)',
+          'Inventory',
+        ],
+      ].map((cells) => ({ cells })),
+    },
+    {
+      label: 'Prepared for you',
+      columns: ['Kind', 'What', 'How'],
+      rows: [
+        ...prepared.steps.map((step) => ({
+          cells: [
+            step.kind === 'blocks'
+              ? 'Blocks the close'
+              : step.kind === 'acknowledge'
+                ? 'Blocks unless acknowledged'
+                : 'Your item',
+            step.what,
+            step.how,
+          ],
+        })),
+        ...prepared.proposedItems.map((label) => ({
+          cells: [
+            'Proposed item',
+            label,
+            'Add it with "Put close checklist item" for ' + review.through,
+          ],
+        })),
+        ...(prepared.closeInputs
+          ? [
+              {
+                cells: [
+                  'Ready to close',
+                  'Close books through ' + prepared.closeInputs.date,
+                  [
+                    'Books closed through now: ' +
+                      (prepared.closeInputs.expectedPrior || '(empty)'),
+                    'Acknowledged missing documents: ' +
+                      (prepared.closeInputs.acknowledged || '(empty)'),
+                    'Acknowledged check exceptions: ' +
+                      (prepared.closeInputs.acknowledgedChecks || '(empty)'),
+                    'A person confirms the close; it is checked again then.',
+                  ].join(' · '),
+                ],
+              },
+            ]
+          : []),
+      ],
+    },
+    {
+      label: 'Your checklist for ' + review.through,
+      columns: ['Item', 'Done', 'Note', 'Withdrawn', 'Item ID', 'Version'],
+      rows: review.items.map((item) => ({
+        cells: [
+          item.label,
+          yes(item.done),
+          item.note ?? '—',
+          yes(item.withdrawn),
+          item.item,
+          String(item.version),
+        ],
+      })),
+    },
+    {
+      label: 'Awaiting your accountant',
+      columns: ['Decision', 'Question', 'In force (Recommended)'],
+      rows: CLOSE_ACCOUNTANT_SETTINGS.map((setting) => ({
+        cells: [
+          setting.decision,
+          setting.question,
+          setting.options.find((o) => o.id === setting.recommended)!.label,
+        ],
+      })),
+    },
+    {
+      label: 'Books closed through: history',
+      columns: [
+        'Recorded',
+        'Move',
+        'From',
+        'To',
+        'Reason',
+        'Missing documents acknowledged',
+        'Checks acknowledged',
+        'By',
+      ],
+      rows: review.history.map((row) => ({
+        cells: [
+          row.recordedAt,
+          row.action === 'close'
+            ? row.span === 'year'
+              ? 'Close year'
+              : 'Close'
+            : 'Reopen',
+          row.prior ?? 'never closed',
+          row.through,
+          row.reason ?? '—',
+          String(row.missing),
+          String(row.checksAcknowledged),
+          row.principal,
+        ],
+      })),
+    },
+  ];
+  const notes = [
+    'Company ' + review.company,
+    'Books start ' + review.booksStart,
+    'Books closed through ' + (review.closedThrough ?? 'open'),
+    'Fiscal year closed through ' + (review.fiscalYearClosedThrough ?? 'none'),
+    'Today ' + review.today,
+    ...(findings?.digest
+      ? ['Missing documents digest ' + findings.digest]
+      : []),
+    ...(review.checksDigest ? ['Checks digest ' + review.checksDigest] : []),
+    'The assistant prepares; only a person confirms a close.',
+    'Read ' + readInstant,
+  ];
+  return {
+    through: review.through,
+    notes,
+    tables,
+    next:
+      review.historyBefore === null
+        ? null
+        : ask.seal(JSON.stringify(review.historyBefore), readInstant, binding),
+    facts: JSON.parse(
+      JSON.stringify({ review, prepared, related: related.relatedBoundary }),
+    ) as ImmutableJsonValue,
+  };
+}
+
 function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
   return async (req) => {
     const { view, definition, arguments: args, result } = req;
@@ -241,9 +610,13 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       return hidden;
     const owner = model.queries.inquiryOwner?.targetId;
     const detail = !!model.resultFields.generalLedger;
-    const field = detail
-      ? model.resultFields.generalLedger
-      : model.resultFields.trialBalance;
+    // CLOSE-2: the close checklist, the third inquiry of the same binding.
+    const checklist = !!model.resultFields.closeChecklist;
+    const field = checklist
+      ? model.resultFields.closeChecklist
+      : detail
+        ? model.resultFields.generalLedger
+        : model.resultFields.trialBalance;
     if (!field || !owner || Object.keys(model.resultFields).length !== 1)
       return hidden;
     const parsedAsk = inquiryArgs.safeParse(args.inquiry ?? {});
@@ -252,7 +625,9 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
     if (
       (ask.from && ask.asOf && ask.from > ask.asOf) ||
       (detail ? ask.showZero : ask.account || ask.from || ask.basis) ||
-      (ask.showZero && !ask.currency)
+      (ask.showZero && !ask.currency) ||
+      (checklist &&
+        (ask.currency || ask.showZero || ask.pageSize !== undefined))
     )
       return hidden;
     const token = ask.cursor ? unsealReportCursor(ask.cursor) : null;
@@ -276,7 +651,11 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       return Math.min(REPORT_READER_POLICY.statementMs, ms);
     };
     const output: RecordInquiry = {
-      title: detail ? 'General ledger detail' : 'Trial balance',
+      title: checklist
+        ? 'Close checklist'
+        : detail
+          ? 'General ledger detail'
+          : 'Trial balance',
       inputs: [],
       tables: [],
       notes: [],
@@ -307,17 +686,20 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       output.next = null;
       return emit();
     };
-    form('asOf', detail ? 'Through' : 'As of', 'date', ask.asOf ?? '');
-    if (detail) form('from', 'From', 'date', ask.from ?? '');
-    form('currency', 'Currency', 'text', ask.currency ?? '');
-    if (detail) form('account', 'Account ID', 'text', ask.account ?? '');
-    else
-      form(
-        'showZero',
-        'Show zero balances in selected currency',
-        'checkbox',
-        ask.showZero ?? '',
-      );
+    if (checklist) form('asOf', 'Close books through', 'date', ask.asOf ?? '');
+    else {
+      form('asOf', detail ? 'Through' : 'As of', 'date', ask.asOf ?? '');
+      if (detail) form('from', 'From', 'date', ask.from ?? '');
+      form('currency', 'Currency', 'text', ask.currency ?? '');
+      if (detail) form('account', 'Account ID', 'text', ask.account ?? '');
+      else
+        form(
+          'showZero',
+          'Show zero balances in selected currency',
+          'checkbox',
+          ask.showZero ?? '',
+        );
+    }
     // A nested reader may release its transaction to record a denial. Verify the
     // identity of the snapshot before disclosing any composed result.
     const heldSnapshot = () =>
@@ -354,6 +736,47 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
         output.notes.push('The report changed. Run it again.');
         return emit();
       };
+      if (checklist) {
+        const shown = await closeChecklist(pool, ctx, remaining, {
+          access,
+          asOf: ask.asOf ?? null,
+          token: token ? token.last : null,
+          related: () => relatedClosedThrough(req, company),
+          seal: (last, readInstant, binding) =>
+            sealReportCursor({
+              binding,
+              last,
+              expires: Date.parse(readInstant) + 900000,
+            }),
+          bind: (parts) =>
+            reportHash([
+              view.principalId,
+              view.tenantId,
+              view.environmentId,
+              ...access,
+              definition.queryId,
+              model.binding,
+              input,
+              ...parts,
+            ]),
+          tokenBinding: token
+            ? { binding: token.binding, expires: token.expires }
+            : null,
+        });
+        if (shown === 'hidden') return hidden;
+        if (shown === 'stale') return stale();
+        output.inputs[0]!.value = shown.through;
+        output.notes.push(...shown.notes);
+        output.tables.push(...shown.tables);
+        output.next = shown.next;
+        facts = shown.facts;
+        if (
+          Buffer.byteLength(JSON.stringify({ output, facts })) >
+          REPORT_READER_POLICY.bytes
+        )
+          return narrow();
+        return emit();
+      }
       if (
         ask.cursor &&
         (!token ||
@@ -394,55 +817,8 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       const { readInstant, ...version } = meta;
       output.inputs[0]!.value = meta.asOf;
       if (detail) output.inputs[1]!.value = meta.from!;
-      const boundaryQuery = model.queries.periodBoundary?.targetId;
-      const dependency = boundaryQuery
-        ? registeredQueryFromPinnedView(view, boundaryQuery)
-        : undefined;
-      let relatedBoundary = 'unavailable';
-      if (
-        dependency?.queryType === 'get' &&
-        !dependency.readModel &&
-        dependency.selections.length === 1 &&
-        dependency.legalEntityScope?.cardinality === 'exactlyOne'
-      ) {
-        try {
-          const peer = await req.gateway.invoke(view, {
-            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-            queryId: dependency.queryId,
-            arguments: {
-              recordId: company,
-              [dependency.legalEntityScope.operand.parameterId]: company,
-            },
-          });
-          const row =
-            peer.outcome === 'exact' && peer.records.length === 1
-              ? peer.records[0]
-              : undefined;
-          const fieldId = dependency.selections[0]!.fieldId;
-          const value =
-            row?.recordId === company &&
-            !row.archived &&
-            !row.withheldFieldIds?.includes(fieldId)
-              ? row.values[fieldId]
-              : undefined;
-          if (value === null) relatedBoundary = 'open';
-          else {
-            const instant =
-              typeof value === 'string'
-                ? value
-                : value && typeof value === 'object' && 'instant' in value
-                  ? value.instant
-                  : undefined;
-            if (
-              typeof instant === 'string' &&
-              Number.isFinite(Date.parse(instant))
-            )
-              relatedBoundary = instant;
-          }
-        } catch (error) {
-          if (!(error instanceof SemanticQueryPolicyDeniedError)) throw error;
-        }
-      }
+      const { boundaryQuery, dependency, relatedBoundary } =
+        await relatedClosedThrough(req, company);
       const binding = reportHash([
         view.principalId,
         view.tenantId,
