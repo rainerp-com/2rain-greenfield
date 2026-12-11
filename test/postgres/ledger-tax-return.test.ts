@@ -1,4 +1,4 @@
-// postgres-suite: postgres-57 (estimate 75 s)
+// postgres-suite: postgres-57 (estimate 95 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -521,7 +521,7 @@ test('GST and PST return summary', { timeout: 1_200_000 }, async (t) => {
                 page.documents.every(
                   (d) => d.entryNumber !== null && d.entryDay === d.day,
                 ),
-                'a document lost its journal entry',
+                'a document is not dated on its journal entry',
               );
               // The credit note counts on its own issue day, not the tax point
               // it declares (the original's).
@@ -727,28 +727,32 @@ test('GST and PST return summary', { timeout: 1_200_000 }, async (t) => {
                 ],
               );
               assert.equal(november.coverage.documentsWithoutEntry, 1);
-              assert.deepEqual(tie(november), [
+              assert.deepEqual(
+                tie(november),
                 [
-                  'CAD',
-                  BC,
-                  'tax_payable',
-                  '-2.80',
-                  '-2.80',
-                  '0.00',
-                  '0.00',
-                  '0.00',
+                  [
+                    'CAD',
+                    BC,
+                    'tax_payable',
+                    '-2.80',
+                    '-2.80',
+                    '0.00',
+                    '0.00',
+                    '0.00',
+                  ],
+                  [
+                    'CAD',
+                    GST,
+                    'tax_payable',
+                    '-2.50',
+                    '-2.00',
+                    '-0.50',
+                    '0.00',
+                    '-0.50',
+                  ],
                 ],
-                [
-                  'CAD',
-                  GST,
-                  'tax_payable',
-                  '-2.50',
-                  '-2.00',
-                  '-0.50',
-                  '0.00',
-                  '-0.50',
-                ],
-              ]);
+                'the November credit notes do not tie',
+              );
             },
           );
           await t.test(
@@ -780,7 +784,11 @@ test('GST and PST return summary', { timeout: 1_200_000 }, async (t) => {
               );
               const july = await period('2026-07-01', '2026-07-31');
               assert.deepEqual(july.gst, []);
-              assert.deepEqual(july.tieOut, []);
+              assert.deepEqual(
+                july.tieOut,
+                [],
+                'July entries whose events count in August left a difference',
+              );
               assert.deepEqual(
                 july.timing.map((m) => [
                   m.inPeriod,
@@ -955,48 +963,52 @@ test('GST and PST return summary', { timeout: 1_200_000 }, async (t) => {
                 ],
                 'September PST differs',
               );
-              assert.deepEqual(tie(page), [
+              assert.deepEqual(
+                tie(page),
                 [
-                  'CAD',
-                  BC,
-                  'tax_payable',
-                  '4.20',
-                  '4.20',
-                  '0.00',
-                  '0.00',
-                  '0.00',
+                  [
+                    'CAD',
+                    BC,
+                    'tax_payable',
+                    '4.20',
+                    '4.20',
+                    '0.00',
+                    '0.00',
+                    '0.00',
+                  ],
+                  [
+                    'CAD',
+                    GST,
+                    'tax_payable',
+                    '3.00',
+                    '3.40',
+                    '-0.40',
+                    '0.00',
+                    '-0.40',
+                  ],
+                  [
+                    'CAD',
+                    GST,
+                    'tax_recoverable',
+                    '3.00',
+                    '3.00',
+                    '0.00',
+                    '0.00',
+                    '0.00',
+                  ],
+                  [
+                    'USD',
+                    GST,
+                    'tax_payable',
+                    '0.50',
+                    '0.50',
+                    '0.00',
+                    '0.00',
+                    '0.00',
+                  ],
                 ],
-                [
-                  'CAD',
-                  GST,
-                  'tax_payable',
-                  '3.00',
-                  '3.40',
-                  '-0.40',
-                  '0.00',
-                  '-0.40',
-                ],
-                [
-                  'CAD',
-                  GST,
-                  'tax_recoverable',
-                  '3.00',
-                  '3.00',
-                  '0.00',
-                  '0.00',
-                  '0.00',
-                ],
-                [
-                  'USD',
-                  GST,
-                  'tax_payable',
-                  '0.50',
-                  '0.50',
-                  '0.00',
-                  '0.00',
-                  '0.00',
-                ],
-              ]);
+                'the September tie-out differs',
+              );
               assert.deepEqual(page.coverage, {
                 documentsWithoutEntry: 0,
                 withdrawalsWithoutEntry: 1,

@@ -8,7 +8,9 @@
       "file": "db/migrations/0138_ledger_tax_return.sql",
       "original": "OR NOT north_star_internal.ledger_may(company,report_permission,master)",
       "replacement": "OR master IS NULL",
-      "test": { "files": ["test/postgres/ledger-tax-return.test.ts"] },
+      "test": {
+        "files": ["test/postgres/ledger-tax-return.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/ledger-tax-return.test.ts",
@@ -23,7 +25,9 @@
       "file": "db/migrations/0138_ledger_tax_return.sql",
       "original": "WHERE a.company_id=company AND",
       "replacement": "WHERE company IS NOT NULL AND",
-      "test": { "files": ["test/postgres/ledger-tax-return.test.ts"] },
+      "test": {
+        "files": ["test/postgres/ledger-tax-return.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/ledger-tax-return.test.ts",
@@ -48,7 +52,9 @@
       "file": "db/migrations/0138_ledger_tax_return.sql",
       "original": "(l.role_id='northstar.ledger:role.tax_payable') THEN l.amount ELSE -l.amount END)",
       "replacement": "(l.role_id='northstar.ledger:role.tax_payable') THEN l.amount ELSE l.amount END)",
-      "test": { "files": ["test/postgres/ledger-tax-return.test.ts"] },
+      "test": {
+        "files": ["test/postgres/ledger-tax-return.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/ledger-tax-return.test.ts",
@@ -64,6 +70,16 @@
           "file": "test/postgres/ledger-tax-return.test.ts",
           "name": "an unposted document and a manual tax entry are flagged",
           "expected": "an unposted document hid in the tie-out"
+        },
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "a credit note counts in the period it is issued, not on its declared tax point",
+          "expected": "the November credit notes do not tie"
+        },
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "a void dated before a declared tax point is never lost",
+          "expected": "July entries whose events count in August left a difference"
         }
       ]
     },
@@ -71,14 +87,175 @@
       "name": "tax-return-void-period",
       "claim": "A void counts in the period of its reversing entry; a later void never rewrites a past period.",
       "file": "db/migrations/0138_ledger_tax_return.sql",
-      "original": "(SELECT coalesce(x.void_day,",
-      "replacement": "(SELECT coalesce(x.tax_point,",
-      "test": { "files": ["test/postgres/ledger-tax-return.test.ts"] },
+      "original": "coalesce(x.void_entry_day, north_star_internal",
+      "replacement": "coalesce(x.tax_point, north_star_internal",
+      "test": {
+        "files": ["test/postgres/ledger-tax-return.test.ts"]
+      },
       "kills": [
         {
           "file": "test/postgres/ledger-tax-return.test.ts",
           "name": "a December void leaves October and reverses in December",
           "expected": "a later void rewrote October"
+        },
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "an unposted document and a manual tax entry are flagged",
+          "expected": "an unposted document hid in the tie-out"
+        },
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "exempt base, non-recoverable GST, MB RST, a second currency and an unposted void",
+          "expected": "the September tie-out differs"
+        }
+      ]
+    },
+    {
+      "name": "tax-return-credit-period",
+      "claim": "A credit note counts in the period it is issued, never on the original's tax point it declares (fix A1).",
+      "file": "db/migrations/0138_ledger_tax_return.sql",
+      "original": "CASE a.effect WHEN 'charge' THEN a.tax_point",
+      "replacement": "CASE 'charge' WHEN 'charge' THEN a.tax_point",
+      "test": {
+        "files": ["test/postgres/ledger-tax-return.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "October GST return lines and PST summary, to the cent",
+          "expected": "a document is not dated on its journal entry"
+        },
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "a credit note counts in the period it is issued, not on its declared tax point",
+          "expected": "a credit note rewrote the period of the invoice it credits"
+        }
+      ]
+    },
+    {
+      "name": "tax-return-void-before-tax-point",
+      "claim": "A void whose entry precedes the declared tax point lands with its issue, never before it (fix A2).",
+      "file": "db/migrations/0138_ledger_tax_return.sql",
+      "original": "greatest(x.issue_day, coalesce(x.void_entry_day,",
+      "replacement": "coalesce(x.void_entry_day, greatest(x.issue_day,",
+      "test": {
+        "files": ["test/postgres/ledger-tax-return.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "a void dated before a declared tax point is never lost",
+          "expected": "a voided invoice stayed reported"
+        }
+      ]
+    },
+    {
+      "name": "tax-return-timing",
+      "claim": "The tie-out separates timing (listed per document) from the unexplained difference; timing never hides a real one (fix A3).",
+      "file": "db/migrations/0138_ledger_tax_return.sql",
+      "original": "coalesce(m.amount,0) AS timing",
+      "replacement": "0 AS timing",
+      "test": {
+        "files": ["test/postgres/ledger-tax-return.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "timing is listed per document and never hides a real difference",
+          "expected": "a timing difference hid a real one"
+        }
+      ]
+    },
+    {
+      "name": "tax-return-period-cap",
+      "claim": "The 20,000 cap counts the period's events, not the company's history (fix A4).",
+      "file": "db/migrations/0138_ledger_tax_return.sql",
+      "original": "(SELECT count(*) FROM events) > 20000",
+      "replacement": "(SELECT count(*) FROM platform.document_tax_assessments h WHERE h.company_id=company AND (h.tenant_id,h.environment_id)=(t,e) AND h.tax_point <= to_day) > 20000",
+      "test": {
+        "files": ["test/postgres/ledger-tax-return.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "the 20,000 cap counts the period, not the company history",
+          "expected": "the cap counted company history"
+        }
+      ]
+    },
+    {
+      "name": "tax-return-credit-sign",
+      "claim": "A credit-effect document counts negative.",
+      "file": "db/migrations/0138_ledger_tax_return.sql",
+      "original": "CASE x.effect WHEN 'charge' THEN 1 ELSE -1 END AS sign",
+      "replacement": "1 AS sign",
+      "test": {
+        "files": ["test/postgres/ledger-tax-return.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "October GST return lines and PST summary, to the cent",
+          "expected": "GST return lines include another company"
+        },
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "taxed postings reconcile to the ledger tax accounts",
+          "expected": "the summary does not tie to the ledger tax accounts"
+        },
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "an unposted document and a manual tax entry are flagged",
+          "expected": "an unposted document hid in the tie-out"
+        },
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "a credit note counts in the period it is issued, not on its declared tax point",
+          "expected": "the credit notes were not reported when issued"
+        }
+      ]
+    },
+    {
+      "name": "tax-return-recoverable-split",
+      "claim": "Input tax credits (line 106) take only the recoverable share; the rest is non-recoverable.",
+      "file": "db/migrations/0138_ledger_tax_return.sql",
+      "original": "ev.sign*c.recoverable AS recoverable",
+      "replacement": "ev.sign*c.tax AS recoverable",
+      "test": {
+        "files": ["test/postgres/ledger-tax-return.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "taxed postings reconcile to the ledger tax accounts",
+          "expected": "the summary does not tie to the ledger tax accounts"
+        },
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "exempt base, non-recoverable GST, MB RST, a second currency and an unposted void",
+          "expected": "September GST lines differ"
+        },
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "a registration back-dated over an unregistered purchase keeps it unregistered",
+          "expected": "a back-dated registration lost the unregistered input tax"
+        }
+      ]
+    },
+    {
+      "name": "tax-return-ledger-company",
+      "claim": "The ledger side of the tie-out reads only this company's entries.",
+      "file": "db/migrations/0138_ledger_tax_return.sql",
+      "original": "WHERE x.company_id=company AND",
+      "replacement": "WHERE company IS NOT NULL AND",
+      "test": {
+        "files": ["test/postgres/ledger-tax-return.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-tax-return.test.ts",
+          "name": "taxed postings reconcile to the ledger tax accounts",
+          "expected": "the summary does not tie to the ledger tax accounts"
         },
         {
           "file": "test/postgres/ledger-tax-return.test.ts",
