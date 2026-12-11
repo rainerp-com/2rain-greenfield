@@ -55,8 +55,9 @@ test('INV-BINS-1: the warehouse of a location is the nearest warehouse on its ch
   assert.equal(of('WH'), 'WH');
   assert.equal(of('A1'), 'WH');
   assert.equal(of('A1-S1'), 'WH');
-  assert.equal(of('B1'), 'WH-2');
-  assert.equal(of('WH-2'), 'WH-2');
+  const nearest = 'the warehouse of a location is not the nearest on its chain';
+  assert.equal(of('B1'), 'WH-2', nearest);
+  assert.equal(of('WH-2'), 'WH-2', nearest);
   assert.equal(of('YARD'), 'YARD');
   assert.equal(of('SHELF'), 'STORE');
   assert.equal(of('ORPHAN'), 'ORPHAN');

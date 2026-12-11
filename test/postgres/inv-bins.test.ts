@@ -294,6 +294,7 @@ test(
           // No warehouse on the chain: the store is the outermost location.
           ['STORE-1', 'STORE-1-C', '2', '2'],
         ]),
+        'stock by warehouse and bin is not exact to the unit',
       );
       // Stock by location is unchanged by bins: one row per location.
       assert.deepEqual(
@@ -388,6 +389,7 @@ test(
           ['CAL-WH', 'CAL-A1', '—'],
           ['CAL-WH', 'CAL-A1-S1', '—'],
         ]),
+        'a default bin outside its warehouse, or one of two for a warehouse, was used',
       );
       const second = [...twice.defaults.entries()].find(
         ([, row]) => row.Warehouse === 'CAL-WH' && row.Bin === 'CAL-A1',
@@ -414,6 +416,7 @@ test(
           ['NOR-WH', '—', '—'],
           ['STORE-1', 'STORE-1-C', '—'],
         ]),
+        'a default bin outside its warehouse, or one of two for a warehouse, was used',
       );
 
       // Put away 2.5 of CAL-WH's own stock: a posted transfer to CAL-B2.
@@ -504,8 +507,16 @@ test(
           )
         ).html.includes(`value="${ns}:action.item_put_away"`);
       assert.equal(await offered(rowAt('CAL-WH')), true);
-      assert.equal(await offered(pickRow[0]), false);
-      assert.equal(await offered(rowAt('NOR-WH')), false);
+      assert.equal(
+        await offered(pickRow[0]),
+        false,
+        'put away was offered where the stock already is',
+      );
+      assert.equal(
+        await offered(rowAt('NOR-WH')),
+        false,
+        'put away was offered to a bin outside its warehouse',
+      );
       // The whole warehouse still holds exactly 10.
       assert.deepEqual(
         view(afterPut.byBin, 'Warehouse', 'Bin', 'On hand', 'In warehouse')

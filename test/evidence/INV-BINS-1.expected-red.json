@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "INV-BINS-1",
+  "entries": [
+    {
+      "name": "inv-bins-warehouse-of-nearest",
+      "claim": "The warehouse of a location is the nearest warehouse on its chain of containing locations, never a location around that warehouse.",
+      "file": "packages/domain/src/location/warehouse-of.ts",
+      "original": "    if (current.typeId === warehouseType) return current.recordId;",
+      "replacement": "    if (current.typeId === warehouseType && current.parentId === null)\n      return current.recordId;",
+      "test": {
+        "files": ["test/unit/inv-bins.test.ts"],
+        "namePattern": "^INV-BINS-1: the warehouse of a location is the nearest warehouse on its chain, itself first$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inv-bins.test.ts",
+          "name": "INV-BINS-1: the warehouse of a location is the nearest warehouse on its chain, itself first",
+          "expected": "the warehouse of a location is not the nearest on its chain"
+        }
+      ]
+    },
+    {
+      "name": "inv-bins-warehouse-total",
+      "claim": "In warehouse adds, to the unit, every posted balance of the item and unit in the page's company whose location is in that warehouse -- not only the row's own location.",
+      "file": "packages/postgres-provider/src/stock-bin-read-model.ts",
+      "original": "      const at = warehouse(text(balance, 'posted_stock_balance_location_id'));",
+      "replacement": "      const at = text(balance, 'posted_stock_balance_location_id');",
+      "test": {
+        "files": ["test/postgres/inv-bins.test.ts"],
+        "namePattern": "^INV-BINS-1: stock reads by warehouse and bin to the unit; a warehouse without bins reads exactly as before; put away moves stock to the default bin with a posted transfer$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inv-bins.test.ts",
+          "name": "INV-BINS-1: stock reads by warehouse and bin to the unit; a warehouse without bins reads exactly as before; put away moves stock to the default bin with a posted transfer",
+          "expected": "stock by warehouse and bin is not exact to the unit"
+        }
+      ]
+    },
+    {
+      "name": "inv-bins-default-inside",
+      "claim": "A default bin that is not inside its warehouse is never used, so a put-away never moves stock out of the warehouse it is in.",
+      "file": "packages/postgres-provider/src/stock-bin-read-model.ts",
+      "original": "      if (inside === null || key(inside) !== at || key(bin) === at) continue;",
+      "replacement": "      if (inside === null || key(bin) === at) continue;",
+      "test": {
+        "files": ["test/postgres/inv-bins.test.ts"],
+        "namePattern": "^INV-BINS-1: stock reads by warehouse and bin to the unit; a warehouse without bins reads exactly as before; put away moves stock to the default bin with a posted transfer$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inv-bins.test.ts",
+          "name": "INV-BINS-1: stock reads by warehouse and bin to the unit; a warehouse without bins reads exactly as before; put away moves stock to the default bin with a posted transfer",
+          "expected": "a default bin outside its warehouse, or one of two for a warehouse, was used"
+        }
+      ]
+    },
+    {
+      "name": "inv-bins-default-ambiguous",
+      "claim": "Two live default bins for one item and warehouse name none there; the read never guesses between them.",
+      "file": "packages/postgres-provider/src/stock-bin-read-model.ts",
+      "original": "      if (candidates.length !== 1 || bin === undefined) continue;",
+      "replacement": "      if (candidates.length < 1 || bin === undefined) continue;",
+      "test": {
+        "files": ["test/postgres/inv-bins.test.ts"],
+        "namePattern": "^INV-BINS-1: stock reads by warehouse and bin to the unit; a warehouse without bins reads exactly as before; put away moves stock to the default bin with a posted transfer$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inv-bins.test.ts",
+          "name": "INV-BINS-1: stock reads by warehouse and bin to the unit; a warehouse without bins reads exactly as before; put away moves stock to the default bin with a posted transfer",
+          "expected": "a default bin outside its warehouse, or one of two for a warehouse, was used"
+        }
+      ]
+    },
+    {
+      "name": "inv-bins-put-away-in-place",
+      "claim": "Put away is not offered for stock already in its default bin (no transfer from a bin to itself).",
+      "file": "packages/postgres-provider/src/stock-bin-read-model.ts",
+      "original": "      bin === null || location === null || key(bin) === key(location)",
+      "replacement": "      bin === null || location === null",
+      "test": {
+        "files": ["test/postgres/inv-bins.test.ts"],
+        "namePattern": "^INV-BINS-1: stock reads by warehouse and bin to the unit; a warehouse without bins reads exactly as before; put away moves stock to the default bin with a posted transfer$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inv-bins.test.ts",
+          "name": "INV-BINS-1: stock reads by warehouse and bin to the unit; a warehouse without bins reads exactly as before; put away moves stock to the default bin with a posted transfer",
+          "expected": "put away was offered where the stock already is"
+        }
+      ]
+    }
+  ]
+}
