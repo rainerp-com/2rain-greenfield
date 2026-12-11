@@ -985,6 +985,7 @@ export function orderEntrySurfaces(
         field('bookkeeping_draft_memo', 'Memo', {
           presentation: { kind: 'multiline' },
         }),
+        field('bookkeeping_draft_reverse_on', 'Reverse on (optional)'),
       ],
       lineFields: [
         field('bookkeeping_draft_line_account_code', 'Account code'),

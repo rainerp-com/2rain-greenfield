@@ -476,7 +476,7 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
 CREATE FUNCTION platform.ledger_post_next_reversal() RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  due platform.ledger_scheduled_reversals; released uuid; closed date; entry uuid; refusal text; BEGIN
+  due platform.ledger_scheduled_reversals; released uuid; entry uuid; refusal text; BEGIN
   PERFORM north_star_internal.ledger_require_writer();
   IF t IS NULL OR e IS NULL THEN RAISE EXCEPTION 'ledger.companyUnavailable'; END IF;
   SELECT p.release_id INTO released FROM platform.active_release_pointers p
@@ -492,20 +492,15 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     ORDER BY r.reverse_on, r.company_id, r.original_entry_id
     LIMIT 1 FOR UPDATE OF r SKIP LOCKED;
   IF NOT FOUND THEN RETURN NULL; END IF;
-  SELECT c.closed_through INTO closed FROM platform.ledger_companies c
-    WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, due.company_id);
-  IF due.reverse_on <= closed THEN
-    refusal := 'ledger.closedBooks: ' || closed;
-  ELSE
-    <<mirror>> BEGIN
-      entry := north_star_internal.ledger_write_entry(released, due.company_id, 'reversal',
-        jsonb_build_object('civil', to_char(due.reverse_on, 'YYYY-MM-DD')), due.currency_code, NULL,
-        jsonb_build_object('reversesEntryId', due.original_entry_id), due.original_entry_id);
-    EXCEPTION WHEN raise_exception THEN
-      -- A close that won the company row after the read above, or any other named
-      -- ledger refusal: hold with the reason; nothing was written.
-      IF SQLERRM NOT LIKE 'ledger.%' THEN RAISE; END IF;
-      refusal := left(SQLERRM, 200); END; END IF;
+  -- The writer's closed-books refusal is the one check: a reversal due in a
+  -- closed date (or any other named ledger refusal) is held with the reason.
+  <<mirror>> BEGIN
+    entry := north_star_internal.ledger_write_entry(released, due.company_id, 'reversal',
+      jsonb_build_object('civil', to_char(due.reverse_on, 'YYYY-MM-DD')), due.currency_code, NULL,
+      jsonb_build_object('reversesEntryId', due.original_entry_id), due.original_entry_id);
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT LIKE 'ledger.%' THEN RAISE; END IF;
+    refusal := left(SQLERRM, 200); END;
   IF refusal IS NOT NULL THEN
     UPDATE platform.ledger_scheduled_reversals SET state = 'held', held_reason = refusal
       WHERE (tenant_id, environment_id, company_id, original_entry_id) = (t, e, due.company_id, due.original_entry_id);

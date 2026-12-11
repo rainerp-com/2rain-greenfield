@@ -10,8 +10,9 @@ import {
  * header states the entry's kind, currency, civil date and an optional memo;
  * each line its number, the account's code within the header's company, the
  * side and the amount as an exact number, which the ledger converts to whole
- * minor units of the currency (refusing anything else). The capability is the
- * ledger's own `general_ledger` name.
+ * minor units of the currency (refusing anything else). An optional header
+ * `reverseOn` date (REVERSE-1) schedules the entry's exact mirror for that
+ * later day. The capability is the ledger's own `general_ledger` name.
  */
 export const LEDGER_GENERAL_LEDGER_CAPABILITY =
   'northstar.ledger:capability.general_ledger' as const;
@@ -42,6 +43,12 @@ export const LEDGER_DOCUMENT_POSTING_ENGINE: DocumentPostingEngine =
         scope: 'header',
         valueClass: 'text',
         required: false,
+      }),
+      reverseOn: Object.freeze({
+        scope: 'header',
+        valueClass: 'calendarDate',
+        required: false,
+        omittable: true,
       }),
       number: Object.freeze({
         scope: 'line',

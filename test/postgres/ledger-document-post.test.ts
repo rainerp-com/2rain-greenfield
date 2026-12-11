@@ -5,6 +5,7 @@ import test from 'node:test';
 import pg, { type PoolClient } from 'pg';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { postDueReversals } from '../../packages/postgres-provider/src/ledger-scheduled-reversals.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
@@ -70,6 +71,11 @@ test(
         const issuer = new pg.Pool({
           ...c,
           user: 'north_star_approval_issuer',
+          max: 1,
+        });
+        const worker = new pg.Pool({
+          ...c,
+          user: 'north_star_workflow_worker',
           max: 1,
         });
         try {
@@ -269,6 +275,7 @@ test(
           const draftOf = async (
             company: string,
             lines: readonly Line[] = balanced,
+            header: Readonly<Record<string, string>> = {},
           ) => {
             const draft = randomUUID();
             ok(
@@ -283,6 +290,7 @@ test(
                   [field('bookkeeping_draft_currency')]: 'CAD',
                   [field('bookkeeping_draft_date')]: '2026-03-01',
                   [field('bookkeeping_draft_memo')]: 'Owner investment',
+                  ...header,
                 },
               }),
               'a journal draft was not created',
@@ -874,6 +882,266 @@ test(
             },
           );
 
+          // REVERSE-1: a journal with a reverse-on date; the worker posts its
+          // exact mirror once on that date, never into a closed date.
+          const scope = { tenant_id: tenant, environment_id: environment };
+          const reversingLines: readonly Line[] = [
+            { code: '1000', side: 'debit', amount: '70.25' },
+            { code: '1000', side: 'debit', amount: '30' },
+            { code: '3000', side: 'credit', amount: '100.25' },
+          ];
+          const postReversing = async (date: string, reverseOn: string) => {
+            const draft = await draftOf(COMPANY, reversingLines, {
+              [field('bookkeeping_draft_date')]: date,
+              [field('bookkeeping_draft_reverse_on')]: reverseOn,
+            });
+            await ready(draft);
+            const outcome = await viaGateway('bookkeeping_draft_post', {
+              recordId: draft,
+              expectedRevision: await revisionOf(draft),
+            });
+            return { draft, outcome };
+          };
+          /** The original and its reversal, line by line, in the journal. */
+          const journalOf = async (draft: string) =>
+            (
+              await pool.query<{
+                kind: string;
+                date: string;
+                lines: string;
+                reverses: boolean;
+              }>(
+                `SELECT x.entry_kind AS kind, to_char(x.accounting_date,'YYYY-MM-DD') AS date,
+                        string_agg(a.account_code || l.side || l.amount::text, ',' ORDER BY l.line_number) AS lines,
+                        x.reverses_entry_id IS NOT NULL AS reverses
+                   FROM platform.ledger_entries x
+                   JOIN platform.ledger_lines l USING (tenant_id, environment_id, entry_id)
+                   JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) =
+                     (l.tenant_id, l.environment_id, l.company_id, l.account_id)
+                  WHERE (x.tenant_id, x.environment_id) = ($1,$2)
+                    AND (x.record_id = $3 OR x.reverses_entry_id IN (SELECT o.entry_id FROM platform.ledger_entries o
+                      WHERE (o.tenant_id, o.environment_id, o.record_id) = ($1,$2,$3)))
+                  GROUP BY x.entry_id, x.entry_kind, x.accounting_date, x.reverses_entry_id, x.entry_number
+                  ORDER BY x.entry_number`,
+                [tenant, environment, draft],
+              )
+            ).rows;
+          const obligationOf = async (draft: string) =>
+            (
+              await pool.query<{ state: string; reason: string | null }>(
+                `SELECT r.state, r.held_reason AS reason FROM platform.ledger_scheduled_reversals r
+                   JOIN platform.ledger_entries o ON (o.tenant_id, o.environment_id, o.entry_id) =
+                     (r.tenant_id, r.environment_id, r.original_entry_id)
+                  WHERE (o.tenant_id, o.environment_id, o.record_id) = ($1,$2,$3)`,
+                [tenant, environment, draft],
+              )
+            ).rows;
+          const closeThrough = (day: string | null) =>
+            pool.query(
+              'UPDATE platform.ledger_companies SET closed_through = $4 WHERE (tenant_id, environment_id, company_id) = ($1,$2,$3)',
+              [tenant, environment, COMPANY, day],
+            );
+          /** Work as the definer owner in one transaction, rolled back. */
+          const asOwner = async <T>(
+            work: (client: PoolClient) => Promise<T>,
+          ) => {
+            const client = await pool.connect();
+            try {
+              await client.query('BEGIN');
+              await client.query(
+                "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+                [tenant, environment],
+              );
+              return await work(client);
+            } finally {
+              await client.query('ROLLBACK');
+              client.release();
+            }
+          };
+          const writeAsOwner = (sql: string, values: unknown[]) =>
+            asOwner((client) => settled(client.query(sql, values)));
+
+          await t.test(
+            'a journal with a reverse-on date posts its exact mirror once, on that date, through the worker',
+            async () => {
+              const { draft, outcome } = await postReversing(
+                '2026-03-31',
+                '2026-04-01',
+              );
+              ok(outcome, 'the reversing journal was not posted');
+              assert.deepEqual(
+                await obligationOf(draft),
+                [{ state: 'due', reason: null }],
+                'the post did not schedule its reversal in the same transaction',
+              );
+              const first = await postDueReversals(worker, scope);
+              const second = await postDueReversals(worker, scope);
+              assert.deepEqual(
+                [first.map((o) => o.state), second.length],
+                [['posted'], 0],
+                'two worker runs did not post exactly one reversal',
+              );
+              assert.deepEqual(
+                await journalOf(draft),
+                [
+                  {
+                    kind: 'manual',
+                    date: '2026-03-31',
+                    lines: '1000D7025,1000D3000,3000C10025',
+                    reverses: false,
+                  },
+                  {
+                    kind: 'reversal',
+                    date: '2026-04-01',
+                    lines: '1000C7025,1000C3000,3000D10025',
+                    reverses: true,
+                  },
+                ],
+                'the reversal is not the exact mirror of the original on its date',
+              );
+              assert.deepEqual(await obligationOf(draft), [
+                { state: 'posted', reason: null },
+              ]);
+            },
+          );
+
+          await t.test(
+            'a reverse-on date not after the journal date is refused at post',
+            async () => {
+              const { draft, outcome } = await postReversing(
+                '2026-03-31',
+                '2026-03-31',
+              );
+              assert.match(
+                outcome,
+                /ledger\.reverseOnNotAfter/u,
+                `a same-day reversal was scheduled: ${outcome}`,
+              );
+              assert.deepEqual(await journalOf(draft), []);
+            },
+          );
+
+          await t.test(
+            'a reversal due in a closed date is held, not posted, and posts once the date is reopened',
+            async () => {
+              const { draft, outcome } = await postReversing(
+                '2026-04-30',
+                '2026-05-01',
+              );
+              ok(outcome, 'the reversing journal was not posted');
+              try {
+                await closeThrough('2026-05-31');
+                const held = await postDueReversals(worker, scope);
+                assert.deepEqual(
+                  held.map((o) => o.state),
+                  ['held'],
+                  'a reversal due in a closed date was not held',
+                );
+                assert.deepEqual(
+                  (await journalOf(draft)).map((e) => e.kind),
+                  ['manual'],
+                  'a reversal posted into a closed date',
+                );
+                assert.deepEqual(await obligationOf(draft), [
+                  { state: 'held', reason: 'ledger.closedBooks: 2026-05-31' },
+                ]);
+                assert.equal((await postDueReversals(worker, scope)).length, 0);
+                await closeThrough('2026-04-30');
+                const posted = await postDueReversals(worker, scope);
+                assert.deepEqual(
+                  posted.map((o) => o.state),
+                  ['posted'],
+                );
+                assert.deepEqual(
+                  (await journalOf(draft)).map((e) => [e.kind, e.date]),
+                  [
+                    ['manual', '2026-04-30'],
+                    ['reversal', '2026-05-01'],
+                  ],
+                );
+              } finally {
+                await closeThrough(null);
+              }
+            },
+          );
+
+          await t.test(
+            'the writer posts a reversal only from its obligation, only of a manual entry, and at most once',
+            async () => {
+              const { draft, outcome } = await postReversing(
+                '2026-06-30',
+                '2099-07-01',
+              );
+              ok(outcome, 'the reversing journal was not posted');
+              const { release } = await pointer();
+              const [original] = (
+                await pool.query<{ id: string }>(
+                  `SELECT entry_id::text AS id FROM platform.ledger_entries
+                    WHERE (tenant_id, environment_id, record_id) = ($1,$2,$3)`,
+                  [tenant, environment, draft],
+                )
+              ).rows;
+              const reverse = (entry: string, day: string) =>
+                writeAsOwner(
+                  `SELECT north_star_internal.ledger_write_entry($1,$2,'reversal',jsonb_build_object('civil',$3::text),
+                     'CAD',NULL,'{}'::jsonb,$4)`,
+                  [release, COMPANY, day, entry],
+                );
+              assert.match(
+                await reverse(original!.id, '2026-07-01'),
+                /ledger\.reversalUnscheduled/u,
+                'a reversal posted on a day no obligation names',
+              );
+              // An opening entry with a forged obligation is still refused.
+              const ofOpening = await asOwner(async (client) => {
+                const { id } = (
+                  await client.query<{ id: string }>(
+                    `SELECT north_star_internal.ledger_write_entry($1,$2,'opening',jsonb_build_object('civil','2025-12-31'),'CAD',
+                     (SELECT jsonb_agg(jsonb_build_object('accountId',a.account_id,'side',
+                        CASE a.account_code WHEN '1000' THEN 'D' ELSE 'C' END,'amount',5) ORDER BY a.account_code)
+                        FROM platform.ledger_accounts a WHERE (a.tenant_id,a.environment_id,a.company_id)=($3,$4,$2)
+                          AND a.account_code IN ('1000','3000')),
+                     jsonb_build_object('operationReceiptId',gen_random_uuid(),'entryOrdinal',1),NULL)::text AS id`,
+                    [release, COMPANY, tenant, environment],
+                  )
+                ).rows[0]!;
+                await client.query(
+                  `SELECT set_config('north_star.ledger_entry_written','',true)`,
+                );
+                await client.query(
+                  `INSERT INTO platform.ledger_scheduled_reversals (tenant_id, environment_id, company_id,
+                     original_entry_id, currency_code, reverse_on, state) VALUES ($1,$2,$3,$4,'CAD','2026-01-02','due')`,
+                  [tenant, environment, COMPANY, id],
+                );
+                return settled(
+                  client.query(
+                    `SELECT north_star_internal.ledger_write_entry($1,$2,'reversal',jsonb_build_object('civil','2026-01-02'),
+                       'CAD',NULL,'{}'::jsonb,$3)`,
+                    [release, COMPANY, id],
+                  ),
+                );
+              });
+              assert.match(
+                ofOpening,
+                /ledger\.reversalOriginalRefused/u,
+                `an opening entry was reversed: ${ofOpening}`,
+              );
+              // A second reversal of one original is refused by the journal itself.
+              const twice = await writeAsOwner(
+                `INSERT INTO platform.ledger_entries (tenant_id, environment_id, entry_id, company_id, currency_code,
+                   accounting_date, recorded_at, entry_kind, entry_number, inputs_digest, reverses_entry_id)
+                 SELECT $1,$2,gen_random_uuid(),$3,'CAD','2099-07-01',now(),'reversal',1000000 + n, repeat('0',64),$4
+                   FROM generate_series(1,2) n`,
+                [tenant, environment, COMPANY, original!.id],
+              );
+              assert.match(
+                twice,
+                /ledger_entries_reversal_key/u,
+                'the journal admitted two reversals of one original',
+              );
+            },
+          );
+
           await t.test(
             'only north_star_runtime executes the post and the draft company read',
             async () => {
@@ -905,6 +1173,7 @@ test(
         } finally {
           await runtime.end();
           await issuer.end();
+          await worker.end();
           await app.close();
         }
       },
