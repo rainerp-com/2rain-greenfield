@@ -79,7 +79,7 @@
       "claim": "Claim 6 (I3): every hop of the explosion stays in the list's stored company; another company's list under the same record ID is never counted.",
       "file": "packages/postgres-provider/src/structure-read.ts",
       "original": "          AND s.${storage.company(list)} = $1::uuid\n          AND s.${storage.archived(list)} IS NULL",
-      "replacement": "          AND s.${storage.archived(list)} IS NULL",
+      "replacement": "          AND (s.${storage.company(list)} = $1::uuid OR $1::uuid IS NOT NULL)\n          AND s.${storage.archived(list)} IS NULL",
       "test": {
         "files": ["test/postgres/structure.test.ts"],
         "namePattern": "^BOM-3a: lines can contain another list, and a list never contains itself$"
