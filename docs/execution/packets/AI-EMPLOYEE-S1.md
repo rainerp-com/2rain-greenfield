@@ -38,7 +38,8 @@ kept. Demo-only until sign-in closes. PR #265. Review: `docs/execution/reviews/A
 `test/evidence/AI-EMPLOYEE-S1.expected-red.json`, 18 entries (CLASSIFIED 680 → 695): own settings, no policy write, never a
 person, names the person, off switch (issuance, write), tenant isolation, intersection, settings decide asking; fix round:
 requester is the person, no staff decision authority, no retry decider, no approval decider, mixed plan asks, never anyone's
-person, stop waits for a write, issuance company, ended issuance. Local run: (pending).
+person, stop waits for a write, issuance company, ended issuance. Local run on `0cc1bc7a8` (local
+PostgreSQL 16): `expected-red: OK (18 expected red(s) reproduced and restored)`.
 
 ## Gates
 
