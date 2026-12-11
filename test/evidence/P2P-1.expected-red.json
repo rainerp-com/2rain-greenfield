@@ -81,7 +81,7 @@
         {
           "file": "test/unit/match-variance.test.ts",
           "name": "an expected unit of 0 holds any charge, even with every limit off; free and charged free pass",
-          "expected": "free goods were charged without a hold"
+          "expected": "expectedZero"
         },
         {
           "file": "test/unit/match-variance.test.ts",
