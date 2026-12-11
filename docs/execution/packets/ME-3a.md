@@ -61,6 +61,7 @@ Inherited: 28 controls retargeted to 0141 (BUILT round, 28/28 red); not re-run i
    and Ops posts with four review columns; void zeroes every bucket; foreign, archived and denied tags refuse alike.
 
 ## Filed
+- TRAIN-7: the live writer is 0146 (INV-BOOKS-RECEIVE), re-cut from 0145; writer-line controls target 0146; items 7-9 claims state the second refusal.
 - ME-4: department/class P&L inquiry; Customize declaration of a kind; location preset binding the first-party family.
 
 ```record-claim

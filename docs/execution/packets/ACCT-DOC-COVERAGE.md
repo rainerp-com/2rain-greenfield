@@ -73,6 +73,7 @@ posting rule (not counted) and a zero receipt (shown as `zeroTotal`, not missing
 - Mount round (finding 5): carry the declared document date on the catalog item and prefer it over the issue day.
 - Mount round (finding 7): name an archived record to a reader holding its type's read grant (0106 requires `archived_at IS NULL`).
 - Later performance packet: the scan is still per company and type; a date index would bound it.
+- Mount round (ruling 13-14, TRAIN-7): more than 10 000 issued records with neither a document date nor an issue grant answer `narrow` for every window; salt the cursor hash with a per-tenant secret.
 
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"ACCT-DOC-COVERAGE","base":"5ea65f0fd7e49eeb23b5e5fc263450df9d069964","head":"2fcdc1f118d6159ee2dc3523349f4887990e100c","changedPaths":["db/migrations/0147_ledger_posting_coverage.sql","db/schema.snapshot.json","package.json","packages/postgres-provider/src/ledger-posting-coverage.ts","test/architecture/expected-red-live-target.test.ts","test/architecture/repository-hygiene.test.ts","test/evidence/ACCT-DOC-COVERAGE.expected-red.json","test/helpers/reachability-producers.ts","test/postgres/ledger-posting-coverage.test.ts","test/unit/ledger-posting-coverage.test.ts"],"symbols":[{"path":"packages/postgres-provider/src/ledger-posting-coverage.ts","name":"readPostingCoverage"},{"path":"packages/postgres-provider/src/ledger-posting-coverage.ts","name":"POSTING_COVERAGE_MISSING_REASONS"}]}
