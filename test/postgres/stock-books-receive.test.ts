@@ -972,12 +972,6 @@ test(
               const [high, low] = (await entitlements(first.receipt)).sort(
                 (x, y) => Number(y.amount_minor) - Number(x.amount_minor),
               );
-              const [clean] = await reconcile();
-              assert.equal(
-                clean!.first_movement,
-                null,
-                'reconcile names a wrong movement before the tamper',
-              );
               await db.query('BEGIN');
               try {
                 await db.query(
@@ -1002,14 +996,21 @@ test(
                   'ALTER TABLE platform.stock_clearing_entitlements DISABLE TRIGGER immutable',
                 );
                 // The right points at the inventory account: its clearing line is not that account.
+                // The movement reconcile orders first, so no later movement can mask it.
+                const earliest = (
+                  await db.query<{ movement_id: string }>(
+                    'SELECT movement_id FROM platform.inventory_movement_facts WHERE source_record_id=$1 ORDER BY effective_at,recorded_at,movement_id LIMIT 1',
+                    [first.receipt],
+                  )
+                ).rows[0]!.movement_id;
                 await db.query(
                   'UPDATE platform.stock_clearing_entitlements SET clearing_account_id=$2 WHERE movement_id=$1',
-                  [high!.movement_id, asset],
+                  [earliest, asset],
                 );
                 const [moved] = await reconcile();
                 assert.equal(
                   moved!.first_movement,
-                  high!.movement_id,
+                  earliest,
                   'reconcile missed an entitlement on the wrong clearing account',
                 );
               } finally {

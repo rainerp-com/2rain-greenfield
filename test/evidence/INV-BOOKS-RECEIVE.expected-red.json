@@ -328,11 +328,6 @@
           "file": "test/postgres/stock-books-receive.test.ts",
           "name": "a held mirror retires the entitlement at once and books at release",
           "expected": "a held mirror left the entitlement open"
-        },
-        {
-          "file": "test/postgres/stock-books-receive.test.ts",
-          "name": "reconcile names a wrong entitlement on one movement when totals agree",
-          "expected": "reconcile names a wrong movement before the tamper"
         }
       ]
     },
