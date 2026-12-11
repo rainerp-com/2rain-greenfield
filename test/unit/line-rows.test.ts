@@ -332,7 +332,8 @@ test('a line link compiles through Customize and the serving binary reads the re
     form.documentEditor.lineRelations.map((value: Json) => value.fieldId),
     [ASSET_LINK, ITEM_LINK],
   );
-  // A later link on the published lines is refused before it is applied.
+  // FAB-GAPS-2: a later link on the published lines follows the record-type
+  // rule: a required one is refused before it is applied...
   const later = await compileInSandbox({
     acknowledgement,
     base: authored,
@@ -341,8 +342,19 @@ test('a line link compiles through Customize and the serving binary reads the re
   });
   assert.equal(
     later.status === 'unsupported' && later.missingCapability,
-    'links on a published record type',
+    'a required link on a published record type',
   );
+  // ...and an optional one compiles.
+  const optional = await compileInSandbox({
+    acknowledgement,
+    base: authored,
+    chain: [
+      change(asset(), job(), tasks),
+      patch({ ...assetLink, required: false }),
+    ],
+    tip: serializeRelease(tip.application),
+  });
+  assert.equal(optional.status, 'compiled', JSON.stringify(optional));
 });
 
 // ---------------------------------------------------------------- G7

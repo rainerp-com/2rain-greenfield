@@ -9,7 +9,9 @@ import {
 } from './staff-protocol.js';
 import {
   parseContactChoice,
+  parseReviewedConsent,
   type ContactIdentity,
+  type ReviewedConsent,
   type StaffContactChoice,
 } from './contact-identity.js';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -68,6 +70,8 @@ type Action =
 interface Intent {
   action: Action;
   contactChoice?: StaffContactChoice;
+  /** S2: the consent shown at review; chooses C13 or C13g only. */
+  reviewedConsent?: ReviewedConsent;
   requestId?: string;
   deadline?: number;
   decision?: DecisionSelection;
@@ -106,6 +110,12 @@ function selection(input: Record<string, unknown>): DecisionSelection {
     targets: targets as string[],
   };
 }
+function reviewedConsentOf(value: unknown): {
+  reviewedConsent?: ReviewedConsent;
+} {
+  const reviewedConsent = parseReviewedConsent(value);
+  return reviewedConsent ? { reviewedConsent } : {};
+}
 function intentFrom(input: Record<string, unknown>): Intent {
   switch (input.action) {
     case 'contact':
@@ -125,6 +135,7 @@ function intentFrom(input: Record<string, unknown>): Intent {
         contactChoice: parseContactChoice(input.choice),
         reviewed: input.reviewed,
         deadline: input.deadline,
+        ...reviewedConsentOf(input.consent),
       };
     case 'decision':
       check(
@@ -787,6 +798,7 @@ export class StaffIdentity {
             tx.intent.deadline,
             tx.intent.reviewed,
             tx.intent.requestId,
+            tx.intent.reviewedConsent,
           );
         }
         if (tx.intent.action === 'decision') {

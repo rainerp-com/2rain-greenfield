@@ -501,6 +501,17 @@ export function bindValidationAggregate(
   let valueType: FormulaValidationFieldType;
   let precision: number;
   let scale = 0;
+  // ROLLUPS-S1: a write of a grandchild locks its own parent, not this
+  // record, so a rule here could read a total about to change.
+  if (
+    declaration.aggregandFieldId !== undefined &&
+    aggregateDeclaration(
+      revision as Revision,
+      shape.childEntityId,
+      declaration.aggregandFieldId,
+    )
+  )
+    return 'A rule cannot read a total of totals yet: compare it on the page instead.';
   if (shape.operator === 'count') {
     valueType = { kind: 'integer' };
     precision = String(declaration.maximumLines).length;

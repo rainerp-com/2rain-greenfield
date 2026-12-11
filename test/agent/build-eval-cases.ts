@@ -3614,6 +3614,20 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
     arrangeLayout: noCase('No request orders, hides or relabels list columns.'),
     saveListView: noCase('No request saves a filtered or sorted list view.'),
     addMetricCard: noCase('No request adds a metric card to Today.'),
+    // DRAFTER-COVERAGE slice 1: scored offline by a scripted model over the
+    // release's invoice target (test/unit/document-template-draft.test.ts).
+    addDocumentTemplateRevision: {
+      since: '2026-12-10',
+      owner: 'DRAFTER-COVERAGE slice 2',
+      reason:
+        'Scored offline by a scripted model (create, then "show the payment terms on invoices"); a BUILD_CASES base needs a published template first and a capped live run, which slice 2 adds with the terms block.',
+    },
+    retireDocumentTemplate: {
+      since: '2026-12-10',
+      owner: 'DRAFTER-COVERAGE slice 2',
+      reason:
+        'Scored offline against a listed template; a BUILD_CASES base needs a published template first and a capped live run (slice 2).',
+    },
     addValidation: noCase(
       'V01-V04 are written (VALIDATION_FOLLOWUP_CASES) but not yet in BUILD_CASES.',
     ),

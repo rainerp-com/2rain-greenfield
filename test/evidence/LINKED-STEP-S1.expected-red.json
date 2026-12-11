@@ -60,8 +60,8 @@
       "name": "linked-step-reviewed-booking",
       "claim": "R1 (control 5): the live booking re-derived in the transaction must have the reviewed booking id, revision and outcome; a booking that changed after an already-out review is stale.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
-      "original": "      live.bookingId !== reviewed.bookingId ||\n      live.revision !== reviewed.bookingRevision ||\n      outcome !== reviewed.expect\n",
-      "replacement": "      outcome !== reviewed.expect\n",
+      "original": "      booking.bookingId !== reviewed.bookingId ||\n      booking.revision !== reviewed.bookingRevision ||\n      booking.outcome !== reviewed.expect\n",
+      "replacement": "      booking.outcome !== reviewed.expect\n",
       "test": {
         "files": ["test/postgres/linked-step.test.ts"],
         "namePattern": "^(?:T3c,\\ T10b:\\ reviewed\\ already\\ out,\\ then\\ the\\ booking\\ or\\ the\\ visit\\ changed\\ \\->\\ stale,\\ nothing\\ recorded)$"
@@ -178,7 +178,7 @@
         {
           "file": "test/unit/linked-step.test.ts",
           "name": "admission refuses each rule by its own sentence",
-          "expected": "cannot hand over a class booking"
+          "expected": "cannot hand over or return a class booking"
         }
       ]
     },
