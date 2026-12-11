@@ -1,6 +1,6 @@
 # COMPILE-PERF-1 — faster isolated Customize compile (no limit raised)
 
-Status: CI RUNNING
+Status: STOP — full run 48713574897 is red only in the repo-wide secret scan (gitleaks: 2 leaks over all branches; main run 48713148620 fails the same job), plus its two dependants (reachability, CI gate); every test job is green. Code already on main via TRAIN-2 (b52d7e13). Needs a repository-level gitleaks fix.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48713574897
 Behavioral · lands ahead of feature PRs · no Critical path, no migration, no rung · 90 s wall clock and 1 GB heap unchanged.
 
@@ -31,6 +31,7 @@ Not the cause: chain replay is per prefix by protocol (not an extra n²); releas
 | discovery 48 / 49 / 50 (local, inside `test:unit`) | — | 29.8 / 59.7 / 22.8 s (51: 2.9 s) |
 | discovery 48 / 49 / 50 (CI Unit tests) | 90.1 killed / 90.1 killed / 63.7 s (run 48574131861, main + #230) | 52.1 / 109.4 (two compiles) / 30.6 s; 51: 4.4 s (run 48608187791, main) |
 | same, after merging main with #230 (CI) | 90.1 killed / 90.1 killed / 63.7 s (as above) | 47.1 / 87.7 (two compiles) / 27.1 s; 51: 3.6 s (run 48654134461) |
+| after merging main with #270 (CI; the Return probe now compiles, so 49 is that probe and 50 is billing) | — | 48: 54.0 s; Return probe 56.3 s; billing 101.1 s (two compiles); 51: 4.4 s (run 48713574897) |
 
 ## Byte-identity proof
 - Full chain, every step: per-step JSON digest of the sandbox answer on origin/main `5fd43e95…` = this branch `5fd43e95…` (same request bytes; the v8 answer digest was equal too before entry sharing, which changes only object identity).
