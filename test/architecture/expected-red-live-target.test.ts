@@ -808,21 +808,19 @@ export function repositoryClassified(): number {
 }
 
 /** Classified migration-targeted entries on this tip. */
-const CLASSIFIED = 699;
+const CLASSIFIED = 717;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
- * round 1): 6 GRANT, 6 DO-block dynamic SQL, 3 INSERT seed rows, 2 UPDATE
- * backfill rows, 1 ALTER FUNCTION, 3 unnamed constraints (an unnamed FOREIGN
- * KEY, an unnamed ADD EXCLUDE, an unnamed UNIQUE).
+ * round 1): 6 GRANT, 6 DO-block dynamic SQL, 3 INSERT seed rows, 1 ALTER
+ * FUNCTION, 3 unnamed constraints (an unnamed FOREIGN KEY, an unnamed ADD
+ * EXCLUDE, an unnamed UNIQUE).
  */
 const PINNED_UNCLASSIFIED = [
   'booking-class-outage-overlap', // unnamed ADD EXCLUDE (0088 booking_commitments)
   'calendar-backfill-verbatim', // INSERT seed (0073 backfill)
   'g12-company', // unnamed FOREIGN KEY (0083 open_item_post_dispositions)
   'g12-s2-company-account', // unnamed FOREIGN KEY (0090 ledger_account_bindings)
-  'home-currency-backfill-never-guesses', // UPDATE backfill (0141 home_currency); nothing later re-runs it
-  'home-currency-source-backfill', // UPDATE backfill (0141 home_currency_source); nothing later re-runs it
   'ledger-balanced-definer', // ALTER FUNCTION ... SECURITY DEFINER (0074)
   'ledger-chart-execute', // GRANT (0074)
   'ledger-core-role-pin', // INSERT seed (0071)
