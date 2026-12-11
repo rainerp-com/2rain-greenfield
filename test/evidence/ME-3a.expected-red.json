@@ -77,7 +77,7 @@
     },
     {
       "name": "me3a-x21-bytes",
-      "claim": "A cost-object-only line keeps X21's legs, digest and set; a line keeps every declared kind.",
+      "claim": "A line keeps every declared kind (a cost object is never filed as a dimension). TRAIN-7: the merged writer's digest is ledger_entry_digest over the input lines, so this mutation of the accepted copy no longer changes the X21 digest or set; that subtest stays green under it (measured).",
       "file": "db/migrations/0146_stock_books_receive.sql",
       "original": "CASE WHEN line ? 'costObject' THEN jsonb_build_object('costObject',line->'costObject') ELSE '{}'::jsonb END ||",
       "replacement": "CASE WHEN line ? 'costObject' THEN jsonb_build_object('dimensions',jsonb_build_array(line->'costObject')) ELSE '{}'::jsonb END ||",
@@ -89,11 +89,6 @@
           "file": "test/postgres/ledger-dimensions.test.ts",
           "name": "a three-kind manual journal stores one sorted set per line",
           "expected": "a line lost a declared kind"
-        },
-        {
-          "file": "test/postgres/ledger-dimensions.test.ts",
-          "name": "untagged and cost-object-only postings keep the X21 bytes",
-          "expected": "single-company digest changed"
         },
         {
           "file": "test/postgres/ledger-dimensions.test.ts",
