@@ -423,6 +423,79 @@ test(
           ];
 
           await t.test(
+            'TRAIN-7: the merged writer posts a dimension and signs it through ledger_entry_digest',
+            async () => {
+              // ME-3a (0147) and INV-BOOKS-RECEIVE (0148) both replaced the
+              // writer from 0103; 0148 is re-cut from 0147. One post through
+              // the live writer exercises both: the dimension member reaches
+              // the 5-argument ledger_dimension_target_sql read and interns a
+              // set, and the stored digest is the one shared derivation,
+              // ledger_entry_digest, with the dimension inside it.
+              const provenance = {
+                operationReceiptId: randomUUID(),
+                entryOrdinal: 1,
+              };
+              const lines = tagged([member('class', CLASS, retail)]);
+              const posted = await write(
+                client,
+                'ledger_write_entry',
+                lines,
+                false,
+                provenance,
+              );
+              assert.equal(
+                posted.status,
+                'admitted',
+                'the merged writer refused a dimension',
+              );
+              assert.ok(
+                posted.sets?.[0],
+                'the merged writer stored no dimension set for the tagged line',
+              );
+              const shared = async (with_: readonly unknown[]) =>
+                (
+                  await client.query<{ d: string }>(
+                    `SELECT north_star_internal.ledger_entry_digest($1,'manual','CAD','2026-03-01',$2::jsonb,$3::jsonb) AS d`,
+                    [COMPANY, JSON.stringify(with_), provenance],
+                  )
+                ).rows[0]!.d;
+              assert.equal(
+                posted.digest,
+                await shared(lines),
+                'the merged writer signed without ledger_entry_digest',
+              );
+              assert.notEqual(
+                posted.digest,
+                await shared(
+                  lines.map((line) =>
+                    Object.fromEntries(
+                      Object.entries(line).filter(
+                        ([key]) => key !== 'dimensions',
+                      ),
+                    ),
+                  ),
+                ),
+                'the merged digest left out the dimensions',
+              );
+              const live = (
+                await client.query<{ body: string }>(
+                  "SELECT pg_get_functiondef('north_star_internal.ledger_write_entry'::regproc) AS body",
+                )
+              ).rows[0]!.body;
+              assert.match(
+                live,
+                /ledger_dimension_target_sql\(dimension_catalog,storage,company,member->>'dimensionId',member->>'entityId'\)/u,
+                'the live writer lost the 5-argument dimension target call',
+              );
+              assert.match(
+                live,
+                /digest := north_star_internal\.ledger_entry_digest\(company, kind, currency, entry_day, lines, provenance\)/u,
+                'the live writer lost the ledger_entry_digest call',
+              );
+            },
+          );
+
+          await t.test(
             'untagged and cost-object-only postings keep the X21 bytes',
             async () => {
               await client.query(x21Writer());

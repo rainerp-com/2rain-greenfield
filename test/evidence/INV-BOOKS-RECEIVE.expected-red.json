@@ -425,6 +425,60 @@
           "expected": "the writer digest changed"
         }
       ]
+    },
+    {
+      "name": "train7-digest-dimensions",
+      "claim": "TRAIN-7 hand-merge: ledger_entry_digest normalises ME-3a's dimensions as 0147's inline digest did, so a dimensioned entry's digest is not the digest of the same lines untagged.",
+      "file": "db/migrations/0148_stock_books_receive.sql",
+      "original": "        CASE WHEN x.l ? 'dimensions' THEN jsonb_build_object('dimensions',x.l->'dimensions') ELSE '{}'::jsonb END ORDER BY x.n)",
+      "replacement": "        '{}'::jsonb ORDER BY x.n)",
+      "test": {
+        "files": ["test/postgres/ledger-dimensions.test.ts"],
+        "namePattern": "^TRAIN-7: the merged writer posts a dimension"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-dimensions.test.ts",
+          "name": "TRAIN-7: the merged writer posts a dimension and signs it through ledger_entry_digest",
+          "expected": "the merged digest left out the dimensions"
+        }
+      ]
+    },
+    {
+      "name": "train7-writer-digest-call",
+      "claim": "TRAIN-7 hand-merge: the merged writer signs with ledger_entry_digest (INV-BOOKS-RECEIVE), not ME-3a's inline digest; taking ME-3a's side alone would drop it.",
+      "file": "db/migrations/0148_stock_books_receive.sql",
+      "original": "  -- IDs and amounts only: labels never enter the digest. One derivation, shared with every claim issuer.\n  digest := north_star_internal.ledger_entry_digest(company, kind, currency, entry_day, lines, provenance);",
+      "replacement": "  -- IDs and amounts only: labels never enter the digest.\n  digest := encode(sha256(convert_to(jsonb_build_object('company', company, 'kind', kind, 'currency', currency,\n    'accountingDate', to_char(entry_day, 'YYYY-MM-DD'), 'lines', accepted,\n    'provenance', coalesce(provenance, '{}'))::text, 'UTF8')), 'hex');",
+      "test": {
+        "files": ["test/postgres/ledger-dimensions.test.ts"],
+        "namePattern": "^TRAIN-7: the merged writer posts a dimension"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-dimensions.test.ts",
+          "name": "TRAIN-7: the merged writer posts a dimension and signs it through ledger_entry_digest",
+          "expected": "the live writer lost the ledger_entry_digest call"
+        }
+      ]
+    },
+    {
+      "name": "train7-dimension-target-arity",
+      "claim": "TRAIN-7 hand-merge: the merged writer makes ME-3a's 5-argument ledger_dimension_target_sql call; the old 4-argument call installs but refuses every tagged post.",
+      "file": "db/migrations/0148_stock_books_receive.sql",
+      "original": "target_sql := north_star_internal.ledger_dimension_target_sql(dimension_catalog,storage,company,member->>'dimensionId',member->>'entityId');",
+      "replacement": "target_sql := north_star_internal.ledger_dimension_target_sql(dimension_catalog,storage,company,member->>'entityId');",
+      "test": {
+        "files": ["test/postgres/ledger-dimensions.test.ts"],
+        "namePattern": "^TRAIN-7: the merged writer posts a dimension"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-dimensions.test.ts",
+          "name": "TRAIN-7: the merged writer posts a dimension and signs it through ledger_entry_digest",
+          "expected": "the merged writer refused a dimension"
+        }
+      ]
     }
   ]
 }
