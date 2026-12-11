@@ -207,11 +207,11 @@ export function withoutCompanyOperands<T>(args: T): T {
 }
 
 /**
- * ME-2a (review finding 3): a grouped report decides its source list with the
+ * ME-2a (review finding 3): a grouped report decides its underlying list with the
  * report's company as the operand. The company master declares no company
  * scope and its rows are the companies themselves, so that operand would turn
  * the global grant its list needs into a grant in one company and the report
- * would read every company. It is refused as a report source by name.
+ * would read every company. It is refused as a grouped report's list by name.
  */
 export function reportSourceAdmitted(
   list: Pick<

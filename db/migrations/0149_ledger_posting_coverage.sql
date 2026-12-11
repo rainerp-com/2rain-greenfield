@@ -56,8 +56,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       WHERE h->>'entityId'=item->>'entityId' AND h ? 'legalEntity';
     -- A declared type the storage plan cannot place refuses the whole read.
     IF header IS NULL THEN RETURN NULL; END IF;
+    -- The posting document date is the open item's date field (dateFieldType, a date column; open-item.ts),
+    -- so it is read as stored: no conversion outside ledger_business_day.
     dated := CASE WHEN item#>>'{posting,documentDateFieldId}' IS NOT NULL THEN
-      format('h.%I::date',north_star_internal.ledger_bound_column(header,item#>>'{posting,documentDateFieldId}')) ELSE 'NULL::date' END; BEGIN
+      format('h.%I',north_star_internal.ledger_bound_column(header,item#>>'{posting,documentDateFieldId}')) ELSE 'NULL' END; BEGIN
     EXECUTE format($q$
       SELECT coalesce(jsonb_agg(jsonb_build_object('entity',$6::text,'record',r.record,'revision',r.revision,
         'number',r.number,'currency',r.currency,'day',r.day,'reason',r.reason)) FILTER (WHERE r.inside),'[]'),
