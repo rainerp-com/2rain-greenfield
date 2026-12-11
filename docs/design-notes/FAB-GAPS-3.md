@@ -1,275 +1,272 @@
 # FAB-GAPS-3 · Project planning with phases, built entirely in Customize, with the live roll-up
 
-Design note and slice plan only; no product code. Cloud lane, 2026-12-10. Base `origin/main` `aae9fe1a` (migration top
-`0137`). Packet record: `docs/execution/packets/FAB-GAPS-3-DESIGN.md`. Source of the gaps: the refused-rows table of
-`docs/execution/audits/FAB-PROJECT-GAPS.md` and the steps of `test/unit/fab-project-discovery.test.ts`, both on
-`origin/packet/FAB-GAPS-2`. Rule used throughout (owner): reuse a Customize block when one exists, otherwise add a
-**generic** block with a screen form and an AI drafter entry; never a fabrication screen; never hand-typed JSON.
+Design note and slice plan only; no product code. Cloud lane, 2026-12-10; **AMENDED 2026-12-11** by the design read
+(`docs/execution/reviews/FAB-GAPS-3-DESIGN-design-read.md`, BUILD WITH AMENDMENTS; amendments A1-A22 folded in place,
+index in §11). Base `origin/main` `aae9fe1a` (migration top `0137`). Record: `docs/execution/packets/FAB-GAPS-3-DESIGN.md`.
+Sources: `docs/execution/audits/FAB-PROJECT-GAPS.md` and `test/unit/fab-project-discovery.test.ts` on
+`origin/packet/FAB-GAPS-2` (not on main). Owner rule: reuse a Customize block, else one **generic** block with a screen
+form and an AI drafter entry; never a fabrication screen; never hand-typed JSON.
 
 ## 0. In plain words (for the owner)
 
-A shop owner can already build a Project, its Phases (each a record of its own), materials per phase, planned hours,
-change orders, bays and a clock-in on each phase. What breaks is **putting them together**: the moment people can clock
-in on a phase, every project total stops working, and there is no "actual hours", no "actual material cost", no "only
-approved change orders" and no time-and-materials invoice.
+You can already build a Project, Phases (each a record of its own), materials per phase, planned hours, change orders,
+bays and a clock-in on each phase. What breaks is **putting them together**: once people can clock in on a phase, every
+project total stops working, and there is no "actual hours", no "actual material cost", no "only approved change
+orders" and no time-and-materials invoice. Six generic pieces fix that, in the order you would hit them:
 
-This note fixes that with **six generic pieces**, in the order you would hit them:
+1. **Totals keep working beside a time clock or work log** (F1): the system will ask "does this feature create the
+   records being counted?" instead of treating the whole app as server-written. A clock does not.
+2. **A total of only the records in chosen stages** (F2): "approved change orders", "phases done".
+3. **Phases stay records, never lines inside lines** (F3): the form and the assistant steer you to Phase as its own
+   record, which already has stages, clock-in, bays, materials and totals.
+4. **Actual hours** (F4) per phase and project, beside planned, with *hours left* and *% of plan*.
+5. **Actual material cost** (F5, F6): parts taken from stock carry their cost; quantity shows to everyone who sees the
+   slips, **cost only to people allowed to see cost** (you decide who, Q2, before F5 starts).
+6. **Time-and-materials billing** (F7): *Add clocked time* writes labour lines (hours × a rate you keep) that the
+   **Bill** button puts on a taxed invoice. **Not yet by form**: Bill gets its form and assistant entry in X5 slice 4,
+   and one invoice per project (rather than one per phase) in X5 slice 3. Billing parts **at cost** (F8) is **held**:
+   it would reverse a decision you accepted ("price and cost never share a field"); recommended: keep it, drop F8.
 
-1. **Totals keep working when a phase has a time clock or a work log** (F1). Today the system wrongly treats the whole
-   app as "written by the server" once one record type has a clock. We make it ask the precise question: does a
-   feature actually create the records being counted? A clock does not.
-2. **A total of only the records in certain stages** (F2): "approved change orders", "phases done". One extra choice
-   on the existing *Add a total* form: *only records in stage(s) …*.
-3. **Phases stay records, not lines inside lines** (F3). We do not build line tables inside line tables. The form and
-   the assistant steer you to "Phase as its own record linked to the Project", which already does everything (stages,
-   clock-in, bays, materials, totals).
-4. **Actual hours** (F4): a total of the time clocked on a phase, rolled up to the project beside planned hours, with
-   *hours left* and *% of plan* from the arithmetic you already have.
-5. **Actual material cost** (F5, F6): parts taken from stock carry their cost, and a total shows quantity taken to
-   anyone who sees the slips, and **cost only to people allowed to see cost**.
-6. **Time-and-materials billing** (F7, F8): *Add clocked time* writes labour lines (hours × the rate you keep on the
-   worker, customer or project) onto the phase; parts lines bill at their price; the existing **Bill** button puts
-   both on a taxed invoice. Billing parts *at cost* is a question for you (Q3) because it shows cost to every reader.
+Not in this plan: labour **cost** in money (TIME-CLOCK slice 5), "billed to date / left to bill" on the project, and
+billing an approved change order automatically. Nothing here changes how an invoice posts. Totals are computed when you
+open the record, never stored.
 
-Nothing here changes how an invoice posts; the posting stays the X5 Bill path. Totals are computed when you open the
-record (never stored), so a moved, archived or edited record is right on the next look.
-
-## 1. What is already in flight, and exactly which audit rows each closes
-
-Rows are the audit's refused-rows table (`#`). "Closes" means the owner can do it by form or drafter after it lands.
+## 1. In flight, and exactly which audit rows each closes
 
 | Record (state) | Closes | Does not close |
 | --- | --- | --- |
-| **ROLLUPS-S1** (BUILT, CI green, `packet/ROLLUPS-S1`) | **Row 3** (B09: a total of the Phases' *Material cost* compiles; claim 1). **Row 4** by route: B10's two-hop shape stays refused; the supported shape is B09, named in drafter guidance (claim 8). **Row 1, apply half**: `addLineTable` on a line table is refused at apply in words, "make it a record type that links here" (claim 7), so A04 flips from *accepted / compile refuses* to *refused*. | Row 2: B09 still fails once Phase carries the clock (`directlyWrittenEntityIds`); its design slices 3-4 (time, stock sources) are designed here as F4/F6 |
-| **TIMELINE-VIEW-S1** (CI running) | No refused row. Row 13 "dependency screens", in part: a Gantt of Phases under a Project | — |
-| **CROSS-RECORD-RULES-S1** (CI running) | No refused row. JSON-only step **B19** (phase waits for previous phase) gets its form "Rule on an action" and drafter `guardMove linkedIn` | Row 10: its **S2** (not in flight) needs a child's stage in an aggregate filter; F2 builds that piece first |
-| **SHIFTS-S1** (amended, train) | No refused row ("Being built": a phase planned against shifts) | — |
-| **X5-DOCGEN-2** (BUILT, `packet/X5-DOCGEN-2`) | **Row 8** for fixed price and milestones, by JSON: Bill a **Milestones line table on the Project** onto a taxed invoice (B24 re-points from the Phase *link* to a project line table: X5's `lines.relation` is the source's line table). Form + drafter are X5 slice 4, so per the audit rule row 8 is closed for the owner only then | Row 9 (no time source; `lines.kind 'feed'` is reserved, unused) |
-| **BILLING-RULES-S1** (CI running, stacked on X5-2) | No refused row (discount / no charge on Bill; JSON only until its slice 2). Its slice 6 mints the `{type}_readCost` permission F6 reuses | — |
-| **CUSTOMIZE-FORMS-1** (BUILT) | JSON-only step **B15b** (quantity-only stock take): form + drafter | Row 7 (cost) |
+| **ROLLUPS-S1** (built; on a train) | **Row 3** (B09 compiles, claim 1). **Row 4** by route (B10's two hops stay refused; B09's shape is the supported one, drafter guidance claim 8). **Row 1, apply half** (claim 7: refused at apply in words; A04 flips) | Row 2 (B09 fails again once Phase hosts the clock) |
+| **TIMELINE-VIEW-S1** (CI running) | No refused row; row 13 "dependency screens" in part (Gantt of Phases) | — |
+| **CROSS-RECORD-RULES-S1** (CI running) | No refused row; JSON-only **B19** gets form + drafter (`guardMove linkedIn`) | Row 10 (its S2 needs a stage in an aggregate filter; F2 owns that piece) |
+| **SHIFTS-S1** (train) | No refused row | — |
+| **X5-DOCGEN-2** (built) | **Row 8** by JSON: Bill a Milestones line table on the Project (B24 re-points from the Phase link: `lines.relation` is the source's line table). Owner-closed only at X5 slice 4 (form, drafter) | Row 9 (`lines.kind 'feed'` is a reserved comment, `X5-DOCGEN.md:114`) |
+| **BILLING-RULES-S1** (CI running) | No refused row (no charge / percent off; JSON until its slice 2) | — |
+| **CUSTOMIZE-FORMS-1** (built) | JSON-only **B15b** gets form + drafter | Row 7 (cost) |
 
-**Still open, designed below:** rows 2, 6, 7, 9, 10, and row 1's drafter half. (Rows 5, 11, 12 were closed by
-FAB-GAPS-2.)
+**Open, designed below:** rows 2, 10, 6, 7, 9 and row 1's drafter half. Rows 5, 11, 12 are closed by FAB-GAPS-2 (on a
+train, not on main; `divide` used by *% of plan* lives there). **A1: no slice starts until ROLLUPS-S1 and FAB-GAPS-2
+are on the integration train it builds on (orchestrator ruling: slices ride the train); F7 also needs X5-DOCGEN-2.**
 
 ## 2. F1 — Row 2: totals beside a time clock, work log or Raise button
 
-**Cause (verified on main).** `directlyWrittenEntityIds` (`packages/canonical-model/src/filtered-aggregates.ts:162-260`)
-takes every operation with a `registeredCapabilityEffect`, adds its permission resource and read-back source to
-`targets`, then marks **every record type of the module** of each target as server-written, then every type with a
-relation into one. All Customize types live in the tenant module, so one clock on Phase marks Project, Phase, its
-Materials and Change orders as "written by the server": B14b, B14c and B28 refuse with "A total cannot count records
-the server writes itself". The rule exists to keep the line maximum: a server writer that **inserts** children outside
-the generic create would not hold the parent lock and the count.
+**Cause (verified).** `directlyWrittenEntityIds` (`filtered-aggregates.ts:160-261`) adds every registered capability
+operation's permission resource and read-back source to `targets`, marks **every record type of the module** of each
+target server-written, then every type relating into one. All Customize types share the tenant module, so one clock on
+Phase refuses B14b, B14c and B28. The rule keeps the line maximum: a writer that inserts children past the generic
+create holds neither the parent lock nor the count.
 
-**Block (generic, no new member).** Replace "the module of a capability's target" with **what the capability declares
-it inserts**. New pure table in canonical-model, `capabilityInserts(operation, revision)` → `{ kind: 'none' } |
-{ kind: 'entities', ids } | { kind: 'unknown' }`, keyed by capability ID, each entry beside its own capability module:
+**Block (no new member).** Replace "the module of a capability's target" with **what the operation declares it
+inserts**: `capabilityInserts(operation, revision)` → `none | entities(ids) | unknown`, keyed by **(capability ID,
+operation variant)** (A2): the variant is read from the operation's binding (`document-generation` binding
+`target.kind` = `create` | `bill`); other capabilities have one variant. Code default for a missing row is `unknown` =
+today's module-wide rule (fail closed), **and** a unit test enumerating every capability registered on main fails the
+build until a row exists (A4). Rows (the build lists every registered ID; families here):
 
-| Capability | Inserts module records | Why |
+| Capability (variant) | Inserts | Why |
 | --- | --- | --- |
-| `northstar.time:capability.entries`, `northstar.worklog:capability.entries` | none | write `platform.time_*` / work-log tables only (0133, 0134) |
-| booking, customer link (view/decide/sign), move approval, linked step, shifts | none | platform tables, or a move of the host through the generic transition (which takes the host lock) |
-| docgen `create` | the target entity and its lines | it creates records |
-| docgen `bill` | the invoice document and its lines | it drafts documents |
-| `line_stock_draft` | the slip header and slip lines | it creates slips |
-| custody | existing `declaredAggregateWrite` (unchanged) | — |
-| line fill, open items, anything not listed | **unknown → today's module-wide rule** | fail closed |
+| time entries, work log | none | platform tables only (0133, 0134) |
+| booking, customer link (view/decide/sign), move approval, linked step, shifts | none | platform tables, or a host move through the generic transition |
+| docgen (`create`) | target entity + its lines | creates records |
+| docgen (`bill`), billing generate (quote/terms) | the invoice document + its lines | drafts documents |
+| line-stock draft | slip header + slip lines | creates slips |
+| line fill (A3) | `none` if its `createOperation` is the target line's generic create (holds lock and maximum), else `entities {targetLineEntity}`; a test proves which | `line-fill.ts:12-22` |
+| F7 time lines (A15) | `none` (inserts through the provider's generic line create) | §7 |
+| custody | `declaredAggregateWrite` (unchanged) | `custody.ts:11-31` |
+| receiving, fulfilment, payables, receivables, settlement, ledger, inventory posting, open items | **module-wide (today's rule, explicit)** | first-party posting writers |
 
-The relation closure (types relating into an inserted type) and open items stay as they are, seeded from the narrowed
-set. A new capability is server-written until its author adds its row (a unit test lists every registered capability
-ID and refuses an unclassified one, so the default is explicit).
+The relation closure and open items stay, seeded from the narrowed set.
 
-- **Compiler/runtime/SQL:** compiler only (`filtered-aggregates.ts`, a new `capability-inserts.ts`). No runtime, no SQL,
-  no rung (a total that compiles is read by the existing reader), no migration.
-- **Money/posting/permissions:** none touched; displayed totals only. Not Critical by pathspec, but it guards a silent
-  harm (a total over records a server writer inserts past the maximum), so it carries controls:
-  C-F1a: classify docgen `create` as `none` → a total of Work orders on Phase with "Raise work order" compiles → red.
-  C-F1b: classify `line_stock_draft` as `none` → a total over slip lines compiles → red.
-- **Size M.** Depends on ROLLUPS-S1 merged (it touches the same file). **Drafter/form:** none new; the existing *Add a
-  total* form and drafter now succeed.
-- **Flips:** B14b and B14c (`compile: 'A total cannot count…'` → `'compiled'`), B28 (same, and with "Raise progress
-  invoice" on Project), and the final chain step keeps the totals (`keep` true on B07, B08, B11b, B14b, B14c).
+- **Compiler only** (`filtered-aggregates.ts`, new `capability-inserts.ts`); no runtime, SQL, rung or migration.
+  Displayed totals; not Critical by pathspec; narrows a fail-closed gate on purpose, so three controls: **C-F1a** docgen
+  `create` as `none` → a total of Work orders on Phase with "Raise work order" compiles → red; **C-F1b** line-stock as
+  `none` → a total over slip lines compiles → red; **C-F1c** delete a posting capability's row → totals in its module
+  must still refuse (the default did not become `none`).
+- **Size M.** After ROLLUPS-S1 (same file). Form/drafter: none new; existing *Add a total* now succeeds.
+- **Flips:** B14b, B14c, B28 (`compile: 'A total cannot count…'` → `'compiled'`), B28 with "Raise progress invoice" on
+  Project; the final chain keeps B07, B08, B11b, B14b, B14c (`keep` true).
 
 ## 3. F2 — Row 10: a total over only the records in given stages
 
-**Cause.** The `where` of a total resolves only stored fields: `aggregateFilter` refuses the derived state field
-(`packages/customization/src/apply/derived-value.ts:256`, "No field … to filter on"), and `bindAggregateFilter`
-(`filtered-aggregates.ts:369`) looks fields up in `childFields`, which has no state. (ROLLUPS §3 says "none, slice 1
-proves it"; the audit's B29 shows it refused, and ROLLUPS-S1 has no such test. This note corrects that line.)
+**Cause.** A total's `where` resolves stored fields only: `apply/derived-value.ts:256` ("No field … to filter on") and
+`bindAggregateFilter` (`filtered-aggregates.ts:369`, `childFields` has no state). ROLLUPS §3 ("approved change orders:
+none") is wrong: B29 is refused and ROLLUPS-S1 has no such test.
 
-**Block.** `addDerivedValue` `total` gains one optional key **`stages: string[]`** (labels at the patch, stored as the
-counted type's **state IDs**; up to 12), meaning "count only records whose stage is one of these". It ANDs with
-`where`. It compiles to a filter term on the counted type's derived state field (a new `ValidationOperand` select of
-the child's state; IDs, so a renamed stage label changes nothing). It is the same aggregate-filter widening
-CROSS-RECORD-RULES S2 needs for `everyIn` / `noneIn`; F2 builds it, S2 reuses it.
+**Block.** `addDerivedValue` `total` gains optional **`stages: string[]`** (labels at the patch, stored as the counted
+type's **state IDs**, ≤ 12), ANDed with `where`; compiled to a filter term on the child's derived state field.
+**F2 owns the stage term and the `childLifecycles` catalog in `targets.ts`; CROSS-RECORD S2 reuses both and must not add
+its own (A7; recorded there as a dependency).**
 
-- **Compiler:** `bindAggregateFilter` admits a state term when the counted type has a lifecycle; refusals in one
-  sentence: `{Type} has no stage "{label}". Its stages are: {list}.` and `{Type} has no stages to count by.` (shared
-  wording with CROSS-RECORD §2.3). The authorizing list must select the state (it does for every lifecycle list).
-- **Runtime/SQL:** the interpreter's aggregate filter SQL reads the record's state column (`= ANY($ids)`). A filtered
-  total already locks the parent on child transitions (`filtered-aggregates.ts:44-47`), so a validation on "approved
-  changes" cannot race an Approve. One query-reader rung (the new filter operand; an older runtime refuses by name).
-- **Money/posting/permissions:** none (displayed). Control C-F2: compare the state to the **label** instead of the ID
-  → after renaming "Approved" to "OK", the total drops to 0 → red. Not Critical. **No migration. Size S-M.**
-- **Form:** *Add a total* shows "Only records in stage(s)" checkboxes when the counted type has stages. **Drafter:** the
-  total's choices gain `stages` from a per-type catalog of lifecycle labels (`targets.ts`, the `childLifecycles`
-  catalog CROSS-RECORD S2 designs; F2 adds it, S2 reuses). Preview: "the sum of “Price change” over the Change order
-  records in Approved that link to it".
-- **Flips:** B29 (`refused CUSTOMIZE_TARGET_NOT_FOUND …` → accepted, compiles; the step uses `stages: ['Approved']`).
-  New B29b: derived total *Contract = Contract price + Approved changes* compiles.
+- **Compiler:** refusals `{Type} has no stage "{label}". Its stages are: {list}.` / `{Type} has no stages to count by.`;
+  **a named stage later retired refuses at publish** (A6): `“{Total}” counts {Type} in “{stage}”, which is retired.
+  Remove it from the total first.` — never counted as zero.
+- **Runtime/SQL:** aggregate filter SQL reads the state column `= ANY($ids)`; one query-reader rung.
+- **Locks (A5):** a filtered total locks the parent on child transitions (`filtered-aggregates.ts:42-46`). One PG test
+  per capability that moves a stage (linked step, move approval, customer decide/sign, docgen hold states, line-stock
+  slip states) proves the move goes through the single state writer and takes the parent lock. Any that does not →
+  a stage total on that type is **display only**: a validation reading it refuses, `A rule cannot read “{Total}”:
+  {capability} moves {Type} without locking {Parent}.`
+- **Not Critical; no migration. Size S-M.** Control **C-F2**: compare by label not ID → after renaming "Approved" to
+  "OK" the total reads 0 → red.
+- **Form:** *Add a total* shows "Only records in stage(s)" checkboxes. **Drafter:** `stages` chosen from
+  `childLifecycles`. Preview: "the sum of “Price change” over the Change order records in Approved that link to it".
+- **Flips:** B29 (refused → accepted, compiles, `stages: ['Approved']`); new B29b *Contract = price + Approved changes*.
 
-## 4. F3 — Row 1: no line tables inside line tables; the drafter steers to Phase-as-record
+## 4. F3 — Row 1: no nested line tables; the drafter steers to Phase-as-record
 
-**Ruling (recommended, Q1).** Phase as its own record linked to the Project is **the** supported shape. Reasons: a
-line has no stages, no clock-in, no work log, no bay booking, no guard and no Gantt row; nesting would touch the
-canonical topology, the editor, documents, line stock and line totals (`normalize.ts:2306-2315`), size L, for nothing
-the record shape lacks. ROLLUPS-S1 already refuses the nested table at apply in words.
+**Ruling (Q1, recommended).** Phase as its own record linked to the Project is **the** supported shape: a line has no
+stages, clock-in, work log, booking, guard or Gantt row, and nesting would touch topology, editor, documents, line
+stock and line totals (`normalize.ts:2306-2315`). ROLLUPS-S1 already refuses it at apply.
 
-- **Drafter:** guidance in the line-table and record-type entries: "Work that has its own stages, people, hours, time
-  or materials (phases, visits, tasks) is a record type linked to its parent, never a line table; put its materials as
-  that record's line table." One eval case: "add phases with materials and hours to Project" drafts `addRecordType`
-  Phase + link + Materials line table, never a line table on a line table.
-- **Form:** *Add a line table* is not offered on a line table; in its place the form says "Lines cannot have their own
-  lines. Make *Phases* a record type that links to *Project*" with a button opening *Add a record type* prefilled.
-- **No compiler/runtime/SQL change; nothing Critical; no migration. Size S.** Independent of everything else.
-- **Flips:** A04 (re-pointed by ROLLUPS-S1 to *refused* at apply) gains A04b: the scripted drafter case above.
+- **Drafter:** guidance in the line-table and record-type entries: "Work with its own stages, people, hours, time or
+  materials (phases, visits, tasks) is a record type linked to its parent, never a line table; its materials are that
+  record's line table." One eval: "add phases with materials and hours to Project" → `addRecordType` Phase + link +
+  Materials lines.
+- **Form:** *Add a line table* is not offered on a line table; instead: "Lines cannot have their own lines. Make
+  *Phases* a record type that links to *Project*", with a button to *Add a record type* prefilled.
+- **No compiler/runtime/SQL; not Critical; no migration. Size S.** Parallel with all. **Flips:** A04 (refused at apply
+  via ROLLUPS-S1) + new A04b (the scripted drafter case).
 
-## 5. F4 — Row 6: actual hours from clock-in time entries, per phase and project, vs planned
+## 5. F4 — Row 6: actual hours from clock-in entries, per phase and project
 
-**Block.** `addDerivedValue` `total` gains a **source**: `source: { kind: 'timeEntries' }` in place of `relationId`
-("a total of the time clocked on this record"), operator `sum` (hours) or `count` (entries), `scale` 0-4. ROLLUPS §4
-slice 3, made concrete:
+**Block.** `addDerivedValue` `total` gains `source: { kind: 'timeEntries' }` in place of `relationId`, operator `sum`
+(hours) or `count`, `scale` 0-4. **This is a new persisted rollup shape** (`relationId` is required today): a door,
+re-baselined pre-tenant (§10).
 
-- **What counts:** closed entries only (not open, not void; TIME-CLOCK Q12); when TIME-CLOCK slice 5 lands, an option
-  `approvedOnly`. Seconds are summed exactly and divided by 3600 **once**, rounded half away from zero to `scale`.
-  The record page notes "Open clocks are not counted".
-- **SQL (migration, Critical):** `platform.time_seconds_for_record(r uuid, permission text, entity text, record uuid,
-  company uuid) RETURNS numeric`, SECURITY DEFINER, mirroring `time_entries_for_record` (`0133:398-422`): same tenant,
-  company and permission checks, `EXECUTE` to `north_star_runtime` only.
-- **Runtime:** the get's total subquery calls it (one record per get, like every total). **Read authorization:** the
-  total is withheld unless the viewer may read the time list on that record; never partial.
-- **Roll-up to project:** ROLLUPS-S1's total of totals admits an inner total whose source is time entries (the inner
-  is "a total of the records counted"; a source total is one). Needs F1 (Phase hosts the clock). Then *Hours left =
-  Planned − Actual* is a derived total; *% of plan = Actual ÷ Planned × 100* uses FAB-GAPS-2's divide.
-- **Compiler:** refuses a time source on a type with no time block (`{Type} has no clock-in to total.`), refuses it in
-  a validation rule (a clock-out does not lock the record), raises the query floor to a new reader rung.
-- **Money/posting/permissions:** no money, no posting; a definer read and its grant → **Critical** (migration, grant
-  SQL). Controls: C-F4a drop the company predicate → another company's hours counted; C-F4b include open entries →
-  a running clock inflates the total; C-F4c skip the list authorization → withheld total read.
-- **Form:** *Add a total* "of what" offers "Time clocked on this {Type}" when the type has a time block. **Drafter:**
-  catalog `timeBlocks` in `targets.ts`; the model picks the type, never an ID it was not offered.
-- **Size M.** After F1 and ROLLUPS-S1. **Flips:** B17 (re-pointed from the made-up `addActualHoursTotal` to the real
-  member: unsupported → accepted, compiles); new B17b Project actual hours (total of totals) and B17c *% of plan*.
+- **What counts (A8):** **closed head revisions only** (on main an entry is `open` or `closed`, 0133). When TIME-CLOCK
+  slice 2 (void) and slice 5 (approval) land, **they** extend this function (void excluded; an `approvedOnly` option).
+  The page notes "Open clocks are not counted".
+- **Rounding (A11):** seconds are summed exactly; hours = seconds ÷ 3600 rounded **once**, half away from zero, at the
+  total's scale. A project roll-up sums the phases' **seconds** and divides once (it reads the inner source's seconds,
+  not the rounded phase hours). Control **C-F4d**: three phases of 20 min at scale 1 → project 1.0 h (0.9 h = red).
+- **SQL (migration, Critical; A10, A12):** `platform.time_seconds_for_records(r uuid, permission text, entity text,
+  records uuid[], company uuid) RETURNS TABLE(record uuid, seconds numeric)`, SECURITY DEFINER, company- and
+  permission-checked as `time_entries_for_record` (0133:398-422) but it **returns no rows / NULL when the viewer lacks
+  the permission** (never RAISEs, so the page never fails). One call per statement for the set of phase IDs, bounded by
+  the outer total's `maximumLines`. `permission` and `entity` come from the compiled release, never from the request.
+  `EXECUTE` to `north_star_runtime` only.
+- **Withholding (A12):** a withheld total shows **"Hidden"**; a roll-up with any withheld inner total is withheld whole.
+- **Compiler:** refuses a time source on a type with no time block (`{Type} has no clock-in to total.`) and in a
+  validation (a clock-out does not lock the record); raises the query floor to a new reader rung.
+- **Controls:** C-F4a drop the company predicate → another company's hours; C-F4b include open entries; C-F4c skip the
+  permission → withheld total read; C-F4d rounding above.
+- **Form:** *Add a total* "of what" offers "Time clocked on this {Type}". **Drafter (A9):** reuses the existing
+  `timeEntries: TimeEntriesOffer[]` catalog (`targets.ts:118-131`, entries with `declared`), no new catalog.
+- **Size M.** After F2. **Flips:** B17 (re-pointed to the real member: unsupported → accepted, compiles); new B17b
+  project actual hours (total of totals), B17c *% of plan* (FAB-GAPS-2 divide).
 
 ## 6. F5 + F6 — Row 7: costed stock issue, and the actual material cost total
 
-**F5 = PARTS-FROM-STOCK slice 3 ("With cost"), already designed** (`PARTS-FROM-STOCK.md` §10): admit `costing:
-'withCost'` (moving average, frozen relief, X9-S3 / X22 with the Phase as cost object), cost in the take review, L12
-(costing fixed once published). Removes the `costLater` refusal (`packages/customization/src/apply/line-stock.ts:87`).
-The CUSTOMIZE-FORMS-1 form and drafter gain the *With cost* choice (offered only when the release has the stock cost
-reads, L9). **Critical** (release activation, engines manifest; posts through the existing kernel, no kernel change).
-No migration. **Size M.** **Flips:** B15 (`refused … coming soon` → accepted, compiles).
+**F5 = PARTS-FROM-STOCK slice 3 "With cost"** (`PARTS-FROM-STOCK.md` §10): admit `costing: 'withCost'` (moving average,
+frozen relief, the Phase as cost object), L12; removes the refusal at `apply/line-stock.ts:193-194` (sentence `:87`);
+the CUSTOMIZE-FORMS-1 form and drafter offer *With cost* only when the release has the cost reads (L9). **A13/A14: F5
+mints `{type}_readCost`** (held at activation by all-permission roles only) and shows cost in the take review and slip
+panel only to its holders; others see quantities. **Q2 is answered before F5 starts.** Control **C-F5**: a technician
+without `readCost` opens the take review → quantities only. **Critical** (activation, engines manifest; no kernel
+change); no migration expected (the build confirms the display read needs none). **Size M.** **Flips:** B15.
 
-**F6 = stock-taken source on a total** (ROLLUPS §4 slice 4). `addDerivedValue` `total` `source: { kind: 'stockTaken',
-measure: 'quantity' | 'cost', item?: linkFilter }` on a record type that has `declareLineStock`:
+**F6 = stock-taken source on a total.** `source: { kind: 'stockTaken', measure: 'quantity' | 'cost', item? }` on a type
+with `declareLineStock`. Counts lines of **taken** slips minus returns (waiting, discarded never); cost = the **frozen**
+relief, never re-priced; mixed units refuse a quantity total without an item (`Parts in different units cannot be
+added; choose one item.`). A source, not a module total: slips are server-inserted (F1 keeps that) and frozen cost is in
+`platform.inventory_cost_components`, revoked from runtime roles (`0101:20-33`).
 
-- **What counts:** slip lines of this record's **taken** slips minus their returns (waiting and discarded never
-  count); quantity per item unit, cost = the **frozen** relief amount (never re-priced). Mixed units refuse a quantity
-  total without an item filter (`Parts in different units cannot be added; choose one item.`).
-- **Why a source, not a module total:** slips are server-inserted (F1 keeps that refusal), and frozen cost lives in
-  `platform.inventory_cost_components`, revoked from runtime roles (`0101:20-32`).
-- **SQL (migration, Critical):** `platform.stock_taken_for_record(...)` SECURITY DEFINER, company- and
-  permission-checked; cost branch additionally requires the minted **`{type}_readCost`** permission (BILLING-RULES A9,
-  slice 6: whichever lands first mints it; held at activation by all-permission roles only).
-- **Who sees cost (Q2):** recommended: holders of `{type}_readCost`; everyone else sees the cost total **withheld**
-  (the quantity total stays readable to readers of the slip panel). A roll-up of cost to the project is withheld
-  unless the viewer holds the permission on Phase.
-- **Money/posting/permissions:** reads money, adds a minted permission, grant SQL → **Critical**, permission ruling (a
-  one-way door before the first tenant: Q2). Controls: C-F6a count a waiting slip → cost before take; C-F6b drop the
-  return subtraction → returned parts still costed; C-F6c skip `readCost` → a technician reads cost; C-F6d recompute
-  cost at read → a later price change moves the actual cost.
-- **Form:** *Add a total* "of what" offers "Parts taken from stock (quantity / cost)". **Drafter:** catalog
-  `stockBlocks`. Approval preview names who can see cost.
-- **Size L.** After F5 and F4 (same source plumbing, serial migration). **Flips:** B16 (re-pointed from
-  `addIssuedCostTotal` to the real member; accepted, compiles), new B16b *Actual material cost* on Project (total of
-  totals) and B16c *Cost variance = Planned material cost − Actual*.
+- **SQL (migration, Critical):** `platform.stock_taken_for_records(...)` set-based, SECURITY DEFINER, the A12 rules
+  (returns nothing when withheld; release-sourced arguments); the cost branch also requires F5's `readCost`. **F6 and
+  BILLING-RULES slice 6 reuse `readCost`; they do not mint it** (A14).
+- **Controls:** C-F6a waiting slip counted; C-F6b returns not subtracted; C-F6c cost without `readCost`; C-F6d cost
+  recomputed at read.
+- **Form:** "Parts taken from stock (quantity / cost)"; preview names who sees cost. **Drafter:** the `lineStock`
+  catalog CUSTOMIZE-FORMS-1 added. **Size L.** After F4 and F5. **Flips:** B16 (re-pointed; accepted, compiles), new
+  B16b project actual material cost, B16c cost variance.
 
-## 7. F7 + F8 — Row 9: time-and-materials billing through the X5 Bill path
+## 7. F7 — Row 9: Bill clocked time (X5 §9.2 route 1); F8 held
 
-**Accepted route (do not redesign):** X5-DOCGEN §9.2 route 1, orchestrator ruling: time becomes **labour lines on the
-host**, the rate is **a field the business keeps**, and X5 Bill bills them like any line; there is no rate-plan time
-source (the audit's suggestion, B26, is withdrawn) and no `time_invoice_sources` table.
-
-**F7 = "Bill clocked time" (TIME-CLOCK slice 6 rewritten onto route 1).** New member `declareTimeLines` on a record
-type with a time block:
+**Accepted route:** time becomes **labour lines on the host**, the rate is **a field the business keeps**, X5 Bill bills
+them like any line; no rate-plan time source (the audit's B26 idea is withdrawn), no `time_invoice_sources`.
 
 ```
 declareTimeLines { kind, schemaVersion: 'v6', recordType, timeBlock,
-  lineTable,          // a line table written ONLY by this block (the form creates "Labour"), X5 §9.2 item 5
-  hours, rate,        // line fields; amount is the line's calculated value hours × rate (existing derived value)
-  rateFrom: { on: 'worker' | 'record' | 'customer', field },   // the kept rate, copied when the line is written
-  worker?, workDay?, kind?: { field, choice } }               // copied cells; Kind = Labour for X5's role per line
+  lineTable,                               // written ONLY by this block (the form creates "Labour")
+  hours, rate, rateFrom: { on: 'worker' | 'record' | 'customer', field },
+  worker?, workDay?, kind?: { field, choice } }   // copied cells; Kind = Labour for X5's role per line
 ```
 
-- **The press:** *Add clocked time* (humanRequired, read-back the record): closed, unfed entries summed **per worker per
-  work day**, seconds ÷ 3600 rounded once to the hours field's scale; one line each. An entry feeds **at most one live
-  line** (partial unique index; migration). A re-press rewrites only its own **un-issued** lines (their revision moves,
-  so X5's review withdraws the stale draft row); a line on an issued invoice is never rewritten, and a later entry
-  becomes a **new line for the difference** (X5 feeding rule N7). Correcting an entry whose line is issued refuses,
-  naming the invoice (TIME-CLOCK C25 via X5's `invoiced` operand, `notIssued`).
-- **Billing:** the owner adds X5 **Bill** on Phase with that line table (and a second generation for Materials).
-  One invoice per project needs X5 slice 3 (draft gathering, `gatherFrom` the Project link); until then one invoice per
-  phase. Form + drafter for Bill: X5 slice 4.
-- **Money/posting/permissions:** writes billable amounts, a migration (index + writer), a minted permission for the
-  press → **Critical (money)**. Posting unchanged (X5 issue). Controls: C-F7a drop the unique index → one entry on two
-  lines (billed twice); C-F7b rewrite an issued line → issued total changes; C-F7c include open entries; C-F7d rate
-  read at bill time instead of copied → a rate change re-prices a drafted line silently.
-- **Form:** "Bill clocked time" (pick the record type, its clock, "Labour" table made for you, rate from). **Drafter:**
-  choice draft over a `timeBlocks` + kept-rate-field catalog. **Size L.** After X5-DOCGEN-2 merged; parallel to F4.
-- **Flips:** B26 (re-pointed from `bindRatePlan` `source timeEntries` to `declareTimeLines`: invalid → accepted,
-  compiles) and new B26b: X5 Bill over Phase *Labour* lines accepted (JSON until X5 slice 4).
+- **The press** *Add clocked time* (humanRequired): closed entries not yet fed, summed **per worker per work day** in
+  seconds, hours rounded once to the hours field's scale; **amount = hours × rate rounded once on the line** (the
+  line's calculated value). **Rate (A20):** copied when the line is written; its currency must equal the host's (or the
+  invoice's) or apply refuses `The rate “{field}” is in {X}; {Type} bills in {Y}.`; a missing rate refuses the press
+  naming the worker, never a zero line.
+- **Writes (A15, A16):** lines go through the **provider's generic line create** (holds the host lock and the line
+  maximum; F1 row `none`, so a *Labour billed* total compiles); a press that would exceed the maximum refuses whole
+  (control C-F7e). The fed-once record is a **new platform table** `time_line_feeds(entry_id, entry_revision,
+  line_record, live)` with a partial unique index on live `entry_id`: **F7's one migration** (time tables are immutable,
+  0133:98-108). No SQL writes module lines.
+- **Server-only table (A17):** no generic create/update/archive operation is published for `lineTable` (as line stock's
+  minted slip has no create path); the compiler refuses a `declareTimeLines` whose table has one.
+- **Re-press:** rewrites only its own un-issued lines (revision moves → X5's review withdraws the stale draft); issued
+  lines are never rewritten; a later entry becomes a **new difference line** (X5 N7).
+- **Stated bounds (A18):** an entry with a hand-stated start or end is skipped until someone else approves it
+  (TIME-CLOCK §9); until TIME-CLOCK slice 5 that means it is never fed (control C-F7f). "Correcting an entry on an
+  issued line refuses, naming the invoice" is **TIME-CLOCK slice 2's** clause (main has no correction).
+- **Stale guard (A19):** the feed row stores the entry revision; if an entry changed after its line was written, Bill
+  refuses that line by name: `{Worker}'s hours on {day} changed; press Add clocked time again.` (control C-F7g).
+- **Rung (A20):** a new operation reader rung for the member and its capability. Migration 1, rung 1.
+- **Critical (money, migration, minted press permission).** Controls: C-F7a no unique index → one entry on two lines;
+  C-F7b issued line rewritten; C-F7c open entries fed; C-F7d rate read at bill time; C-F7e-g above.
+- **Form:** "Bill clocked time" (type, its clock, "Labour" made for you, rate from). **Drafter:** the existing
+  `timeEntries` catalog (A9) + kept-rate fields. Bill itself: JSON until X5 slice 4; one invoice per phase until X5
+  slice 3 (`gatherFrom` the Project link). **Size L.** **Flips:** B26 (re-pointed to `declareTimeLines`: invalid →
+  accepted, compiles); new B26b (X5 Bill over Phase *Labour*, JSON).
 
-**F8 = parts at a price.** Materials lines already carry a stored money *Price* the owner keeps; X5 Bill bills it
-(X5-DOCGEN-2). "Parts **at cost**" (price = frozen issue cost, optionally + N %) would write cost into a line field every
-reader sees, which BILLING-RULES A9 / door R8 refuses for stored cost. **Q3 decides** (recommended: allow it as an
-explicit option `priceFromCost: { field, markupPercent }` on `declareLineStock`, filled once when the slip is taken,
-with the approval preview saying "everyone who can read these lines will see the parts' cost"). Size M, Critical
-(money), after F5 and F7. If Q3 says no, F8 is dropped and parts bill at the kept price. **Flips:** none in the
-current test; adds B26c.
+**F8 (parts priced from cost) — HELD (A22, orchestrator ruling).** It reverses **PARTS-FROM-STOCK door D4** ("price and
+cost never share a field", accepted). Recommendation to the owner: keep D4, parts bill at the kept price, drop F8. Only
+on an explicit owner yes is it designed further: it then needs F6's definer read with `readCost` (not "no migration"),
+a form and drafter entry, and the markup result frozen on the line when the slip is taken, never recomputed.
 
-## 8. Slice plan, in the order the owner hits them
+## 8. The in-app assistant (A21, every block)
 
-Serial = shares a file, a migration number or a rung with the slice named; parallel = different files.
+It may **draft** every new member (F2 `stages`, F4/F6 sources, F7 `declareTimeLines`) from offered catalogs only. At run
+time it reads totals **with the viewer's permissions**: a total withheld from the person ("Hidden", cost without
+`readCost`) is withheld from the assistant. It may **prepare** *Add clocked time* and Bill; a person confirms. These limits
+are **owner settings with a Recommended preset** (recommended: assistant prepares, person confirms; never shown cost
+the person cannot see), not hard-coded, except where the kernel already requires a person (stock take, posting).
 
-| # | Slice | Rows | Size | Critical | Migration / rung | Depends on | Runs |
+## 9. Slice plan, in the order the owner hits them
+
+All slices are cut for the integration train that carries ROLLUPS-S1 and FAB-GAPS-2 (orchestrator ruling 2026-12-11)
+and ride a train; migration and rung slices go on the train per AGENTS.md §5 (numbers renumbered at merge).
+
+| # | Slice | Row | Size | Critical | Migration / rung | Depends on | Runs |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | **F1** capability insert table | 2 | M | no (controls) | — / — | ROLLUPS-S1 merged | serial before F2 (`filtered-aggregates.ts`) |
-| 2 | **F3** drafter steers to Phase-as-record | 1 | S | no | — / — | ROLLUPS-S1 (apply refusal) | **parallel** with F1, F2, F4, F5, F7 |
-| 3 | **F2** total by stage | 10 | S-M | no (control) | — / query rung | F1 | serial after F1; CROSS-RECORD S2 after it |
-| 4 | **F4** time-entry source | 6 | M | **yes** | 1 / query rung | F1, ROLLUPS-S1 | serial after F2 (rung, interpreter totals); parallel with F5, F7 |
-| 5 | **F5** stock with cost (PARTS slice 3) | 7 | M | **yes** | — / — | CUSTOMIZE-FORMS-1 | **parallel** with F1-F4, F7 |
-| 6 | **F7** Bill clocked time | 9 | L | **yes (money)** | 1 / — | X5-DOCGEN-2 merged | **parallel** with F4, F5 (migrations renumbered at merge) |
-| 7 | **F6** stock-taken source + `readCost` | 7 | L | **yes (money, permission)** | 1 / query rung | F4, F5; Q2 | serial after F4 (same source plumbing, rung) |
-| 8 | **F8** parts priced from cost | 9 | M | **yes (money)** | — / — | F5, F7; Q3 | serial after F5 and F7 (`line-stock` files) |
+| 1 | **F1** capability insert table | 2 | M | no (3 controls) | — / — | ROLLUPS-S1, FAB-GAPS-2 | serial before F2 |
+| 2 | **F3** steer to Phase-as-record | 1 | S | no | — / — | ROLLUPS-S1 | **parallel** with all |
+| 3 | **F2** total by stage | 10 | S-M | no (control) | — / query | F1 | after F1; CROSS-RECORD S2 after it |
+| 4 | **F4** time-entry source | 6 | M | **yes** | 1 / query | F2 | after F2 (same form, schema, rollup); parallel with F5, F7 |
+| 5 | **F5** stock with cost + `readCost` | 7 | M | **yes** | — / — | CUSTOMIZE-FORMS-1; **Q2** | parallel with F1-F4, F7 |
+| 6 | **F7** Bill clocked time | 9 | L | **yes (money)** | 1 / operation | X5-DOCGEN-2; F1's row | parallel with F4 (both reuse `timeEntries`), F5 |
+| 7 | **F6** stock-taken source | 7 | L | **yes (money, permission)** | 1 / query | F4, F5 | serial after F4 |
+| — | **F8** parts priced from cost | 9 | — | — | — | owner reversal of D4 | **held** |
 
-Outside this plan but on the path: X5 slice 3 (gathering: one invoice per project) and slice 4 (Bill form + drafter);
-TIME-CLOCK slice 5 (approval; F4's `approvedOnly`, F7's approval trigger).
+Outside this plan, on the path: X5 slice 3 (one invoice per project), X5 slice 4 (Bill form + drafter), TIME-CLOCK
+slices 2 and 5 (corrections, approval, labour cost).
 
 **Test it yourself after F1-F4 (under ten minutes).** Customize: Project; Phase (Planned hours) linked to Project, with
-Materials lines (Cost); clock-in on Phase; Change order (Requested → Approved, Price change) linked to Project. Add the
-totals by form: Phase *Material cost*, *Actual hours* (time clocked); Project *Planned hours*, *Actual hours*,
-*Material cost* (of Phases' totals), *Approved changes* (stages: Approved). Publish. Clock 1 h 30 min on Phase A,
-approve one 500.00 change order of two: the project shows Actual hours 1.50, Approved changes 500.00, and the totals
-are still there with the clock on.
+Materials lines (Cost); clock-in on Phase; Change order (Requested → Approved, Price change) linked to Project. Add by
+form: Phase *Material cost*, *Actual hours*; Project *Planned hours*, *Actual hours*, *Material cost* (of Phases'
+totals), *Approved changes* (stages: Approved). Publish. Clock 1 h 30 min on Phase A; approve one 500.00 change order
+of two: the project shows Actual hours 1.50 and Approved changes 500.00, with the clock on.
 
-## 9. Owner questions (each has a recommendation; nothing waits on them except F6/F8)
+## 10. Owner questions and one-way doors
 
-1. **Line tables inside lines?** Recommend no; Phase is a record (F3).
-2. **Who sees actual material cost?** Recommend holders of `{type}_readCost` only; others see quantity (F6).
-3. **Parts billed at cost?** Recommend allowed as an explicit option the preview warns about (F8).
-4. **T&M lines: written on a press or at time approval?** Recommend a press now (F7); approval adds a trigger later.
+1. **Line tables inside lines?** Recommend no (F3). 2. **Who sees material cost?** Recommend `readCost` holders only;
+answered **before F5**. 3. **Parts at cost (reverses D4)?** Recommend keep D4, drop F8. 4. **Labour lines on a press
+or at approval?** Recommend a press now; approval adds a trigger later.
 
-## 10. One-way doors
+Doors (all re-baselined pre-tenant, ADR-0066; they close at the first tenant): F4's and F6's rollup **source** shape in
+the canonical declaration; F2's `stages` key; F5's `readCost` permission and its grant; F7's member shape and
+`time_line_feeds` table.
 
-None in F1-F4 (displayed totals, pre-tenant re-baseline). F6's `readCost` grant and F7/F8's persisted member shapes
-and fed-once index close at the first tenant (ADR-0066).
+## 11. Amendment index (design read 2026-12-11)
+
+A1 §1, §9 · A2-A4 §2 · A5-A7 §3 · A8-A12 §5 · A13-A14 §6 · A15-A20 §7 · A21 §8 · A22 §7 · record fixes: §0 item 6,
+§10 doors, citations (Q12 removed; `0101:20-33`; `filtered-aggregates.ts:160-261`, `:42-46`).
