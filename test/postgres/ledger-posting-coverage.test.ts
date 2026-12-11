@@ -1,4 +1,4 @@
-// postgres-suite: postgres-41 (estimate 150 s)
+// postgres-suite: postgres-64 (estimate 100 s)
 /**
  * ACCT-DOC-COVERAGE (slice S0 of ACCT-DOC-POSTING): the one generic count of
  * issued money documents with no journal entry, by reason, on PostgreSQL.
@@ -246,7 +246,7 @@ test(
           const shape = (entity: string) => {
             const item = operations.find(
               (o) => o.openItem?.item?.entityId === entity,
-            )!.openItem!.item;
+            )!.openItem!.item!;
             const header = storage.find((e) => e.entityId === entity)!;
             const column = (id: string) =>
               escapeIdentifier(
