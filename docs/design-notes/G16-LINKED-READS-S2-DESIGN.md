@@ -1,6 +1,6 @@
 # G16-LINKED-READS-S2 — design addendum: a stored derived value reads its own header (one hop)
 
-Status: DRAFT, design read owed. Docs only, 2026-12-11. Answers the four questions in
+Status: BUILT (narrow version, design read GO with amendments 1-15; see "As built"). 2026-12-11. Answers the four questions in
 `docs/execution/packets/G16-LINKED-READS-S2.md` (STOP record, same branch). Amends the "s2" bullet of
 `docs/design-notes/G16-LINKED-READS.md` ("Conditions for later slices"). Sources: MFG-AUDIT-1 read (am. 4, 11, build
 order wave 2), `line-totals.ts` X12 refusal of stored values that go stale.
@@ -70,3 +70,40 @@ roll-up (BOM-3), on-hand/short figures (BOM-5), cost paths (owner ruling), apply
 
 Q1 D2 yes; D3 moved to slice 3. Q2 blank on screen is slice 3's rule; a stored read never blanks (it refuses).
 Q3 after F2 (wave 2). Q4 still owed by the owner; slice 2 does not need it (cost paths refused).
+
+## As built (BUILD, 2026-12-11; design read GO with amendments 1-15, narrow version)
+
+- **Operand.** `{ kind: 'path', relationIds: [r], fieldId }` in a stored derived value only; `r` is an active
+  `parentScopedChild`, many-to-one relation whose source is the line (am. 6). The header field is an active stored
+  number or quantity (not money, not a date), public or internal, not a total, derived total or core-written figure
+  (am. 4: X12's staleness refusal applies across the hop by the operand's own field ID). Every refusal sentence is
+  produced by `bindLineTotals` and returned unchanged by `addDerivedValue` at save (am. 13).
+- **Writers (am. 3, 15).** Header writes that re-derive: generic update, a move with a patch, a change-approval
+  writer (all through the one mutation path). A header or line type in `directlyWrittenEntityIds` (any registered
+  capability writer) is refused at compile; FAB F1's `capabilityInserts` is not on this base, so the module-wide rule
+  stands until it lands (F1 narrows it; no second list). A progress edit that would change a read field refuses by
+  name. Line inserters (generic create, line fill, record templates, Raise) all derive through the one
+  `deriveStoredDecimals`, which reads the header.
+- **Lock order (am. 2; ADR-0094 obligation 9 kept, not amended).** A line write: its own row (update), then the
+  header FOR NO KEY UPDATE inside the derive, in the line's company (am. 1, 7). A header write: the header row (its
+  own UPDATE), then its live lines FOR UPDATE NOWAIT. No writer holds the header and *waits* on a line, so there is no
+  deadlock: a line held by another writer refuses the header write with `MODULE_HEADER_LINES_BUSY` (retryable).
+- **Bound (am. 8).** The line takes the parent relation into `totalledRelations` (header lock and live-line count),
+  at a total's declared maximum when one exists, else 1,000. Measured: 1,000 lines re-derived in 1.4 s locally
+  inside the header lock (PostgreSQL test, amendment 8).
+- **Empty versus missing (am. 9).** An empty header field leaves the value absent; a header not found in the line's
+  company refuses `MODULE_DERIVED_HEADER_NOT_FOUND`.
+- **Audit (am. 10).** Each re-derived line runs its own edit's checks (precondition, write invariants, rules,
+  period lock), gets a row-version bump, and its field change rides on the header's change document as
+  `line.<id>.<field>`. No rule can watch a derived target (compile refusal, X12), so none is bypassed. I1 as built:
+  a value recomputes when an operand changes; a value added later stays absent on old lines until first touched.
+- **Permissions (am. 6).** Proven at compile on the package's declared staff roles: every role that holds a read of
+  the line value holds a full read of the header that shows the field. Roles granted outside the package are not
+  seen by the compile (filed).
+- **Cost (am. 11).** No cost permission exists on this base; money through the hop is refused outright, so no cost
+  figure can be copied. The cost sentence goes to the packet that mints the permission (FAB F5 or INV D11). Hours x a
+  header rate stays a display estimate; labour cost is TIME-COST-1.
+- **C05 owner (am. 12).** This slice owns the live "quantity required"; BOM-1 fills "quantity per" (unscaled) and
+  never the derived figure (BOM-PLANNING refuses a derived fill target).
+- **Rung (am. 14).** Operation reader 109 (`HEADER_READ_OPERATION_READER`): the line contract's `path` term and the
+  header contract's `headerDependents` key. No migration.
