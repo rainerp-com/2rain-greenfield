@@ -11,6 +11,8 @@
  *   renderers put on the real nav link, page, field or button
  *   (`data-nav-id`, `data-surface-id`, `data-field-id`, `data-action-id`).
  *   The anchor comes from the guide JSON; no selector is made up.
+ * - The banner's markup is SurfaceRuntime's (`renderGuideTourBanner` in
+ *   `surface-runtime.ts`); this file keeps the state, links and script.
  * - One small script, admitted by its sha256 under the page's existing CSP,
  *   outlines and scrolls to that element. It highlights and never clicks,
  *   focuses a control or submits a form.
@@ -21,7 +23,6 @@ import type {
   GuideStep,
   GuideTask,
 } from '../../../packages/customization/src/learn-guide.js';
-import { escapeHtml } from './html.js';
 
 export const GUIDE_TOUR_COOKIE = 'northstar-guide-tour';
 export const GUIDE_TOUR_PARAMETER = 'guideTour';
@@ -91,7 +92,7 @@ export function safeReturnPath(value: string | null): string | null {
  * S1 review item 3) names the record page, which needs a record the person
  * picks; the tour never picks one for them.
  */
-function opensRecord(step: GuideStep | undefined): boolean {
+export function opensRecord(step: GuideStep | undefined): boolean {
   return step?.kind === 'open' && /\/open\/./u.test(step.stepId);
 }
 
@@ -110,39 +111,6 @@ export function guideTourDestination(
   return surfaceId && !opensRecord(shown)
     ? `/?${new URLSearchParams({ surface: surfaceId }).toString()}`
     : (returnTo ?? '/');
-}
-
-function anchorOf(step: GuideStep): { kind: string; value: string } | null {
-  const { anchor } = step;
-  // On the record page the whole page is the target; on the list it is not
-  // there yet, and the banner says to open one.
-  if (opensRecord(step) && anchor.surfaceId)
-    return { kind: 'surface', value: anchor.surfaceId };
-  if (step.kind === 'open' && anchor.surfaceId)
-    return { kind: 'nav', value: anchor.surfaceId };
-  if (anchor.fieldId) return { kind: 'field', value: anchor.fieldId };
-  if (anchor.operationId) return { kind: 'action', value: anchor.operationId };
-  if (anchor.surfaceId) return { kind: 'surface', value: anchor.surfaceId };
-  return null;
-}
-
-/** The banner a shell page carries while a tour is on. */
-export function renderGuideTourBanner(
-  task: GuideTask,
-  state: GuideTourState,
-  here: string,
-): string {
-  const step = task.steps[state.step]!;
-  const anchor = anchorOf(step);
-  const back =
-    state.step > 0
-      ? `<a class="secondary-action" href="${escapeHtml(guideTourHref({ ...state, step: state.step - 1 }, here))}">Back</a>`
-      : '';
-  const next =
-    state.step + 1 < task.steps.length
-      ? `<a class="primary-action" href="${escapeHtml(guideTourHref({ ...state, step: state.step + 1 }, here))}">Next step</a>`
-      : `<a class="primary-action" href="${escapeHtml(guideTourEndHref(state.roleKey))}">Finish</a>`;
-  return `<aside class="guide-tour" aria-label="Guided tour" data-guide-tour data-guide-tour-step="${escapeHtml(step.stepId)}"${anchor ? ` data-guide-tour-anchor="${anchor.kind}" data-guide-tour-target="${escapeHtml(anchor.value)}"` : ''}><p><strong>${escapeHtml(task.title)}</strong> · step ${state.step + 1} of ${task.steps.length}</p><p data-guide-tour-text>${escapeHtml(step.text)}</p><p data-guide-tour-missing hidden>${opensRecord(step) ? 'Open one from the list, and the tour follows you.' : 'This is not on this screen. Open the screen the step names, and the tour follows you.'}</p><p>The tour only points; it never presses anything for you.</p><nav>${back}${next}<a class="secondary-action" href="${escapeHtml(guideTourEndHref(state.roleKey))}" data-guide-tour-end>End tour</a></nav></aside>`;
 }
 
 /**

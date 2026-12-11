@@ -2,9 +2,10 @@
 
 Status: AMENDED (fix round done; full CI rides a train)
 CI tier: pending full
+Train-drop fix (TRAIN-6): merged origin/main, then S1's fix (`2aab2989`); `renderGuideTourBanner` moved behind the seam into `surface-runtime.ts` (SURF001 clear); the app-server call is back to the pinned `renderSurfaceRuntime(view, url.href)` (UX004, pin and rule unchanged); the contract declares the progression button's `data-action-id`. Gates: typecheck, eslint, prettier, regen-shared, seam + UX grammar + reachability 74/74, test:contracts 52/52, test:unit 1559/1559; PostgreSQL learn-guide 1/1 (55 s local, shard 64), page-budget 1/1 (50 s).
 Tier Standard (renderer attributes and a read-only route; note §6). Branch `packet/LEARN-1-S2` cut from `packet/LEARN-1-S1`
 (instruction; AGENTS §3's "never stacked" is overridden by the owner's slice order, and S1 integrates first); the S1 fix
-round is merged in (`origin/packet/LEARN-1-S1` @ `51ed02763`, no rebase). No migration. Stops: none. PostgreSQL: shard 72
+round is merged in (`origin/packet/LEARN-1-S1` @ `51ed02763`, no rebase). No migration. Stops: none. PostgreSQL: shard 64
 (S1's file) and `postgres-commercial` (page budget).
 
 **For a shop owner:** every task on a role's guide page has **Show me**. It opens the screen the first step names and puts a
