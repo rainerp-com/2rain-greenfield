@@ -10,12 +10,12 @@
       "replacement": "    if (slipLine.slipState !== 'taken') continue;",
       "test": {
         "files": ["test/unit/line-stock-customize.test.ts"],
-        "namePattern": "^§4\\.3: outstanding is the line quantity less what Taken slips hold, returns subtracted \\(C2\\)$"
+        "namePattern": "^\u00a74\\.3: outstanding is the line quantity less what Taken slips hold, returns subtracted \\(C2\\)$"
       },
       "kills": [
         {
           "file": "test/unit/line-stock-customize.test.ts",
-          "name": "§4.3: outstanding is the line quantity less what Taken slips hold, returns subtracted (C2)",
+          "name": "\u00a74.3: outstanding is the line quantity less what Taken slips hold, returns subtracted (C2)",
           "expected": "deep-equal|deepStrictEqual|Expected values"
         }
       ]
@@ -394,8 +394,8 @@
       "name": "lsk-f1-probe-inside-transaction",
       "claim": "F1 (API hangs): Take reads the record's owners in a transaction that ends before the permission probe, so a Take never holds two pool connections; the probe inside the transaction deadlocks a pool of 6 under 8 simultaneous Takes.",
       "file": "packages/postgres-provider/src/line-stock-draft.ts",
-      "original": "          return { owners: stored.rows.map((row) => row.company) };",
-      "replacement": "          const held = stored.rows.map((row) => row.company);\n          await pick(held);\n          return { owners: held };",
+      "original": "        return { owners: stored.rows.map((row) => row.company) };",
+      "replacement": "        const held = stored.rows.map((row) => row.company);\n        await pick(held);\n        return { owners: held };",
       "test": {
         "files": ["test/postgres/line-stock.test.ts"],
         "namePattern": "^PARTS-FROM-STOCK slice 1: lines take parts from stock through a slip a person confirms$"

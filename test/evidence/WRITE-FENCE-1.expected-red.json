@@ -219,8 +219,8 @@
       "name": "wf1-g1-posting-stock-before-staff-session",
       "claim": "Posting and reservation replay serialize their common staff session before acquiring the same stock lock, whichever request arrives first.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "      await setTrustedIdentity(client, context);\n      await acquireStockIdentityLocks(client, identities);",
-      "replacement": "      await acquireStockIdentityLocks(client, identities);\n      await setTrustedIdentity(client, context);",
+      "original": "      if (task) await assertTaskTrustedIdentity(client, context);\n      else await setTrustedIdentity(client, context);\n      await acquireStockIdentityLocks(client, identities);",
+      "replacement": "      await acquireStockIdentityLocks(client, identities);\n      if (task) await assertTaskTrustedIdentity(client, context);\n      else await setTrustedIdentity(client, context);",
       "test": {
         "files": ["test/postgres/write-fence-world.test.ts"],
         "namePattern": "a capability executor and inventory posting"
