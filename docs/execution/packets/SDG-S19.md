@@ -76,5 +76,5 @@ approval failed exactly like S04 on `main`.
 - Owner-facing text: the compile refusal for (4) is a rule sentence, not a plain one; owed with option (b).
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"SDG-S19","base":"aae9fe1a0a0672ab15b5ce8ef6e9083a921346d9","head":"241bb8bd9bb47465c1fbf484cb95ba721231c723","changedPaths":["docs/execution/packets/SDG-S19.md","packages/customization/src/apply.ts","packages/customization/src/apply/approval.ts","packages/customization/src/upgrade-replay.ts","test/evidence/SDG-S19.expected-red.json","test/unit/x30-approval-block.test.ts"],"symbols":[{"path":"packages/customization/src/apply.ts","name":"customPermissionBindings"},{"path":"packages/customization/src/apply/approval.ts","name":"isApprovalDeciderPermission"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"SDG-S19","base":"aae9fe1a0a0672ab15b5ce8ef6e9083a921346d9","head":"241bb8bd9bb47465c1fbf484cb95ba721231c723","changedPaths":["packages/customization/src/apply.ts","packages/customization/src/apply/approval.ts","packages/customization/src/upgrade-replay.ts","test/evidence/SDG-S19.expected-red.json","test/unit/x30-approval-block.test.ts"],"symbols":[{"path":"packages/customization/src/apply.ts","name":"customPermissionBindings"},{"path":"packages/customization/src/apply/approval.ts","name":"isApprovalDeciderPermission"}]}
 ```
