@@ -5,7 +5,7 @@ CI tier: full (pending)
 
 Tier Critical (money; posting kernel; `db/migrations/**`). Critical path touched: `db/migrations/0142_open_item_carry_in.sql`
 (one migration; next free number at the train). Cut from `packet/OO-2a` **`701cb30b`**; both bases moved and were merged in,
-never rebased: ACCT-DOC-CORE **`73d63f62`**, then OO-2a **`c0fafdb2`** (fix round) and ACCT-DOC-CORE **`5f59e9bb`**. Merges
+never rebased: ACCT-DOC-CORE **`73d63f62`**, then OO-2a **`c0fafdb2`** (fix round) and ACCT-DOC-CORE **`5f59e9bb`** (its paths unclaimed here). Merges
 only after ACCT-DOC-CORE lands, in the global writer order. Charter: OPENING-OPEN-ITEMS design read amendments 1-10 and 19 (OO-1, All); ruling D1 (opening
 entries dated books start - 1) built as recommended. Stops: none.
 
@@ -46,7 +46,7 @@ dated the day before books start, never after the seal; a later payment cannot l
 - Tests write the executor's transaction by hand (OO-2b's); only the grant-receipt trigger is off, in that test database.
 - Bridge (`composed-application-runtime.ts`): OO-2a's fix withholds the carry-in from discovery, so boot and Customize
   activation refused every release declaring one; the plannable check now skips exactly carry-in bindings (red without it).
-- 30 inherited controls on text 0142 redefines now mutate 0142's copy (as CORE did); `7b323c82` (after head) is one of them.
+- 30 inherited controls on text 0142 redefines now mutate 0142's copy (as CORE did); `7b323c82` is one of them.
 - `stock-ledger-gates` dates its `opening` origin-claim probe C (rule 2b would refuse it first otherwise).
 - Amendment 8 (adopted void withdraws its tax): the void executor's `open_item_withdraw_tax` already does; no kernel change.
 - Amendment 19: own currency only until GL-CLOSE-FX FX-1. Pre-tenant (ADR-0066): additive; a refusal is a re-baseline.
@@ -60,10 +60,9 @@ dated the day before books start, never after the seal; a later payment cannot l
 - Local (Node 22.23.5): typecheck, eslint (full, exit 0), prettier (full), `regen-shared` (live-target and table count
   regenerated, then clean); schema snapshot regenerated with 0142 (fresh-tenant replay snapshot unchanged).
 - PostgreSQL (sandbox recipe): `open-item-carry-in` 10/10 in 81 s (tag postgres-57, estimate 170 s; shard 470 of 480);
-  re-run green: open-item-posting, open-item-issue-apply, open-items, open-item-taxed-posting, open-item-payable-posting,
-  ledger-journal-core, ledger-document-post, ledger-books-by-hand, ledger-cost-objects, stock-ledger-gates.
+  re-run green: open-item posting/issue-apply/items/taxed/payable, ledger journal-core/document-post/books-by-hand/cost-objects, stock-ledger-gates.
 - `test:unit` on the merged tip: 1561 tests, 1560 pass; the red (`record-import-task` import controls) was my own
-  uncommitted record edit tripping its frozen-tree check; re-run alone after commit: see `RIT`. rental-customize-discovery
+  uncommitted record edit tripping its frozen-tree check; re-run alone after commit: 5/5. rental-customize-discovery
   green, sandbox compiles 23-29 s under the unchanged 90 s limit. OO-1 controls measured on `7b323c82`, before the last merges.
 - Architecture: test-reachability, tenant-completeness, expected-red-live-target green; repository-hygiene "matrix lock"
   needs `docker ps` (red on the OO-2a base the same way). Full CI: pending (rides a train; no PR from this lane).
@@ -77,5 +76,5 @@ dated the day before books start, never after the seal; a later payment cannot l
 - OO-4: red 12 (no tax leg) on a taxed built-in type; here the fixture type is untaxed and the entry has two lines by construction.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"OO-1","base":"da16cb7bbf59a12a18391d945a19abd46c4c7559","head":"dbe597b3488b7e13d2939e13a9f4c3b527bb9392","changedPaths":["db/migrations/0142_open_item_carry_in.sql","db/schema.snapshot.json","test/architecture/expected-red-live-target.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/ACCOUNTING-1-s1a-i.expected-red.json","test/evidence/ACCOUNTING-1-s1a-ii.expected-red.json","test/evidence/G12-DOCUMENT-POST-s1.expected-red.json","test/evidence/OO-1.expected-red.json","test/evidence/X2-POSTING-WORKFLOWS.expected-red.json","test/evidence/X21-S1-COST-OBJECT.expected-red.json","test/evidence/X22-S1A-GATES.expected-red.json","test/helpers/open-item-fixture.ts","test/postgres/open-item-carry-in.test.ts","test/postgres/open-item-posting.test.ts","test/postgres/stock-ledger-gates.test.ts"],"symbols":[]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"OO-1","base":"c0fafdb27e49e9c979fe137a7e7563c1a15ff026","head":"9f3fe42c40cbec393b7739250fe939543d769213","changedPaths":["db/migrations/0142_open_item_carry_in.sql","db/schema.snapshot.json","docs/execution/packets/OO-1.md","packages/postgres-provider/src/composed-application-runtime.ts","test/architecture/expected-red-live-target.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/ACCOUNTING-1-s1a-i.expected-red.json","test/evidence/ACCOUNTING-1-s1a-ii.expected-red.json","test/evidence/G12-DOCUMENT-POST-s1.expected-red.json","test/evidence/OO-1.expected-red.json","test/evidence/X2-POSTING-WORKFLOWS.expected-red.json","test/evidence/X21-S1-COST-OBJECT.expected-red.json","test/evidence/X22-S1A-GATES.expected-red.json","test/helpers/open-item-fixture.ts","test/postgres/open-item-carry-in.test.ts","test/postgres/open-item-posting.test.ts","test/postgres/stock-ledger-gates.test.ts"],"symbols":[]}
 ```
