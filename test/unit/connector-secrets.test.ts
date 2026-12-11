@@ -112,12 +112,12 @@ test('INT-1b: a browser JSON response built from a connection never carries the 
     } as unknown as ServerResponse;
     json(response, { connection: SLOT.connectionId, token: secret });
   });
-  assert.match(body, /"token":"\[secret\]"/u);
   assert.equal(
     body.includes(CANARY),
     false,
     'the secret reached a browser response',
   );
+  assert.match(body, /"token":"\[secret\]"/u);
 });
 
 test('INT-1b: a model request that is handed the secret carries [secret], never the value', async () => {
