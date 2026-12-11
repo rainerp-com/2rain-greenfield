@@ -1,0 +1,504 @@
+{
+  "version": 1,
+  "packet": "X5-DOCGEN-3",
+  "entries": [
+    {
+      "name": "docgen3-store-key-by-operation",
+      "claim": "I1, am. 2 (repeated record): the once-store is keyed by what was raised from what (company, source, line, target type), never by the button; keyed by the operation too, a button retired and declared again raises the same finding twice.",
+      "file": "db/migrations/0142_docgen_raised_records.sql",
+      "original": "   coalesce(source_line_id, '00000000-0000-0000-0000-000000000000'::uuid), target_entity_id)\n",
+      "replacement": "   coalesce(source_line_id, '00000000-0000-0000-0000-000000000000'::uuid), target_entity_id, operation_id)\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3 store: keyed by what was raised from what (never the button), and a live raised record is never released",
+          "expected": "retired and declared again, a button raises nothing new"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    },
+    {
+      "name": "docgen3-release-live",
+      "claim": "I1 (repeated record): a raised record frees its line only once it is archived; the store releases nothing the definer does not itself read as archived.",
+      "file": "db/migrations/0142_docgen_raised_records.sql",
+      "original": "  IF archived <> (SELECT count(DISTINCT x) FROM unnest(ids) x) THEN RAISE EXCEPTION 'docgen.releaseRefused'; END IF;\n",
+      "replacement": "  IF archived < 0 THEN RAISE EXCEPTION 'docgen.releaseRefused'; END IF;\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3 store: keyed by what was raised from what (never the button), and a live raised record is never released",
+          "expected": "a live raised ticket is never released"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    },
+    {
+      "name": "docgen3-press-key-dropped",
+      "claim": "I1 (repeated record): two presses on one source serialize on the per-source transaction key, taken in the create transaction before the store is re-read; without the key the presses never wait on it and race (the store index is then the only floor).",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "          \"SELECT pg_advisory_xact_lock(hashtextextended('northstar.docgen:' || $1, 0))\",\n",
+      "replacement": "          \"SELECT hashtextextended('northstar.docgen:' || $1, 0)\",\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "P1: more presses than the runtime pool holds, on one inspection and on many, all finish; one repair order per inspection",
+          "expected": "docgen\\.alreadyRaised|one of the presses on the same inspection makes the repair order"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a I1: two presses at once raise one set",
+          "expected": "the presses never reached the key"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a I2: a finding edited or archived between the plan and the key refuses the press and commits nothing",
+          "expected": "the presses never reached the key"
+        }
+      ]
+    },
+    {
+      "name": "docgen3-line-reread-skipped",
+      "claim": "I2 (stale or archived line copied): under the key each planned line is re-read live at its planned revision; a line edit or archive does not move the header revision, so without the re-read a finding edited or archived after the plan is raised anyway.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "            if (read.planned.some((x) => at.get(x.id) !== x.revision))\n",
+      "replacement": "            if (read.planned.some((x) => !at && x.revision === ''))\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a I2: a finding edited or archived between the plan and the key refuses the press and commits nothing",
+          "expected": "a finding edited or archived after the plan refuses the press"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    },
+    {
+      "name": "docgen3-cap-dropped",
+      "claim": "Cap (am. 5): a press raises at most 25 lines in line order and names how many are left; without the cap the 26th is raised in the same press.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "          const planned = open.slice(0, DOCGEN_PER_LINE_CAP);\n",
+      "replacement": "          const planned = open.slice(0, DOCGEN_PER_LINE_CAP + 1);\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a cap: 26 findings raise 25, then the 26th on the next press",
+          "expected": "a press raises the first 25 findings and says one is left"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a P5: a retry of a made per-line press replays its receipt, never a refusal",
+          "expected": "the capped replay names its 25 tickets and the line left"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    },
+    {
+      "name": "docgen3-further-audit-dropped",
+      "claim": "Batch, am. 3 (missing audit row): each further record of a press is persisted as its own accepted command with its change document; without it only the first raised record has one.",
+      "file": "packages/postgres-provider/src/trust/postgres-trust-service.ts",
+      "original": "      for (const further of attempted.furtherCommands ?? []) {\n",
+      "replacement": "      for (const further of (attempted.furtherCommands ?? []).slice(0, 0)) {\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a I1: one work ticket per finding; a second press raises nothing new; a new finding raises only itself; an archived ticket frees its line",
+          "expected": "each raised ticket has its own change document"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    },
+    {
+      "name": "docgen3-company-from-scope",
+      "claim": "I4 (crossed company): each raised record (per line, and the purchase order) is created in the source's STORED company; taking the request's default company refuses company B's press at the create's relation fence or writes it in company A.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "        return { recordId, legalEntityId: company, values, relations };\n",
+      "replacement": "        return { recordId, legalEntityId: '74000000-0000-4000-8000-000000000001', values, relations };\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a I4: an inspection stored in company B raises its tickets in company B",
+          "expected": "the company B press raises its tickets|each ticket's company is the inspection's stored company"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3b I4: a request stored in company B raises its purchase order in company B",
+          "expected": "the purchase order's company is the request's stored company"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "D2: an inspection stored in company B raises its repair order in company B, from a screen that sees both",
+          "expected": "relation target was not found"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    },
+    {
+      "name": "docgen3-source-read-skipped",
+      "claim": "Permissions (wider grant): a per-line press needs the source read grant through the read-back; without that gateway check a role holding only the button grant raises from a record it cannot read.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "          readBackDefinition.permissionId,\n",
+      "replacement": "          QUERY_BOUNDARY_PERMISSION_ID,\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a permissions: the ticket button's grant without the inspection read grant is refused",
+          "expected": "no ticket is raised without the inspection read grant"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "D3: the generation grant without the inspection's read grant is refused; with it the press runs",
+          "expected": "nothing is raised without the inspection read grant"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "C4: the generation grant decides at runtime: the target's create grant alone is refused, the generation grant alone may press",
+          "expected": "current policy denied query"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    },
+    {
+      "name": "docgen3b-target-grant-skipped",
+      "claim": "Permissions, am. 7 (wider grant): a press into a built-in record type also needs that type's own create grant and its line create grant, read from the current policy at the press; without the check the button's minted grant alone raises a purchase order.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "        if (builtIn)\n",
+      "replacement": "        if (builtIn && !builtIn)\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3b permissions: without the purchase order's own create grant, or its line create grant, the press is refused",
+          "expected": "without northstar.app:permission.purchase_order_create the press is refused"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3b permissions: purchase order create held only in another company is refused in the source company",
+          "expected": "purchase order create held only in company A is refused in company B"
+        }
+      ]
+    },
+    {
+      "name": "docgen3b-grant-any-company",
+      "claim": "Company wall, am. 6 (crossed company): the target create grant counts only in the source's company; counting a membership scoped to another company lets a person who may create purchase orders only in company A raise one in company B.",
+      "file": "db/migrations/0142_docgen_raised_records.sql",
+      "original": "      AND (m.legal_entity_id IS NULL OR m.legal_entity_id = company)\n",
+      "replacement": "      AND (m.legal_entity_id IS NULL OR m.legal_entity_id = company OR company IS NOT NULL)\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3b permissions: purchase order create held only in another company is refused in the source company",
+          "expected": "purchase order create held only in company A is refused in company B"
+        }
+      ]
+    },
+    {
+      "name": "docgen3b-header-allow-list-dropped",
+      "claim": "3b admission, am. 9 (wrong field written): a button fills only the header fields the purchasing module lists; without the allow-list check a mapping into payment terms (or any unlisted field) applies.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "    if (outside)\n",
+      "replacement": "    if (outside && !outside)\n",
+      "test": {
+        "files": ["test/unit/docgen-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-customize.test.ts",
+          "name": "X5-DOCGEN-3b: each built-in target refusal in its plain sentence",
+          "expected": "a header field outside the allow-list"
+        }
+      ]
+    },
+    {
+      "name": "docgen3b-line-allow-list-dropped",
+      "claim": "3b admission, am. 9 (cost written): a button fills only the line fields the purchasing module lists, so unit price (cost) is never mapped before the owner's ruling; without the check it applies.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "      if (lineOutside)\n",
+      "replacement": "      if (lineOutside && !lineOutside)\n",
+      "test": {
+        "files": ["test/unit/docgen-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-customize.test.ts",
+          "name": "X5-DOCGEN-3b: each built-in target refusal in its plain sentence",
+          "expected": "a cost field outside the allow-list"
+        }
+      ]
+    },
+    {
+      "name": "docgen3b-tenant-admission",
+      "claim": "3b admission, am. 9 (side door): only a built-in type's own module admits a target; a tenant type whose create carries generationTarget is refused by the binder.",
+      "file": "packages/canonical-model/src/document-generation.ts",
+      "original": "  if (!builtIn && admission)\n",
+      "replacement": "  if (!builtIn && admission && !admission)\n",
+      "test": {
+        "files": ["test/unit/docgen-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/docgen-customize.test.ts",
+          "name": "X5-DOCGEN-3b: each built-in target refusal in its plain sentence",
+          "expected": "a tenant type carrying the admission"
+        }
+      ]
+    },
+    {
+      "name": "docgen3b-store-write-dropped",
+      "claim": "I1 (repeated record): a raise with no per-line table (the purchase order, a repair order) is once only by the store row written in the create transaction; the back-link fallback is deleted (pre-tenant, nothing predates the store), so without the row a second press raises a second record.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "      const afterCreates = once\n",
+      "replacement": "      const afterCreates = once && perLine\n",
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "D1: a second press names the repair order it made and creates nothing",
+          "expected": "a second press must refuse while the repair order links back"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "P1: more presses than the runtime pool holds, on one inspection and on many, all finish; one repair order per inspection",
+          "expected": "one of the presses on the same inspection makes the repair order"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3b: a material request raises one draft purchase order through its own create, numbered from its own sequence, order date stamped; a second press raises nothing",
+          "expected": "a second press raises no second purchase order"
+        }
+      ]
+    },
+    {
+      "name": "docgen3-retry-digest-of-create",
+      "claim": "P5 (fix round finding 1): the press's receipt is bound to the press's own input, never to the create input built at the press (the stamped order date, the plan of the moment); bound to the create input, a retried purchase order press, or a retried capped per-line press, is refused as a different input.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "        r.idempotencyKey,\n        digestOperationInput({\n",
+      "replacement": "        r.idempotencyKey,\n        undefined && digestOperationInput({\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a P5: a retry of a made per-line press replays its receipt, never a refusal",
+          "expected": "a retry of a capped per-line press replays its receipt"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3b P5: a retry of a made purchase order press replays its receipt, never a refusal",
+          "expected": "a retry of a made purchase order press replays its receipt"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    },
+    {
+      "name": "docgen3-receipt-lookup-skipped",
+      "claim": "P5 (fix round finding 2): a per-line press looks its receipt up before planning; without it a retry of a press that raised every line is refused by the plan ('nothing new').",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "            ).rowCount === 1;\n",
+      "replacement": "            ).rowCount === 2;\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a P5: a retry of a made per-line press replays its receipt, never a refusal",
+          "expected": "a retry of a made per-line press replays its receipt"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    },
+    {
+      "name": "docgen3-refusing-line-skipped",
+      "claim": "I2 (fix round finding 3, partial commit): one press is all or none; a press that leaves a refusing line out and commits the rest raises tickets for the other findings. (A skip inside the interpreter's further-record loop alone is also stopped by the store's liveness check, docgen.raisedUnbound.)",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "          const planned = open.slice(0, DOCGEN_PER_LINE_CAP);\n",
+      "replacement": "          const planned = open.filter((line) => line.values[0] !== null).slice(0, DOCGEN_PER_LINE_CAP);\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a I2: one finding whose ticket refuses commits no ticket",
+          "expected": "all or none: no ticket is made when one refuses"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    },
+    {
+      "name": "docgen3-refusal-line-unnamed",
+      "claim": "I2 (fix round finding 3): a refusing further record's refusal names its source line; without the prefix the person cannot tell which of up to 25 findings refused.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "              throw namedLineFailure(label, error);\n",
+      "replacement": "              throw error;\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a I2: one finding whose ticket refuses commits no ticket",
+          "expected": "the refusal names the finding's line"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    },
+    {
+      "name": "docgen3-line-store-write-dropped",
+      "claim": "I1 (fix round finding 6a, repeated record): a per-line press writes its store rows in the create transaction; without them a second press raises every finding again.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "      const afterCreates = once\n",
+      "replacement": "      const afterCreates = once && !perLine\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a I1: one work ticket per finding; a second press raises nothing new; a new finding raises only itself; an archived ticket frees its line",
+          "expected": "a second press raises nothing new"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a I1: two presses at once raise one set",
+          "expected": "one press raises and the other is refused"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a cap: 26 findings raise 25, then the 26th on the next press",
+          "expected": "the next press raises the 26th"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a P5: a retry of a made per-line press replays its receipt, never a refusal",
+          "expected": "the replay names the tickets its first run raised|the capped replay names its 25 tickets and the line left"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a I1: restoring an archived raised ticket refuses while its finding has a live re-raise, and otherwise takes the finding back",
+          "expected": "a restore refuses while its finding has a live re-raise"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3 store: keyed by what was raised from what (never the button), and a live raised record is never released",
+          "expected": "retired and declared again, a button raises nothing new"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    },
+    {
+      "name": "docgen3-plan-filter-dropped",
+      "claim": "I1 (fix round finding 6b): the plan holds only un-raised lines; planning every live line makes a press after a new finding or over the cap re-plan raised lines and refuse.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "          const open = plan.each.filter((line) => !raisedLines.has(line.id));\n",
+      "replacement": "          const open = plan.each.filter(() => raisedLines.size >= 0);\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a I1: one work ticket per finding; a second press raises nothing new; a new finding raises only itself; an archived ticket frees its line",
+          "expected": "a new finding raises only itself"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a cap: 26 findings raise 25, then the 26th on the next press",
+          "expected": "the next press raises the 26th"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a P5: a retry of a made per-line press replays its receipt, never a refusal",
+          "expected": "the replay names the tickets its first run raised|the capped replay names its 25 tickets and the line left"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    },
+    {
+      "name": "docgen3-under-key-recheck-dropped",
+      "claim": "I1 (fix round finding 6c): under the key the store is re-read and a press whose lines were raised meanwhile is refused by name; without it the second of two presses reaches the store index and fails unnamed (docgen.alreadyRaised).",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "          const taken = read.planned.filter((x) => raisedLines.has(x.id));\n",
+      "replacement": "          const taken = read.planned.filter(() => raisedLines.size < 0);\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a I1: two presses at once raise one set",
+          "expected": "the second press is refused by name"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    },
+    {
+      "name": "docgen3-restore-reraise-allowed",
+      "claim": "I1 (fix round finding 7, repeated record): restoring an archived raised record refuses while its line has a live re-raise; without the refusal one finding has two live tickets.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (raised.rows[0]?.restored !== true)\n",
+      "replacement": "    if (raised.rows[0]?.restored === undefined)\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a I1: restoring an archived raised ticket refuses while its finding has a live re-raise, and otherwise takes the finding back",
+          "expected": "a restore refuses while its finding has a live re-raise"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    },
+    {
+      "name": "docgen3-release-table-untied",
+      "claim": "I1 (fix round finding 8): docgen_release_raised proves 'archived' only in the named type's own table; untied, an archived record of another table carrying a raised ticket's ID releases the live ticket's line.",
+      "file": "db/migrations/0142_docgen_raised_records.sql",
+      "original": "  IF target_table IS DISTINCT FROM (SELECT v->>'physicalTableName'\n",
+      "replacement": "  IF target_table IS NULL AND target_table IS DISTINCT FROM (SELECT v->>'physicalTableName'\n",
+      "kills": [
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3 store: keyed by what was raised from what (never the button), and a live raised record is never released",
+          "expected": "another type's table never releases a raised ticket"
+        }
+      ],
+      "test": {
+        "files": ["test/postgres/docgen-raise.test.ts"]
+      }
+    },
+    {
+      "name": "docgen3b-compiler-admission-skipped",
+      "claim": "3b admission (fix round finding 4, side door): the compiler refuses generationTarget on a tenant create no button targets and on a built-in type that is not company-owned; the binder never sees either.",
+      "file": "packages/compiler/src/compiler.ts",
+      "original": "  if (admissionProblem)\n",
+      "replacement": "  if (admissionProblem && !admissionProblem)\n",
+      "kills": [
+        {
+          "file": "test/unit/docgen-customize.test.ts",
+          "name": "X5-DOCGEN-3b: the compiler refuses an admission on a tenant create no button targets, and on a built-in type that is not company-owned",
+          "expected": "the compiler refuses an admission the binder never sees"
+        }
+      ],
+      "test": {
+        "files": ["test/unit/docgen-customize.test.ts"]
+      }
+    }
+  ]
+}

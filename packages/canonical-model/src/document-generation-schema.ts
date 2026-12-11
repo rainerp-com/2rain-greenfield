@@ -78,8 +78,14 @@ export interface DocumentGenerationBillTarget {
 export interface DocumentGenerationCreateTarget {
   readonly kind: 'create';
   readonly entityId: string;
-  /** A link on the target to the source, written with the source's ID. */
-  readonly backLinkRelationId: string;
+  /**
+   * A link on the target to the source, written with the source's ID.
+   * X5-DOCGEN-3b: absent only on a built-in target (provenance is the
+   * once-store's row until the target can carry a tenant link).
+   */
+  readonly backLinkRelationId?: string | undefined;
+  /** X5-DOCGEN-3b: built-in target fields the press stamps with its instant. */
+  readonly stampFieldIds?: readonly string[] | undefined;
   readonly header: readonly DocumentGenerationMapping[];
   readonly lines?:
     | {
@@ -90,6 +96,11 @@ export interface DocumentGenerationCreateTarget {
         readonly map: readonly DocumentGenerationMapping[];
       }
     | undefined;
+  /**
+   * X5-DOCGEN-3a: one target record per live line of this source line table
+   * (line -> source); the header map may read the line's fields and links.
+   */
+  readonly perLine?: { readonly relationId: string } | undefined;
   readonly repeat: 'once' | 'eachPress';
 }
 
@@ -107,7 +118,8 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
       z.strictObject({
         kind: z.literal('create'),
         entityId: canonicalId,
-        backLinkRelationId: canonicalId,
+        backLinkRelationId: canonicalId.optional(),
+        stampFieldIds: z.array(canonicalId).min(1).max(4).optional(),
         header: map,
         lines: z
           .strictObject({
@@ -116,6 +128,7 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
             map: map.min(1),
           })
           .optional(),
+        perLine: z.strictObject({ relationId: canonicalId }).optional(),
         repeat: z.enum(['once', 'eachPress']),
       }),
       z.strictObject({

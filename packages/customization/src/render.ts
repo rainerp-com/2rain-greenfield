@@ -6,7 +6,11 @@ import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { relationLabels } from './relation-labels.js';
 import type { DocumentGenerationDeclaration } from '@north-star/canonical-model';
-import { canonicalize, CONTEXT_OPERAND_IDS } from '@north-star/canonical-model';
+import {
+  canonicalize,
+  CONTEXT_OPERAND_IDS,
+  DOCGEN_PER_LINE_CAP,
+} from '@north-star/canonical-model';
 import {
   BOOKING_AVAILABILITY_CAPABILITY,
   type BookingOperationBinding,
@@ -2380,6 +2384,14 @@ function documentGenerationSentence(
     ).length > 1
       ? ` through “${linkLabel(target.backLinkRelationId)}”`
       : '';
+  // X5-DOCGEN-3a (design note §Stored shape, §Cap): one record per line.
+  if (target.perLine)
+    return (
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} for each line of ${lineTable(target.perLine.relationId)}, linked back to it` +
+      (copies.length ? `, copying ${and(copies)}` : '') +
+      `. A press raises up to ${String(DOCGEN_PER_LINE_CAP)} lines in line order, all or none; pressing again raises only lines not raised yet and says how many are left. A line is raised once while its ${entity(target.entityId)} is live.` +
+      ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
+    );
   return (
     `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} linked back to it${backLinkNote}` +
     (copies.length ? `, copying ${and(copies)}` : '') +

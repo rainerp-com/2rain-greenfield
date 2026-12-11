@@ -3162,6 +3162,20 @@ const changeApprovalDefinition = z.strictObject({
   schemaVersion: nodeVersion,
   whileIn: z.array(CanonicalReferenceSchema).min(1).max(32),
 });
+// X5-DOCGEN-3b: a first-party module admits its own create as a Raise target
+// by declaring, on that create, the header and line fields a button may fill
+// (an allow-list) and the fields the server stamps with the press instant.
+// Read by the document-generation binder only; never projected.
+const generationTarget = z.strictObject({
+  fields: z.array(CanonicalIdSchema).min(1).max(32),
+  lines: z
+    .strictObject({
+      relation: CanonicalIdSchema,
+      fields: z.array(CanonicalIdSchema).min(1).max(32),
+    })
+    .optional(),
+  stamp: z.array(CanonicalIdSchema).min(1).max(4).optional(),
+});
 // One posting binding per operation. The strict authored and normalized schemas
 // must reject a second writer binding, including on retained document posts.
 const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
@@ -3179,6 +3193,7 @@ const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   timeClock: TimeClockOperationBinding.optional(),
   // WORK-LOG: the Add log entry of one work-log block.
   workLog: WorkLogOperationBinding.optional(),
+  generationTarget: generationTarget.optional(),
 });
 const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   label: operationLabel,
@@ -3194,6 +3209,7 @@ const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   timeClock: TimeClockOperationBinding.optional(),
   // WORK-LOG: the Add log entry of one work-log block.
   workLog: WorkLogOperationBinding.optional(),
+  generationTarget: generationTarget.optional(),
 });
 // A whole settings record, or one policy field, can require the person's yes.
 const assistantConfirmation = {

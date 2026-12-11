@@ -88,6 +88,10 @@ export function declareDocumentGeneration(
   if (!get || !createOp || !createGrant || !update)
     return invalid('Choose two company-owned record types you built.');
   const sourceLabel = String(source.label);
+  const builtInTarget =
+    target.kind === 'create' && !/:entity\.custom_/u.test(target.entity);
+  const admission = (createOp.generationTarget ?? undefined) as
+    { stamp?: string[] } | undefined;
 
   // Derived IDs: recorded ones are replayed verbatim, never re-derived.
   const ids = patch.ids ?? deriveGenerationIds(patch);
@@ -127,8 +131,10 @@ export function declareDocumentGeneration(
     tier: 'o1',
     // Q4: Raise is confirmed as the target's own create is; Bill always by
     // a person (§4, D7).
+    // X5-DOCGEN-3b: a raise into a built-in record type (a purchase order)
+    // is always confirmed by a person (design note §Walk, assistant).
     confirmation:
-      target.kind === 'bill'
+      target.kind === 'bill' || builtInTarget
         ? 'humanRequired'
         : (createOp.confirmation ?? 'none'),
     permission: ref('permissionReference', ids.permissionId),
@@ -172,7 +178,9 @@ export function declareDocumentGeneration(
       target: {
         kind: 'create',
         entityId: target.entity,
-        backLinkRelationId: target.backLink,
+        ...(target.backLink && { backLinkRelationId: target.backLink }),
+        ...(builtInTarget &&
+          admission?.stamp?.length && { stampFieldIds: admission.stamp }),
         header: target.header,
         ...(target.lines && {
           lines: {
@@ -180,6 +188,9 @@ export function declareDocumentGeneration(
             toRelationId: target.lines.to,
             map: target.lines.map,
           },
+        }),
+        ...(target.perLine && {
+          perLine: { relationId: target.perLine.relation },
         }),
         repeat: target.repeat,
       },

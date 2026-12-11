@@ -520,6 +520,30 @@ export interface RaisedCreateLines {
     readonly relations: Readonly<Record<string, string>>;
   }[];
   /**
+   * X5-DOCGEN-3 (per-line Raise, batch): further records of the same create
+   * operation, made in this press's one transaction after the first, each
+   * through the same create path with its own derived request key (its
+   * change document's outbox key) and its own lines. The receipt is the
+   * first record's; any refusal rolls every record back.
+   */
+  readonly further?:
+    | readonly {
+        readonly request: SemanticOperationExecutionRequest;
+        readonly rows: RaisedCreateLines['rows'];
+        /** The source line it is raised from, named in its refusal (I2). */
+        readonly label?: string | undefined;
+      }[]
+    | undefined;
+  /** The first record's source line, named in its refusal (I2). */
+  readonly label?: string | undefined;
+  /**
+   * X5-DOCGEN-3 (once-store): runs on the create's own transaction after
+   * every record of the press is made, before the receipt; Raise records
+   * what it raised from what here, so a store row always names a live
+   * record of this transaction.
+   */
+  readonly afterCreates?: ((client: PoolClient) => Promise<void>) | undefined;
+  /**
    * Fix round 1 (P1, P4): runs on the create's own transaction after the
    * write fence, on a receipt miss only (a retry replays its receipt first).
    * Raise takes its generation key here as a transaction lock and reads
@@ -1793,6 +1817,17 @@ export class PostgresModuleRuntimeInterpreter
         'Raise runs a create operation only.',
         request.definition.operationId,
       );
+    // X5-DOCGEN-3 (I2): the first record's input refusal names its line too.
+    try {
+      parseMutationInput(
+        request.definition,
+        request.input,
+        request.view.projections.surface.payload,
+        request.view.projections.operation.payload,
+      );
+    } catch (error) {
+      return Promise.reject(namedLineFailure(raised.label, error));
+    }
     return this.#executeOperation(request, undefined, raised);
   }
 
@@ -1960,462 +1995,533 @@ export class PostgresModuleRuntimeInterpreter
             );
           // ADR-0087: the business calendar is read as the runtime login role,
           // inside this write, only when a logical dateTime value is entered.
-          const touchesDateTime = Object.entries(parsedInput.patch).some(
-            ([fieldId, value]) =>
-              value !== null && dateTimeCheck(currentEntity, fieldId),
-          );
-          const calendar = touchesDateTime
-            ? await readBusinessCalendar(client)
-            : null;
-          const dated = datedBindings(
-            request.view.projections.operation.payload,
-          );
-          const canSupplyOverride =
-            request.definition.inputContract?.resolvedValues?.some(
-              (r) => r.selectionPolicy && parsedInput.patch[r.fieldId] != null,
-            ) || selection !== null;
-          const overrideEpoch = verifier
-            ? request.policyVersion
-            : canSupplyOverride
-              ? await lockedPolicyVersion(client, request)
-              : null;
-          const authorizeOverride = async (
-            permissionId: string,
-            company: string | null,
+          const acceptCreate = async (
+            request: SemanticOperationExecutionRequest,
+            parsedInput: ReturnType<typeof parseMutationInput>,
+            raised: RaisedCreateLines | undefined,
+            selection:
+              (TemplateApplicationSelection & { applied: boolean }) | null,
           ) => {
-            if (
-              !request.authorizeResolvedOverride ||
-              !(await request.authorizeResolvedOverride(
-                permissionId,
-                company,
-                overrideEpoch,
-              ))
-            )
-              throw failure(
-                'MODULE_RESOLVED_OVERRIDE_DENIED',
-                'Permission to override this value is required.',
-              );
-          };
-          let accepted = await withModuleRuntimeRole(client, async () => {
-            try {
-              if (progress?.action === 'floor')
-                await lockProgressSourceParents(
-                  client,
-                  currentStorage,
-                  currentEntity,
-                  parsedInput,
-                  progress.measures
-                    .filter((m) => m.sourceLineType === currentEntity.entityId)
-                    .map((m) => m.sourceParentRelation),
+            assertOperationSystemInputStorageContract(
+              request.definition,
+              currentEntity,
+              parsedInput,
+            );
+            const touchesDateTime = Object.entries(parsedInput.patch).some(
+              ([fieldId, value]) =>
+                value !== null && dateTimeCheck(currentEntity, fieldId),
+            );
+            const calendar = touchesDateTime
+              ? await readBusinessCalendar(client)
+              : null;
+            const dated = datedBindings(
+              request.view.projections.operation.payload,
+            );
+            const canSupplyOverride =
+              request.definition.inputContract?.resolvedValues?.some(
+                (r) =>
+                  r.selectionPolicy && parsedInput.patch[r.fieldId] != null,
+              ) || selection !== null;
+            const overrideEpoch = verifier
+              ? request.policyVersion
+              : canSupplyOverride
+                ? await lockedPolicyVersion(client, request)
+                : null;
+            const authorizeOverride = async (
+              permissionId: string,
+              company: string | null,
+            ) => {
+              if (
+                !request.authorizeResolvedOverride ||
+                !(await request.authorizeResolvedOverride(
+                  permissionId,
+                  company,
+                  overrideEpoch,
+                ))
+              )
+                throw failure(
+                  'MODULE_RESOLVED_OVERRIDE_DENIED',
+                  'Permission to override this value is required.',
                 );
-              await requireActiveCreateLegalEntity(
-                client,
-                currentStorage,
-                currentEntity,
-                request.definition,
-                parsedInput,
-              );
-              // Assigned before the change is prepared, so the change document
-              // records the number the record is created with.
-              const assigned = await assignDocumentNumbers(
-                client,
-                currentEntity,
-                request.definition,
-                parsedInput,
-                this.#documentNumbers,
-              );
-              const numbered = touchesDateTime
-                ? await resolveDateTimeInput(
+            };
+            return withModuleRuntimeRole(client, async () => {
+              try {
+                if (progress?.action === 'floor')
+                  await lockProgressSourceParents(
                     client,
-                    currentEntity,
                     currentStorage,
-                    request.definition.effect.kind,
-                    assigned,
-                    calendar,
-                    request.dateTimeWorkingCompany ?? null,
-                    recordCompany,
-                  )
-                : rejectStrayDateTimeValues(currentEntity, assigned);
-              // The host assigns a new field revision inside the idempotent write.
-              // Retrying the operation returns the original revision through its receipt.
-              const addressInputs = currentEntity.columns.filter(
-                (c) =>
-                  numbered.patch[c.canonicalFieldId] != null &&
-                  hasAddress(currentEntity, c.canonicalFieldId),
-              );
-              const prior =
-                addressInputs.length &&
-                request.definition.effect.kind !== 'createRecordEffect'
-                  ? await loadRawRecord(
-                      client,
-                      currentEntity,
-                      numbered.recordId,
-                      false,
-                      [],
-                      true,
-                      numbered.editCompany,
-                    )
-                  : null;
-              const requests = addressInputs.map((c) => {
-                const { locateFor, ...value } = AddressWriteSchema.parse(
-                  numbered.patch[c.canonicalFieldId],
-                );
-                const old = SavedAddressSchema.safeParse(
-                  prior?.values[c.canonicalFieldId],
-                ).data;
-                if (old) {
-                  const { revision, ...existing } = old;
-                  if (canonicalize(existing) === canonicalize(value))
-                    return {
-                      fieldId: c.canonicalFieldId,
-                      value: { ...value, revision },
-                    };
-                }
-                return {
-                  fieldId: c.canonicalFieldId,
-                  locateFor,
-                  value: { ...value, revision: randomUUID() },
-                };
-              });
-              const entered = requests.length
-                ? {
-                    ...numbered,
-                    patch: {
-                      ...numbered.patch,
-                      ...Object.fromEntries(
-                        requests.map((r) => [r.fieldId, addressJson(r.value)]),
-                      ),
-                    },
-                  }
-                : numbered;
-              // ADR-0094 obligation 9: a line write on a totalled relation
-              // locks its existing row, then the header (after the company
-              // lock and dateTime resolution), before any path read; create
-              // and restore count the header's live lines under that lock.
-              // ADR-0094: derived values are computed before the change is
-              // prepared, so validations and write invariants see them. An
-              // update's one locked prior-row read is taken here, before the
-              // header lock, keeping the line-then-header order.
-              const derived = await deriveStoredDecimals(
-                client,
-                currentEntity,
-                request.definition,
-                await resolveStoredValues(
+                    currentEntity,
+                    parsedInput,
+                    progress.measures
+                      .filter(
+                        (m) => m.sourceLineType === currentEntity.entityId,
+                      )
+                      .map((m) => m.sourceParentRelation),
+                  );
+                await requireActiveCreateLegalEntity(
                   client,
                   currentStorage,
                   currentEntity,
                   request.definition,
-                  await freezeSelectionHeader(
-                    client,
-                    currentStorage,
-                    currentEntity,
-                    dated,
-                    entered,
-                    request.definition.effect.kind,
-                  ),
-                  request.context.principalId,
-                  authorizeOverride,
-                ),
-              );
-              await lockTotalledParents(
-                client,
-                currentStorage,
-                currentEntity,
-                request.definition,
-                entered,
-              );
-              const input = derived.input;
-              const preparation = await prepareMutation(
-                client,
-                request,
-                currentStorage,
-                currentEntity,
-                input,
-                this.#documentNumbers === 'verificationSentinel',
-                authorizedValidationReads,
-                this.#boundWriteInvariants(currentStorage),
-                authorizeAggregate,
-              );
-              // An overflow is raised only after validations pass, so a
-              // validation's refusal is never masked by the same bad input.
-              refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
-              const ids = {
-                changeDocumentId: randomUUID(),
-                correlationId: randomUUID(),
-                eventId: randomUUID(),
-                invocationId: randomUUID(),
-                outboxId: randomUUID(),
-              };
-              const expanded = expandDateTimeInputs(
-                currentEntity,
-                expandAddressInputs(currentEntity, preparation.input),
-              );
-              const write = async () => {
-                const stored = await executeMutationOnClient(
+                  parsedInput,
+                );
+                // Assigned before the change is prepared, so the change document
+                // records the number the record is created with.
+                const assigned = await assignDocumentNumbers(
                   client,
-                  currentStorage,
                   currentEntity,
-                  request,
-                  expanded,
-                  request.readBackDefinition.selections,
-                  this.#capabilityFactories,
+                  request.definition,
+                  parsedInput,
+                  this.#documentNumbers,
                 );
-                await validateSelectionSources(
-                  client,
-                  currentStorage,
-                  currentEntity,
-                  dated,
-                  input.recordId,
+                const numbered = touchesDateTime
+                  ? await resolveDateTimeInput(
+                      client,
+                      currentEntity,
+                      currentStorage,
+                      request.definition.effect.kind,
+                      assigned,
+                      calendar,
+                      request.dateTimeWorkingCompany ?? null,
+                      recordCompany,
+                    )
+                  : rejectStrayDateTimeValues(currentEntity, assigned);
+                // The host assigns a new field revision inside the idempotent write.
+                // Retrying the operation returns the original revision through its receipt.
+                const addressInputs = currentEntity.columns.filter(
+                  (c) =>
+                    numbered.patch[c.canonicalFieldId] != null &&
+                    hasAddress(currentEntity, c.canonicalFieldId),
                 );
-                return stored;
-              };
-              // The source floor needs the accepted receipt before the real
-              // UPDATE. Project precisely the row that receipt will return
-              // with the physical table's types and the usual read mapping.
-              if (progress?.action === 'floor') writeSource = write;
-              const mutationResult = writeSource
-                ? await projectProgressSourceEdit(
-                    client,
-                    currentEntity,
-                    expanded,
-                    request.definition.effect.kind === 'archiveRecordEffect',
-                    request.readBackDefinition.selections,
-                  )
-                : await write();
-
-              const memberRows: Record<string, string> = {};
-              // X5-DOCGEN N1: the one line-insert path a create's lines take,
-              // whether they come from a record template or from Raise. Each
-              // line locks its totalled parent, derives, prepares, refuses an
-              // overflow, inserts and checks its selection sources exactly as
-              // a line create does (ADR-0094 gap d); then the header's totals
-              // are checked once over every inserted line (B2).
-              const lineCreateFor = (lineEntityId: string) => {
-                const line = requiredEntity(currentStorage, lineEntityId);
-                const create = parsePinnedOperationCatalog(
-                  request.view.projections.operation.payload,
-                ).find(
-                  (op) =>
-                    op.effect.kind === 'createRecordEffect' &&
-                    op.effect.entity.targetId === line.entityId,
-                );
-                if (
-                  !create ||
-                  create.effect.kind !== 'createRecordEffect' ||
-                  !('inputContract' in create)
-                )
-                  throw failure(
-                    'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
-                    'The declared template line create is unavailable.',
-                    lineEntityId,
+                const prior =
+                  addressInputs.length &&
+                  request.definition.effect.kind !== 'createRecordEffect'
+                    ? await loadRawRecord(
+                        client,
+                        currentEntity,
+                        numbered.recordId,
+                        false,
+                        [],
+                        true,
+                        numbered.editCompany,
+                      )
+                    : null;
+                const requests = addressInputs.map((c) => {
+                  const { locateFor, ...value } = AddressWriteSchema.parse(
+                    numbered.patch[c.canonicalFieldId],
                   );
-                return {
-                  line,
-                  create: create as RegisteredRecordOperationDefinition,
-                };
-              };
-              const insertCreatedLines = async (
-                target: ReturnType<typeof lineCreateFor>,
-                parentRelationId: string,
-                rows: readonly {
-                  readonly recordId: string;
-                  readonly values: Readonly<Record<string, ImmutableJsonValue>>;
-                  readonly relations?: Readonly<Record<string, string>>;
-                }[],
-              ): Promise<void> => {
-                const { line, create } = target;
-                for (const row of rows) {
-                  const seed = parseMutationInput(
-                    create,
-                    {
-                      recordId: row.recordId,
-                      legalEntityId: parsedInput.systemInput!.value,
-                      relations: {
-                        ...row.relations,
-                        [parentRelationId]: parsedInput.recordId,
+                  const old = SavedAddressSchema.safeParse(
+                    prior?.values[c.canonicalFieldId],
+                  ).data;
+                  if (old) {
+                    const { revision, ...existing } = old;
+                    if (canonicalize(existing) === canonicalize(value))
+                      return {
+                        fieldId: c.canonicalFieldId,
+                        value: { ...value, revision },
+                      };
+                  }
+                  return {
+                    fieldId: c.canonicalFieldId,
+                    locateFor,
+                    value: { ...value, revision: randomUUID() },
+                  };
+                });
+                const entered = requests.length
+                  ? {
+                      ...numbered,
+                      patch: {
+                        ...numbered.patch,
+                        ...Object.fromEntries(
+                          requests.map((r) => [
+                            r.fieldId,
+                            addressJson(r.value),
+                          ]),
+                        ),
                       },
-                      values: row.values,
-                    },
-                    surfacePayload,
-                  );
-                  // ADR-0094 gap d: the template path derives, locks and
-                  // counts like any line create.
-                  await lockTotalledParents(
+                    }
+                  : numbered;
+                // ADR-0094 obligation 9: a line write on a totalled relation
+                // locks its existing row, then the header (after the company
+                // lock and dateTime resolution), before any path read; create
+                // and restore count the header's live lines under that lock.
+                // ADR-0094: derived values are computed before the change is
+                // prepared, so validations and write invariants see them. An
+                // update's one locked prior-row read is taken here, before the
+                // header lock, keeping the line-then-header order.
+                const derived = await deriveStoredDecimals(
+                  client,
+                  currentEntity,
+                  request.definition,
+                  await resolveStoredValues(
                     client,
                     currentStorage,
-                    line,
-                    create,
-                    seed,
-                  );
-                  const derivedLine = await deriveStoredDecimals(
-                    client,
-                    line,
-                    create,
-                    await resolveStoredValues(
+                    currentEntity,
+                    request.definition,
+                    await freezeSelectionHeader(
                       client,
                       currentStorage,
-                      line,
-                      create,
-                      seed,
-                      request.context.principalId,
-                      authorizeOverride,
+                      currentEntity,
+                      dated,
+                      entered,
+                      request.definition.effect.kind,
                     ),
-                  );
-                  const derivedSeed = await prepareMutation(
-                    client,
-                    {
-                      ...request,
-                      definition: create,
-                    },
-                    currentStorage,
-                    line,
-                    derivedLine.input,
-                    verifier,
-                    new Set(),
-                    this.#boundWriteInvariants(currentStorage),
-                  );
-                  refuseDerivedOverflow(
-                    derivedLine.overflow,
-                    derivedLine.zoneMismatch,
-                  );
-                  await insertRecord(
-                    client,
-                    currentStorage,
-                    line,
-                    // X7: a derived date-time is expanded into its columns.
-                    expandDateTimeInputs(line, derivedSeed.input),
-                    request.parentGuards,
-                    request.view.projections.operation.payload,
-                  );
-                  await validateSelectionSources(
-                    client,
-                    currentStorage,
-                    line,
-                    dated,
-                    seed.recordId,
-                  );
-                }
-              };
-              const requireCreatedTotals = () =>
-                requireCreatedTotalsValidation(
+                    request.context.principalId,
+                    authorizeOverride,
+                  ),
+                );
+                await lockTotalledParents(
+                  client,
+                  currentStorage,
+                  currentEntity,
+                  request.definition,
+                  entered,
+                );
+                const input = derived.input;
+                const preparation = await prepareMutation(
                   client,
                   request,
                   currentStorage,
                   currentEntity,
                   input,
-                  verifier,
+                  this.#documentNumbers === 'verificationSentinel',
                   authorizedValidationReads,
+                  this.#boundWriteInvariants(currentStorage),
                   authorizeAggregate,
                 );
-              if (selection && surface) {
-                const body = selection.binding.body;
-                const target = lineCreateFor(body.lineEntityId);
-                let ordinal = 0;
-                const lineNumber = () => ({
-                  [surface.documentEditor.lineNumberFieldId]: String(++ordinal),
-                });
-                for (const member of selection.assignment?.content.members ??
-                  []) {
-                  if (member.kind === 'section') continue;
-                  const id = randomUUID();
-                  await insertCreatedLines(target, body.parentRelationId, [
-                    {
-                      recordId: id,
-                      values: { ...member.cells, ...lineNumber() },
-                    },
-                  ]);
-                  memberRows[member.key] = id;
-                }
-                const initial = requireRecord(
-                  request.input,
-                  'operation input',
-                ).templateLines;
-                if (initial !== undefined) {
-                  const lines = z
-                    .array(
-                      z.strictObject({
-                        recordId: z.uuid(),
-                        values: z.record(
-                          z.string(),
-                          z.union([z.string(), z.boolean(), z.null()]),
-                        ),
-                      }),
+                // An overflow is raised only after validations pass, so a
+                // validation's refusal is never masked by the same bad input.
+                refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
+                const ids = {
+                  changeDocumentId: randomUUID(),
+                  correlationId: randomUUID(),
+                  eventId: randomUUID(),
+                  invocationId: randomUUID(),
+                  outboxId: randomUUID(),
+                };
+                const expanded = expandDateTimeInputs(
+                  currentEntity,
+                  expandAddressInputs(currentEntity, preparation.input),
+                );
+                const write = async () => {
+                  const stored = await executeMutationOnClient(
+                    client,
+                    currentStorage,
+                    currentEntity,
+                    request,
+                    expanded,
+                    request.readBackDefinition.selections,
+                    this.#capabilityFactories,
+                  );
+                  await validateSelectionSources(
+                    client,
+                    currentStorage,
+                    currentEntity,
+                    dated,
+                    input.recordId,
+                  );
+                  return stored;
+                };
+                // The source floor needs the accepted receipt before the real
+                // UPDATE. Project precisely the row that receipt will return
+                // with the physical table's types and the usual read mapping.
+                if (progress?.action === 'floor') writeSource = write;
+                const mutationResult = writeSource
+                  ? await projectProgressSourceEdit(
+                      client,
+                      currentEntity,
+                      expanded,
+                      request.definition.effect.kind === 'archiveRecordEffect',
+                      request.readBackDefinition.selections,
                     )
-                    .max(DOCGEN_LINE_CAP)
-                    .parse(initial);
+                  : await write();
+
+                const memberRows: Record<string, string> = {};
+                // X5-DOCGEN N1: the one line-insert path a create's lines take,
+                // whether they come from a record template or from Raise. Each
+                // line locks its totalled parent, derives, prepares, refuses an
+                // overflow, inserts and checks its selection sources exactly as
+                // a line create does (ADR-0094 gap d); then the header's totals
+                // are checked once over every inserted line (B2).
+                const lineCreateFor = (lineEntityId: string) => {
+                  const line = requiredEntity(currentStorage, lineEntityId);
+                  const create = parsePinnedOperationCatalog(
+                    request.view.projections.operation.payload,
+                  ).find(
+                    (op) =>
+                      op.effect.kind === 'createRecordEffect' &&
+                      op.effect.entity.targetId === line.entityId,
+                  );
+                  if (
+                    !create ||
+                    create.effect.kind !== 'createRecordEffect' ||
+                    !('inputContract' in create)
+                  )
+                    throw failure(
+                      'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
+                      'The declared template line create is unavailable.',
+                      lineEntityId,
+                    );
+                  return {
+                    line,
+                    create: create as RegisteredRecordOperationDefinition,
+                  };
+                };
+                const insertCreatedLines = async (
+                  target: ReturnType<typeof lineCreateFor>,
+                  parentRelationId: string,
+                  rows: readonly {
+                    readonly recordId: string;
+                    readonly values: Readonly<
+                      Record<string, ImmutableJsonValue>
+                    >;
+                    readonly relations?: Readonly<Record<string, string>>;
+                  }[],
+                ): Promise<void> => {
+                  const { line, create } = target;
+                  for (const row of rows) {
+                    const seed = parseMutationInput(
+                      create,
+                      {
+                        recordId: row.recordId,
+                        legalEntityId: parsedInput.systemInput!.value,
+                        relations: {
+                          ...row.relations,
+                          [parentRelationId]: parsedInput.recordId,
+                        },
+                        values: row.values,
+                      },
+                      surfacePayload,
+                    );
+                    // ADR-0094 gap d: the template path derives, locks and
+                    // counts like any line create.
+                    await lockTotalledParents(
+                      client,
+                      currentStorage,
+                      line,
+                      create,
+                      seed,
+                    );
+                    const derivedLine = await deriveStoredDecimals(
+                      client,
+                      line,
+                      create,
+                      await resolveStoredValues(
+                        client,
+                        currentStorage,
+                        line,
+                        create,
+                        seed,
+                        request.context.principalId,
+                        authorizeOverride,
+                      ),
+                    );
+                    const derivedSeed = await prepareMutation(
+                      client,
+                      {
+                        ...request,
+                        definition: create,
+                      },
+                      currentStorage,
+                      line,
+                      derivedLine.input,
+                      verifier,
+                      new Set(),
+                      this.#boundWriteInvariants(currentStorage),
+                    );
+                    refuseDerivedOverflow(
+                      derivedLine.overflow,
+                      derivedLine.zoneMismatch,
+                    );
+                    await insertRecord(
+                      client,
+                      currentStorage,
+                      line,
+                      // X7: a derived date-time is expanded into its columns.
+                      expandDateTimeInputs(line, derivedSeed.input),
+                      request.parentGuards,
+                      request.view.projections.operation.payload,
+                    );
+                    await validateSelectionSources(
+                      client,
+                      currentStorage,
+                      line,
+                      dated,
+                      seed.recordId,
+                    );
+                  }
+                };
+                const requireCreatedTotals = () =>
+                  requireCreatedTotalsValidation(
+                    client,
+                    request,
+                    currentStorage,
+                    currentEntity,
+                    input,
+                    verifier,
+                    authorizedValidationReads,
+                    authorizeAggregate,
+                  );
+                if (selection && surface) {
+                  const body = selection.binding.body;
+                  const target = lineCreateFor(body.lineEntityId);
+                  let ordinal = 0;
+                  const lineNumber = () => ({
+                    [surface.documentEditor.lineNumberFieldId]: String(
+                      ++ordinal,
+                    ),
+                  });
+                  for (const member of selection.assignment?.content.members ??
+                    []) {
+                    if (member.kind === 'section') continue;
+                    const id = randomUUID();
+                    await insertCreatedLines(target, body.parentRelationId, [
+                      {
+                        recordId: id,
+                        values: { ...member.cells, ...lineNumber() },
+                      },
+                    ]);
+                    memberRows[member.key] = id;
+                  }
+                  const initial = requireRecord(
+                    request.input,
+                    'operation input',
+                  ).templateLines;
+                  if (initial !== undefined) {
+                    const lines = z
+                      .array(
+                        z.strictObject({
+                          recordId: z.uuid(),
+                          values: z.record(
+                            z.string(),
+                            z.union([z.string(), z.boolean(), z.null()]),
+                          ),
+                        }),
+                      )
+                      .max(DOCGEN_LINE_CAP)
+                      .parse(initial);
+                    await insertCreatedLines(
+                      target,
+                      body.parentRelationId,
+                      lines.map((row) => ({
+                        recordId: row.recordId,
+                        values: { ...row.values, ...lineNumber() },
+                      })),
+                    );
+                  }
+                  // B2: the header's totals now count every inserted line.
+                  if (ordinal > 0) await requireCreatedTotals();
+                } else if (raised && raised.rows.length > 0) {
+                  // X5-DOCGEN slice 1 (N1): Raise's lines, built by the server
+                  // from the source's stored lines, through the same path.
+                  const into = raised.lines;
+                  if (!into || raised.rows.length > DOCGEN_LINE_CAP)
+                    throw failure(
+                      'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
+                      `Raise copies up to ${String(DOCGEN_LINE_CAP)} lines into a line table.`,
+                      request.definition.operationId,
+                    );
                   await insertCreatedLines(
-                    target,
-                    body.parentRelationId,
-                    lines.map((row) => ({
-                      recordId: row.recordId,
-                      values: { ...row.values, ...lineNumber() },
+                    lineCreateFor(into.lineEntityId),
+                    into.parentRelationId,
+                    raised.rows.map((row, index) => ({
+                      recordId: randomUUID(),
+                      relations: row.relations,
+                      values: into.lineNumberFieldId
+                        ? {
+                            ...row.values,
+                            [into.lineNumberFieldId]: String(index + 1),
+                          }
+                        : row.values,
                     })),
                   );
+                  await requireCreatedTotals();
                 }
-                // B2: the header's totals now count every inserted line.
-                if (ordinal > 0) await requireCreatedTotals();
-              } else if (raised && raised.rows.length > 0) {
-                // X5-DOCGEN slice 1 (N1): Raise's lines, built by the server
-                // from the source's stored lines, through the same path.
-                const into = raised.lines;
-                if (!into || raised.rows.length > DOCGEN_LINE_CAP)
-                  throw failure(
-                    'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
-                    `Raise copies up to ${String(DOCGEN_LINE_CAP)} lines into a line table.`,
-                    request.definition.operationId,
-                  );
-                await insertCreatedLines(
-                  lineCreateFor(into.lineEntityId),
-                  into.parentRelationId,
-                  raised.rows.map((row, index) => ({
-                    recordId: randomUUID(),
-                    relations: row.relations,
-                    values: into.lineNumberFieldId
-                      ? {
-                          ...row.values,
-                          [into.lineNumberFieldId]: String(index + 1),
-                        }
-                      : row.values,
-                  })),
+                return Object.freeze({
+                  memberRows,
+                  addresses: requests.filter((r) => !r.value.pin),
+                  owner:
+                    requests.length && currentEntity.legalEntity
+                      ? (input.editCompany ??
+                        writerCompany(currentEntity, input) ??
+                        (await readRecordCompany(
+                          client,
+                          currentEntity,
+                          input.recordId,
+                        )))
+                      : null,
+                  outboxId: ids.outboxId,
+                  command: acceptedCommand(
+                    { ...request, policyVersion },
+                    preparation,
+                    ids,
+                    // ADR-0073 A1: a write a workflow run commits names the run
+                    // as its causation, taken from the run row, never the script.
+                    this.#workflowRunId ?? null,
+                  ),
+                  mutationResult,
+                });
+              } catch (error) {
+                if (error instanceof LineFillRefusal) throw error;
+                throw translateModuleProviderError(
+                  error,
+                  currentStorage,
+                  currentEntity.entityId,
+                  this.#providerErrorMappings,
+                  request.view.projections.surface.payload,
+                  Boolean(progress),
                 );
-                await requireCreatedTotals();
               }
-              return Object.freeze({
-                memberRows,
-                addresses: requests.filter((r) => !r.value.pin),
-                owner:
-                  requests.length && currentEntity.legalEntity
-                    ? (input.editCompany ??
-                      writerCompany(currentEntity, input) ??
-                      (await readRecordCompany(
-                        client,
-                        currentEntity,
-                        input.recordId,
-                      )))
-                    : null,
-                outboxId: ids.outboxId,
-                command: acceptedCommand(
-                  { ...request, policyVersion },
-                  preparation,
-                  ids,
-                  // ADR-0073 A1: a write a workflow run commits names the run
-                  // as its causation, taken from the run row, never the script.
-                  this.#workflowRunId ?? null,
-                ),
-                mutationResult,
-              });
+            });
+          };
+          // X5-DOCGEN-3 (I2): a refusing per-line record names its line.
+          const naming = async <T>(
+            label: string | undefined,
+            run: () => Promise<T>,
+          ): Promise<T> => {
+            try {
+              return await run();
             } catch (error) {
-              if (error instanceof LineFillRefusal) throw error;
-              throw translateModuleProviderError(
-                error,
-                currentStorage,
-                currentEntity.entityId,
-                this.#providerErrorMappings,
-                request.view.projections.surface.payload,
-                Boolean(progress),
-              );
+              throw namedLineFailure(label, error);
             }
-          });
+          };
+          let accepted = await naming(raised?.label, () =>
+            acceptCreate(request, parsedInput, raised, selection),
+          );
+          // X5-DOCGEN-3 (batch, design note §Batch): a per-line Raise's
+          // further records, each through this same create path in this one
+          // transaction; each is persisted as its own accepted command (its
+          // change document) beside the receipt's.
+          const furtherCommands: AcceptedMutationCommand[] = [];
+          for (const extra of raised?.further ?? []) {
+            if (
+              extra.request.definition.operationId !==
+              request.definition.operationId
+            )
+              throw failure(
+                'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
+                'Raise runs one create operation per press.',
+                request.definition.operationId,
+              );
+            furtherCommands.push(
+              (
+                await naming(extra.label, () =>
+                  acceptCreate(
+                    extra.request,
+                    parseMutationInput(
+                      extra.request.definition,
+                      extra.request.input,
+                      surfacePayload,
+                      request.view.projections.operation.payload,
+                    ),
+                    { ...raised!, rows: extra.rows, further: undefined },
+                    null,
+                  ),
+                )
+              ).command,
+            );
+          }
+          await raised?.afterCreates?.(client);
           // LINKED-STEP S1 (A3): after the module-role scope has closed, in
           // the same transaction: A's UPDATE, its occurrence, then the steps.
           // Note §7: A's change document carries each step's outcome (handed
@@ -2471,6 +2577,7 @@ export class PostgresModuleRuntimeInterpreter
           return {
             command: accepted.command,
             mutationResult: accepted.mutationResult,
+            ...(furtherCommands.length > 0 && { furtherCommands }),
             ...(progress && {
               afterReceipt: async (connection: PoolClient) => {
                 try {
@@ -4609,8 +4716,21 @@ async function prepareMutationOnClient(
   // Prior image, for every effect that consumes an existing record. This is
   // what stops a mutation of already-terminal evidence.
   requirePrecondition(request.definition.precondition, prior.values, 'prior');
-  if (kind === 'restoreRecordEffect' && prior.archivedAt !== null)
+  if (kind === 'restoreRecordEffect' && prior.archivedAt !== null) {
     await assertRestorableLineFill(client, storage, entity, input.recordId);
+    // X5-DOCGEN-3 (I1, fix round finding 7): a raised record takes its line
+    // back on restore, refused while the line has a live re-raise.
+    const raised = await client.query<{ restored: boolean }>(
+      'SELECT north_star_internal.docgen_restore_raised($1,$2) AS restored',
+      [entity.entityId, input.recordId],
+    );
+    if (raised.rows[0]?.restored !== true)
+      throw failure(
+        'MODULE_OPERATION_PRECONDITION_REFUSED',
+        'This record was raised again from the same source line; archive the one raised since before restoring it.',
+        input.recordId,
+      );
+  }
   // X3: a transition guard reads the STORED row, locked FOR UPDATE above
   // (bindings present), and its links in the row's own company, inside this
   // move's transaction and before the UPDATE; a refusal writes nothing.
@@ -14387,6 +14507,18 @@ function providerBoundaryFailure(
   return (
     registeredProviderFailure(error, subjectId, providerErrorMappings) ??
     unregisteredProviderFailure(error, subjectId)
+  );
+}
+
+/** X5-DOCGEN-3 (I2): a refusal of one raised record, prefixed by its line. */
+function namedLineFailure(label: string | undefined, error: unknown): unknown {
+  if (!label || !(error instanceof ModuleRuntimeInterpreterError)) return error;
+  return failure(
+    error.code,
+    `${label}: ${error.message}`,
+    error.subjectId,
+    error.details,
+    error.providerMetadata,
   );
 }
 

@@ -5,6 +5,8 @@ import {
 } from '../../canonical-model/src/booking-binding-schema.js';
 import {
   DOCGEN_BILL_SURFACE_READER,
+  DOCGEN_BUILT_IN_SURFACE_READER,
+  DOCGEN_PER_LINE_SURFACE_READER,
   DOCGEN_SURFACE_READER,
   documentGenerationsOf,
 } from '../../canonical-model/src/document-generation.js';
@@ -1117,6 +1119,18 @@ export function lowerBaseProjectionPayloads(
         // Slice 2: a `bill` generation needs the reader that parses it.
         generations.some((g) => g.target.kind === 'bill')
           ? DOCGEN_BILL_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // X5-DOCGEN-3a: a per-line Raise needs the reader that parses it.
+        generations.some((g) => g.target.kind === 'create' && g.target.perLine)
+          ? DOCGEN_PER_LINE_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // X5-DOCGEN-3b: a Raise into a built-in type (no back link, stamps).
+        generations.some(
+          (g) =>
+            g.target.kind === 'create' &&
+            !/:entity\.custom_/u.test(g.target.entityId),
+        )
+          ? DOCGEN_BUILT_IN_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),

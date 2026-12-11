@@ -585,3 +585,160 @@ export function billServiceCall(): Record<string, unknown> {
     },
   };
 }
+
+/**
+ * X5-DOCGEN-3a (per-line Raise, rule 17: a test case only): an inspection
+ * raises one work ticket per finding, copying the finding's Part into the
+ * ticket's Name, its Hours, and the inspection's name into Notes.
+ */
+export const DOCGEN_TICKET = {
+  ticket: `${NS}entity.custom_work_ticket`,
+  backLink: `${NS}relation.custom_work_ticket_inspection`,
+  operation: `${NS}operation.custom_inspection_work_ticket_generate`,
+  permission: `${NS}permission.custom_inspection_work_ticket_generate`,
+} as const;
+
+export function docgenTicketTypes() {
+  return {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Work ticket',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Notes', type: 'text' },
+          { label: 'Hours', type: 'decimal', scale: 2 },
+        ],
+      },
+      {
+        kind: 'addLink',
+        entity: DOCGEN_TICKET.ticket,
+        label: 'Inspection',
+        target: DOCGEN.inspection,
+        required: false,
+      },
+    ],
+  };
+}
+
+/** "Raise work tickets": one work ticket per live finding of an inspection. */
+export function raiseTicketPerFinding(
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const f = DOCGEN.field;
+  return {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Raise work tickets',
+    source: DOCGEN.inspection,
+    target: {
+      kind: 'create',
+      entity: DOCGEN_TICKET.ticket,
+      backLink: DOCGEN_TICKET.backLink,
+      header: [
+        { from: f('inspection_lines_part'), to: f('work_ticket_name') },
+        { from: f('inspection_lines_hours'), to: f('work_ticket_hours') },
+        { from: f('inspection_name'), to: f('work_ticket_notes') },
+      ],
+      perLine: { relation: DOCGEN.findingsParent },
+      repeat: 'once',
+    },
+    ...overrides,
+  };
+}
+
+/**
+ * X5-DOCGEN-3b (built-in target, rule 17: a test case only): a material
+ * request with lines raises a draft purchase order through the purchase
+ * order's own create; the purchasing module admits the target by declaring
+ * `generationTarget` on its create.
+ */
+export const DOCGEN_PO = {
+  request: `${NS}entity.custom_material_request`,
+  requestLines: `${NS}entity.custom_material_request_lines`,
+  requestLinesParent: `${NS}relation.custom_material_request_lines_parent`,
+  order: `${NS}entity.purchase_order`,
+  orderLines: `${NS}entity.purchase_order_line`,
+  orderLinesParent: `${NS}relation.purchase_order_line_order`,
+  operation: `${NS}operation.custom_material_request_purchase_order_generate`,
+  permission: `${NS}permission.custom_material_request_purchase_order_generate`,
+  createPermission: `${NS}permission.purchase_order_create`,
+  lineCreatePermission: `${NS}permission.purchase_order_line_create`,
+  field: (id: string) => `${NS}field.${id}`,
+} as const;
+
+export function docgenPoTypes() {
+  return {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Material request',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Supplier id', type: 'text', required: true },
+          { label: 'Currency code', type: 'text', required: true },
+          { label: 'Unit cost', type: 'decimal', scale: 2 },
+        ],
+      },
+      {
+        kind: 'addLineTable',
+        entity: DOCGEN_PO.request,
+        label: 'Lines',
+        fields: [
+          { label: 'Item', type: 'text' },
+          { label: 'Qty', type: 'decimal', scale: 2 },
+          { label: 'Cost', type: 'decimal', scale: 2 },
+        ],
+      },
+    ],
+  };
+}
+
+/** "Raise purchase order": a draft PO with the request's supplier and lines. */
+export function raisePurchaseOrder(
+  target: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const f = DOCGEN.field;
+  const p = DOCGEN_PO.field;
+  return {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Raise purchase order',
+    source: DOCGEN_PO.request,
+    target: {
+      kind: 'create',
+      entity: DOCGEN_PO.order,
+      header: [
+        {
+          from: f('material_request_supplier_id'),
+          to: p('purchase_order_supplier_party_id'),
+        },
+        {
+          from: f('material_request_currency_code'),
+          to: p('purchase_order_currency'),
+        },
+        { from: f('material_request_name'), to: p('purchase_order_notes') },
+      ],
+      lines: {
+        from: DOCGEN_PO.requestLinesParent,
+        to: DOCGEN_PO.orderLinesParent,
+        map: [
+          {
+            from: f('material_request_lines_item'),
+            to: p('purchase_order_line_item_id'),
+          },
+          {
+            from: f('material_request_lines_qty'),
+            to: p('purchase_order_line_ordered_quantity'),
+          },
+        ],
+      },
+      repeat: 'once',
+      ...target,
+    },
+  };
+}
