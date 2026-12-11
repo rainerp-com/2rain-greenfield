@@ -107,3 +107,17 @@ Q3 after F2 (wave 2). Q4 still owed by the owner; slice 2 does not need it (cost
   never the derived figure (BOM-PLANNING refuses a derived fill target).
 - **Rung (am. 14).** Operation reader 109 (`HEADER_READ_OPERATION_READER`): the line contract's `path` term and the
   header contract's `headerDependents` key. No migration.
+
+## Fix round (review findings 1-7, 2026-12-11)
+
+- **Exposure closure.** `bindLineTotals` walks each line type's stored values in evaluation order and carries the header
+  fields each shows (`headerExposed`); I6 and the reader proof (`exposureRefusal`) bind every value in the closure.
+- **Readers.** A line query that selects the value or filters on it is a reader; an aggregate query cannot sum it
+  (aggregates sum required fields; a stored value is optional). A total of an exposed value (or of such a total) is
+  admitted only on its header over the parent relation, else refused by name.
+- **Save.** `addDerivedValue` refuses any binder refusal the package did not have before it; `applyCustomizationPatches`
+  refuses any member that turns bound header reads into a refusal (`headerReadsStatus`).
+- **Writers.** A move with a patch re-derives (PG case); an approved change never writes a header with lines (its edit
+  holds only in the first state, where no change approval may be declared). A progress edit refuses only when its
+  patch holds a read field (`progressEditTouchesHeaderRead`). X12's operand loop is the one refusal of a header total.
+- **History.** No role reads change documents; line values on the header's document are withheld from nobody.
