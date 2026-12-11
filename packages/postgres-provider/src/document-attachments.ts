@@ -281,6 +281,8 @@ export class PostgresDocumentGateway implements DocumentGateway {
         fileName: l.file_name,
         changedSince: l.changed_since,
         canVoid: l.can_void,
+        consentRevision: Number(l.consent_revision),
+        invitationLive: l.invitation_live,
         outcomes: l.checked.map(({ o, seal }) => ({
           outcomeId: o.outcomeId,
           kind: o.kind,
@@ -1216,6 +1218,12 @@ interface SignatureLineRow {
   outcomes: SignatureOutcomeRow[];
   can_download: boolean;
   can_void: boolean;
+  /** SIGN-SLOT-CUSTOMIZE S2 (migration 0138). */
+  consent_digest: string;
+  consent_revision: number;
+  release_id: string;
+  fence: string;
+  invitation_live: boolean;
 }
 function voidOf(
   lines: readonly {
