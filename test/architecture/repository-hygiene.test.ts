@@ -108,6 +108,7 @@ const suiteDefinitions = [
       'test/unit/logical-field.test.ts',
       'test/unit/map-imagery.test.ts',
       'test/unit/merge-queue.test.ts',
+      'test/unit/mfg-discovery.test.ts',
       'test/unit/module-provider-error-mappings.test.ts',
       'test/unit/observability.test.ts',
       'test/unit/open-item-customize.test.ts',
