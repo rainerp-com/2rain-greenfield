@@ -30,3 +30,23 @@ export function declaresHeaderReads(revision: unknown): boolean {
       isRecord(declaration) && readsHeader(declaration.expression),
   );
 }
+
+/**
+ * G16-LINKED-READS-S2 fix round 2 (item 5): the field IDs of the stored
+ * derived values that read their header. A header write re-derives them
+ * outside their own record's operations.
+ */
+export function headerReadingFieldIds(revision: unknown): ReadonlySet<string> {
+  if (!isRecord(revision) || !Array.isArray(revision.derivedDecimals))
+    return new Set();
+  return new Set(
+    (revision.derivedDecimals as unknown[])
+      .filter(
+        (declaration) =>
+          isRecord(declaration) && readsHeader(declaration.expression),
+      )
+      .map((declaration) =>
+        String((declaration as { fieldId: unknown }).fieldId),
+      ),
+  );
+}

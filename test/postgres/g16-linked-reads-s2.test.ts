@@ -20,7 +20,7 @@ import { h, l, NS, rentalApplication } from '../helpers/line-totals-fixture.js';
 import {
   CONTRACT,
   LINES,
-  linkedReadsWithWriters,
+  linkedReadsWithApprovedChanges,
   PARENT,
   PLANNED_REQUIRED,
   QUANTITY,
@@ -46,7 +46,8 @@ test(
       'g16-linked-reads-s2',
       async ({ connection, pool }) => {
         const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
-        const { authored, permissionBindings } = linkedReadsWithWriters();
+        const { authored, permissionBindings } =
+          linkedReadsWithApprovedChanges();
         const runtime = await startRuntime(databaseUrl, 'g16-linked-reads-s2', {
           compiledApplication: rentalApplication(authored, permissionBindings),
         });
@@ -481,6 +482,72 @@ test(
                   ['18', 2],
                 ],
                 'a move with a patch left its lines stale',
+              );
+            },
+          );
+
+          await t.test(
+            'fix round 2, item 4: an approved change of the header, applied, re-derives every live line in the same commit',
+            async () => {
+              const target = await header('2');
+              const changed = [
+                await addLine(target.recordId, '1'),
+                await addLine(target.recordId, '3'),
+              ];
+              await releaseWith(target.recordId, '2');
+              const operationId = `${NS}:operation.custom_rental_contract_update`;
+              const current = await world.read(
+                'custom_rental_contract',
+                target.recordId,
+              );
+              // In Released, a direct edit is refused: only the approved
+              // change writes the header.
+              const direct = await outcomeOf(() =>
+                editHeader(target.recordId, { [QUANTITY]: '9' }),
+              );
+              assert.notEqual(
+                (direct as { outcome?: string }).outcome,
+                'succeeded',
+                JSON.stringify(direct),
+              );
+              const approvalId = await asManager(async (view) =>
+                approvals.proposeChange(view, await contextOf(view), {
+                  operationId,
+                  input: {
+                    recordId: target.recordId,
+                    expectedRevision: current.revision,
+                    patch: { [QUANTITY]: '5' },
+                  },
+                }),
+              );
+              const applied = await asManager(async (view) =>
+                approvals.applyChange(
+                  view,
+                  await contextOf(view),
+                  { operationId, recordId: target.recordId, approvalId },
+                  (id, input, key) =>
+                    world.invoke(id.split(':operation.')[1]!, input, {
+                      idempotencyKey: key,
+                    }),
+                ),
+              );
+              assert.equal(applied.outcome, 'decided', JSON.stringify(applied));
+              const stored = await world.read(
+                'custom_rental_contract',
+                target.recordId,
+              );
+              assert.equal(canonical(stored.values[QUANTITY]), '5');
+              assert.deepEqual(
+                (
+                  await Promise.all(
+                    changed.map((entry) => lineRow(entry.recordId)),
+                  )
+                ).map(({ required, planned }) => [required, planned]),
+                [
+                  ['5', '10'],
+                  ['15', '30'],
+                ],
+                'an approved change of the header left its lines stale',
               );
             },
           );

@@ -549,6 +549,40 @@
           "expected": "the save re-check bound the package once per change"
         }
       ]
+    },
+    {
+      "name": "approved-change-rederives-lines",
+      "claim": "An approved change of a header with lines, applied, re-derives every live line in the same commit (round 2, item 4).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "              const lineChanges =\n                effectKind === 'updateRecordEffect' ||",
+      "replacement": "              const lineChanges =\n                (effectKind === 'updateRecordEffect' &&\n                  !appliedChangeHeaders.has(request)) ||",
+      "test": {
+        "files": ["test/postgres/g16-linked-reads-s2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/g16-linked-reads-s2.test.ts",
+          "name": "fix round 2, item 4: an approved change of the header, applied, re-derives every live line in the same commit",
+          "expected": "an approved change of the header left its lines stale"
+        }
+      ]
+    },
+    {
+      "name": "progress-cap-not-header-read",
+      "claim": "A progress cap never reads its header, so a header edit cannot lower it under its done quantity outside the floor (round 2, item 5).",
+      "file": "packages/canonical-model/src/progress.ts",
+      "original": "    ...headerReadingFieldIds(revision),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/g16-linked-reads-s2.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/g16-linked-reads-s2.test.ts",
+          "name": "G16-S2 fix round 2, item 5: a progress cap never reads its header (a header edit would lower it under its done quantity with no floor)",
+          "expected": "a progress cap that reads its header compiled"
+        }
+      ]
     }
   ]
 }

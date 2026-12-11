@@ -1,5 +1,6 @@
 import { canonicalize } from './canonicalize.js';
 import { guardRefusesState } from './document-posting.js';
+import { headerReadingFieldIds } from './header-reads.js';
 import { type ProgressOperation } from './progress-schema.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
@@ -49,8 +50,12 @@ export function bindProgress(
         f.fieldId === id,
     )?.fieldType;
   // A child rollup can move when its child is edited, outside the source
-  // line operation. A monetary decimal carries an extra currency dimension.
+  // line operation; so can a value reading its header, when the header is
+  // edited (G16-LINKED-READS-S2 fix round 2, item 5: a header edit would
+  // lower a cap below its done quantity with no floor). A monetary decimal
+  // carries an extra currency dimension.
   const excludedQuantities = new Set([
+    ...headerReadingFieldIds(revision),
     ...(revision.rollups ?? []).map((r) => r.fieldId),
     ...(revision.derivedTotals ?? []).map((r) => r.fieldId),
     ...(revision.logicalFields ?? [])

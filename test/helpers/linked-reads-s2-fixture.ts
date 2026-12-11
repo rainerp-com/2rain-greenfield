@@ -178,3 +178,39 @@ export function linkedReadsWithWriters(): {
     permissionBindings: customization.customPermissionBindings(authored),
   };
 }
+
+/**
+ * Fix round 2 (item 4): the writers' fixture, plus an approval of the
+ * header's edits while Released, decided by its requester, on a header whose
+ * edit holds in every state. Customize puts a header's edit in its first
+ * state only, where no change approval may be declared (unit test, fix
+ * round 3); this is the first-party shape that can reach an approved change
+ * of a header with lines.
+ */
+export function linkedReadsWithApprovedChanges(): {
+  authored: Authored;
+  permissionBindings: readonly unknown[];
+} {
+  const authored = linkedReadsAuthored([
+    ...HEADER_WRITERS,
+    {
+      kind: 'requireApproval',
+      entity: CONTRACT,
+      changes: true,
+      whileIn: ['Released'],
+      requesterMayDecide: true,
+    },
+    ...MEMBERS,
+  ]);
+  const update = (authored.operations as Record<string, unknown>[]).find(
+    (operation) =>
+      operation.operationId ===
+      `${CONTRACT.replace(':entity.', ':operation.')}_update`,
+  );
+  assert.ok(update?.precondition, 'the header edit has no state precondition');
+  delete update.precondition;
+  return {
+    authored,
+    permissionBindings: customization.customPermissionBindings(authored),
+  };
+}

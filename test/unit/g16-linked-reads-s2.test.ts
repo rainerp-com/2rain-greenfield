@@ -33,6 +33,7 @@ import {
   SUGGESTED_WORK_LOG_CHOICES,
 } from '../../packages/customization/src/work-log.js';
 import { withoutBooks } from '../helpers/application-before-stock-count-workflow.js';
+import { progressFixture } from '../fixtures/progress-quantity.js';
 import {
   compileRental,
   NS,
@@ -781,6 +782,115 @@ test('G16-S2 fix round 2, item 1: a change set is judged whole; a set that break
     ],
     'a work log saved after another change was accepted',
   );
+});
+
+/**
+ * Fix round 2, item 5: the progress fixture (a repair approval whose lines
+ * authorize hours) with a header Quantity its lines read. `cap` makes the
+ * measure's cap (Hours) the header-reading value; otherwise a new value,
+ * Planned hours, reads it.
+ */
+function progressWithHeaderRead(cap: boolean): Authored {
+  const source = `${NS}:entity.custom_repair_approval`;
+  const sourceLines = `${source}_lines`;
+  const field = (local: string) =>
+    `${NS}:field.custom_repair_approval_${local}`;
+  const result = customization.applyCustomizationPatches(
+    progressFixture(),
+    [
+      {
+        kind: 'addField',
+        entity: source,
+        field: { label: 'Quantity', type: 'decimal', scale: 2 },
+      },
+      {
+        kind: 'addField',
+        entity: sourceLines,
+        field: { label: 'Hours per', type: 'decimal', scale: 2 },
+      },
+      ...(cap
+        ? []
+        : [
+            {
+              kind: 'addField',
+              entity: sourceLines,
+              field: { label: 'Planned hours', type: 'decimal', scale: 2 },
+            },
+          ]),
+      derived(
+        sourceLines,
+        field(cap ? 'lines_hours' : 'lines_planned_hours'),
+        times(f(field('lines_hours_per')), {
+          kind: 'path',
+          relationIds: [`${NS}:relation.custom_repair_approval_lines_parent`],
+          fieldId: field('quantity'),
+        }),
+      ),
+    ].map((patch) => customization.CustomizationPatchSchema.parse(patch)),
+  );
+  assert.ok(result.status === 'applied', JSON.stringify(result));
+  return result.authored as Authored;
+}
+const compileProgress = (authored: Authored) =>
+  compileRental(authored, customization.customPermissionBindings(authored));
+
+test('G16-S2 fix round 2, item 5: a progress cap never reads its header (a header edit would lower it under its done quantity with no floor)', () => {
+  const capped = compileProgress(progressWithHeaderRead(true));
+  assert.deepEqual(
+    capped.status === 'compiled'
+      ? 'compiled'
+      : capped.diagnostics.map((entry) => [entry.path, entry.rule]),
+    [
+      [
+        '$.progressMeasures',
+        'A measure requires a stored exact quantity and a stored unit identity on its source line.',
+      ],
+    ],
+    'a progress cap that reads its header compiled',
+  );
+  // Another value of the source line may read the header.
+  assert.equal(
+    compileProgress(progressWithHeaderRead(false)).status,
+    'compiled',
+  );
+});
+
+test('G16-S2 fix round 2, item 5: no progress edit carries header dependents, so its runtime refusal is a backstop', () => {
+  // A floor edit is an update of a source line, which is a parent-scoped
+  // child (bindProgress), and a child owns no lines (normalize), so no
+  // floor edit has lines that read it. The header edit that does is no
+  // progress edit.
+  const release = compileProgress(progressWithHeaderRead(false));
+  assert.ok(release.status === 'compiled');
+  const { entries: operations } = catalog(
+    release,
+    PROJECTION_FAMILY_IDS.operationCatalog,
+    'operations',
+  );
+  const floors = operations.filter(
+    (entry) => (entry.progress as Json | undefined)?.action === 'floor',
+  );
+  const dependents = operations.filter(
+    (entry) => (entry.inputContract as Json | undefined)?.headerDependents,
+  );
+  assert.ok(floors.length > 0 && dependents.length > 0);
+  assert.deepEqual(
+    floors.filter((entry) => dependents.includes(entry)),
+    [],
+    'a progress edit carries header dependents',
+  );
+  const nested = customization.applyCustomizationPatches(
+    progressFixture(),
+    [
+      {
+        kind: 'addLineTable',
+        entity: `${NS}:entity.custom_repair_approval_lines`,
+        label: 'Parts',
+        fields: [{ label: 'Part', type: 'text' }],
+      },
+    ].map((patch) => customization.CustomizationPatchSchema.parse(patch)),
+  );
+  assert.notEqual(nested.status, 'applied', 'a line table owned lines');
 });
 
 test('G16-S2 I4: a header value never reads its lines, so no line -> header -> line circle can form', () => {
