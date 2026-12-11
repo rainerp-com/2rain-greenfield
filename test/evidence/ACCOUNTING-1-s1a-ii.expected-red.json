@@ -22,7 +22,7 @@
     {
       "name": "ledger-instant-offset",
       "claim": "An instant without Z or a numeric offset is refused, never read in the session time zone (review R2).",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "IF date_basis ? 'instant' AND (jsonb_typeof(date_basis->'instant') IS DISTINCT FROM 'string'",
       "replacement": "IF false AND date_basis ? 'instant' AND (jsonb_typeof(date_basis->'instant') IS DISTINCT FROM 'string'",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "ledger-entry-tripwire",
       "claim": "A second writer call in one transaction refuses by name instead of risking the R4 deadlock.",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "IF current_setting('north_star.ledger_entry_written', true) = 'yes' THEN",
       "replacement": "IF false AND current_setting('north_star.ledger_entry_written', true) = 'yes' THEN",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "ledger-line-read-lock",
       "claim": "The writer's per-line account read holds the account FOR SHARE, so a deactivation cannot commit under it (review R6).",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "\n      FOR SHARE OF a;",
       "replacement": ";",
       "test": {

@@ -5,7 +5,7 @@
     {
       "name": "x2-rollback",
       "claim": "A late refused issue leaves neither a transition nor a run.",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "RAISE EXCEPTION 'openItemPost.missingDisposition';",
       "replacement": "RETURN NULL;",
       "test": {

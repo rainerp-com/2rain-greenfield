@@ -5,7 +5,7 @@
     {
       "name": "oo-1-opening-control-admission",
       "claim": "Only a carry-in (or its pre-seal void) puts an opening line on a control account: an opening draft never touches receivables or payables (red 2).",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "          AND coalesce(provenance->>'reasonCode','') IN ('openItem.carryIn','openItem.carryInVoid')\n          AND coalesce(line->>'roleId', acct.kind_role_id) = acct.kind_role_id",
       "replacement": "          AND coalesce(line->>'roleId', acct.kind_role_id) = acct.kind_role_id",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "oo-1-control-role-subledger",
       "claim": "A carry-in's control line is receivable<->customer or payable<->supplier only (amendment 10).",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "          AND (acct.kind_role_id, acct.control_subledger_id) IN (\n            ('northstar.ledger:role.receivable','northstar.ledger:subledger.customer'),",
       "replacement": "          AND (acct.kind_role_id, acct.control_subledger_id) IN (\n            ('northstar.ledger:role.customer_credit','northstar.ledger:subledger.customer'),\n            ('northstar.ledger:role.receivable','northstar.ledger:subledger.customer'),",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "oo-1-opening-counter",
       "claim": "A carry-in's other side is opening balance equity: it never counts revenue or expense again (D2).",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "          AND acct.kind_role_id <> 'northstar.ledger:role.opening_balance' THEN",
       "replacement": "          AND false THEN",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "oo-1-opening-date",
       "claim": "Every opening entry is dated the cut-over day C = books start - 1 (red 3).",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "  IF kind = 'opening' AND entry_day IS DISTINCT FROM period.books_start - 1 THEN",
       "replacement": "  IF false AND kind = 'opening' AND entry_day IS DISTINCT FROM period.books_start - 1 THEN",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "oo-1-sealed",
       "claim": "Once the cut-over is sealed no opening entry posts (red 4).",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "  IF kind = 'opening' AND period.cutover_sealed_at IS NOT NULL THEN RAISE EXCEPTION 'ledger.cutoverSealed'; END IF;",
       "replacement": "  IF false THEN RAISE EXCEPTION 'ledger.cutoverSealed'; END IF;",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "oo-1-carry-in-required",
       "claim": "A posted payment never applies to an item whose issue never posted until it is carried in (red 6; AR = aging).",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "        AND d.reason_code IN ('openItem.issue','openItem.carryIn') AND d.entry_id IS NOT NULL)) THEN",
       "replacement": "        AND d.reason_code IN ('openItem.issue','openItem.carryIn'))) THEN",
       "test": {
@@ -107,7 +107,7 @@
     {
       "name": "oo-1-pre-seal-void",
       "claim": "Before the seal a carried item's void is the opening mirror dated C, so AR at C stays true (red 8).",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "    ELSIF carried.entry_id IS NOT NULL AND period.cutover_sealed_at IS NULL THEN",
       "replacement": "    ELSIF false THEN",
       "test": {
@@ -129,7 +129,7 @@
     {
       "name": "oo-1-source-key",
       "claim": "One source key makes one carried item and one entry, also under concurrency (red 9).",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "CREATE UNIQUE INDEX open_item_carry_ins_source_key",
       "replacement": "CREATE INDEX open_item_carry_ins_source_key",
       "test": {
@@ -151,7 +151,7 @@
     {
       "name": "oo-1-stored-company",
       "claim": "The carry-in posts in the stored record's company, never one the input names (red 10).",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "AND archived_at IS NULL FOR NO KEY UPDATE',header->>'physicalTableName') INTO company USING t,e,item_id;",
       "replacement": "AND archived_at IS NULL FOR NO KEY UPDATE',header->>'physicalTableName') INTO company USING t,e,item_id; company := coalesce((g.input->>'company')::uuid, company);",
       "test": {
@@ -168,7 +168,7 @@
     {
       "name": "oo-1-series-range",
       "claim": "A carry-in never takes a number its own series will issue later (amendment 5).",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "      RAISE EXCEPTION 'openItemCarryIn.numberInSeriesRange: %', next_value; END IF; END IF;",
       "replacement": "      NULL; END IF; END IF;",
       "test": {
@@ -190,7 +190,7 @@
     {
       "name": "oo-1-cutover-not-reached",
       "claim": "No carry-in posts on a cut-over day still to come (amendment 9).",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "  IF cutover > north_star_internal.ledger_business_day(company,clock_timestamp()) THEN",
       "replacement": "  IF false AND cutover > north_star_internal.ledger_business_day(company,clock_timestamp()) THEN",
       "test": {
@@ -207,7 +207,7 @@
     {
       "name": "oo-1-payable-side",
       "claim": "A carried bill credits payables and a supplier credit debits them (amendment 10, signs).",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "  IF payable THEN control := CASE control WHEN 'D' THEN 'C' WHEN 'C' THEN 'D' END; END IF;",
       "replacement": "  IF false THEN control := CASE control WHEN 'D' THEN 'C' WHEN 'C' THEN 'D' END; END IF;",
       "test": {
@@ -224,7 +224,7 @@
     {
       "name": "oo-1-number-per-supplier",
       "claim": "A payable's legacy number is unique per supplier, a receivable's per company and type (amendment 6).",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "CASE WHEN payable THEN party ELSE '00000000-0000-0000-0000-000000000000'::uuid END",
       "replacement": "'00000000-0000-0000-0000-000000000000'::uuid",
       "test": {
@@ -241,7 +241,7 @@
     {
       "name": "oo-1-below-series-start",
       "claim": "A legacy number below the series' start is carried: the series never issued it and never will (review finding 1).",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "        AND series::bigint >= (item#>>'{number,start}')::bigint THEN",
       "replacement": "        AND series::bigint >= 1 THEN",
       "test": {
@@ -258,7 +258,7 @@
     {
       "name": "oo-1-already-carried",
       "claim": "A second carry-in of one record refuses by name before the writer runs; nothing posts (review finding 2).",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "    RAISE EXCEPTION 'openItemCarryIn.alreadyCarried'; END IF;\n  -- One item, one writer call",
       "replacement": "    NULL; END IF;\n  -- One item, one writer call",
       "test": {
@@ -275,7 +275,7 @@
     {
       "name": "oo-1-counterparty-company",
       "claim": "A carry-in never takes another company's counterparty, even if storage were bypassed (claim 8, the company wall).",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "CASE WHEN party_entity ? 'legalEntity' THEN 'AND p.legal_entity_id=$4' ELSE '' END",
       "replacement": "CASE WHEN party_entity ? 'legalEntity' THEN 'AND $4::uuid IS NOT NULL' ELSE '' END",
       "test": {
@@ -292,7 +292,7 @@
     {
       "name": "oo-1-adopt-confirmed",
       "claim": "Adopt carries only the exact balance the person confirmed (claim 5, adoptMismatch).",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "  IF (g.input#>>'{arguments,outstanding}')::numeric IS DISTINCT FROM outstanding THEN",
       "replacement": "  IF mode = 'create' AND (g.input#>>'{arguments,outstanding}')::numeric IS DISTINCT FROM outstanding THEN",
       "test": {
@@ -309,7 +309,7 @@
     {
       "name": "oo-1-pre-seal-release",
       "claim": "A pre-seal void releases the legacy number and source key, so a correction can be re-entered (ruling 5).",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "      IF entry_kind = 'opening' THEN\n        UPDATE platform.open_item_carry_ins c SET released_at",
       "replacement": "      IF false THEN\n        UPDATE platform.open_item_carry_ins c SET released_at",
       "test": {

@@ -3,7 +3,7 @@
 Status: BUILT (Critical review owed; full CI rides a train)
 CI tier: full (pending)
 
-Tier Critical (money; posting kernel; `db/migrations/**`). Critical path: `db/migrations/0142_open_item_carry_in.sql` (one
+Tier Critical (money; posting kernel; `db/migrations/**`). Critical path: `db/migrations/0151_open_item_carry_in.sql` (one
 migration; next free number at the train). Cut from `packet/OO-2a` **`701cb30b`**; both bases moved and were merged in, never
 rebased: ACCT-DOC-CORE **`73d63f62`**, OO-2a **`c0fafdb2`** (fix round), ACCT-DOC-CORE **`5f59e9bb`** (its paths unclaimed
 here). Merges after ACCT-DOC-CORE lands, in the writer order. Review `docs/execution/reviews/OO-1-review.md` (FIX: six
@@ -76,5 +76,5 @@ dated the day before books start, never after the seal; a later payment cannot l
 - OO-4: red 12 (no tax leg) on a taxed built-in type; here the entry has two lines by construction.
 - `scaleExceedsCurrency` cannot be reached on this catalog (every currency has minor unit 2, money fields scale 2).
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"OO-1","base":"c0fafdb27e49e9c979fe137a7e7563c1a15ff026","head":"db7ee8975f1fd1b7b4dc4742b35dee1f0a8e2ba6","changedPaths":["db/migrations/0142_open_item_carry_in.sql","db/schema.snapshot.json","docs/execution/packets/OO-1.md","packages/postgres-provider/src/composed-application-runtime.ts","test/architecture/expected-red-live-target.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/ACCOUNTING-1-s1a-i.expected-red.json","test/evidence/ACCOUNTING-1-s1a-ii.expected-red.json","test/evidence/G12-DOCUMENT-POST-s1.expected-red.json","test/evidence/OO-1.expected-red.json","test/evidence/X2-POSTING-WORKFLOWS.expected-red.json","test/evidence/X21-S1-COST-OBJECT.expected-red.json","test/evidence/X22-S1A-GATES.expected-red.json","test/helpers/open-item-fixture.ts","test/postgres/open-item-carry-in.test.ts","test/postgres/open-item-posting.test.ts","test/postgres/stock-ledger-gates.test.ts","test/unit/open-item-carry-in.test.ts"],"symbols":[]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"OO-1","base":"c0fafdb27e49e9c979fe137a7e7563c1a15ff026","head":"db7ee8975f1fd1b7b4dc4742b35dee1f0a8e2ba6","changedPaths":["db/migrations/0151_open_item_carry_in.sql","db/schema.snapshot.json","docs/execution/packets/OO-1.md","packages/postgres-provider/src/composed-application-runtime.ts","test/architecture/expected-red-live-target.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/ACCOUNTING-1-s1a-i.expected-red.json","test/evidence/ACCOUNTING-1-s1a-ii.expected-red.json","test/evidence/G12-DOCUMENT-POST-s1.expected-red.json","test/evidence/OO-1.expected-red.json","test/evidence/X2-POSTING-WORKFLOWS.expected-red.json","test/evidence/X21-S1-COST-OBJECT.expected-red.json","test/evidence/X22-S1A-GATES.expected-red.json","test/helpers/open-item-fixture.ts","test/postgres/open-item-carry-in.test.ts","test/postgres/open-item-posting.test.ts","test/postgres/stock-ledger-gates.test.ts","test/unit/open-item-carry-in.test.ts"],"symbols":[]}
 ```

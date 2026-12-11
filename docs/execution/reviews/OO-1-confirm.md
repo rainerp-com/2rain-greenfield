@@ -1,5 +1,5 @@
 VERDICT: MERGE
-Confirming review of origin/packet/OO-1 at 509d6919e (fix round db7ee8975, dcc87c3da, ed7e61743, 509d6919e), `git diff a21993fc0..509d6919e`, read by git show/archive. Nothing run (no PostgreSQL, no expected-red, no unit). M = db/migrations/0142_open_item_carry_in.sql, T = test/postgres/open-item-carry-in.test.ts, J = test/evidence/OO-1.expected-red.json.
+Confirming review of origin/packet/OO-1 at 509d6919e (fix round db7ee8975, dcc87c3da, ed7e61743, 509d6919e), `git diff a21993fc0..509d6919e`, read by git show/archive. Nothing run (no PostgreSQL, no expected-red, no unit). M = db/migrations/0151_open_item_carry_in.sql, T = test/postgres/open-item-carry-in.test.ts, J = test/evidence/OO-1.expected-red.json.
 
 FINDINGS AND RULING: ALL FIXED
 1. Finding 1 (number below series start) fixed. M:571-580: the series guard now applies only from `start` upward; below it the number is carried; the hint prints the real next number. T:1311-1321 carries FN-000071 on a start-1000 series and refuses FN-001000 with "numberInSeriesRange: 1000"; control oo-1-below-series-start (J:241) turns `>= start` into `>= 1`, which makes 71 "taken" and fails exactly that carry.

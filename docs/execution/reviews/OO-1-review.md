@@ -2,7 +2,7 @@ VERDICT: FIX
 
 Reviewed: origin/packet/OO-1 at 74f4ebf80 (OO-1's own commits da16cb7bb..74f4ebf80; stack base origin/packet/TRAIN-3 5ea65f0fd), by git archive. THE BRANCH MOVED DURING THE REVIEW: tip is now 9f3fe42c4 (merges OO-2a fix round c0fafdb27 and ACCT-DOC-CORE 5f59e9bb7, plus one new OO-1 commit). I diffed 74f4ebf80..9f3fe42c4: migration 0142, test/postgres/open-item-carry-in.test.ts, OO-1.expected-red.json and the record are byte-identical, so findings 1-5 apply to the tip; finding 6 is about the new commit.
 Read: AGENTS.md section 5 (gates, evidence depth) only; docs/execution/packets/OO-1.md; design note OPENING-OPEN-ITEMS.md at afcac907d (not in this tree); the design read result (amendments 1-10, 19) and its log; migration 0142 in full; function diffs against 0103 (writer), 0102 (void path), 0141 (deferred check); the carry-in PostgreSQL test in full; all 43 expected-red entries targeting 0142.
-Not run: no PostgreSQL suite, no expected-red run, no unit run. Controls were checked statically (all 43 `original` texts occur exactly once in 0142; each of the 13 OO-1 mutations traced by hand to the assertion it names). M = db/migrations/0142_open_item_carry_in.sql, T = test/postgres/open-item-carry-in.test.ts.
+Not run: no PostgreSQL suite, no expected-red run, no unit run. Controls were checked statically (all 43 `original` texts occur exactly once in 0142; each of the 13 OO-1 mutations traced by hand to the assertion it names). M = db/migrations/0151_open_item_carry_in.sql, T = test/postgres/open-item-carry-in.test.ts.
 
 FINDINGS
 

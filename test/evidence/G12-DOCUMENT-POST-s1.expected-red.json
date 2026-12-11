@@ -22,7 +22,7 @@
     {
       "name": "g12-mirror",
       "claim": "A void cancels the actual issued lines.",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "'side',CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END,'amount',l.amount) ||",
       "replacement": "'side',l.side,'amount',l.amount) ||",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "g12-disposition",
       "claim": "Commit requires the consumed grant’s disposition.",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "RAISE EXCEPTION 'openItemPost.missingDisposition';",
       "replacement": "RETURN NULL;",
       "test": {
@@ -107,7 +107,7 @@
     {
       "name": "g12-mixed",
       "claim": "An unposted receipt cannot settle a posted charge.",
-      "file": "db/migrations/0142_open_item_carry_in.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "THEN\n      RAISE EXCEPTION 'openItemPost.carryInRequired';",
       "replacement": "THEN\n      RETURN NULL;",
       "test": {
