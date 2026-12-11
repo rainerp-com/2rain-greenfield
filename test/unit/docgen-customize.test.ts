@@ -232,7 +232,7 @@ test('D11: each refusal in its plain sentence', () => {
       `${code}: Choose states of Inspection for when the button can be used.`,
     ],
     [
-      'a bill target onto a record type that is not an invoice',
+      'the bill target (S36b, slice 2)',
       raiseRepairOrder({
         target: {
           kind: 'bill',
@@ -247,7 +247,7 @@ test('D11: each refusal in its plain sentence', () => {
           earned: { kind: 'pressDay' },
         },
       }),
-      `${code}: Choose an invoice type: a receivable with lines.`,
+      `${code}: Billing lines onto an invoice is not available yet; a later version adds it.`,
     ],
   ];
   for (const [name, member, expected] of cases)

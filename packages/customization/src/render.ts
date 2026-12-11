@@ -754,6 +754,31 @@ export function renderReleaseDiff(input: {
         purpose.disclosedFieldIds.map((id) => fieldLabel(to, id)).join(', ') +
         '. The Record records each authorized read.',
     );
+    // FAB-GAPS-2: a record with no line table is locked after a decision
+    // the way a line-table record is: changed only while it is in its first
+    // state. Say so before the owner accepts.
+    if (purpose.kind === 'decide') {
+      const hasLines = (to.relations ?? []).some(
+        (r) =>
+          r.ownership === 'parentScopedChild' &&
+          (r.targetEntity as Json | undefined)?.targetId === link.entityId,
+      );
+      const machine = (to.stateMachines ?? []).find(
+        (m) => (m.entity as Json | undefined)?.targetId === link.entityId,
+      );
+      if (!hasLines && machine) {
+        const initial = String((machine.initialState as Json).targetId);
+        const first = (machine.states as Json[]).find(
+          (state) => state.stateId === initial,
+        );
+        lines.push(
+          entityLabel(to, link.entityId) +
+            ' can then be changed only while ' +
+            String(first?.label ?? initial) +
+            '.',
+        );
+      }
+    }
   }
   for (const link of from.customerLinks ?? [])
     if (!to.customerLinks?.some((c) => c.definitionId === link.definitionId))
@@ -1110,11 +1135,15 @@ export function renderReleaseDiff(input: {
           ? `(the ${String(term.unit)} from ${formula(term.from as Json)} to ${formula(term.to as Json)}, ${rounded(term)}${term.unit === 'days' ? ', counted on the calendar' : ''})`
           : term.kind === 'shift'
             ? `(${formula(term.from as Json)} + ${formula(term.amount as Json)} ${term.unit === 'days' ? 'calendar days' : String(term.unit)})`
-            : `(${formula(term.left as Json)} ${
-                { add: '+', subtract: '−', multiply: '×' }[
-                  String(term.operator) as 'add'
-                ]
-              } ${formula(term.right as Json)})`;
+            : term.operator === 'divide'
+              ? // FAB-GAPS-2: a quotient names its rounding and what an
+                // empty divisor does.
+                `(${formula(term.left as Json)} ÷ ${formula(term.right as Json)}, ${rounded(term)}; empty when ${formula(term.right as Json)} is zero)`
+              : `(${formula(term.left as Json)} ${
+                  { add: '+', subtract: '−', multiply: '×' }[
+                    String(term.operator) as 'add'
+                  ]
+                } ${formula(term.right as Json)})`;
   // G13: an aggregate names what it computes, over which records, and
   // exactly which of them it counts (the filter and the window).
   const relationOf = (relationId: string) =>
@@ -2117,15 +2146,28 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
       ? entityLabel(to, String(booking.resourceEntity))
       : 'unit';
     const lower = (text: string) => text.toLowerCase();
+    // LINKED-STEP S2: Return, the second linkable operation.
+    if (booking?.operation === 'return') {
+      lines.push(
+        `When a person moves a ${a} to ${toState}, that same confirmation also returns the ${resource} on the ${target} it links to (Return), all of it that is out, recorded when they confirm. If the person's review showed it already returned on that ${lower(target)}'s booking, and nothing changed before they confirm, the ${lower(a)} completes and both records say who returned it and when. If it cannot be returned — it is not out, or there is no booking — the ${lower(a)} does not move.`,
+        'A person confirms; no workflow or assistant can do this step on its own.',
+      );
+      continue;
+    }
     lines.push(
       `When a person moves a ${a} to ${toState}, that same confirmation also marks the ${resource} on the ${target} it links to as Out (Hand over), recorded when they confirm. If the person's review showed the unit already handed over on that ${lower(target)}'s booking, and nothing changed before they confirm, the ${lower(a)} completes and both records say who handed it over and when. If the unit cannot be handed over — the booking is not confirmed, there is no open booking, or its hours have not started or have already ended — the ${lower(a)} does not move. A ${lower(a)} completed before the booked hours start cannot be completed until they do.`,
       'A person confirms; no workflow or assistant can do this step on its own.',
     );
   }
-  for (const [stepId, { machine, transition }] of before) {
+  for (const [stepId, { step, machine, transition }] of before) {
     if (after.has(stepId)) continue;
+    const operation = ((from.operations ?? []) as Json[]).find(
+      (op) => op.operationId === step.operationId,
+    );
+    const returns =
+      (operation?.booking as Json | undefined)?.operation === 'return';
     lines.push(
-      `${entityLabel(from, String((machine.entity as Json).targetId))} "${String(transition.label)}" no longer also hands over on the linked record.`,
+      `${entityLabel(from, String((machine.entity as Json).targetId))} "${String(transition.label)}" no longer also ${returns ? 'returns' : 'hands over'} on the linked record.`,
     );
   }
   return lines;
@@ -2200,107 +2242,23 @@ function documentGenerationSentence(
     names.length < 2
       ? (names[0] ?? '')
       : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`;
+  const target = generation.target;
   const lineTable = (relationId: string) => {
     const relation = to.relations?.find((r) => r.relationId === relationId);
     const id = String((relation?.sourceEntity as Json | undefined)?.targetId);
     return entity(id);
   };
-  const stateNames = (ids: readonly string[]) =>
-    and(
-      ids.map((stateId) => {
-        const state = (to.stateMachines ?? [])
-          .flatMap((m) => (m.states as Json[] | undefined) ?? [])
-          .find((s) => s.stateId === stateId);
-        return `“${String(state?.label ?? stateId)}”`;
-      }),
-    );
-  const gate = generation.gateStateIds?.length
-    ? ` (when it is ${stateNames(generation.gateStateIds)})`
-    : '';
-  const target = generation.target;
-  if (target.kind === 'bill') {
-    const lines = target.lines;
-    const role = lines.role;
-    const roleText = !role
-      ? ''
-      : 'roleId' in role
-        ? `, posting to ${postingRoleLabel(role.roleId)}`
-        : `, posting role by the line's ${named(role.fieldId)} (${role.map
-            .map((m) => {
-              const field = to.fields.find((f) => f.fieldId === role.fieldId);
-              const option = (
-                ((field?.fieldType as Json | undefined)?.options ??
-                  []) as Json[]
-              ).find((o) => o.optionId === m.optionId);
-              return `${String(option?.label ?? m.optionId)} → ${postingRoleLabel(m.roleId)}`;
-            })
-            .join(', ')})`;
-    const tax = !lines.taxCode
-      ? ''
-      : 'code' in lines.taxCode
-        ? `, tax ${lines.taxCode.code}`
-        : `, tax code from ${named(lines.taxCode.fieldId)}`;
-    const copied = lines.copy?.length
-      ? `, copying ${and(lines.copy.map((m) => `${named(m.from)} into ${named(m.to)}`))}`
-      : '';
-    // Fix round 1: every fenced cell is named, the company and a header
-    // earned day or tax code included (billFenceKeys's order).
-    const onHeader = (id: string) =>
-      String(
-        (to.fields.find((f) => f.fieldId === id)?.entity as Json | undefined)
-          ?.targetId,
-      ) === generation.sourceEntityId;
-    const fence = [
-      named(target.counterpartyRelationId),
-      ...('fieldId' in target.currency ? [named(target.currency.fieldId)] : []),
-      'company',
-      ...(target.earned.kind === 'field' && onHeader(target.earned.fieldId)
-        ? [named(target.earned.fieldId)]
-        : []),
-      ...(lines.taxCode &&
-      'fieldId' in lines.taxCode &&
-      onHeader(lines.taxCode.fieldId)
-        ? [named(lines.taxCode.fieldId)]
-        : []),
-      ...(target.fenceFieldIds ?? []).map(named),
-    ];
-    const document = entity(target.documentEntityId);
-    const article = /^“[AEIOUaeiou]/u.test(document) ? 'an' : 'a';
-    const holds = target.holdStateIds?.length
-      ? `, or it leaves ${stateNames(target.holdStateIds)}`
-      : '';
-    const earned =
-      target.earned.kind === 'pressDay'
-        ? 'Each line counts as earned on the day of the press, so the invoice day must be that day or later.'
-        : `Each line counts as earned on its ${named(target.earned.fieldId)} date; a line dated after the invoice's day keeps the invoice from issuing.`;
-    const twins = (
-      (to as { documentGenerations?: readonly DocumentGenerationDeclaration[] })
-        .documentGenerations ?? []
-    ).filter(
-      (g) =>
-        g.operationId !== generation.operationId &&
-        g.target.kind === 'bill' &&
-        g.target.lines.relationId === lines.relationId,
-    );
-    return (
-      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: each ${lineTable(lines.relationId)} line's ${named(lines.amountFieldId)} becomes a line on ${article} ${document} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}${roleText}${tax}${copied}. ` +
-      `${earned} A billed line stays on its invoice until the ${and(fence)} or the line itself changes${holds}; then press again. ` +
-      'A zero amount is skipped and named; a negative amount is refused. A line is billed once; to bill it again, void the invoice.' +
-      (lines.lock === 'notIssued'
-        ? ` A ${lineTable(lines.relationId)} line on an issued invoice cannot be changed or archived.`
-        : lines.lock === 'notOnInvoice'
-          ? ` A ${lineTable(lines.relationId)} line on an invoice cannot be changed or archived.`
-          : '') +
-      twins
-        .map(
-          (g) =>
-            ` ${lineTable(lines.relationId)} lines are also billed onto ${entity((g.target as { documentEntityId: string }).documentEntityId)} by “${g.label}”.`,
-        )
-        .join('') +
-      ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the record. A person confirms each press, also when the assistant proposes it.'
-    );
-  }
   const copies = target.header.map((m) => named(m.from));
+  const gate = generation.gateStateIds?.length
+    ? ` (when it is ${and(
+        generation.gateStateIds.map((stateId) => {
+          const state = (to.stateMachines ?? [])
+            .flatMap((m) => (m.states as Json[] | undefined) ?? [])
+            .find((s) => s.stateId === stateId);
+          return `“${String(state?.label ?? stateId)}”`;
+        }),
+      )})`
+    : '';
   return (
     `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} linked back to it` +
     (copies.length ? `, copying ${and(copies)}` : '') +

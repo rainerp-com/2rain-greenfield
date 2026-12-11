@@ -14,6 +14,7 @@
  * the parser's "unsupported" answer; they are not planned member names.
  */
 import assert from 'node:assert/strict';
+import { fork } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
@@ -39,6 +40,7 @@ import {
   parseCustomizationPatch,
   serializeRelease,
   type CustomizationPatch,
+  type SandboxResponse,
 } from '../../packages/customization/src/index.js';
 
 const NS = 'northstar.app';
@@ -309,7 +311,7 @@ const STEPS: readonly Step[] = [
   { id: 'S22 "Generate charges" drafting invoice lines from the rate plan (bindRatePlan with drafts)', kind: 'bindRatePlan', drafter: false, expect: 'accepted', text: '', keep: false,
     build: () => bindOrder({ drafts: { documentType: ent('invoice') } }) },
   // ---- 6. Customer links, documents, signature ----------------------------
-  { id: 'S23 quote document template', kind: 'addDocumentTemplateRevision', drafter: false, expect: 'accepted', text: '',
+  { id: 'S23 quote document template', kind: 'addDocumentTemplateRevision', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'addDocumentTemplateRevision', schemaVersion: 'northstar.document-template-revision/v1', templateId: linkPurpose.templateId, revisionId: linkPurpose.revisionId, previousRevisionId: null, entityId: ent('rental_order'), label: 'Rental quote', documentKind: 'quote', headerQueryId: `${NS}:query.custom_rental_order_get`, identityFieldId: fld('rental_order_name'), currencyFieldId: null, format: { locale: 'en-CA', timeZone: 'America/Edmonton', currency: 'CAD', dateStyle: 'medium', numberGrouping: true, pageSize: 'LETTER' }, layout: [{ kind: 'heading', text: 'Quote' }, { kind: 'field', label: 'Name', fieldId: fld('rental_order_name') }], pageNumbers: true }) },
   { id: 'S24 customer view link on the quote', kind: 'declareCustomerLink (view)', drafter: true, expect: 'accepted', text: '',
     build: () => ({ ...linkBase, purpose: { kind: 'view', ...linkPurpose } }) },
@@ -374,15 +376,13 @@ const STEPS: readonly Step[] = [
     build: () => ({ kind: 'changeSet', patches: [
       record('Return inspection', [{ label: 'Damage found', type: 'yesNo' }, { label: 'Notes', type: 'longText' }]),
       { kind: 'addLink', entity: ent('return_inspection'), label: 'Rental order', target: ent('rental_order'), required: true },
-      // X5-DOCGEN slice 2: the repair order keeps its customer and currency, so its lines can be billed (S36b).
-      record('Repair order', [{ label: 'Currency', type: 'currency' }]),
+      record('Repair order', []),
       { kind: 'addLink', entity: ent('repair_order'), label: 'Rental order', target: ent('rental_order'), required: false },
-      { kind: 'addLink', entity: ent('repair_order'), label: 'Customer', target: PARTY, required: false },
       // X5-DOCGEN slice 1: the repair order links back to the inspection that raised it.
       { kind: 'addLink', entity: ent('repair_order'), label: 'Return inspection', target: ent('return_inspection'), required: false },
       // PARTS-FROM-STOCK: lines carry a stock Item and a quantity, and the order says where parts come from.
       { kind: 'addLink', entity: ent('repair_order'), label: 'Take from', target: `${NS}:entity.location`, required: false },
-      { kind: 'addLineTable', entity: ent('repair_order'), label: 'Lines', fields: [{ label: 'Part', type: 'text' }, { label: 'Qty', type: 'decimal', scale: 2 }, { label: 'Hours', type: 'decimal', scale: 2 }, { label: 'Amount', ...money }] },
+      { kind: 'addLineTable', entity: ent('repair_order'), label: 'Lines', fields: [{ label: 'Part', type: 'text' }, { label: 'Qty', type: 'decimal', scale: 2 }, { label: 'Hours', type: 'decimal', scale: 2 }] },
       { kind: 'addLink', entity: ent('repair_order_lines'), label: 'Item', target: `${NS}:entity.item`, required: false },
     ] }) },
   // X5-DOCGEN slice 1 flips S36 for create (the drafter entry is X5 slice 4).
@@ -390,11 +390,11 @@ const STEPS: readonly Step[] = [
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise repair order', source: ent('return_inspection'),
       target: { kind: 'create', entity: ent('repair_order'), backLink: rel('repair_order_return_inspection'),
         header: [{ from: fld('return_inspection_name'), to: fld('repair_order_name') }, { from: rel('return_inspection_rental_order'), to: rel('repair_order_rental_order') }] } }) },
-  // X5-DOCGEN slice 2 flips S36b: the repair order's lines are billed onto its own invoice draft (gathering is slice 3).
-  { id: 'S36b repair lines billed onto the open invoice (X5 bill, slice 2)', kind: 'declareDocumentGeneration', drafter: false, expect: 'accepted', text: '',
+  { id: 'S36b repair lines billed onto the open invoice (X5 bill, slice 2)', kind: 'declareDocumentGeneration', drafter: false, expect: 'refused',
+    text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Billing lines onto an invoice is not available yet; a later version adds it.',
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Bill repair lines', source: ent('repair_order'),
-      target: { kind: 'bill', document: ent('invoice'), counterparty: rel('repair_order_customer'), currency: { fieldId: fld('repair_order_currency') },
-        lines: { kind: 'relation', relation: rel('repair_order_lines_parent'), amount: fld('repair_order_lines_amount') }, earned: { kind: 'pressDay' } } }) },
+      target: { kind: 'bill', document: ent('rental_invoice'), counterparty: rel('rental_order_customer'), currency: { code: 'CAD' },
+        lines: { kind: 'relation', relation: rel('repair_order_lines_parent'), amount: fld('repair_order_lines_hours') }, earned: { kind: 'pressDay' } } }) },
   // ---- 9. Repair shop floor (WALKTHROUGH-REAUDIT-1) -----------------------
   // Parts off stock: PARTS-FROM-STOCK-1 (by hand-typed member; the drafter entry is its slice 5).
   { id: 'S37 repair parts taken off stock on a person-confirmed slip (declareLineStock)', kind: 'declareLineStock', drafter: false, expect: 'accepted', text: '',
@@ -417,8 +417,8 @@ const STEPS: readonly Step[] = [
   // LINKED-STEP-S1: completing the delivery also does Hand over on the rental order's tracked Unit booking.
   { id: 'S41 completing the delivery hands the unit over (addLinkedStep; hand-typed, no screen form, no drafter)', kind: 'addLinkedStep', drafter: false, expect: 'accepted', text: '',
     build: () => ({ kind: 'addLinkedStep', entity: ent('delivery_work_order'), action: 'Complete', link: rel('delivery_work_order_rental_order'), operation: `${NS}:operation.custom_rental_order_unit_start` }) },
-  // Check-in (return) as a second linked step is not offered: LINKED-STEP S2 owes Return.
-  { id: 'S42 unit checked in at the shop (return) as a linked step: applies, but the compile refuses it', kind: 'addLinkedStep', drafter: false, expect: 'accepted', text: '', keep: false,
+  // LINKED-STEP-S2 flips S42: check-in (Return) is the second linkable operation on the same member.
+  { id: 'S42 unit checked in at the shop (return) as a linked step (addLinkedStep; LINKED-STEP-S2)', kind: 'addLinkedStep', drafter: false, expect: 'accepted', text: '', keep: false,
     build: () => ({ kind: 'addLinkedStep', entity: ent('delivery_work_order'), action: 'Check in', link: rel('delivery_work_order_rental_order'), operation: `${NS}:operation.custom_rental_order_unit_return` }) },
 ];
 
@@ -512,6 +512,7 @@ test('the rental + repair walkthrough, built step by step through Customize', as
     );
   });
 
+  let whole: SandboxResponse | undefined;
   await t.test(
     'everything accepted compiles in the isolated worker',
     async () => {
@@ -519,6 +520,29 @@ test('the rental + repair walkthrough, built step by step through Customize', as
         acknowledgement,
         base,
         chain,
+        tip: serializeRelease(tip),
+      });
+      whole = result;
+      assert.equal(
+        result.status,
+        'compiled',
+        JSON.stringify(result.status === 'compiled' ? '' : result).slice(
+          0,
+          2000,
+        ),
+      );
+    },
+  );
+
+  await t.test(
+    'LINKED-STEP-S2: the Return linked step (unit check-in) compiles beside the Hand over step',
+    async () => {
+      // A probe in its own compile, so the shared chain (and every other
+      // probe's compile) stays the size it was before slice 2.
+      const result = await compileInSandbox({
+        acknowledgement,
+        base,
+        chain: [...chain, probes.get('S42')!],
         tip: serializeRelease(tip),
       });
       assert.equal(
@@ -564,19 +588,41 @@ test('the rental + repair walkthrough, built step by step through Customize', as
   );
 
   await t.test(
-    'LINKED-STEP: a Return linked step (unit check-in) is refused at compile',
+    'COMPILE-PERF-1: the last step of the whole walkthrough compiles to identical bytes on the reference path',
     async () => {
-      const result = await compileInSandbox({
-        acknowledgement,
-        base,
-        chain: [...chain, probes.get('S42')!],
-        tip: serializeRelease(tip),
-      });
-      assert.equal(result.status, 'rejected');
-      assert.match(
-        JSON.stringify(result),
-        /A linked step does Hand over on a unit or pool booking of the linked record type\./u,
+      // The reference path is the pre-COMPILE-PERF-1 composition (no native
+      // canonicalize, no normalize or canonical-text cache, the original
+      // derivation check, no shared artifact entries), switched on in the
+      // isolated worker's own environment only.
+      assert.equal(whole?.status, 'compiled');
+      const steps = whole.status === 'compiled' ? whole.steps : [];
+      assert.equal(steps.length, chain.length);
+      const reference = await compileInSandbox(
+        {
+          acknowledgement,
+          base,
+          chain,
+          startAt: chain.length - 1,
+          tip: steps.at(-2)!.release,
+        },
+        {
+          launch: (path, execArgv, environment) =>
+            fork(path, [], {
+              env: { ...environment, NORTH_STAR_COMPILE_REFERENCE_PATH: '1' },
+              execArgv: [...execArgv],
+              serialization: 'advanced',
+              stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+            }),
+        },
       );
+      assert.equal(reference.status, 'compiled');
+      const [step] = reference.status === 'compiled' ? reference.steps : [];
+      assert.equal(
+        JSON.stringify(step!.release),
+        JSON.stringify(steps.at(-1)!.release),
+        'the release bytes differ between the reference and the fast path',
+      );
+      assert.deepEqual(step, steps.at(-1));
     },
   );
 });

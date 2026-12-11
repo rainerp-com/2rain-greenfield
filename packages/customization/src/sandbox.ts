@@ -2,7 +2,10 @@ import type { ReplayDiagnostics, ReplayOrigin } from './upgrade-diagnostics.js';
 import { fork, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import type { ReleaseDiffEnvelope } from '@north-star/compiler';
+import type {
+  CompilerSemanticProfileVersion,
+  ReleaseDiffEnvelope,
+} from '@north-star/compiler';
 
 import type { AcknowledgementInput } from './candidate.js';
 import type { CustomizationPatch } from './patch.js';
@@ -35,6 +38,8 @@ export interface SandboxRequest {
   /** Reproducing an already recorded revision uses its own permission census. */
   readonly historical?: boolean;
   readonly stepAcknowledgements?: readonly AcknowledgementInput[];
+  /** Per step from `startAt`: the profile each recorded step was compiled at. */
+  readonly stepProfiles?: readonly CompilerSemanticProfileVersion[];
   /** Replay the entire chain once against tip, the previously live release. */
   readonly upgradeBaseRoot?: string;
   readonly origins?: readonly ReplayOrigin[];

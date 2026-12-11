@@ -249,6 +249,8 @@ jobs:
         run: node scripts/check-record-ci-tier.mjs
       - name: Check formatting
         run: corepack pnpm format
+      - name: Check shared derived values match the tree (MERGE-TOOLING-1)
+        run: node scripts/regen-shared.mjs --check
       - name: Lint
         run: corepack pnpm lint
       - name: Typecheck
@@ -599,11 +601,17 @@ jobs:
         # BILLING-BINDINGS-1B2: billing-binding-possession and the zone-data
         # agreement check run in shard 65 (shard 64 measured 491 of 480 s).
         # TIME-CLOCK-1: time-clock (300 s) runs in new shard 69.
+        # LIST-SEARCH-1: the stored search key journey runs in shard 70.
         # X17-S4A: resource-rows-customize runs in shard 72 (67-71 reserved
         # for parallel lanes). X17-S4B1: booking-set-customize, shard 73.
         # FILES-STAGING-1: document-form-staging (two tenants, two Customize
         # activations, about 480 s) runs in shard 74; no shard had that room.
         # BOOKING-START-GUARD-1: booking-start-guard (240 s), shard 75.
+        # LINK-SET-LATER-S1: link-set-later, shard 76.
+        # LINK-SET-LATER-S2, shard 77.
+        # SIGN-SLOT-CUSTOMIZE-S2: signature-slot-consent-floor, shard 79 (77-78
+        # are held by parallel lanes).
+        # LINKED-STEP-S2: linked-step-return (about 300 s), shard 80.
         shard:
           [
             1,
@@ -673,12 +681,16 @@ jobs:
             66,
             68,
             69,
+            70,
             71,
             72,
             73,
             74,
             75,
-            78,
+            76,
+            77,
+            79,
+            80,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -905,6 +917,9 @@ jobs:
       - name: Run PostgreSQL shard 69
         if: matrix.shard == 69
         run: corepack pnpm test:postgres:69
+      - name: Run PostgreSQL shard 70
+        if: matrix.shard == 70
+        run: corepack pnpm test:postgres:70
       - name: Run PostgreSQL shard 71
         if: matrix.shard == 71
         run: corepack pnpm test:postgres:71
@@ -921,9 +936,18 @@ jobs:
       - name: Run PostgreSQL shard 75
         if: matrix.shard == 75
         run: corepack pnpm test:postgres:75
-      - name: Run PostgreSQL shard 78
-        if: matrix.shard == 78
-        run: corepack pnpm test:postgres:78
+      - name: Run PostgreSQL shard 76
+        if: matrix.shard == 76
+        run: corepack pnpm test:postgres:76
+      - name: Run PostgreSQL shard 77
+        if: matrix.shard == 77
+        run: corepack pnpm test:postgres:77
+      - name: Run PostgreSQL shard 79
+        if: matrix.shard == 79
+        run: corepack pnpm test:postgres:79
+      - name: Run PostgreSQL shard 80
+        if: matrix.shard == 80
+        run: corepack pnpm test:postgres:80
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale
