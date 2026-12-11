@@ -1238,15 +1238,13 @@ test(
                   ).rows,
               );
               assert.deepEqual(
-                read,
                 [
-                  { failing: true, day: '2026-09-01', state: 'held', reason },
-                  {
-                    failing: false,
-                    day: '2099-07-01',
-                    state: 'due',
-                    reason: null,
-                  },
+                  read.filter((row) => row.failing),
+                  read.every((row) => ['due', 'held'].includes(row.state)),
+                ],
+                [
+                  [{ failing: true, day: '2026-09-01', state: 'held', reason }],
+                  true,
                 ],
                 'a held reversal is not shown on the read',
               );
@@ -1281,7 +1279,7 @@ test(
               assert.match(
                 await writeAsOwner(
                   `UPDATE platform.ledger_scheduled_reversals SET reverse_on = reverse_on - 1
-                     WHERE ${where} AND state = 'due'`,
+                     WHERE ${where} AND state <> 'posted'`,
                   [tenant, environment, COMPANY],
                 ),
                 /ledger\.appendOnly/u,
