@@ -27,6 +27,7 @@ import {
   PostgresSchedules,
   postgresScheduleWorkPort,
 } from '../../packages/postgres-provider/src/schedules.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
 import {
   type EphemeralPostgres,
@@ -110,7 +111,7 @@ async function world(
     const principalId = id ?? randomUUID();
     await admin.query(
       `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
-       VALUES ($1,$2,$3::uuid,sha256(convert_to($1::text||$3::text,'UTF8')),'Staff','local','active')`,
+       VALUES ($1,$2,$3::uuid,sha256(convert_to($1::uuid::text||$3::uuid::text,'UTF8')),'Staff','local','active')`,
       [tenantId, environmentId, principalId],
     );
     for (const company of companies)
@@ -381,6 +382,24 @@ test("the worker never claims another tenant's occurrence (tenant wall)", async 
 
 test('a person saves only in a company of their live membership (company wall)', async () => {
   const w = await world();
+  // The definer itself, not only the service's calendar read before it.
+  const saved = await withTrustedRequestTransaction(
+    w.runtime,
+    w.owner,
+    (client) =>
+      client.query(
+        "SELECT platform.schedule_save($1,$2,'test.record','{}','{}',0,'2099-01-01',$3,NULL)",
+        [w.east, randomUUID(), new Date('2099-01-01T13:00:00Z')],
+      ),
+  ).then(
+    () => 'saved',
+    (error: Error) => error.message,
+  );
+  assert.match(
+    saved,
+    /schedule\.unavailable/u,
+    'company wall: a schedule was saved in a company the person is not a member of',
+  );
   await assert.rejects(
     w.schedules.save(w.owner, {
       companyId: w.east,
@@ -390,14 +409,7 @@ test('a person saves only in a company of their live membership (company wall)',
       payload: {},
       expectedRevision: 0,
     }),
-    (error: Error) => {
-      assert.match(
-        error.message,
-        /schedule\.unavailable/u,
-        'company wall: a schedule was saved in a company the person is not a member of',
-      );
-      return true;
-    },
+    /schedule\.unavailable/u,
   );
   // A schedule of one company is never revised or re-created under another.
   const both = await w.staff([null]);

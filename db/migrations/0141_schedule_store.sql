@@ -186,8 +186,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     next_revision := existing.revision + 1;
     UPDATE platform.schedules s SET revision = next_revision, recurrence = rule, payload = body, state = next_state,
       suspended_reason = unarmed, armed_at = armed, next_key = next_occurrence, next_due_at = next_instant
-      WHERE (s.tenant_id, s.environment_id, s.company_id, s.schedule_id) = (t, e, c, id);
-  END IF;
+      WHERE (s.tenant_id, s.environment_id, s.company_id, s.schedule_id) = (t, e, c, id); END IF;
   INSERT INTO platform.schedule_revisions (tenant_id, environment_id, company_id, schedule_id, revision, recurrence,
     payload, actor_principal_id) VALUES (t, e, c, id, next_revision, rule, body, p);
   RETURN next_revision; END $$;
@@ -197,8 +196,7 @@ CREATE FUNCTION platform.schedule_list(c uuid)
 RETURNS TABLE (schedule_id uuid, kind text, revision integer, recurrence jsonb, payload jsonb, state text,
   suspended_reason text, armed_at timestamptz, next_key date, next_due_at timestamptz)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-#variable_conflict use_column
-BEGIN
+#variable_conflict use_column BEGIN
   IF NOT north_star_internal.schedule_member(c) THEN RETURN; END IF;
   RETURN QUERY SELECT s.schedule_id, s.kind, s.revision, s.recurrence, s.payload, s.state, s.suspended_reason,
       s.armed_at, s.next_key, s.next_due_at
@@ -212,8 +210,7 @@ CREATE FUNCTION platform.schedule_occurrence_list(c uuid, id uuid)
 RETURNS TABLE (occurrence_key date, due_at timestamptz, state text, skip_reason text, attempts integer,
   finished_at timestamptz, outcome jsonb)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-#variable_conflict use_column
-BEGIN
+#variable_conflict use_column BEGIN
   IF NOT north_star_internal.schedule_member(c) THEN RETURN; END IF;
   RETURN QUERY SELECT o.occurrence_key, o.due_at, o.state, o.skip_reason, o.attempts, o.finished_at, o.outcome
     FROM platform.schedule_occurrences o JOIN platform.schedules s USING (tenant_id, environment_id, company_id, schedule_id)
@@ -272,8 +269,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         finished_at = decided, outcome = jsonb_build_object('reason', 'attempts.exhausted')
         WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id, o.occurrence_key)
           = (t, e, r.company_id, r.schedule_id, r.occurrence_key);
-      CONTINUE;
-    END IF;
+      CONTINUE; END IF;
     token := gen_random_uuid();
     UPDATE platform.schedule_occurrences o SET lease_token = token, lease_until = decided + interval '5 minutes',
       attempts = o.attempts + 1, claimed_at = decided
@@ -283,8 +279,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     company_id := r.company_id; schedule_id := r.schedule_id; kind := r.kind; revision := r.schedule_revision;
     recurrence := r.recurrence; payload := r.payload; occurrence_key := r.occurrence_key; due_at := r.due_at;
     lease_token := token; attempts := r.attempts + 1; advance := false;
-    RETURN NEXT;
-  END LOOP;
+    RETURN NEXT; END LOOP;
   IF taken >= row_limit THEN RETURN; END IF;
   FOR r IN SELECT s.company_id, s.schedule_id, s.kind, s.revision, s.recurrence, s.payload, s.next_key, s.next_due_at,
         s.due_floor
@@ -305,8 +300,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     company_id := r.company_id; schedule_id := r.schedule_id; kind := r.kind; revision := r.revision;
     recurrence := r.recurrence; payload := r.payload; occurrence_key := r.next_key; due_at := r.next_due_at;
     lease_token := token; attempts := CASE WHEN token IS NULL THEN 0 ELSE 1 END; advance := true;
-    RETURN NEXT;
-  END LOOP; END $$;
+    RETURN NEXT; END LOOP; END $$;
 
 -- Worker: move a claimed schedule to its next occurrence (TypeScript computed it).
 -- Compare-and-set on the key just claimed; keys only increase (amendment 16).
