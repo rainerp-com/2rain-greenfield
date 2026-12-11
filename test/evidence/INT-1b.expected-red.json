@@ -37,8 +37,7 @@
       "original": "      throw redact(error, plaintext);",
       "replacement": "      throw error;",
       "test": {
-        "files": ["test/unit/connector-secrets.test.ts"],
-        "namePattern": "^(?:INT\\-1b:\\ an\\ error\\ thrown\\ inside\\ use\\ that\\ carries\\ the\\ plaintext\\ reaches\\ the\\ caller\\ redacted|INT\\-1b:\\ an\\ error\\ that\\ carries\\ the\\ plaintext\\ anywhere\\ in\\ its\\ graph,\\ or\\ in\\ an\\ encoded\\ form,\\ reaches\\ the\\ caller\\ redacted|INT\\-1b:\\ property:\\ wherever\\ and\\ however\\ a\\ thrown\\ value\\ carries\\ the\\ secret,\\ the\\ caller\\ never\\ sees\\ it)$"
+        "files": ["test/unit/connector-secrets.test.ts"]
       },
       "kills": [
         {
@@ -55,6 +54,16 @@
           "file": "test/unit/connector-secrets.test.ts",
           "name": "INT-1b: property: wherever and however a thrown value carries the secret, the caller never sees it",
           "expected": "leaked"
+        },
+        {
+          "file": "test/unit/connector-secrets.test.ts",
+          "name": "INT-1b: a thrown value holding a Promise, an iterator or a weak reference leaves use as a fresh error",
+          "expected": "walked into an opaque value"
+        },
+        {
+          "file": "test/unit/connector-secrets.test.ts",
+          "name": "INT-1b: a thrown class whose prototype getter returns the secret leaves use as a fresh error",
+          "expected": "walked past a prototype accessor"
         }
       ]
     },
@@ -116,8 +125,8 @@
       "name": "ci-binds-live-transport",
       "claim": "Claim 4 (I6, D11): CI never binds the live transport, even with the demo switch set. Without the CI guard a CI job carrying NORTH_STAR_CONNECTOR_DEMO=1 would call real providers.",
       "file": "packages/postgres-provider/src/connector-transport.ts",
-      "original": "  if (ci !== undefined && ci !== '' && ci !== '0' && ci !== 'false')",
-      "replacement": "  if (false)",
+      "original": "  if (environment.CI) return false;",
+      "replacement": "  if (false) return false;",
       "test": {
         "files": ["test/unit/connector-transport.test.ts"]
       },
@@ -136,6 +145,11 @@
           "file": "test/unit/connector-transport.test.ts",
           "name": "INT-1b: under the real CI, or without the real demo switch, the factory refuses live whatever environment the caller injects",
           "expected": "an injected environment replaced the real one: \\{\"CI\":\"true\",\"NORTH_STAR_CONNECTOR_DEMO\":\"1\"\\}"
+        },
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "TRAIN-8: a real CI of \"0\" or \"false\" counts as CI, as in the address-provider precedent; an empty CI does not",
+          "expected": "a real CI of \"0\" allowed live provider calls"
         }
       ]
     },
@@ -186,8 +200,7 @@
       "original": "      if (walk(descriptor.value, depth + 1)) return true;",
       "replacement": "      void descriptor;",
       "test": {
-        "files": ["test/unit/connector-secrets.test.ts"],
-        "namePattern": "^(?:INT\\-1b:\\ an\\ error\\ that\\ carries\\ the\\ plaintext\\ anywhere\\ in\\ its\\ graph,\\ or\\ in\\ an\\ encoded\\ form,\\ reaches\\ the\\ caller\\ redacted|INT\\-1b:\\ property:\\ wherever\\ and\\ however\\ a\\ thrown\\ value\\ carries\\ the\\ secret,\\ the\\ caller\\ never\\ sees\\ it)$"
+        "files": ["test/unit/connector-secrets.test.ts"]
       },
       "kills": [
         {
@@ -199,6 +212,16 @@
           "file": "test/unit/connector-secrets.test.ts",
           "name": "INT-1b: property: wherever and however a thrown value carries the secret, the caller never sees it",
           "expected": "leaked"
+        },
+        {
+          "file": "test/unit/connector-secrets.test.ts",
+          "name": "INT-1b: a thrown value holding a Promise, an iterator or a weak reference leaves use as a fresh error",
+          "expected": "walked into an opaque value"
+        },
+        {
+          "file": "test/unit/connector-secrets.test.ts",
+          "name": "INT-1b: a thrown class whose prototype getter returns the secret leaves use as a fresh error",
+          "expected": "walked past a prototype accessor"
         }
       ]
     },
@@ -268,14 +291,18 @@
       "original": "      if (!realProviderCallsAllowed(options.environment(), options.localDemo))",
       "replacement": "      if (false)",
       "test": {
-        "files": ["test/unit/connector-transport.test.ts"],
-        "namePattern": "^(?:INT\\-1b:\\ the\\ live\\ send\\ re\\-checks\\ the\\ demo\\ rule\\ itself:\\ under\\ CI\\ or\\ without\\ the\\ switch\\ it\\ refuses\\ before\\ any\\ I/O)$"
+        "files": ["test/unit/connector-transport.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/connector-transport.test.ts",
           "name": "INT-1b: the live send re-checks the demo rule itself: under CI or without the switch it refuses before any I/O",
           "expected": "a live send reached the network outside the demo"
+        },
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: under the real CI, or without the real demo switch, the factory refuses live whatever environment the caller injects",
+          "expected": "an injected environment replaced the real CI at send"
         }
       ]
     },
@@ -478,14 +505,18 @@
       "original": "    if (textCarriesSecret(String(value))) return true;",
       "replacement": "",
       "test": {
-        "files": ["test/unit/connector-transport.test.ts"],
-        "namePattern": "^(?:INT\\-1b:\\ a\\ credential\\ is\\ found\\ wherever\\ a\\ fixture\\ can\\ hide\\ it)$"
+        "files": ["test/unit/connector-transport.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/connector-transport.test.ts",
           "name": "INT-1b: a credential is found wherever a fixture can hide it",
           "expected": "missed: a response header value"
+        },
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "INT-1b: a token followed by a full stop, or inside a URL path in a body or a header, is found in a fixture",
+          "expected": "missed \\(full stop or URL path\\): a link header"
         }
       ]
     },
@@ -833,6 +864,40 @@
           "file": "test/architecture/connector-egress-sites.test.ts",
           "name": "INT-1b: the egress scanner sees every form of call-out it claims to see",
           "expected": "const h = module\\.require\\('https'\\);"
+        }
+      ]
+    },
+    {
+      "name": "ci-zero-or-false-not-ci",
+      "claim": "INT-1b confirm 2 item 12 (TRAIN-8): a real or injected CI of \"0\" or \"false\" counts as CI, as in the address-provider precedent; without it a CI job with CI=0 and the demo switch would bind the live transport.",
+      "file": "packages/postgres-provider/src/connector-transport.ts",
+      "original": "  if (environment.CI) return false;",
+      "replacement": "  if (environment.CI && environment.CI !== '0' && environment.CI !== 'false') return false;",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "TRAIN-8: a real CI of \"0\" or \"false\" counts as CI, as in the address-provider precedent; an empty CI does not",
+          "expected": "a real CI of \"0\" allowed live provider calls"
+        }
+      ]
+    },
+    {
+      "name": "live-helper-default-fetch",
+      "claim": "INT-1b confirm 2 item 14 (TRAIN-8): the test helper live() defaults to a fetch tripwire, so a test that forgets its spy never calls out from CI.",
+      "file": "test/unit/connector-transport.test.ts",
+      "original": "    fetchImpl: defaultFetchTripwire,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/connector-transport.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/connector-transport.test.ts",
+          "name": "TRAIN-8: live() without a fetch spy reaches the default tripwire, never the platform fetch",
+          "expected": "live\\(\\) without a spy did not reach its default tripwire"
         }
       ]
     }

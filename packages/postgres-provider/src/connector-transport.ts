@@ -722,9 +722,9 @@ export interface ConnectorTransportSelection {
 function environmentAllowsLive(
   environment: Readonly<Record<string, string | undefined>>,
 ): boolean {
-  const ci = environment.CI;
-  if (ci !== undefined && ci !== '' && ci !== '0' && ci !== 'false')
-    return false;
+  // As the precedent (address-provider.ts `if (process.env.CI)`): any
+  // non-empty CI, "0" and "false" included, counts as CI.
+  if (environment.CI) return false;
   return environment[CONNECTOR_DEMO_VARIABLE] === '1';
 }
 

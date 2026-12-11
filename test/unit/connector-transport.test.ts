@@ -102,6 +102,24 @@ async function withProcessEnvironment<T>(
   }
 }
 
+/**
+ * The live() helper's default fetch: counts the call and refuses it. A test
+ * that forgets its spy fails here (and in the final check below) instead of
+ * calling out.
+ */
+let defaultFetchCalls = 0;
+const defaultFetchTripwire = (() => {
+  defaultFetchCalls += 1;
+  return Promise.reject(new Error('live() reached its default fetch tripwire'));
+}) as typeof fetch;
+test.after(() => {
+  assert.equal(
+    defaultFetchCalls,
+    0,
+    'a live() transport without a fetch spy reached the default fetch',
+  );
+});
+
 /** A local-demo process: the demo switch set, CI unset, in the real env. */
 const DEMO_PROCESS = { CI: undefined, NORTH_STAR_CONNECTOR_DEMO: '1' } as const;
 
@@ -122,6 +140,9 @@ function live(
     environment: { NORTH_STAR_CONNECTOR_DEMO: '1' },
     exchanges: [],
     localDemo: true,
+    // TRAIN-8 (INT-1b confirm 2, item 14): a call that forgets its fetch spy
+    // reaches this tripwire, never the platform fetch.
+    fetchImpl: defaultFetchTripwire,
     ...options,
   });
   assert.equal(transport.kind, 'live');
@@ -1176,3 +1197,60 @@ test('INT-1b: a token followed by a full stop, or inside a URL path in a body or
     'an ordinary sentence or link was refused',
   );
 });
+
+// TRAIN-8 (INT-1b confirm 2, items 12 and 14).
+test('TRAIN-8: a real CI of "0" or "false" counts as CI, as in the address-provider precedent; an empty CI does not', async () => {
+  for (const ci of ['0', 'false', 'true', '1'])
+    await withProcessEnvironment(
+      { CI: ci, NORTH_STAR_CONNECTOR_DEMO: '1' },
+      () =>
+        assert.equal(
+          realProviderCallsAllowed({ NORTH_STAR_CONNECTOR_DEMO: '1' }, true),
+          false,
+          `a real CI of "${ci}" allowed live provider calls`,
+        ),
+    );
+  await withProcessEnvironment({ CI: '', NORTH_STAR_CONNECTOR_DEMO: '1' }, () =>
+    assert.equal(
+      realProviderCallsAllowed({ NORTH_STAR_CONNECTOR_DEMO: '1' }, true),
+      true,
+      'an empty CI (not CI in the precedent) refused a demo process',
+    ),
+  );
+  for (const ci of ['0', 'false'])
+    await withProcessEnvironment(DEMO_PROCESS, () =>
+      assert.equal(
+        realProviderCallsAllowed(
+          { CI: ci, NORTH_STAR_CONNECTOR_DEMO: '1' },
+          true,
+        ),
+        false,
+        `an injected CI of "${ci}" did not narrow`,
+      ),
+    );
+});
+
+liveTest(
+  'TRAIN-8: live() without a fetch spy reaches the default tripwire, never the platform fetch',
+  async () => {
+    await withFetchTripwire(async () => {
+      const before = defaultFetchCalls;
+      const transport = live();
+      const caught = await transport
+        .send(DEFINITION, {
+          operationId: 'echo',
+          correlationId: 'c-tripwire',
+          hostLabel: 'north-shop',
+        })
+        .catch((error: unknown) => error);
+      assert.ok(caught instanceof ConnectorTransportError);
+      assert.equal(
+        defaultFetchCalls,
+        before + 1,
+        'live() without a spy did not reach its default tripwire',
+      );
+      // This call was made on purpose; the final check counts only others.
+      defaultFetchCalls = before;
+    });
+  },
+);
