@@ -60,7 +60,7 @@ Filed: BOM-PLANNING (not on this base) owes am. 12's line; roles granted outside
 {
   "schemaVersion": "northstar.record-claim/v1", "packet": "G16-LINKED-READS-S2",
   "base": "06238105369e45f496a4ebe3c4d2ac05057064c8",
-  "head": "fbce9ed3a881ab065c84090ebc6310b3f631142b",
+  "head": "382a78850a15fb6cc064a5f5cbb73b3508cb8f4f",
   "changedPaths": [
     "package.json", "packages/canonical-model/src/document-posting-engines.ts", "packages/canonical-model/src/header-reads.ts", "packages/canonical-model/src/index.ts",
     "packages/canonical-model/src/line-totals-schema.ts", "packages/canonical-model/src/line-totals.ts", "packages/canonical-model/src/progress.ts", "packages/canonical-model/src/reader-rungs.ts", "packages/compiler/src/projections.ts",
