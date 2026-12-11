@@ -1,4 +1,4 @@
-// postgres-suite: postgres-73 (estimate 200 s)
+// postgres-suite: postgres-64 (estimate 200 s)
 /**
  * CROSS-RECORD-RULES S1 (docs/design-notes/CROSS-RECORD-RULES.md §2): an
  * owner puts "Start on Assembly waits for the linked Fabrication to be Done"

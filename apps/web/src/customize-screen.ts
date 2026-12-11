@@ -59,6 +59,7 @@ import {
 } from '@north-star/customization';
 import {
   canReviseTemplateInForm,
+  DEFAULT_TEMPLATE_DATE_STYLE,
   templatePatchFromForm,
   unsupportedTemplateLayout,
 } from './document-template-form.js';
@@ -2816,7 +2817,7 @@ function documentTemplateForm(
     <label>Locale <select name="locale">${options(locale, current?.format.locale)}</select></label>
     <label>Time zone <input name="timeZone" required maxlength="64" value="${escapeHtml(current?.format.timeZone ?? 'UTC')}"></label>
     <label>Currency <select name="currency">${plainOptions(['CAD', 'USD', 'EUR', 'GBP'], current?.format.currency)}</select></label>
-    <label>Date format <select name="dateStyle">${plainOptions(['short', 'medium', 'long'], current?.format.dateStyle)}</select></label>
+    <label>Date format <select name="dateStyle">${plainOptions(['short', 'medium', 'long'], current?.format.dateStyle ?? DEFAULT_TEMPLATE_DATE_STYLE)}</select></label>
     <label>Page size <select name="pageSize">${plainOptions(['LETTER', 'A4'], current?.format.pageSize)}</select></label>
     <label><input type="checkbox" name="numberGrouping"${current?.format.numberGrouping !== false ? ' checked' : ''}> Group digits</label>
     <label><input type="checkbox" name="pageNumbers"${current?.pageNumbers !== false ? ' checked' : ''}> Page numbers</label>

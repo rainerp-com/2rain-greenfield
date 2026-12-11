@@ -9,6 +9,10 @@ import { draftBookableResource, draftBookingSlot } from './booking-slot.js';
 import { draftResourceRowsRevision } from './resource-rows-revision.js';
 import { draftBookingSet } from './booking-set.js';
 import { draftReport } from './report-revision.js';
+import {
+  draftDocumentTemplate,
+  draftDocumentTemplateRetirement,
+} from './document-template-draft.js';
 import { draftMeasure } from './measure-revision.js';
 import { z } from 'zod';
 
@@ -598,6 +602,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ]
         : [],
     ),
+    ...documentTemplatePromptLines(targets),
     ...(targets.documentTargets?.length
       ? [
           'Files targets (record types that can have a files field):',
@@ -1335,6 +1340,17 @@ function convertMember(
           input,
         ),
       ];
+    case 'addDocumentTemplateRevision':
+      return [
+        draftDocumentTemplate(local().documentTemplateTargets ?? [], input),
+      ];
+    case 'retireDocumentTemplate':
+      return [
+        draftDocumentTemplateRetirement(
+          local().documentTemplateTargets ?? [],
+          input,
+        ),
+      ];
     case 'addBoardViewRevision':
       return [boardMember(req, local())];
     case 'addAddressField': {
@@ -1630,4 +1646,50 @@ function readToolInput(
       status: 'parsed',
     }
   );
+}
+
+/**
+ * DRAFTER-COVERAGE slice 1: the document template targets as the drafter
+ * reads them: each record type's header fields (one query), line tables with
+ * their columns, and its active templates with their current layout. Labels
+ * are quoted as data.
+ */
+export function documentTemplatePromptLines(
+  targets: CustomizationTargets,
+): string[] {
+  const listed = targets.documentTemplateTargets ?? [];
+  if (!listed.length) return [];
+  const fields = (choices: readonly { fieldId: string; label: string }[]) =>
+    choices
+      .map(({ fieldId, label }) => `${fieldId} ${JSON.stringify(label)}`)
+      .join(', ');
+  return [
+    'Document template targets (addDocumentTemplateRevision, retireDocumentTemplate):',
+    ...listed.flatMap((target) => [
+      `- ${target.entityId} — ${JSON.stringify(target.label)}`,
+      ...target.queries.map(
+        (query) =>
+          `  Header fields (${query.queryId}): ${fields(query.fields)}`,
+      ),
+      ...target.tables.map(
+        (table) =>
+          `  Line table ${table.relationId} (query ${table.queryId}) ${JSON.stringify(table.label)}: ${fields(table.fields)}`,
+      ),
+      ...target.templates.map((revision) => {
+        const linked = (target.linkedPublications ?? []).some(
+          (link) => link.revisionId === revision.revisionId,
+        );
+        const layout = revision.layout
+          .map((block) =>
+            block.kind === 'field'
+              ? `field ${block.fieldId}`
+              : block.kind === 'table'
+                ? `table ${block.parentRelationId} [${block.columns.map((c) => c.fieldId).join(', ')}]`
+                : `${block.kind} ${JSON.stringify(block.text)}`,
+          )
+          .join('; ');
+        return `  Template ${revision.templateId} ${JSON.stringify(revision.label)} (${revision.documentKind}${linked ? ', published by customer links: change in Customize' : ''}): ${layout}`;
+      }),
+    ]),
+  ];
 }
