@@ -517,7 +517,7 @@ test(
                   [[entry, mirror]],
                 )
               ).rows;
-              assert.equal(buckets.length, 4);
+              assert.equal(buckets.length, 4, 'void lost a dimension bucket');
               assert.deepEqual(
                 buckets.filter((b) => b.net !== '0'),
                 [],

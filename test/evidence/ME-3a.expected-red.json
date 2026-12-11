@@ -94,6 +94,11 @@
           "file": "test/postgres/ledger-dimensions.test.ts",
           "name": "untagged and cost-object-only postings keep the X21 bytes",
           "expected": "single-company digest changed"
+        },
+        {
+          "file": "test/postgres/ledger-dimensions.test.ts",
+          "name": "voiding a three-kind line returns every bucket to zero",
+          "expected": "void lost a dimension bucket"
         }
       ]
     }
