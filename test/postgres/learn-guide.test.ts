@@ -161,12 +161,12 @@ test(
         assert.equal(unknown.status, 403);
 
         // LEARN-1 S2: a tour over the real screens. Only a cookie moves.
-        const admin = await get('/?guide=admin');
+        const adminGuide = await get('/?guide=admin');
         const create = 'task:northstar.app:operation.legal_entity_create';
         const showMe = new RegExp(
           `data-guide-task="${create}"><h3>[^<]*</h3><p><a class="secondary-action" data-guide-show-me href="([^"]+)"`,
           'u',
-        ).exec(admin.html)?.[1];
+        ).exec(adminGuide.html)?.[1];
         assert.ok(showMe, 'the create task has Show me');
         const start = await fetch(
           new URL(showMe.replaceAll('&amp;', '&'), app.baseUrl),
