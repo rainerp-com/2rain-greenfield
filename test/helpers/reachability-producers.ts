@@ -156,6 +156,7 @@ export const reachabilityProducers = [
     'test/unit/regen-shared.test.ts',
     'test/unit/ai-coverage-reachability.test.ts',
     'test/unit/dated-factor-oracle.test.ts',
+    'test/unit/ledger-fx-oracle.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',

@@ -788,8 +788,9 @@ test(
               for (const [index, currency] of currencies.entries())
                 await seed.query(
                   `INSERT INTO platform.ledger_entries (tenant_id, environment_id, entry_id, company_id, currency_code,
-                     accounting_date, recorded_at, entry_kind, operation_receipt_id, entry_ordinal, entry_number, inputs_digest)
-                   VALUES ($1,$2,gen_random_uuid(),$3,$4,'2026-01-15',clock_timestamp(),'manual',gen_random_uuid(),1,$5,repeat('a',64))`,
+                     accounting_date, recorded_at, entry_kind, operation_receipt_id, entry_ordinal, entry_number, inputs_digest,
+                     home_currency, rate)
+                   VALUES ($1,$2,gen_random_uuid(),$3,$4,'2026-01-15',clock_timestamp(),'manual',gen_random_uuid(),1,$5,repeat('a',64),$4,1)`,
                   [tenant, environment, id, currency, index + 1],
                 );
             } finally {
@@ -865,8 +866,9 @@ test(
                 await seed.query("SET session_replication_role = 'replica'");
                 await seed.query(
                   `INSERT INTO platform.ledger_entries (tenant_id, environment_id, entry_id, company_id, currency_code,
-                     accounting_date, recorded_at, entry_kind, operation_receipt_id, entry_ordinal, entry_number, inputs_digest)
-                   VALUES ($1,$2,gen_random_uuid(),$3,'CAD','2026-01-15',clock_timestamp(),'manual',gen_random_uuid(),1,1,repeat('a',64))`,
+                     accounting_date, recorded_at, entry_kind, operation_receipt_id, entry_ordinal, entry_number, inputs_digest,
+                     home_currency, rate)
+                   VALUES ($1,$2,gen_random_uuid(),$3,'CAD','2026-01-15',clock_timestamp(),'manual',gen_random_uuid(),1,1,repeat('a',64),'CAD',1)`,
                   [tenant, environment, companyD],
                 );
               } finally {

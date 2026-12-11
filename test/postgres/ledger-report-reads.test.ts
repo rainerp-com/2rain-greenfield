@@ -107,6 +107,23 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
             "SELECT north_star_internal.ledger_set_books_start($1,'2026-01-01')",
             [company],
           );
+          // FX-1: USD and EUR entries convert only into a home currency the
+          // owner named, at a recorded rate of their date.
+          await admin.query(
+            "SELECT north_star_internal.ledger_set_home_currency($1,'CAD','owner')",
+            [company],
+          );
+        }
+        for (const [from, factor] of [
+          ['USD', '1.35'],
+          ['EUR', '1.5'],
+        ] as const)
+          for (const day of ['2026-03-12', '2026-10-13', '2026-10-15'])
+            await admin.query(
+              "SELECT north_star_internal.dated_factor_record(NULL,'currency',$1,'CAD',$2,$3,'bankOfCanada',NULL,$4)",
+              [from, day, factor, randomUUID()],
+            );
+        for (const company of [COMPANY, b]) {
           for (const [id, code, kind, label, active] of [
             [cash, '1000', 'cash', 'Cash', true],
             [revenue, '4000', 'revenue', 'Revenue', true],
@@ -291,14 +308,27 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
                 (await notes()).includes('Home currency CAD'),
                 'the report does not show the home currency',
               );
-              // As the backfill leaves a company with entries in two currencies
-              // (this one has CAD and USD entries).
-              const owe = (home: string | null, source: string | null) =>
-                admin.query(
-                  `UPDATE platform.ledger_companies SET home_currency = $4::text, home_currency_owed = ($4::text IS NULL),
-                     home_currency_source = $5 WHERE (tenant_id, environment_id, company_id) = ($1,$2,$3)`,
-                  [tenant_id, environment_id, COMPANY, home, source],
-                );
+              // As ME-1a's backfill left a company with entries in two
+              // currencies (this one has CAD and USD entries). FX-1's key
+              // (entries name their company's home currency) refuses that
+              // state, so it is seeded with the key's trigger off.
+              const owe = async (
+                home: string | null,
+                source: string | null,
+              ) => {
+                const seed = await pool.connect();
+                try {
+                  await seed.query("SET session_replication_role = 'replica'");
+                  await seed.query(
+                    `UPDATE platform.ledger_companies SET home_currency = $4::text, home_currency_owed = ($4::text IS NULL),
+                       home_currency_source = $5 WHERE (tenant_id, environment_id, company_id) = ($1,$2,$3)`,
+                    [tenant_id, environment_id, COMPANY, home, source],
+                  );
+                } finally {
+                  await seed.query("SET session_replication_role = 'origin'");
+                  seed.release();
+                }
+              };
               await owe(null, null);
               try {
                 assert.ok(
@@ -308,7 +338,7 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
                   'the report does not say the home currency is owed',
                 );
               } finally {
-                await owe('CAD', 'default');
+                await owe('CAD', 'owner');
               }
             },
           );
