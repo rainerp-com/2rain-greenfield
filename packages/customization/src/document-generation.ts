@@ -1,4 +1,7 @@
-import { CanonicalIdSchema } from '@north-star/canonical-model';
+import {
+  CanonicalIdSchema,
+  TAX_CODE_PATTERN,
+} from '@north-star/canonical-model';
 import { z } from 'zod';
 
 /**
@@ -16,8 +19,9 @@ import { z } from 'zod';
  */
 const id = CanonicalIdSchema;
 const map = z.array(z.strictObject({ from: id, to: id })).max(24);
+// A catalog tax code (`TEST-GST`), never an ID: the X1 grammar.
 const tax = z.union([
-  z.strictObject({ code: id }),
+  z.strictObject({ code: z.string().regex(TAX_CODE_PATTERN) }),
   z.strictObject({ fieldId: id }),
 ]);
 const role = z.union([
@@ -42,6 +46,8 @@ const lineSource = z.discriminatedUnion('kind', [
     role: role.optional(),
     taxCode: tax.optional(),
     copy: map.optional(),
+    /** A7: refuse line edits while billed (`notOnInvoice`) or issued. */
+    lock: z.enum(['notOnInvoice', 'notIssued']).optional(),
   }),
 ]);
 
