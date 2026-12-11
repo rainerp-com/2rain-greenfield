@@ -12,6 +12,7 @@ import {
   CAPABILITY_INSERTS,
   capabilityInserts,
   normalizeApplicationPackage,
+  type VersionedNormalizedApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import {
   aggregateStageField,
@@ -52,6 +53,12 @@ const VISIT_GET = `${NS}:query.custom_visit_get`;
 const DONE_HOURS = `${NS}:field.custom_work_order_done_hours`;
 const RAISE = 'Raise task';
 
+type V6 = Extract<
+  VersionedNormalizedApplicationPackage,
+  { languageVersion: 'v6' }
+>;
+const v6 = (authored: Authored) =>
+  normalizeApplicationPackage(authored) as unknown as V6;
 const apply = (authored: Authored, patches: readonly unknown[]) => {
   const result = applyCustomizationPatches(
     authored,
@@ -121,7 +128,7 @@ function shop(): Authored {
 }
 
 const refusalOf = (authored: Authored) => {
-  const result = bindLineTotals(normalizeApplicationPackage(authored));
+  const result = bindLineTotals(v6(authored));
   return result.status === 'refused'
     ? (result as { message: string }).message
     : 'bound';
@@ -178,7 +185,7 @@ test('FAB-GAPS-3-S1 F1: every capability the code base registers has a row (amen
 
 test('FAB-GAPS-3-S1 F1: a clock, a work log and a booking insert nothing; Raise inserts its record type; the default is module-wide', () => {
   const authored = shop();
-  const revision = normalizeApplicationPackage(authored);
+  const revision = v6(authored);
   const ops = revision.operations.filter(
     (op) => op.effect.kind === 'registeredCapabilityEffect',
   );
@@ -204,7 +211,7 @@ test('FAB-GAPS-3-S1 F1: a clock, a work log and a booking insert nothing; Raise 
   const billVariant = {
     ...revision,
     documentGenerations: (
-      revision as { documentGenerations: { target: object }[] }
+      revision as unknown as { documentGenerations: { target: object }[] }
     ).documentGenerations.map((g) => ({
       ...g,
       target: { ...g.target, kind: 'bill' },
@@ -314,7 +321,7 @@ test('FAB-GAPS-3-S1 F2: a stage total stores state IDs, binds, and its stage mov
     { kind: 'text', value: done.stateId },
     'the stage is not stored as its state ID',
   );
-  const bound = bindLineTotals(normalizeApplicationPackage(authored));
+  const bound = bindLineTotals(v6(authored));
   assert.ok(bound.status === 'bound', JSON.stringify(bound));
   const compiled = bound.binding.rollups
     .get(ORDER)!
@@ -336,7 +343,7 @@ test('FAB-GAPS-3-S1 F2: a stage total stores state IDs, binds, and its stage mov
 
 test('FAB-GAPS-3-S1 F2: a stage moved outside the record’s own actions is refused, and a stage it no longer has (amendment 5, 6)', () => {
   const authored = apply(shop(), [doneHours]);
-  const revision = normalizeApplicationPackage(authored);
+  const revision = v6(authored);
   const stage = aggregateStageField(revision, VISIT, 'Done hours')!;
   assert.ok(stage && !stage.movedBy);
   // A capability declaring a move of the Visit machine (X30 transitions).
