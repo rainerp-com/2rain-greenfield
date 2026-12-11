@@ -1,4 +1,4 @@
-// postgres-suite: postgres-64 (estimate 150 s)
+// postgres-suite: postgres-60 (estimate 150 s)
 /**
  * BOM-1: a fill declared through Customize (`declareLineFill`) runs on the
  * X29 runtime: it copies the source's live lines as they are at the press,

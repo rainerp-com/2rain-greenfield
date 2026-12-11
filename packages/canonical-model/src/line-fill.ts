@@ -9,6 +9,25 @@ import {
 } from './schemas.js';
 
 export const LINE_FILL_OPERATION_READER = 21;
+/**
+ * BOM-2: a fill declaring `mode`, `round` or `offset`. A runtime below this
+ * rung would ignore them (filling an occupied record, or rounding half-up),
+ * so a release declaring one asks for it. Next above the base's top,
+ * renumbered at merge.
+ */
+export const LINE_FILL_APPEND_OPERATION_READER = 109;
+export function declaresLineFillOptions(def: unknown): boolean {
+  const fills = (def as { lineFills?: unknown } | null)?.lineFills;
+  return (
+    Array.isArray(fills) &&
+    fills.some(
+      (f) =>
+        !!f &&
+        typeof f === 'object' &&
+        ('mode' in f || 'round' in f || 'offset' in f),
+    )
+  );
+}
 export const LINE_FILL_CAPABILITY = 'northstar.runtime:capability.line-fill';
 export const LineFillBinding = lineFillSchema(CanonicalIdSchema).extend({
   sourceEntity: CanonicalIdSchema,
@@ -35,6 +54,7 @@ export function scaledLineValue(
   quantity: unknown,
   batch: unknown,
   scale: number,
+  round: 'halfUp' | 'up' = 'halfUp',
 ) {
   const number = (value: unknown) => {
     const parsed = typeof value === 'string' && exactOf(value);
@@ -46,11 +66,16 @@ export function scaledLineValue(
     b = number(batch);
   if (b.coefficient <= 0n)
     throw new LineFillRefusal('lineFill.nonpositiveBatch');
-  const numerator =
-    s.coefficient * q.coefficient * 10n ** BigInt(b.scale + scale);
+  const numerator = s.coefficient * q.coefficient * 10n ** BigInt(b.scale);
   const denominator = b.coefficient * 10n ** BigInt(s.scale + q.scale);
   const magnitude = numerator < 0n ? -numerator : numerator;
-  const rounded = (2n * magnitude + denominator) / (2n * denominator);
+  const places = 10n ** BigInt(scale);
+  // One division of the exact product: half-up at the field's places, or
+  // `up` to whole units, away from zero (BOM-2 review 1: 1 ÷ 3 bolt is 1).
+  const rounded =
+    round === 'up'
+      ? ((magnitude + denominator - 1n) / denominator) * places
+      : (2n * magnitude * places + denominator) / (2n * denominator);
   if (rounded === 0n && magnitude !== 0n)
     throw new LineFillRefusal('lineFill.roundsToZero');
   return canonicalDecimalText(numerator < 0n ? -rounded : rounded, scale);
@@ -277,6 +302,17 @@ function bind(pkg: Pkg, fill: LineFill) {
       canonicalize(a) !== canonicalize(b)
     )
       refuse('incompatibleField');
+  }
+  if (fill.offset !== undefined) {
+    const pair = fill.map.find((p) => p.to === fill.offset);
+    const target = field(fill.offset, targetLineEntity);
+    if (
+      fill.mode !== 'append' ||
+      !pair ||
+      pair.scaled ||
+      target?.fieldType.kind !== 'integerFieldType'
+    )
+      refuse('invalidOffset');
   }
   const writer = (id: string, kind: string) => {
     const ops = pkg.operations.filter(

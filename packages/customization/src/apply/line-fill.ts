@@ -102,6 +102,20 @@ export function declareLineFill(
         r.ownership === 'reference' &&
         targetOf(r.sourceEntity) === owner,
     );
+  // BOM-2: in append mode the copied Customize line number continues after
+  // the record's last line (binding `offset`); it is never multiplied.
+  const lineNumber = fields.find(
+    (f) =>
+      targetOf(f.entity) === targetLine &&
+      active(f) &&
+      String(f.fieldId).endsWith('_line_number'),
+  );
+  const append = patch.mode === 'append';
+  const offset =
+    append && lineNumber
+      ? patch.map.find((p) => p.to === lineNumber.fieldId)
+      : undefined;
+  if (offset?.scaled) return invalid(LINE_FILL_SENTENCES.appendLineNumber);
   const filled = new Set<string>();
   const guarded = lineFillGuarded(authored);
   for (const pair of patch.map) {
@@ -170,6 +184,9 @@ export function declareLineFill(
     },
     map: patch.map.map((p) => ({ from: p.from, to: p.to, scaled: p.scaled })),
     allowedStates: [...patch.states],
+    ...(append ? { mode: 'append' } : {}),
+    ...(patch.round === 'up' ? { round: 'up' } : {}),
+    ...(offset ? { offset: offset.to } : {}),
   });
   return null;
 }
