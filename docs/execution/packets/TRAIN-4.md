@@ -1,6 +1,6 @@
 # TRAIN-4 - integration train: 6 packets (1 migration, 1 rung), stacked on TRAIN-3 (#272)
 
-Status: CI RUNNING
+Status: CI RED (repo-wide secret scan only)
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48720161576
 
 Branch `packet/TRAIN-4` cut from `origin/packet/TRAIN-3` `c3910fd26` (its own full run
@@ -136,4 +136,10 @@ review file on its branch (test and audit doc only; pre-tenant, nothing waits fo
   (workflow_dispatch, tier full): red, timeouts from SHIFTS-S1 (Dropped); the secret-scan red there scans
   every branch (`--all`) and is not attributed to this diff yet.
 - [48720161576](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48720161576) at `567433a22`
-  (workflow_dispatch, tier full, after the SHIFTS-S1 drop): running. Later commits are records only.
+  (workflow_dispatch, tier full, after the SHIFTS-S1 drop): 98 jobs green, 1 skipped; the only red is
+  "Dependency and secret scans (remainder)" (gitleaks `--all ^c870dd5fc`, 2 findings), and "Executed-file
+  reachability" fails on it alone ("security was failure; expected success"). That scan reads every ref and has
+  been red on every branch that ran it since about 04:00Z (main 04:31Z, TRAIN-3, DIST-AUDIT-1, HANDYMAN-AUDIT-1,
+  COMPILE-PERF-1, AI-EMPLOYEE-S1, CROSS-RECORD-RULES-S1, LIST-SEARCH-TYPO-T1); last green CUSTOMIZE-FORMS-2 at
+  03:52Z. Not this diff; owed by the owner of the offending ref (a fix or a fingerprinted `.gitleaksignore`
+  entry); then one re-run of the failed jobs.
