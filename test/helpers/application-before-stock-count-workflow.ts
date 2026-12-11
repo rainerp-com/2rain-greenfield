@@ -120,8 +120,17 @@ export function withoutBooks<T extends Record<string, unknown>>(
   const queries = new Set(bookQueries.map((query) => query.queryId as string));
   const inEntity = (entry: Entry) =>
     entry.entity !== undefined && entities.has(entry.entity.targetId);
+  // A permission a kept query still reads under stays: the company page's
+  // home-currency clone (ME-1a) reads under the company's own read.
+  const kept = new Set(
+    list('queries')
+      .filter((query) => !queries.has(query.queryId as string))
+      .map((query) => query.permission?.targetId),
+  );
   const permissions = new Set(
-    [...removed, ...bookQueries].map((entry) => entry.permission?.targetId),
+    [...removed, ...bookQueries]
+      .map((entry) => entry.permission?.targetId)
+      .filter((permission) => !kept.has(permission)),
   );
   const capabilities = new Set([
     ...removed.map((o) => o.effect?.capability?.targetId),

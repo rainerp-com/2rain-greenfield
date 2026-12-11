@@ -234,6 +234,7 @@ exists (`session.ts:1170`). **Gap G-REPORT (see G):** pinned report measures and
 | query | type | discover | plan | execute | verify |
 |---|---|---|---|---|---|
 | bill_comparison_get | get | yes | n/a | n/a | n/a |
+| bookkeeping_company_get | get | yes | n/a | n/a | n/a |
 | bookkeeping_draft_get | get | yes | n/a | n/a | n/a |
 | bookkeeping_draft_line_get | get | yes | n/a | n/a | n/a |
 | bookkeeping_draft_line_list | list | yes | n/a | n/a | n/a |
