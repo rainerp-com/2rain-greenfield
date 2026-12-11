@@ -13,6 +13,7 @@ import {
 import { journalInquiryQueries } from '../bookkeeping/reports.js';
 import { bookkeepingModuleDefinition } from '../bookkeeping/definition.js';
 import { bookkeepingCompanyWorkspace } from '../bookkeeping/workspace.js';
+import { budgetWorkspace } from '../bookkeeping/budget-workspace.js';
 import { catalogModuleDefinition } from '../catalog/definition.js';
 import { priceListWorkspace } from '../catalog/workspace.js';
 import { inventoryModuleDefinition } from '../inventory/definition.js';
@@ -232,6 +233,8 @@ const RECORD_COMPOSITIONS: Readonly<
   vendor_bill_detail: billWorkspace,
   // A price list with its prices and customers (SALES-EXTRAS).
   price_list_detail: priceListWorkspace,
+  // A budget with its lines, added and removed while Draft (BUDGET-1).
+  bookkeeping_budget_detail: budgetWorkspace,
   inventory_transaction_detail: (namespace: string) =>
     inventoryDocumentWorkspace(namespace, 'inventory_transaction'),
   stock_count_detail: (namespace: string) =>

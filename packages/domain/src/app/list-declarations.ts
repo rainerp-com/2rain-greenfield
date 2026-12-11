@@ -899,6 +899,113 @@ function stockCountList(namespace: string): ListSpec {
 }
 
 /**
+ * Budgets (BUDGET-1): each budget by fiscal year, newest first; the tabs
+ * follow a budget from Draft to Approved to Superseded.
+ */
+function budgetList(namespace: string): ListSpec {
+  const field = (local: string) =>
+    `${namespace}:field.bookkeeping_budget_${local}`;
+  const state = (local: string) =>
+    `${namespace}:state.bookkeeping_budget_state_${local}`;
+  const lifecycle = `${namespace}:derived_state_field.machine.bookkeeping_budget_lifecycle`;
+  return {
+    pageSize: 50,
+    columns: [
+      { local: 'name', label: 'Budget', field: field('name'), role: 'title' },
+      {
+        local: 'fiscal_year',
+        label: 'Fiscal year',
+        field: field('fiscal_year'),
+      },
+      { local: 'scenario', label: 'Scenario', field: field('scenario') },
+      {
+        local: 'status',
+        label: 'Status',
+        field: lifecycle,
+        role: 'status',
+        statusRoles: {
+          [state('draft')]: 'inProgress',
+          [state('approved')]: 'success',
+          [state('superseded')]: 'blocked',
+        },
+      },
+    ],
+    defaultSort: [{ column: 'fiscal_year', direction: 'descending' }],
+    views: [
+      { local: 'all', label: 'All', filters: {} },
+      ...(
+        [
+          ['draft', 'Draft'],
+          ['approved', 'Approved'],
+          ['superseded', 'Superseded'],
+        ] as const
+      ).map(([local, label]) => ({
+        local,
+        label,
+        filters: { [lifecycle]: state(local) },
+      })),
+    ],
+    filters: [],
+    // The budget queries declare no export limit.
+    export: false,
+  };
+}
+
+/**
+ * A budget's lines (BUDGET-1), reached from the budget's page: by period,
+ * then account, with a Period filter.
+ */
+function budgetLineList(namespace: string): ListSpec {
+  const field = (local: string) =>
+    `${namespace}:field.bookkeeping_budget_line_${local}`;
+  return {
+    pageSize: 100,
+    columns: [
+      {
+        local: 'account',
+        label: 'Account code',
+        field: field('account_code'),
+        role: 'title',
+      },
+      {
+        local: 'cost_object',
+        label: 'Cost object',
+        field: field('cost_object'),
+      },
+      { local: 'period', label: 'Period', field: field('period') },
+      {
+        local: 'amount',
+        label: 'Amount',
+        field: field('amount'),
+        format: 'money',
+      },
+    ],
+    defaultSort: [
+      { column: 'period', direction: 'ascending' },
+      { column: 'account', direction: 'ascending' },
+    ],
+    views: [{ local: 'all', label: 'All lines', filters: {} }],
+    filters: [
+      {
+        local: 'period',
+        label: 'Period',
+        field: field('period'),
+        options: Array.from(
+          { length: 12 },
+          (_, index) =>
+            [
+              `${namespace}:option.bookkeeping_budget_line_period_${String(index + 1)}`,
+              `Period ${String(index + 1)}`,
+            ] as const,
+        ),
+      },
+    ],
+    // The budget queries declare no export limit.
+    export: false,
+  };
+}
+
+/**
  * Expected receipts (PURCHASING-PARITY): released purchase orders with
  * something still to arrive, one row per ORDER, as the reference's worklist
  * is. Ordered, Received and Open add the units of the order's active lines
@@ -1854,6 +1961,9 @@ export function composedListSpecs(
     // Stock documents, recorded in the draft editor (INVENTORY-PARITY).
     inventory_transaction_list: inventoryTransactionList(namespace),
     stock_count_list: stockCountList(namespace),
+    // Budgets by status, and a budget's lines by period (BUDGET-1).
+    bookkeeping_budget_list: budgetList(namespace),
+    bookkeeping_budget_line_list: budgetLineList(namespace),
     // Stock by item and the Buying worklist (REPLENISHMENT).
     [ITEM_STOCK_LIST]: itemFigureList(namespace, ITEM_STOCK_LIST),
     [ITEM_BUYING_LIST]: itemFigureList(namespace, ITEM_BUYING_LIST),

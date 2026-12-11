@@ -19,5 +19,8 @@ export {
 export {
   bookkeepingBudgetDeclarations,
   bookkeepingBudgetIds,
+  BUDGET_FIRST_FISCAL_YEAR,
+  BUDGET_FISCAL_YEARS,
   BUDGET_PERIODS,
 } from './budget.js';
+export { budgetWorkspace } from './budget-workspace.js';

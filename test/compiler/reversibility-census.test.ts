@@ -429,8 +429,8 @@ test('census: the plain edits the derivation alone would let act at once, per op
   const total = [...act.values()].reduce((sum, list) => sum + list.length, 0);
   // G15 consumes 17 formerly record-only fields and the order date that fixes
   // line prices. X26 adds the draft supplier total. BUDGET-1 adds the
-  // budget's four header and four line fields.
-  assert.equal(total, 226);
+  // budget's three header and four line fields.
+  assert.equal(total, 225);
   assert.ok(
     act.get('vendor_bill_update')?.includes('vendor_bill_supplier_total'),
   );

@@ -1052,8 +1052,10 @@ async function inventoryNavigationJourney(
     'Price lists',
     'Tax codes',
     'Locations',
-    // DOCUMENT-POSTING: Books' Journal drafts, a one-destination group.
-    'Books',
+    // Books: its Budgets (BUDGET-1) and Journal drafts (DOCUMENT-POSTING),
+    // now a two-destination group.
+    'Budgets',
+    'Journal drafts',
     // LOOK-1 round 3: the groups' occasional destinations, in one Settings.
     'Stock movements',
     'Period locks',
@@ -1078,6 +1080,30 @@ async function inventoryNavigationJourney(
       name: /Reservation|Sales order line|Shipment|Goods receipt|Purchase order line/u,
     }),
   ).toHaveCount(0);
+  // BUDGET-1: Budgets opens in the company, with its status tabs.
+  const budgets = navigation.locator('a', { hasText: 'Budgets' });
+  await expect(budgets).toHaveAttribute(
+    'href',
+    /surface=northstar\.app%3Asurface\.bookkeeping_budget_list/u,
+  );
+  const budgetScope = await loadSurfaceScopeParameterId(
+    'bookkeeping_budget_list',
+  );
+  await page.goto(
+    scopedSurfaceUrl(
+      baseUrl,
+      'bookkeeping_budget_list',
+      budgetScope,
+      browserLegalEntityId,
+    ),
+  );
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Budgets' }),
+  ).toBeVisible();
+  for (const view of ['All', 'Draft', 'Approved', 'Superseded'])
+    await expect(
+      page.getByRole('link', { name: `${view} 0`, exact: true }),
+    ).toBeVisible();
   const reservationScope =
     await loadSurfaceScopeParameterId('reservation_list');
   await page.goto(

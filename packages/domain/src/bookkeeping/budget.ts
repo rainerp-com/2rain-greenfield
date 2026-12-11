@@ -2,15 +2,16 @@
  * BUDGET-1 (record half; design note GL-CLOSE-FX §4 M-BUDGET, design read
  * amendment 21): a company's budget is a declared Books record, so storage,
  * list, search, Customize and the assistant's create come from the generic
- * blocks. A header -- name, fiscal year, scenario, currency -- and its lines
- * -- account code, optional cost object, period 1-12 of the fiscal year,
- * amount -- with the machine Draft -> Approved -> Superseded.
+ * blocks. A header -- name, fiscal year (one of 2000-2099), scenario -- and
+ * its lines -- account code, optional cost object, period 1-12 of the fiscal
+ * year, amount -- with the machine Draft -> Approved -> Superseded.
  *
  * Budgets never post: no operation here has a registered capability effect
  * or a document-posting block, so nothing in this file reaches the ledger
- * writer (invariant I13). Amounts are exact decimals of scale 2, the minor
- * unit of every currency in the ledger's catalog (CAD, EUR, USD): a value
- * finer than the cent is refused by the field contract, never rounded.
+ * writer (invariant I13). A budget has no currency of its own: its amounts
+ * are in its company's home currency (design §4 M-BUDGET, D10), so no stored
+ * currency can disagree with the books it is compared with. Amounts are exact
+ * decimals of scale 2, refused, never rounded, when finer than the cent.
  *
  * Approved and Superseded budgets are frozen: every header create, update,
  * archive and restore is guarded not(Approved) and not(Superseded), the form
@@ -46,6 +47,16 @@ export const BUDGET_PERIODS = Object.freeze(
   Array.from({ length: 12 }, (_, index) => index + 1),
 );
 
+/**
+ * The fiscal years a budget may name: the calendar year in which the fiscal
+ * year starts, 2000-2099. A closed choice, as the period is, so a year such
+ * as 0, -5 or 20260 is refused by the field contract.
+ */
+export const BUDGET_FIRST_FISCAL_YEAR = 2000;
+export const BUDGET_FISCAL_YEARS = Object.freeze(
+  Array.from({ length: 100 }, (_, index) => BUDGET_FIRST_FISCAL_YEAR + index),
+);
+
 export function bookkeepingBudgetIds(namespace: string) {
   const id = (kind: string, local: string) => `${namespace}:${kind}.${local}`;
   const machineId = id('machine', 'bookkeeping_budget_lifecycle');
@@ -59,12 +70,14 @@ export function bookkeepingBudgetIds(namespace: string) {
       name: id('field', 'bookkeeping_budget_name'),
       fiscalYear: id('field', 'bookkeeping_budget_fiscal_year'),
       scenario: id('field', 'bookkeeping_budget_scenario'),
-      currency: id('field', 'bookkeeping_budget_currency'),
       lineAccountCode: id('field', 'bookkeeping_budget_line_account_code'),
       lineCostObject: id('field', 'bookkeeping_budget_line_cost_object'),
       linePeriod: id('field', 'bookkeeping_budget_line_period'),
       lineAmount: id('field', 'bookkeeping_budget_line_amount'),
     },
+    fiscalYearOptionIds: BUDGET_FISCAL_YEARS.map((year) =>
+      id('option', `bookkeeping_budget_fiscal_year_${String(year)}`),
+    ),
     periodOptionIds: BUDGET_PERIODS.map((period) =>
       id('option', `bookkeeping_budget_line_period_${String(period)}`),
     ),
@@ -330,7 +343,6 @@ export function bookkeepingBudgetDeclarations(
     ids.fieldIds.name,
     ids.fieldIds.fiscalYear,
     ids.fieldIds.scenario,
-    ids.fieldIds.currency,
   ];
   const lineFields = [
     ids.fieldIds.lineAccountCode,
@@ -374,8 +386,14 @@ export function bookkeepingBudgetDeclarations(
       // The calendar year in which the fiscal year starts; the company's
       // fiscal_year_start_month places period 1.
       field(budget, ids.fieldIds.fiscalYear, 'Fiscal year', 20, {
-        kind: 'integerFieldType',
-        representation: 'canonicalString',
+        kind: 'enumFieldType',
+        options: BUDGET_FISCAL_YEARS.map((year, index) => ({
+          kind: 'enumOption',
+          label: String(year),
+          optionId: ids.fiscalYearOptionIds[index],
+          orderKey: (index + 1) * 10,
+          schemaVersion: version,
+        })),
         schemaVersion: version,
       }),
       field(
@@ -385,16 +403,6 @@ export function bookkeepingBudgetDeclarations(
         30,
         textType(60),
         true,
-        true,
-      ),
-      // Searchable, as the journal draft's currency is (draft.ts).
-      field(
-        budget,
-        ids.fieldIds.currency,
-        'Currency',
-        40,
-        textType(3),
-        false,
         true,
       ),
       field(

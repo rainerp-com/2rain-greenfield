@@ -4,35 +4,101 @@
   "entries": [
     {
       "name": "budget-amount-cent",
-      "claim": "A budget amount is exact to the cent: the line amount is an exact decimal of scale 2, so a finer amount is refused by the field contract, never rounded.",
+      "claim": "A budget amount is exact to the cent: the line amount is an exact decimal of scale 2, so a finer amount is refused at the gateway by the field contract (MODULE_FIELD_VALUE_INVALID), never rounded.",
       "file": "packages/domain/src/bookkeeping/budget.ts",
       "original": "        scale: 2,\n",
       "replacement": "        scale: 4,\n",
       "test": {
-        "files": ["test/unit/bookkeeping-budget.test.ts"]
+        "files": [
+          "test/unit/bookkeeping-budget.test.ts",
+          "test/postgres/ledger-budget.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/unit/bookkeeping-budget.test.ts",
           "name": "BUDGET-1: amounts are exact to the cent and periods are 1-12 of the fiscal year",
           "expected": "a budget amount is not exact to the cent"
+        },
+        {
+          "file": "test/postgres/ledger-budget.test.ts",
+          "name": "an amount is stored exactly to the cent; a finer amount, a period outside 1-12 and a fiscal year outside 2000-2099 are refused",
+          "expected": "an amount finer than the cent was admitted"
         }
       ]
     },
     {
       "name": "budget-approved-frozen",
-      "claim": "An Approved budget is frozen: header create, update, archive and restore refuse Approved, and the lines inherit the guard through the parent-scoped relation.",
+      "claim": "An Approved budget is frozen: header update, archive and restore refuse Approved, and line create, update, archive and restore are refused through the parent-scoped relation (MODULE_OPERATION_PRECONDITION_REFUSED on the parent image).",
       "file": "packages/domain/src/bookkeeping/budget.ts",
       "original": "terms: (['approved', 'superseded'] as const)",
       "replacement": "terms: (['superseded'] as const)",
       "test": {
-        "files": ["test/unit/bookkeeping-budget.test.ts"]
+        "files": [
+          "test/unit/bookkeeping-budget.test.ts",
+          "test/postgres/ledger-budget.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/unit/bookkeeping-budget.test.ts",
           "name": "BUDGET-1: an Approved or Superseded budget is frozen; Approve and Supersede move one way",
           "expected": "is admitted on an Approved budget"
+        },
+        {
+          "file": "test/postgres/ledger-budget.test.ts",
+          "name": "a Draft budget and its lines are edited; an Approved one is frozen; Superseded is final",
+          "expected": "lineCreate on an Approved budget was admitted"
+        }
+      ]
+    },
+    {
+      "name": "budget-superseded-frozen",
+      "claim": "A Superseded budget is frozen as an Approved one is: its header and its lines refuse every edit.",
+      "file": "packages/domain/src/bookkeeping/budget.ts",
+      "original": "terms: (['approved', 'superseded'] as const)",
+      "replacement": "terms: (['approved'] as const)",
+      "test": {
+        "files": [
+          "test/unit/bookkeeping-budget.test.ts",
+          "test/postgres/ledger-budget.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bookkeeping-budget.test.ts",
+          "name": "BUDGET-1: an Approved or Superseded budget is frozen; Approve and Supersede move one way",
+          "expected": "is admitted on a Superseded budget"
+        },
+        {
+          "file": "test/postgres/ledger-budget.test.ts",
+          "name": "a Draft budget and its lines are edited; an Approved one is frozen; Superseded is final",
+          "expected": "lineCreate on a Superseded budget was admitted"
+        }
+      ]
+    },
+    {
+      "name": "budget-fiscal-year-bounded",
+      "claim": "A budget names a fiscal year from 2000 to 2099 and no other: a year outside the range is refused at the gateway (MODULE_ENUM_VALUE_INVALID).",
+      "file": "packages/domain/src/bookkeeping/budget.ts",
+      "original": "export const BUDGET_FIRST_FISCAL_YEAR = 2000;",
+      "replacement": "export const BUDGET_FIRST_FISCAL_YEAR = 1900;",
+      "test": {
+        "files": [
+          "test/unit/bookkeeping-budget.test.ts",
+          "test/postgres/ledger-budget.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/bookkeeping-budget.test.ts",
+          "name": "BUDGET-1: the fiscal year is one of 2000-2099 and a budget carries no currency of its own",
+          "expected": "the first fiscal year is not 2000"
+        },
+        {
+          "file": "test/postgres/ledger-budget.test.ts",
+          "name": "an amount is stored exactly to the cent; a finer amount, a period outside 1-12 and a fiscal year outside 2000-2099 are refused",
+          "expected": "a fiscal year outside 2000-2099 was admitted"
         }
       ]
     },

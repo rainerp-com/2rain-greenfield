@@ -16,6 +16,7 @@ import { composedApplicationDefinition } from '../../packages/domain/src/app/bui
 import { capabilityChildren } from '../../packages/domain/src/app/capability-children.js';
 import {
   BOOKKEEPING_NAMESPACE,
+  BUDGET_FISCAL_YEARS,
   BUDGET_PERIODS,
   bookkeepingBudgetIds,
   bookkeepingModuleDefinition,
@@ -80,11 +81,85 @@ test('BUDGET-1: amounts are exact to the cent and periods are 1-12 of the fiscal
     (period.options as Json[]).map((option) => option.label),
     BUDGET_PERIODS.map((value) => `Period ${String(value)}`),
   );
-  assert.equal(
-    fieldOf(ids.fieldIds.fiscalYear).fieldType.kind,
-    'integerFieldType',
-  );
   assert.equal(fieldOf(ids.fieldIds.lineCostObject).presence, 'optional');
+});
+
+test('BUDGET-1: the fiscal year is one of 2000-2099 and a budget carries no currency of its own', () => {
+  const year = fieldOf(ids.fieldIds.fiscalYear).fieldType;
+  assert.equal(year.kind, 'enumFieldType');
+  const labels = (year.options as Json[]).map((option) => option.label);
+  assert.equal(labels[0], '2000', 'the first fiscal year is not 2000');
+  assert.equal(labels.at(-1), '2099');
+  assert.deepEqual(labels, BUDGET_FISCAL_YEARS.map(String));
+  // Amounts are in the company's home currency (design §4 M-BUDGET, D10):
+  // no budget field is a currency a person could set to something else.
+  for (const field of books.fields as Json[])
+    if (budgetEntities.has(field.entity.targetId))
+      assert.ok(
+        !/currency/iu.test(`${String(field.fieldId)} ${String(field.label)}`),
+        `${String(field.fieldId)} is a budget currency`,
+      );
+});
+
+test("BUDGET-1: a budget's page shows its lines and adds and removes them while Draft; both lists keep saved views", () => {
+  const surfaces = (composedApplicationDefinition() as Json).surfaces as Json[];
+  const surface = (local: string) =>
+    surfaces.find((value) => value.surfaceId === `${NS}:surface.${local}`)!;
+  const detail = surface('bookkeeping_budget_detail');
+  assert.ok(
+    (detail.slots as Json[]).some((slot) => slot.slot === 'childTables'),
+    "the budget's page has no child table",
+  );
+  const children = detail.composition.children as Json[];
+  assert.deepEqual(
+    children.map((child) => [
+      child.query.targetId,
+      child.parent.relationId,
+      child.parent.ownership,
+    ]),
+    [
+      [
+        `${NS}:query.bookkeeping_budget_line_list`,
+        `${NS}:relation.bookkeeping_budget_line_budget`,
+        'parentScopedChild',
+      ],
+    ],
+    "the budget's page does not carry its lines",
+  );
+  const draft = `${NS}:state.bookkeeping_budget_state_draft`;
+  const actions = detail.composition.actions as Json[];
+  assert.deepEqual(
+    actions.map((action) => [
+      action.label,
+      action.steps.map((step: Json) => step.operation.targetId),
+      action.conditions.map((condition: Json) => condition.compare),
+    ]),
+    [
+      ['Add line', [`${NS}:operation.bookkeeping_budget_line_create`], [draft]],
+      [
+        'Remove line',
+        [`${NS}:operation.bookkeeping_budget_line_archive`],
+        [draft],
+      ],
+    ],
+  );
+  for (const local of [
+    'bookkeeping_budget_list',
+    'bookkeeping_budget_line_list',
+  ]) {
+    const list = surface(local);
+    assert.ok(
+      (list.slots as Json[]).some((slot) => slot.slot === 'savedViews'),
+      `${local} has no saved views`,
+    );
+    assert.ok((list.list.views as Json[]).length > 0, local);
+  }
+  assert.deepEqual(
+    (surface('bookkeeping_budget_list').list.views as Json[]).map(
+      (view) => view.label,
+    ),
+    ['All', 'Draft', 'Approved', 'Superseded'],
+  );
 });
 
 test('BUDGET-1: budgets never post -- no budget operation reaches a capability or the posting block (I13)', () => {
@@ -151,7 +226,7 @@ test('BUDGET-1: an Approved or Superseded budget is frozen; Approve and Supersed
     assert.equal(
       evaluate(operation, ids.stateIds.superseded),
       'refused',
-      action,
+      `${action} is admitted on a Superseded budget`,
     );
   }
   // Lines declare no guard of their own: the parent-scoped relation carries

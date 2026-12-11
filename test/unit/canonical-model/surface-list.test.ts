@@ -56,6 +56,9 @@ test('the composed application declares its Lists and they normalize unchanged',
     (surface) => 'list' in surface && surface.list,
   );
   assert.deepEqual(declared.map((surface) => surface.surfaceId).sort(), [
+    // BUDGET-1: a budget's lines, and Budgets by status.
+    `${ns}:surface.bookkeeping_budget_line_list`,
+    `${ns}:surface.bookkeeping_budget_list`,
     // SALES-EXTRAS: Counter sales, a worklist beside Sales orders.
     `${ns}:surface.counter_sale_list`,
     // Ruling C: the Invoices List.
