@@ -132,8 +132,8 @@
       "name": "sched-1-f2-import-not-text",
       "claim": "F2: the no-caller guard (claim 8) matches an import of the module, not its name in text, so SCHED-2a's parameter and comments do not red it.",
       "file": "test/unit/calendar-recurrence.test.ts",
-      "original": "function importsCalendarRecurrence(text: string): boolean {",
-      "replacement": "function importsCalendarRecurrence(text: string): boolean {\n  if (/calendarRecurrence|calendar-recurrence/u.test(text)) return true;",
+      "original": "function importsCalendarRecurrence(source: string): boolean {",
+      "replacement": "function importsCalendarRecurrence(source: string): boolean {\n  if (/calendarRecurrence|calendar-recurrence/u.test(source)) return true;",
       "test": {
         "files": ["test/unit/calendar-recurrence.test.ts"],
         "namePattern": "^(?:nothing running reads the rule yet: no production source outside canonical-model imports it)$"
@@ -296,7 +296,7 @@
         {
           "file": "test/unit/calendar-recurrence.test.ts",
           "name": "import guard: a namespace import of the package is an import",
-          "expected": "import * as model from '@north-star/canonical-model';"
+          "expected": "import\\ \\*\\ as\\ model\\ from\\ '@north\\-star/canonical\\-model';"
         }
       ]
     },
@@ -314,7 +314,7 @@
         {
           "file": "test/unit/calendar-recurrence.test.ts",
           "name": "import guard: a default plus named import of the package is an import",
-          "expected": "import model, { Money } from '@north-star/canonical-model';"
+          "expected": "import\\ model,\\ \\{\\ Money\\ \\}\\ from\\ '@north\\-star/canonical\\-model';"
         }
       ]
     },
@@ -332,7 +332,7 @@
         {
           "file": "test/unit/calendar-recurrence.test.ts",
           "name": "import guard: require() of the module or the package is an import",
-          "expected": "const m = require('@north-star/canonical-model');"
+          "expected": "const\\ m\\ =\\ require\\('@north\\-star/canonical\\-model'\\);"
         }
       ]
     },
@@ -350,7 +350,7 @@
         {
           "file": "test/unit/calendar-recurrence.test.ts",
           "name": "import guard: a type-only import of CalendarVersion is allowed, any other use is not",
-          "expected": "import type { CalendarVersion } from '@north-star/canonical-model';"
+          "expected": "import\\ type\\ \\{\\ CalendarVersion\\ \\}\\ from\\ '@north\\-star/canonical\\-model';"
         }
       ]
     }
