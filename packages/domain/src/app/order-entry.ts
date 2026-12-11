@@ -395,6 +395,7 @@ export function orderEntrySurfaces(
               // does; the user changes it before saving.
               field(`${local}_requested_date`, 'Requested date', {
                 defaultDaysFromToday: 21,
+                dateOnly: true,
               }),
               // The order's currency, from the customer, before the ship-to.
               field(`${local}_currency`, 'Currency', {
