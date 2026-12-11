@@ -3163,7 +3163,7 @@ export function lineFillEditor(offer: LineFillOffer): string {
         `<label><input type="checkbox" name="state${String(i)}" value="${escapeHtml(s.id)}"${i === 0 ? ' checked' : ''}> ${escapeHtml(s.label)}</label>`,
     )
     .join(' ');
-  return `<form method="post"><fieldset class="panel"><legend>${escapeHtml(`${offer.recordLabel}: fill lines from its ${offer.sourceLabel}`)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineFill"><input type="hidden" name="offer" value="${escapeHtml(offer.key)}"><label>How many to make <select name="quantity">${options(offer.quantities)}</select></label><label>How many one ${escapeHtml(offer.sourceLabel)} makes <select name="batch"><option value="">One</option>${options(offer.batches)}</select></label>${pairs}<p>Offer the button while the ${escapeHtml(offer.recordLabel)} is</p>${states}<button class="primary-action">Review fill</button></fieldset></form>${backLink()}`;
+  return `<form method="post"><fieldset class="panel"><legend>${escapeHtml(`${offer.recordLabel}: fill lines from its ${offer.sourceLabel}`)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineFill"><input type="hidden" name="offer" value="${escapeHtml(offer.key)}"><label>How many to make <select name="quantity">${options(offer.quantities)}</select></label><label>How many one ${escapeHtml(offer.sourceLabel)} makes <select name="batch"><option value="">One</option>${options(offer.batches)}</select></label>${pairs}<label>When the ${escapeHtml(offer.recordLabel)} already has lines <select name="mode"><option value="emptyOnly" selected>Fill only a ${escapeHtml(offer.recordLabel)} with no filled lines</option><option value="append">Add after its lines (the same ${escapeHtml(offer.sourceLabel)} once until it changes)</option></select></label><label>Rounding <select name="round"><option value="halfUp" selected>To the nearest (half up)</option><option value="up">Up, to whole units</option></select></label><p>Offer the button while the ${escapeHtml(offer.recordLabel)} is</p>${states}<button class="primary-action">Review fill</button></fieldset></form>${backLink()}`;
 }
 
 /** BOM-1: the member and its preview from the answers, or a sentence. */
@@ -3193,6 +3193,8 @@ export function lineFillSubmission(
   );
   if (!chosen.length) return 'Choose at least one field to copy.';
   if (!states.length) return 'Choose at least one state.';
+  const append = form.mode === 'append';
+  const roundUp = form.round === 'up';
   const member = parseCustomizationPatch({
     kind: 'declareLineFill',
     schemaVersion: 'v6',
@@ -3208,6 +3210,8 @@ export function lineFillSubmission(
       scaled,
     })),
     states: states.map((s) => s.id),
+    ...(append ? { mode: 'append' } : {}),
+    ...(roundUp ? { round: 'up' } : {}),
   });
   if (member.status !== 'parsed') return 'This fill cannot be drafted.';
   return {
@@ -3220,6 +3224,8 @@ export function lineFillSubmission(
       multiplied: chosen.filter((c) => c.scaled).map((c) => c.pair.label),
       copied: chosen.filter((c) => !c.scaled).map((c) => c.pair.label),
       stateLabels: states.map((s) => s.label),
+      append,
+      roundUp,
     }),
   };
 }

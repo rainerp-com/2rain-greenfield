@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "BOM-2",
+  "entries": [
+    {
+      "name": "bom2-same-source",
+      "claim": "An append never adds the same source image to a record twice.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "OR (source_id = $6::uuid AND source_digest = $7::text))",
+      "replacement": "OR (source_id = $6::uuid AND source_digest = $7::text AND false))",
+      "test": {
+        "files": ["test/postgres/line-fill-append.test.ts"],
+        "namePattern": "^an append adds after the record’s lines, rounds up once, and never adds one source image twice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-fill-append.test.ts",
+          "name": "an append adds after the record’s lines, rounds up once, and never adds one source image twice",
+          "expected": "an append of the same source doubled the lines"
+        }
+      ]
+    },
+    {
+      "name": "bom2-unknown-source",
+      "claim": "A claim with no recorded source refuses an append while its lines are live.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "OR source_id IS NULL",
+      "replacement": "OR (source_id IS NULL AND false)",
+      "test": {
+        "files": ["test/postgres/line-fill-append.test.ts"],
+        "namePattern": "^an append adds after the record’s lines, rounds up once, and never adds one source image twice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-fill-append.test.ts",
+          "name": "an append adds after the record’s lines, rounds up once, and never adds one source image twice",
+          "expected": "an unknown source did not refuse an append"
+        }
+      ]
+    },
+    {
+      "name": "bom2-restore",
+      "claim": "A restore never puts one source image on a record twice.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (!claim) return;\n  const header = storage.entities.find(",
+      "replacement": "  if (!claim || claim.source_id) return;\n  const header = storage.entities.find(",
+      "test": {
+        "files": ["test/postgres/line-fill-append.test.ts"],
+        "namePattern": "^an append adds after the record’s lines, rounds up once, and never adds one source image twice$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-fill-append.test.ts",
+          "name": "an append adds after the record’s lines, rounds up once, and never adds one source image twice",
+          "expected": "a restore put one source image on the record twice"
+        }
+      ]
+    },
+    {
+      "name": "bom2-round-once",
+      "claim": "Round up is applied once, after the exact product.",
+      "file": "packages/canonical-model/src/line-fill.ts",
+      "original": "? (magnitude + denominator - 1n) / denominator",
+      "replacement": "? (((s.coefficient * 10n ** BigInt(b.scale + scale) + b.coefficient * 10n ** BigInt(s.scale) - 1n) / (b.coefficient * 10n ** BigInt(s.scale))) * q.coefficient) / 10n ** BigInt(q.scale)",
+      "test": {
+        "files": ["test/unit/line-fill-append.test.ts"],
+        "namePattern": "^up rounds once after the exact product: 3 × \\(1 ÷ 3\\) is 1, not 1.02$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-fill-append.test.ts",
+          "name": "up rounds once after the exact product: 3 × (1 ÷ 3) is 1, not 1.02",
+          "expected": "up was rounded per step, not once after the exact product"
+        }
+      ]
+    }
+  ]
+}

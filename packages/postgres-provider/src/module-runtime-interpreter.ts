@@ -1673,7 +1673,12 @@ export class PostgresModuleRuntimeInterpreter
             lines: generated,
             // BOM-2: the claim records the source image an append came from.
             ...(binding.mode === 'append'
-              ? { source: { id: preview.source.id, digest: preview.source.digest } }
+              ? {
+                  source: {
+                    id: preview.source.id,
+                    digest: preview.source.digest,
+                  },
+                }
               : {}),
           };
           const command = acceptedCommand(
@@ -3121,7 +3126,10 @@ async function assertLineFillEmpty(
       AND ${quoted(entity.legalEntity.column)}=$1 AND ${quoted(entity.recordIdentity.column)}=ANY($2::uuid[]) AND ${quoted(entity.archive.archivedAtColumn)} IS NULL LIMIT 1`,
       [scope.company, claim.ids],
     );
-    if (live.rowCount) throw new LineFillRefusal('lineFill.targetNotEmpty');
+    if (live.rowCount)
+      throw new LineFillRefusal(
+        source ? 'lineFill.sourceAlreadyFilled' : 'lineFill.targetNotEmpty',
+      );
   }
 }
 

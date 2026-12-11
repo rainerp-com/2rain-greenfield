@@ -24,8 +24,8 @@
       "name": "bom1-repeat-press",
       "claim": "A repeat press never doubles the filled lines.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "if (live.rowCount) throw new LineFillRefusal('lineFill.targetNotEmpty');",
-      "replacement": "if (live.rowCount && !live.rowCount) throw new LineFillRefusal('lineFill.targetNotEmpty');",
+      "original": "if (live.rowCount)\n      throw new LineFillRefusal(\n        source ?",
+      "replacement": "if (live.rowCount && !live.rowCount)\n      throw new LineFillRefusal(\n        source ?",
       "test": {
         "files": ["test/postgres/line-fill-member.test.ts"],
         "namePattern": "^a Customize-built fill copies live lines once, as a snapshot, all or nothing$"
