@@ -71,6 +71,7 @@ import { documentEditor } from './document-editor.js';
 import {
   companyParameterFor,
   launcherMetrics,
+  launcherDigest,
   launcherTiles,
   loadDeclaredListCounts,
   resolveLauncherScan,
@@ -126,6 +127,7 @@ import {
   FORM_EMPTY_INTENT_PREFIX,
   entityLabel,
   recordWorkspaceOwners,
+  findRelatedSurface,
   renderRegisteredSurfaceComponent,
   groupedReportHtml,
   openItemAccountsHtml,
@@ -807,6 +809,29 @@ async function renderSurfaceRuntimeWithDataInContext(
         selection.selected.surfaceId,
       true,
     );
+    // UI-POLISH-1: Today is never blank -- when no queue has work waiting,
+    // the newest documents and the work due this week, from its tiles' own
+    // Lists. A Today with work waiting reads nothing more.
+    const landing =
+      landingSurface(selection.navigation, selection.surfaces)?.surfaceId ===
+      selection.selected.surfaceId;
+    const nothingWaits =
+      tiles.length > 0 && tiles.every((tile) => tile.count === 0);
+    const digest =
+      landing && nothingWaits
+        ? await launcherDigest(
+            view,
+            launcher,
+            selection.surfaces,
+            company,
+            gateways.queryGateway,
+            now,
+            (list) =>
+              findRelatedSurface(view, list, selection.surfaces, 'record'),
+            (record, fieldId, value) =>
+              displayFieldValue(view, record, fieldId, value),
+          )
+        : undefined;
     const metrics = launcher.metrics
       ? await launcherMetrics(
           view,
@@ -830,6 +855,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 : null,
             tiles,
             ...(metrics ? { metrics } : {}),
+            ...(digest ? { digest } : {}),
           },
           status: 'LAUNCHER_READY',
         },
@@ -5066,6 +5092,18 @@ function shellDocument(
       'timeClock' in operation &&
       operation.timeClock !== undefined,
   );
+  const sidebarHtml = renderSidebarNavigation(
+    view,
+    sidebarNavigation(navigation, launcher),
+    surfaces,
+    selected,
+    workspaceContext,
+  );
+  // UI-POLISH-1: collapsible sidebar groups remember their state per person
+  // in this browser, through the pinned client script; without a script
+  // every group stays open.
+  const enhance =
+    enhanceTaskDialog || sidebarHtml.includes('class="navigation-group"');
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -5084,7 +5122,7 @@ function shellDocument(
         ${workspaceContext ? renderWorkspaceContextBar(workspaceContext) : '<div class="brand"></div>'}
         <div class="sidebar-scroll">
         ${launcher ? renderWorkQueues(view, launcher, surfaces, selected, workspaceContext, queueCounts ?? queueCountsFor(view)) : ''}
-        <nav aria-label="Release navigation">${renderSidebarNavigation(view, sidebarNavigation(navigation, launcher), surfaces, selected, workspaceContext)}</nav>
+        <nav aria-label="Release navigation" data-nav-memory data-principal="${escapeHtml(view.principalId)}">${sidebarHtml}</nav>
         </div>
         <div class="side-foot" data-shell-region="principal"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span><span class="side-foot__who"><strong>Signed in</strong></span></div>
       </aside>
@@ -5101,7 +5139,7 @@ function shellDocument(
         ${surfaceContent(body)}
       </div>
     </div>
-    ${enhanceTaskDialog ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}
+    ${enhance ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}
   </body>
 </html>`;
 }
@@ -5185,7 +5223,16 @@ function renderShellSearch(
         `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
     )
     .join('');
-  return `<form class="shell-search" method="get" action="/" role="search">${hidden}<label><span class="sr-only">${escapeHtml(scan.label)}</span><span class="nav-icon" aria-hidden="true">${NAVIGATION_ICONS.search}</span><input name="scan" type="text" placeholder="${escapeHtml(scan.label)}" autocomplete="off" spellcheck="false" enterkeyhint="go" maxlength="120"></label></form>`;
+  return `<form class="shell-search" method="get" action="/" role="search">${hidden}<label><span class="sr-only">${escapeHtml(scan.label)}</span><span class="nav-icon" aria-hidden="true">${NAVIGATION_ICONS.search}</span><input name="scan" type="text" placeholder="${escapeHtml(shellSearchHint(scan.label))}" autocomplete="off" spellcheck="false" enterkeyhint="go" maxlength="120"></label></form>`;
+}
+
+/**
+ * UI-POLISH-1: the top bar's visible hint fits its box; the declared scan
+ * label stays the field's accessible name. A label of 32 characters or fewer
+ * is its own hint.
+ */
+export function shellSearchHint(label: string): string {
+  return label.length <= 32 ? label : 'Find by number or code';
 }
 
 /** A surface's link in the page's company, as navigation builds it. */
