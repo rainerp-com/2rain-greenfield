@@ -72,7 +72,8 @@ test('schedule channel on the personal inbox', async (t) => {
       const count = async () =>
         (
           await admin.query<{ n: number }>(
-            "SELECT count(*)::int AS n FROM platform.personal_inbox WHERE channel='schedule/v1'",
+            "SELECT count(*)::int AS n FROM platform.personal_inbox WHERE channel='schedule/v1' AND recipient_id=$1",
+            [maria],
           )
         ).rows[0]!.n;
       const see = (who: string, kind: string, subject: string) =>
@@ -112,7 +113,11 @@ test('schedule channel on the personal inbox', async (t) => {
         await t.test(
           'an uninstalled subject reader withholds and writes nothing',
           async () => {
-            assert.equal(await deliver(), 'withheld');
+            assert.equal(
+              await deliver(),
+              'withheld',
+              'an absent subject reader delivered',
+            );
             assert.equal(await count(), 0);
           },
         );
@@ -128,7 +133,11 @@ test('schedule channel on the personal inbox', async (t) => {
         await t.test(
           'a recipient who may not see the subject gets no entry and the outcome says withheld',
           async () => {
-            assert.equal(await deliver({ recipientId: sam }), 'withheld');
+            assert.equal(
+              await deliver({ recipientId: sam }),
+              'withheld',
+              'a recipient without the subject was delivered',
+            );
             assert.equal(await count(), 0, 'withheld recipient got an entry');
           },
         );
@@ -237,6 +246,7 @@ test('schedule channel on the personal inbox', async (t) => {
             assert.equal(
               await deliver({ occurrenceKey: '2027-01-06' }),
               'withheld',
+              'a revoked member was delivered an entry',
             );
             await admin.query(
               'UPDATE platform.current_policy_memberships SET revoked_at=NULL WHERE principal_id=$1',

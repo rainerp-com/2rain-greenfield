@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "packet": "SCHED-4a",
+  "entries": [
+    {
+      "name": "sched4a-recipient-only",
+      "claim": "K1: a schedule entry is listed, opened, counted and marked only by its recipient.",
+      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "original": "    AND n.recipient_id=north_star_internal.address_principal()\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/schedule-inbox.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-inbox.test.ts",
+          "name": "only the recipient sees an entry, by page, copied ID, count or receipt",
+          "expected": "another person's entry was listed"
+        }
+      ]
+    },
+    {
+      "name": "sched4a-live-subject",
+      "claim": "K2: an entry whose subject the recipient can no longer read is hidden at once, not at the next delivery.",
+      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "original": "    AND north_star_internal.schedule_inbox_readable(c,n.subject_kind,n.subject_id,n.recipient_id) -- live\n",
+      "replacement": "    AND true -- live\n",
+      "test": {
+        "files": ["test/postgres/schedule-inbox.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-inbox.test.ts",
+          "name": "losing the subject or the company membership hides the entry at once",
+          "expected": "an entry whose subject is no longer readable was shown"
+        }
+      ]
+    },
+    {
+      "name": "sched4a-live-membership",
+      "claim": "K3: a person whose company membership is revoked sees none of that company's scheduled entries.",
+      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "original": "  IF NOT north_star_internal.inbox_member(c,person) THEN RETURN false; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/schedule-inbox.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-inbox.test.ts",
+          "name": "losing the subject or the company membership hides the entry at once",
+          "expected": "a revoked member still saw scheduled entries"
+        }
+      ]
+    },
+    {
+      "name": "sched4a-write-withholds",
+      "claim": "K4: a recipient who may not see the subject gets no entry, and the outcome says withheld, not delivered.",
+      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "original": "  IF NOT north_star_internal.schedule_inbox_readable(c,kind,subject,recipient) THEN RETURN 'withheld'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/schedule-inbox.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-inbox.test.ts",
+          "name": "an uninstalled subject reader withholds and writes nothing",
+          "expected": "an absent subject reader delivered"
+        },
+        {
+          "file": "test/postgres/schedule-inbox.test.ts",
+          "name": "a recipient who may not see the subject gets no entry and the outcome says withheld",
+          "expected": "a recipient without the subject was delivered"
+        },
+        {
+          "file": "test/postgres/schedule-inbox.test.ts",
+          "name": "losing the subject or the company membership hides the entry at once",
+          "expected": "a revoked member was delivered an entry"
+        }
+      ]
+    },
+    {
+      "name": "sched4a-one-subject-per-occurrence",
+      "claim": "K5: a replay for the same occurrence and recipient cannot swap the subject behind an existing entry.",
+      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "original": "    THEN RAISE EXCEPTION 'inbox.occurrenceConflict'; END IF;",
+      "replacement": "    THEN RETURN 'delivered'; END IF;",
+      "test": {
+        "files": ["test/postgres/schedule-inbox.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-inbox.test.ts",
+          "name": "one entry per occurrence and recipient; a replay is the same entry, a different subject is refused",
+          "expected": "a second subject for one occurrence was accepted"
+        }
+      ]
+    },
+    {
+      "name": "sched4a-discussion-shape",
+      "claim": "K6: a discussion entry without a message is still refused (amendment 21).",
+      "file": "db/migrations/0141_schedule_inbox_channel.sql",
+      "original": "(channel='staffDiscussion/v1' AND thread_id IS NOT NULL AND message_id IS NOT NULL",
+      "replacement": "(channel='staffDiscussion/v1' AND thread_id IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/schedule-inbox.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-inbox.test.ts",
+          "name": "discussion entries keep their shape and their readers ignore the new channel",
+          "expected": "a discussion entry without a message was accepted"
+        }
+      ]
+    }
+  ]
+}
