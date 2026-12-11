@@ -723,7 +723,7 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
             async () => {
               const c = await company();
               await admin.query(
-                "SELECT north_star_internal.ledger_set_closed_through($1,'2026-03-31')",
+                "UPDATE platform.ledger_companies SET closed_through='2026-03-31' WHERE company_id=$1",
                 [c.id],
               );
               await assert.rejects(
@@ -773,7 +773,7 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
             async () => {
               const c = await company();
               await admin.query(
-                "SELECT north_star_internal.ledger_set_closed_through($1,'2026-03-31')",
+                "UPDATE platform.ledger_companies SET closed_through='2026-03-31' WHERE company_id=$1",
                 [c.id],
               );
               // 05:30 UTC on April 1 is 22:30 on March 31 in Vancouver: closed books.
@@ -1031,7 +1031,7 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
               await w1.query('BEGIN');
               try {
                 await w1.query(
-                  "SELECT north_star_internal.ledger_set_closed_through($1,'2026-03-31')",
+                  "UPDATE platform.ledger_companies SET closed_through='2026-03-31' WHERE company_id=$1",
                   [c.id],
                 );
                 const blocked = await waitUntilBlocked(w2);
@@ -1271,7 +1271,7 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
             'closing one company never refuses another in the same tenant',
             async () => {
               await admin.query(
-                "SELECT north_star_internal.ledger_set_closed_through($1,'2026-03-31')",
+                "UPDATE platform.ledger_companies SET closed_through='2026-03-31' WHERE company_id=$1",
                 [a2.id],
               );
               await manual(w1, a2, '2026-04-02');

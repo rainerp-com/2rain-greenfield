@@ -120,7 +120,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   from_day date := least(coalesce(prior + 1, books), day); coverage jsonb; known boolean := false;
   exceptions jsonb := '[]'; missing bigint := 0; projection text := 'ok'; scanned bigint;
   first_month date; last_month date; BEGIN
-  BEGIN
+  -- The count by its name; absent until ACCT-DOC-COVERAGE lands, then unknown.
+  coverage := NULL; BEGIN
     coverage := platform.ledger_posting_coverage(company, released, pinned_fence, epoch, from_day, day, NULL::jsonb, 50);
   EXCEPTION WHEN undefined_function THEN coverage := NULL; END;
   IF jsonb_typeof(coverage) = 'object' AND coverage->>'kind' = 'coverage'
@@ -129,8 +130,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     SELECT coalesce(jsonb_agg(r->'seek' ORDER BY n), '[]') INTO exceptions
       FROM jsonb_array_elements(coverage->'rows') WITH ORDINALITY AS x(r, n);
     -- Every missing document is listed and bound, or the set is not known.
-    known := missing = jsonb_array_length(exceptions) OR missing > 50;
-  END IF;
+    known := missing = jsonb_array_length(exceptions) OR missing > 50; END IF;
   first_month := date_trunc('month', from_day)::date;
   last_month := date_trunc('month', day)::date;
   SELECT count(*) INTO scanned FROM (SELECT FROM platform.ledger_entries x
