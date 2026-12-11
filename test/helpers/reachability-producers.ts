@@ -163,6 +163,7 @@ export const reachabilityProducers = [
     'test/unit/inventory-costing-property.test.ts',
     'test/unit/inventory-costing.test.ts',
     'test/unit/dated-factor-oracle.test.ts',
+    'test/unit/calendar-recurrence.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',

@@ -38,6 +38,7 @@ const suiteDefinitions = [
       'test/unit/booking-slot-ui-states.test.ts',
       'test/unit/booking-slot-ui.test.ts',
       'test/unit/calculated-display.test.ts',
+      'test/unit/calendar-recurrence.test.ts',
       'test/unit/canonical-model/diagnostic-ordering.test.ts',
       'test/unit/canonical-model/disclosure-tier.test.ts',
       'test/unit/canonical-model/field-numbering.test.ts',
