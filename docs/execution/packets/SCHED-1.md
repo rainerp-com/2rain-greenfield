@@ -58,11 +58,8 @@ No migration, no SQL, no PostgreSQL file, no Critical path. Stops: none.
 - `test/unit/calendar-recurrence.test.ts` 22/22. `expected-red.mjs run` on the SCHED-1 manifest: 15/15 red and restored.
 - `test:unit` 1563/1564; the one red (`record-import-task` "import controls…") was EXPECTED_RED_TREE_NOT_FROZEN from my
   uncommitted record edit mid-run; that file re-run on the clean tree 5/5. No PostgreSQL file touched. Full CI rides a train.
-
-## Follow-up (confirm note 10; SCHED-2a item 12)
-
-- The no-caller guard now also catches namespace, default-plus-named and `require()` forms and allows `import type { CalendarVersion }`;
-  four fixtures, four controls `sched-1-fu-*`. Test file only; Gates for the follow-up: see the line below the Gates list.
+- Follow-up (confirm note 10, SCHED-2a item 12): the no-caller guard also catches namespace, default-plus-named and `require()` and allows
+  `import type { CalendarVersion }`; 4 fixtures, 4 controls `sched-1-fu-*`, 19/19 red and restored; typecheck, eslint, prettier green; `test:unit` 1568/1568.
 
 ## Test it yourself (two minutes)
 
