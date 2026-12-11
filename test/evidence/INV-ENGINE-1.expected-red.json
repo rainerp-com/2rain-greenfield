@@ -371,7 +371,7 @@
         {
           "file": "test/unit/inventory-costing-property.test.ts",
           "name": "property: the moving-average engine meets the specification on mixed seeded documents",
-          "expected": "engine posted"
+          "expected": "spec refuses COST_POOL_INVALID"
         }
       ]
     },
