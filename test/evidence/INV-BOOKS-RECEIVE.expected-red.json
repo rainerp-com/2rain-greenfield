@@ -104,10 +104,10 @@
     },
     {
       "name": "books-reconcile-names-cent",
-      "claim": "Reconcile names the movement whose stored component differs from its booked line by one cent (amendment 13).",
+      "claim": "Reconcile names the first booked movement whose stored component disagrees with its own entitlement or journal lines; a one-cent change in a stored component is named (the per-movement check, asset and entitlement amounts alike).",
       "file": "db/migrations/0141_stock_books_receive.sql",
-      "original": "AND l.amount=abs(f.minor) AND",
-      "replacement": "AND l.amount=l.amount AND",
+      "original": "wrong AS (SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f WHERE f.minor<>0 AND NOT f.unbooked",
+      "replacement": "wrong AS (SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f WHERE false AND f.minor<>0 AND NOT f.unbooked",
       "test": {
         "files": ["test/postgres/stock-books-receive.test.ts"]
       },
@@ -116,6 +116,11 @@
           "file": "test/postgres/stock-books-receive.test.ts",
           "name": "reconcile names a one-cent change in a stored component",
           "expected": "reconcile missed a one-cent component change"
+        },
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "reconcile names a wrong entitlement on one movement when totals agree",
+          "expected": "reconcile missed a wrong entitlement amount"
         }
       ]
     },
