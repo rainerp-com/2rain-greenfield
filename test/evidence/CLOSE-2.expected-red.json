@@ -1,0 +1,223 @@
+{
+  "version": 1,
+  "packet": "CLOSE-2",
+  "entries": [
+    {
+      "name": "readiness-required",
+      "claim": "C1 (readiness block): a failing required check refuses the gate by its own name; a ticked person item never stands in for it. Without the refusal both closes commit.",
+      "file": "db/migrations/0142_close_readiness.sql",
+      "original": "    IF c->>'mode' = 'required' AND c->>'status' = 'fail' THEN\n",
+      "replacement": "    IF false AND c->>'mode' = 'required' AND c->>'status' = 'fail' THEN\n",
+      "test": {
+        "files": ["test/postgres/close-readiness.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/close-readiness.test.ts",
+          "name": "a failing required check refuses by its name, an unread check never passes, and acknowledgeable failures need their exact digest, which the audit row keeps",
+          "expected": "close admitted a failing required check: admitted"
+        },
+        {
+          "file": "test/postgres/close-readiness.test.ts",
+          "name": "a ticked person item never waives a declared check",
+          "expected": "a ticked person item let close past a failing check: admitted"
+        }
+      ]
+    },
+    {
+      "name": "readiness-unknown",
+      "claim": "C1: a check whose answer is unknown (off the contract) never passes and is never acknowledgeable. Taken as passing, the close commits.",
+      "file": "db/migrations/0142_close_readiness.sql",
+      "original": "    IF c->>'mode' <> 'shown' AND c->>'status' = 'unknown' THEN\n",
+      "replacement": "    IF false AND c->>'mode' <> 'shown' AND c->>'status' = 'unknown' THEN\n",
+      "test": {
+        "files": ["test/postgres/close-readiness.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/close-readiness.test.ts",
+          "name": "a failing required check refuses by its name, an unread check never passes, and acknowledgeable failures need their exact digest, which the audit row keeps",
+          "expected": "close took a check it could not read as passed: admitted"
+        }
+      ]
+    },
+    {
+      "name": "readiness-digest",
+      "claim": "C2 (D11): failing acknowledgeable checks (held postings included) refuse unless the person typed the exact digest of their exception set, in SQL and through the gateway. Without it the close commits unacknowledged.",
+      "file": "db/migrations/0142_close_readiness.sql",
+      "original": "  IF digest IS DISTINCT FROM nullif(acknowledged, '') THEN\n",
+      "replacement": "  IF false AND digest IS DISTINCT FROM nullif(acknowledged, '') THEN\n",
+      "test": {
+        "files": ["test/postgres/close-readiness.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/close-readiness.test.ts",
+          "name": "a failing required check refuses by its name, an unread check never passes, and acknowledgeable failures need their exact digest, which the audit row keeps",
+          "expected": "close admitted an unacknowledged failing check: admitted"
+        },
+        {
+          "file": "test/postgres/close-readiness.test.ts",
+          "name": "held stock postings dated on or before the close date refuse until acknowledged; none while the stock tables are absent",
+          "expected": "close admitted a held stock posting dated in the closed month: admitted"
+        },
+        {
+          "file": "test/postgres/close-readiness.test.ts",
+          "name": "through the gateway a person reads the checklist, acknowledges what it lists, closes, reopens with a reason and reads it back",
+          "expected": "the gateway closed with an unacknowledged failing check"
+        }
+      ]
+    },
+    {
+      "name": "readiness-kept",
+      "claim": "C2: the close's audit row keeps the acknowledged check exceptions themselves, not only their digest. Emptied, the row no longer says what was waved through.",
+      "file": "db/migrations/0142_close_readiness.sql",
+      "original": "      accepted, coalesce((SELECT jsonb_agg(jsonb_build_object('key', c->>'key', 'exceptions', c->'exceptions')\n",
+      "replacement": "      accepted, coalesce((SELECT jsonb_agg(jsonb_build_object('key', c->>'key', 'exceptions', '[]'::jsonb)\n",
+      "test": {
+        "files": ["test/postgres/close-readiness.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/close-readiness.test.ts",
+          "name": "a failing required check refuses by its name, an unread check never passes, and acknowledgeable failures need their exact digest, which the audit row keeps",
+          "expected": "the close did not keep the acknowledged check exceptions on its audit row"
+        }
+      ]
+    },
+    {
+      "name": "readiness-held-locked",
+      "claim": "C3 (design control 4): the held-postings check runs after close holds the books lock, so a held posting a writer commits while close waits is found. Run before the lock, that close commits.",
+      "file": "db/migrations/0142_close_readiness.sql",
+      "original": "   'No held stock postings dated on or before the close date', 10, 'acknowledgeable', 'locked',\n",
+      "replacement": "   'No held stock postings dated on or before the close date', 10, 'acknowledgeable', 'snapshot',\n",
+      "test": {
+        "files": ["test/postgres/close-readiness.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/close-readiness.test.ts",
+          "name": "held stock postings dated on or before the close date refuse until acknowledged; none while the stock tables are absent",
+          "expected": "close admitted a held posting committed while it waited: admitted"
+        }
+      ]
+    },
+    {
+      "name": "held-found",
+      "claim": "C3 (CLOSE-1 review 7): a stock receipt whose journal is held and not released, dated on or before the close date, is an exception of the close. Not read, the close commits with it.",
+      "file": "db/migrations/0142_close_readiness.sql",
+      "original": "        WHERE (o.tenant_id, o.environment_id, o.company_id) = ($1, $2, $3) AND o.disposition = ''held''\n",
+      "replacement": "        WHERE (o.tenant_id, o.environment_id, o.company_id) = ($1, $2, $3) AND o.disposition = ''none''\n",
+      "test": {
+        "files": ["test/postgres/close-readiness.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/close-readiness.test.ts",
+          "name": "held stock postings dated on or before the close date refuse until acknowledged; none while the stock tables are absent",
+          "expected": "close admitted a held stock posting dated in the closed month: admitted"
+        }
+      ]
+    },
+    {
+      "name": "tieout-difference",
+      "claim": "C4 (CLOSE-1 review 7): a currency where the control account and the open items' balances differ fails the receivables or payables tie-out with both figures. Unlisted, a receivables 10,000.00 / customers 9,400.00 company passes.",
+      "file": "db/migrations/0142_close_readiness.sql",
+      "original": "        ORDER BY coalesce(j.currency, '') COLLATE \"C\") FILTER (WHERE NOT j.unusable AND j.control <> j.subledger), '[]'),\n",
+      "replacement": "        ORDER BY coalesce(j.currency, '') COLLATE \"C\") FILTER (WHERE false), '[]'),\n",
+      "test": {
+        "files": ["test/postgres/close-subledger.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/close-subledger.test.ts",
+          "name": "a customer balance that differs from the receivables control account fails with the exact difference",
+          "expected": "a changed customer balance was not caught by the receivables tie-out"
+        },
+        {
+          "file": "test/postgres/close-subledger.test.ts",
+          "name": "a supplier control line with no supplier balance fails the payables tie-out, signed as a liability",
+          "expected": "a payables control line with no supplier balance tied out"
+        }
+      ]
+    },
+    {
+      "name": "tieout-side-sign",
+      "claim": "C4: a credit-side item (a receipt) reduces what customers owe; signed as a debit, a correct ledger reports a difference and a real one can hide.",
+      "file": "db/migrations/0142_close_readiness.sql",
+      "original": "      CASE WHEN (item->>'side' = 'debit') = (direction = 'receivable') THEN '1' ELSE '-1' END,\n",
+      "replacement": "      '1',\n",
+      "test": {
+        "files": ["test/postgres/close-subledger.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/close-subledger.test.ts",
+          "name": "issued notes, receipts and their applications tie out per currency",
+          "expected": "a debit note and a credit receipt did not tie out to the control lines"
+        }
+      ]
+    },
+    {
+      "name": "tieout-company",
+      "claim": "C4: only the asked company's items enter its tie-out. Without the company filter another company's notes are counted.",
+      "file": "db/migrations/0142_close_readiness.sql",
+      "original": "      WHERE h.tenant_id = $1 AND h.environment_id = $2 AND h.%7$I = $3 AND i.entry_id IS NOT NULL\n",
+      "replacement": "      WHERE h.tenant_id = $1 AND h.environment_id = $2 AND i.entry_id IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/close-subledger.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/close-subledger.test.ts",
+          "name": "issued notes, receipts and their applications tie out per currency",
+          "expected": "another company's documents entered this company's tie-out"
+        },
+        {
+          "file": "test/postgres/close-subledger.test.ts",
+          "name": "a customer balance that differs from the receivables control account fails with the exact difference",
+          "expected": "a changed customer balance was not caught by the receivables tie-out"
+        }
+      ]
+    },
+    {
+      "name": "item-permission",
+      "claim": "C5: a close checklist item needs its own permission (books_close_prepare); Close alone does not grant it. Bound to books_close, a closer without it puts items and a preparer cannot.",
+      "file": "db/migrations/0142_close_readiness.sql",
+      "original": "      'northstar.ledger:permission.books_close_prepare') a;\n",
+      "replacement": "      'northstar.ledger:permission.books_close') a;\n",
+      "test": {
+        "files": ["test/postgres/close-readiness.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/close-readiness.test.ts",
+          "name": "close checklist items are versioned per period under their own permission and company, and append-only",
+          "expected": "a closer without the prepare permission put an item"
+        },
+        {
+          "file": "test/postgres/close-readiness.test.ts",
+          "name": "a ticked person item never waives a declared check",
+          "expected": "ledger\\.unavailable"
+        }
+      ]
+    },
+    {
+      "name": "item-append-only",
+      "claim": "C5: a checklist item's versions are append-only, so every change is kept with who made it. Without the trigger an owner statement rewrites a version in place.",
+      "file": "db/migrations/0142_close_readiness.sql",
+      "original": "  RAISE EXCEPTION 'readiness.appendOnly'; END $$;\n",
+      "replacement": "  RETURN NULL; END $$;\n",
+      "test": {
+        "files": ["test/postgres/close-readiness.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/close-readiness.test.ts",
+          "name": "close checklist items are versioned per period under their own permission and company, and append-only",
+          "expected": "a checklist item version was changed in place: admitted"
+        }
+      ]
+    }
+  ]
+}

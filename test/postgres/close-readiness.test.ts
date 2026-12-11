@@ -458,14 +458,11 @@ test(
                   count: 3,
                   exceptions: ['k1'],
                 });
-                const unread = await close(id, {
-                  ...args,
-                  acknowledgedChecks: 'a'.repeat(64),
-                });
+                const unread = await close(id, args);
                 assert.match(
                   unread,
                   /readiness\.checkUnknown: mayAccept/u,
-                  `close took a check it could not read as acknowledged: ${unread}`,
+                  `close took a check it could not read as passed: ${unread}`,
                 );
                 await answer(id, 'mayAccept', failing(['k1', 'k2']));
                 const unacknowledged = await close(id, args);
@@ -705,7 +702,11 @@ test(
                 [1, 2],
                 'an item change did not keep its earlier version',
               );
-              assert.match(flow.tampered, /readiness\.appendOnly/u);
+              assert.match(
+                flow.tampered,
+                /readiness\.appendOnly/u,
+                `a checklist item version was changed in place: ${flow.tampered}`,
+              );
             },
           );
 
@@ -788,6 +789,62 @@ test(
                   }),
                   'admitted',
                 );
+                // A held posting a writer commits while close waits on the
+                // books lock is found: the check runs after the lock.
+                const waiting = await company('2025-01-01');
+                const writer = await owner.connect();
+                try {
+                  await writer.query('BEGIN');
+                  await writer.query(
+                    'SELECT FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=($1,$2,$3) FOR SHARE',
+                    [tenant, environment, waiting],
+                  );
+                  const tx = randomUUID();
+                  await writer.query(
+                    "INSERT INTO platform.stock_accounting_outcomes VALUES ($1,$2,$3,$4,'held')",
+                    [tenant, environment, waiting, tx],
+                  );
+                  await writer.query(
+                    "INSERT INTO platform.inventory_movement_facts VALUES ($1,$2,$3,$4,'2025-01-10')",
+                    [tenant, environment, waiting, tx],
+                  );
+                  const raced = await as(closer, async (client) => {
+                    await client.query('BEGIN');
+                    const pid = (
+                      await client.query<{ pid: number }>(
+                        'SELECT pg_backend_pid() AS pid',
+                      )
+                    ).rows[0]!.pid;
+                    const pending = applyIn(client, {
+                      who: closer,
+                      company: waiting,
+                      operation: CLOSE,
+                      args,
+                    });
+                    let waited = false;
+                    for (let attempt = 0; attempt < 400 && !waited; attempt++) {
+                      waited = (
+                        await pool.query<{ waiting: boolean }>(
+                          'SELECT cardinality(pg_blocking_pids($1)) > 0 AS waiting',
+                          [pid],
+                        )
+                      ).rows[0]!.waiting;
+                      if (!waited)
+                        await new Promise((resolve) => setTimeout(resolve, 25));
+                    }
+                    await writer.query('COMMIT');
+                    const result = await pending;
+                    return waited ? result : `never waited: ${result}`;
+                  });
+                  assert.match(
+                    raced,
+                    /readiness\.exceptionsChanged: 1 failing/u,
+                    `close admitted a held posting committed while it waited: ${raced}`,
+                  );
+                } finally {
+                  await writer.query('ROLLBACK').catch(() => undefined);
+                  writer.release();
+                }
                 // Present but not readable as named: close fails, never "none".
                 await pool.query(
                   'ALTER TABLE platform.inventory_movement_facts RENAME COLUMN business_day TO day',

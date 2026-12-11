@@ -54,9 +54,9 @@
     {
       "name": "close-coverage-unknown",
       "claim": "C5 (amendment 5, D11; review 9): unknown coverage (the count absent, refused or unanswered) is never taken as none; taken as known-empty, a close the count did not answer commits.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
-      "original": "    known := missing = jsonb_array_length(exceptions) OR missing > 50; END IF;\n",
-      "replacement": "    known := missing = jsonb_array_length(exceptions) OR missing > 50; END IF;\n  known := true;\n",
+      "file": "db/migrations/0142_close_readiness.sql",
+      "original": "  known := known AND (missing > 1000 OR missing = jsonb_array_length(exceptions));\n",
+      "replacement": "  known := known AND (missing > 1000 OR missing = jsonb_array_length(exceptions));\n  known := true;\n",
       "test": {
         "files": ["test/postgres/ledger-close.test.ts"]
       },
@@ -76,7 +76,7 @@
     {
       "name": "close-exceptions-digest",
       "claim": "C4 (D11): missing documents refuse close unless the person acknowledged the exact digest of that set; without the compare a close passes over them.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0142_close_readiness.sql",
       "original": "  IF (findings->>'digest') IS DISTINCT FROM nullif(args->>'acknowledged', '') THEN\n",
       "replacement": "  IF false AND (findings->>'digest') IS DISTINCT FROM nullif(args->>'acknowledged', '') THEN\n",
       "test": {
@@ -98,7 +98,7 @@
     {
       "name": "close-checks-after-lock",
       "claim": "C5 (design control 4): close takes the books lock before it checks, so a document a writer commits while close waits is counted; checked before the lock it is missed.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0142_close_readiness.sql",
       "original": "    WHERE (c.tenant_id, c.environment_id, c.company_id) = (tenant, environment, company) FOR UPDATE;\n  IF NOT FOUND OR books IS NULL THEN RAISE EXCEPTION 'ledger.booksNotStarted'; END IF;\n",
       "replacement": "    WHERE (c.tenant_id, c.environment_id, c.company_id) = (tenant, environment, company);\n  IF NOT FOUND OR books IS NULL THEN RAISE EXCEPTION 'ledger.booksNotStarted'; END IF;\n",
       "test": {
@@ -132,7 +132,7 @@
     {
       "name": "close-future",
       "claim": "C7 (ACCOUNTING-STATUS amendment 10): close refuses today and any later day of the company calendar.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0142_close_readiness.sql",
       "original": "  IF day >= today THEN RAISE EXCEPTION 'ledger.closeFuture'; END IF;\n",
       "replacement": "  IF day >= today + 365000 THEN RAISE EXCEPTION 'ledger.closeFuture'; END IF;\n",
       "test": {
@@ -193,9 +193,9 @@
     {
       "name": "close-projection",
       "claim": "C10 (design section 6): a balance projection that differs from its lines refuses close.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
-      "original": "  ELSIF EXISTS (SELECT FROM (SELECT l.account_id, l.currency_code, date_trunc('month', x.accounting_date)::date AS month,\n",
-      "replacement": "  ELSIF false AND EXISTS (SELECT FROM (SELECT l.account_id, l.currency_code, date_trunc('month', x.accounting_date)::date AS month,\n",
+      "file": "db/migrations/0142_close_readiness.sql",
+      "original": "            (coalesce(p.debit_total, 0), coalesce(p.credit_total, 0))) THEN RETURN 'mismatch'; END IF;\n",
+      "replacement": "            (coalesce(p.debit_total, 0), coalesce(p.credit_total, 0))) AND false THEN RETURN 'mismatch'; END IF;\n",
       "test": {
         "files": ["test/postgres/ledger-close.test.ts"]
       },
@@ -215,7 +215,7 @@
     {
       "name": "close-reversal-due",
       "claim": "C9 (review 1, ruling 1): close refuses while a scheduled reversal not posted is due on or before the close date; without the check such a close commits and the reversal is held behind it.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0142_close_readiness.sql",
       "original": "  IF (findings->>'reversalsDue')::bigint > 0 THEN RAISE EXCEPTION 'ledger.closeReversalDue: %',\n",
       "replacement": "  IF false AND (findings->>'reversalsDue')::bigint > 0 THEN RAISE EXCEPTION 'ledger.closeReversalDue: %',\n",
       "test": {
@@ -249,7 +249,7 @@
     {
       "name": "close-own-permission",
       "claim": "C1 (wider grant, review 3): close checks its own permission books_close; accepting the reopen permission in its place, a principal granted only reopen closes the books.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0142_close_readiness.sql",
       "original": "      'northstar.ledger:permission.books_close') a;\n",
       "replacement": "      'northstar.ledger:permission.books_' || CASE WHEN north_star_internal.ledger_may(company, 'northstar.ledger:permission.books_reopen', 'northstar.ledger:capability.books') THEN 'reopen' ELSE 'close' END) a;\n",
       "test": {
@@ -266,7 +266,7 @@
     {
       "name": "close-real-lines",
       "claim": "C7 (review 4): the projection check compares each account's debits and credits per month; with credits dropped from the line side, books holding real journal lines can never close.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0142_close_readiness.sql",
       "original": "sum(l.amount) FILTER (WHERE l.side = 'C') AS credits",
       "replacement": "sum(l.amount) FILTER (WHERE l.side = 'C' AND l.line_number < 0) AS credits",
       "test": {
@@ -282,6 +282,11 @@
           "file": "test/postgres/ledger-close.test.ts",
           "name": "nothing posts into a closed date: the writer is the one route and refuses every kind",
           "expected": "ledger\\.closeProjectionMismatch"
+        },
+        {
+          "file": "test/postgres/ledger-close.test.ts",
+          "name": "a month of over 50000 journal lines closes; over 50000 lines posted while close checks refuse by name",
+          "expected": "a month of over 50000 journal lines could not close: ledger\\.closeProjectionMismatch"
         }
       ]
     },
@@ -304,10 +309,10 @@
     },
     {
       "name": "close-too-large",
-      "claim": "C7 (review 10, 14): over 50,000 journal lines in the months closed refuses by name with its limit rather than scanning on; past the cap the check runs unbounded and refuses for another reason.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
-      "original": "  IF scanned > 50000 THEN projection := 'tooLarge';\n",
-      "replacement": "  IF scanned > 500000 THEN projection := 'tooLarge';\n",
+      "claim": "C7 (review 14, paged by CLOSE-2): after the books lock close rechecks only what entries numbered past its scan touched, at most 50000 lines; over that it refuses by name rather than hold writers. Raised, a recheck of 50001 lines under the lock commits.",
+      "file": "db/migrations/0142_close_readiness.sql",
+      "original": "    IF scanned > 50000 THEN RETURN 'tooLarge'; END IF; END IF;\n",
+      "replacement": "    IF scanned > 500000 THEN RETURN 'tooLarge'; END IF; END IF;\n",
       "test": {
         "files": ["test/postgres/ledger-close.test.ts"]
       },
@@ -315,16 +320,16 @@
         {
           "file": "test/postgres/ledger-close.test.ts",
           "name": "a month of over 50000 journal lines closes; over 50000 lines posted while close checks refuse by name",
-          "expected": "close checked more than 50000 journal lines: ledger\\.closeProjectionMismatch"
+          "expected": "close rechecked more than 50000 journal lines under the books lock: admitted"
         }
       ]
     },
     {
       "name": "close-narrow-coverage",
       "claim": "C5 (review 10): a coverage answer that lists fewer documents than it counts is unknown; taken as known, close binds a digest over part of the missing set.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
-      "original": "    known := missing = jsonb_array_length(exceptions) OR missing > 50; END IF;\n",
-      "replacement": "    known := missing >= jsonb_array_length(exceptions) OR missing > 50; END IF;\n",
+      "file": "db/migrations/0142_close_readiness.sql",
+      "original": "  known := known AND (missing > 1000 OR missing = jsonb_array_length(exceptions));\n",
+      "replacement": "  known := known AND (missing > 1000 OR missing >= jsonb_array_length(exceptions));\n",
       "test": {
         "files": ["test/postgres/ledger-close.test.ts"]
       },
@@ -373,7 +378,7 @@
     {
       "name": "close-exceptions-kept",
       "claim": "C6 (review 11): the close audit row keeps the acknowledged exception set itself, one seek key per missing document; a row of the right length with other keys commits and the audit cannot say which documents were waved through.",
-      "file": "db/migrations/0141_ledger_books_close.sql",
+      "file": "db/migrations/0142_close_readiness.sql",
       "original": "findings->>'digest', findings->'exceptions',\n",
       "replacement": "findings->>'digest', coalesce((SELECT jsonb_agg('null'::jsonb) FROM jsonb_array_elements(findings->'exceptions')), '[]'),\n",
       "test": {

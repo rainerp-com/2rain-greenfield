@@ -324,7 +324,11 @@ test(
               );
               // Another company's documents never enter this company's figures.
               await draft('fee_note', '9', second);
-              assert.deepEqual(await tieOut('receivable'), pass);
+              assert.deepEqual(
+                await tieOut('receivable'),
+                pass,
+                "another company's documents entered this company's tie-out",
+              );
               assert.deepEqual(await tieOut('receivable', second), pass);
               assert.deepEqual(
                 await tieOut('payable'),
