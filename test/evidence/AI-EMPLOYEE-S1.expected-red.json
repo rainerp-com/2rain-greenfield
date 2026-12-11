@@ -40,8 +40,8 @@
       "name": "ai-never-recorded-as-person",
       "claim": "A write by the AI is attributed to the AI account: a trust row recording an AI employee as a person (HUMAN) is refused in SQL.",
       "file": "db/migrations/0138_ai_employee_accounts.sql",
-      "original": "    IF platform.is_ai_employee(NEW.tenant_id, NEW.environment_id, NEW.execution_principal_id)\n      OR ",
-      "replacement": "    IF ",
+      "original": "    IF platform.is_ai_employee(NEW.tenant_id, NEW.environment_id, NEW.execution_principal_id)\n      THEN RAISE EXCEPTION 'ai_employee.attribution'; END IF;\n    RETURN NEW; END IF;",
+      "replacement": "    IF false\n      THEN RAISE EXCEPTION 'ai_employee.attribution'; END IF;\n    RETURN NEW; END IF;",
       "test": {
         "files": ["test/postgres/ai-employee.test.ts"]
       },
@@ -142,8 +142,8 @@
       "name": "ai-settings-decide-asking",
       "claim": "The owner's settings decide whether an AI plan asks: a class set to ask asks the person (seeded default asks before money-moving and outward sends).",
       "file": "packages/operations-agent/src/session.ts",
-      "original": "(await ai.confirmation())[confirmationClass!] !== 'ask'",
-      "replacement": "(await ai.confirmation())[confirmationClass!] !== 'never'",
+      "original": "settingsRunPlan(await ai.confirmation(), stepClasses);",
+      "replacement": "(await ai.confirmation(), true);",
       "test": {
         "files": ["test/postgres/ai-employee.test.ts"]
       },
@@ -152,6 +152,159 @@
           "file": "test/postgres/ai-employee.test.ts",
           "name": "S1 attribution: a plan the setting runs is written as AGENT Rae for the buyer, and a yes names the buyer as approver",
           "expected": "the ask setting must ask"
+        }
+      ]
+    },
+    {
+      "name": "ai-requester-is-the-person",
+      "claim": "Review fix 1: what an AI employee submits for approval is requested by the issuance's person, so the person cannot approve it themself.",
+      "file": "db/migrations/0138_ai_employee_accounts.sql",
+      "original": "    NEW.requested_by := person; END IF;",
+      "replacement": "    PERFORM person; END IF;",
+      "test": {
+        "files": ["test/postgres/ai-employee.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 fix 1: an AI submission is requested by its person; an AI never has staff decision authority nor decides an approval or a retry",
+          "expected": "an AI submission was not recorded as its person's request"
+        }
+      ]
+    },
+    {
+      "name": "ai-no-staff-decision-authority",
+      "claim": "Review fix 1: an AI employee never holds staff decision authority, even with the manager role and an eligibility event.",
+      "file": "db/migrations/0138_ai_employee_accounts.sql",
+      "original": "    OR platform.is_ai_employee(t,e,p)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/ai-employee.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 fix 1: an AI submission is requested by its person; an AI never has staff decision authority nor decides an approval or a retry",
+          "expected": "an AI employee had staff decision authority"
+        }
+      ]
+    },
+    {
+      "name": "ai-no-retry-decider",
+      "claim": "Review fix 1: an AI employee never decides a workflow retry.",
+      "file": "db/migrations/0138_ai_employee_accounts.sql",
+      "original": "CREATE TRIGGER ai_refuse_ai_decider BEFORE INSERT OR UPDATE OF decided_by ON platform.workflow_retry_decisions\n  FOR EACH ROW EXECUTE FUNCTION north_star_internal.ai_refuse_ai_decider();\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/ai-employee.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 fix 1: an AI submission is requested by its person; an AI never has staff decision authority nor decides an approval or a retry",
+          "expected": "an AI decided a workflow retry"
+        }
+      ]
+    },
+    {
+      "name": "ai-no-approval-decider",
+      "claim": "Kind-keyed bar: an AI employee never decides a record-move approval.",
+      "file": "db/migrations/0138_ai_employee_accounts.sql",
+      "original": "CREATE TRIGGER ai_refuse_ai_decider BEFORE INSERT OR UPDATE OF decided_by ON platform.record_move_approvals\n  FOR EACH ROW EXECUTE FUNCTION north_star_internal.ai_refuse_ai_decider();\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/ai-employee.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 fix 1: an AI submission is requested by its person; an AI never has staff decision authority nor decides an approval or a retry",
+          "expected": "an AI decided a record approval"
+        }
+      ]
+    },
+    {
+      "name": "ai-mixed-plan-asks",
+      "claim": "Review fix 2: a plan asks when any class it touches is set to ask, even if a riskier class runs.",
+      "file": "packages/operations-agent/src/risk.ts",
+      "original": "  return planConfirmationClasses(classes).every(",
+      "replacement": "  return planConfirmationClasses(classes).some(",
+      "test": {
+        "files": ["test/agent/business-map.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/agent/business-map.test.ts",
+          "name": "AI-EMPLOYEE-S1 fix 2: a plan asks when any class it touches is set to ask, even if a riskier one runs",
+          "expected": "an ask on a lower class was skipped"
+        }
+      ]
+    },
+    {
+      "name": "ai-never-anyones-person",
+      "claim": "Review fix 4a: no trust row, of any kind, names an AI employee as its initiating, approving or delegating person.",
+      "file": "db/migrations/0138_ai_employee_accounts.sql",
+      "original": "  IF platform.is_ai_employee(NEW.tenant_id, NEW.environment_id, NEW.initiating_human_id)\n",
+      "replacement": "  IF false AND platform.is_ai_employee(NEW.tenant_id, NEW.environment_id, NEW.initiating_human_id)\n",
+      "test": {
+        "files": ["test/postgres/ai-employee.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 fix 4: no row names an AI as its person, whatever the kind; a stop waits for a write in flight",
+          "expected": "another agent recorded an AI employee as its person"
+        }
+      ]
+    },
+    {
+      "name": "ai-stop-waits-for-write",
+      "claim": "Review fix 4b: the trust trigger holds the AI account FOR SHARE, so a stop cannot commit under a write already past the off-switch check.",
+      "file": "db/migrations/0138_ai_employee_accounts.sql",
+      "original": "(NEW.tenant_id, NEW.environment_id, NEW.execution_principal_id)\n   FOR SHARE;",
+      "replacement": "(NEW.tenant_id, NEW.environment_id, NEW.execution_principal_id);",
+      "test": {
+        "files": ["test/postgres/ai-employee.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 fix 4: no row names an AI as its person, whatever the kind; a stop waits for a write in flight",
+          "expected": "a stop committed while a write was past the off-switch check"
+        }
+      ]
+    },
+    {
+      "name": "ai-write-in-issuance-company",
+      "claim": "An AI write naming a company in its policy inputs must be in its issuance's company.",
+      "file": "db/migrations/0138_ai_employee_accounts.sql",
+      "original": "    OR (written IS NOT NULL AND written IS DISTINCT FROM i.company_id::text)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/ai-employee.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 fix 5: company, ended issuance, approving person, disjoint accounts, retire, issuance without membership",
+          "expected": "an AI write into another company was accepted"
+        }
+      ]
+    },
+    {
+      "name": "ai-ended-issuance-writes-nothing",
+      "claim": "An ended issuance writes nothing: the trust trigger refuses an accepted write under it.",
+      "file": "db/migrations/0138_ai_employee_accounts.sql",
+      "original": "OR a.stopped OR i.ended_at IS NOT NULL)",
+      "replacement": "OR a.stopped)",
+      "test": {
+        "files": ["test/postgres/ai-employee.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ai-employee.test.ts",
+          "name": "S1 fix 5: company, ended issuance, approving person, disjoint accounts, retire, issuance without membership",
+          "expected": "a write was accepted under an ended issuance"
         }
       ]
     }
