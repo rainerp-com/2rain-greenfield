@@ -994,6 +994,18 @@ test('INT-3: the mapping table shows every row with its reason and confidence, a
     html.includes('Looks like a due date') && html.includes('Check this'),
   );
   assert.ok(html.includes('Confirm mapping'));
+  // The reason is model output: it is text on the page, never markup.
+  const hostile = renderMappingTable({
+    formId: 'm',
+    caption: 'Customers',
+    rows: [{ ...rows[0]!, reason: '<img src=x onerror=alert(1)>' }],
+    columns,
+    targets,
+  });
+  assert.ok(
+    !hostile.includes('<img') && hostile.includes('&lt;img'),
+    'an AI reason was rendered as markup',
+  );
   assert.ok(
     !html.includes('value="f.number"'),
     'a server-owned field is offered',
