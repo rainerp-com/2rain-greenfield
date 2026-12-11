@@ -124,7 +124,7 @@
     },
     {
       "name": "acct-doc-core-leg-consumed",
-      "claim": "The apply leg of an issue-with-application is consumed under the issue's invocation; without it the issue leg refuses openItemPost.legMissing at commit.",
+      "claim": "The apply leg of an issue-with-application is consumed under the issue's invocation; without it every combined confirmation refuses openItemPost.legMissing at commit.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
       "original": "            'SELECT platform.open_item_consume_leg($1,$2,$3,$4,$5,$6,$7,$8,$9)',",
       "replacement": "            'SELECT $1::uuid,$2::uuid,$3::text,$4::uuid,$5::bigint,$6::text,$7::uuid,$8::jsonb,$9::text',",
@@ -139,7 +139,57 @@
         },
         {
           "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: neither end commits alone",
+          "expected": "one end committed alone"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: the commit check ties the application to the target and ID the person confirmed",
+          "expected": "openItemPost\\.legMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: a combined confirmation locks its target before the journal writer",
+          "expected": "openItemPost\\.legMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: inherited controls hold on the combined path (closed period, apply bound, company wall, void mirror)",
+          "expected": "openItemPost\\.legMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "receivable: a zero-total item voids and releases its claims",
+          "expected": "openItemPost\\.legMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
           "name": "payable: one confirmation issues and applies with one entry, one grant per leg, and a replay returns the first receipt",
+          "expected": "openItemPost\\.legMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: neither end commits alone",
+          "expected": "one end committed alone"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: the commit check ties the application to the target and ID the person confirmed",
+          "expected": "openItemPost\\.legMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: a combined confirmation locks its target before the journal writer",
+          "expected": "openItemPost\\.legMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: inherited controls hold on the combined path (closed period, apply bound, company wall, void mirror)",
+          "expected": "openItemPost\\.legMissing"
+        },
+        {
+          "file": "test/postgres/open-item-issue-apply.test.ts",
+          "name": "payable: a zero-total item voids and releases its claims",
           "expected": "openItemPost\\.legMissing"
         }
       ]
