@@ -145,6 +145,132 @@
           "expected": "must refuse with SPREAD_TOTAL_NEGATIVE"
         }
       ]
+    },
+    {
+      "name": "disposal-any-convention-cut",
+      "claim": "linesBeforeDisposal refuses any convention but fullMonth (review finding 1): without the refusal an actual-days schedule is cut by whole months and its accumulated depreciation is silently short (2,645.98 instead of 2,819.34).",
+      "file": "packages/domain/src/schedules/spread.ts",
+      "original": "  if (convention !== 'fullMonth')\n    refuse(\n      'SPREAD_CONVENTION_UNSUPPORTED',\n      `disposal",
+      "replacement": "  if (false)\n    refuse(\n      'SPREAD_CONVENTION_UNSUPPORTED',\n      `disposal",
+      "test": {
+        "files": ["test/unit/schedule-spread.test.ts"],
+        "namePattern": "^disposal under actual days"
+      },
+      "kills": [
+        {
+          "file": "test/unit/schedule-spread.test.ts",
+          "name": "disposal under actual days is refused, never cut by whole months",
+          "expected": "must refuse with SPREAD_CONVENTION_UNSUPPORTED"
+        }
+      ]
+    },
+    {
+      "name": "declining-switch-removed",
+      "claim": "With switchToStraightLine the rest is equal periods from the first month straight line exceeds the declining amount (claim 7): without the switch month 25 stays declining at 122.50 instead of 136.11.",
+      "file": "packages/domain/src/schedules/spread.ts",
+      "original": "        input.switchToStraightLine &&\n",
+      "replacement": "        false &&\n",
+      "test": {
+        "files": ["test/unit/schedule-spread.test.ts"],
+        "namePattern": "^declining balance switches"
+      },
+      "kills": [
+        {
+          "file": "test/unit/schedule-spread.test.ts",
+          "name": "declining balance switches to straight line when that is larger",
+          "expected": "4,900.00 over 36: 136.11"
+        }
+      ]
+    },
+    {
+      "name": "declining-switch-on-equality",
+      "claim": "The switch happens only when straight line EXCEEDS the declining amount (review finding 4): switching on equality changes month 40 of 7.56 over 57 months at 0.79 from 0.04 to 0.03.",
+      "file": "packages/domain/src/schedules/spread.ts",
+      "original": "        remaining > (cumulative - previous) * remainingMonths",
+      "replacement": "        remaining >= (cumulative - previous) * remainingMonths",
+      "test": {
+        "files": ["test/unit/schedule-spread.test.ts"],
+        "namePattern": "^declining balance does not switch"
+      },
+      "kills": [
+        {
+          "file": "test/unit/schedule-spread.test.ts",
+          "name": "declining balance does not switch when straight line only equals the declining amount",
+          "expected": "equality must not switch"
+        }
+      ]
+    },
+    {
+      "name": "equal-periods-per-line-floor",
+      "claim": "Design control C2: equal periods floor the cumulative, not each line; flooring each line makes 100.00 over 3 sum to 99.99.",
+      "file": "packages/domain/src/schedules/spread.ts",
+      "original": "    floorCumulatives(input.totalMinor, numerators, BigInt(input.periods)),",
+      "replacement": "    numerators.map((k) => (input.totalMinor / BigInt(input.periods)) * k),",
+      "test": {
+        "files": ["test/unit/schedule-spread.test.ts"],
+        "namePattern": "^C2:"
+      },
+      "kills": [
+        {
+          "file": "test/unit/schedule-spread.test.ts",
+          "name": "C2: equal periods of 100.00 over 3 months sum to 100.00 (33.33, 33.33, 33.34)",
+          "expected": "must be exactly 100\\.00"
+        }
+      ]
+    },
+    {
+      "name": "dispatch-declining-to-straight",
+      "claim": "spreadSchedule sends each method to its own calculation (review finding 3): routing decliningBalance to straight line changes every amount.",
+      "file": "packages/domain/src/schedules/spread.ts",
+      "original": "      return spreadDecliningBalance(input);",
+      "replacement": "      return spreadStraightLine({ ...input, convention: 'fullMonth' });",
+      "test": {
+        "files": ["test/unit/schedule-spread.test.ts"],
+        "namePattern": "^spreadSchedule dispatches"
+      },
+      "kills": [
+        {
+          "file": "test/unit/schedule-spread.test.ts",
+          "name": "spreadSchedule dispatches each method to its own calculation",
+          "expected": "decliningBalance arm"
+        }
+      ]
+    },
+    {
+      "name": "release-date-order-removed",
+      "claim": "Releases must be passed in the order they happened (claim 8, review finding 5): without the check an earlier release after a later one is accepted.",
+      "file": "packages/domain/src/schedules/spread.ts",
+      "original": "    if (day < lastDay)\n",
+      "replacement": "    if (false)\n",
+      "test": {
+        "files": ["test/unit/schedule-spread.test.ts"],
+        "namePattern": "^negative and zero inputs"
+      },
+      "kills": [
+        {
+          "file": "test/unit/schedule-spread.test.ts",
+          "name": "negative and zero inputs are refused by name",
+          "expected": "must refuse with SPREAD_DATES_NOT_INCREASING"
+        }
+      ]
+    },
+    {
+      "name": "manual-same-day-accepted",
+      "claim": "Manual lines must be on strictly later days (claim 8, review finding 5): relaxing <= to < accepts two lines on the same day.",
+      "file": "packages/domain/src/schedules/spread.ts",
+      "original": "    if (day <= lastDay)\n",
+      "replacement": "    if (day < lastDay)\n",
+      "test": {
+        "files": ["test/unit/schedule-spread.test.ts"],
+        "namePattern": "^negative and zero inputs"
+      },
+      "kills": [
+        {
+          "file": "test/unit/schedule-spread.test.ts",
+          "name": "negative and zero inputs are refused by name",
+          "expected": "must refuse with SPREAD_DATES_NOT_INCREASING"
+        }
+      ]
     }
   ]
 }

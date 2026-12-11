@@ -14,6 +14,7 @@
 
 export type ScheduleSpreadRefusalCode =
   | 'SPREAD_TOTAL_NEGATIVE'
+  | 'SPREAD_AMOUNT_NOT_MINOR_UNITS'
   | 'SPREAD_TOTAL_ZERO'
   | 'SPREAD_PERIODS_NOT_POSITIVE'
   | 'SPREAD_PERIODS_TOO_MANY'
@@ -170,7 +171,10 @@ export function fullMonthGrid(start: string, periods: number): string[] {
 
 function checkTotal(total: bigint, label = 'total'): void {
   if (typeof total !== 'bigint')
-    refuse('SPREAD_TOTAL_NEGATIVE', `${label} must be integer minor units`);
+    refuse(
+      'SPREAD_AMOUNT_NOT_MINOR_UNITS',
+      `${label} must be integer minor units`,
+    );
   if (total < 0n) refuse('SPREAD_TOTAL_NEGATIVE', `${label} is negative`);
   if (total === 0n) refuse('SPREAD_TOTAL_ZERO', `${label} is zero`);
 }
@@ -184,8 +188,12 @@ function checkPeriods(periods: number): void {
 
 function checkDepreciable(cost: bigint, salvage: bigint): bigint {
   checkTotal(cost, 'cost');
-  if (typeof salvage !== 'bigint' || salvage < 0n)
-    refuse('SPREAD_SALVAGE_NEGATIVE', 'salvage is negative');
+  if (typeof salvage !== 'bigint')
+    refuse(
+      'SPREAD_AMOUNT_NOT_MINOR_UNITS',
+      'salvage must be integer minor units',
+    );
+  if (salvage < 0n) refuse('SPREAD_SALVAGE_NEGATIVE', 'salvage is negative');
   if (salvage >= cost)
     refuse('SPREAD_SALVAGE_NOT_BELOW_COST', 'salvage must be below cost');
   return cost - salvage;
@@ -446,7 +454,12 @@ export function spreadManual(input: {
   let cumulative = 0n;
   let lastDay = -Infinity;
   const cumulatives = input.lines.map((line, index) => {
-    if (typeof line.amountMinor !== 'bigint' || line.amountMinor < 0n)
+    if (typeof line.amountMinor !== 'bigint')
+      refuse(
+        'SPREAD_AMOUNT_NOT_MINOR_UNITS',
+        `line ${index + 1} must be integer minor units`,
+      );
+    if (line.amountMinor < 0n)
       refuse('SPREAD_AMOUNT_NEGATIVE', `line ${index + 1} is negative`);
     const day = dayNumber(parseCivil(line.through, 'through'));
     if (day <= lastDay)
@@ -466,11 +479,19 @@ export function spreadManual(input: {
 /**
  * Full-month convention at disposal: the month of disposal counts none, so
  * the lines that stand are those through a day before the disposal month.
+ * Any other convention is refused: cutting an actual-days schedule at a
+ * month boundary would silently drop the days before the disposal day.
  */
 export function linesBeforeDisposal(
   lines: readonly SpreadLine[],
   disposal: string,
+  convention: DepreciationConvention,
 ): SpreadLine[] {
+  if (convention !== 'fullMonth')
+    refuse(
+      'SPREAD_CONVENTION_UNSUPPORTED',
+      `disposal is cut by whole months only, not ${String(convention)}`,
+    );
   const d = parseCivil(disposal, 'disposal');
   const monthStart = dayNumber({ y: d.y, m: d.m, d: 1 });
   return lines.filter(

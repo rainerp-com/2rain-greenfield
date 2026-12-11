@@ -161,3 +161,24 @@ export function oracleDecliningBalance(input: {
   }
   return out.map((cumulative, i) => ({ through: throughs[i]!, cumulative }));
 }
+
+/** Releases (design §2.3): the cumulative is floor(T x released so far / q). */
+export function oracleReleases(
+  total: bigint,
+  denominator: bigint,
+  releases: readonly { through: string; numerator: bigint }[],
+): OracleLine[] {
+  let released = q(0);
+  return releases.map((release) => {
+    released = released.plus(q(release.numerator, denominator));
+    return {
+      through: release.through,
+      cumulative: q(total).times(released).floor(),
+    };
+  });
+}
+
+/** A civil date `days` after `date` (Date.UTC arithmetic). */
+export function oracleAddDays(date: string, days: number): string {
+  return iso(utc(date) + days);
+}

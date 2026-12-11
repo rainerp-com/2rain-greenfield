@@ -19,9 +19,11 @@ import {
 } from '../../packages/domain/src/schedules/spread.js';
 import {
   Q,
+  oracleAddDays,
   oracleDaily,
   oracleDecliningBalance,
   oracleEqualPeriods,
+  oracleReleases,
 } from '../helpers/schedule-spread-oracle.js';
 
 const cents = (lines: readonly SpreadLine[]) =>
@@ -207,13 +209,32 @@ test('golden C: full-month disposal after 10 months leaves 2,777.77 and a 777.77
     inService: '2027-01-01',
     convention: 'fullMonth',
   });
-  const standing = linesBeforeDisposal(lines, '2027-11-20');
+  const standing = linesBeforeDisposal(lines, '2027-11-20', 'fullMonth');
   assert.equal(standing.length, 10, 'the disposal month counts none');
   const accumulated = sum(cents(standing));
   assert.equal(accumulated, 277777n, 'accumulated must be 2,777.77');
   assert.equal(800000n - (1000000n - accumulated), 77777n, 'gain 777.77');
-  assert.equal(linesBeforeDisposal(lines, '2027-11-01').length, 10);
-  assert.equal(linesBeforeDisposal(lines, '2027-10-31').length, 9);
+  assert.equal(
+    linesBeforeDisposal(lines, '2027-11-01', 'fullMonth').length,
+    10,
+  );
+  assert.equal(linesBeforeDisposal(lines, '2027-10-31', 'fullMonth').length, 9);
+});
+
+// Review finding 1: a month cut of an actual-days schedule would drop the days
+// before the disposal day (10,000.00 / 36 from 2027-01-15, disposed 2027-11-20:
+// 2,645.98 instead of 2,819.34). Only the full-month cut is defined.
+test('disposal under actual days is refused, never cut by whole months', () => {
+  const lines = spreadStraightLine({
+    costMinor: 1000000n,
+    salvageMinor: 0n,
+    lifeMonths: 36,
+    inService: '2027-01-15',
+    convention: 'actualDays',
+  });
+  refuses('SPREAD_CONVENTION_UNSUPPORTED', () =>
+    linesBeforeDisposal(lines, '2027-11-20', 'actualDays'),
+  );
 });
 
 test('declining balance (ruled): yearly rate x opening value / 12, the Recommended formula', () => {
@@ -281,6 +302,33 @@ test('declining balance switches to straight line when that is larger', () => {
     assert.ok(amount === 13611n || amount === 13612n);
 });
 
+// Review finding 4: at month 39 straight line over the rest (57 over 19 = 3)
+// EQUALS the declining amount (3), so it does not switch; month 40 is the
+// declining 0.04, where switching on equality would give 0.03.
+test('declining balance does not switch when straight line only equals the declining amount', () => {
+  const lines = spreadDecliningBalance({
+    costMinor: 756n,
+    salvageMinor: 0n,
+    lifeMonths: 57,
+    inService: '2027-01-01',
+    yearlyRate: '0.79',
+    formula: 'monthlyCompound',
+    switchToStraightLine: true,
+  });
+  assert.equal(lines[37]!.cumulativeMinor, 699n, 'before month 39: 6.99');
+  assert.equal(
+    lines[38]!.amountMinor,
+    3n,
+    'month 39: 57 over 19 = 3 = declining',
+  );
+  assert.deepEqual(
+    [lines[39]!.amountMinor, lines[39]!.cumulativeMinor],
+    [4n, 706n],
+    'equality must not switch: month 40 stays declining at 0.04',
+  );
+  assert.equal(lines[56]!.cumulativeMinor, 756n);
+});
+
 test('declining balance never crosses salvage', () => {
   const lines = spreadDecliningBalance({
     costMinor: 1000000n,
@@ -332,19 +380,98 @@ test('manual amounts must sum exactly to the total', () => {
     lines.map((l) => l.cumulativeMinor),
     [2500n, 2500n, 10000n],
   );
+});
+
+// Design control C2: equal periods of 100.00 over 3 must sum to 100.00.
+test('C2: equal periods of 100.00 over 3 months sum to 100.00 (33.33, 33.33, 33.34)', () => {
+  const lines = spreadEqualPeriods({
+    totalMinor: 10000n,
+    start: '2027-01-31',
+    periods: 3,
+  });
+  assert.equal(sum(cents(lines)), 10000n, 'C2: Σ must be exactly 100.00');
   assert.deepEqual(
-    spreadSchedule({
-      method: 'equalPeriods',
-      totalMinor: 10000n,
-      start: '2027-01-31',
-      periods: 3,
-    }).map((l) => [l.through, l.amountMinor]),
+    lines.map((l) => [l.through, l.amountMinor]),
     [
       ['2027-01-31', 3333n],
       ['2027-02-28', 3333n],
       ['2027-03-31', 3334n],
     ],
     'CAD 100.00 over 3 months: 33.33, 33.33, 33.34',
+  );
+});
+
+// Review finding 3: every arm of the dispatch equals the direct call.
+test('spreadSchedule dispatches each method to its own calculation', () => {
+  const daily = {
+    totalMinor: 120000n,
+    start: '2027-01-15',
+    endExclusive: '2028-01-15',
+  };
+  const equal = { totalMinor: 10000n, start: '2027-01-31', periods: 3 };
+  const straight = {
+    costMinor: 1000000n,
+    salvageMinor: 0n,
+    lifeMonths: 36,
+    inService: '2027-01-15',
+    convention: 'actualDays' as const,
+  };
+  const declining = {
+    costMinor: 1000000n,
+    salvageMinor: 0n,
+    lifeMonths: 60,
+    inService: '2027-01-01',
+    yearlyRate: '0.30',
+    formula: 'monthlyCompound' as const,
+    switchToStraightLine: true,
+  };
+  const releases = {
+    totalMinor: 100000n,
+    denominator: 1000n,
+    releases: [
+      { through: '2027-02-10', numerator: 333n },
+      { through: '2027-03-05', numerator: 667n },
+    ],
+  };
+  const manual = {
+    totalMinor: 100n,
+    lines: [
+      { through: '2027-01-31', amountMinor: 30n },
+      { through: '2027-02-28', amountMinor: 70n },
+    ],
+  };
+  assert.deepEqual(
+    spreadSchedule({ method: 'daily', ...daily }),
+    spreadDaily(daily),
+    'daily arm',
+  );
+  assert.deepEqual(
+    spreadSchedule({ method: 'equalPeriods', ...equal }),
+    spreadEqualPeriods(equal),
+    'equalPeriods arm',
+  );
+  assert.deepEqual(
+    spreadSchedule({ method: 'straightLine', ...straight }),
+    spreadStraightLine(straight),
+    'straightLine arm',
+  );
+  assert.deepEqual(
+    spreadSchedule({ method: 'decliningBalance', ...declining }),
+    spreadDecliningBalance(declining),
+    'decliningBalance arm',
+  );
+  assert.deepEqual(
+    spreadSchedule({ method: 'releases', ...releases }),
+    spreadReleases(releases),
+    'releases arm',
+  );
+  assert.deepEqual(
+    spreadSchedule({ method: 'manual', ...manual }),
+    spreadManual(manual),
+    'manual arm',
+  );
+  refuses('SPREAD_CONVENTION_UNSUPPORTED', () =>
+    spreadSchedule({ method: 'nope' } as never),
   );
 });
 
@@ -443,6 +570,37 @@ test('negative and zero inputs are refused by name', () => {
       ],
     }),
   );
+  refuses('SPREAD_DATES_NOT_INCREASING', () =>
+    spreadManual({
+      totalMinor: 100n,
+      lines: [
+        { through: '2027-01-31', amountMinor: 50n },
+        { through: '2027-01-31', amountMinor: 50n },
+      ],
+    }),
+  );
+  refuses('SPREAD_DATES_NOT_INCREASING', () =>
+    spreadReleases({
+      totalMinor: 100n,
+      denominator: 10n,
+      releases: [
+        { through: '2027-02-28', numerator: 5n },
+        { through: '2027-01-31', numerator: 5n },
+      ],
+    }),
+  );
+  refuses('SPREAD_AMOUNT_NOT_MINOR_UNITS', () =>
+    equalPeriodAmounts(100 as unknown as bigint, 3),
+  );
+  refuses('SPREAD_AMOUNT_NOT_MINOR_UNITS', () =>
+    spreadStraightLine({ ...sl, salvageMinor: 0 as unknown as bigint }),
+  );
+  refuses('SPREAD_AMOUNT_NOT_MINOR_UNITS', () =>
+    spreadManual({
+      totalMinor: 100n,
+      lines: [{ through: '2027-01-31', amountMinor: 100 as unknown as bigint }],
+    }),
+  );
   refuses('SPREAD_RELEASE_NOT_POSITIVE', () =>
     spreadReleases({
       totalMinor: 100n,
@@ -487,17 +645,19 @@ test('property: equal periods, every line floor(T/n) or floor(T/n)+1, cumulative
 
 test('property: daily over random ranges equals the rational oracle and sums to T', () => {
   const r = prng(93);
+  let compared = 0;
   for (let i = 0; i < 400; i += 1) {
     const total = bigTotal(r);
     const start = randomDate(r);
-    const end = randomDate(r);
-    if (end <= start) continue;
-    if (Number(end.slice(0, 4)) - Number(start.slice(0, 4)) > 99) continue;
+    // The end is drawn after the start, within 99 years (at most 1,189 lines).
+    const end = oracleAddDays(start, int(r, 1, r() < 0.5 ? 800 : 36159));
     const lines = spreadDaily({ totalMinor: total, start, endExclusive: end });
     assert.equal(sum(cents(lines)), total);
     assert.ok(cents(lines).every((amount) => amount >= 0n));
     assertMatchesOracle(lines, oracleDaily(total, start, end), 'daily');
+    compared += 1;
   }
+  assert.equal(compared, 400, 'every daily case must reach the oracle');
 });
 
 test('property: declining balance equals the rational oracle, stays above salvage and ends on it', () => {
@@ -539,20 +699,30 @@ test('property: declining balance equals the rational oracle, stays above salvag
   }
 });
 
-test('property: releases never lose or double a cent', () => {
+test('property: releases equal the rational oracle and never lose or double a cent', () => {
   const r = prng(11);
+  let compared = 0;
   for (let i = 0; i < 300; i += 1) {
     const total = bigTotal(r);
     const denominator = BigInt(int(r, 1, 1000));
     const releases: { through: string; numerator: bigint }[] = [];
     let left = denominator;
+    let through = randomDate(r);
     while (left > 0n) {
       const take = BigInt(int(r, 1, Number(left)));
-      releases.push({ through: '2027-01-31', numerator: take });
+      releases.push({ through, numerator: take });
       left -= take;
+      through = oracleAddDays(through, int(r, 0, 40));
     }
     const lines = spreadReleases({ totalMinor: total, denominator, releases });
     assert.equal(sum(cents(lines)), total);
     assert.ok(cents(lines).every((amount) => amount >= 0n));
+    assertMatchesOracle(
+      lines,
+      oracleReleases(total, denominator, releases),
+      'releases',
+    );
+    compared += 1;
   }
+  assert.equal(compared, 300, 'every release case must reach the oracle');
 });
