@@ -1619,6 +1619,12 @@
       "table": "progress_chain_releases",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "boundary_lock_events",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
     }
   ]
 }

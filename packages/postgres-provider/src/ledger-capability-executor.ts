@@ -40,6 +40,11 @@ export const LEDGER_ACCOUNT_PUT_CAPABILITY =
   'northstar.ledger:capability.ledger_account_put';
 export const LEDGER_CHART_SETUP_CAPABILITY =
   'northstar.ledger:capability.ledger_chart_setup';
+/** Close and reopen the books (CLOSE-1), each under its own permission. */
+export const LEDGER_BOOKS_CLOSE_CAPABILITY =
+  'northstar.ledger:capability.ledger_books_close';
+export const LEDGER_BOOKS_REOPEN_CAPABILITY =
+  'northstar.ledger:capability.ledger_books_reopen';
 /** The post of a staged document (DOCUMENT-POSTING slice 1). */
 export const LEDGER_GENERAL_LEDGER_CAPABILITY =
   'northstar.ledger:capability.general_ledger';
@@ -57,6 +62,19 @@ export const LEDGER_GENERAL_LEDGER_CAPABILITY =
 export const LEDGER_BOOKS_CONFIGURE_GRANT = Object.freeze({
   action: 'configure',
   permissionId: 'northstar.ledger:permission.books_configure',
+  resourceId: 'northstar.ledger:capability.books',
+} as const satisfies CurrentPolicyPermissionBinding);
+
+/** books_close: Close (and Close year); books_reopen: Reopen (CLOSE-1). */
+export const LEDGER_BOOKS_CLOSE_GRANT = Object.freeze({
+  action: 'close',
+  permissionId: 'northstar.ledger:permission.books_close',
+  resourceId: 'northstar.ledger:capability.books',
+} as const satisfies CurrentPolicyPermissionBinding);
+
+export const LEDGER_BOOKS_REOPEN_GRANT = Object.freeze({
+  action: 'reopen',
+  permissionId: 'northstar.ledger:permission.books_reopen',
   resourceId: 'northstar.ledger:capability.books',
 } as const satisfies CurrentPolicyPermissionBinding);
 
@@ -130,6 +148,34 @@ const CHART_SETUP: LedgerAction = Object.freeze({
   apply: 'platform.ledger_apply_chart_setup',
   argumentKeys: Object.freeze(['starter', 'version', 'jurisdiction']),
   engineGrants: Object.freeze([LEDGER_BOOKS_CONFIGURE_GRANT]),
+  target: 'company',
+});
+
+/**
+ * Close reads the posting coverage under the journal read grant, so a role
+ * granted Close receives both; Reopen checks nothing it must read.
+ */
+const BOOKS_CLOSE: LedgerAction = Object.freeze({
+  capabilityId: LEDGER_BOOKS_CLOSE_CAPABILITY,
+  apply: 'platform.ledger_apply_books_close',
+  argumentKeys: Object.freeze([
+    'date',
+    'expectedPrior',
+    'span',
+    'acknowledged',
+  ]),
+  engineGrants: Object.freeze([
+    LEDGER_BOOKS_CLOSE_GRANT,
+    LEDGER_JOURNAL_READ_GRANT,
+  ]),
+  target: 'company',
+});
+
+const BOOKS_REOPEN: LedgerAction = Object.freeze({
+  capabilityId: LEDGER_BOOKS_REOPEN_CAPABILITY,
+  apply: 'platform.ledger_apply_books_reopen',
+  argumentKeys: Object.freeze(['date', 'expectedPrior', 'reason']),
+  engineGrants: Object.freeze([LEDGER_BOOKS_REOPEN_GRANT]),
   target: 'company',
 });
 
@@ -555,5 +601,7 @@ export const LEDGER_CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOp
     ledgerFactory(ACCOUNT_PUT),
     ledgerFactory(MAP_PUT),
     ledgerFactory(CHART_SETUP),
+    ledgerFactory(BOOKS_CLOSE),
+    ledgerFactory(BOOKS_REOPEN),
     ledgerFactory(DOCUMENT_POST),
   ]);

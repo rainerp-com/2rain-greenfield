@@ -60,6 +60,7 @@ import {
 } from '../helpers/postgres.js';
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
 import { withoutCapabilityMoves } from '../helpers/without-capability-moves.js';
+import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 
 type DecisionAccount = Parameters<Parameters<typeof withDecisionAccount>[3]>[0];
 const PRECEDING_READER = 'b3b23c0ccf2c637c86d1d32c068e31a8a893ea2d';
@@ -1637,7 +1638,8 @@ test('hosted card collection settles a declared invoice', async () => {
               ),
               'capture day change escaped review',
             );
-            await pool.query(
+            await setClosedThroughAsOwner(
+              pool,
               'UPDATE platform.ledger_companies SET closed_through=(SELECT posting_day FROM platform.card_collections WHERE occurrence=$1) WHERE (tenant_id,environment_id,company_id)=($2,$3,$4)',
               [midnight.id, tenant, environment, COMPANY],
             );
@@ -1657,13 +1659,15 @@ test('hosted card collection settles a declared invoice', async () => {
               ).rows[0].fresh,
               true,
             );
-            await pool.query(
+            await setClosedThroughAsOwner(
+              pool,
               'UPDATE platform.ledger_companies SET closed_through=NULL WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)',
               [tenant, environment, COMPANY],
             );
             const closed = await sent();
             const closedCapture = await incoming(closed.event);
-            await pool.query(
+            await setClosedThroughAsOwner(
+              pool,
               'UPDATE platform.ledger_companies SET closed_through=(SELECT posting_day FROM platform.card_collections WHERE occurrence=$1) WHERE (tenant_id,environment_id,company_id)=($2,$3,$4)',
               [closed.id, tenant, environment, COMPANY],
             );
@@ -1688,7 +1692,8 @@ test('hosted card collection settles a declared invoice', async () => {
               ).rows[0].n,
               0,
             );
-            await pool.query(
+            await setClosedThroughAsOwner(
+              pool,
               'UPDATE platform.ledger_companies SET closed_through=NULL WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)',
               [tenant, environment, COMPANY],
             );

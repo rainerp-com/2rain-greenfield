@@ -23,6 +23,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 
 test(
   'G12 untaxed receivable issue and void',
@@ -377,7 +378,8 @@ test(
               const doc = await draft('receipt', [['5', null]]);
               await ok(doc.issue('5'));
               const zero = await draft('receipt', [['0', null]]);
-              await pool.query(
+              await setClosedThroughAsOwner(
+                pool,
                 "UPDATE platform.ledger_companies SET closed_through='2099-12-31' WHERE company_id=$1",
                 [COMPANY],
               );
@@ -396,7 +398,8 @@ test(
                   [],
                 );
               } finally {
-                await pool.query(
+                await setClosedThroughAsOwner(
+                  pool,
                   'UPDATE platform.ledger_companies SET closed_through=NULL WHERE company_id=$1',
                   [COMPANY],
                 );
