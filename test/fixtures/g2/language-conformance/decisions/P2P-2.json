@@ -1,0 +1,11 @@
+{
+  "packet": "P2P-2",
+  "rationale": {
+    "unobserved": "Chained progress caps (cap.kind link with reduceLinkIds) and reduce links bind on the sales and fabricator chain fixtures (test/fixtures/progress-chain.ts). First-party Purchasing adopts them in P2P-11."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.progressLinks[].kind",
+    "authoredLanguage:$.progressLinks[].kind.$presence",
+    "authoredLanguage:$.progressMeasures[].cap.reduceLinkIds.$presence"
+  ]
+}
