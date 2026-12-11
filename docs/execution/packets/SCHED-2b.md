@@ -48,7 +48,13 @@ Design: `docs/design-notes/SCHEDULER-SHARED.md` §5-§6 (`origin/packet/SCHEDULE
 `a31-overlap` · `a14-retry-key` · `retry-bound` · `item13-transient` · `item13-code` · `wall-own` · `wall-history`.
 
 ## Gates (local, Node 22.23.5, PostgreSQL 16 via the sandbox recipe)
-GATES_PLACEHOLDER
+- typecheck, eslint, prettier: green. `test:unit` **1834/1834** (schedule-work 16, +5 here). `check:language-coverage` PASS.
+- `test/postgres/schedule-lifecycle.test.ts` 14/14 (~3 s locally; tag 60 s on shard 68: 300 -> 360 of 480);
+  `schedule-store` 21/21 and `schedule-inbox` 14/14 unchanged and green.
+- Controls on the pushed commit: SCHED-2b 15/15, SCHED-2a 24/24 (8 repointed to 0149), SCHED-4a 19/19; all restored.
+- `node scripts/regen-shared.mjs`: CLASSIFIED 827 -> 839, tables 250 -> 251. Schema snapshot regenerated on a C-locale
+  cluster (`check:schema` PASS, 149 migrations); fresh-tenant replay snapshot regenerated, identical.
+- Full CI: not run (rides a train). No PR. Local unit runs need full git history (`git fetch --unshallow`).
 
 ## Test it yourself
 1. `node --import tsx --test test/unit/schedule-work.test.ts` (seconds): missed runs are listed in order, a long gap is
@@ -62,4 +68,6 @@ GATES_PLACEHOLDER
 - SCHED-3a registers the worker; SCHED-5 shows `scheduleMissedWords`, history, retry and the catch-up setting.
 - Fairness across tenants in one pass (2a filed) still open.
 
-RECORD_CLAIM_PLACEHOLDER
+```record-claim
+{"schemaVersion":"northstar.record-claim/v1","packet":"SCHED-2b","base":"817a998dc42143eebd709e5e78ba1d12f778139a","head":"caf0bd3e3c74edec98793c2d4e49d3ee34368700","changedPaths":["db/migrations/0149_schedule_lifecycle.sql","db/schema.snapshot.json","docs/execution/packets/SCHED-2b.md","packages/postgres-provider/src/schedules.ts","packages/runtime/src/schedule-work.ts","test/architecture/expected-red-live-target.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/SCHED-2a.expected-red.json","test/evidence/SCHED-2b.expected-red.json","test/postgres/schedule-lifecycle.test.ts","test/unit/schedule-work.test.ts"],"symbols":[{"path":"packages/runtime/src/schedule-work.ts","name":"scheduleCatchUp"},{"path":"packages/runtime/src/schedule-work.ts","name":"scheduleOccurrencesThrough"},{"path":"packages/runtime/src/schedule-work.ts","name":"isScheduleRefusal"},{"path":"packages/runtime/src/schedule-work.ts","name":"scheduleKindPolicy"},{"path":"packages/runtime/src/schedule-work.ts","name":"scheduleMissedWords"},{"path":"packages/postgres-provider/src/schedules.ts","name":"PostgresSchedules"},{"path":"packages/postgres-provider/src/schedules.ts","name":"postgresScheduleWorkPort"}]}
+```
