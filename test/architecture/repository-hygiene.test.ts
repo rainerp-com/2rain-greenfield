@@ -144,6 +144,8 @@ const suiteDefinitions = [
       'test/unit/remerge-packet.test.ts',
       'test/unit/reminder-deadline.test.ts',
       'test/unit/rental-customize-discovery.test.ts',
+      'test/unit/report-authorization.test.ts',
+      'test/unit/report-field-bindings.test.ts',
       'test/unit/request-work-meter.test.ts',
       'test/unit/resolved-values.test.ts',
       'test/unit/rollups-nested.test.ts',

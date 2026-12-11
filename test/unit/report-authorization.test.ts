@@ -1,0 +1,641 @@
+// RB-3a: a person never sees a row or field their role cannot open, in any
+// report, export, listing, card or AI read path. The gateway's one report
+// authorization (`authorizeReportBody`) is driven here through issued views
+// with a scripted live policy and a recording executor: a withheld report
+// never reaches the executor, so no row, field or file can leave.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  AuthenticatedRequestEntryAdapter,
+  type AuthenticatedIdentity,
+} from '../../packages/runtime/src/request-context.js';
+import {
+  AuthenticatedRequestRuntimeEntryAdapter,
+  CURRENT_POLICY_DECISION_VERSION,
+  REQUEST_RUNTIME_PROJECTION_FAMILIES,
+  type CurrentPolicyDecisionRequest,
+  type CurrentPolicyGateway,
+  type ImmutableJsonValue,
+  type LoadedRequestRuntimeDefinition,
+  type RequestRuntimeDefinitionLoader,
+  type RequestRuntimeProjectionFamily,
+  type RuntimeProjection,
+  type RequestRuntimeView,
+} from '../../packages/runtime/src/request-runtime-view.js';
+import {
+  NoSuchRegisteredQueryError,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  SemanticQueryGateway,
+  type GroupedExecution,
+  type SemanticQueryExecutor,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
+import type {
+  ReportRequest,
+  ReportResult,
+} from '../../packages/runtime/src/declared-report.js';
+import {
+  REPORT_EXPORT_PERMISSION,
+  reportColumnPermission,
+} from '../../packages/canonical-model/src/declared-report.js';
+import {
+  ReportGrantMissingError,
+  reportBodyFields,
+  restrictedLinksSupported,
+} from '../../packages/runtime/src/report-authorization.js';
+
+const tenantId = 'c1000000-0000-4000-8000-000000000001';
+const environmentId = 'c2000000-0000-4000-8000-000000000002';
+const principalId = 'c3000000-0000-4000-8000-000000000003';
+const company = 'c6000000-0000-4000-8000-000000000006';
+const ns = 'northstar.app:';
+const F = (local: string) => ns + 'field.t_' + local;
+const SITE = ns + 'relation.t_bill_site';
+const LIST = ns + 'query.t_bill_list';
+const LIST_READ = ns + 'permission.t_bill_read';
+const SITE_LIST = ns + 'query.t_site_list';
+const SITE_READ = ns + 'permission.t_site_read';
+const REPORT = ns + 'query.custom_report_t_bills';
+const MARGIN = F('margin');
+const SALARY = F('salary');
+const STATUS = F('status');
+const SITE_NAME = F('site_name');
+const SITE_AREA = F('site_area');
+
+const listQuery = (
+  queryId: string,
+  permissionId: string,
+  entity: string,
+  fields: string[],
+) => ({
+  filter: {
+    kind: 'booleanPredicate',
+    schemaVersion: 'v0-experimental',
+    value: true,
+  },
+  lifecycle: 'active',
+  maximumResultCount: 10_000,
+  permissionId,
+  queryId,
+  queryType: 'list',
+  selections: fields.map((fieldId, i) => ({
+    fieldId,
+    orderKey: i,
+    selectionId: queryId + '.' + i,
+  })),
+  sourceEntityId: entity,
+  tier: 'q0',
+});
+
+const operand = (fieldId: string, type: string, via?: string[]) => ({
+  fieldId,
+  type,
+  presence: 'optional',
+  classification: 'internal',
+  ...(via && { via }),
+});
+
+type Body = Record<string, unknown> & { operands: Record<string, unknown>[] };
+
+/** A grouped report over Bills: Status rows, sum of Margin, filtered by
+ * Salary, optionally grouped by a linked Site. */
+function report(
+  options: {
+    version?: string;
+    siteGroup?: boolean;
+    siteFilter?: boolean;
+    /** A second measure that sums a Site field through the link. */
+    siteMeasure?: boolean;
+    operands?: (all: Record<string, unknown>[]) => Record<string, unknown>[];
+  } = {},
+) {
+  const siteDimension = {
+    kind: 'link',
+    via: [SITE],
+    fieldId: SITE_NAME,
+  };
+  const all = [
+    operand(MARGIN, 'decimal'),
+    operand(SALARY, 'decimal'),
+    operand(STATUS, 'choice'),
+    ...(options.siteGroup || options.siteFilter
+      ? [operand(SITE_NAME, 'text', [SITE])]
+      : []),
+    ...(options.siteMeasure ? [operand(SITE_AREA, 'decimal', [SITE])] : []),
+  ];
+  const siteMeasure = {
+    measureId: ns + 'measure.custom_site_area',
+    label: 'Site area',
+    operator: { kind: 'sum', fieldId: SITE_AREA, via: [SITE] },
+  };
+  const operands = options.operands ? options.operands(all) : all;
+  const body: Body = {
+    version: options.version ?? 'grouped-report/v3',
+    source: {
+      kind: 'generatedCollection',
+      grain: 'record',
+      listSurfaceId: ns + 'surface.t_bill_list',
+      queryId: LIST,
+      entityId: ns + 'entity.t_bill',
+      readPermissionId: LIST_READ,
+      scope: 'company',
+    },
+    dimensions: [
+      { kind: 'direct', fieldId: STATUS },
+      ...(options.siteGroup ? [siteDimension] : []),
+    ],
+    filters: [
+      { kind: 'equals', fieldId: SALARY },
+      ...(options.siteFilter
+        ? [{ kind: 'equals', fieldId: SITE_NAME, via: [SITE] }]
+        : []),
+    ],
+    measures: [
+      {
+        kind: 'inline',
+        measureId: ns + 'measure.custom_margin',
+        label: 'Margin',
+        operator: { kind: 'sum', fieldId: MARGIN },
+      },
+      ...(options.siteMeasure ? [{ kind: 'inline', ...siteMeasure }] : []),
+    ],
+    outputs: [{ kind: 'table' }, { kind: 'csv' }],
+    links:
+      options.siteGroup || options.siteFilter || options.siteMeasure
+        ? [
+            {
+              via: [SITE],
+              entityId: ns + 'entity.t_site',
+              listSurfaceId: ns + 'surface.t_site_list',
+              queryId: SITE_LIST,
+              readPermissionId: SITE_READ,
+              scope: 'company',
+              required: false,
+            },
+          ]
+        : [],
+    operands,
+  };
+  return {
+    queryId: REPORT,
+    tier: 'q1',
+    profile: 'northstar.grouped-aggregate/v1',
+    resultContract: 'northstar.grouped-result/v1',
+    surfaceId: ns + 'surface.custom_report_t_bills',
+    label: 'Bills',
+    revision: {
+      reportId: ns + 'report.custom_t_bills',
+      revisionId: 'd7000000-0000-4000-8000-000000000007',
+      body,
+    },
+    columns: operands.map((o) => ({
+      ...o,
+      columnName: String(o.fieldId).split('.').at(-1),
+      label: String(o.fieldId),
+    })),
+    accessPath: {
+      table: 't_bill',
+      index: 't_bill_report',
+      keys: ['tenant_id', 'environment_id', 'legal_entity_id', 'record_id'],
+    },
+    links: (body.links as { via: string[] }[]).map((l) => ({
+      via: l.via,
+      entityId: ns + 'entity.t_site',
+      queryId: SITE_LIST,
+      readPermissionId: SITE_READ,
+      required: false,
+      table: 't_site',
+      relationColumn: 'site_ref',
+      legalEntity: true,
+    })),
+    measures: [
+      {
+        measureId: ns + 'measure.custom_margin',
+        label: 'Margin',
+        operator: { kind: 'sum', fieldId: MARGIN },
+      },
+      ...(options.siteMeasure ? [siteMeasure] : []),
+    ],
+  };
+}
+
+class ScriptedPolicy implements CurrentPolicyGateway {
+  readonly denied = new Set<string>();
+  /** The live epoch a view is issued at, and the epoch decisions report. */
+  entryVersion = 'epoch-1';
+  decisionVersion = 'epoch-1';
+  /** A permission whose decision is answered at another epoch than the rest. */
+  readonly epochOf = new Map<string, string>();
+  readonly asked: string[] = [];
+  async readCurrentVersion() {
+    return Object.freeze({ policyVersion: this.entryVersion });
+  }
+  async authorize(request: CurrentPolicyDecisionRequest) {
+    this.asked.push(request.permissionId);
+    return Object.freeze({
+      decision: this.denied.has(request.permissionId)
+        ? ('DENY' as const)
+        : ('ALLOW' as const),
+      decisionVersion: CURRENT_POLICY_DECISION_VERSION,
+      policyVersion:
+        this.epochOf.get(request.permissionId) ?? this.decisionVersion,
+    });
+  }
+}
+
+const projection = <T extends RequestRuntimeProjectionFamily>(
+  familyId: T,
+  payloadSchemaVersion: string,
+  payload: ImmutableJsonValue,
+): RuntimeProjection<T> => ({
+  artifactRoot: 'b'.repeat(64),
+  familyId,
+  instanceId: `northstar.bootstrap:projection.${familyId.split('.').at(-1)}`,
+  payload,
+  payloadSchemaVersion,
+  semanticDigest: 'c'.repeat(64),
+});
+
+function world(registered: ReturnType<typeof report>) {
+  const policy = new ScriptedPolicy();
+  const executed: GroupedExecution[] = [];
+  const executor: SemanticQueryExecutor = {
+    async execute() {
+      throw new Error('a list read is not part of this fixture');
+    },
+    async executeGrouped(request) {
+      executed.push(request);
+      return {
+        kind: request.input.export ? 'csv' : 'page',
+        served: true,
+      } as unknown as ReportResult;
+    },
+  };
+  const loader: RequestRuntimeDefinitionLoader = {
+    async load(context): Promise<LoadedRequestRuntimeDefinition> {
+      const queryPayload = {
+        kind: 'queryCatalogPayload',
+        schemaVersion: 'northstar.query-catalog-payload/v0-provisional',
+        queries: [
+          listQuery(LIST, LIST_READ, ns + 'entity.t_bill', [
+            MARGIN,
+            SALARY,
+            STATUS,
+          ]),
+          listQuery(SITE_LIST, SITE_READ, ns + 'entity.t_site', [
+            SITE_NAME,
+            SITE_AREA,
+          ]),
+        ],
+        groupedReports: [registered],
+      } as unknown as ImmutableJsonValue;
+      return {
+        environmentId: context.environmentId,
+        pointer: {
+          fence: 7,
+          pointerId: 'c4000000-0000-4000-8000-000000000004',
+        },
+        projections: {
+          agent: projection(
+            REQUEST_RUNTIME_PROJECTION_FAMILIES.agent,
+            'northstar.agent-discovery-payload/v0-provisional',
+            {
+              kind: 'agentDiscoveryPayload',
+              operations: [],
+              queries: [],
+              schemaVersion: 'northstar.agent-discovery-payload/v0-provisional',
+              surfaces: [],
+              toolIds: ['erp_query'],
+            },
+          ),
+          catalog: projection(
+            REQUEST_RUNTIME_PROJECTION_FAMILIES.catalog,
+            'northstar.semantic-model-payload/v0-provisional',
+            {
+              constructs: [],
+              kind: 'semanticModelPayload',
+              schemaVersion: 'northstar.semantic-model-payload/v0-provisional',
+            },
+          ),
+          operation: projection(
+            REQUEST_RUNTIME_PROJECTION_FAMILIES.operation,
+            'northstar.operation-catalog-payload/v0-provisional',
+            {
+              kind: 'operationCatalogPayload',
+              operations: [],
+              schemaVersion:
+                'northstar.operation-catalog-payload/v0-provisional',
+            },
+          ),
+          query: projection(
+            REQUEST_RUNTIME_PROJECTION_FAMILIES.query,
+            'northstar.query-catalog-payload/v0-provisional',
+            queryPayload,
+          ),
+          surface: projection(
+            REQUEST_RUNTIME_PROJECTION_FAMILIES.surface,
+            'northstar.surface-manifest-payload/v0-provisional',
+            {
+              kind: 'surfaceManifestPayload',
+              schemaVersion:
+                'northstar.surface-manifest-payload/v0-provisional',
+              surfaces: [],
+            },
+          ),
+        },
+        release: {
+          contentHash: 'a'.repeat(64),
+          releaseId: 'c5000000-0000-4000-8000-000000000005',
+        },
+        tenantId: context.tenantId,
+      };
+    },
+  };
+  const identity: AuthenticatedIdentity = Object.freeze({
+    environmentId,
+    principalId,
+    tenantId,
+  });
+  const entry = new AuthenticatedRequestRuntimeEntryAdapter(
+    new AuthenticatedRequestEntryAdapter(async () => identity),
+    loader,
+    policy,
+  );
+  const gateway = new SemanticQueryGateway(policy, executor);
+  const as = <T>(work: (view: RequestRuntimeView) => Promise<T>) =>
+    entry.run({}, work);
+  const request = (extra: Partial<ReportRequest> = {}): ReportRequest => ({
+    queryId: REPORT,
+    company,
+    parameters: {},
+    pageSize: 50,
+    ...extra,
+  });
+  return {
+    policy,
+    executed,
+    gateway,
+    /** One page (or file) for the viewer, through the gateway's report path. */
+    run: (extra: Partial<ReportRequest> = {}) =>
+      as((view) => gateway.invokeGrouped(view, request(extra))),
+    /** What the report list and the export button read. */
+    listed: (exporting = false) =>
+      as((view) => gateway.previewReport(view, REPORT, company, exporting)),
+    as,
+  };
+}
+
+const served = (result: ReportResult) => result.kind !== 'unavailable';
+const EVERY_GRANT = 'a viewer with every grant was refused the report';
+
+test('RB-3a L1: a viewer without the report permission of a measured field never gets the report, its listing or its file', async () => {
+  const w = world(report());
+  assert.equal((await w.run()).kind, 'page', EVERY_GRANT);
+  assert.equal(await w.listed(), true);
+  w.policy.denied.add(reportColumnPermission(MARGIN));
+  assert.equal(
+    served(await w.run()),
+    false,
+    'a viewer without Margin was served the report',
+  );
+  assert.equal(
+    await w.listed(),
+    false,
+    'a viewer without Margin sees the report listed',
+  );
+  assert.equal(
+    served(await w.run({ export: { resultDigest: 'x'.repeat(64) } })),
+    false,
+    'a viewer without Margin downloaded the file',
+  );
+  assert.equal(w.executed.length, 1, 'a withheld run reached the executor');
+});
+
+test('RB-3a L2: a filter-only field is a dependency, even when a stored body omits it from its operand list', async () => {
+  const w = world(report());
+  w.policy.denied.add(reportColumnPermission(SALARY));
+  assert.equal(
+    served(await w.run()),
+    false,
+    'a viewer without Salary was served a report filtered by Salary',
+  );
+  // A stored body is data. Its choices, not its operand list, say what it reads.
+  const short = world(
+    report({ operands: (all) => all.filter((o) => o.fieldId !== SALARY) }),
+  );
+  short.policy.denied.add(reportColumnPermission(SALARY));
+  assert.equal(
+    served(await short.run()),
+    false,
+    'a body that omits its filter field from operands leaked the filter',
+  );
+  assert.equal(short.executed.length, 0);
+  assert.deepEqual(
+    reportBodyFields(
+      report({ operands: () => [] }) as never as Parameters<
+        typeof reportBodyFields
+      >[0],
+    ).map((f) => f.fieldId),
+    [MARGIN, SALARY, STATUS],
+  );
+});
+
+test('RB-3a L10: grants are live per page; a revocation or a moved epoch withholds the next page', async () => {
+  const w = world(report());
+  const first = await w.run();
+  assert.equal(first.kind, 'page', EVERY_GRANT);
+  w.policy.denied.add(reportColumnPermission(MARGIN));
+  assert.equal(
+    served(await w.run({ cursor: 'page-2' })),
+    false,
+    'page 2 was served after the field was revoked',
+  );
+  w.policy.denied.clear();
+  // The view was issued at epoch-1; a decision answered at epoch-2 is stale.
+  const moved = world(report());
+  moved.policy.decisionVersion = 'epoch-2';
+  assert.equal(
+    served(await moved.run({ cursor: 'page-2' })),
+    false,
+    'a page was served on a decision from another policy epoch',
+  );
+  assert.equal(w.executed.length, 1);
+  assert.equal(moved.executed.length, 0);
+});
+
+test('RB-3a export: the file needs the export grant on top of every field', async () => {
+  const w = world(report());
+  w.policy.denied.add(REPORT_EXPORT_PERMISSION);
+  assert.equal((await w.run()).kind, 'page', EVERY_GRANT);
+  assert.equal(
+    await w.listed(true),
+    false,
+    'a viewer without the export grant is offered the file',
+  );
+  assert.equal(
+    served(await w.run({ export: { resultDigest: 'x'.repeat(64) } })),
+    false,
+    'a viewer without the export grant downloaded the file',
+  );
+  assert.equal(w.executed.length, 1);
+});
+
+test('RB-3a v3 or later: a group-only hidden link is one Restricted group, never open', async () => {
+  for (const version of ['grouped-report/v3', 'grouped-report/v4']) {
+    const w = world(report({ version, siteGroup: true }));
+    w.policy.denied.add(SITE_READ);
+    const result = await w.run();
+    assert.equal(
+      result.kind,
+      'page',
+      version + ': a group-only hidden link must be Restricted, not withheld',
+    );
+    const plans = w.executed[0]!.linkFilterPlans;
+    assert.deepEqual(
+      plans,
+      [null],
+      version + ': the hidden link was joined open',
+    );
+  }
+  assert.equal(restrictedLinksSupported('grouped-report/v2'), false);
+  assert.equal(restrictedLinksSupported('grouped-report/v12'), true);
+  assert.equal(restrictedLinksSupported('grouped-report/v04'), false);
+});
+
+test('RB-3a: a hidden link that also supplies a filter withholds the whole report in v3 and later', async () => {
+  for (const version of ['grouped-report/v3', 'grouped-report/v4']) {
+    const w = world(report({ version, siteGroup: true, siteFilter: true }));
+    w.policy.denied.add(SITE_READ);
+    assert.equal(
+      served(await w.run()),
+      false,
+      version + ': a hidden link filtered the rows as a Restricted group',
+    );
+    assert.equal(w.executed.length, 0);
+  }
+});
+
+test('RB-3a card and AI paths: the list and aggregate readers never answer a report query ID', async () => {
+  // A Today card reads a list count or sum and the AI's erp_query reads
+  // registered queries; neither may reach report data around the report gate.
+  const w = world(report());
+  const request = {
+    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+    queryId: REPORT,
+    arguments: {},
+  } as const;
+  const reads = {
+    invoke: (view: RequestRuntimeView) => w.gateway.invoke(view, request),
+    invokeAggregate: (view: RequestRuntimeView) =>
+      w.gateway.invokeAggregate(view, request),
+  };
+  for (const [name, read] of Object.entries(reads))
+    await assert.rejects(
+      w.as(read as (view: RequestRuntimeView) => Promise<unknown>),
+      (error: unknown) => error instanceof NoSuchRegisteredQueryError,
+      name + ' answered a report query',
+    );
+  assert.equal(w.executed.length, 0);
+});
+
+// Fix round (review findings 1 and 4): each check inside the one authorization
+// has its own case, so removing any one of them reds a named test.
+
+test("RB-3a own grant: a viewer without the report's own grant gets no page, listing or file", async () => {
+  const w = world(report());
+  assert.equal((await w.run()).kind, 'page', EVERY_GRANT);
+  w.policy.denied.add(REPORT);
+  assert.equal(
+    served(await w.run()),
+    false,
+    "a viewer without the report's own grant was served the report",
+  );
+  assert.equal(
+    await w.listed(true),
+    false,
+    "a viewer without the report's own grant sees the report listed",
+  );
+  assert.equal(
+    served(await w.run({ export: { resultDigest: 'x'.repeat(64) } })),
+    false,
+    "a viewer without the report's own grant downloaded the file",
+  );
+  assert.equal(w.executed.length, 1);
+});
+
+test('RB-3a own grant required: a caller that passes no grant or null is refused by name', async () => {
+  const w = world(report());
+  const body = report() as never;
+  const authorize = (grant: unknown) =>
+    w.as((view) =>
+      w.gateway.authorizeReportBody(
+        view,
+        body,
+        company,
+        false,
+        grant as string,
+      ),
+    );
+  assert.ok(await authorize(REPORT), 'the released grant must authorize');
+  for (const grant of [null, undefined, ''])
+    await assert.rejects(
+      authorize(grant),
+      (error: unknown) => error instanceof ReportGrantMissingError,
+      "a caller without the report's own grant was not refused by name: " +
+        String(grant),
+    );
+  // The argument is required by type: omitting it or passing null does not compile.
+  const typeOnly = (view: RequestRuntimeView) => [
+    // @ts-expect-error the report's own grant is a required argument
+    w.gateway.authorizeReportBody(view, body, company, false),
+    // @ts-expect-error null is not a grant
+    w.gateway.authorizeReportBody(view, body, company, false, null),
+  ];
+  void typeOnly;
+});
+
+test("RB-3a list grant: a viewer without the source list's read never gets the report", async () => {
+  const w = world(report());
+  w.policy.denied.add(LIST_READ);
+  assert.equal(
+    served(await w.run()),
+    false,
+    "a viewer without the list's read was served the report",
+  );
+  assert.equal(await w.listed(), false);
+  assert.equal(w.executed.length, 0);
+});
+
+test('RB-3a hidden link epoch: a link decision answered at another epoch withholds the report', async () => {
+  const w = world(report({ siteGroup: true }));
+  w.policy.epochOf.set(SITE_READ, 'epoch-2');
+  assert.equal(
+    served(await w.run()),
+    false,
+    'a link target allowed at a stale epoch was joined',
+  );
+  assert.equal(w.executed.length, 0);
+});
+
+test('RB-3a link field: a viewer who may read the link but not its grouped field gets one Restricted group', async () => {
+  const w = world(report({ siteGroup: true }));
+  w.policy.denied.add(reportColumnPermission(SITE_NAME));
+  assert.equal((await w.run()).kind, 'page', EVERY_GRANT);
+  assert.deepEqual(
+    w.executed[0]!.linkFilterPlans,
+    [null],
+    'a viewer without Site name got Site names as groups',
+  );
+});
+
+test('RB-3a measure via: a hidden link that a measure reads through withholds the whole report', async () => {
+  const w = world(report({ siteGroup: true, siteMeasure: true }));
+  assert.equal((await w.run()).kind, 'page', EVERY_GRANT);
+  w.policy.denied.add(SITE_READ);
+  assert.equal(
+    served(await w.run()),
+    false,
+    'a hidden link summed by a measure was treated as a Restricted group',
+  );
+  assert.equal(w.executed.length, 1);
+});

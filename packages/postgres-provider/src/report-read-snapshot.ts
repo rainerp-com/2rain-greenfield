@@ -1,0 +1,32 @@
+/**
+ * RB-3a I0: no report, export, card, schedule or AI read writes a ledger,
+ * stock or booking row. Every report fact read runs here, inside the request's
+ * REPEATABLE READ snapshot, which is READ ONLY: a write sent through it fails
+ * at the database (SQLSTATE 25006), whatever the SQL says.
+ *
+ * Outside this read, a report's only write is its export receipt, recorded
+ * through the trust path (an audit row, never a business row).
+ */
+import type { Pool, PoolClient } from 'pg';
+import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
+import {
+  withReadSnapshot,
+  withTrustedRequestRead,
+  type ReadSnapshotHandle,
+} from './request-context.js';
+
+export function withReportReadSnapshot<T>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  run: (client: PoolClient, held: ReadSnapshotHandle) => Promise<T>,
+): Promise<T> {
+  return withReadSnapshot(
+    pool,
+    () =>
+      withTrustedRequestRead(pool, context, async (client, held) => {
+        if (!held) throw new Error('Report snapshot unavailable');
+        return run(client, held);
+      }),
+    { retry: false },
+  );
+}
