@@ -34,6 +34,7 @@ import {
 import * as customization from '../../packages/customization/src/index.js';
 import * as openItemFixture from '../helpers/open-item-fixture.js';
 import * as lineStockFixture from '../helpers/line-stock-fixture.js';
+import { itemFlowMember } from '../helpers/item-flow-fixture.js';
 import {
   billingDraftsAuthored,
   bindRatePlanMember,
@@ -1129,6 +1130,15 @@ const cases = {
     change: customization.preparePatchForRecording(
       patch(lineStockFixture.lineStockMember({ noun: 'parts' })),
     ),
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
+  // BOM-5: a flow replays by its names; a destination that retired the
+  // record type identifies it.
+  declareItemFlow: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: patch(itemFlowMember()),
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
   },

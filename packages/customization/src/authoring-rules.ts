@@ -99,6 +99,9 @@ export const AUTHORING_RULES: Readonly<
   CUSTOMIZE_LINE_STOCK_INVALID: [
     'declareLineStock makes the lines of a company-owned record type you built take stock: a lines table, a required line link to an Item, a number field for the quantity, and a link to a Location on the lines or on the record. This version takes stock with a button and counts quantity only. Never supply ids.',
   ],
+  CUSTOMIZE_ITEM_FLOW_INVALID: [
+    'declareItemFlow makes the lines of a company-owned record type you built count toward stock planning, as demand (Committed) or supply (On order) on Stock by item and the Buying worklist: a lines table, a line link to an Item, a number field for the quantity, optionally a number field for what is already done, and the states of the record in which its lines count -- never its first state and never one it cannot leave. One flow per lines table and direction, at most four.',
+  ],
   CUSTOMIZE_TIME_CLOCK_INVALID: [
     'addTimeEntries puts Clock in and Clock out on one company-owned record type you built, once per record type, with two more actions on its page. setTimeClockRules sets the time rules for the whole business; a new one replaces the one before. Never supply ids.',
   ],

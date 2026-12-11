@@ -5,7 +5,11 @@ import {
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import type { DocumentGenerationDeclaration } from '@north-star/canonical-model';
-import { canonicalize, CONTEXT_OPERAND_IDS } from '@north-star/canonical-model';
+import {
+  canonicalize,
+  CONTEXT_OPERAND_IDS,
+  itemFlowsOf,
+} from '@north-star/canonical-model';
 import {
   BOOKING_AVAILABILITY_CAPABILITY,
   type BookingOperationBinding,
@@ -493,6 +497,8 @@ export function renderReleaseDiff(input: {
   }
   // PARTS-FROM-STOCK slice 1: lines that take stock (declareLineStock).
   for (const sentence of lineStockSentences(from, to)) lines.push(sentence);
+  // BOM-5: lines that count toward stock planning (declareItemFlow).
+  for (const sentence of itemFlowSentences(from, to)) lines.push(sentence);
   // TIME-CLOCK slice 1: a time block (addTimeEntries) and the business's
   // time rules (setTimeClockRules), each on its own line.
   for (const sentence of timeClockChangeSentences(from, to))
@@ -2187,6 +2193,31 @@ function lineStockDraftOf(
 }
 
 /** One paragraph per newly declared "Lines take stock" (design §4.2). */
+/** One sentence per flow the release adds to the stock Lists (BOM-5). */
+function itemFlowSentences(from: DiffDefinition, to: DiffDefinition): string[] {
+  const before = new Set(itemFlowsOf(from).map((flow) => flow.figureId));
+  const label = (entityId: string) =>
+    String(
+      to.entities.find((entity) => entity.entityId === entityId)?.label ??
+        entityId,
+    );
+  return itemFlowsOf(to)
+    .filter((flow) => !before.has(flow.figureId))
+    .map((flow) => {
+      const parent = (to.relations ?? []).find(
+        (r) => r.relationId === flow.parentRelationId,
+      );
+      const record = label(String((parent?.targetEntity as Json).targetId));
+      const lines = label(String((parent?.sourceEntity as Json).targetId));
+      const states = (to.stateMachines ?? [])
+        .flatMap((machine) => (machine.states ?? []) as Json[])
+        .filter((state) => flow.states.includes(String(state.stateId)))
+        .map((state) => `“${String(state.label)}”`)
+        .join(', ');
+      return `${lines} of "${record}" count toward stock planning as ${flow.direction === 'demand' ? 'demand (Committed)' : 'supply (On order)'} on Stock by item and the Buying worklist while the ${record.toLowerCase()} is ${states}${flow.settledFieldId ? ', less what each line records as done' : ''}.`;
+    });
+}
+
 function lineStockSentences(
   from: DiffDefinition,
   to: DiffDefinition,

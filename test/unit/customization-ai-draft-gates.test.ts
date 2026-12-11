@@ -120,6 +120,8 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_BILLING_BINDING_INVALID: false,
   // PARTS-FROM-STOCK slice 1: the drafter does not emit declareLineStock yet (slice 5).
   CUSTOMIZE_LINE_STOCK_INVALID: false,
+  // BOM-5: the drafter does not emit declareItemFlow yet (BOM-6b).
+  CUSTOMIZE_ITEM_FLOW_INVALID: false,
   // X5-DOCGEN slice 1: the drafter does not emit declareDocumentGeneration yet (slice 4).
   CUSTOMIZE_DOCUMENT_GENERATION_INVALID: false,
   // TIME-CLOCK slice 1: the drafter does not emit addTimeEntries yet (slice 3).

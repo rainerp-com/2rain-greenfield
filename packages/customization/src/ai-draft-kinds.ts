@@ -449,6 +449,12 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     reason:
       'PARTS-FROM-STOCK slice 1 lands the member by hand (button take, quantity only); slice 5 adds the choice draft over listed record types with lines, their Item and Location links and quantity fields, so the model never names an ID it was not offered and never ids (design §10).',
   },
+  declareItemFlow: {
+    since: '2026-12-11',
+    owner: 'BOM-6b PLAN-READ',
+    reason:
+      'BOM-5 lands the member through the Customize screen and by hand; the choice draft over listed record types with lines, their Item links, number fields and lifecycle states comes with the planner that reads flows, so the model never names an ID it was not offered (design §8).',
+  },
   addTimeEntries: {
     since: '2026-12-08',
     owner: 'TIME-CLOCK slice 3',
