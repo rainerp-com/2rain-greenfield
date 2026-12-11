@@ -1,6 +1,6 @@
 # G16-LINKED-READS-S2 — a computed value reads a field through one link (STOPPED: design read owed)
 
-Status: STOP (design read owed, before code; STOP list (d), and (b) by the MFG read's build order)
+Status: DRAFT (design addendum written; design read owed)
 CI tier: full (pending)
 
 Branch `packet/G16-LINKED-READS-S2` from `origin/packet/TRAIN-3` `5ea65f0fd`. Slice 1 (`packet/G16-LINKED-READS`,
