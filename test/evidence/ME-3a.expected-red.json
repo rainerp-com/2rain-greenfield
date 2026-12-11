@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "packet": "ME-3a",
+  "entries": [
+    {
+      "name": "me3a-owned-company",
+      "claim": "A company-owned kind's target belongs to the entry company (MR-7: the tenant-shared admission never applies to a company-owned kind).",
+      "file": "db/migrations/0141_ledger_dimensions.sql",
+      "original": "AND legal_entity_id=$3 AND %I=$4 AND %I IS NULL',",
+      "replacement": "AND $3::uuid IS NOT NULL AND %I=$4 AND %I IS NULL',",
+      "test": {
+        "files": ["test/postgres/ledger-dimensions.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-dimensions.test.ts",
+          "name": "foreign, unknown and denied kinds answer as one refusal",
+          "expected": "foreign class disclosed or admitted"
+        }
+      ]
+    },
+    {
+      "name": "me3a-target-read",
+      "claim": "A fresh dimension member needs the released get permission on its type in the entry company, owned or shared.",
+      "file": "db/migrations/0141_ledger_dimensions.sql",
+      "original": "      AND north_star_internal.ledger_may(company,d#>>'{read,permissionId}',d#>>'{read,resourceId}')",
+      "replacement": "      AND company IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/ledger-dimensions.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-dimensions.test.ts",
+          "name": "foreign, unknown and denied kinds answer as one refusal",
+          "expected": "denied class disclosed or admitted"
+        },
+        {
+          "file": "test/postgres/ledger-dimensions.test.ts",
+          "name": "a held shared target refuses the post without waiting",
+          "expected": "denied lock disclosed"
+        }
+      ]
+    },
+    {
+      "name": "me3a-void-members",
+      "claim": "A void mirrors every member of a multi-kind line, not members->0, so every dimension bucket returns to zero.",
+      "file": "db/migrations/0141_ledger_dimensions.sql",
+      "original": "ELSE north_star_internal.ledger_dimension_split(s.members) END",
+      "replacement": "ELSE jsonb_build_object('costObject',s.members->0) END",
+      "test": {
+        "files": ["test/postgres/ledger-dimensions.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-dimensions.test.ts",
+          "name": "voiding a three-kind line returns every bucket to zero",
+          "expected": "ledger.costObjectUnavailable"
+        }
+      ]
+    },
+    {
+      "name": "me3a-cost-member",
+      "claim": "X21's cost-object P&L reads the costObject member of a multi-kind set, wherever it sorts.",
+      "file": "db/migrations/0141_ledger_dimensions.sql",
+      "original": "jsonb_path_query_first(s.members,'$[*] ? (@.dimensionId == \"costObject\")')",
+      "replacement": "s.members->0",
+      "test": {
+        "files": ["test/postgres/ledger-dimensions.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-dimensions.test.ts",
+          "name": "a three-kind manual journal stores one sorted set per line",
+          "expected": "cost-object report lost the unit in a multi-kind set"
+        }
+      ]
+    },
+    {
+      "name": "me3a-x21-bytes",
+      "claim": "A cost-object-only line keeps X21's legs, digest and set; a line keeps every declared kind.",
+      "file": "db/migrations/0141_ledger_dimensions.sql",
+      "original": "CASE WHEN line ? 'costObject' THEN jsonb_build_object('costObject',line->'costObject') ELSE '{}'::jsonb END ||",
+      "replacement": "CASE WHEN line ? 'costObject' THEN jsonb_build_object('dimensions',jsonb_build_array(line->'costObject')) ELSE '{}'::jsonb END ||",
+      "test": {
+        "files": ["test/postgres/ledger-dimensions.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-dimensions.test.ts",
+          "name": "a three-kind manual journal stores one sorted set per line",
+          "expected": "a line lost a declared kind"
+        },
+        {
+          "file": "test/postgres/ledger-dimensions.test.ts",
+          "name": "untagged and cost-object-only postings keep the X21 bytes",
+          "expected": "single-company digest changed"
+        }
+      ]
+    }
+  ]
+}
