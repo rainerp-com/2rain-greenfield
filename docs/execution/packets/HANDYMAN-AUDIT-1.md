@@ -1,6 +1,6 @@
 # HANDYMAN-AUDIT-1 — what a handyman / appliance repair owner can and cannot build through Customize
 
-Status: AMENDED (on TRAIN-3; full CI rides an integration train)
+Status: AMENDED (on TRAIN-6; full CI rides an integration train)
 CI tier: full (pending)
 Packet: test and audit doc only. No product code, no migration. Base `origin/main` `1875077fb`; branch `packet/HANDYMAN-AUDIT-1`.
 
@@ -32,3 +32,12 @@ hygiene inventory by `node scripts/regen-shared.mjs`. First run on this base: 11
   (their red on the train came with packets the train dropped). No regression found.
 - Gates (local): typecheck, eslint, prettier, regen-shared --check; test:unit 1597/1597; `handyman-discovery` 55/55;
   rental-customize-discovery 52/52, slowest step 42.8 s (limit 90 s). No PostgreSQL file owned.
+
+## Train-drop fix (TRAIN-6)
+- Train-drop fix: merged `origin/packet/TRAIN-6` `2b57ee4fd` and reverted its drop `876d13542` (registration by `regen-shared`).
+  Re-recorded only the drafter-coverage pins CUSTOMIZE-FORMS-1/2 changed (they put `declareLineStock`,
+  `declareDocumentGeneration`, `bindRatePlan` in the drafter): H26, H28, H29b, H37b `drafter: true`; H25, H25b, H27, H29,
+  H37, H38 `registered: true` (kind drafted, variant not: the catalog lists only what apply accepts; no cost, bill or
+  time-entries source). Outcome, text and compile pins unchanged; audit rows follow. No other red; no controls owned.
+  Gates (local, committed tree): typecheck, eslint, prettier, check:language-coverage, regen-shared --check green;
+  test:unit 1720/1720; handyman-discovery 55/55. No PostgreSQL file owned.
