@@ -3592,22 +3592,56 @@ export async function validateSelectionSources(
       ...rule.tables.match.map((m) => m.fieldId),
     ];
     const changed = entity === row ? 'r1' : entity === assign ? 'a1' : 't1';
-    const windows = ['1', '2'].flatMap((n) => [
-      window(row, 'r' + n, p.rowRange),
-      window(assign, 'a' + n, p.assignmentRange),
-    ]);
+    // CI-FLAKES-1: the written record's side is anchored first. On freshly
+    // created tables (no statistics, every estimate one row) the planner
+    // otherwise joined from the far side and filtered the written record
+    // last: thousands of inner probes per write, 60-300 ms a call, most of a
+    // fresh install's PostgreSQL time. The predicates are unchanged, only
+    // split: the written side's own predicates run in the CTE, the pairwise
+    // ones outside it.
+    const anchored: string[] = [];
+    const side1 = (alias: 't1' | 'r1' | 'a1', column: string) => {
+      const name = quoted(`${alias}_${String(anchored.length)}`);
+      anchored.push(`${alias}.${column} AS ${name}`);
+      return `c1.${name}`;
+    };
+    const scope1 = (
+      alias: 't1' | 'r1' | 'a1',
+      other: string,
+      e: StorageEntity,
+    ) =>
+      e.legalEntity
+        ? ` AND ${side1(alias, quoted(e.legalEntity.column))} = ${other}.${quoted(e.legalEntity.column)}`
+        : '';
+    const window1 = (
+      e: StorageEntity,
+      alias: 'r1' | 'a1',
+      range: typeof p.rowRange,
+    ) =>
+      `daterange(${side1(alias, col(e, range.fromFieldId))},${side1(alias, col(e, range.toFieldId))},'[]')`;
+    const windows = [
+      window1(row, 'r1', p.rowRange),
+      window1(assign, 'a1', p.assignmentRange),
+      window(row, 'r2', p.rowRange),
+      window(assign, 'a2', p.assignmentRange),
+    ];
+    const pairwise = `${side1('t1', 'record_id')}<>t2.record_id ${scope1('t1', 't2', table)}
+       ${scope1('a1', 'a2', assign)} ${scope1('r1', 'r2', row)}
+       AND ${[live(table, 't2'), live(row, 'r2'), live(assign, 'a2')].join(' AND ')}
+       AND ${dims.map((id) => side1('t1', col(table, id)) + '=t2.' + col(table, id)).join(' AND ')}
+       AND ${side1('a1', col(assign, rule.tables.assignment.fieldId))}=a2.${col(assign, rule.tables.assignment.fieldId)}
+       AND ${side1('r1', col(row, rule.rows.referenceFieldId))}=r2.${col(row, rule.rows.referenceFieldId)}
+       AND ${side1('r1', col(row, rule.rows.minimumFieldId))}=r2.${col(row, rule.rows.minimumFieldId)}
+       AND ${side1('r1', col(row, p.rowRange.fromFieldId))} IS NOT DISTINCT FROM r2.${col(row, p.rowRange.fromFieldId)}
+       AND NOT isempty(${windows.join(' * ')})`;
     const clash = await client.query(
-      `SELECT 1 FROM ${candidates('1')} CROSS JOIN ${candidates('2')}
-      WHERE ${changed}.record_id=$1 AND t1.record_id<>t2.record_id ${sameScope('t1', 't2', table)}
-       ${sameScope('a1', 'a2', assign)} ${sameScope('r1', 'r2', row)}
-       AND ${['1', '2'].flatMap((n) => [live(table, 't' + n), live(row, 'r' + n), live(assign, 'a' + n)]).join(' AND ')}
-       AND ${matches.join(' AND ') || 'TRUE'}
-       AND ${dims.map((id) => 't1.' + col(table, id) + '=t2.' + col(table, id)).join(' AND ')}
-       AND a1.${col(assign, rule.tables.assignment.fieldId)}=a2.${col(assign, rule.tables.assignment.fieldId)}
-       AND r1.${col(row, rule.rows.referenceFieldId)}=r2.${col(row, rule.rows.referenceFieldId)}
-       AND r1.${col(row, rule.rows.minimumFieldId)}=r2.${col(row, rule.rows.minimumFieldId)}
-       AND r1.${col(row, p.rowRange.fromFieldId)} IS NOT DISTINCT FROM r2.${col(row, p.rowRange.fromFieldId)}
-       AND NOT isempty(${windows.join(' * ')}) LIMIT 1`,
+      `WITH c1 AS MATERIALIZED (
+        SELECT ${anchored.join(', ')} FROM ${candidates('1')}
+        WHERE ${changed}.record_id=$1
+         AND ${[live(table, 't1'), live(row, 'r1'), live(assign, 'a1')].join(' AND ')}
+         AND ${matches.join(' AND ') || 'TRUE'})
+      SELECT 1 FROM c1 CROSS JOIN ${candidates('2')}
+      WHERE ${pairwise} LIMIT 1`,
       params,
     );
     if (clash.rowCount)

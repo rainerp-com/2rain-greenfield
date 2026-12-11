@@ -483,9 +483,9 @@ export const DRAFTER_EXCEPTIONS: Readonly<
   },
   addLinkedStep: {
     since: '2026-12-08',
-    owner: 'LINKED-STEP slice 2',
+    owner: 'LINKED-STEP drafter (after slice 2)',
     reason:
-      'LINKED-STEP slice 1 lands the member by hand. The drafter needs a choice draft over listed actions, their single stored links and the linkable operations of each linked type (rule 10), so the model never names a link or operation ID it was not offered.',
+      'LINKED-STEP slices 1 and 2 land the member by hand (Hand over, then Return). The drafter needs a choice draft over listed actions, their single stored links and the linkable operations of each linked type (rule 10), so the model never names a link or operation ID it was not offered.',
   },
   retireDocumentTemplate: {
     since: '2026-11-21',
