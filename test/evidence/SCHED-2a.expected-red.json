@@ -5,7 +5,7 @@
     {
       "name": "sched2a-c1-once",
       "claim": "C1: one occurrence per (schedule, civil date); a re-saved wall time on a fired day adds none.",
-      "file": "db/migrations/0141_schedule_store.sql",
+      "file": "db/migrations/0143_schedule_store.sql",
       "original": "  CONSTRAINT schedule_occurrences_once PRIMARY KEY (tenant_id, environment_id, schedule_id, occurrence_key),\n",
       "replacement": "  CONSTRAINT schedule_occurrences_once PRIMARY KEY (tenant_id, environment_id, schedule_id, occurrence_key, due_at),\n",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "sched2a-a13-token",
       "claim": "Amendment 13: only the current lease token finishes an occurrence; a stale claimer changes nothing.",
-      "file": "db/migrations/0141_schedule_store.sql",
+      "file": "db/migrations/0143_schedule_store.sql",
       "original": "      AND o.state = 'claimed' AND o.lease_token = token;\n",
       "replacement": "      AND o.state = 'claimed';\n",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "sched2a-s2-due",
       "claim": "S2: nothing is claimed before its due instant (clock one second early).",
-      "file": "db/migrations/0141_schedule_store.sql",
+      "file": "db/migrations/0143_schedule_store.sql",
       "original": "        AND s.next_due_at <= greatest(s.due_floor, now_) AND s.next_due_at > s.armed_at\n",
       "replacement": "        AND s.next_due_at <= greatest(s.due_floor, now_) + interval '1 second' AND s.next_due_at > s.armed_at\n",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "sched2a-tenant-claim",
       "claim": "Tenant wall: the worker's claim is bound to the trusted tenant and environment (expired leases included).",
-      "file": "db/migrations/0141_schedule_store.sql",
+      "file": "db/migrations/0143_schedule_store.sql",
       "original": "      WHERE (o.tenant_id, o.environment_id) = (t, e) AND o.state = 'claimed' AND o.lease_until <= greatest(s.due_floor, now_)\n",
       "replacement": "      WHERE o.state = 'claimed' AND o.lease_until <= greatest(s.due_floor, now_)\n",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "sched2a-company-save",
       "claim": "Company wall: a schedule is saved only in a company of the person's live membership.",
-      "file": "db/migrations/0141_schedule_store.sql",
+      "file": "db/migrations/0143_schedule_store.sql",
       "original": "  IF t IS NULL OR e IS NULL OR p IS NULL OR id IS NULL OR NOT north_star_internal.schedule_member(c) THEN\n",
       "replacement": "  IF t IS NULL OR e IS NULL OR p IS NULL OR id IS NULL THEN\n",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "sched2a-company-list",
       "claim": "Company wall: a person's schedule list is one company's.",
-      "file": "db/migrations/0141_schedule_store.sql",
+      "file": "db/migrations/0143_schedule_store.sql",
       "original": "    WHERE (s.tenant_id, s.environment_id, s.company_id, s.owner_principal_id) = (north_star_internal.trusted_tenant_id(),\n",
       "replacement": "    WHERE (s.tenant_id, s.environment_id, c, s.owner_principal_id) = (north_star_internal.trusted_tenant_id(),\n",
       "test": {
@@ -131,7 +131,7 @@
     {
       "name": "sched2a-tenant-list",
       "claim": "Tenant wall: a person's schedule list is one tenant's, even for the same principal and company ids.",
-      "file": "db/migrations/0141_schedule_store.sql",
+      "file": "db/migrations/0143_schedule_store.sql",
       "original": "    WHERE (s.tenant_id, s.environment_id, s.company_id, s.owner_principal_id) = (north_star_internal.trusted_tenant_id(),\n          north_star_internal.trusted_environment_id(), c, north_star_internal.address_principal())\n",
       "replacement": "    WHERE (s.company_id, s.owner_principal_id) = (c, north_star_internal.address_principal())\n",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "sched2a-access-membership",
       "claim": "Claim 7: a person whose membership was revoked is refused (save, list, occurrences).",
-      "file": "db/migrations/0141_schedule_store.sql",
+      "file": "db/migrations/0143_schedule_store.sql",
       "original": "      AND s.status = 'active' AND m.revoked_at IS NULL AND r.revoked_at IS NULL\n",
       "replacement": "      AND s.status = 'active' AND r.revoked_at IS NULL\n",
       "test": {
@@ -167,7 +167,7 @@
     {
       "name": "sched2a-occurrences-owner",
       "claim": "Claim 7: a schedule's occurrences are read by its owner only.",
-      "file": "db/migrations/0141_schedule_store.sql",
+      "file": "db/migrations/0143_schedule_store.sql",
       "original": "    WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id, s.owner_principal_id) = (north_star_internal.trusted_tenant_id(),\n          north_star_internal.trusted_environment_id(), c, id, north_star_internal.address_principal())\n",
       "replacement": "    WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id) = (north_star_internal.trusted_tenant_id(),\n          north_star_internal.trusted_environment_id(), c, id)\n",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "sched2a-occurrences-company",
       "claim": "Claim 7: a schedule's occurrences are read only in its own company.",
-      "file": "db/migrations/0141_schedule_store.sql",
+      "file": "db/migrations/0143_schedule_store.sql",
       "original": "    WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id, s.owner_principal_id) = (north_star_internal.trusted_tenant_id(),\n",
       "replacement": "    WHERE (o.tenant_id, o.environment_id, c, o.schedule_id, s.owner_principal_id) = (north_star_internal.trusted_tenant_id(),\n",
       "test": {
@@ -221,7 +221,7 @@
     {
       "name": "sched2a-s2-clamp",
       "claim": "S2: an injected clock can hold a claim back, never push it forward.",
-      "file": "db/migrations/0141_schedule_store.sql",
+      "file": "db/migrations/0143_schedule_store.sql",
       "original": "  now_ timestamptz := least(coalesce(requested_at, clock_timestamp()), clock_timestamp());\n",
       "replacement": "  now_ timestamptz := coalesce(requested_at, clock_timestamp());\n",
       "test": {
@@ -239,7 +239,7 @@
     {
       "name": "sched2a-s2-floor",
       "claim": "S2: the decided instant is a floor; a clock stepped back does not re-open it.",
-      "file": "db/migrations/0141_schedule_store.sql",
+      "file": "db/migrations/0143_schedule_store.sql",
       "original": "        AND s.next_due_at <= greatest(s.due_floor, now_) AND s.next_due_at > s.armed_at\n",
       "replacement": "        AND s.next_due_at <= now_ AND s.next_due_at > s.armed_at\n",
       "test": {
@@ -257,7 +257,7 @@
     {
       "name": "sched2a-attempts",
       "claim": "Claim 3: the third lease expiry fails the occurrence; it is never run again.",
-      "file": "db/migrations/0141_schedule_store.sql",
+      "file": "db/migrations/0143_schedule_store.sql",
       "original": "    IF r.attempts >= 3 THEN\n",
       "replacement": "    IF r.attempts >= 30 THEN\n",
       "test": {
@@ -316,7 +316,7 @@
     {
       "name": "sched2a-tenant-fresh",
       "claim": "Tenant wall: the fresh-claim loop is bound to the trusted tenant and environment.",
-      "file": "db/migrations/0141_schedule_store.sql",
+      "file": "db/migrations/0143_schedule_store.sql",
       "original": "      WHERE (s.tenant_id, s.environment_id) = (t, e) AND s.state = 'active'\n",
       "replacement": "      WHERE s.state = 'active'\n",
       "test": {
@@ -334,7 +334,7 @@
     {
       "name": "sched2a-armed-save",
       "claim": "Claim 6: a first occurrence at or before the save's instant is refused.",
-      "file": "db/migrations/0141_schedule_store.sql",
+      "file": "db/migrations/0143_schedule_store.sql",
       "original": "  IF next_instant IS NOT NULL AND next_instant <= armed THEN RAISE EXCEPTION 'schedule.beforeArmed'; END IF;\n",
       "replacement": "  IF next_instant IS NOT NULL AND next_instant <= armed - interval '100 years' THEN RAISE EXCEPTION 'schedule.beforeArmed'; END IF;\n",
       "test": {
@@ -352,7 +352,7 @@
     {
       "name": "sched2a-armed-claim",
       "claim": "Claim 6: nothing at or before a schedule's arming is claimed.",
-      "file": "db/migrations/0141_schedule_store.sql",
+      "file": "db/migrations/0143_schedule_store.sql",
       "original": "        AND s.next_due_at <= greatest(s.due_floor, now_) AND s.next_due_at > s.armed_at\n",
       "replacement": "        AND s.next_due_at <= greatest(s.due_floor, now_) AND s.next_due_at >= s.armed_at\n",
       "test": {

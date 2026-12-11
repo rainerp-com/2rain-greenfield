@@ -3,7 +3,7 @@ Read: origin/packet/SCHED-2a dc0b352c (code tip 1ec83a4c; the last commit is the
 ruling; SCHED-1's confirm and ruling; 0141, schedules.ts, schedule-work.ts, both test files, the helper, the manifest, the record.
 Run in an archived tree with node directly (the scheduler-config import cut out: local zod is older than the pin): the unit file
 11/11; the two TypeScript controls applied by hand, each reds exactly its declared test with its declared message. PostgreSQL: read only.
-Paths: sql = db/migrations/0141_schedule_store.sql; prov, work = schedules.ts, schedule-work.ts; pg, unit = the two test files.
+Paths: sql = db/migrations/0143_schedule_store.sql; prov, work = schedules.ts, schedule-work.ts; pg, unit = the two test files.
 FIXED, CHECKED
 1. F1 lost access: pg:640-694 revokes membership, role and staff account in turn; each arm checks save, list and occurrences. One control (membership, sql:130).
 2. F2 occurrence read: pg:696-726 calls the real definer as owner, colleague, owner-through-another-company and same ids in

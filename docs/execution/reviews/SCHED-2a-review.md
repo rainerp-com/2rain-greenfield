@@ -19,7 +19,7 @@ tables; record is 75 lines. Full CI has not run and the record says so.
 FINDINGS
 
 1. "Live membership / active staff account" (claim 7) has no test and no control.
-   db/migrations/0141_schedule_store.sql:130 (`s.status = 'active' AND m.revoked_at IS NULL AND r.revoked_at IS NULL`);
+   db/migrations/0143_schedule_store.sql:130 (`s.status = 'active' AND m.revoked_at IS NULL AND r.revoked_at IS NULL`);
    test/postgres/schedule-store.test.ts:383-491.
    Every company-wall test uses a principal who never had a membership in the other company. None revokes a membership,
    revokes a role, or deactivates the staff account. Failing example: delete `AND m.revoked_at IS NULL` (or

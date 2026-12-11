@@ -1,6 +1,6 @@
 /**
  * SCHED-2a: the PostgreSQL side of the shared scheduler (migration
- * `0141_schedule_store.sql`; design note §3, §5). The runtime saves and reads a
+ * `0143_schedule_store.sql`; design note §3, §5). The runtime saves and reads a
  * person's own schedules through definers bound to their live membership in the
  * company; the worker claims, advances and finishes through definers bound to
  * the trusted scope. Occurrence keys travel as `YYYY-MM-DD` text, never as a
