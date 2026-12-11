@@ -13,11 +13,34 @@ import {
   CARRY_IN_OPERATION_READER,
   normalizeApplicationPackage,
   OPEN_ITEM_CARRY_IN_CAPABILITY,
+  OPEN_ITEM_ISSUE_CAPABILITY as ISSUE_CAPABILITY,
 } from '../../packages/canonical-model/src/index.js';
 import { engineTransitionMoves } from '../../packages/canonical-model/src/engine-transition-moves.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
-import { unsupportedRuntimeCapability } from '../../packages/runtime/src/request-runtime-view.js';
+import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
+import {
+  capabilityMediationAuthority,
+  createRegisteredCapabilityExecutors,
+  registeredCapabilityIdsFromOperationCatalog,
+} from '../../packages/postgres-provider/src/capability-operation-executor-factory.js';
+import { pinnedCatalog } from '../../packages/operations-agent/src/catalog.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
+import {
+  AuthenticatedRequestRuntimeEntryAdapter,
+  CURRENT_POLICY_DECISION_VERSION,
+  REQUEST_RUNTIME_PROJECTION_FAMILIES,
+  unsupportedRuntimeCapability,
+  type CurrentPolicyGateway,
+  type ImmutableJsonValue,
+  type RequestRuntimeProjectionFamily,
+  type RuntimeProjection,
+} from '../../packages/runtime/src/request-runtime-view.js';
+import {
+  NoSuchRegisteredCapabilityError,
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+  SemanticOperationGateway,
+} from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   CARRY_IN_NOTE,
   compileOpenItems,
@@ -30,6 +53,33 @@ import {
   openItemCustomized,
   type Authored,
 } from '../helpers/open-item-fixture.js';
+
+const RELEASE_ID = 'a3000000-0000-4000-8000-000000000001';
+const POINTER_ID = 'a2000000-0000-4000-8000-000000000001';
+const IDENTITY = Object.freeze({
+  environmentId: 'a1000000-0000-4000-8000-000000000001',
+  principalId: 'aa000000-0000-4000-8000-000000000001',
+  tenantId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+});
+const allowAll = (): CurrentPolicyGateway => ({
+  readCurrentVersion: async () => ({ policyVersion: 'fixture-policy/1' }),
+  authorize: async () => ({
+    decision: 'ALLOW',
+    decisionVersion: CURRENT_POLICY_DECISION_VERSION,
+    policyVersion: 'fixture-policy/1',
+  }),
+});
+const runtimeProjection = <TFamily extends RequestRuntimeProjectionFamily>(
+  familyId: TFamily,
+  payload: Authored,
+): RuntimeProjection<TFamily> => ({
+  artifactRoot: 'b'.repeat(64),
+  familyId,
+  instanceId: `northstar.bootstrap:projection.${familyId.split('.').at(-1)}`,
+  payload: payload as ImmutableJsonValue,
+  payloadSchemaVersion: payload.schemaVersion as string,
+  semanticDigest: 'c'.repeat(64),
+});
 
 const bound = (authored: Authored) => {
   const result = bindOpenItems(normalizeApplicationPackage(authored));
@@ -342,4 +392,189 @@ test('Customize declares the same carry-in after the posting rule, once', () => 
   ]);
   assert.equal(twice.status, 'refused');
   assert.match(JSON.stringify(twice), /already has its carry-in/u);
+});
+
+/** The carry-in fixture compiled, its payloads by kind. */
+const carryInRelease = () => {
+  const { authored, bindings } = openItemAuthored({
+    posting: true,
+    carryIn: true,
+  });
+  const payloads = (
+    compiled(authored, bindings).bundle as unknown as {
+      artifacts: { canonicalBytes: Uint8Array }[];
+    }
+  ).artifacts.map(
+    (artifact) =>
+      JSON.parse(new TextDecoder().decode(artifact.canonicalBytes)) as Authored,
+  );
+  return (kind: string) => payloads.find((entry) => entry.kind === kind)!;
+};
+/** A pinned request view over the compiled release, as the runtime issues it. */
+const viewOf = (
+  payload: (kind: string) => Authored,
+  policy: CurrentPolicyGateway,
+) =>
+  new AuthenticatedRequestRuntimeEntryAdapter(
+    new AuthenticatedRequestEntryAdapter(async () => IDENTITY),
+    {
+      load: async (context) => ({
+        environmentId: context.environmentId,
+        pointer: { fence: 1, pointerId: POINTER_ID },
+        projections: {
+          agent: runtimeProjection(
+            REQUEST_RUNTIME_PROJECTION_FAMILIES.agent,
+            payload('agentDiscoveryPayload'),
+          ),
+          catalog: runtimeProjection(
+            REQUEST_RUNTIME_PROJECTION_FAMILIES.catalog,
+            payload('semanticModelPayload'),
+          ),
+          operation: runtimeProjection(
+            REQUEST_RUNTIME_PROJECTION_FAMILIES.operation,
+            payload('operationCatalogPayload'),
+          ),
+          query: runtimeProjection(
+            REQUEST_RUNTIME_PROJECTION_FAMILIES.query,
+            payload('queryCatalogPayload'),
+          ),
+          surface: runtimeProjection(
+            REQUEST_RUNTIME_PROJECTION_FAMILIES.surface,
+            payload('surfaceManifestPayload'),
+          ),
+        },
+        release: { contentHash: 'a'.repeat(64), releaseId: RELEASE_ID },
+        tenantId: context.tenantId,
+      }),
+    },
+    policy,
+  ).run({ headers: {} }, (value) => Promise.resolve(value));
+
+test('invoking the carry-in is refused at the gateway: no executor is registered on its capability', async () => {
+  const payload = carryInRelease();
+  const operationCatalog = payload('operationCatalogPayload');
+  const required =
+    registeredCapabilityIdsFromOperationCatalog(operationCatalog);
+  assert.ok(required.has(OPEN_ITEM_CARRY_IN_CAPABILITY));
+  // The product's real registry, built for this release as serving builds it.
+  const reached: string[] = [];
+  const executors = createRegisteredCapabilityExecutors(
+    CAPABILITY_EXECUTOR_FACTORIES,
+    required,
+    Object.freeze({
+      actorIssuer: undefined as never,
+      currentInstant: () => new Date().toISOString(),
+      pool: undefined as never,
+      queryGateway: undefined as never,
+      releaseContentHash: 'a'.repeat(64),
+      releaseId: RELEASE_ID,
+      projection: (familyId: string) => ({
+        contentHash: 'b'.repeat(64),
+        payload:
+          familyId === PROJECTION_FAMILY_IDS.storageTarget
+            ? payload('storageTargetPayload')
+            : familyId === PROJECTION_FAMILY_IDS.operationCatalog
+              ? operationCatalog
+              : payload('queryCatalogPayload'),
+      }),
+    }),
+  ).map((executor) =>
+    Object.freeze({
+      capabilityId: executor.capabilityId,
+      prepareAuthorization: (
+        ...args: Parameters<typeof executor.prepareAuthorization>
+      ) => {
+        reached.push(executor.capabilityId);
+        return executor.prepareAuthorization(...args);
+      },
+      execute: (...args: Parameters<typeof executor.execute>) => {
+        reached.push(executor.capabilityId);
+        return executor.execute(...args);
+      },
+    }),
+  );
+  assert.ok(
+    executors.some(({ capabilityId }) => capabilityId === ISSUE_CAPABILITY),
+    'the registry built no open-item executor at all',
+  );
+  const mediation = capabilityMediationAuthority(CAPABILITY_EXECUTOR_FACTORIES);
+  const policy = allowAll();
+  const gateway = new SemanticOperationGateway(
+    policy,
+    undefined,
+    mediation,
+    undefined,
+    executors,
+  );
+  const view = await viewOf(payload, policy);
+  const input = Object.freeze({
+    expectedRevision: 1,
+    recordId: 'ab000000-0000-4000-8000-000000000002',
+    arguments: {},
+  });
+  await assert.rejects(
+    gateway.invoke(
+      view,
+      {
+        confirmationGrant: mediation.issueConfirmationGrant(
+          view,
+          CARRY_IN_NOTE,
+          input,
+        ),
+        idempotencyKey: 'ab000000-0000-4000-8000-000000000003',
+        input,
+        operationId: CARRY_IN_NOTE,
+        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+      },
+      mediation.issueInvocation(view, 'UI'),
+    ),
+    (error: unknown) => {
+      assert.ok(
+        error instanceof NoSuchRegisteredCapabilityError,
+        `an executor answered the carry-in: ${String(error)}`,
+      );
+      assert.equal(error.capabilityId, OPEN_ITEM_CARRY_IN_CAPABILITY);
+      return true;
+    },
+  );
+  assert.deepEqual(reached, [], 'an executor answered the carry-in');
+  assert.ok(
+    !CAPABILITY_EXECUTOR_FACTORIES.some(
+      ({ capabilityId }) => capabilityId === OPEN_ITEM_CARRY_IN_CAPABILITY,
+    ),
+    'an executor answered the carry-in: a factory registers its capability',
+  );
+});
+
+test('the assistant is not offered the carry-in until it can execute (OO-2b)', async () => {
+  const payload = carryInRelease();
+  const discovery = payload('agentDiscoveryPayload');
+  const offered = (discovery.operations as Authored[]).map(
+    ({ operationId }) => operationId as string,
+  );
+  assert.ok(
+    offered.includes(ISSUE_NOTE),
+    'discovery offers no fee-note action',
+  );
+  assert.ok(
+    !offered.includes(CARRY_IN_NOTE),
+    'agent discovery offers the carry-in',
+  );
+  assert.ok(
+    !JSON.stringify(discovery.reversibility ?? {}).includes(CARRY_IN_NOTE),
+    'agent discovery offers the carry-in',
+  );
+  const catalog = pinnedCatalog(await viewOf(payload, allowAll()));
+  assert.ok(catalog.operation(ISSUE_NOTE));
+  assert.equal(
+    catalog.operation(CARRY_IN_NOTE),
+    undefined,
+    'agent discovery offers the carry-in',
+  );
+  assert.ok(
+    (payload('operationCatalogPayload').operations as Authored[]).some(
+      ({ operationId }) => operationId === CARRY_IN_NOTE,
+    ),
+    'the declared carry-in left the operation catalog',
+  );
 });
