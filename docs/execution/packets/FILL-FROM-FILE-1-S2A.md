@@ -54,10 +54,10 @@ No control: the tenant read (tenant, environment and fence each refuse, so no on
 (CPU and clock each stop it); both are tests.
 
 ## Gates (local, Node 22, PostgreSQL 16 via the fake-docker recipe, C collation)
-- `pnpm typecheck`, `pnpm lint`, `pnpm format`: clean. `check:language-coverage`: UNIT_COVERAGE.
+- `pnpm typecheck`, `pnpm lint`, `pnpm format`: clean. `check:language-coverage`: PASS (4839 obligations).
 - `test/unit/form-fill-sheet.test.ts` 39/39 (~5 s); `test/unit/form-fill.test.ts` 13/13; `file-read-core` 4/4.
-- `test/postgres/form-fill-sheet.test.ts` 6/6 (5 subtests, 73 s locally; shard 78 estimate 200 s). S1_PG.
-- `pnpm test:unit`: UNIT_COUNTS.
+- `test/postgres/form-fill-sheet.test.ts` 6/6 (5 subtests, 73 s locally; shard 78 estimate 200 s). S1's `form-fill.test.ts` rerun on this tip: 14/14 (149 s).
+- `pnpm test:unit` (unshallowed): 1467/1467 pass, 0 fail (567 s). Controls: 28/28 reproduced and restored at `75a517c59`.
 - `db/schema.snapshot.json` regenerated (one CHECK); fresh-tenant replay snapshot unchanged.
 - `node scripts/regen-shared.mjs`: not on this base (it landed on main after S1 branched); main's copy needs main's
   live-target test helper, so it cannot run here. The derived lists were edited in their formats; the train's `--after-merge` run
@@ -76,5 +76,5 @@ No control: the tenant read (tenant, environment and fence each refuse, so no on
 - Owed: s2b (lines, Import offer), s5 eval "right cell" cases; AI-EMPLOYEE S5b and AIM-1a re-export `FileTables`.
 
 ```record-claim
-RECORD_CLAIM
+{"schemaVersion":"northstar.record-claim/v1","packet":"FILL-FROM-FILE-1-S2A","base":"3ca361045d20350c2edd043b7141f65b95b740ff","head":"75a517c5980525a111880dc90271a2b14279e6e4","changedPaths":[".github/workflows/ci.yml","apps/web/src/form-fill.ts","apps/web/src/surface-client.ts","db/migrations/0139_form_fill_read_spreadsheets.sql","db/schema.snapshot.json","package.json","packages/postgres-provider/package.json","packages/postgres-provider/src/document-content.ts","packages/postgres-provider/src/document-sheet-worker.mjs","packages/postgres-provider/src/file-read-store.ts","packages/runtime/src/file-read.ts","packages/runtime/src/file-table.d.mts","packages/runtime/src/file-table.mjs","scripts/run-matrix.sh","test/architecture/expected-red-live-target.test.ts","test/architecture/file-read-core.test.ts","test/architecture/repository-hygiene.test.ts","test/architecture/test-reachability.test.ts","test/evidence/FILL-FROM-FILE-1-S2A.expected-red.json","test/helpers/reachability-producers.ts","test/helpers/xlsx-fixture.ts","test/postgres/form-fill-sheet.test.ts","test/unit/form-fill-sheet.test.ts"],"symbols":[{"path":"packages/runtime/src/file-table.mjs","name":"readFileTables"},{"path":"packages/runtime/src/file-table.mjs","name":"detectSpreadsheet"},{"path":"packages/runtime/src/file-table.mjs","name":"FILE_TABLE_LIMITS"},{"path":"packages/runtime/src/file-read.ts","name":"cellFieldValue"},{"path":"packages/runtime/src/file-read.ts","name":"locateCell"},{"path":"packages/runtime/src/file-read.ts","name":"spreadsheetTexts"},{"path":"packages/postgres-provider/src/document-content.ts","name":"readSpreadsheet"},{"path":"packages/postgres-provider/src/document-content.ts","name":"validateReadContent"},{"path":"test/postgres/form-fill-sheet.test.ts","name":"FORM_FILL_SHEET_TEST"}]}
 ```
