@@ -1,6 +1,6 @@
 // postgres-suite: postgres-77 (estimate 40 s)
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg, { type PoolClient } from 'pg';
 
@@ -13,6 +13,9 @@ import { TrustedActorEnvelopeIssuer } from '../../packages/postgres-provider/src
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../packages/platform-runtime/src/trust/contracts.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
+import { scoped, StaffIdentity } from '../../apps/api/src/staff-identity.js';
+import { applyStaffDecision } from '../../apps/api/src/staff-decisions.js';
+import { digest, secret } from '../../apps/api/src/staff-protocol.js';
 
 // INT-1a (INTEGRATIONS design §3, §5 I1/I4/I5, §6; design read amendments 5
 // and 7). Tenant T1 holds companies A and B; tenant T2 reuses T1's environment
@@ -86,6 +89,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
         max: 2,
       });
       // Teardown stops the server under idle clients; their errors are not the test's.
+      const pools: pg.Pool[] = [];
       for (const p of [runtime, worker]) p.on('error', () => undefined);
       try {
         const migrations = await loadMigrations('db/migrations');
@@ -302,25 +306,115 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
               [company, connector, account],
             )
           ).id;
-        const activate = (scope: Scope, company: string, id: string) =>
-          q(
-            runtime,
-            scope,
-            'SELECT platform.connection_set_status($1,$2,$3,1)',
-            [company, id, 'active'],
+        // Activation consumes a staff decision proof (ADR-0080): one signed-in
+        // decider per tenant, the tenant-wide manager in T1 and T2's manager.
+        const identityPool = new pg.Pool({
+          ...connection,
+          user: 'north_star_identity',
+          max: 2,
+        });
+        const verifier = new pg.Pool({
+          ...connection,
+          user: 'north_star_activation_verifier',
+          max: 2,
+        });
+        for (const p of [identityPool, verifier])
+          p.on('error', () => undefined);
+        pools.push(identityPool, verifier);
+        const deciders = new Map<
+          string,
+          { principal: string; handle: string }
+        >();
+        for (const [tenant, principal] of [
+          [t1, wide],
+          [t2, foreign],
+        ] as const) {
+          const handle = secret();
+          await admin.query(
+            "INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status) VALUES($1,$2,$3,$4,'Decider','attended','active')",
+            [tenant, env, principal, randomBytes(32)],
           );
+          await admin.query(
+            `INSERT INTO platform.staff_sessions(tenant_id,environment_id,principal_id,family_id,method,assurance,authenticated_at,last_activity,absolute_deadline,identity_digest,application_digest,handoff_deadline,browser_binding)
+            VALUES($1,$2,$3,gen_random_uuid(),'webauthn','user-verified-passkey',now(),now(),now()+interval '12 hours',$4,$5,now(),$6)`,
+            [
+              tenant,
+              env,
+              principal,
+              digest(handle),
+              digest(secret()),
+              randomBytes(32),
+            ],
+          );
+          deciders.set(tenant, { principal, handle });
+        }
+        const activate = async (scope: Scope, company: string, id: string) => {
+          const decider = deciders.get(scope.t)!;
+          const realm = {
+            tenantId: scope.t,
+            environmentId: scope.e,
+            identityOrigin: 'https://localhost:6100',
+            erpOrigin: 'https://erp.localhost:6101',
+            rpId: 'localhost',
+          };
+          const identity = new StaffIdentity(
+            identityPool,
+            realm,
+            randomBytes(32),
+          );
+          const kind = 'connectionActivate';
+          const reviewed = await identity.review(
+            { kind, company, targets: [id] },
+            decider.handle,
+          );
+          const proof = await scoped(
+            identityPool,
+            realm,
+            async (client) =>
+              (
+                await client.query<{ id: string }>(
+                  "SELECT platform.staff_issue_decision($1,$2,$3,$4,$5,$6,$7,$8,clock_timestamp()+interval '5 minutes') AS id",
+                  [
+                    scope.t,
+                    scope.e,
+                    digest(decider.handle),
+                    decider.principal,
+                    company,
+                    kind,
+                    [id],
+                    reviewed.digest,
+                  ],
+                )
+              ).rows[0]!.id,
+          );
+          await applyStaffDecision(verifier, realm, {
+            proof_id: proof as never,
+            decision_kind: kind,
+            company_id: company,
+          });
+          return proof;
+        };
 
         // Company A's world: an active connection with a link, a run, a held
         // item, an inbox row, a subscription, a sealed secret and a mapping.
         const conn = await add(A, companyA, 'fake-books', 'realm-a');
-        // Outside a store claimed for the demo, activation needs a decision
-        // proof no product mints yet (ADR-0080; SIGNIN-1 slice 2b).
-        const unproved = await activate(A, companyA, conn).then(
+        // draft -> active never goes through set_status: it consumes a staff
+        // decision proof (ADR-0080), offered only in a store claimed for the demo.
+        const unproved = await q(
+          runtime,
+          A,
+          'SELECT platform.connection_set_status($1,$2,$3,1)',
+          [companyA, conn, 'active'],
+        ).then(
+          () => 'activated',
+          (error: Error) => error.message,
+        );
+        const undemo = await activate(A, companyA, conn).then(
           () => 'activated',
           (error: Error) => error.message,
         );
         await admin.query("SELECT platform.claim_staff_store_mode('demo')");
-        await activate(A, companyA, conn);
+        const enabledBy = await activate(A, companyA, conn);
         const connB = await add(B, companyB, 'fake-books', 'realm-b');
         await activate(B, companyB, connB);
         const recordA = await customer(companyA);
@@ -1320,6 +1414,11 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
                 'a NULL listed field',
               ],
               [[{ source: 'a', target: 'f.name' }], ['f.name'], 'no converter'],
+              [
+                [{ source: 'a', target: 'f.name', converter: null }],
+                ['f.name'],
+                'a NULL converter',
+              ],
             ] as const)
               await refused(
                 propose(rulesJson, [...fields]),
@@ -1610,13 +1709,40 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
         );
 
         await t.test(
-          'fix 10: activation needs the decision proof outside the demo',
-          () => {
+          'fix 10: activation consumes a decision proof and records it',
+          async () => {
             assert.match(
               unproved,
               /connection\.activationNeedsProof/,
               'a connection activated with no decision proof',
             );
+            assert.notEqual(
+              undemo,
+              'activated',
+              'a connection was offered for activation outside the demo',
+            );
+            const row = (
+              await admin.query<{ enabled_by: string | null; status: string }>(
+                'SELECT enabled_by,status FROM platform.connections WHERE connection_id=$1',
+                [conn],
+              )
+            ).rows[0]!;
+            assert.deepEqual(
+              row,
+              { enabled_by: enabledBy, status: 'active' },
+              'the activating decision is not recorded on the connection',
+            );
+            // A live connection with no decision is refused by the table itself.
+            await admin.query('BEGIN');
+            await refused(
+              admin.query(
+                'UPDATE platform.connections SET enabled_by=NULL WHERE connection_id=$1',
+                [conn],
+              ),
+              /check constraint/,
+              'a live connection was stored with no activating decision',
+            );
+            await admin.query('ROLLBACK');
           },
         );
 
@@ -1907,6 +2033,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
         admin.release();
         await runtime.end();
         await worker.end();
+        await Promise.all(pools.map((p) => p.end()));
       }
     },
   );

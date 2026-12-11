@@ -28,7 +28,10 @@ CREATE TABLE platform.connections (
   account_ref text CHECK (account_ref ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$'),
   status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','active','paused','revoked')),
   service_principal uuid, created_by uuid NOT NULL,
+  -- The staff decision that connected the account (ADR-0080 "Who can connect
+  -- a company"): a live connection always names one.
   enabled_by uuid REFERENCES platform.staff_decision_receipts(proof_id),
+  CHECK (status NOT IN ('active','paused') OR enabled_by IS NOT NULL),
   revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (tenant_id,environment_id,company_id,connection_id), UNIQUE (connection_id),
@@ -345,11 +348,9 @@ DECLARE c platform.connections; p uuid := north_star_internal.connection_princip
   IF c.status = 'revoked' OR NOT ((c.status,next_status) IN (('draft','active'),('active','paused'),('paused','active'))
      OR next_status = 'revoked') THEN
     RAISE EXCEPTION 'connection.transitionRefused' USING ERRCODE='55000'; END IF;
-  -- Connecting an account consumes a staff decision proof outside the demo
-  -- (ADR-0080 "Who can connect a company"); no proof kind for it exists until
-  -- SIGNIN-1 slice 2b, so only a store claimed for the demo activates.
-  IF c.status = 'draft' AND next_status = 'active'
-     AND NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode = 'demo') THEN
+  -- Connecting an account consumes a staff decision proof (ADR-0080 "Who can
+  -- connect a company"): draft -> active happens only in connection_consume.
+  IF c.status = 'draft' AND next_status = 'active' THEN
     RAISE EXCEPTION 'connection.activationNeedsProof' USING ERRCODE='42501'; END IF;
   <<live>> BEGIN
     UPDATE platform.connections x SET status = next_status, revision = x.revision + 1
@@ -359,6 +360,53 @@ DECLARE c platform.connections; p uuid := north_star_internal.connection_princip
   INSERT INTO platform.connections_history(tenant_id,environment_id,company_id,connection_id,revision,status,principal_id)
   VALUES (c.tenant_id,c.environment_id,scope_company,c.connection_id,c.revision+1,next_status,p);
   RETURN c.revision + 1; END $$;
+
+-- The staff decision 'connectionActivate': a person who may manage the
+-- company's connections reviews the exact account and consumes a proof; the
+-- consume writes enabled_by and activates. Until sign-in item 1 closes the
+-- decision is offered only in a store claimed for the demo (ADR-0080).
+CREATE FUNCTION north_star_internal.connection_staff_authority(t uuid,e uuid,p uuid,c uuid,kind text,answer text,ids uuid[]) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT t IS NOT NULL AND e IS NOT NULL AND p IS NOT NULL AND c IS NOT NULL AND EXISTS (
+    SELECT FROM platform.current_policy_memberships m
+    JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+    JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+    WHERE (m.tenant_id,m.environment_id,m.principal_id) = (t,e,p)
+      AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+      AND (m.legal_entity_id IS NULL OR m.legal_entity_id = c)
+      AND (g.permission_id,g.resource_id) = ('northstar.runtime:permission.connector_configure','northstar.runtime:connector.connections'))
+$$;
+CREATE FUNCTION north_star_internal.connection_staff_terms(t uuid,e uuid,p uuid,c uuid,kind text,answer text,target uuid) RETURNS jsonb
+LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+DECLARE x platform.connections; BEGIN
+  IF NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode = 'demo') THEN RETURN NULL; END IF;
+  SELECT * INTO x FROM platform.connections WHERE (tenant_id,environment_id,company_id,connection_id) = (t,e,c,target)
+    AND status = 'draft' AND enabled_by IS NULL FOR UPDATE;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object('label','Connect '||x.connector_id||coalesce(' account '||x.account_ref,''),'connection',target,
+    'connector',x.connector_id,'contractVersion',x.contract_version,'account',x.account_ref,'revision',x.revision,'mode','demo'); END $$;
+CREATE FUNCTION north_star_internal.connection_consume(proof platform.staff_decision_proofs, facts jsonb) RETURNS text
+LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+DECLARE x platform.connections; BEGIN
+  <<live>> BEGIN
+    UPDATE platform.connections SET status = 'active', enabled_by = proof.proof_id, revision = revision + 1
+     WHERE (tenant_id,environment_id,company_id,connection_id) = (proof.tenant_id,proof.environment_id,proof.company_id,proof.target_ids[1])
+       AND status = 'draft' AND enabled_by IS NULL
+    RETURNING * INTO x;
+  EXCEPTION WHEN unique_violation THEN
+    RAISE EXCEPTION 'connection.accountTaken' USING ERRCODE='23505'; END;
+  IF x.connection_id IS NULL THEN RAISE EXCEPTION 'connection.changed' USING ERRCODE='40001'; END IF;
+  INSERT INTO platform.connections_history(tenant_id,environment_id,company_id,connection_id,revision,status,principal_id)
+  VALUES (x.tenant_id,x.environment_id,x.company_id,x.connection_id,x.revision,'active',proof.principal_id);
+  RETURN 'complete'; END $$;
+CREATE FUNCTION north_star_internal.connection_choices(t uuid,e uuid) RETURNS TABLE(id uuid,company uuid,created_at timestamptz)
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT connection_id,company_id,created_at FROM platform.connections
+   WHERE (tenant_id,environment_id) = (t,e) AND status = 'draft' AND enabled_by IS NULL ORDER BY created_at DESC LIMIT 64
+$$;
+INSERT INTO platform.staff_decision_kinds(kind,outcomes,company_mode,max_targets,authority_function,label,terms_reader,consume_function,choices_reader)
+  VALUES ('connectionActivate','{activate}','required',1,'connection_staff_authority','Connect a provider account',
+    'connection_staff_terms','connection_consume','connection_choices');
 
 -- The principal the connection's writes run as (ADR-0080 "a service principal
 -- receives only its mapped queries and operations"). No product writer grants
