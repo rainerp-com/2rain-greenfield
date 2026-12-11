@@ -1,6 +1,6 @@
 # TRAIN-3 - integration train: 4 packets (1 migration), stacked on TRAIN-2 (#270)
 
-Status: CI RUNNING
+Status: BUILT
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48700800318
 
 Branch `packet/TRAIN-3` cut from `origin/packet/TRAIN-2` `72a9839de` (TRAIN-2's
@@ -92,7 +92,7 @@ Pins (PIN RULE):
   580 s > 480 s; ROLLUPS-S1's rollups-nested 120 s placed beside TRAIN-1's fab-gaps-2 200 s and booking-set-customize-retire
   200 s); 105 jobs green; reachability and gate followed. Fix `c3910fd26`: rollups-nested header 72 -> 73 (73 now 380 s),
   placement only; test-reachability 20/20 locally.
-- Full CI round 2 (the one re-dispatch): [48700800318](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48700800318) at `c3910fd26`: running. Later commits are records only.
+- Full CI round 2 (the one re-dispatch): [48700800318](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48700800318) at `c3910fd26`: success (107 jobs green, 2 skipped). Later commits are records only.
 
 ## Decisions
 - Drops after the first push: `revert -m 1` (no force push), tail first.
