@@ -4,7 +4,7 @@ Read-only confirm read of packet LINKED-STEP-MOVE-S1 at 86ce225d3 (green full CI
 Nothing was run except three read-only scripts (two counts, one text compare); no pnpm, no PostgreSQL, no checkout. Trees read by git archive (tip 86ce225d3, pre-fix 0a592f39b, origin/main aae9fe1a0).
 Everything below is by reading, plus CI green for the happy shapes (M-T1, M-T6, M-T16 and the unit scenes run there).
 R = packages/postgres-provider/src/linked-step-runner.ts, I = .../module-runtime-interpreter.ts, G = packages/runtime/src/semantic-operation-gateway.ts,
-T = .../trust/postgres-trust-service.ts, M = db/migrations/0138_linked_move_runs.sql, A = packages/compiler/src/linked-step-admission.ts. Line numbers are on 86ce225d3.
+T = .../trust/postgres-trust-service.ts, M = db/migrations/0140_linked_move_runs.sql, A = packages/compiler/src/linked-step-admission.ts. Line numbers are on 86ce225d3.
 Not read: schema snapshot, web files, the other compiler files and canonical-model/linked-step.ts (unchanged by the fix round), the evidence runs themselves (48555204260, 48568980013 taken from the record).
 
 ====================================================================
@@ -159,5 +159,5 @@ F10. At integration: origin/main has moved (LINK-SET-LATER-S1 in the interpreter
     renumber per section 3.
 
 ## Orchestrator ruling (2026-12-10 23:20Z)
-- MERGE. Pin for integration: tip `c5ab5d476` = green `86ce225d3` + a two-parent merge of main (#230) + the mechanical reader-rung renumber 106 -> 107 (`linked-step.ts`, the conformance fixture's rationale, a test title). The train renumbers again past DIVISION 107 and LINKED_STEP_RETURN 108, and its full CI is the run that covers the readers together. Migration `0138_linked_move_runs.sql` takes the next free number at its train (one migration per train).
+- MERGE. Pin for integration: tip `c5ab5d476` = green `86ce225d3` + a two-parent merge of main (#230) + the mechanical reader-rung renumber 106 -> 107 (`linked-step.ts`, the conformance fixture's rationale, a test title). The train renumbers again past DIVISION 107 and LINKED_STEP_RETURN 108, and its full CI is the run that covers the readers together. Migration `0140_linked_move_runs.sql` takes the next free number at its train (one migration per train).
 - Correction to the record: its "Fix round 1" says C1/C2/C12 were built as the company / epoch-lock / found-by-link controls. They are not the review's C1, C2 and C12; those three controls are NOT built. Owed as the first follow-up (LINKED-STEP-TESTS-1, with LINKED-STEP-S2's open test gaps) before the hardening week; not a merge blocker per the first review's own wording.
