@@ -44,7 +44,8 @@ const calendarOf = (rows: readonly CalendarRow[]): ScheduleCalendarVersion[] =>
   rows.map((row) => ({
     calendarId: row.calendar_id,
     version: row.version,
-    effectiveFrom: row.effective_from,
+    // SCHED-1's CalendarVersion takes an ISO instant; a Date is refused there.
+    effectiveFrom: row.effective_from?.toISOString() ?? null,
     timeZone: row.time_zone,
     businessDayBoundary: row.business_day_boundary,
     weekStart: row.week_start,
@@ -102,19 +103,48 @@ export function postgresScheduleWorkPort(pool: Pool): ScheduleWorkPort {
             attempts: row.attempts,
             advance: row.advance,
           }));
+          const settled: ClaimedOccurrence[] = [];
           for (const occurrence of claimed) {
-            if (!occurrence.advance) continue;
-            const calendar = calendarOf(
-              (
-                await client.query<CalendarRow>(
-                  `SELECT ${CALENDAR_COLUMNS} FROM platform.schedule_worker_calendar($1)`,
-                  [occurrence.companyId],
-                )
-              ).rows,
-            );
-            await advance(client, occurrence, decideNext(occurrence, calendar));
+            if (!occurrence.advance) {
+              settled.push(occurrence);
+              continue;
+            }
+            // Its own savepoint: a schedule whose next occurrence cannot be
+            // decided or stored is failed and stepped past, never left the
+            // earliest due row of its scope (it would starve every later one).
+            await client.query('SAVEPOINT schedule_advance');
+            try {
+              const calendar = calendarOf(
+                (
+                  await client.query<CalendarRow>(
+                    `SELECT ${CALENDAR_COLUMNS} FROM platform.schedule_worker_calendar($1)`,
+                    [occurrence.companyId],
+                  )
+                ).rows,
+              );
+              await advance(
+                client,
+                occurrence,
+                decideNext(occurrence, calendar),
+              );
+              await client.query('RELEASE SAVEPOINT schedule_advance');
+              settled.push(occurrence);
+            } catch (error) {
+              await client.query('ROLLBACK TO SAVEPOINT schedule_advance');
+              await client.query(
+                'SELECT platform.schedule_step_past($1, $2, $3::date, $4, $5)',
+                [
+                  occurrence.companyId,
+                  occurrence.scheduleId,
+                  occurrence.occurrenceKey,
+                  occurrence.leaseToken,
+                  stepPastCode(error),
+                ],
+              );
+              settled.push({ ...occurrence, leaseToken: null });
+            }
           }
-          return claimed;
+          return settled;
         },
       );
     },
@@ -140,6 +170,13 @@ export function postgresScheduleWorkPort(pool: Pool): ScheduleWorkPort {
       );
     },
   };
+}
+
+/** The recorded reason a schedule was stepped past: a refusal code, never free text. */
+function stepPastCode(error: unknown): string {
+  if (error instanceof ScheduleRefusal) return error.code;
+  const message = error instanceof Error ? error.message : '';
+  return /^schedule\.[a-zA-Z]{1,55}$/u.exec(message)?.[0] ?? 'advance.threw';
 }
 
 async function advance(
@@ -197,10 +234,17 @@ export interface ScheduleSummary {
 /** The runtime's schedule store: a person's own schedules in one company. */
 export class PostgresSchedules {
   private readonly kinds: ReadonlySet<string>;
+  /**
+   * @param clock The instant the first occurrence is computed after; timing
+   *   tests inject it (AGENTS §5). It can push the arming later, never earlier:
+   *   the save's own transaction instant is the floor, and `schedule_save`
+   *   refuses any first occurrence at or before it.
+   */
   constructor(
     private readonly pool: Pool,
     private readonly recurrence: ScheduleRecurrence,
     kinds: readonly string[],
+    private readonly clock?: () => Date,
   ) {
     this.kinds = new Set(kinds);
   }
@@ -223,8 +267,10 @@ export class PostgresSchedules {
           )
         ).rows,
       );
+      const injected = this.clock?.().getTime() ?? Number.NEGATIVE_INFINITY;
+      const after = new Date(Math.max(armed.getTime(), injected));
       const next = scheduleNextFrom(
-        this.recurrence(input.rule, calendar, null, armed),
+        this.recurrence(input.rule, calendar, null, after),
       );
       return (
         await client.query<{ revision: number }>(

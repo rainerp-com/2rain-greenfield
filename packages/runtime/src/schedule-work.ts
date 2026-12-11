@@ -21,8 +21,12 @@ export type OccurrenceKey = string;
 export interface ScheduleCalendarVersion {
   readonly calendarId: string;
   readonly version: number;
-  /** Null: in effect since the beginning (a tenant default's first version). */
-  readonly effectiveFrom: Date | null;
+  /**
+   * ISO-8601 instant the version takes effect (SCHED-1's `CalendarVersion`);
+   * null: in effect since the beginning (a tenant default's first version).
+   * Never a Date: SCHED-1 refuses anything that is not an ISO string.
+   */
+  readonly effectiveFrom: string | null;
   readonly timeZone: string;
   readonly businessDayBoundary: string;
   readonly weekStart: number;
@@ -218,6 +222,34 @@ export interface ScheduleWorkOptions {
   readonly passBudgetMs?: number;
 }
 
+/** A handler still running when the pass budget ends is cut off (amendment 22). */
+export class ScheduleHandlerDeadline extends Error {
+  constructor(readonly occurrence: ClaimedOccurrence) {
+    super('schedule.handlerDeadline');
+    this.name = 'ScheduleHandlerDeadline';
+  }
+}
+
+/**
+ * Race a handler against a real timer. The cut-off handler's occurrence stays
+ * claimed: its lease (5 min, far beyond any pass budget) expires and it is
+ * reclaimed under the same effect key, and the third expiry fails it.
+ */
+function withDeadline<T>(
+  work: Promise<T>,
+  ms: number,
+  occurrence: ClaimedOccurrence,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new ScheduleHandlerDeadline(occurrence)),
+      Math.max(0, ms),
+    );
+  });
+  return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
+}
+
 export interface SchedulePassReport {
   readonly claimed: number;
   readonly finished: number;
@@ -226,8 +258,10 @@ export interface SchedulePassReport {
 
 /**
  * One bounded pass over every scope. Each scope's failure is collected and the
- * next scope still runs; a handler that throws leaves its occurrence claimed so
- * the lease expires and the occurrence is reclaimed under the same effect key.
+ * next scope still runs; a handler that throws, or is still running when the
+ * pass budget ends (a real timer), leaves its occurrence claimed so the lease
+ * expires and the occurrence is reclaimed under the same effect key; a finish
+ * that raises is collected and the next occurrence still runs.
  */
 export async function runSchedulePass(
   port: ScheduleWorkPort,
@@ -278,16 +312,26 @@ export async function runSchedulePass(
             idempotencyKey: (step) => scheduleIdempotencyKey(occurrence, step),
           };
           const kind = kinds.get(occurrence.kind);
+          const remaining = budget - (monotonic() - started);
           let outcome: ScheduleOutcome;
           try {
             outcome = kind
-              ? await kind.run(occurrence, context)
+              ? await withDeadline(
+                  kind.run(occurrence, context),
+                  remaining,
+                  occurrence,
+                )
               : { state: 'failed', outcome: { reason: 'kind.unknown' } };
           } catch (error) {
             failures.push(error);
             continue;
           }
-          if (await port.finish(occurrence, outcome)) finished += 1;
+          // A finish that raises is this occurrence's failure, not the scope's.
+          try {
+            if (await port.finish(occurrence, outcome)) finished += 1;
+          } catch (error) {
+            failures.push(error);
+          }
         }
       }
     } catch (error) {

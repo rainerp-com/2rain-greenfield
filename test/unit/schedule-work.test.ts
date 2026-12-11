@@ -13,12 +13,14 @@ import {
   runSchedulePass,
   scheduledWorkBanner,
   scheduleIdempotencyKey,
+  ScheduleHandlerDeadline,
   scheduleRecurrenceFrom,
   SCHEDULES_NOT_RUNNING,
   type ClaimedOccurrence,
   type ScheduleKindHandler,
   type ScheduleWorkPort,
 } from '../../packages/runtime/src/schedule-work.js';
+import { calendarRecurrence } from '../../packages/canonical-model/src/calendar-recurrence.js';
 import { dailyAtRecurrence } from '../helpers/schedule-test-kind.js';
 
 const scope = { tenantId: 't', environmentId: 'e' };
@@ -255,5 +257,124 @@ test('the recurrence adapter pages past a truncated answer to the first occurren
   assert.deepEqual(
     recurrence({ at: '08:00', start: '2027-01-01' }, [], null, new Date()),
     { refused: 'calendar.undeclared' },
+  );
+});
+
+test('a finish that raises fails its occurrence only; the next occurrence still finishes', async () => {
+  const { port, finished } = endlessPort();
+  const raising: ScheduleWorkPort = {
+    ...port,
+    finish: async (o, outcome) => {
+      if (o.scheduleId === 's1') throw new Error('schedule.finishInvalid');
+      return port.finish(o, outcome);
+    },
+  };
+  const result = await runSchedulePass(raising, {
+    kinds: [kind()],
+    recurrence,
+    maxOccurrencesPerPass: 3,
+  }).then(
+    () => 'resolved',
+    (error: AggregateError) =>
+      error.errors.map((e: Error) => e.message).join(','),
+  );
+  assert.deepEqual(
+    finished.map((o) => o.scheduleId),
+    ['s2', 's3'],
+    'finish: a raising finish ended the scope pass; later occurrences did not finish',
+  );
+  assert.equal(result, 'schedule.finishInvalid');
+});
+
+test('a hung handler is cut off at the pass budget on a real timer; booking-due work keeps polling (amendment 22)', async () => {
+  let bookingPolls = 0;
+  const failures: unknown[] = [];
+  let passes = 0;
+  const hung = {
+    async poll() {
+      passes += 1;
+      await runSchedulePass(endlessPort().port, {
+        kinds: [kind(() => new Promise<never>(() => undefined))],
+        recurrence,
+        passBudgetMs: 50,
+      }).catch((error: unknown) => {
+        failures.push(error);
+        throw error;
+      });
+    },
+  };
+  const booking = {
+    async poll() {
+      bookingPolls += 1;
+    },
+  };
+  const stop = superviseWorkerPolls([hung, booking], () => undefined, 1);
+  const started = performance.now();
+  while (bookingPolls < 3 && performance.now() - started < 3_000)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  // Before stop(): stopping drains the current pass, which a hung handler
+  // without a deadline never ends.
+  assert.ok(
+    bookingPolls >= 3,
+    'deadline: a hung schedule handler stalled booking-due work',
+  );
+  await stop();
+  assert.ok(passes >= 2);
+  const deadline = failures[0] as AggregateError;
+  assert.equal(
+    (deadline.errors[0] as ScheduleHandlerDeadline).message,
+    'schedule.handlerDeadline',
+  );
+});
+
+test("the recurrence adapter runs SCHED-1's calendarRecurrence over a dated calendar version (ISO effectiveFrom)", () => {
+  const sched1 = scheduleRecurrenceFrom(
+    calendarRecurrence,
+    (date) => date.toISOString(),
+    (instant) => new Date(instant),
+  );
+  const calendar = [
+    {
+      calendarId: 'default',
+      version: 1,
+      effectiveFrom: null,
+      timeZone: 'America/Toronto',
+      businessDayBoundary: '00:00',
+      weekStart: 1,
+    },
+    {
+      calendarId: 'override',
+      version: 2,
+      effectiveFrom: '2027-01-01T00:00:00.000Z',
+      timeZone: 'Europe/Berlin',
+      businessDayBoundary: '00:00:00',
+      weekStart: 1,
+    },
+  ];
+  const daily = {
+    pattern: { kind: 'weekly', weekdays: [1, 2, 3, 4, 5, 6, 7], everyWeeks: 1 },
+    at: '08:00',
+    start: '2026-12-01',
+  };
+  assert.deepEqual(
+    sched1(daily, calendar, null, new Date('2027-03-14T12:00:00Z')),
+    { key: '2027-03-15', dueAt: new Date('2027-03-15T07:00:00Z') },
+    'calendar: the adapter did not hand SCHED-1 an ISO effectiveFrom',
+  );
+  // Before the dated version: the default (Toronto) decides.
+  assert.deepEqual(
+    sched1(daily, calendar, null, new Date('2026-12-10T12:00:00Z')),
+    { key: '2026-12-10', dueAt: new Date('2026-12-10T13:00:00Z') },
+  );
+  // SCHED-1 refuses a Date where an ISO instant belongs.
+  const dated = [
+    {
+      ...calendar[1]!,
+      effectiveFrom: new Date('2027-01-01T00:00:00Z') as unknown as string,
+    },
+  ];
+  assert.ok(
+    'refused' in
+      (sched1(daily, dated, null, new Date('2027-03-14T12:00:00Z')) ?? {}),
   );
 });

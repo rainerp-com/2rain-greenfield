@@ -36,10 +36,25 @@ export const dailyAtRecurrence: CalendarRecurrenceSignature<number> = (
   )
     return { refused: 'recurrence.invalid' };
   if (calendar.length === 0) return { refused: 'calendar.undeclared' };
+  // As SCHED-1's CalendarVersion: an ISO instant or null, never a Date.
+  if (
+    calendar.some(
+      (v) =>
+        v.effectiveFrom !== null &&
+        (typeof v.effectiveFrom !== 'string' ||
+          !Number.isFinite(Date.parse(v.effectiveFrom))),
+    )
+  )
+    return { refused: 'calendar.undeclared' };
   const [hours, minutes] = r.at.split(':').map(Number) as [number, number];
   const versionAt = (localMs: number): ScheduleCalendarVersion =>
     calendar
-      .filter((v) => (v.effectiveFrom?.getTime() ?? -Infinity) <= localMs)
+      .filter(
+        (v) =>
+          (v.effectiveFrom === null
+            ? -Infinity
+            : Date.parse(v.effectiveFrom)) <= localMs,
+      )
       .at(-1) ?? calendar[0]!;
   let day = Math.max(
     after === null ? dayMs(r.start) : dayMs(after) + DAY_MS,

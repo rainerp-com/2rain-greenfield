@@ -19,7 +19,7 @@ CREATE TABLE platform.schedules (
   recurrence jsonb NOT NULL CHECK (jsonb_typeof(recurrence) = 'object' AND octet_length(recurrence::text) <= 2048),
   payload jsonb NOT NULL CHECK (jsonb_typeof(payload) = 'object' AND octet_length(payload::text) <= 16384),
   state text NOT NULL CHECK (state IN ('active','paused','ended','suspended')),
-  suspended_reason text CHECK (suspended_reason IN ('holder','authority','release','calendar')),
+  suspended_reason text CHECK (suspended_reason IN ('holder','authority','release','calendar','recurrence')),
   armed_at timestamptz NOT NULL,
   next_key date, next_due_at timestamptz,
   due_floor timestamptz NOT NULL DEFAULT '-infinity',
@@ -317,6 +317,32 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
       AND s.state = 'active' AND s.next_key = from_key;
   IF NOT FOUND THEN RAISE EXCEPTION 'schedule.advanceRefused'; END IF; END $$;
 
+-- Worker: step past a schedule whose next occurrence could not be decided or
+-- stored (the recurrence threw, or schedule_advance refused). Called in the claim
+-- transaction after rolling back to a savepoint, so the claim of `from_key` still
+-- holds its lock: the occurrence just claimed is failed visibly with the reason,
+-- and the schedule leaves the queue suspended ('recurrence'), so it is never the
+-- earliest due row again and never starves the schedules due after it. A save
+-- by its owner re-arms it. `token` is null when the civil date already had an
+-- occurrence (nothing was claimed for it).
+CREATE FUNCTION platform.schedule_step_past(c uuid, id uuid, from_key date, token uuid, code text)
+RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
+  IF t IS NULL OR e IS NULL OR code IS NULL OR code !~ '^[a-zA-Z.]{1,64}$' THEN
+    RAISE EXCEPTION 'schedule.stepPastInvalid'; END IF;
+  UPDATE platform.schedules s SET state = 'suspended', suspended_reason = 'recurrence'
+    WHERE (s.tenant_id, s.environment_id, s.company_id, s.schedule_id) = (t, e, c, id)
+      AND s.state = 'active' AND s.next_key = from_key;
+  IF NOT FOUND THEN RAISE EXCEPTION 'schedule.stepPastRefused'; END IF;
+  IF token IS NOT NULL THEN
+    UPDATE platform.schedule_occurrences o SET state = 'failed', finished_at = clock_timestamp(),
+        lease_token = NULL, lease_until = NULL,
+        outcome = jsonb_build_object('reason', 'schedule.advanceFailed', 'code', code)
+      WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id, o.occurrence_key) = (t, e, c, id, from_key)
+        AND o.state = 'claimed' AND o.lease_token = token;
+    IF NOT FOUND THEN RAISE EXCEPTION 'schedule.stepPastRefused'; END IF; END IF; END $$;
+
 -- Worker: finish a claimed occurrence. Only the holder of the current lease token
 -- finishes it (amendment 13); a stale claimer gets false and changes nothing.
 CREATE FUNCTION platform.schedule_finish(c uuid, id uuid, key date, token uuid, final_state text, result jsonb)
@@ -336,10 +362,12 @@ REVOKE ALL ON FUNCTION north_star_internal.schedule_no_delete(), north_star_inte
   platform.schedule_save(uuid, uuid, text, jsonb, jsonb, integer, date, timestamptz, text),
   platform.schedule_list(uuid), platform.schedule_occurrence_list(uuid, uuid), platform.schedule_calendar(uuid),
   platform.schedule_worker_calendar(uuid), platform.schedule_claim_due(integer, timestamptz), platform.schedule_advance(uuid, uuid, date, date, timestamptz, text),
+  platform.schedule_step_past(uuid, uuid, date, uuid, text),
   platform.schedule_finish(uuid, uuid, date, uuid, text, jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.schedule_save(uuid, uuid, text, jsonb, jsonb, integer, date, timestamptz, text),
   platform.schedule_list(uuid), platform.schedule_occurrence_list(uuid, uuid), platform.schedule_calendar(uuid)
   TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION platform.schedule_worker_calendar(uuid), platform.schedule_claim_due(integer, timestamptz),
   platform.schedule_advance(uuid, uuid, date, date, timestamptz, text),
+  platform.schedule_step_past(uuid, uuid, date, uuid, text),
   platform.schedule_finish(uuid, uuid, date, uuid, text, jsonb) TO north_star_workflow_worker;

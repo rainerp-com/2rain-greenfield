@@ -28,6 +28,8 @@ import {
   postgresScheduleWorkPort,
 } from '../../packages/postgres-provider/src/schedules.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { calendarRecurrence } from '../../packages/canonical-model/src/calendar-recurrence.js';
+import type { TrustedRequestContext } from '../../packages/runtime/src/request-context.js';
 import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
 import {
   type EphemeralPostgres,
@@ -177,9 +179,13 @@ async function world(
       ).rows[0]!.n,
     );
   /** Save a daily schedule as the owner, then move it as if time had passed. */
-  const savedDue = async (dueAgoMinutes: number, company = west) => {
+  const savedDue = async (
+    dueAgoMinutes: number,
+    company = west,
+    person: TrustedRequestContext = owner,
+  ) => {
     const id = randomUUID();
-    await schedules.save(owner, {
+    await schedules.save(person, {
       companyId: company,
       scheduleId: id,
       kind: TEST_RECORD_KIND,
@@ -363,12 +369,38 @@ test("the worker never claims another tenant's occurrence (tenant wall)", async 
   const { id, dueAt, key } = await b.savedDue(60);
   const crash = testRecordKind(b.admin, new Set([id + '@' + key]));
   await assert.rejects(b.pass(dueAt, [crash]));
-  // B's lease has expired; A's scope still sees nothing of B's, fresh or reclaimable.
-  const seen = await a.port.claim(
-    a.scope,
-    new Date(dueAt.getTime() + 10 * MINUTE),
-    () => ({ next: null, unarmed: null }),
-  );
+  // B now holds both kinds of claimable row: an occurrence whose lease has
+  // expired (reclaimable) and a second schedule due and never claimed (fresh).
+  const fresh = await b.savedDue(30);
+  try {
+    await tenantWallSeesNothing(a, b, id, fresh.id, dueAt);
+  } finally {
+    // B fires its own fresh schedule, so no due row outlives this test.
+    await b
+      .pass(new Date(fresh.dueAt.getTime() + MINUTE))
+      .catch(() => undefined);
+  }
+});
+
+async function tenantWallSeesNothing(
+  a: Awaited<ReturnType<typeof world>>,
+  b: Awaited<ReturnType<typeof world>>,
+  id: string,
+  freshId: string,
+  dueAt: Date,
+) {
+  // A's scope sees neither.
+  const seen = await a.port
+    .claim(a.scope, new Date(dueAt.getTime() + 40 * MINUTE), () => ({
+      next: null,
+      unarmed: null,
+    }))
+    .catch((error: Error) => {
+      throw new Error(
+        "tenant wall: the worker reached another tenant's schedule: " +
+          error.message,
+      );
+    });
   assert.deepEqual(
     seen.map((o) => o.scheduleId),
     [],
@@ -378,7 +410,8 @@ test("the worker never claims another tenant's occurrence (tenant wall)", async 
     (await b.occurrences(id)).map((o) => o.attempts),
     [1],
   );
-});
+  assert.deepEqual(await b.occurrences(freshId), []);
+}
 
 test('a person saves only in a company of their live membership (company wall)', async () => {
   const w = await world();
@@ -492,17 +525,25 @@ test("a person's schedule list is one tenant's (tenant wall)", async () => {
 
 test('the stored key and instant are exactly what TypeScript computed across DST (amendment 16)', async () => {
   const w = await world('America/Toronto');
+  // An injected save clock the day before each transition, never the real one:
+  // the expectation does not move with the date the suite runs on.
   const cases = [
-    ['01:30', '2027-11-07', '2027-11-07T05:30:00.000Z'], // fold: the earlier instant (EDT)
-    ['02:30', '2027-03-14', '2027-03-14T07:00:00.000Z'], // gap: the first valid instant (03:00 EDT)
+    ['01:30', '2099-10-31T12:00:00Z', '2099-11-01', '2099-11-01T05:30:00.000Z'], // fold: the earlier instant (EDT)
+    ['02:30', '2099-03-07T12:00:00Z', '2099-03-08', '2099-03-08T07:00:00.000Z'], // gap: the first valid instant (03:00 EDT)
   ] as const;
-  for (const [at, start, instant] of cases) {
+  for (const [at, clock, key, instant] of cases) {
     const id = randomUUID();
-    await w.schedules.save(w.owner, {
+    const schedules = new PostgresSchedules(
+      w.runtime,
+      recurrence,
+      [TEST_RECORD_KIND],
+      () => new Date(clock),
+    );
+    await schedules.save(w.owner, {
       companyId: w.west,
       scheduleId: id,
       kind: TEST_RECORD_KIND,
-      rule: { at, start },
+      rule: { at, start: '2026-01-01' },
       payload: {},
       expectedRevision: 0,
     });
@@ -517,7 +558,8 @@ test('the stored key and instant are exactly what TypeScript computed across DST
       ).rows[0]!;
       assert.deepEqual(
         [row.next_key, row.next_due_at.toISOString()],
-        [start, instant],
+        [key, instant],
+        'DST: the save did not arm after its injected clock',
       );
     } finally {
       client.release();
@@ -590,5 +632,271 @@ test('no calendar suspends; an unknown kind fails visibly; finished is final; no
       "SELECT platform.schedule_save(gen_random_uuid(),gen_random_uuid(),'test.record','{}','{}',0,NULL,NULL,NULL)",
     ),
     /permission denied/u,
+  );
+});
+
+const DAILY = { at: '08:00', start: '2026-01-01' } as const;
+
+test('a person who lost access is refused: membership, role or staff account (company wall, claim 7)', async () => {
+  const arms = [
+    [
+      'membership revoked',
+      'UPDATE platform.current_policy_memberships SET revoked_at=clock_timestamp() WHERE tenant_id=$1',
+    ],
+    [
+      'role revoked',
+      'UPDATE platform.current_policy_roles SET revoked_at=clock_timestamp() WHERE tenant_id=$1',
+    ],
+    [
+      'staff account inactive',
+      "UPDATE platform.staff_accounts SET status='inactive' WHERE tenant_id=$1",
+    ],
+  ] as const;
+  for (const [arm, revoke] of arms) {
+    const w = await world();
+    const { id } = await w.savedDue(60);
+    await w.pass(new Date(Date.now() - 60 * MINUTE));
+    assert.equal((await w.schedules.list(w.owner, w.west)).length, 1);
+    assert.equal(
+      (await w.schedules.occurrences(w.owner, w.west, id)).length,
+      1,
+    );
+    await w.admin.query(revoke, [w.tenantId]);
+    const saved = await w.schedules
+      .save(w.owner, {
+        companyId: w.west,
+        scheduleId: id,
+        kind: TEST_RECORD_KIND,
+        rule: DAILY,
+        payload: {},
+        expectedRevision: 1,
+      })
+      .then(
+        () => 'saved',
+        (error: Error) => error.message,
+      );
+    assert.match(
+      saved,
+      /schedule\.unavailable/u,
+      `access: a person whose access ended (${arm}) still saved a schedule`,
+    );
+    assert.deepEqual(
+      await w.schedules.list(w.owner, w.west),
+      [],
+      `access: a person whose access ended (${arm}) still lists schedules`,
+    );
+    assert.deepEqual(
+      await w.schedules.occurrences(w.owner, w.west, id),
+      [],
+      `access: a person whose access ended (${arm}) still reads occurrences`,
+    );
+  }
+});
+
+test("a schedule's occurrences are read by its owner only, in its own company and tenant (claim 7)", async () => {
+  const w = await world();
+  const owner = await w.staff([w.west, w.east]);
+  const { id } = await w.savedDue(60, w.east, owner);
+  await w.pass(new Date(Date.now() - 60 * MINUTE));
+  assert.deepEqual(
+    (await w.schedules.occurrences(owner, w.east, id)).map((o) => o.state),
+    ['done'],
+  );
+  // Another member of the same company, even one with every company.
+  const colleague = await w.staff([null]);
+  assert.deepEqual(
+    await w.schedules.occurrences(colleague, w.east, id),
+    [],
+    "occurrences: a colleague read another person's occurrences",
+  );
+  // The owner, by way of another company they are a member of.
+  assert.deepEqual(
+    await w.schedules.occurrences(owner, w.west, id),
+    [],
+    "occurrences: a schedule's occurrences were read through another company",
+  );
+  // The same principal and company ids in another tenant.
+  const other = await world('America/Toronto', { company: w.east });
+  const twin = await other.staff([w.east], owner.principalId);
+  assert.deepEqual(
+    await other.schedules.occurrences(twin, w.east, id),
+    [],
+    "occurrences: another tenant's occurrences were read",
+  );
+});
+
+test('a schedule that cannot advance is failed and stepped past; the schedules due after it still run (claim 8)', async () => {
+  const w = await world();
+  const poison = await w.savedDue(60);
+  const later = await w.savedDue(30);
+  // A rule the recurrence refuses (saved before a schema tightened, or by a
+  // direct definer call).
+  await w.admin.query(
+    "UPDATE platform.schedules SET recurrence='{}' WHERE schedule_id=$1",
+    [poison.id],
+  );
+  const at = new Date(later.dueAt.getTime() + MINUTE);
+  for (let pass = 0; pass < 3; pass += 1)
+    await w.pass(at).catch(() => undefined);
+  assert.equal(
+    await w.effects(later.id),
+    1,
+    'starvation: one schedule that cannot advance blocked the schedules due after it',
+  );
+  const stepped = await w.admin.query<{
+    state: string;
+    suspended_reason: string;
+  }>(
+    'SELECT state, suspended_reason FROM platform.schedules WHERE schedule_id=$1',
+    [poison.id],
+  );
+  assert.deepEqual(stepped.rows[0], {
+    state: 'suspended',
+    suspended_reason: 'recurrence',
+  });
+  assert.deepEqual(
+    (await w.occurrences(poison.id)).map((o) => [o.state, o.outcome]),
+    [
+      [
+        'failed',
+        {
+          reason: 'schedule.advanceFailed',
+          code: 'schedule.recurrenceInvalid',
+        },
+      ],
+    ],
+  );
+  assert.equal(await w.effects(poison.id), 0);
+});
+
+test('a clock injected one hour ahead claims nothing due in 30 minutes (S2 clamp)', async () => {
+  const w = await world();
+  const { id } = await w.savedDue(-30);
+  await w.pass(new Date(Date.now() + 60 * MINUTE));
+  assert.deepEqual(
+    await w.occurrences(id),
+    [],
+    'S2 a fast injected clock claimed an occurrence before its due instant',
+  );
+});
+
+test('after a decision at T, a clock stepped back still claims what was due by T (S2 floor)', async () => {
+  const w = await world();
+  const { id, dueAt } = await w.savedDue(60);
+  const decided = new Date(dueAt.getTime() + 30 * MINUTE);
+  await w.pass(decided);
+  assert.equal(await w.effects(id), 1);
+  // The next occurrence is due between the stepped-back clock and T.
+  await w.admin.query(
+    'UPDATE platform.schedules SET next_key=next_key+1, next_due_at=$2 WHERE schedule_id=$1',
+    [id, new Date(decided.getTime() - 5 * MINUTE)],
+  );
+  await w.pass(new Date(decided.getTime() - 10 * MINUTE));
+  assert.equal(
+    (await w.occurrences(id)).length,
+    2,
+    'S2 floor: a clock stepped back re-opened an instant already decided',
+  );
+});
+
+test('the third lease expiry fails an occurrence and it is never run again (claim 3)', async () => {
+  const w = await world();
+  const { id, dueAt } = await w.savedDue(60);
+  let runs = 0;
+  const crashing: ScheduleKindHandler = {
+    id: TEST_RECORD_KIND,
+    async run() {
+      runs += 1;
+      throw new Error('always crashes');
+    },
+  };
+  for (const minutes of [0, 6, 12, 18, 24, 30])
+    await w
+      .pass(new Date(dueAt.getTime() + minutes * MINUTE), [crashing])
+      .catch(() => undefined);
+  const [occurrence] = await w.occurrences(id);
+  assert.deepEqual(
+    [occurrence!.state, occurrence!.attempts, occurrence!.outcome, runs],
+    ['failed', 3, { reason: 'attempts.exhausted' }, 3],
+    'attempts: a crashing occurrence was run again after its third lease expired',
+  );
+});
+
+test("a company's own calendar is handed to SCHED-1's calendarRecurrence as an ISO instant (claim 5)", async () => {
+  const w = await world('America/Toronto');
+  const override = randomUUID();
+  await w.admin.query(
+    'INSERT INTO platform.business_calendars (calendar_id, tenant_id, environment_id, company_id) VALUES ($1,$2,$3,$4)',
+    [override, w.tenantId, w.environmentId, w.west],
+  );
+  await w.admin.query(
+    `INSERT INTO platform.business_calendar_versions (tenant_id, calendar_id, version, effective_from, time_zone, business_day_boundary)
+     VALUES ($1,$2,1,'2026-01-01T00:00:00Z','Europe/Berlin','00:00')`,
+    [w.tenantId, override],
+  );
+  const schedules = new PostgresSchedules(
+    w.runtime,
+    scheduleRecurrenceFrom(
+      calendarRecurrence,
+      (date) => date.toISOString(),
+      (instant) => new Date(instant),
+    ),
+    [TEST_RECORD_KIND],
+    () => new Date('2099-06-01T12:00:00Z'),
+  );
+  const id = randomUUID();
+  await schedules.save(w.owner, {
+    companyId: w.west,
+    scheduleId: id,
+    kind: TEST_RECORD_KIND,
+    rule: {
+      pattern: {
+        kind: 'weekly',
+        weekdays: [1, 2, 3, 4, 5, 6, 7],
+        everyWeeks: 1,
+      },
+      at: '08:00',
+      start: '2026-01-01',
+    },
+    payload: {},
+    expectedRevision: 0,
+  });
+  const saved = await w.row(id);
+  assert.deepEqual(
+    [saved.state, saved.next_key, saved.next_due_at?.toISOString()],
+    ['active', '2099-06-02', '2099-06-02T06:00:00.000Z'],
+    'calendar: a company calendar override did not reach calendarRecurrence as an ISO instant',
+  );
+});
+
+test("nothing at or before a schedule's arming is stored or claimed (claim 6)", async () => {
+  const w = await world();
+  const early = await withTrustedRequestTransaction(
+    w.runtime,
+    w.owner,
+    (client) =>
+      client.query(
+        "SELECT platform.schedule_save($1,$2,'test.record','{}','{}',0,'2020-01-01',$3,NULL)",
+        [w.west, randomUUID(), new Date('2020-01-01T13:00:00Z')],
+      ),
+  ).then(
+    () => 'saved',
+    (error: Error) => error.message,
+  );
+  assert.match(
+    early,
+    /schedule\.beforeArmed/u,
+    'armed: a first occurrence before the save was stored',
+  );
+  const { id, dueAt } = await w.savedDue(60);
+  await w.admin.query(
+    'UPDATE platform.schedules SET armed_at=next_due_at WHERE schedule_id=$1',
+    [id],
+  );
+  await w.pass(new Date(dueAt.getTime() + MINUTE));
+  assert.deepEqual(
+    await w.occurrences(id),
+    [],
+    'armed: an occurrence at the arming instant was claimed',
   );
 });
