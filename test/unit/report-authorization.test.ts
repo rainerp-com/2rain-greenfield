@@ -386,10 +386,11 @@ function world(registered: ReturnType<typeof report>) {
 }
 
 const served = (result: ReportResult) => result.kind !== 'unavailable';
+const EVERY_GRANT = 'a viewer with every grant was refused the report';
 
 test('RB-3a L1: a viewer without the report permission of a measured field never gets the report, its listing or its file', async () => {
   const w = world(report());
-  assert.equal((await w.run()).kind, 'page');
+  assert.equal((await w.run()).kind, 'page', EVERY_GRANT);
   assert.equal(await w.listed(), true);
   w.policy.denied.add(reportColumnPermission(MARGIN));
   assert.equal(
@@ -442,7 +443,7 @@ test('RB-3a L2: a filter-only field is a dependency, even when a stored body omi
 test('RB-3a L10: grants are live per page; a revocation or a moved epoch withholds the next page', async () => {
   const w = world(report());
   const first = await w.run();
-  assert.equal(first.kind, 'page');
+  assert.equal(first.kind, 'page', EVERY_GRANT);
   w.policy.denied.add(reportColumnPermission(MARGIN));
   assert.equal(
     served(await w.run({ cursor: 'page-2' })),
@@ -465,7 +466,7 @@ test('RB-3a L10: grants are live per page; a revocation or a moved epoch withhol
 test('RB-3a export: the file needs the export grant on top of every field', async () => {
   const w = world(report());
   w.policy.denied.add(REPORT_EXPORT_PERMISSION);
-  assert.equal((await w.run()).kind, 'page');
+  assert.equal((await w.run()).kind, 'page', EVERY_GRANT);
   assert.equal(
     await w.listed(true),
     false,
@@ -542,7 +543,7 @@ test('RB-3a card and AI paths: the list and aggregate readers never answer a rep
 
 test("RB-3a own grant: a viewer without the report's own grant gets no page, listing or file", async () => {
   const w = world(report());
-  assert.equal((await w.run()).kind, 'page');
+  assert.equal((await w.run()).kind, 'page', EVERY_GRANT);
   w.policy.denied.add(REPORT);
   assert.equal(
     served(await w.run()),
@@ -619,7 +620,7 @@ test('RB-3a hidden link epoch: a link decision answered at another epoch withhol
 test('RB-3a link field: a viewer who may read the link but not its grouped field gets one Restricted group', async () => {
   const w = world(report({ siteGroup: true }));
   w.policy.denied.add(reportColumnPermission(SITE_NAME));
-  assert.equal((await w.run()).kind, 'page');
+  assert.equal((await w.run()).kind, 'page', EVERY_GRANT);
   assert.deepEqual(
     w.executed[0]!.linkFilterPlans,
     [null],
@@ -629,7 +630,7 @@ test('RB-3a link field: a viewer who may read the link but not its grouped field
 
 test('RB-3a measure via: a hidden link that a measure reads through withholds the whole report', async () => {
   const w = world(report({ siteGroup: true, siteMeasure: true }));
-  assert.equal((await w.run()).kind, 'page');
+  assert.equal((await w.run()).kind, 'page', EVERY_GRANT);
   w.policy.denied.add(SITE_READ);
   assert.equal(
     served(await w.run()),

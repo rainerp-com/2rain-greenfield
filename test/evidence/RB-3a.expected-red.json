@@ -168,7 +168,7 @@
     },
     {
       "name": "rb3a-released-own-grant-passed",
-      "claim": "The released caller passes its report's own query grant; passing null instead is refused by name on every run, listing and file (never served without the grant).",
+      "claim": "The released caller passes its report's own query grant; passing null instead refuses it by name, so a viewer holding every grant is withheld (fail closed), never served without the grant check.",
       "file": "packages/runtime/src/semantic-query-gateway.ts",
       "original": "      registration.report.queryId,\n    );",
       "replacement": "      null as unknown as string,\n    );",
@@ -180,57 +180,37 @@
         {
           "file": "test/unit/report-authorization.test.ts",
           "name": "RB-3a L1: a viewer without the report permission of a measured field never gets the report, its listing or its file",
-          "expected": "was authorized without its own grant"
-        },
-        {
-          "file": "test/unit/report-authorization.test.ts",
-          "name": "RB-3a L2: a filter-only field is a dependency, even when a stored body omits it from its operand list",
-          "expected": "was authorized without its own grant"
+          "expected": "a viewer with every grant was refused the report"
         },
         {
           "file": "test/unit/report-authorization.test.ts",
           "name": "RB-3a L10: grants are live per page; a revocation or a moved epoch withholds the next page",
-          "expected": "was authorized without its own grant"
+          "expected": "a viewer with every grant was refused the report"
         },
         {
           "file": "test/unit/report-authorization.test.ts",
           "name": "RB-3a export: the file needs the export grant on top of every field",
-          "expected": "was authorized without its own grant"
+          "expected": "a viewer with every grant was refused the report"
         },
         {
           "file": "test/unit/report-authorization.test.ts",
           "name": "RB-3a v3 or later: a group-only hidden link is one Restricted group, never open",
-          "expected": "was authorized without its own grant"
-        },
-        {
-          "file": "test/unit/report-authorization.test.ts",
-          "name": "RB-3a: a hidden link that also supplies a filter withholds the whole report in v3 and later",
-          "expected": "was authorized without its own grant"
+          "expected": "grouped-report/v3: a group-only hidden link must be Restricted, not withheld"
         },
         {
           "file": "test/unit/report-authorization.test.ts",
           "name": "RB-3a own grant: a viewer without the report's own grant gets no page, listing or file",
-          "expected": "was authorized without its own grant"
-        },
-        {
-          "file": "test/unit/report-authorization.test.ts",
-          "name": "RB-3a list grant: a viewer without the source list's read never gets the report",
-          "expected": "was authorized without its own grant"
-        },
-        {
-          "file": "test/unit/report-authorization.test.ts",
-          "name": "RB-3a hidden link epoch: a link decision answered at another epoch withholds the report",
-          "expected": "was authorized without its own grant"
+          "expected": "a viewer with every grant was refused the report"
         },
         {
           "file": "test/unit/report-authorization.test.ts",
           "name": "RB-3a link field: a viewer who may read the link but not its grouped field gets one Restricted group",
-          "expected": "was authorized without its own grant"
+          "expected": "a viewer with every grant was refused the report"
         },
         {
           "file": "test/unit/report-authorization.test.ts",
           "name": "RB-3a measure via: a hidden link that a measure reads through withholds the whole report",
-          "expected": "was authorized without its own grant"
+          "expected": "a viewer with every grant was refused the report"
         }
       ]
     },
