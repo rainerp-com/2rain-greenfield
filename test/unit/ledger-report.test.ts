@@ -5,6 +5,7 @@ import {
   formatJournalAmount,
   trialBalanceFigures,
 } from '../../packages/postgres-provider/src/ledger-report-read-model.js';
+import { statementTables } from '../../packages/postgres-provider/src/ledger-statement-read-model.js';
 
 test('stored exponents and wide integers survive display', () => {
   assert.equal(
@@ -82,5 +83,100 @@ test('a read permission reaches only its registered reader binding', () => {
       { ...q, permission: { targetId: 'example.app:permission.other' } },
     ]),
     [],
+  );
+});
+
+test('statements lay out sections, subtotals and computed rows to the cent', () => {
+  const row = (
+    code: string,
+    cls: string,
+    role: string,
+    net: string,
+    currency = 'CAD',
+  ) => ({
+    currency_code: currency,
+    minor_unit: currency === 'JPY' ? 0 : 2,
+    account_id: code
+      ? '00000000-0000-4000-8000-00000000' + code.padStart(4, '0')
+      : null,
+    code,
+    label: code ? 'Account ' + code : role,
+    class: cls,
+    role: code ? 'northstar.ledger:role.' + role : role,
+    net,
+  });
+  const pl = statementTables(
+    'profitLoss',
+    [
+      row('4000', 'income', 'revenue', '-10500'),
+      row('4100', 'income', 'discounts_given', '500'),
+      row('5000', 'expense', 'cost_of_sales', '4001'),
+      row('6000', 'expense', 'bank_fees', '99'),
+      row('4900', 'income', 'other_income', '-700'),
+      row('7000', 'expense', 'other_expense', '100'),
+      row('4000', 'income', 'revenue', '-12', 'JPY'),
+    ],
+    null,
+  )!;
+  const cells = (label: string, table = 0) =>
+    pl.tables[table]!.rows.find((r) => r.cells[2] === label)!;
+  assert.deepEqual(
+    ['Total revenue', 'Gross profit', 'Total expenses', 'Net income'].map(
+      (l) => cells(l).cells[3],
+    ),
+    ['100.00', '59.99', '0.99', '65.00'],
+  );
+  assert.equal(cells('Gross profit').kind, 'computed');
+  assert.equal(cells('Total revenue').kind, 'subtotal');
+  assert.equal(pl.tables[1]!.label, 'Profit and loss · JPY');
+  assert.equal(cells('Net income', 1).cells[3], '12');
+  const bs = statementTables(
+    'balanceSheet',
+    [
+      row('1000', 'asset', 'cash', '1000'),
+      row('2000', 'liability', 'loan', '-400'),
+      row('', 'equity', 'currentEarnings', '-600'),
+    ],
+    [row('1000', 'asset', 'cash', '0')],
+  )!;
+  assert.deepEqual(bs.tables.at(-1)!.rows[0]!.cells, [
+    'CAD',
+    '10.00',
+    '10.00',
+    '0.00',
+    'Balanced',
+  ]);
+  assert.ok(
+    bs.tables[0]!.rows.some(
+      (r) => r.cells[2] === 'Prior years’ earnings' && r.cells[3] === '0.00',
+    ),
+    'the prior years row is always shown',
+  );
+  assert.equal(bs.tables[0]!.columns.at(-1), 'Comparative');
+});
+
+test('a statement row it cannot place withholds the statement', () => {
+  const flow = {
+    currency_code: 'CAD',
+    minor_unit: 2,
+    account_id: '00000000-0000-4000-8000-000000000001',
+    code: '6000',
+    label: 'Rent',
+    class: 'expense',
+    role: 'northstar.ledger:role.expense',
+    net: '100',
+  };
+  assert.equal(
+    statementTables('balanceSheet', [flow], null),
+    null,
+    'an income or expense row was dropped from the balance sheet',
+  );
+  assert.equal(
+    statementTables('profitLoss', [{ ...flow, class: 'asset' }], null),
+    null,
+  );
+  assert.equal(
+    statementTables('profitLoss', [flow, { ...flow, minor_unit: 0 }], null),
+    null,
   );
 });
