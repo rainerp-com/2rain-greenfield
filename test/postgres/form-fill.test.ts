@@ -959,14 +959,17 @@ test(FORM_FILL_TEST, { timeout: 1_200_000 }, async (t) => {
               retire: true,
             }),
           );
-          const own = await stage(72);
+          // Nothing is staged for it (a stage of another record type would
+          // be refused for that reason instead, so the file is the pop-up's).
           const before = readerCalls();
-          const gone = await start([own.body.stageId!], app.baseUrl, target);
+          const gone = await stage(72, app.baseUrl, target);
           assert.equal(
             gone.status,
             404,
             'a pop-up no longer offered on this record was filled',
           );
+          const read = await start([], app.baseUrl, target);
+          assert.equal(read.status, 404, read.text);
           assert.equal(readerCalls(), before);
         },
       );
