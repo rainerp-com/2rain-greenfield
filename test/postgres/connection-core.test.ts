@@ -25,6 +25,8 @@ import { digest, secret } from '../../apps/api/src/staff-protocol.js';
 // subtest reads: each expected-red control kills exactly its own subtest.
 
 const CORE = '0150_connection_core.sql';
+// TRAIN-8: INT-1a's last migration; later members' migrations are not INT-1a's.
+const MAPPINGS = '0151_connection_mappings.sql';
 const CONFIGURE = 'northstar.runtime:permission.connector_configure';
 const CONNECTIONS = 'northstar.runtime:connector.connections';
 const ENTITY = 'example.office:entity.customer';
@@ -93,6 +95,13 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
       for (const p of [runtime, worker]) p.on('error', () => undefined);
       try {
         const migrations = await loadMigrations('db/migrations');
+        // TRAIN-8: the census of "nothing changes" is taken right after
+        // INT-1a's own migrations; the train's later ones (CLOSE-1's 0152
+        // replaces a ledger routine) are not INT-1a's change.
+        const mappingsAt = migrations.findIndex((m) => m.name === MAPPINGS);
+        assert.ok(mappingsAt > coreAt, 'migration 0151 follows 0150');
+        await runMigrations(admin, migrations.slice(0, mappingsAt + 1));
+        const afterCore = await census(pool);
         await runMigrations(admin, migrations);
 
         const t1 = randomUUID(),
@@ -574,7 +583,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
           'nothing changes for a business that adds no connection',
           async () => {
             const prior = new Set(baselineFacts.facts);
-            const after = await census(pool);
+            const after = afterCore;
             const changed = [...prior].filter((fact) => !after.includes(fact));
             assert.deepEqual(changed, [], 'an existing object changed');
             const added = after.filter((fact) => !prior.has(fact));
