@@ -29,9 +29,11 @@ import {
   type CompiledResolvedValue,
   parseCompiledDerivedFields,
   parseCompiledTotalledRelations,
+  parseCompiledHeaderDependents,
   parseCreateOnlyFieldIds,
   type CompiledDerivedField,
   type CompiledTotalledRelation,
+  type CompiledHeaderDependent,
 } from '../../canonical-model/src/line-totals.js';
 import { DocumentPostingBinding } from '../../canonical-model/src/document-posting.js';
 import {
@@ -53,6 +55,7 @@ import {
 } from '@north-star/canonical-model';
 import {
   isOpenItemIssue,
+  isOpenItemIssueApply,
   OPEN_ITEM_BINDING_CAPABILITY,
   OPEN_ITEM_CAPABILITIES,
   OpenItemOperationBinding,
@@ -352,6 +355,8 @@ export interface RegisteredOperationInputContract {
   readonly createOnlyFieldIds?: readonly string[];
   /** ADR-0094: a line write's totalled parent: header lock and maximum. */
   readonly totalledRelations?: readonly CompiledTotalledRelation[];
+  /** G16-LINKED-READS-S2: the lines a header write re-derives. */
+  readonly headerDependents?: readonly CompiledHeaderDependent[];
   readonly writableFieldIds: readonly string[];
 }
 
@@ -548,7 +553,9 @@ export function requiresIssueReview(
     (declaresJournalCostObject(definition) ||
       declaresDocumentStock(definition) ||
       reviewsStockTransfer(definition) ||
-      (!!definition.openItem && isOpenItemIssue(definition.openItem)))
+      (!!definition.openItem &&
+        (isOpenItemIssue(definition.openItem) ||
+          isOpenItemIssueApply(definition.openItem))))
   );
 }
 
@@ -710,12 +717,27 @@ export interface RegisteredOperationPreconditionEvaluation {
 export function evaluateRegisteredOperationPrecondition(
   precondition: Readonly<Record<string, ImmutableJsonValue>>,
   image: Readonly<Record<string, ImmutableJsonValue>>,
+  /**
+   * BOOKING-SLOT-UI-3 (T5): an offer reads a page image that may not carry
+   * every field the precondition compares. With `absentUnknown`, a failing
+   * evaluation that read an absent value is `unsupported` (not provable on
+   * this image), never `refused`. Executors leave it off: their image is the
+   * stored row, where an absent value is a fact.
+   */
+  options: { readonly absentUnknown?: boolean } = {},
 ): RegisteredOperationPreconditionEvaluation {
   try {
+    let readAbsent = false;
     const receipt = inspectPredicateForExecution(precondition, {
       bindingPosition: 'operationPrecondition',
-      resolveComparison: (comparison) =>
-        resolveOperationComparisonAgainstImage(comparison, image),
+      resolveComparison: (comparison) => {
+        const resolved = resolveOperationComparisonAgainstImage(
+          comparison,
+          image,
+        );
+        if (resolved.presence === 'absent') readAbsent = true;
+        return resolved;
+      },
     });
     return Object.freeze({
       outcome:
@@ -723,7 +745,9 @@ export function evaluateRegisteredOperationPrecondition(
           ? 'unsupported'
           : receipt.result
             ? 'holds'
-            : 'refused',
+            : readAbsent && options.absentUnknown
+              ? 'unsupported'
+              : 'refused',
     });
   } catch {
     return Object.freeze({ outcome: 'unsupported' });
@@ -3197,6 +3221,7 @@ function assertOperationInputContract(
       'resolvedValues',
       'totalledRelations',
       'quantityEntries',
+      'headerDependents',
     ] as const
   ).filter((key) => Object.hasOwn(value, key));
   assertExactKeys(
@@ -3261,7 +3286,9 @@ function assertOperationInputContract(
     (Object.hasOwn(value, 'createOnlyFieldIds') &&
       parseCreateOnlyFieldIds(value.createOnlyFieldIds) === null) ||
     (Object.hasOwn(value, 'totalledRelations') &&
-      parseCompiledTotalledRelations(value.totalledRelations) === null)
+      parseCompiledTotalledRelations(value.totalledRelations) === null) ||
+    (Object.hasOwn(value, 'headerDependents') &&
+      parseCompiledHeaderDependents(value.headerDependents) === null)
   )
     throw invalid('pinned line-total contract has an invalid shape');
   if (

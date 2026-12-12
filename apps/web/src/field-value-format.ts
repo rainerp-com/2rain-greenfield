@@ -36,6 +36,32 @@ export function presentedField(
   return fields.get(fieldId);
 }
 
+const dateOnlyFields = new WeakMap<RequestRuntimeView, ReadonlySet<string>>();
+/**
+ * UI-POLISH-1: a date-time field some document editor declares `dateOnly`
+ * (an order date: a calendar day stored as an instant) reads as that day
+ * alone, with no clock and no zone, wherever its value is shown. Only the
+ * field's declared type says so, never a List's display format: a counted-at
+ * or effective-at instant keeps its clock.
+ */
+export function isDateOnlyField(
+  view: RequestRuntimeView,
+  fieldId: string,
+): boolean {
+  let fields = dateOnlyFields.get(view);
+  if (!fields) {
+    fields = new Set(
+      readCompiledSurfaceManifest(view).surfaces.flatMap((surface) => [
+        ...(surface.documentEditor?.headerFields ?? []).flatMap((field) =>
+          field.dateOnly ? [field.fieldId] : [],
+        ),
+      ]),
+    );
+    dateOnlyFields.set(view, fields);
+  }
+  return fields.has(fieldId);
+}
+
 /**
  * What follows a logical field's value: a money field's currency (its fixed
  * code, or the record's own currency field when one is read) and a
@@ -129,6 +155,11 @@ export function displayFieldValue(
     field?.kind === 'dateTimeFieldType' &&
     Number.isFinite(Date.parse(result))
   )
-    return displayInstant(result, 'UTC') + ' UTC';
+    return isDateOnlyField(view, fieldId)
+      ? new Intl.DateTimeFormat('en', {
+          dateStyle: 'medium',
+          timeZone: 'UTC',
+        }).format(new Date(result))
+      : displayInstant(result, 'UTC') + ' UTC';
   return result;
 }

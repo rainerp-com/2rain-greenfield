@@ -96,8 +96,8 @@
       "name": "rb1-v4-company-master-link",
       "claim": "A v4 report grouped by a link to the company master resolves only the working company's master row: another company's id and name never reach a group.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "                      linkGroupsBody(report.revision.body) &&",
-      "replacement": "                      report.revision.body.version === 'grouped-report/v3' &&",
+      "original": "                    linkGroupsBody(report.revision.body) &&",
+      "replacement": "                    report.revision.body.version === 'grouped-report/v3' &&",
       "test": {
         "files": ["test/postgres/link-grouped-views.test.ts"],
         "namePattern": "^link\\ grouping\\ uses\\ scoped\\ target\\ reads\\ and\\ requires\\ the\\ new\\ Map\\ and\\ report\\ readers$"
@@ -113,9 +113,9 @@
     {
       "name": "rb1-v4-axis-keeps-link-required",
       "claim": "A column axis reached through a link keeps that link required: a viewer who cannot read the link's target gets no report, never one built on a withheld link.",
-      "file": "packages/runtime/src/semantic-query-gateway.ts",
-      "original": "          ...reportColumnAxes(body),",
-      "replacement": "          ...(reportColumnAxes(body) && []),",
+      "file": "packages/runtime/src/report-authorization.ts",
+      "original": "        ...reportColumnAxes(body),",
+      "replacement": "        ...(reportColumnAxes(body) && []),",
       "test": {
         "files": ["test/postgres/link-grouped-views.test.ts"],
         "namePattern": "^link\\ grouping\\ uses\\ scoped\\ target\\ reads\\ and\\ requires\\ the\\ new\\ Map\\ and\\ report\\ readers$"

@@ -12,6 +12,7 @@ import {
 } from '../../../../packages/operations-agent/src/index.js';
 import { withEphemeralPostgres } from '../../../../test/helpers/postgres.js';
 import { choosesKinds, kindChoice } from './drafting-kind-choice.js';
+import { openNavigationGroups } from './navigation.js';
 
 /** The nth record id the first `erp_query` returned in the conversation. */
 function queriedRecord(
@@ -498,6 +499,7 @@ test('a resized assistant follows the person onto the new PO and finishes a deta
       await separator.press('ArrowRight');
       const width = before.width + 54;
       await expect(separator).toHaveAttribute('aria-valuenow', String(width));
+      await openNavigationGroups(page);
       await page
         .getByRole('navigation', { name: 'Release navigation' })
         .getByRole('link', { name: 'Purchase orders', exact: true })

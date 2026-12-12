@@ -6,8 +6,11 @@ export const COST_OBJECT_QUERY_READER = 13;
 export function declaresJournalCostObject(op: object): boolean {
   if (!('documentPosting' in op)) return false;
   const binding = op.documentPosting;
+  // ME-3a: a v3 binding's dimensions take the same reviewed post.
   return (
-    typeof binding === 'object' && binding !== null && 'costObject' in binding
+    typeof binding === 'object' &&
+    binding !== null &&
+    ('costObject' in binding || 'dimensions' in binding)
   );
 }
 

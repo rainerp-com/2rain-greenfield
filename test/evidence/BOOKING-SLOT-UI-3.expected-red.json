@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "BOOKING-SLOT-UI-3",
+  "entries": [
+    {
+      "name": "booking-state-limit-enforced",
+      "claim": "S1: a Hold or Confirm outside the role's allowed states is refused by the booking writer on every channel (silent harm: a rental unit booked at quote, by a stale page, the assistant or an API call, while the button is hidden). The mutation still reads the owner's state and ignores the outcome.",
+      "file": "db/migrations/0141_booking_state_limit.sql",
+      "original": "  IF NOT north_star_internal.booking_owner_state_allowed(t,e,storage,released_binding->>'ownerEntity',command,op->'precondition',owner_id)\n    THEN RAISE EXCEPTION 'booking.ownerStateNotAllowed'; END IF;",
+      "replacement": "  PERFORM north_star_internal.booking_owner_state_allowed(t,e,storage,released_binding->>'ownerEntity',command,op->'precondition',owner_id);",
+      "test": {
+        "files": ["test/postgres/booking-slot-ui-states.test.ts"],
+        "namePattern": "^API hold of a Quote visit"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-slot-ui-states.test.ts",
+          "name": "API hold of a Quote visit is booking.ownerStateNotAllowed; at Contract it holds",
+          "expected": "Missing expected rejection: a Quote visit was held"
+        }
+      ]
+    },
+    {
+      "name": "booking-state-limit-after-receipt",
+      "claim": "S7: the state is checked after the receipt replay, so a retry of a committed confirm returns its receipt after the record moved on (silent harm otherwise: a committed booking reported as refused, and the caller books again). The mutation adds the same check before the receipt lookup.",
+      "file": "db/migrations/0141_booking_state_limit.sql",
+      "original": "  SELECT * INTO prior_receipt FROM platform.booking_receipts WHERE NOT system_expiry AND (tenant_id,environment_id,request_key)=(t,e,key);",
+      "replacement": "  IF NOT north_star_internal.booking_owner_state_allowed(t,e,storage,released_binding->>'ownerEntity',command,op->'precondition',owner_id)\n    THEN RAISE EXCEPTION 'booking.ownerStateNotAllowed'; END IF;\n  SELECT * INTO prior_receipt FROM platform.booking_receipts WHERE NOT system_expiry AND (tenant_id,environment_id,request_key)=(t,e,key);",
+      "test": {
+        "files": ["test/postgres/booking-slot-ui-states.test.ts"],
+        "namePattern": "^retry of a committed confirm after a transition"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-slot-ui-states.test.ts",
+          "name": "retry of a committed confirm after a transition returns the receipt",
+          "expected": "booking.ownerStateNotAllowed"
+        }
+      ]
+    },
+    {
+      "name": "booking-state-limit-kit-members",
+      "claim": "S8: an exact set cannot bypass a member role's limit; booking_apply_kit checks each member operation's own precondition at its own owner row (silent harm: the set holds a unit on a Quote order). The mutation checks the root's precondition (true) instead, still reading the owner's state.",
+      "file": "db/migrations/0141_booking_state_limit.sql",
+      "original": "      IF NOT north_star_internal.booking_owner_state_allowed(t,e,storage,slot->>'ownerEntity',command,plan->'precondition',(m->>'recordId')::uuid)",
+      "replacement": "      IF NOT north_star_internal.booking_owner_state_allowed(t,e,storage,slot->>'ownerEntity',command,group_op->'precondition',(m->>'recordId')::uuid)",
+      "test": {
+        "files": ["test/postgres/booking-slot-ui-states-set.test.ts"],
+        "namePattern": "^set hold of a Quote work order"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-slot-ui-states-set.test.ts",
+          "name": "set hold of a Quote work order is refused; at Contract the set holds",
+          "expected": "a set held a Quote work order"
+        }
+      ]
+    }
+  ]
+}

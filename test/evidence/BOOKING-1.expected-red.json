@@ -159,7 +159,7 @@
     {
       "name": "booking-workflow-hold-grant",
       "claim": "A WORKFLOW-channel hold refuses without an attested human decision.",
-      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "file": "db/migrations/0141_booking_state_limit.sql",
       "original": "IF op->>'confirmation'='humanRequired' OR actor->>'channel'='WORKFLOW' THEN",
       "replacement": "IF op->>'confirmation'='humanRequired' THEN",
       "test": {
@@ -283,7 +283,7 @@
     {
       "name": "steward",
       "claim": "A correction consumes a distinct steward grant in company scope.",
-      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "file": "db/migrations/0141_booking_state_limit.sql",
       "original": "IF command IN ('correctActuals','recordExisting') THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -385,7 +385,7 @@
     {
       "name": "kit-member-revision",
       "claim": "A stale final kit member leaves all original revisions and cursors intact.",
-      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "file": "db/migrations/0141_booking_state_limit.sql",
       "original": "(m->>'bookingRevision')::integer)\n            AND (c.state",
       "replacement": "c.revision)\n            AND (c.state",
       "test": {
@@ -572,7 +572,7 @@
     {
       "name": "swap-target-company",
       "claim": "A readable replacement unit must belong to the booking company or be shared.",
-      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "file": "db/migrations/0141_booking_state_limit.sql",
       "original": "OR target_company IS DISTINCT FROM locked_diary.company_id OR (target_company IS NOT NULL AND target_company IS DISTINCT FROM owner_company)",
       "replacement": "OR target_company IS DISTINCT FROM locked_diary.company_id",
       "test": {
@@ -606,7 +606,7 @@
     {
       "name": "kit-company",
       "claim": "Every member of a kit must resolve to the same company.",
-      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "file": "db/migrations/0141_booking_state_limit.sql",
       "original": "IF (company_set AND company IS DISTINCT FROM group_company) OR (d.company_id",
       "replacement": "IF (d.company_id",
       "test": {

@@ -95,7 +95,7 @@
     {
       "name": "booking-blocked-snapshot",
       "claim": "Admission cannot spend both a prior shortage allowance and a newly ready unit.",
-      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "file": "db/migrations/0141_booking_state_limit.sql",
       "original": "class_check(classes,decision,class_focus,blocked_units,class_before); END IF;\n    result",
       "replacement": "class_check(classes,decision,class_focus,north_star_internal.booking_blocked_members(t,e,r,classes),class_before); END IF;\n    result",
       "test": {

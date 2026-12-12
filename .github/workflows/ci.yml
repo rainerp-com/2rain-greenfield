@@ -612,6 +612,13 @@ jobs:
         # SIGN-SLOT-CUSTOMIZE-S2: signature-slot-consent-floor, shard 79 (77-78
         # are held by parallel lanes).
         # LINKED-STEP-S2: linked-step-return (about 300 s), shard 80.
+        # TIMELINE-VIEW-S1: timeline-view-tenant-shared (100 s), shard 81 (76 at its pin);
+        # CROSS-RECORD-RULES-S1 guard-move (200 s) joins it (73 over budget with rollups-nested).
+        # BOOKING-SLOT-UI-3: booking-slot-ui-states (state limits), shard 83 (92 at its pin).
+        # BOOKING-SLOT-UI-3: booking-slot-ui-states-set, shard 84 (93 at its pin).
+        # TRAIN-10 split postgres-64 (928 s) and postgres-57 (750 s); 85 is TRAIN-9's: g16-linked-reads-s2 and
+        # open-item-issue-apply to shard 86, open-item-carry-in and its Customize test to
+        # shard 87, ai-employee to shard 81.
         # TRAIN-9: item-flow (200 s) and learn-guide (150 s), shard 85 (81-84 are TRAIN-4/7's).
         shard:
           [
@@ -693,7 +700,12 @@ jobs:
             78,
             79,
             80,
+            81,
+            83,
+            84,
             85,
+            86,
+            87,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -954,9 +966,24 @@ jobs:
       - name: Run PostgreSQL shard 80
         if: matrix.shard == 80
         run: corepack pnpm test:postgres:80
+      - name: Run PostgreSQL shard 81
+        if: matrix.shard == 81
+        run: corepack pnpm test:postgres:81
+      - name: Run PostgreSQL shard 83
+        if: matrix.shard == 83
+        run: corepack pnpm test:postgres:83
+      - name: Run PostgreSQL shard 84
+        if: matrix.shard == 84
+        run: corepack pnpm test:postgres:84
       - name: Run PostgreSQL shard 85
         if: matrix.shard == 85
         run: corepack pnpm test:postgres:85
+      - name: Run PostgreSQL shard 86
+        if: matrix.shard == 86
+        run: corepack pnpm test:postgres:86
+      - name: Run PostgreSQL shard 87
+        if: matrix.shard == 87
+        run: corepack pnpm test:postgres:87
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale

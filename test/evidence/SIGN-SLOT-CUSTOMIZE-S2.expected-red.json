@@ -40,10 +40,10 @@
     },
     {
       "name": "sign-slot-floor",
-      "claim": "The server proposes max(slot revision, stored maximum) + 1, never a stored revision (server half; the form half is S3).",
+      "claim": "A consent change is proposed at max(slot revision, stored maximum) + 1, never at a stored revision (server half, amend path; the add path is S3's sign-slot-floor-form). S3 fix round 1 (review B1): the mutation is scoped to the amend path so it kills only its own subtest.",
       "file": "packages/postgres-provider/src/customization-service.ts",
       "original": "    return consentRevisionPlan(currentRevision, floor);",
-      "replacement": "    return consentRevisionPlan(currentRevision, floor === null ? null : 0);",
+      "replacement": "    return consentRevisionPlan(currentRevision, currentRevision > 0 ? currentRevision : floor);",
       "test": {
         "files": ["test/postgres/signature-slot-consent-floor.test.ts"],
         "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\ stored\\ consent\\ revisions,\\ named\\ refusals\\ and\\ live\\ invitations$"

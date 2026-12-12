@@ -78,6 +78,10 @@ const recognizedDispatches: Readonly<Record<string, readonly PredicateKind[]>> =
       'anyPredicate',
       'allPredicate',
       'booleanPredicate',
+      // BOOKING-SLOT-UI-3: anyOfTextEqualities, the state-limit shape reader.
+      'booleanPredicate',
+      'anyPredicate',
+      'fieldComparisonPredicate',
     ]),
     'packages/canonical-model/src/schemas.ts': signature([
       'booleanPredicate',

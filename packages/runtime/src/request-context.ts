@@ -17,9 +17,25 @@ export interface TrustedRequestContext extends AuthenticatedIdentity {
   readonly requestId: string;
 }
 
+/**
+ * AI-EMPLOYEE-S1: the request acts as an AI employee (the identity's principal)
+ * for the person who asked, under one issuance in one company. Only a host
+ * authenticate function returns it; the context it marks keeps its four
+ * fields, and the claim is read back with `agentDelegationOf`.
+ */
+export interface AgentDelegationClaim {
+  readonly issuanceId: string;
+  readonly humanId: string;
+  readonly companyId: string;
+  /** The person, when they said yes to the plan this request carries out. */
+  readonly approvingHumanId: string | null;
+}
+
 export type AuthenticateRequest = (
   request: UntrustedRequestInput,
-) => Promise<AuthenticatedIdentity | null>;
+) => Promise<
+  (AuthenticatedIdentity & { readonly agent?: AgentDelegationClaim }) | null
+>;
 
 export class AuthenticationRequiredError extends Error {
   override readonly name = 'AuthenticationRequiredError';
@@ -34,6 +50,7 @@ export class UntrustedIdentityInputError extends Error {
 }
 
 const issuedContexts = new WeakSet<object>();
+const agentDelegations = new WeakMap<object, AgentDelegationClaim>();
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const forbiddenArgumentNames = new Set([
@@ -68,15 +85,18 @@ export class AuthenticatedRequestEntryAdapter {
         'authenticated request identity is required',
       );
     }
-    validateAuthenticatedIdentity(identity);
+    const { agent, ...principal } = identity;
+    validateAuthenticatedIdentity(principal);
+    const delegation = agent ? validatedAgentClaim(agent, principal) : null;
 
     const context: TrustedRequestContext = Object.freeze({
-      environmentId: identity.environmentId,
-      principalId: identity.principalId,
+      environmentId: principal.environmentId,
+      principalId: principal.principalId,
       requestId: randomUUID(),
-      tenantId: identity.tenantId,
+      tenantId: principal.tenantId,
     });
     issuedContexts.add(context);
+    if (delegation) agentDelegations.set(context, delegation);
     return context;
   }
 }
@@ -93,6 +113,46 @@ export function assertTrustedRequestContext(
       'trusted request context must be issued by AuthenticatedRequestEntryAdapter',
     );
   }
+}
+
+/**
+ * The AI-employee delegation an issued context acts under, or null when the
+ * context is a person's (or any other principal acting as itself).
+ */
+export function agentDelegationOf(
+  context: TrustedRequestContext,
+): AgentDelegationClaim | null {
+  assertTrustedRequestContext(context);
+  return agentDelegations.get(context) ?? null;
+}
+
+function validatedAgentClaim(
+  agent: AgentDelegationClaim,
+  principal: AuthenticatedIdentity,
+): AgentDelegationClaim {
+  const claim = Object.freeze({
+    issuanceId: agent.issuanceId,
+    humanId: agent.humanId,
+    companyId: agent.companyId,
+    approvingHumanId: agent.approvingHumanId,
+  });
+  for (const [name, value] of Object.entries(claim))
+    if (
+      !(name === 'approvingHumanId' && value === null) &&
+      (typeof value !== 'string' || !uuidPattern.test(value))
+    )
+      throw new InvalidAuthenticatedIdentityError(
+        `agent delegation ${name} must be a UUID`,
+      );
+  if (
+    claim.humanId === principal.principalId ||
+    (claim.approvingHumanId !== null &&
+      claim.approvingHumanId !== claim.humanId)
+  )
+    throw new InvalidAuthenticatedIdentityError(
+      'agent delegation must name the asking person, never the agent',
+    );
+  return claim;
 }
 
 function rejectCallerSuppliedIdentity(request: UntrustedRequestInput): void {

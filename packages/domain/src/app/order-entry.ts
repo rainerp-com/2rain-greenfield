@@ -315,7 +315,7 @@ export function orderEntrySurfaces(
         headerFieldId: id('field', `${local}_tax_code_id`),
       },
     };
-    const { priceInCurrency, priceLists } = salesPriceSources(namespace);
+    const prices = salesPriceSources(namespace);
     // A purchase line's unit cost starts from the item's standard cost in
     // the order currency (ruling PC), as a sales line's price does from its
     // price; a cost that differs from it is the buyer's to keep.
@@ -395,6 +395,7 @@ export function orderEntrySurfaces(
               // does; the user changes it before saving.
               field(`${local}_requested_date`, 'Requested date', {
                 defaultDaysFromToday: 21,
+                dateOnly: true,
               }),
               // The order's currency, from the customer, before the ship-to.
               field(`${local}_currency`, 'Currency', {
@@ -555,28 +556,14 @@ export function orderEntrySurfaces(
               // product is chosen and kept: a unit price that differs from
               // it reads as a manual override (ruling B).
               field(`${local}_line_unit_price`, 'Unit price', {
-                defaultFrom: {
-                  referenceFieldId: id('field', `${local}_line_item_id`),
-                  sourceByHeader: priceInCurrency,
-                  tiers: priceLists(),
-                },
+                defaultFrom: prices.priceDefault,
               }),
               field(`${local}_line_list_price`, 'List price', {
-                presentation: {
-                  kind: 'derived',
-                  referenceFieldId: id('field', `${local}_line_item_id`),
-                  sourceFieldId: id('field', 'item_price_cad'),
-                  sourceByHeader: priceInCurrency,
-                  tiers: priceLists(),
-                },
+                presentation: prices.listPrice,
               }),
               // The price list that set the price, if one did.
               field(`${local}_line_price_list_id`, 'Price list', {
-                presentation: {
-                  kind: 'derived',
-                  referenceFieldId: id('field', `${local}_line_item_id`),
-                  tiers: priceLists('table'),
-                },
+                presentation: prices.pickedList,
               }),
               // A line's discount and tax wait behind its own More (LOOK-1
               // round 3): the row reads product, quantity and price.
@@ -985,6 +972,9 @@ export function orderEntrySurfaces(
         field('bookkeeping_draft_memo', 'Memo', {
           presentation: { kind: 'multiline' },
         }),
+        // REVERSE-1 fix round 3: no Reverse on here. The plain journal has no
+        // review card, so Post would refuse it (ledger.reverseOnNeedsReview);
+        // only a carded (cost-object) journal may carry the date.
       ],
       lineFields: [
         field('bookkeeping_draft_line_account_code', 'Account code'),

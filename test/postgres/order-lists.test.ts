@@ -305,7 +305,8 @@ test(
         await opened.text(),
         new RegExp(`<section id="${ns}:dataset\\.fulfillment_lines"`, 'u'),
       );
-      assert.equal(sales.action(scenario.sales.draft.recordId)?.label, 'View');
+      // UI-POLISH-1: a View that only repeats the title link is not shown.
+      assert.equal(sales.action(scenario.sales.draft.recordId), null);
       // The To ship tab lists exactly those orders, and exports as many.
       const tab = await page(
         salesUrl(fixture, { view: salesView('to_ship') }),
@@ -357,8 +358,8 @@ test(
         `#${ns}:dataset.purchasing_lines`,
       );
       assert.equal(
-        purchases.action(scenario.purchases.complete.recordId)?.label,
-        'View',
+        purchases.action(scenario.purchases.complete.recordId),
+        null,
       );
       // The same figure through the gateway: the List's read model and the
       // order's get state one total.
@@ -434,7 +435,7 @@ test(
       assert.equal(withheld.counts[salesView('blocked')], null);
       assert.equal(withheld.counts[salesView('reserved')], null);
       assert.equal(withheld.counts[salesView('released')], byState('released'));
-      assert.equal(withheld.action(shipping)?.label, 'View');
+      assert.equal(withheld.action(shipping), null);
       const refused = await page(
         salesUrl(fixture, { view: salesView('to_ship') }),
         'sales_order_list',

@@ -7,6 +7,49 @@ import { createHash } from 'node:crypto';
  * field's own server-rendered action, and every answer is server HTML.
  */
 export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
+  // UI-POLISH-1: on a wide screen the sidebar's groups are disclosures. They
+  // start closed, except the group holding the current page and the first
+  // (top work) group, and remember in this browser, per person, what was
+  // opened or closed since. Without this script, or when storage is refused,
+  // every group stays open.
+  const nav = document.querySelector('nav[data-nav-memory]');
+  if (!nav) return;
+  // Per person: the principal id the server puts on the nav itself.
+  const key = 'northstar-nav:' + (nav.getAttribute('data-principal') || '');
+  const wide = window.matchMedia('(min-width: 901px)');
+  let chosen = {};
+  try { chosen = JSON.parse(localStorage.getItem(key) || '{}'); } catch { chosen = {}; }
+  if (!chosen || typeof chosen !== 'object' || Array.isArray(chosen)) chosen = {};
+  const groups = [...nav.querySelectorAll('details.navigation-group')];
+  const name = (group) => group.querySelector(':scope > summary .nav-group-label')?.textContent || '';
+  const apply = () => {
+    if (!wide.matches) return;
+    groups.forEach((group, index) => {
+      const remembered = chosen[name(group)];
+      const open = group.hasAttribute('data-current') || (typeof remembered === 'boolean' ? remembered : index === 0);
+      group.dataset.navApplied = String(open);
+      group.open = open;
+    });
+  };
+  apply();
+  document.documentElement.setAttribute('data-nav-memory-ready', '');
+  // On a wide screen a pointer on an open group's name does not fold it (the
+  // chevron, the row's edge and the keyboard do), so reaching for a
+  // destination never hides it; on a closed group's name it opens it.
+  for (const group of groups)
+    group.querySelector(':scope > summary')?.addEventListener('click', (event) => {
+      if (wide.matches && event.detail > 0 && group.open && event.target.closest('.nav-text')) event.preventDefault();
+    });
+  for (const group of groups)
+    group.addEventListener('toggle', () => {
+      if (!wide.matches || group.dataset.navApplied === String(group.open)) return;
+      group.dataset.navApplied = String(group.open);
+      chosen[name(group)] = group.open;
+      try { localStorage.setItem(key, JSON.stringify(chosen)); } catch {}
+    });
+  wide.addEventListener('change', apply);
+})();
+(() => {
   for (const form of document.querySelectorAll('[data-customize-action]')) {
     const progress = form.querySelector('[role="status"]');
     if (!progress) continue;

@@ -35,6 +35,8 @@ export interface BookingRefusalWords {
   readonly verb: string;
   /** BOOKING-START-GUARD-1: when the unit went out, if the refusal names it. */
   readonly handedOverAt?: string | null;
+  /** BOOKING-SLOT-UI slice 3: the owner states a role's limit allows. */
+  readonly states?: string | null;
 }
 interface RefusalRow {
   readonly sentence: (w: BookingRefusalWords) => string;
@@ -56,6 +58,14 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     'booking.staleRevision': {
       sentence: () =>
         'This booking changed since you opened it. Check it and try again.',
+      returnsToEntry: false,
+    },
+    // BOOKING-SLOT-UI slice 3 (§3.5, §3.6): the business's state limit.
+    'booking.ownerStateNotAllowed': {
+      sentence: (w) =>
+        w.states
+          ? `${w.role} can be booked only while this ${w.owner} is ${w.states}.`
+          : `${w.role} cannot be booked while this ${w.owner} is in its current state.`,
       returnsToEntry: false,
     },
     'booking.staleOwnerRevision': {

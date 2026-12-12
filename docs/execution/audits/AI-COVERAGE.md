@@ -51,6 +51,8 @@ Execution: a single reversible update runs at once with Undo; everything else wa
 |---|---|---|---|---|---|---|---|
 | advance_period_lock | updateRecord | o0/none | yes | yes | yes | yes |  |
 | bookkeeping_account_put | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_books_close | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
+| bookkeeping_books_reopen | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_books_start_set | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_chart_setup | registeredCapability | o1/humanRequired | yes | yes | yes | yes |  |
 | bookkeeping_draft_archive | archiveRecord | o0/humanRequired | yes | yes | yes | yes |  |
@@ -494,7 +496,7 @@ exists (`session.ts:1170`). **Gap G-REPORT (see G):** pinned report measures and
 
 ## E. Drafter (Customize AI) coverage vs every patch kind
 
-58 `CUSTOMIZATION_PATCH_KINDS` (`patch.ts:747`): 46 drafted (`DRAFTER_KINDS`), 12 dated exceptions (`DRAFTER_EXCEPTIONS`,
+59 `CUSTOMIZATION_PATCH_KINDS` (`patch.ts:747`): 47 drafted (`DRAFTER_KINDS`), 12 dated exceptions (`DRAFTER_EXCEPTIONS`,
 `ai-draft-kinds.ts:417`); the existing test `customization-ai-draft-slice2.test.ts:86-114` fails closed on a new kind. Not duplicated here.
 **DRAFTER-COVERAGE-S1** (open on `origin/packet/DRAFTER-COVERAGE-S1`) removes `addDocumentTemplateRevision` and
 `retireDocumentTemplate`; design `docs/design-notes/DRAFTER-COVERAGE.md` plans `terms`, automations (`saveAutomation`) and a "mine" card
@@ -508,6 +510,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | declareBookableResource | yes (schema) | yes | - |
 | declareBookingSlot | yes (schema) | yes | - |
 | addBookingSlotTasks | no | - | 2026-12-06 BOOKING-SLOT-UI slice 3 |
+| limitBookingStates | yes (schema) | yes | - |
 | addRatePlanVersion | yes (schema) | yes | - |
 | bindRatePlan | no | - | 2026-12-06 BILLING-BINDINGS slice 2 |
 | declareLineStock | no | - | 2026-12-06 PARTS-FROM-STOCK slice 5 |
@@ -531,6 +534,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | requireApproval | yes (schema) | yes | - |
 | addLinkedStep | no | - | 2026-12-08 LINKED-STEP slice 2 |
 | declareDocumentTax | yes (schema) | yes | - |
+| declareDocumentMatch | yes (schema) | yes | - |
 | declareJournalCostObject | yes (schema) | yes | - |
 | declareOpenItemPosting | yes (schema) | yes | - |
 | arrangeLayout | yes (schema) | yes | - |
@@ -542,6 +546,8 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | addCalendarViewRevision | yes (choice) | yes | - |
 | addCalendarResourceRowsRevision | yes (schema) | yes | - |
 | declareBookingSet | yes (schema) | yes | - |
+| addTimelineViewRevision | yes (schema) | yes | - |
+| guardMove | yes (choice) | no | - |
 | addRecordTemplateBindingRevision | yes (schema) | yes | - |
 | addReportRevision | yes (choice) | yes | - |
 | addMeasureRevision | yes (choice) | yes | - |
@@ -556,6 +562,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | addUploadCategory | yes (choice) | yes | - |
 | declareOpenItem | yes (schema) | yes | - |
 | declareOpenItemApplication | yes (schema) | yes | - |
+| declareOpenItemCarryIn | no | - | 2026-12-11 OO-2b |
 | declareCustomerLink | yes (schema) | yes | - |
 | addDocumentTemplateRevision | no, in flight (DRAFTER-COVERAGE-S1) | - | 2026-11-21 AI-BUILD-1 slice 3 |
 | retireDocumentTemplate | no, in flight (DRAFTER-COVERAGE-S1) | - | 2026-11-21 AI-BUILD-1 slice 3 |

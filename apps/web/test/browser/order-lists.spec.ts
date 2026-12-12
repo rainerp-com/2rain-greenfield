@@ -111,8 +111,14 @@ test('the order Lists show what is left to ship and receive, total each purchase
     await page.goBack();
     await views.getByRole('link', { name: /^All/ }).click();
     await expect(page.getByText('2 matching records')).toBeVisible();
+    // UI-POLISH-1: its number opens its page; no View repeats that link.
     await expect(
       page.getByRole('link', { name: `View ${draft.number}`, exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole('link', {
+        name: new RegExp(`^Open .+ ${draft.number}$`, 'u'),
+      }),
     ).toBeVisible();
 
     // Purchase orders: each order's Total beside its currency, never a sort,
@@ -147,8 +153,14 @@ test('the order Lists show what is left to ship and receive, total each purchase
     await expect(
       views.getByRole('link', { name: 'To receive 1' }),
     ).toBeVisible();
+    // UI-POLISH-1: its number opens its page; no View repeats that link.
     await expect(
       page.getByRole('link', { name: `View ${complete.number}`, exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole('link', {
+        name: new RegExp(`^Open .+ ${complete.number}$`, 'u'),
+      }),
     ).toBeVisible();
     const receive = page.getByRole('link', {
       name: `Receive ${receiving.number}`,

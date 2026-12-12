@@ -1,0 +1,20 @@
+/**
+ * REVERSE-1 fix round 3: plain words for the ledger refusals a person can
+ * meet when posting a journal. The posting kernel refuses by name
+ * (`ledger.reverseOnNeedsReview`); the page shows the sentence, never the name.
+ * A refusal not listed keeps the page's ordinary diagnostic.
+ */
+export const LEDGER_REFUSAL_SENTENCES: Readonly<Record<string, string>> =
+  Object.freeze({
+    'ledger.reverseOnNeedsReview':
+      'This journal cannot reverse itself automatically: only a journal posted through a review card (one with a job or cost column) can carry a Reverse on date. Clear Reverse on, or post it from a journal with a review card.',
+    'ledger.reverseOnNotAfter':
+      'Reverse on must be a later day than the journal date. Change Reverse on and post again.',
+  });
+
+/** The sentence for the ledger refusal an operation failed with, if listed. */
+export function ledgerRefusalSentence(error: unknown): string | null {
+  if (!(error instanceof Error)) return null;
+  const name = /\bledger\.[A-Za-z]+\b/u.exec(error.message)?.[0];
+  return (name && LEDGER_REFUSAL_SENTENCES[name]) || null;
+}

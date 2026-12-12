@@ -1,8 +1,20 @@
+import {
+  bookingStatesTargets,
+  type BookingStatesTarget,
+} from './booking-states.js';
+import {
+  type DocumentMatchTarget,
+  documentMatchTargets,
+} from './document-match-targets.js';
 import { bookingSetTargets, type BookingSetTarget } from './booking-set.js';
 import {
   resourceRowsTargets,
   type ResourceRowsTarget,
 } from './resource-rows-revision.js';
+import {
+  timelineViewTargets,
+  type TimelineViewTarget,
+} from './timeline-view-revision.js';
 import { templateFieldIds } from '../../canonical-model/src/document-template-schema.js';
 import {
   timeEntriesChange,
@@ -10,6 +22,13 @@ import {
   type TimeClockRulesChoices,
 } from './time-clock.js';
 import { workLogTargets, type WorkLogTarget } from './work-log.js';
+import { guardMoveTargets, type GuardMoveTarget } from './guard-move.js';
+import {
+  activeSignatureSlots,
+  signatureTargets,
+  type ActiveSignatureSlot,
+  type SignatureTarget,
+} from './signature-slot-draft.js';
 import { lineFillOffers, type LineFillOffer } from './line-fill.js';
 import { structureTargets, type StructureTarget } from './structure.js';
 import { linkedStepTargets, type LinkedStepTarget } from './linked-step.js';
@@ -155,6 +174,11 @@ export interface CustomizationTargets {
   readonly documentGenerations?: readonly DocumentGenerationTarget[];
   /** CUSTOMIZE-FORMS-2: booking roles whose owner page lacks their Tasks. */
   readonly bookingSlotTasks?: readonly BookingSlotTasksTarget[];
+  /**
+   * CROSS-RECORD-RULES §2.4: record types whose moves can wait for a linked
+   * record: their moves and their links to record types with stages.
+   */
+  readonly guardMoves?: readonly GuardMoveTarget[];
   /** WORK-LOG §5.3: record types that may carry a work log. */
   readonly workLogs?: readonly WorkLogTarget[];
   /** BOM-1: record types whose lines can be filled from a linked record. */
@@ -165,11 +189,17 @@ export interface CustomizationTargets {
   readonly timeEntries?: readonly TimeEntriesOffer[];
   readonly timeClockRules?: TimeClockRulesChoices | null;
   readonly customerLinkTargets?: readonly CustomerLinkTarget[];
+  /** SIGN-SLOT-CUSTOMIZE S3 (§5.1): record types a new signature slot can be signed on. */
+  readonly signatureTargets?: readonly SignatureTarget[];
+  /** S3 (§5.2, §5.5): active signature slots, for Change consent wording. */
+  readonly signatureSlots?: readonly ActiveSignatureSlot[];
   readonly customerUploadTargets?: readonly CustomerUploadTarget[];
   readonly bookingRules?: BookingRuleTargets;
   readonly bookingClasses?: readonly BookingClassTarget[];
   readonly bookableResources?: readonly BookableResourceTarget[];
   readonly bookingOwners?: readonly BookingOwnerTarget[];
+  /** BOOKING-SLOT-UI slice 3: booking roles whose owner has states to limit them to. */
+  readonly bookingStates?: readonly BookingStatesTarget[];
   readonly maps?: readonly MapTarget[];
   readonly presentation?: readonly PresentationTarget[];
   readonly reports?: readonly ReportTarget[];
@@ -178,6 +208,7 @@ export interface CustomizationTargets {
   readonly templateBindings?: readonly RecordTemplateOffer[];
   readonly calendars?: readonly CalendarTarget[];
   readonly resourceRows?: readonly ResourceRowsTarget[];
+  readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
   readonly boards?: readonly BoardTarget[];
   readonly layouts?: readonly LayoutTarget[];
@@ -207,6 +238,8 @@ export interface CustomizationTargets {
     roleIds: readonly string[];
   }[];
   readonly documentTaxTargets?: readonly DocumentTaxTarget[];
+  /** P2P-1: document types declareDocumentMatch may match, with what it may name. */
+  readonly documentMatchTargets?: readonly DocumentMatchTarget[];
   readonly validationTargets?: readonly LiteralValidationTarget[];
   readonly workflowSdk?: string;
   /** Record types whose creations the release's create operations record (ADR-0073 A1). */
@@ -767,6 +800,55 @@ export function customizationTargets(definition: {
                 : [];
             }),
           ];
+          // G16-LINKED-READS-S2: a stored value reads a number of the
+          // record's own header (its parent link) and no other link.
+          const computedTotals = new Set(
+            [
+              ...(((definition as { rollups?: readonly Json[] }).rollups ??
+                []) as readonly Json[]),
+              ...(((definition as { derivedTotals?: readonly Json[] })
+                .derivedTotals ?? []) as readonly Json[]),
+            ].map((total) => String(total.fieldId)),
+          );
+          const headerFields = (definition.relations ?? []).flatMap(
+            (relation) => {
+              if (
+                (relation.sourceEntity as Json | undefined)?.targetId !==
+                  entityId ||
+                relation.ownership !== 'parentScopedChild' ||
+                relation.lifecycle !== 'active'
+              )
+                return [];
+              const headerId = (relation.targetEntity as Json | undefined)
+                ?.targetId;
+              if (headerId === entityId) return [];
+              return definition.fields.flatMap((field) => {
+                if (
+                  (field.entity as Json | undefined)?.targetId !== headerId ||
+                  field.lifecycle !== 'active' ||
+                  (field.classification !== 'public' &&
+                    field.classification !== 'internal') ||
+                  computedTotals.has(String(field.fieldId))
+                )
+                  return [];
+                const type = decimalOperandType(
+                  definition as unknown as Parameters<
+                    typeof decimalOperandType
+                  >[0],
+                  field as unknown as Parameters<typeof decimalOperandType>[1],
+                );
+                return type && type.currency === null
+                  ? [
+                      {
+                        relationId: String(relation.relationId),
+                        fieldId: String(field.fieldId),
+                        label: String(field.label),
+                      },
+                    ]
+                  : [];
+              });
+            },
+          );
           return fields.length
             ? [
                 {
@@ -776,6 +858,7 @@ export function customizationTargets(definition: {
                   fields,
                   ratioOperands,
                   ...(relatedFields.length ? { relatedFields } : {}),
+                  ...(headerFields.length ? { headerFields } : {}),
                   ...(totals.length ? { totals } : {}),
                 },
               ]
@@ -1197,6 +1280,7 @@ export function customizationTargets(definition: {
           : ('receivable' as const),
     }))
     .sort((left, right) => left.label.localeCompare(right.label));
+  const matchTargets = documentMatchTargets(definition);
   return Object.freeze({
     ...(journalCostObjectTargets.length ? { journalCostObjectTargets } : {}),
     ...(postingTargets.length ? { postingTargets } : {}),
@@ -1204,7 +1288,9 @@ export function customizationTargets(definition: {
     bookingClasses: bookingClassTargets(definition),
     bookableResources: bookableResourceTargets(definition),
     bookingOwners: bookingOwnerTargets(definition),
+    ...bookingStatesOffers(definition),
     ...(documentTaxTargets.length ? { documentTaxTargets } : {}),
+    ...(matchTargets.length ? { documentMatchTargets: matchTargets } : {}),
     ...(validationTargets.length ? { validationTargets } : {}),
     ...(calculatedDisplayTargets.length ? { calculatedDisplayTargets } : {}),
     ...(definition.operationRoleNarrowings && {
@@ -1242,6 +1328,9 @@ export function customizationTargets(definition: {
     resourceRows: resourceRowsTargets(
       definition as unknown as Parameters<typeof resourceRowsTargets>[0],
     ),
+    timelines: timelineViewTargets(
+      definition as unknown as Parameters<typeof timelineViewTargets>[0],
+    ),
     bookingSets: bookingSetTargets(
       definition as unknown as Parameters<typeof bookingSetTargets>[0],
     ),
@@ -1260,8 +1349,15 @@ export function customizationTargets(definition: {
     ...(documentTargets.length > 0 ? { documentTargets } : {}),
     ...(documentFields.length > 0 ? { documentFields } : {}),
     ...(customerLinkTargets.length ? { customerLinkTargets } : {}),
+    ...(customerLinkTargets.length
+      ? {
+          signatureTargets: signatureTargets(definition, customerLinkTargets),
+        }
+      : {}),
+    ...activeSignatureSlots(definition),
     ...timeClockOffers(definition),
     ...workLogOffers(definition),
+    ...guardMoveOffers(definition),
     ...lineFillTargets(definition),
     ...structureOffers(definition),
     ...formOffers(definition),
@@ -1449,6 +1545,32 @@ function formOffers(definition: unknown): {
       ? { ratePlanBindings }
       : {}),
   };
+}
+
+/** CROSS-RECORD-RULES §2.4: the moves that can wait, from the definition. */
+function guardMoveOffers(definition: unknown): {
+  guardMoves?: readonly GuardMoveTarget[];
+} {
+  try {
+    const offered = guardMoveTargets(
+      definition as Parameters<typeof guardMoveTargets>[0],
+    );
+    return offered.length ? { guardMoves: offered } : {};
+  } catch {
+    return {};
+  }
+}
+
+/** BOOKING-SLOT-UI slice 3: the roles a state limit may be set on. */
+function bookingStatesOffers(definition: unknown): {
+  bookingStates?: readonly BookingStatesTarget[];
+} {
+  try {
+    const offered = bookingStatesTargets(definition);
+    return offered.length ? { bookingStates: offered } : {};
+  } catch {
+    return {};
+  }
 }
 
 /** WORK-LOG §5.3: the Customize entries for a work log, from the definition. */

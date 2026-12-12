@@ -20,6 +20,7 @@ carries the detail. No packet is chartered from this table without a user ruling
 | TRAIN-9 | 2026-12-11 | The CI Unit tests job ran 14 and 21 min and was cancelled once at its 25 min limit on the train's tree; split it before the queue's cumulative runs grow, never raise the limit. | [TRAIN-9](packets/TRAIN-9.md) |
 | BOM-3a F8 | 2026-12-11 | The structure guard takes its company-wide advisory key on every write to a line of the type (a quantity edit too) and the path/walk joins compare `id::text`, which no index serves: slowness only; take the key only when `edgesOf` can return an edge and join on uuid. | [BOM-3a](packets/BOM-3a.md) |
 | BOM-3a | 2026-12-11 | The stored-loop check runs at Customize activation only: a rollback to a release that declared a structure, over lines entered while it was not declared, is not re-checked (each such loop still refuses on read by name). | [BOM-3a](packets/BOM-3a.md) |
+| SCHED-4a F5 | 2026-12-11 | The 0066 discussion inbox cursor resolves only an unarchived, readable entry, so archiving the last entry of a page ends paging; 0141 fixed its own copy. | [Packet](packets/SCHED-4a.md) |
 | UPGRADE-2 F6 | 2026-11-20 | Three older boot paths can overwrite a scoped refusal outside the preparation lock. Reconcile them when implementing wave reports. | [UPGRADE-2 fixes](packets/UPGRADE-2-fixes.md) |
 | UPGRADE-2 F7 | 2026-11-20 | A later ordinary layout revision drops the placement-rule marker. Decide its lifetime in the next layout slice. | [UPGRADE-2 fixes](packets/UPGRADE-2-fixes.md) |
 | UPGRADE-2 F8 | 2026-11-20 | The archived floor-33 proof observes a load before refusal. Its serving leg still owes a successful query. | [UPGRADE-2 fixes](packets/UPGRADE-2-fixes.md) |
@@ -89,6 +90,8 @@ carries the detail. No packet is chartered from this table without a user ruling
 | LEARN-1-S2 | 2026-12-11 | Data-changing buttons without a tour anchor (task-stage, document editor, board, Clock out, Generate PDF/Attach, approval decisions and others) are listed in the conformance inventory and owed `data-action-id`. | [LEARN-1-S2](packets/LEARN-1-S2.md) |
 | LEARN-1-S2 | 2026-12-11 | Tours do not reach the button of the 52 Admin tasks a composition action runs: the button carries the action id and sits on the composition's screen. | [LEARN-1-S2](packets/LEARN-1-S2.md) |
 | LEARN-1-S2 | 2026-12-11 | LEARN.md §6 (on `packet/LEARN-1-DESIGN`) still says tour state lives in the link; the build keeps it in a cookie. | [LEARN-1-S2](packets/LEARN-1-S2.md) |
+| INT-1a confirm 4 | 2026-12-11 | The mapping head moves forward per mapping id, so a second mapping id for the same connection, kind and target can become head; INT-2 decides head-forward per connection and type. | [INT-1a](packets/INT-1a.md) |
+| INT-1a confirm 5 | 2026-12-11 | The import link's company binding skips record types that are not company-owned (a company-master record can be hand-linked from another company); INT-2 decides their binding. | [INT-1a](packets/INT-1a.md) |
 
 ## TRIAGE — 2026-08-13. Read this before the queue.
 

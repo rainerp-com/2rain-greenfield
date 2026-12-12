@@ -19,11 +19,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import {
+  narrowAcknowledgementToDeclared,
+  readUnboundPermissionAcknowledgementFor,
+} from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   canonicalize,
   normalizeApplicationPackage,
   OPEN_ITEM_APPLY_CAPABILITY,
+  OPEN_ITEM_CARRY_IN_CAPABILITY,
   OPEN_ITEM_ISSUE_CAPABILITY,
   OPEN_ITEM_UNAPPLY_CAPABILITY,
   OPEN_ITEM_VOID_CAPABILITY,
@@ -47,6 +51,8 @@ export const operation = (local: string) => `${NS}:operation.custom_${local}`;
 export const query = (local: string) => `${NS}:query.custom_${local}`;
 
 export const ACCOUNT = entity('account');
+/** OO-1: the company-owned counterparty type `companyOwnedAccount` builds instead. */
+export const SUPPLIER = entity('supplier');
 export const NOTE = entity('fee_note');
 export const NOTE_LINES = entity('fee_note_lines');
 export const RECEIPT = entity('receipt');
@@ -78,6 +84,20 @@ export const APPLY = operation('receipt_application_create');
 export const UNAPPLY = operation('receipt_application_archive');
 export const APPLY_CREDIT = operation('credit_application_create');
 export const UNAPPLY_CREDIT = operation('credit_application_archive');
+/** ACCT-DOC-CORE: issue the receipt and apply its total in one confirmation. */
+export const ISSUE_APPLY_RECEIPT = operation('receipt_action_issue_apply');
+export const NOTE_STOCK = line('stock');
+/** ACCT-DOC-CORE (BILL-CLAIM amendment 1): the fee note lines' stock links. */
+export const PART = entity('part');
+export const DELIVERY = entity('delivery');
+export const NOTE_PART = relation('fee_note_lines_part');
+export const NOTE_DELIVERY = relation('fee_note_lines_delivery');
+export const NOTE_QUANTITY = line('quantity');
+/** OO-2a: the fee note's carry-in and its original-gross evidence field. */
+export const CARRY_IN_NOTE = operation('fee_note_action_carry_in');
+export const NOTE_ORIGINAL_GROSS = note('original_gross');
+/** OO-1: the receipt's carry-in (a credit-side item carried at cut-over). */
+export const CARRY_IN_RECEIPT = operation('receipt_action_carry_in');
 /** The item types and application types of the fixture. */
 const ITEMS = ['fee_note', 'receipt', 'credit_note'] as const;
 const APPLICATIONS = ['receipt_application', 'credit_application'] as const;
@@ -381,12 +401,16 @@ function patched(
   extra: readonly unknown[] = [],
   counterparty = ACCOUNT,
   authoredBase?: Authored,
+  accountOwnership?: 'entityOwned',
 ): {
   authored: Authored;
   bindings: readonly unknown[];
 } {
   const customized =
-    extra.length > 0 || counterparty !== ACCOUNT || authoredBase !== undefined;
+    extra.length > 0 ||
+    counterparty !== ACCOUNT ||
+    authoredBase !== undefined ||
+    accountOwnership !== undefined;
   if (!cached || customized) {
     const base =
       authoredBase ??
@@ -401,7 +425,16 @@ function patched(
           'target' in patch &&
           patch.target === ACCOUNT
             ? { ...patch, target: counterparty }
-            : patch,
+            : patch.kind === 'addRecordType' &&
+                'label' in patch &&
+                patch.label === 'Account' &&
+                accountOwnership
+              ? {
+                  ...patch,
+                  label: 'Supplier',
+                  companyOwnership: accountOwnership,
+                }
+              : patch,
         ),
         ...extra,
       ].map((patch) => customization.CustomizationPatchSchema.parse(patch)),
@@ -516,6 +549,31 @@ export interface OpenItemOptions {
   readonly tax?: 'receivable' | 'payable';
   /** More Customize patches after the fixture's own (BILLING-1 s3b). */
   readonly extraPatches?: readonly unknown[];
+  /**
+   * ACCT-DOC-CORE: the receipt application declares issue-with-application,
+   * a second person-confirmed operation on the receipt.
+   */
+  readonly issueWithApplication?: boolean;
+  /** ACCT-DOC-CORE: every item payable and untaxed (a supplier's bill). */
+  readonly payable?: boolean;
+  /** ACCT-DOC-CORE: a yes/no "Stock" line field the fee note's rule declares. */
+  readonly stockLines?: boolean;
+  /**
+   * ACCT-DOC-CORE (BILL-CLAIM amendment 1): the fee note's rule declares
+   * `stockLines` (a Part link, a Delivery link and a Quantity on its lines).
+   */
+  readonly stockLineMember?: boolean;
+  /**
+   * OO-2a: the fee note declares its carry-in (a second person-confirmed
+   * operation on the fee note); `originalGross` adds the evidence field.
+   */
+  readonly carryIn?: boolean | 'originalGross';
+  /** OO-1: the receipt declares its carry-in too (needs `carryIn`). */
+  readonly carryInReceipt?: boolean;
+  /** OO-1: each item type's number series starts here (default 1). */
+  readonly numberStart?: number;
+  /** OO-1: the counterparty type is a company-owned Supplier, not Account. */
+  readonly companyOwnedAccount?: boolean;
 }
 
 /** The patched package with the open-item role given as data. */
@@ -539,10 +597,62 @@ export function openItemAuthored(
             },
           ]
         : []),
+      ...(options.stockLines
+        ? [
+            {
+              kind: 'addField',
+              entity: NOTE_LINES,
+              field: { type: 'yesNo', label: 'Stock' },
+            },
+          ]
+        : []),
+      ...(options.stockLineMember
+        ? [
+            {
+              kind: 'addRecordType',
+              label: 'Part',
+              companyOwnership: 'tenantShared',
+              fields: [{ label: 'Name', type: 'text', required: true }],
+            },
+            {
+              kind: 'addRecordType',
+              label: 'Delivery',
+              companyOwnership: 'tenantShared',
+              fields: [{ label: 'Name', type: 'text', required: true }],
+            },
+            {
+              kind: 'addLink',
+              entity: NOTE_LINES,
+              label: 'Part',
+              target: PART,
+            },
+            {
+              kind: 'addLink',
+              entity: NOTE_LINES,
+              label: 'Delivery',
+              target: DELIVERY,
+            },
+            {
+              kind: 'addField',
+              entity: NOTE_LINES,
+              field: { type: 'decimal', scale: 4, label: 'Quantity' },
+            },
+          ]
+        : []),
+      ...(options.carryIn === 'originalGross'
+        ? [
+            {
+              kind: 'addField',
+              entity: NOTE,
+              field: { label: 'Original gross', ...money },
+            },
+          ]
+        : []),
       ...(options.extraPatches ?? []),
     ],
-    options.counterparty,
+    options.companyOwnedAccount ? SUPPLIER : options.counterparty,
     authoredBase,
+    options.companyOwnedAccount ? 'entityOwned' : undefined,
   );
   let authored = patchedAuthored;
   let bindings = patchedBindings;
@@ -574,7 +684,7 @@ export function openItemAuthored(
       sequenceId: `${NS}:sequence.custom_${local}_number`,
       prefix: prefix[local],
       minimumDigits: 6,
-      start: 1,
+      start: options.numberStart ?? 1,
       assignOn: { transitionId: `${NS}:transition.custom_${local}_issue` },
       scope: 'legalEntity',
     };
@@ -650,6 +760,8 @@ export function openItemAuthored(
       },
     }),
   ];
+  if (options.payable)
+    for (const item of authored.openItems) item.direction = 'payable';
   if (options.tax) {
     for (const item of authored.openItems) {
       if (item.entityId === NOTE)
@@ -723,7 +835,7 @@ export function openItemAuthored(
         version: 1,
         openItemEntityId: entity(local),
         counterRole:
-          options.tax === 'payable' && local !== 'receipt'
+          (options.tax === 'payable' || options.payable) && local !== 'receipt'
             ? {
                 lineRoleFieldId:
                   local === 'fee_note' ? line('item') : creditLine('item'),
@@ -745,6 +857,87 @@ export function openItemAuthored(
                   ],
                 },
       }));
+  }
+  if (options.stockLines)
+    for (const rule of authored.openItemPostings ?? [])
+      if (rule.openItemEntityId === NOTE)
+        rule.counterRole = {
+          ...rule.counterRole,
+          stockLineFieldId: NOTE_STOCK,
+          // A receivable line may take an expense counter too, so the guard
+          // is proven in both directions.
+          ...(!options.payable && {
+            allowedRoleIds: [
+              ...rule.counterRole.allowedRoleIds,
+              'northstar.ledger:role.other_expense',
+            ],
+          }),
+        };
+  if (options.stockLineMember)
+    for (const rule of authored.openItemPostings ?? [])
+      if (rule.openItemEntityId === NOTE)
+        rule.counterRole = {
+          ...rule.counterRole,
+          stockLines: {
+            itemFieldId: NOTE_PART,
+            quantityFieldId: NOTE_QUANTITY,
+            receiptLink: NOTE_DELIVERY,
+          },
+        };
+  if (options.issueWithApplication) {
+    // The same person-confirmed issue, under its own operation ID.
+    const issue = authored.operations.find(
+      (entry: Authored) => entry.operationId === ISSUE_RECEIPT,
+    );
+    authored.operations = [
+      ...authored.operations,
+      { ...structuredClone(issue), operationId: ISSUE_APPLY_RECEIPT },
+    ];
+    authored.openItemApplications[0].issueWithApplication = {
+      operationId: ISSUE_APPLY_RECEIPT,
+    };
+  }
+  if (options.carryIn) {
+    // The fee note's issue, under its own operation on the carry-in capability.
+    const issue = authored.operations.find(
+      (entry: Authored) => entry.operationId === ISSUE_NOTE,
+    );
+    const carry = {
+      ...structuredClone(issue),
+      operationId: CARRY_IN_NOTE,
+      label: 'Carry in',
+    };
+    authored.operations = [...authored.operations, carry];
+    toCore(CARRY_IN_NOTE, OPEN_ITEM_CARRY_IN_CAPABILITY);
+    authored.capabilityRequirements = [
+      ...authored.capabilityRequirements,
+      capabilityRequirement(OPEN_ITEM_CARRY_IN_CAPABILITY),
+    ];
+    authored.openItems.find(
+      (item: Authored) => item.entityId === NOTE,
+    ).carryIn = {
+      operationId: CARRY_IN_NOTE,
+      ...(options.carryIn === 'originalGross'
+        ? { legacyGrossFieldId: NOTE_ORIGINAL_GROSS }
+        : {}),
+    };
+  }
+  if (options.carryIn && options.carryInReceipt) {
+    const issue = authored.operations.find(
+      (entry: Authored) => entry.operationId === ISSUE_RECEIPT,
+    );
+    authored.operations = [
+      ...authored.operations,
+      {
+        ...structuredClone(issue),
+        operationId: CARRY_IN_RECEIPT,
+        label: 'Carry in',
+      },
+    ];
+    toCore(CARRY_IN_RECEIPT, OPEN_ITEM_CARRY_IN_CAPABILITY);
+    authored.openItems.find(
+      (item: Authored) => item.entityId === RECEIPT,
+    ).carryIn = { operationId: CARRY_IN_RECEIPT };
   }
   if (options.hostedCollection) {
     authored.fields.find(
@@ -782,9 +975,17 @@ export function compileOpenItems(
     ...authored,
     package: { ...authored.package, provenance: 'firstParty' },
   });
-  const acknowledgement = readUnboundPermissionAcknowledgementFor(
-    authoredPath,
-    normalized.package.packageId,
+  // Narrowed to this package's own census, as the release build narrows a
+  // recorded revision: an archived base cannot acknowledge permissions
+  // declared after it (CLOSE-1's books close and reopen).
+  const acknowledgement = narrowAcknowledgementToDeclared(
+    readUnboundPermissionAcknowledgementFor(
+      authoredPath,
+      normalized.package.packageId,
+    ),
+    new Set(
+      normalized.permissions.map((permission) => permission.permissionId),
+    ),
   );
   return compileApplicationRelease(
     {

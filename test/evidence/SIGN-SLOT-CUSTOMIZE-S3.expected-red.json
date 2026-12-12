@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "packet": "SIGN-SLOT-CUSTOMIZE-S3",
+  "entries": [
+    {
+      "name": "sign-slot-floor-form",
+      "claim": "The New signature slot form drafts the consent at the stored maximum + 1, never a stored revision (form half of sign-slot-floor; the server half is S2's).",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "        value,\n        plan.next,\n      ),\n",
+      "replacement": "        value,\n        1,\n      ),\n",
+      "test": {
+        "files": ["test/postgres/signature-slot-consent-floor.test.ts"],
+        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\ stored\\ consent\\ revisions,\\ named\\ refusals\\ and\\ live\\ invitations$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/signature-slot-consent-floor.test.ts",
+          "name": "sign-slot-floor-form: the New signature slot form drafts the stored maximum + 1 (S3)",
+          "expected": "the form proposed a stored revision"
+        }
+      ]
+    },
+    {
+      "name": "sign-slot-floor-drafter",
+      "claim": "The assistant's signature slot takes the server's next consent revision (stored maximum + 1), never one the model or the package chose.",
+      "file": "packages/customization/src/ai-draft.ts",
+      "original": "    context.consentFloors?.get(ids.consentId) ?? null,\n",
+      "replacement": "    0,\n",
+      "test": {
+        "files": ["test/unit/signature-slot-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/signature-slot-form.test.ts",
+          "name": "sign-slot-drafter: the assistant drafts the slot and its link; the revision is the server’s",
+          "expected": "the drafter proposed a stored revision"
+        }
+      ]
+    },
+    {
+      "name": "sign-slot-invitation-ended",
+      "claim": "An open record line whose invitation ended (any activation, expiry, re-issued account; S2's invitation_live) says so instead of Awaiting signature (record half; the K3 expiry case at the database is S2's invitation_live).",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "        line.invitationLive === false\n",
+      "replacement": "        line.invitationLive === null\n",
+      "test": {
+        "files": ["test/unit/signature-slot-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/signature-slot-form.test.ts",
+          "name": "sign-slot-open-line: an open line says the consent revision, or that its invitation ended (§6)",
+          "expected": "a dead invitation read Awaiting signature"
+        }
+      ]
+    },
+    {
+      "name": "sign-slot-who-signs",
+      "claim": "With two contact links Who signs preselects none, so the link the owner did not choose is never posted and bound (fix round 1 F1).",
+      "file": "apps/web/src/customize-screen.ts",
+      "original": "    (items.length > 1 ? option('', `Choose ${what}`, true) : '') +\n",
+      "replacement": "    '' +\n",
+      "test": {
+        "files": ["test/unit/signature-slot-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/signature-slot-form.test.ts",
+          "name": "sign-slot-two-contacts: each contact link is named by its own label; the chosen one is bound and an empty choice is refused (F1)",
+          "expected": "a contact link was preselected and would be posted unchosen"
+        }
+      ]
+    },
+    {
+      "name": "sign-slot-wrong-signer",
+      "claim": "After the record names another contact, the line of an invitation to the old contact reads ended (S2's record-lines recipient join; S2 review B3).",
+      "file": "db/migrations/0138_signature_slot_consent.sql",
+      "original": "        ON (r.contact_type,r.contact_id)=(a.contact_type,a.contact_id)\n",
+      "replacement": "        ON true\n",
+      "test": {
+        "files": ["test/postgres/signature-slot-consent-floor.test.ts"],
+        "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\ stored\\ consent\\ revisions,\\ named\\ refusals\\ and\\ live\\ invitations$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/signature-slot-consent-floor.test.ts",
+          "name": "sign-slot-wrong-signer: after the record names another contact the old signer is refused and the line reads ended",
+          "expected": "an invitation to a replaced contact read as live"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "packet": "CROSS-RECORD-RULES-S1",
+  "entries": [
+    {
+      "name": "guard-move-binds",
+      "claim": "C-a1: guardMove binds its guard to every active move into the action's target state, so Start (and its alias Resume) never passes while the linked Fabrication is in another stage, nor with an empty or crossed link.",
+      "file": "packages/customization/src/guard-move.ts",
+      "original": ".filter((t) => ref(t.toState) === target)",
+      "replacement": ".filter((t) => ref(t.toState) !== target)",
+      "test": {
+        "files": ["test/postgres/guard-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/guard-move.test.ts",
+          "name": "C-a1: Start waits for the linked Fabrication, names it to a reader, and passes once it is Done",
+          "expected": "C-a1 guard skipped"
+        },
+        {
+          "file": "test/postgres/guard-move.test.ts",
+          "name": "A9: an empty link refuses with the sentence that names no record",
+          "expected": "A9 empty link"
+        },
+        {
+          "file": "test/postgres/guard-move.test.ts",
+          "name": "C-a2: a crossed, archived or dangling link never passes and is never named",
+          "expected": "C-a2 crossed company passed"
+        },
+        {
+          "file": "test/postgres/guard-move.test.ts",
+          "name": "C-a3: a person who cannot read Fabrications is refused without its title",
+          "expected": "C-a3 unreadable link passed"
+        }
+      ]
+    },
+    {
+      "name": "guard-move-crossed-company-named",
+      "claim": "C-a2: the naming read takes the blocking record only in the moved record's own company, so a Fabrication of another company planted under the foreign key is never named.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "const guardNamingCompanyTest = '=';",
+      "replacement": "const guardNamingCompanyTest = 'IS NOT NULL OR NULL =';",
+      "test": {
+        "files": ["test/postgres/guard-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/guard-move.test.ts",
+          "name": "C-a2: a crossed, archived or dangling link never passes and is never named",
+          "expected": "C-a2 crossed company named"
+        }
+      ]
+    },
+    {
+      "name": "guard-move-title-to-non-reader",
+      "claim": "C-a3 (A8): the blocking record's title is read only when the person's grant on the linked type's get admits it; a person who cannot read Fabrications gets the sentence that names no record.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (!authorizedQueries.has(path.readQueryId)) return unnamed;",
+      "replacement": "  if (authorizedQueries.size < 0) return unnamed;",
+      "test": {
+        "files": ["test/postgres/guard-move.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/guard-move.test.ts",
+          "name": "C-a3: a person who cannot read Fabrications is refused without its title",
+          "expected": "C-a3 title named"
+        }
+      ]
+    }
+  ]
+}

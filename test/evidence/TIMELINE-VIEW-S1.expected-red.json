@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "TIMELINE-VIEW-S1",
+  "entries": [
+    {
+      "name": "timeline-view-s1-mints-nothing",
+      "claim": "The timeline mints no query, permission or capability, so it cannot widen a grant. Red: apply adds a permission.",
+      "file": "packages/customization/src/timeline-view-revision.ts",
+      "original": "  if (!writeRowsSurface(source, patch, current))",
+      "replacement": "  (authored.permissions as Row[]).push({ ...(authored.permissions as Row[])[0], permissionId: 'northstar.app:permission.custom_minted' });\n  if (!writeRowsSurface(source, patch, current))",
+      "test": {
+        "files": ["test/unit/customization-timeline-view.test.ts"],
+        "namePattern": "^timeline applies, writes the related-interval rows and mints nothing$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-timeline-view.test.ts",
+          "name": "timeline applies, writes the related-interval rows and mints nothing",
+          "expected": "custom_minted"
+        }
+      ]
+    },
+    {
+      "name": "timeline-view-s1-link-owner",
+      "claim": "Rows come only from a single link of the bar type itself. Red: a link of another type is offered, so bars would group under unrelated records.",
+      "file": "packages/customization/src/timeline-view-revision.ts",
+      "original": "      target(r.sourceEntity) !== entityId ||",
+      "replacement": "      false ||",
+      "test": {
+        "files": ["test/unit/customization-timeline-view.test.ts"],
+        "namePattern": "^timeline offers only single links from the type itself$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-timeline-view.test.ts",
+          "name": "timeline offers only single links from the type itself",
+          "expected": "custom_project_site"
+        }
+      ]
+    },
+    {
+      "name": "timeline-view-s1-retire-digest",
+      "claim": "A removal carries the predecessor's exact body. Red: a removal with a changed body is accepted and silently rebinds the retired view.",
+      "file": "packages/customization/src/timeline-view-revision.ts",
+      "original": "      (!prior || timelineDigest(prior.body) !== resultDigest))",
+      "replacement": "      !prior)",
+      "test": {
+        "files": ["test/unit/customization-timeline-view.test.ts"],
+        "namePattern": "^timeline retire keeps the predecessor body$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization-timeline-view.test.ts",
+          "name": "timeline retire keeps the predecessor body",
+          "expected": "'refused'"
+        }
+      ]
+    }
+  ]
+}

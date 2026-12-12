@@ -116,6 +116,10 @@ import {
   hasLedgerCostObjects,
   COST_OBJECT_QUERY_READER,
 } from '../../canonical-model/src/ledger-cost-object.js';
+import {
+  hasLedgerDimensions,
+  LEDGER_DIMENSION_QUERY_READER,
+} from '../../canonical-model/src/ledger-dimension.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { lowerDeclaredReports } from '../../compiler/src/declared-reports.js';
 import { DECLARED_REPORT_READER } from '../../canonical-model/src/declared-report.js';
@@ -1921,6 +1925,7 @@ function verifyFormulaProjectionReference(
     imports ? RECORD_IMPORT_QUERY_READER : 0,
     hasRecordInquiries(normalized) ? RECORD_INQUIRY_QUERY_READER : 0,
     hasLedgerCostObjects(normalized) ? COST_OBJECT_QUERY_READER : 0,
+    hasLedgerDimensions(normalized) ? LEDGER_DIMENSION_QUERY_READER : 0,
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
@@ -2686,12 +2691,29 @@ export function derivedPinsMismatch(
     )
       return operation.operationId;
     if (differs(expected, actual)) return operation.operationId;
+    // G16-LINKED-READS-S2: the lines a header write re-derives are exactly
+    // the binder's, so catalog bytes cannot drop a dependent and leave the
+    // lines stale.
+    const dependentEntity =
+      effect.kind === 'updateRecordEffect' && effect.entity
+        ? effect.entity.targetId
+        : args?.entityId;
+    if (
+      differs(
+        dependentEntity
+          ? binding?.headerDependents?.get(dependentEntity)
+          : undefined,
+        isRecord(contract) ? contract.headerDependents : undefined,
+      )
+    )
+      return operation.operationId;
   }
   for (const [operationId, operation] of operations)
     if (
       !declaredOperations.has(operationId) &&
       isRecord(operation.inputContract) &&
       (Object.hasOwn(operation.inputContract, 'derivedFields') ||
+        Object.hasOwn(operation.inputContract, 'headerDependents') ||
         Object.hasOwn(operation.inputContract, 'resolvedValues'))
     )
       return operationId;

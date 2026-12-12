@@ -1,4 +1,4 @@
-// postgres-suite: postgres-64 (estimate 80 s)
+// postgres-suite: postgres-8 (estimate 80 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

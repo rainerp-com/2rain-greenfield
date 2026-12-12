@@ -66,6 +66,14 @@ export type DerivedTerm =
       readonly unit: DateMathsUnit;
       readonly from: DerivedTerm;
       readonly amount: DerivedTerm;
+    }
+  // G16-LINKED-READS-S2: a field of the line's own header, through the line
+  // table's parent relation (one hop). Stored and re-derived when the header
+  // changes; the binder admits nothing else (`headerReadRefusal`).
+  | {
+      readonly kind: 'path';
+      readonly relationIds: readonly [string];
+      readonly fieldId: string;
     };
 export type DateMathsUnit = 'days' | 'hours' | 'minutes';
 export type DurationRounding = 'halfAwayFromZero' | 'ceiling' | 'floor';
@@ -405,6 +413,11 @@ export function lineTotalsSchemas(
         unit: z.enum(DATE_MATHS_UNITS),
         from: term,
         amount: term,
+      }),
+      z.strictObject({
+        kind: z.literal('path'),
+        relationIds: z.tuple([canonicalId]),
+        fieldId: canonicalId,
       }),
     ]),
   );

@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "TRAIN-9",
+  "entries": [
+    {
+      "name": "train9-pivot-field",
+      "claim": "A stored v4 pivot still needs its column field permission if both dependency lists omit the field.",
+      "file": "packages/runtime/src/report-authorization.ts",
+      "original": "    ...reportColumnAxes(report.revision.body),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/report-authorization.test.ts"],
+        "namePattern": "^TRAIN-9 pivot field:"
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-authorization.test.ts",
+          "name": "TRAIN-9 pivot field: an omitted operand still needs its column permission",
+          "expected": "a pivot omitted its column grant when its operands were incomplete"
+        }
+      ]
+    },
+    {
+      "name": "train9-pivot-link",
+      "claim": "A linked pivot column requires access to the target even if the same link also supplies a row label.",
+      "file": "packages/runtime/src/report-authorization.ts",
+      "original": "        ...reportColumnAxes(body),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/report-authorization.test.ts"],
+        "namePattern": "^TRAIN-9 pivot link:"
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-authorization.test.ts",
+          "name": "TRAIN-9 pivot link: a row link used by a column must be readable",
+          "expected": "a pivot used a hidden link as a Restricted row for a column"
+        }
+      ]
+    }
+  ]
+}

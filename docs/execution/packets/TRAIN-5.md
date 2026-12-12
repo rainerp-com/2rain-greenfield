@@ -32,7 +32,7 @@ record's line 3 reads AMENDED, each review and ruling file read on its branch. S
   `assertCatalogExtrasVerificationCoverage`): its two item fields add two scenarios; the pin is the lane's re-record.
 
 ## Migrations and rungs
-- None in the final train; stream 0001..0140 as main. BOM-2's `0141_line_fill_append_source.sql` (next free on main, no
+- None in the final train; stream 0001..0140 as main. BOM-2's `0158_line_fill_append_source.sql` (next free on main, no
   rename) and operation rung 109, and RB-1's surface rung 107 (followed main), left with their drops.
 - TRAIN-4 (unmerged) collision recorded: BOM-2's 0141 collided with TRAIN-4's `0141_booking_state_limit.sql` (gone with the
   drop). No rung collision (TRAIN-4 110); no shard collision (TRAIN-4 adds 81, 83, 84).

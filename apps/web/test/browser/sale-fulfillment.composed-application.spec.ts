@@ -200,7 +200,7 @@ async function journey(page: Page, baseUrl: string, pool: pg.Pool) {
   // The order number is assigned by the server on first save.
   await page.getByLabel('Order date *').fill(instant.slice(0, 10));
   await openMoreDetails(page);
-  await page.getByLabel('Requested date (UTC)').fill(instant.slice(0, 16));
+  await page.getByLabel('Requested date').fill(instant.slice(0, 10));
   await page.getByLabel('Notes').fill('Partial shipment and correction');
   await pick('Customer', 'Alpine', 'Alpine Office Supply');
   // The declared currency default; the unit follows the product's base unit.
@@ -377,7 +377,7 @@ async function journey(page: Page, baseUrl: string, pool: pg.Pool) {
   await page.goto(url('sales_order', 'form'));
   await page.getByLabel('Order date *').fill(instant.slice(0, 10));
   await openMoreDetails(page);
-  await page.getByLabel('Requested date (UTC)').fill(instant.slice(0, 16));
+  await page.getByLabel('Requested date').fill(instant.slice(0, 10));
   await pick('Customer', 'Alpine', 'Alpine Office Supply');
   await expect(page.getByLabel('Currency *')).toHaveValue('CAD');
   await fillShipTo();
