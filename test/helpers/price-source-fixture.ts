@@ -49,7 +49,7 @@ export function servicePricingFixture() {
       fields: [
         { label: 'Name', type: 'text', required: true },
         { label: 'Client', type: 'text', required: true },
-        { label: 'Denomination', type: 'text', required: true },
+        { label: 'Denomination', type: 'currency', required: true },
         { label: 'Visit day', type: 'date', required: true },
         { label: 'Rate day', type: 'date' },
       ],
