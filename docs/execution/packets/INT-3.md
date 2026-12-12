@@ -45,10 +45,10 @@ owner D2/D3 "Yes, as recommended" (2026-12-11). Consumers: AIM-4 (adds `newField
 - Name law: no connector or first-party record name in product code; tests use `fake-provider` and `example.office`.
 
 ## Controls and local checks
-- INT-3.expected-red.json covers the seven claims, the web dependency boundary and all fixes in the review ruling. 47 control originals validated. Replay pending on the pushed checkpoint.
+- INT-3.expected-red.json covers the seven claims, the web dependency boundary and all fixes in the review ruling. All 47 controls validated, reproduced their declared failures and restored the tree at pushed `541e990e9`. TypeScript passed again on the restored tree.
 - At `04595ed60` mapping unit passed 32/32, surface suites 36/36, architecture 372/372 (466 s), focused ESLint and Prettier passed.
 - Language coverage passed with 4,908 decisions and zero execution receipts. This is a specification check.
-- Before the registry bridge at `e2f36170f`, TypeScript passed and the focused Docker PostgreSQL suite passed 6/6 in 11.2 s. Shared regeneration found no drift.
+- At `e2f36170f`, before the registry bridge, TypeScript passed and the focused Docker PostgreSQL suite passed 6/6 in 11.2 s. Shared regeneration found no drift.
 - Initial architecture run failed twice on SURF001. The table model remains in `mapping-table.ts` and only `component-registry.ts` renders it. No new route, component identifier or gate exception.
 - PostgreSQL exercises real transaction identity and grants with a stubbed operation eligibility port. No live model.
 - The dependency test follows literal local imports and rejects computed import paths. It does not analyze arbitrary runtime code generation.
