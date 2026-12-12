@@ -233,6 +233,7 @@ export async function startComposedApplication(
         ? createAssistantEndpoint({
             immediateEdits: firstPartyImmediateEdits(),
             runtime,
+            aiEmployees: runtime.aiEmployees,
             // The page's company, proved through the person's workspace
             // entry as the page proves it (end review X9).
             company: ({ cookie, surfaceId, search }) =>
