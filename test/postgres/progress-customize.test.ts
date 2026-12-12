@@ -1,4 +1,4 @@
-// postgres-suite: postgres-17 (estimate 135 s)
+// postgres-suite: postgres-21 (estimate 135 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { FABRICATOR_CHAIN } from '../fixtures/progress-chain.js';
