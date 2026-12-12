@@ -1,0 +1,32 @@
+[
+  {
+    "request": {
+      "method": "GET",
+      "url": "https://api.fake-provider.test/v1/accounts/acct-7/objects?page=1",
+      "body": null,
+      "authorized": true
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "x-request-id": "fake-req-1",
+        "x-internal-trace": "not for callers"
+      },
+      "body": "{\"objects\":[{\"id\":\"58\",\"revision\":\"3\",\"name\":\"Fixture object\"}],\"next\":null}"
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "url": "https://north-shop.shops.fake-provider.test/v1/echo",
+      "body": "{\"hello\":\"fixture\"}",
+      "authorized": false
+    },
+    "response": {
+      "status": 201,
+      "headers": { "content-type": "application/json" },
+      "body": "{\"received\":true}"
+    }
+  }
+]

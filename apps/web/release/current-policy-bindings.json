@@ -9,6 +9,16 @@
       },
       {
         "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_books_close",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_books_reopen",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
         "permissionId": "northstar.app:permission.bookkeeping_books_start_set",
         "resource": "northstar.app:entity.legal_entity"
       },

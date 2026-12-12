@@ -8,6 +8,7 @@ import { provisionInventoryScope } from '../../packages/postgres-provider/src/co
 import { translateInventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-service.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
+import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import { stockReceipts } from '../helpers/stock-books-fixture.js';
 
 const ASSET = 'northstar.ledger:role.inventory_asset';
@@ -499,7 +500,8 @@ test(
           await t.test(
             'a closed ledger day commits stock and holds the journal with zero writer calls',
             async () => {
-              await db.query(
+              await setClosedThroughAsOwner(
+                db,
                 'UPDATE platform.ledger_companies SET closed_through=current_date+1 WHERE company_id=$1',
                 [COMPANY],
               );
@@ -519,7 +521,8 @@ test(
                   'a closed ledger day refused the stock',
                 );
               } finally {
-                await db.query(
+                await setClosedThroughAsOwner(
+                  db,
                   'UPDATE platform.ledger_companies SET closed_through=NULL WHERE company_id=$1',
                   [COMPANY],
                 );
@@ -832,7 +835,8 @@ test(
                 })),
                 COMPANY,
               );
-              await db.query(
+              await setClosedThroughAsOwner(
+                db,
                 'UPDATE platform.ledger_companies SET closed_through=current_date+1 WHERE company_id=$1',
                 [COMPANY],
               );
@@ -850,7 +854,8 @@ test(
                   'a closed ledger day refused the stock',
                 );
               } finally {
-                await db.query(
+                await setClosedThroughAsOwner(
+                  db,
                   'UPDATE platform.ledger_companies SET closed_through=NULL WHERE company_id=$1',
                   [COMPANY],
                 );
@@ -933,7 +938,8 @@ test(
                 })),
                 COMPANY,
               );
-              await db.query(
+              await setClosedThroughAsOwner(
+                db,
                 'UPDATE platform.ledger_companies SET closed_through=current_date+1 WHERE company_id=$1',
                 [COMPANY],
               );
@@ -951,7 +957,8 @@ test(
                   'a closed ledger day refused the stock',
                 );
               } finally {
-                await db.query(
+                await setClosedThroughAsOwner(
+                  db,
                   'UPDATE platform.ledger_companies SET closed_through=NULL WHERE company_id=$1',
                   [COMPANY],
                 );
