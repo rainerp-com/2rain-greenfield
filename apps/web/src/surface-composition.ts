@@ -508,8 +508,7 @@ export function allowedStates(
   const operation = byId(operationId);
   const members = (
     operation as
-      | { booking?: { memberOperations?: readonly string[] } }
-      | undefined
+      { booking?: { memberOperations?: readonly string[] } } | undefined
   )?.booking?.memberOperations;
   const limited = (members ?? [operationId]).flatMap((id) => {
     const op = byId(id);
@@ -1408,11 +1407,7 @@ export function renderCompositionAlerts(
 }
 
 type ProgressionStepState =
-  | 'complete'
-  | 'current'
-  | 'attention'
-  | 'stopped'
-  | 'upcoming';
+  'complete' | 'current' | 'attention' | 'stopped' | 'upcoming';
 
 /** Each step's state: stopped, needing attention, complete, current, or upcoming. */
 export function compositionProgressionStates(
