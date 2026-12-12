@@ -21,7 +21,19 @@ import {
 } from '../../packages/domain/src/sales/index.js';
 import { evaluateRegisteredOperationPrecondition } from '../../packages/runtime/src/semantic-operation-gateway.js';
 
-import { physicalNameFor } from '../../packages/compiler/src/index.js';
+import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import {
+  compileApplicationRelease,
+  MODULE_COMPILER_PROFILE,
+  PROJECTION_FAMILY_IDS,
+  physicalNameFor,
+  type StorageTargetPayloadV1,
+} from '../../packages/compiler/src/index.js';
+import {
+  compilerInput,
+  normalizedBytes,
+  projectionPayload,
+} from '../compiler/helpers.js';
 import {
   fulfillmentBinding,
   fulfillmentTable,
@@ -764,6 +776,82 @@ test('catalog prices require complete and compatible roles on their own document
     r.selectionPolicy.overridePermissionId =
       'northstar.app:permission.price_override';
   }, /declared override permission/u);
+});
+
+// Compile from no active release. The first-party declaration and the
+// acknowledgement still name the same permissions on the same resources,
+// with the two entity IDs changed together. No compiled bytes are patched.
+test('SHIPPING: the compiler binds renamed company-owned order tables with no supplied order', () => {
+  const header = 'northstar.app:entity.custom_dispatch';
+  const lines = 'northstar.app:entity.custom_dispatch_lines';
+  const references = new Map([
+    ['northstar.app:entity.sales_order', header],
+    ['northstar.app:entity.sales_order_line', lines],
+  ]);
+  const rename = <T>(definition: T): T =>
+    JSON.parse(
+      JSON.stringify(definition, (_key, value: unknown) =>
+        typeof value === 'string' ? (references.get(value) ?? value) : value,
+      ),
+    ) as T;
+  const app = rename(composedApplicationDefinition());
+  for (const entity of app.entities as {
+    entityId: string;
+    companyOwnership?: string;
+  }[]) {
+    if (entity.entityId === header || entity.entityId === lines)
+      entity.companyOwnership = 'entityOwned';
+  }
+  const policy = rename(
+    readUnboundPermissionAcknowledgementFor(
+      'apps/web/release/app.authored.json',
+      'northstar.app:package.application',
+    ),
+  );
+  const input = compilerInput(normalizedBytes(app));
+  const release = compileApplicationRelease(
+    {
+      ...input,
+      profile: {
+        ...MODULE_COMPILER_PROFILE,
+        languageVersion: input.profile.languageVersion,
+        normalizationProfileVersion: input.profile.normalizationProfileVersion,
+      },
+    },
+    policy,
+  );
+  assert.ok(release.status === 'compiled', JSON.stringify(release.diagnostics));
+  const storage = projectionPayload<StorageTargetPayloadV1>(
+    release,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  );
+  assert.equal(
+    storage.entities.some((e) => references.has(e.entityId)),
+    false,
+  );
+  const binding = fulfillmentBinding(storage);
+  assert.ok(binding);
+  assert.equal(binding.order.entityId, header);
+  assert.equal(binding.orderLine.entityId, lines);
+  for (const table of [binding.order, binding.orderLine])
+    assert.equal(
+      table.physicalTableName,
+      physicalNameFor('table', table.entityId),
+    );
+  const link = storage.relations.find(
+    (r) => r.sourceEntityId === lines && r.targetEntityId === header,
+  )!;
+  assert.equal(
+    fulfillmentRelation(binding, binding.orderLine, 'sales_order_line_order'),
+    link.relationColumn.physicalName,
+  );
+  assert.equal(
+    fulfillmentColumn(binding.orderLine, 'sales_order_line_ordered_quantity'),
+    physicalNameFor(
+      'column',
+      'northstar.app:field.sales_order_line_ordered_quantity',
+    ),
+  );
 });
 
 // Supply a second order and line with different entity/table IDs while keeping
