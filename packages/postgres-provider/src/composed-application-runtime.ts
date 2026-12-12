@@ -1094,6 +1094,9 @@ async function selectBootRelease(
   } catch (error) {
     if (error instanceof UnsupportedReleaseRuntimeCapabilityError) throw error;
     if (!previous || options.releaseSelection?.kind === 'rollback') throw error;
+    if (error instanceof Error) {
+      throw new Error('release refusal: ' + error.name + ' ' + ('code' in error ? String(error.code) : '') + '\n' + error.stack?.split('\n').filter((line)=>line.trim().startsWith('at ')).slice(0,8).join('\n'));
+    }
     const verified = await readVerifiedServing(runtimePool, runtimeContext);
     if (!verified) throw error;
     const serving = await loadServingRelease(
