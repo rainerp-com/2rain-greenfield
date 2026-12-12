@@ -61,7 +61,7 @@
       "claim": "Changing the text length on both owner replay paths must still break the historical Location extension.",
       "file": "packages/canonical-model/src/record-field.ts",
       "original": "          maximumLength: 240,",
-      "replacement": "          maximumLength: 241,",
+      "replacement": "          maximumLength: fieldLocal.startsWith('custom_') ? 241 : 240,",
       "test": {
         "files": ["test/unit/location-definition.test.ts"],
         "namePattern": "^PKG-CHAIN-1 regenerates the released app byte for byte and preserves owner extensions$"
