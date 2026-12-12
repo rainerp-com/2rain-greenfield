@@ -182,6 +182,8 @@ export interface DiffDefinition extends LayoutDefinition {
   readonly stateMachines?: readonly Json[];
   /** BOM-1: fills of a record's lines from a linked record (declareLineFill). */
   readonly lineFills?: readonly Json[];
+  readonly progressLinks?: readonly Json[];
+  readonly progressMeasures?: readonly Json[];
   /** Staff roles: the preview names who can use generated actions. */
   readonly staffRoles?:
     | readonly {
@@ -552,6 +554,60 @@ export function renderReleaseDiff(input: {
       definition.fields.find((field) => field.fieldId === fieldId)?.label ??
         fieldId,
     );
+  // Describe the compiled quantities and dependencies, never the draft.
+  const progressLinks = to.progressLinks ?? [];
+  const progressLabel = progressLinks.length ? relationLabels(to) : String;
+  const transitionLabel = (id: unknown) =>
+    String(
+      to.stateMachines
+        ?.flatMap((machine) => (machine.transitions ?? []) as Json[])
+        .find((t) => t.transitionId === id)?.label ?? id,
+    );
+  for (const link of progressLinks) {
+    if (from.progressLinks?.some((l) => l.id === link.id)) continue;
+    const measure = to.progressMeasures?.find((m) => m.id === link.measureId);
+    if (!measure) continue;
+    const source = to.relations?.find(
+      (r) => r.relationId === measure.sourceParentRelation,
+    );
+    const sourceName = entityLabel(
+      to,
+      String((source?.targetEntity as Json).targetId),
+    );
+    const cap = measure.cap as Json;
+    const contributor = (ids: unknown[]) =>
+      ids
+        .map((id) =>
+          entityLabel(
+            to,
+            String(progressLinks.find((l) => l.id === id)?.targetHeaderType),
+          ),
+        )
+        .join(' plus ');
+    const amount =
+      cap.kind === 'storedField'
+        ? fieldLabel(to, String(cap.fieldId))
+        : contributor(cap.linkIds as unknown[]) +
+          (cap.reduceLinkIds
+            ? ' minus ' + contributor(cap.reduceLinkIds as unknown[])
+            : '');
+    const rule =
+      link.kind === 'reduce'
+        ? 'gives quantity back to ' +
+          contributor(
+            progressLinks
+              .filter((l) => l.measureId === link.measureId && !l.kind)
+              .map((l) => l.id),
+          )
+        : 'counts against ' + amount;
+    const via = progressLabel(String(link.sourceRelation));
+    const sourceLines = entityLabel(to, String(measure.sourceLineType));
+    const countedLines = entityLabel(to, String(link.targetLineType));
+    const sourceUnit = fieldLabel(to, String(measure.unitField));
+    lines.push(
+      `On ${entityLabel(to, String(link.targetHeaderType))}, “${transitionLabel(link.applyTransition)}” ${rule}. Each “${countedLines}” line uses “${via}” to choose a ${sourceName} line in “${sourceLines}”. It counts “${fieldLabel(to, String(link.quantityField))}” when “${fieldLabel(to, String(link.unitField))}” matches the source “${sourceUnit}”. “${transitionLabel(link.undoTransition)}” reverses that change. Only the initial state allows edits, archiving or restoring.`,
+    );
+  }
   for (const op of to.operations ?? []) {
     const b = op.documentPosting as Json | undefined;
     const link = b?.costObject as Json | undefined;

@@ -112,6 +112,30 @@ const addChoice = z.strictObject({
 
 const declareLifecycle = z.strictObject({
   kind: z.literal('declareLifecycle'),
+  // One counted line table per header, selected by its required source link.
+  // A cap refers to the record types that count the same source line.
+  progress: z
+    .strictObject({
+      sourceLink: canonicalId,
+      quantity: canonicalId,
+      unit: canonicalId,
+      apply: label,
+      undo: label,
+      cap: z.discriminatedUnion('kind', [
+        z.strictObject({
+          kind: z.literal('stored'),
+          quantity: canonicalId,
+          unit: canonicalId,
+        }),
+        z.strictObject({
+          kind: z.literal('net'),
+          from: canonicalId,
+          minus: canonicalId.optional(),
+        }),
+        z.strictObject({ kind: z.literal('reduce'), of: canonicalId }),
+      ]),
+    })
+    .optional(),
   entity: canonicalId,
   initial: label,
   states: z
