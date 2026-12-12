@@ -1,7 +1,7 @@
 # AI-EMPLOYEE-S1 — An AI employee account that acts across all operations (owner settings, off switch, attribution)
 
-Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48931395817
+Status: CI RUNNING
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49019193852
 
 Tier Critical (migration `0153`, identity, permissions, RLS/grant SQL). Design `docs/design-notes/AI-EMPLOYEE.md` §14 S1
 (`packet/AI-EMPLOYEE-DESIGN`, capability-first amendment). Base `origin/main` `1df3313b4` (merged at `25b9e99cb`, then after TRAIN-2..8; migration renumbered to 0153). Five tools
@@ -35,7 +35,7 @@ kept. Demo-only until sign-in closes. PR #265. Review: `docs/execution/reviews/A
 
 ## Controls
 
-`test/evidence/AI-EMPLOYEE-S1.expected-red.json`, 18 entries (CLASSIFIED main 827 → 842): own settings, no policy write, never a
+`test/evidence/AI-EMPLOYEE-S1.expected-red.json`, 18 entries (CLASSIFIED main 931 → 946): own settings, no policy write, never a
 person, names the person, off switch (issuance, write), tenant isolation, intersection, settings decide asking; fix round:
 requester is the person, no staff decision authority, no retry decider, no approval decider, mixed plan asks, never anyone's
 person, stop waits for a write, issuance company, ended issuance. Local run on `0cc1bc7a8` (local
