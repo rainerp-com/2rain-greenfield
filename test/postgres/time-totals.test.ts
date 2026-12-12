@@ -203,6 +203,64 @@ async function withoutTimeRead(w: TimeWorld, who: TimeWorld['ben']) {
   };
 }
 
+test('a delegated get reads hours and entry count from a single snapshot', async (t) => {
+  const query = pg.Client.prototype.query;
+  let reads = 0;
+  let barrier: (() => Promise<void>) | undefined;
+  // Install before world opens its connections. The request meter binds
+  // each client’s query method at connect, and later tests reuse that pool.
+  t.mock.method(
+    pg.Client.prototype,
+    'query',
+    function (this: pg.Client, ...args: unknown[]) {
+      const result = Reflect.apply(query, this, args);
+      if (
+        !barrier ||
+        typeof args[0] !== 'string' ||
+        !args[0].includes('FROM platform.time_seconds_for_records(')
+      )
+        return result;
+      return (result as Promise<pg.QueryResult>).then(async (rows) => {
+        if (++reads === 1) await barrier!();
+        return rows;
+      });
+    },
+  );
+  const { w, at } = await world();
+  const ro = await order(w, 'RO-SNAPSHOT');
+  const ai = w.world.runtime.aiEmployees;
+  const owner = headers('manager');
+  const person = headers('buyer');
+  const agent = await ai.create(owner, 'Sam');
+  await ai.assignRole(owner, agent, 'local-demo-manager', null);
+  const employee = await ai.open(person, agent, COMPANY);
+  try {
+    // Park the reader after the first total has returned. Commit the other
+    // writer's 30 minutes before allowing the second SQL statement.
+    barrier = () => detachedFromReadSnapshot(() => clocked(w, at, ro, 30));
+    const get = () =>
+      employee.entry.run(person, async (view) => {
+        const result = await w.world.runtime.queryGateway.invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: GET(REPAIR),
+          arguments: { recordId: ro, [GET_SCOPE(REPAIR)]: COMPANY },
+        });
+        const values = result.records[0]!.values;
+        return [values[ORDER_HOURS], values[ORDER_ENTRIES]];
+      });
+    assert.deepEqual(
+      await get(),
+      ['0.0', '0'],
+      'one get mixed hours and entries across a clock-out',
+    );
+    assert.ok(reads >= 2);
+    assert.deepEqual(await get(), ['0.5', '1']);
+  } finally {
+    barrier = undefined;
+    await employee.end();
+  }
+});
+
 test('C-F4b / C-F4d: a record shows the hours of its ended entries, seconds summed and rounded once; an open clock is not counted', async () => {
   const { w, at } = await world();
   const ro = await order(w, 'RO-HOURS');
@@ -377,59 +435,6 @@ test('delegated time totals honor the requesting person and issuance company', a
       [],
       'an issuance read time outside its company',
     );
-  } finally {
-    await employee.end();
-  }
-});
-
-test('a delegated get reads hours and entry count from a single snapshot', async (t) => {
-  const { w, at } = await world();
-  const ro = await order(w, 'RO-SNAPSHOT');
-  const ai = w.world.runtime.aiEmployees;
-  const owner = headers('manager');
-  const person = headers('buyer');
-  const agent = await ai.create(owner, 'Sam');
-  await ai.assignRole(owner, agent, 'local-demo-manager', null);
-  const employee = await ai.open(person, agent, COMPANY);
-  const query = pg.Client.prototype.query;
-  let reads = 0;
-  try {
-    // Park the actual reader after the first total has returned and commit
-    // another writer's 30 minutes before allowing the second SQL read.
-    t.mock.method(
-      pg.Client.prototype,
-      'query',
-      function (this: pg.Client, ...args: unknown[]) {
-        const result = Reflect.apply(query, this, args);
-        if (
-          typeof args[0] !== 'string' ||
-          !args[0].includes('FROM platform.time_seconds_for_records(')
-        )
-          return result;
-        return (result as Promise<pg.QueryResult>).then(async (rows) => {
-          if (++reads === 1)
-            await detachedFromReadSnapshot(() => clocked(w, at, ro, 30));
-          return rows;
-        });
-      },
-    );
-    const get = () =>
-      employee.entry.run(person, async (view) => {
-        const result = await w.world.runtime.queryGateway.invoke(view, {
-          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-          queryId: GET(REPAIR),
-          arguments: { recordId: ro, [GET_SCOPE(REPAIR)]: COMPANY },
-        });
-        const values = result.records[0]!.values;
-        return [values[ORDER_HOURS], values[ORDER_ENTRIES]];
-      });
-    assert.deepEqual(
-      await get(),
-      ['0.0', '0'],
-      'one get mixed hours and entries across a clock-out',
-    );
-    assert.ok(reads >= 2);
-    assert.deepEqual(await get(), ['0.5', '1']);
   } finally {
     await employee.end();
   }
