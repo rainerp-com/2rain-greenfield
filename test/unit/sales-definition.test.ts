@@ -778,6 +778,61 @@ test('catalog prices require complete and compatible roles on their own document
   }, /declared override permission/u);
 });
 
+function compiledSalesStorage(
+  app: ReturnType<typeof composedApplicationDefinition>,
+  rename: <T>(definition: T) => T,
+) {
+  const policy = rename(
+    readUnboundPermissionAcknowledgementFor(
+      'apps/web/release/app.authored.json',
+      'northstar.app:package.application',
+    ),
+  );
+  const input = compilerInput(normalizedBytes(app));
+  const release = compileApplicationRelease(
+    {
+      ...input,
+      profile: {
+        ...MODULE_COMPILER_PROFILE,
+        languageVersion: input.profile.languageVersion,
+        normalizationProfileVersion: input.profile.normalizationProfileVersion,
+      },
+    },
+    policy,
+  );
+  assert.ok(release.status === 'compiled', JSON.stringify(release.diagnostics));
+  return projectionPayload<StorageTargetPayloadV1>(
+    release,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  );
+}
+
+test('SHIPPING: only an absent shipment family can skip reconciliation', () => {
+  const rename = <T>(definition: T): T =>
+    JSON.parse(
+      JSON.stringify(definition).replaceAll('northstar.app', 'elsewhere.app'),
+    ) as T;
+  const storage = compiledSalesStorage(
+    rename(composedApplicationDefinition()),
+    rename,
+  );
+  for (const local of ['shipment', 'reservation'])
+    assert.ok(
+      storage.entities.some(
+        (entity) => entity.entityId === `elsewhere.app:entity.${local}`,
+      ),
+    );
+  assert.throws(
+    () => fulfillmentBinding(storage),
+    { code: 'INVENTORY_POSTING_STORAGE_INVALID' },
+    'an unsupported shipment family was mistaken for an absent one',
+  );
+  assert.equal(
+    fulfillmentBinding({ ...storage, entities: [], relations: [] }),
+    null,
+  );
+});
+
 // Compile from no active release. The first-party declaration and the
 // acknowledgement still name the same permissions on the same resources,
 // with the two entity IDs changed together. No compiled bytes are patched.
@@ -802,29 +857,7 @@ test('SHIPPING: the compiler binds renamed company-owned order tables with no su
     if (entity.entityId === header || entity.entityId === lines)
       entity.companyOwnership = 'entityOwned';
   }
-  const policy = rename(
-    readUnboundPermissionAcknowledgementFor(
-      'apps/web/release/app.authored.json',
-      'northstar.app:package.application',
-    ),
-  );
-  const input = compilerInput(normalizedBytes(app));
-  const release = compileApplicationRelease(
-    {
-      ...input,
-      profile: {
-        ...MODULE_COMPILER_PROFILE,
-        languageVersion: input.profile.languageVersion,
-        normalizationProfileVersion: input.profile.normalizationProfileVersion,
-      },
-    },
-    policy,
-  );
-  assert.ok(release.status === 'compiled', JSON.stringify(release.diagnostics));
-  const storage = projectionPayload<StorageTargetPayloadV1>(
-    release,
-    PROJECTION_FAMILY_IDS.storageTarget,
-  );
+  const storage = compiledSalesStorage(app, rename);
   assert.equal(
     storage.entities.some((e) => references.has(e.entityId)),
     false,
@@ -973,6 +1006,16 @@ test('SHIPPING: roles require unique exact references, scope and independent sto
       { code: 'INVENTORY_POSTING_STORAGE_INVALID' },
       reason,
     );
+  target.entities.push({
+    ...supplied.shipment,
+    entityId: 'elsewhere.app:entity.shipment',
+    physicalTableName: physicalNameFor(
+      'table',
+      'elsewhere.app:entity.shipment',
+    ),
+  });
+  reject('a second shipment family was ignored');
+  target.entities.pop();
   const parent = edge('sales_order_line_order');
   target.relations.push({ ...parent });
   reject('a second exact relation was admitted');

@@ -80,18 +80,24 @@ function exactRelation(target: StorageTargetPayloadV1, relationId: string) {
 export function fulfillmentBinding(
   target: StorageTargetPayloadV1,
 ): FulfillmentBinding | null {
+  // Match the posting roster's presence test even for an unregistered
+  // namespace. Only an absent family may skip reservation reconciliation.
+  const shipments = target.entities.filter((entry) =>
+    entry.entityId.endsWith(`:entity.${outbound}`),
+  );
   const namespaces = [
     'northstar.app',
     FULFILLMENT_CAPABILITY_ID.split(':')[0]!,
   ].filter(
     (ns) =>
-      target.entities.some((e) => e.entityId === `${ns}:entity.${outbound}`) ||
+      shipments.some((e) => e.entityId === `${ns}:entity.${outbound}`) ||
       target.relations.some(
         (r) => r.relationId === `${ns}:relation.${outbound}_order`,
       ),
   );
-  if (!namespaces.length) return null;
-  if (namespaces.length !== 1) invalidBinding('Ambiguous storage namespace');
+  if (!shipments.length && !namespaces.length) return null;
+  if (shipments.length !== 1 || namespaces.length !== 1)
+    invalidBinding('Expected one registered shipment family');
   const namespace = namespaces[0]!;
   const tables = new Set<string>();
   const resolve = (id: string, company = true) => {

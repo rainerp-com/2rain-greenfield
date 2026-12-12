@@ -163,6 +163,24 @@
           "expected": "a second exact relation was admitted"
         }
       ]
+    },
+    {
+      "name": "ship-roles-namespace",
+      "claim": "Reconciliation cannot silently skip a shipment family under an unsupported namespace.",
+      "file": "packages/postgres-provider/src/fulfillment.ts",
+      "original": "if (!shipments.length && !namespaces.length) return null;",
+      "replacement": "if (!namespaces.length) return null;",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "SHIPPING: only an absent shipment family can skip reconciliation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "SHIPPING: only an absent shipment family can skip reconciliation",
+          "expected": "an unsupported shipment family was mistaken for an absent one"
+        }
+      ]
     }
   ]
 }
