@@ -1,6 +1,6 @@
 # AI-EMPLOYEE-S1 — An AI employee account that acts across all operations (owner settings, off switch, attribution)
 
-Status: CI RUNNING
+Status: BUILT
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48931395817
 
 Tier Critical (migration `0149`, identity, permissions, RLS/grant SQL). Design `docs/design-notes/AI-EMPLOYEE.md` §14 S1
@@ -35,7 +35,7 @@ kept. Demo-only until sign-in closes. PR #265. Review: `docs/execution/reviews/A
 
 ## Controls
 
-`test/evidence/AI-EMPLOYEE-S1.expected-red.json`, 18 entries (CLASSIFIED main 697 → 712): own settings, no policy write, never a
+`test/evidence/AI-EMPLOYEE-S1.expected-red.json`, 18 entries (CLASSIFIED main 827 → 842): own settings, no policy write, never a
 person, names the person, off switch (issuance, write), tenant isolation, intersection, settings decide asking; fix round:
 requester is the person, no staff decision authority, no retry decider, no approval decider, mixed plan asks, never anyone's
 person, stop waits for a write, issuance company, ended issuance. Local run on `0cc1bc7a8` (local
@@ -47,7 +47,7 @@ PostgreSQL 16): `expected-red: OK (18 expected red(s) reproduced and restored)`.
   shard 3 only (non-AI AGENT row; trigger scoped in `ae824192d`); 48682741566/48702624132 only the two known flakes (composed
   300 s, unit compile limit), green on re-run. Fix round merged a parallel push (`4db7579b6`) in `71e4ed891`.
 - 48713567330: red only on the secret scan of `packet/INT-1b` (`40ee14f1`, synthetic fixtures); the orchestrator listed
-  them in `.gitleaksignore` (main `f94f9fa14`), merged in `97addbec9`. **Run 48732627037 green on `97addbec9`**; MERGE read; 0142 at `d8fed388c`: run 48905116418 green.
+  them in `.gitleaksignore` (main `f94f9fa14`), merged in `97addbec9`. **Run 48732627037 green on `97addbec9`**; MERGE read; 0142 at `d8fed388c`: run 48905116418 green; 0149 (after TRAIN-4..7) at `f172a2b10`: run 48931395817 green.
 - Local: tsc, prettier, eslint, quality steps; test:architecture 362/368 (6 Docker matrix-lease tests need Docker); agent tests;
   trust-substrate; snapshot from local PostgreSQL 16 with CI's overload order kept.
 
@@ -76,5 +76,5 @@ PostgreSQL 16): `expected-red: OK (18 expected red(s) reproduced and restored)`.
   workflow definition from naming an AI principal (disjointness is checked when the AI is created).
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"AI-EMPLOYEE-S1","base":"1df3313b4e2b7e1941f0c4d936e41dd87b927449","head":"d8fed388c1737695619b9f54b1f7ff870b3fdcb1","changedPaths":["apps/api/src/assistant-endpoint.ts","apps/api/src/composition-root.ts","apps/web/src/assistant-panel.ts","db/migrations/0149_ai_employee_accounts.sql","db/schema.snapshot.json","docs/execution/packets/AI-EMPLOYEE-S1.md","docs/execution/reviews/AI-EMPLOYEE-S1-confirm.md","docs/execution/reviews/AI-EMPLOYEE-S1-review.md","packages/operations-agent/src/index.ts","packages/operations-agent/src/risk.ts","packages/operations-agent/src/session.ts","packages/postgres-provider/src/ai-employees.ts","packages/postgres-provider/src/composed-application-runtime.ts","packages/postgres-provider/src/current-policy.ts","packages/postgres-provider/src/request-context.ts","packages/postgres-provider/src/serving-gateways.ts","packages/runtime/src/request-context.ts","scripts/dev/ai-employee.mjs","test/agent/assistant-endpoint.test.ts","test/agent/business-map.test.ts","test/architecture/expected-red-live-target.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/AI-EMPLOYEE-S1.expected-red.json","test/evidence/auth.expected-red.json","test/postgres/ai-employee.test.ts"],"symbols":[{"path":"packages/postgres-provider/src/ai-employees.ts","name":"createAiEmployeeDirectory"},{"path":"packages/operations-agent/src/risk.ts","name":"settingsRunPlan"},{"path":"packages/runtime/src/request-context.ts","name":"agentDelegationOf"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"AI-EMPLOYEE-S1","base":"9d51dad6e1b1e1162dff9328eefb5c9689fc7706","head":"f172a2b1096a8f06908a6c078d521c1d6ef4455f","changedPaths":["apps/api/src/assistant-endpoint.ts","apps/api/src/composition-root.ts","apps/web/src/assistant-panel.ts","db/migrations/0149_ai_employee_accounts.sql","db/schema.snapshot.json","docs/execution/packets/AI-EMPLOYEE-S1.md","docs/execution/reviews/AI-EMPLOYEE-S1-confirm.md","docs/execution/reviews/AI-EMPLOYEE-S1-review.md","packages/operations-agent/src/index.ts","packages/operations-agent/src/risk.ts","packages/operations-agent/src/session.ts","packages/postgres-provider/src/ai-employees.ts","packages/postgres-provider/src/composed-application-runtime.ts","packages/postgres-provider/src/current-policy.ts","packages/postgres-provider/src/request-context.ts","packages/postgres-provider/src/serving-gateways.ts","packages/runtime/src/request-context.ts","scripts/dev/ai-employee.mjs","test/agent/assistant-endpoint.test.ts","test/agent/business-map.test.ts","test/architecture/expected-red-live-target.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/AI-EMPLOYEE-S1.expected-red.json","test/evidence/auth.expected-red.json","test/postgres/ai-employee.test.ts"],"symbols":[{"path":"packages/postgres-provider/src/ai-employees.ts","name":"createAiEmployeeDirectory"},{"path":"packages/operations-agent/src/risk.ts","name":"settingsRunPlan"},{"path":"packages/runtime/src/request-context.ts","name":"agentDelegationOf"}]}
 ```
