@@ -45,9 +45,12 @@ import {
 // they passed 300 s in-matrix at lineage entry 6 (CI 37261615364, both
 // attempts), so they split at that semantic boundary, each with this bound
 // and its own deployment, as the ADR-0047 rollback-edge directions did.
+// All four cases exercise the recorded lineage across multiple
+// runtimes. With nine releases the forward and reverse runs reached 300s
+// and 286s respectively on CI. Only the test harness gets a longer budget.
 test(
   'composed product advances an existing deployment to an exact compiled successor',
-  { timeout: 300_000 },
+  { timeout: 600_000 },
   async () => {
     await withEphemeralPostgres(
       'g2-1g-release-advancement',
@@ -215,7 +218,7 @@ test(
 // the normal upgrade path, then everything that parent did after it.
 test(
   'an advanced deployment refuses a forward-only reversal, reverses to its exact predecessor and replays forward',
-  { timeout: 300_000 },
+  { timeout: 600_000 },
   async () => {
     await withEphemeralPostgres(
       'g2-1g-release-reversal',
@@ -420,7 +423,7 @@ test(
 // discriminating half: both are in this file and both must pass.
 test(
   'ADR-0047 §6 refuses a profile-only rollback edge by name',
-  { timeout: 300_000 },
+  { timeout: 600_000 },
   async () => {
     await withEphemeralPostgres(
       'rollback-edge-profile-only',
@@ -487,7 +490,7 @@ test(
 // DIRECTION 2 of the pair above, on a database of its own.
 test(
   'ADR-0047 §6 leaves a source-changing rollback edge eligible, serving it only after verification',
-  { timeout: 300_000 },
+  { timeout: 600_000 },
   async () => {
     await withEphemeralPostgres(
       'rollback-edge-source-changing',
