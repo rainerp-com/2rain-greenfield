@@ -587,7 +587,7 @@
     {
       "name": "ledger-read-company-scope",
       "claim": "A company-scoped principal reads only its own company.",
-      "file": "db/migrations/0071_ledger_journal_core.sql",
+      "file": "db/migrations/0157_ledger_delegation.sql",
       "original": "(m.legal_entity_id IS NULL OR m.legal_entity_id = company)",
       "replacement": "(m.legal_entity_id IS NULL OR m.legal_entity_id IS NOT NULL)",
       "test": {

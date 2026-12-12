@@ -163,7 +163,7 @@
     {
       "name": "ledger-op-company-scope",
       "claim": "A company-scoped principal is refused on another company of the same tenant.",
-      "file": "db/migrations/0074_ledger_books_by_hand.sql",
+      "file": "db/migrations/0157_ledger_delegation.sql",
       "original": "AND (m.legal_entity_id IS NULL OR m.legal_entity_id = company)",
       "replacement": "AND true",
       "test": {
