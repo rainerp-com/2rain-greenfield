@@ -1,7 +1,7 @@
 # CUSTOMIZE-FORMS-2 — FORMS-1 review fixes on the rate plan path; a button that creates one record from another and a booking role's missing Tasks by screen form or by asking the AI drafter
 
 Status: AMENDED (on TRAIN-3; full CI rides an integration train)
-CI tier: full (pending)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48909055567
 
 LIGHT mode (one code review after). Not Critical by pathspec: no migration, no grant SQL, no new runtime behaviour, no new rung. Branched from `packet/CUSTOMIZE-FORMS-1` (not merged yet); FORMS-1, with `main` (WALKTHROUGH-REAUDIT-1) merged in, is merged here. Part A answers the FORMS-1 review (2026-12-10, verdict MERGE); Part B closes the two members FORMS-1 left owed (item 4 of `RENTAL-CUSTOMIZE-GAPS.md`). Stops taken: none.
 

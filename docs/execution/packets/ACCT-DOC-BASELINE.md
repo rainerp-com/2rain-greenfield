@@ -1,7 +1,7 @@
 # ACCT-DOC-BASELINE — the built-in money engine's figures for the 235.20 sale and 134.40 bill, pinned to the cent
 
 Status: AMENDED (fix round done; full CI rides a train)
-CI tier: full (pending)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48909055567
 Tests only; no production code, no migration, no rung, no Critical path. Base `origin/packet/TRAIN-3` (5ea65f0fd).
 Charter: ACCT-DOC-POSTING design read, build order wave 1 and amendment 17 (X35 predecessor/successor comparison). Stops: none.
 

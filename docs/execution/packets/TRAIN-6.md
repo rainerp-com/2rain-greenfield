@@ -1,7 +1,7 @@
 # TRAIN-6 - integration train: 3 AMENDED packets (no migration, no rung), stacked on TRAIN-5 (#274)
 
-Status: BUILT at full CI green (run 48823462460)
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48823462460
+Status: BUILT at full CI green (run 48909055567)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48909055567
 
 Branch `packet/TRAIN-6` cut from `origin/packet/TRAIN-5` `d8f435a1c` (#274, still open when cut, so stacked). Each packet is a
 two-parent `git merge --no-ff` at its branch tip. Each record's status line reads AMENDED, and each review and ruling file was
@@ -69,3 +69,11 @@ chartered: three are in, one was skipped and five were dropped. PR #275 (draft, 
 - Drops: `revert -m 1`, tail first, with no force push. BOM-3a and the audits were dropped before the first push; LEARN-1 after it.
 - BOM-3a was read as AMENDED (status on line 4) and then dropped on a gate, so the line-3 reading did not decide it.
 - Never enqueued; main not pushed. On merge, the three member branches are on main.
+
+## Re-merge after TRAIN-4
+- `git merge origin/main` (`1df3313b4`, TRAIN-4 #273) into the train: `9ba351814` (two parents, no rebase/squash). Hand-merged unions keeping both sides: `customize-screen.ts` (FORMS-1/2 handlers + guardMove/limitBookingStates handlers; overview forms), `ai-draft.ts` (FORMS prompt blocks + timelines block), `targets.ts` (interface fields; `formOffers` + `guardMoveOffers`/`bookingStatesOffers`), `ai-draft-kinds.ts` (imports union; `DRAFTER_EXCEPTIONS`: FORMS' removal of declareDocumentGeneration/addLinkedStep and S3's removal of amendSignatureConsent both kept); `package.json` by `regen-shared --after-merge origin/main`.
+- No renumber owed (no TRAIN-6 migration or rung; main ends at 0141, rung 110). Snapshots unchanged; `check:schema` PASS on a C-collation cluster.
+- `a946d6a49`: LOGISTICS-AUDIT-1 re-record (on main via TRAIN-4): `logistics-discovery` pinned drafter coverage false for bindRatePlan, addLinkedStep, declareLineStock, declareDocumentGeneration, which CUSTOMIZE-FORMS-1/2 draft; L13 L57 L61 drafter, L13b L14 L46 L56 L62 L68 registered only; outcomes and texts unchanged; audit rows follow. 85/85.
+- Local: typecheck, eslint, prettier, check:language-coverage, `regen-shared --check`, `check-record-ci-tier` (queue ref) green; `test:unit` 1801/1811 at `9ba351814` (the 10 reds are the re-record above); catalog/party/location discovery green; PostgreSQL booking-slot-ui-tasks 4/4, -states 6/6, -states-set 1/1, customization-equipment-upgrade 1/1, guard-move 7/7, billing-binding-interval 4/4, -possession 15/15.
+- Member records' `CI tier: full (pending)` lines (ACCT-DOC-BASELINE, CUSTOMIZE-FORMS-1/2) name this run.
+- Full CI (workflow_dispatch, tier full) at `a946d6a49`: [48909055567](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48909055567) green. (Auto-promoted run 48907745542 at `9ba351814` predates the re-record.)
