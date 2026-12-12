@@ -191,15 +191,23 @@ test(
             `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'test.signature-viewer')`,
             [tenantId, environmentId, viewerRole],
           );
-          await f.pool.query(
-            `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+          // TRAIN-8: the viewer's role copies the issuer's grants; it is
+          // re-copied before the authority subtest, because since RB-3a a
+          // published field's report permission is granted at activation to
+          // the roles that read its list (the issuer's), not to this test role.
+          const copyIssuerGrants = () =>
+            f.pool.query(
+              `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
           SELECT DISTINCT ON (g.permission_id) g.tenant_id,g.environment_id,$4,g.permission_id,g.resource_id
           FROM platform.current_policy_memberships m JOIN platform.current_policy_permission_grants g USING(tenant_id,environment_id,role_id)
           WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$3) AND m.revoked_at IS NULL AND g.revoked_at IS NULL
             AND g.permission_id<>'northstar.documents:permission.void-signature'
-          ORDER BY g.permission_id,g.resource_id`,
-            [tenantId, environmentId, f.principalId, viewerRole],
-          );
+            AND g.role_id<>$4
+          ORDER BY g.permission_id,g.resource_id
+          ON CONFLICT DO NOTHING`,
+              [tenantId, environmentId, f.principalId, viewerRole],
+            );
+          await copyIssuerGrants();
           await f.pool.query(
             `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
           VALUES($1,$2,gen_random_uuid(),$3,$4,NULL)`,
@@ -917,6 +925,7 @@ test(
             async () => {
               // S3 fix round 1 (S2 review B2): the viewer holds every
               // permission the issuer holds except void, as the grant claims.
+              await copyIssuerGrants();
               const held = async (principal: string) =>
                 (
                   await f.pool.query<{ permissions: string[] }>(

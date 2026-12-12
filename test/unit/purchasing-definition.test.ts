@@ -1256,6 +1256,7 @@ test('the composed application derives its modules from an ordered registry', ()
     'catalog',
     'location',
     'bookkeeping',
+    'integration_hub',
   ]);
   assert.equal(composed.modules.length, COMPOSED_MODULE_NAMES.length);
   assert.deepEqual(
@@ -1268,6 +1269,7 @@ test('the composed application derives its modules from an ordered registry', ()
       'Catalog',
       'Locations',
       'Books',
+      'Connections',
     ],
   );
   // `orderKey` is derived from registry POSITION, which is what makes order the
@@ -1296,6 +1298,7 @@ test('Purchasing and Sales lead the business navigation within budget', () => {
       'Catalog',
       'Locations',
       'Books',
+      'Connections',
     ],
   );
 

@@ -69,7 +69,9 @@ test('every first-party operation carries a declaration, and the canonical reade
   // operations), Mark ready, Reopen and the post (none/outward).
   // Purchase amendments now use the declared receiving capability. The three
   // retired purchase-approval entities and their operations leave the census.
-  assert.equal(declaration.operations.length, 174);
+  // CLOSE-1 (TRAIN-8): Books close and reopen, two capability operations,
+  // join as none/outward (a capability declares nothing yet).
+  assert.equal(declaration.operations.length, 176);
   const amendment = declaration.operations.find(
     (entry) =>
       local(entry.operationId) === 'purchase_order_line_apply_amendment',
@@ -86,7 +88,7 @@ test('every first-party operation carries a declaration, and the canonical reade
     'exact/internal': 37,
     'exact/record': 69,
     'none/internal': 3,
-    'none/outward': 31,
+    'none/outward': 33,
     'residue/record': 34,
   });
   // A capability declares nothing yet, so it is the worst case.

@@ -6,6 +6,40 @@ import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 export { ProgressOperation } from './progress-schema.js';
 export const PROGRESS_OPERATION_READER = 35;
 
+/**
+ * P2P-2 PROGRESS-CHAIN (`docs/design-notes/PROCURE-TO-PAY.md` §3.1 and design
+ * read amendment 8, both on `packet/PROCURE-TO-PAY-DESIGN` until it merges): a
+ * cap that is other links' net (`cap.kind = 'link'`) and
+ * a `reduce` link. Operation family; next above the base's top, renumbered at
+ * merge. A runtime below this rung reads neither shape (its schema admits only
+ * a stored-field cap and a consuming link), so a release declaring one asks
+ * for this rung and an older reader refuses it.
+ */
+export const PROGRESS_CHAIN_OPERATION_READER = 112;
+
+/** A revision opts into chained caps or reduce links (and nothing else does). */
+export function declaresProgressChain(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const measures = (value as { progressMeasures?: unknown }).progressMeasures;
+  const links = (value as { progressLinks?: unknown }).progressLinks;
+  return (
+    (Array.isArray(measures) &&
+      measures.some(
+        (m) =>
+          typeof m === 'object' &&
+          m !== null &&
+          (m as { cap?: { kind?: unknown } }).cap?.kind === 'link',
+      )) ||
+    (Array.isArray(links) &&
+      links.some(
+        (l) =>
+          typeof l === 'object' &&
+          l !== null &&
+          (l as { kind?: unknown }).kind === 'reduce',
+      ))
+  );
+}
+
 type Revision = VersionedNormalizedApplicationPackage;
 type Binding =
   | { status: 'bound'; operations: Map<string, ProgressOperation> }
@@ -109,7 +143,8 @@ export function bindProgress(
     sourceTypes.add(measure.sourceLineType);
     sourceTypes.add(parent.targetEntity.targetId);
     if (
-      !exact(measure.sourceLineType, measure.cap.fieldId) ||
+      (measure.cap.kind === 'storedField' &&
+        !exact(measure.sourceLineType, measure.cap.fieldId)) ||
       !unit(measure.sourceLineType, measure.unitField)
     )
       return problem(
@@ -269,6 +304,99 @@ export function bindProgress(
       }
     }
   }
+  // A chained cap names consuming links of OTHER measures on the same source
+  // line, each once, with no measure reachable from itself.
+  const byId = new Map(measures.map((m) => [m.id, m]));
+  const linkById = new Map(links.map((l) => [l.id, l]));
+  const feeds = (measure: (typeof measures)[number]) =>
+    measure.cap.kind === 'link'
+      ? [...measure.cap.linkIds, ...(measure.cap.reduceLinkIds ?? [])]
+      : [];
+  for (const measure of measures) {
+    if (measure.cap.kind !== 'link') continue;
+    const named = feeds(measure);
+    if (new Set(named).size !== named.length)
+      return refuse(
+        '$.progressMeasures',
+        measure.id,
+        'A chained cap names each link once.',
+      );
+    for (const linkId of named) {
+      const fed = linkById.get(linkId);
+      const fedMeasure = fed && byId.get(fed.measureId);
+      if (
+        !fed ||
+        !fedMeasure ||
+        fed.kind === 'reduce' ||
+        fed.measureId === measure.id ||
+        fedMeasure.sourceLineType !== measure.sourceLineType ||
+        fedMeasure.sourceParentRelation !== measure.sourceParentRelation ||
+        fedMeasure.unitField !== measure.unitField
+      )
+        return refuse(
+          '$.progressMeasures',
+          measure.id,
+          'A chained cap requires consuming links of another measure on the same source line and unit.',
+        );
+    }
+    // The cap counts each named measure whole (every live row of it, reduce
+    // rows included, 0149 progress_chain_measures), so it names every
+    // consuming link of that measure, and all of them on one side.
+    const sides = new Map<string, Set<'link' | 'reduce'>>();
+    for (const [side, ids] of [
+      ['link', measure.cap.linkIds],
+      ['reduce', measure.cap.reduceLinkIds ?? []],
+    ] as const)
+      for (const linkId of ids) {
+        const fedId = linkById.get(linkId)!.measureId;
+        sides.set(fedId, (sides.get(fedId) ?? new Set()).add(side));
+      }
+    for (const [fedId, side] of sides) {
+      if (side.size > 1)
+        return refuse(
+          '$.progressMeasures',
+          measure.id,
+          'A chained cap names the links of one measure on one side.',
+        );
+      if (
+        links.some(
+          (l) =>
+            l.measureId === fedId &&
+            l.kind !== 'reduce' &&
+            !named.includes(l.id),
+        )
+      )
+        return refuse(
+          '$.progressMeasures',
+          measure.id,
+          'A chained cap names every consuming link of a measure it reads.',
+        );
+    }
+  }
+  const visiting = new Set<string>();
+  const done = new Set<string>();
+  const cyclic = (measureId: string): boolean => {
+    if (done.has(measureId)) return false;
+    if (visiting.has(measureId)) return true;
+    visiting.add(measureId);
+    const measure = byId.get(measureId);
+    const found =
+      measure !== undefined &&
+      feeds(measure).some((linkId) => {
+        const fed = linkById.get(linkId);
+        return fed !== undefined && cyclic(fed.measureId);
+      });
+    visiting.delete(measureId);
+    done.add(measureId);
+    return found;
+  };
+  for (const measure of measures)
+    if (cyclic(measure.id))
+      return refuse(
+        '$.progressMeasures',
+        measure.id,
+        'A chained cap cannot depend on itself.',
+      );
   const governedTypes = new Set([
     ...sourceTypes,
     ...links.flatMap((l) => [l.targetHeaderType, l.targetLineType]),
