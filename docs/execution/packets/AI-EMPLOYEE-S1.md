@@ -1,10 +1,10 @@
 # AI-EMPLOYEE-S1 — An AI employee account that acts across all operations (owner settings, off switch, attribution)
 
-Status: BUILT
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48732627037
+Status: CI RUNNING
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48905116418
 
 Tier Critical (migration `0142`, identity, permissions, RLS/grant SQL). Design `docs/design-notes/AI-EMPLOYEE.md` §14 S1
-(`packet/AI-EMPLOYEE-DESIGN`, capability-first amendment). Base `origin/main` `c42d0f106` (merged at `25b9e99cb`, then after TRAIN-2; migration renumbered to 0142). Five tools
+(`packet/AI-EMPLOYEE-DESIGN`, capability-first amendment). Base `origin/main` `1df3313b4` (merged at `25b9e99cb`, then after TRAIN-2; migration renumbered to 0142). Five tools
 kept. Demo-only until sign-in closes. PR #265. Review: `docs/execution/reviews/AI-EMPLOYEE-S1-review.md` (FIX 7, ruled in S1).
 
 ## Claims
@@ -35,7 +35,7 @@ kept. Demo-only until sign-in closes. PR #265. Review: `docs/execution/reviews/A
 
 ## Controls
 
-`test/evidence/AI-EMPLOYEE-S1.expected-red.json`, 18 entries (CLASSIFIED main 693 → 708): own settings, no policy write, never a
+`test/evidence/AI-EMPLOYEE-S1.expected-red.json`, 18 entries (CLASSIFIED main 697 → 712): own settings, no policy write, never a
 person, names the person, off switch (issuance, write), tenant isolation, intersection, settings decide asking; fix round:
 requester is the person, no staff decision authority, no retry decider, no approval decider, mixed plan asks, never anyone's
 person, stop waits for a write, issuance company, ended issuance. Local run on `0cc1bc7a8` (local
@@ -47,7 +47,7 @@ PostgreSQL 16): `expected-red: OK (18 expected red(s) reproduced and restored)`.
   shard 3 only (non-AI AGENT row; trigger scoped in `ae824192d`); 48682741566/48702624132 only the two known flakes (composed
   300 s, unit compile limit), green on re-run. Fix round merged a parallel push (`4db7579b6`) in `71e4ed891`.
 - 48713567330: red only on the secret scan of `packet/INT-1b` (`40ee14f1`, synthetic fixtures); the orchestrator listed
-  them in `.gitleaksignore` (main `f94f9fa14`), merged in `97addbec9`. **Run 48732627037 green on `97addbec9`.**
+  them in `.gitleaksignore` (main `f94f9fa14`), merged in `97addbec9`. **Run 48732627037 green on `97addbec9`**; MERGE read; 0142 at `d8fed388c`.
 - Local: tsc, prettier, eslint, quality steps; test:architecture 362/368 (6 Docker matrix-lease tests need Docker); agent tests;
   trust-substrate; snapshot from local PostgreSQL 16 with CI's overload order kept.
 
