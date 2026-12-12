@@ -32,7 +32,10 @@ import {
   randomDag,
   seeded,
 } from '../helpers/bom-oracle.js';
-import { withEphemeralPostgres } from '../helpers/postgres.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
 import {
   CHILD,
   LINES,
@@ -475,6 +478,8 @@ test(
           await w.close();
         }
       },
+      // The released app plus the generated graph corpus exceeded 256 MB in run 49030363181.
+      LINEAGE_INSTALL_VOLUME,
     );
   },
 );
