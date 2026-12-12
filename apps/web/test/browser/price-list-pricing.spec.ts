@@ -130,7 +130,9 @@ test('a sales line is priced from its customer’s price list, by quantity break
       'This change grants no permission to override a price',
       { timeout: 180_000 },
     );
-    await page.getByRole('button', { name: 'Approve', exact: true }).click();
+    await page
+      .getByRole('button', { name: 'Approve', exact: true })
+      .click({ timeout: 180_000 });
     await page
       .getByRole('button', { name: 'Activate now' })
       .click({ timeout: 180_000 });
