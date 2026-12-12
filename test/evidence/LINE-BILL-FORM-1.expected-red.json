@@ -35,6 +35,42 @@
           "expected": "Accepted an unlisted billing amount"
         }
       ]
+    },
+    {
+      "name": "owner-bill-link-label",
+      "claim": "Billing offers preserve the exact header link label outside the list column limit.",
+      "file": "packages/customization/src/relation-labels.ts",
+      "original": "if (Array.isArray(row.headerRelations)) {",
+      "replacement": "if (false && Array.isArray(row.headerRelations)) {",
+      "test": {
+        "files": ["test/unit/rental-customize-discovery.test.ts"],
+        "namePattern": "invoice picker and approval"
+      },
+      "kills": [
+        {
+          "file": "test/unit/rental-customize-discovery.test.ts",
+          "name": "invoice picker and approval distinguish customer links beyond the list columns",
+          "expected": "Missing customer option Bill to"
+        }
+      ]
+    },
+    {
+      "name": "owner-bill-ambiguity",
+      "claim": "Unresolved equal customer options are not offered.",
+      "file": "packages/customization/src/document-generation-draft.ts",
+      "original": "return result.filter((item) => !ambiguous.has(key(item.description)));",
+      "replacement": "return result;",
+      "test": {
+        "files": ["test/unit/rental-customize-discovery.test.ts"],
+        "namePattern": "invoice picker and approval"
+      },
+      "kills": [
+        {
+          "file": "test/unit/rental-customize-discovery.test.ts",
+          "name": "invoice picker and approval distinguish customer links beyond the list columns",
+          "expected": "Indistinguishable customers were listed"
+        }
+      ]
     }
   ]
 }

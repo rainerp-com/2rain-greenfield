@@ -576,7 +576,18 @@ export function lineBillingTargets(source: unknown): LineBillingTarget[] {
       }
     }
   }
-  return result;
+  // Neither the choice nor the resulting approval can depend on list order.
+  // Withhold indistinguishable mappings instead of guessing which one to bill.
+  const seen = new Set<string>();
+  const ambiguous = new Set<string>();
+  const key = (value: string) =>
+    value.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
+  for (const item of result) {
+    const display = key(item.description);
+    if (seen.has(display)) ambiguous.add(display);
+    seen.add(display);
+  }
+  return result.filter((item) => !ambiguous.has(key(item.description)));
 }
 
 // Submit a stable reference to the entire mapping, not its position in a

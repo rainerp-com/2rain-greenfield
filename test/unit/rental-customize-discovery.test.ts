@@ -44,6 +44,8 @@ import {
   draftLinkedStep,
   draftRatePlanBinding,
   draftDocumentGeneration,
+  draftLineBilling,
+  renderReleaseDiff,
   lineBillingKey,
   draftBookingSet,
   draftBookingSlot,
@@ -153,7 +155,8 @@ const listedBinding = (a: Authored, typed: Record<string, unknown>) => {
   const choice: Record<string, unknown> = { ...typed };
   delete choice.schemaVersion;
   const drafted = draftRatePlanBinding(
-    customizationTargets(a as never).ratePlanBindings!,
+    customizationTargets(normalizeApplicationPackage(a) as never)
+      .ratePlanBindings!,
     choice,
   );
   assert.equal(JSON.stringify(drafted), JSON.stringify(typed));
@@ -740,7 +743,13 @@ test('the rental + repair walkthrough, built step by step through Customize', as
         compileInSandbox({
           acknowledgement,
           base,
-          chain: [...chain, probes.get(probe)!],
+          // Exercise return and invoice drafting on one release, alongside
+          // the inspection, repair order and confirmed parts withdrawal.
+          chain: [
+            ...chain,
+            ...(probe === 'S22' ? [probes.get('S42')!] : []),
+            probes.get(probe)!,
+          ],
           tip: serializeRelease(tip),
         });
       const quote = await compile('S18');
@@ -802,4 +811,90 @@ test('the rental + repair walkthrough, built step by step through Customize', as
       assert.deepEqual(step, steps.at(-1));
     },
   );
+});
+
+test('invoice picker and approval distinguish customer links beyond the list columns', () => {
+  const labels = [
+    'Agent',
+    'Insurer',
+    'Receiver',
+    'Supervisor',
+    'Bill to',
+    'Ship to',
+  ];
+  const setup = STEPS.filter((s) => /^S(19|20|21) /u.test(s.id)).map((s) =>
+    CustomizationPatchSchema.parse(s.build(base, [])),
+  );
+  const input = CustomizationPatchSchema.parse({
+    kind: 'changeSet',
+    patches: [
+      record('Repair', [
+        { label: 'Currency', type: 'currency' },
+        ...Array.from({ length: 14 }, (_, i) => ({
+          label: 'Note ' + String(i + 1),
+          type: 'text',
+        })),
+      ]),
+      {
+        kind: 'addLineTable',
+        entity: ent('repair'),
+        label: 'Lines',
+        fields: [
+          { label: 'Part', type: 'text' },
+          { label: 'Amount', ...money },
+        ],
+      },
+      ...labels.map((label) => ({
+        kind: 'addLink',
+        entity: ent('repair'),
+        label,
+        target: PARTY,
+        required: false,
+      })),
+    ],
+  });
+  const ready = applyCustomizationPatches(base, [...setup, input]);
+  assert.equal(ready.status, 'applied');
+  const from = normalizeApplicationPackage(ready.authored);
+  const targets = customizationTargets(from as never).lineBilling ?? [];
+  const colliding = JSON.parse(
+    JSON.stringify(from).replaceAll('"Ship to"', '"Bill to"'),
+  ) as never;
+  const remaining = customizationTargets(colliding).lineBilling ?? [];
+  assert.ok(
+    remaining.some((t) => t.customer === rel('repair_agent')),
+    'Unrelated customer choice was hidden',
+  );
+  assert.ok(
+    !remaining.some((t) =>
+      [rel('repair_bill_to'), rel('repair_ship_to')].includes(t.customer),
+    ),
+    'Indistinguishable customers were listed',
+  );
+  for (const label of ['Bill to', 'Ship to']) {
+    const id = rel('repair_' + label.toLowerCase().replace(' ', '_'));
+    const choice = targets.find((t) => t.customer === id);
+    assert.ok(choice, 'Missing customer option ' + label);
+    assert.ok(
+      choice.description.includes(label),
+      'Billing picker lost the customer link label',
+    );
+    const { member } = draftLineBilling(
+      targets,
+      lineBillingKey(choice),
+      'Bill repair',
+    );
+    const applied = applyCustomizationPatches(base, [...setup, input, member]);
+    assert.equal(applied.status, 'applied');
+    const review = renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from: from as never,
+      to: normalizeApplicationPackage(applied.authored) as never,
+      storage: [],
+    }).text;
+    assert.ok(
+      review.includes('for its “' + label + '”'),
+      'Billing approval lost the customer link label',
+    );
+  }
 });
