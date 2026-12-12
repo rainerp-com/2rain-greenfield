@@ -1,5 +1,34 @@
 # RENTAL-CUSTOMIZE-GAPS · the rental + repair business built only through Customize
 
+## Rental and repair rehearsal · December 12
+
+On [LINE-BILL-FORM-1](https://github.com/rainerp-com/2rain-greenfield/tree/packet/LINE-BILL-FORM-1), a 39-change setup compiled with both return and invoice drafting enabled. The [setup test](../../../test/unit/rental-customize-discovery.test.ts) uses the supplied ERP base and creates the rental and repair types through changes. Some steps call the typed API directly. No signed-in blank-workspace rehearsal has been completed. The December 10 blockers below describe an earlier build.
+
+### What to demonstrate
+
+Use a disposable demo company with a customer, stocked part, location, technician and invoice posting setup. The signed-in field preview cannot publish these changes. Use the Customize demo path.
+
+| Step | What to show | What to verify |
+|---|---|---|
+| 1. Quote | Choose a unit, customer, rental dates and currency. Quote the rental and collect the customer's decision and signature. | The customer, unit and dates match the contract. |
+| 2. Dispatch | Reserve the equipment and complete its linked delivery work order. | Check the booking has been handed over. The rental order has its own status. |
+| 3. Check in | Run Check in on the work order and record damage on a return inspection linked to the rental. | Check the booking shows a return. |
+| 4. Repair | Select Raise repair order on the inspection. Set the customer, currency and stock location. Enter a part, quantity, hours and billable amount. | Verify the inspection link, confirm the parts slip and log the technician's work. Hours and quantity alone do not set the price. |
+| 5. Rental charge | Generate charges from the agreed interval and review the rental invoice draft. | Compare the dates and rate. Actual possession is an alternative binding, tested separately. |
+| 6. Repair charge | Confirm Bill repair lines. Review the separate repair invoice draft and repeat the action. | Check the customer, currency and amounts. A repeat must not duplicate a billed line. Posting happens at issue. |
+
+### Where the repair button comes from
+
+In **Customize → Pages, buttons and calculations → Bill lines on an invoice**, choose **Repair order → Invoice · Lines / Amount · Customer · Currency**. Enter **Bill repair lines**, preview the change and verify the customer link before approval. This form supports stored line amounts in a header currency on a receivable with lines. It omits mappings requiring per-line tax or account selection. It does not combine the rental and repair drafts.
+
+### Evidence and limits
+
+- [Five focused suites](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49031436016) passed on the combined candidate before the new billing form. They cover setup, booking to posted rental invoice, creating a record, linked booking steps and taking stock.
+- The billing form was submitted in a Chromium harness at 390 and 1280 pixels. The harness used the real Customize page and a test service. Separate database tests exercise the operations. These checks do not establish a single live walkthrough.
+- The setup test also asserts expected refusals. Assigning a technician sign-in belongs to staff identity. A running charge column on the On rent list remains unavailable. The form creates the billing rule, while the AI drafter still offers only create-from for this member.
+
+## Earlier findings
+
 Gap discovery, 2026-12-06, from `origin/main` `ec5e1a62`. Owner ruling: the rental walkthrough must be self-built in Customize, not shipped as a first-party rental definition. **No product code changed.** The record is `test/unit/rental-customize-discovery.test.ts` (51 cases, passes; the next-to-last case compiles every accepted patch in the isolated worker, the last compiles the S18 and S22 binding probes). Each step was run through the real parser (`parseCustomizationPatch`), the real apply path (`applyCustomizationPatches`, with the publish-time link check on) and the real compile. A refused step is asserted with its **exact current text**, so the packet that adds the member flips one assertion in that file and one row here.
 
 Step IDs (S01...) are the test's. "Drafter" = the AI drafter's registry (`packages/customization/src/ai-draft-kinds.ts`, `DRAFTER_KINDS`; two-stage drafter chooses kinds, then drafts them).
