@@ -760,6 +760,10 @@ export function parseCompiledRollups(
   return Object.freeze(out);
 }
 
+export function isTimeEntryRollup(total: CompiledRollup): boolean {
+  return total.source === TIME_TOTAL_SOURCE;
+}
+
 /**
  * G13: every child field a compiled aggregate reads (its aggregand, filter
  * fields and window field); the dependent read is authorized for all of them.

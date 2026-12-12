@@ -19,6 +19,7 @@ import {
 } from '../../canonical-model/src/booking.js';
 import type { CalendarCoverage } from './calendar-window.js';
 import {
+  isTimeEntryRollup,
   parseCompiledDerivedTotals,
   parseCompiledRollups,
   rollupChildFieldIds,
@@ -2091,9 +2092,8 @@ async function authorizeRollups(
   if (!definition.rollups?.length) return undefined;
   const authorized: string[] = [];
   const withheld: string[] = [];
-  // The clocked-time query is a registered get, not a list. Its SQL
-  // checks the runtime principal, but only this policy also carries a
-  // workflow approver's activation-time and live grants.
+  // Clocked time uses a registered get. Check each company against the
+  // principal's grants and the workflow approver's original and live grants.
   const mayReadTime = async (total: CompiledRollup) => {
     const time = registeredQueryFromPinnedView(view, total.lineQueryId);
     if (
@@ -2135,7 +2135,7 @@ async function authorizeRollups(
       withheld.push(rollup.fieldId);
       continue;
     }
-    if (rollup.source === 'timeEntries') {
+    if (isTimeEntryRollup(rollup)) {
       ((await mayReadTime(rollup)) ? authorized : withheld).push(
         rollup.fieldId,
       );
@@ -2165,7 +2165,7 @@ async function authorizeRollups(
     // ROLLUPS-S1: a total of totals also reads the inner total's own
     // children; withheld unless that list is readable too, never partial.
     const inner = rollup.aggregandTotal;
-    if (allowed && inner?.source === 'timeEntries') {
+    if (allowed && inner && isTimeEntryRollup(inner)) {
       allowed = await mayReadTime(inner);
     } else if (allowed && inner) {
       const innerRead = await authorizeDependentRead(
