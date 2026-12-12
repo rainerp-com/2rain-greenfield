@@ -42,7 +42,7 @@
       "name": "sched2b-paused-reclaim",
       "claim": "A lease that expires after its schedule was paused is skipped, never run again.",
       "file": "db/migrations/0149_schedule_lifecycle.sql",
-      "original": "    IF r.schedule_state <> 'active' THEN\n",
+      "original": "    IF r.stop_on_expiry IS NOT NULL OR r.owner_ended OR r.schedule_state IN ('paused','suspended') THEN\n",
       "replacement": "    IF false THEN\n",
       "test": {
         "files": ["test/postgres/schedule-lifecycle.test.ts"],
@@ -132,8 +132,8 @@
       "name": "sched2b-stale",
       "claim": "An occurrence later than its stale window is skipped stale, not fired.",
       "file": "db/migrations/0149_schedule_lifecycle.sql",
-      "original": "      WHEN s.stale_after IS NOT NULL AND s.due_floor > dues[i] + s.stale_after THEN 'stale' END;\n",
-      "replacement": "      WHEN false THEN 'stale' END;\n",
+      "original": "      WHEN s.stale_after IS NOT NULL AND s.due_floor > dues[i] + s.stale_after THEN 'stale'\n",
+      "replacement": "      WHEN false THEN 'stale'\n",
       "test": {
         "files": ["test/postgres/schedule-lifecycle.test.ts"],
         "namePattern": "^(?:an\\ occurrence\\ later\\ than\\ its\\ stale\\ window\\ is\\ skipped\\,\\ not\\ fired)$"
@@ -269,6 +269,240 @@
           "file": "test/postgres/schedule-lifecycle.test.ts",
           "name": "only a schedule's owner, in its own company, pauses, resumes, ends, retries or reads its history (company wall)",
           "expected": "company wall: a colleague read another person's schedule history"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-run-out",
+      "claim": "An exhausted rule still drains its waiting dates.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "    IF r.owner_ended OR r.schedule_state IN ('paused','suspended')\n",
+      "replacement": "    IF r.schedule_state <> 'active'\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:run\\-out\\ drains\\ every\\ recorded\\ occurrence)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "run-out drains every recorded occurrence",
+          "expected": "run-out dropped a waiting occurrence"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-last-lease",
+      "claim": "An exhausted rule reclaims an expired lease on its last date.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "    IF r.stop_on_expiry IS NOT NULL OR r.owner_ended OR r.schedule_state IN ('paused','suspended') THEN\n",
+      "replacement": "    IF r.schedule_state <> 'active' THEN\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:run\\-out\\ reclaims\\ a\\ crashed\\ final\\ date\\ and\\ permits\\ retry\\ until\\ the\\ owner\\ ends\\ it)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "run-out reclaims a crashed final date and permits retry until the owner ends it",
+          "expected": "run-out lost the final lease"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-end-retry",
+      "claim": "An explicit end forecloses further retries.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "  IF s.owner_ended OR s.state IN ('paused','suspended') THEN RAISE EXCEPTION 'schedule.notActive'; END IF;\n",
+      "replacement": "  IF s.state IN ('paused','suspended') THEN RAISE EXCEPTION 'schedule.notActive'; END IF;\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:run\\-out\\ reclaims\\ a\\ crashed\\ final\\ date\\ and\\ permits\\ retry\\ until\\ the\\ owner\\ ends\\ it)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "run-out reclaims a crashed final date and permits retry until the owner ends it",
+          "expected": "owner-ended schedule accepted retry"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-paired-retry",
+      "claim": "The retry trigger checks for an action on this occurrence, not another.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "             = (NEW.tenant_id, NEW.environment_id, NEW.schedule_id, NEW.occurrence_key, NEW.retries, 'retry')))\n",
+      "replacement": "             = (NEW.tenant_id, NEW.environment_id, NEW.schedule_id, a.occurrence_key, NEW.retries, 'retry')))\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:the\\ retry\\ transition\\ requires\\ a\\ matching\\ action\\ under\\ the\\ same\\ key)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "the retry transition requires a matching action under the same key",
+          "expected": "unpaired retry passed the trigger"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-retry-stale",
+      "claim": "The stale window applies to an owner retry.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "  IF s.stale_after IS NOT NULL AND greatest(s.due_floor, clock_timestamp()) > o.due_at + s.stale_after THEN\n",
+      "replacement": "  IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:the\\ stale\\ window\\ also\\ covers\\ owner\\ retries)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "the stale window also covers owner retries",
+          "expected": "a stale retry was accepted"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-waiting-stale",
+      "claim": "A waiting run cannot fire after becoming stale.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "       OR (r.stale_after IS NOT NULL AND decided > r.due_at + r.stale_after) THEN\n",
+      "replacement": "       OR false THEN\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:a\\ waiting\\ occurrence\\ can\\ become\\ stale\\ behind\\ a\\ claim)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "a waiting occurrence can become stale behind a claim",
+          "expected": "waiting stale run was dispatched"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-waiting-claim",
+      "claim": "A waiting run cannot overtake a claimed one.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "            AND (p.state = 'claimed' OR (p.state = 'due' AND p.occurrence_key < o.occurrence_key)))\n",
+      "replacement": "            AND ((p.state = 'due' AND p.occurrence_key < o.occurrence_key)))\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:waiting\\ runs\\ cannot\\ overtake\\ another\\ waiting\\ or\\ claimed\\ run)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "waiting runs cannot overtake another waiting or claimed run",
+          "expected": "waiting run overtook a claimed run"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-waiting-order",
+      "claim": "Only the oldest waiting run can be claimed.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "            AND (p.state = 'claimed' OR (p.state = 'due' AND p.occurrence_key < o.occurrence_key)))\n",
+      "replacement": "            AND p.state = 'claimed')\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:waiting\\ runs\\ cannot\\ overtake\\ another\\ waiting\\ or\\ claimed\\ run)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "waiting runs cannot overtake another waiting or claimed run",
+          "expected": "more than one waiting run was claimed"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-pause-resume",
+      "claim": "Pausing a running lease precludes reclaim after resume.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "  UPDATE platform.schedule_occurrences o SET stop_on_expiry = 'paused'\n",
+      "replacement": "  UPDATE platform.schedule_occurrences o SET stop_on_expiry = NULL\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:a\\ pause\\ followed\\ by\\ resume\\ still\\ cancels\\ lease\\ recovery)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "a pause followed by resume still cancels lease recovery",
+          "expected": "resume revived a cancelled lease"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-calendar",
+      "claim": "A calendar suspension never dispatches the current date.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "    reason := CASE WHEN unarmed IS NOT NULL THEN 'suspended'\n",
+      "replacement": "    reason := CASE WHEN false THEN 'suspended'\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:a\\ missing\\ calendar\\ suspends\\ even\\ the\\ advance\\ that\\ discovers\\ it)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "a missing calendar suspends even the advance that discovers it",
+          "expected": "calendar suspension fired a recorded date"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-overflow",
+      "claim": "Older dates are counted even when the original key already exists.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "  IF not_listed > 0 THEN\n",
+      "replacement": "  IF not_listed > 0 AND token IS NOT NULL THEN\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:worker\\ catch\\-up\\ counts\\ older\\ dates\\ even\\ on\\ an\\ existing\\ first\\ key)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "worker catch-up counts older dates even on an existing first key",
+          "expected": "worker overflow count missing"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-pause-waiting",
+      "claim": "A pause action clears the waiting rows.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "  UPDATE platform.schedule_occurrences o SET state = 'skipped', skip_reason = 'paused', finished_at = clock_timestamp(),\n      outcome = jsonb_build_object('reason', 'schedule.paused')\n    WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id) = (s.tenant_id, s.environment_id, c, id)\n      AND o.state = 'due';\n",
+      "replacement": "  UPDATE platform.schedule_occurrences o SET state = 'skipped', skip_reason = 'paused', finished_at = clock_timestamp(),\n      outcome = jsonb_build_object('reason', 'schedule.paused')\n    WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id) = (s.tenant_id, s.environment_id, c, id)\n      AND false;\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:pause\\ clears\\ waiting\\ runs\\ immediately)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "pause clears waiting runs immediately",
+          "expected": "pause left waiting runs"
+        }
+      ]
+    },
+    {
+      "name": "sched2b-end-waiting",
+      "claim": "A end action clears the waiting rows.",
+      "file": "db/migrations/0149_schedule_lifecycle.sql",
+      "original": "  UPDATE platform.schedule_occurrences o SET state = 'skipped', skip_reason = 'ended', finished_at = clock_timestamp(),\n      outcome = jsonb_build_object('reason', 'schedule.ended')\n    WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id) = (s.tenant_id, s.environment_id, c, id)\n      AND o.state = 'due';\n",
+      "replacement": "  UPDATE platform.schedule_occurrences o SET state = 'skipped', skip_reason = 'ended', finished_at = clock_timestamp(),\n      outcome = jsonb_build_object('reason', 'schedule.ended')\n    WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id) = (s.tenant_id, s.environment_id, c, id)\n      AND false;\n",
+      "test": {
+        "files": ["test/postgres/schedule-lifecycle.test.ts"],
+        "namePattern": "^(?:end\\ clears\\ waiting\\ runs\\ immediately)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/schedule-lifecycle.test.ts",
+          "name": "end clears waiting runs immediately",
+          "expected": "end left waiting runs"
         }
       ]
     }

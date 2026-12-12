@@ -282,9 +282,10 @@ export interface ScheduleSummary {
   readonly nextDueAt: Date | null;
 }
 
-/** One pause, resume, end or retry of a schedule (SCHED-2b), newest first. */
+/** Schedule history, newest first. Only a worker catch-up count has no actor. */
 export interface ScheduleAction {
-  readonly action: 'pause' | 'resume' | 'end' | 'retry';
+  readonly action: 'pause' | 'resume' | 'end' | 'retry' | 'catchUp';
+  readonly actorPrincipalId: string | null;
   readonly occurrenceKey: string | null;
   readonly retryNumber: number | null;
   readonly previousState: string;
@@ -354,35 +355,36 @@ export class PostgresSchedules {
       const next = scheduleNextFrom(
         this.recurrence(input.rule, calendar, null, after),
       );
-      const revision = (
-        await client.query<{ revision: number }>(
-          'SELECT platform.schedule_save($1, $2, $3, $4, $5, $6, $7::date, $8, $9) AS revision',
-          [
-            input.companyId,
-            input.scheduleId,
-            input.kind,
-            JSON.stringify(input.rule),
-            JSON.stringify(input.payload),
-            input.expectedRevision,
-            next.next?.key ?? null,
-            next.next?.dueAt ?? null,
-            next.next ? null : next.unarmed,
-          ],
-        )
-      ).rows[0]!.revision;
-      // SCHED-2b: a new schedule takes its kind's catch-up policy.
-      if (input.expectedRevision === 0)
-        await client.query(
-          "SELECT platform.schedule_set_catch_up($1, $2, $3, $4::integer * interval '1 minute', $5)",
-          [
-            input.companyId,
-            input.scheduleId,
-            policy.catchUp,
-            policy.staleAfterMinutes,
-            policy.backlogLimit,
-          ],
-        );
-      return revision;
+      const definition = [
+        input.companyId,
+        input.scheduleId,
+        input.kind,
+        JSON.stringify(input.rule),
+        JSON.stringify(input.payload),
+      ];
+      const first = [
+        next.next?.key ?? null,
+        next.next?.dueAt ?? null,
+        next.next ? null : next.unarmed,
+      ];
+      // Store the initial catch-up policy even for an already exhausted rule.
+      const saved =
+        input.expectedRevision === 0
+          ? await client.query<{ revision: number }>(
+              "SELECT platform.schedule_create($1, $2, $3, $4, $5, $6::date, $7, $8, $9, $10::integer * interval '1 minute', $11) AS revision",
+              [
+                ...definition,
+                ...first,
+                policy.catchUp,
+                policy.staleAfterMinutes,
+                policy.backlogLimit,
+              ],
+            )
+          : await client.query<{ revision: number }>(
+              'SELECT platform.schedule_save($1, $2, $3, $4, $5, $6, $7::date, $8, $9) AS revision',
+              [...definition, input.expectedRevision, ...first],
+            );
+      return saved.rows[0]!.revision;
     });
   }
 
@@ -512,6 +514,7 @@ export class PostgresSchedules {
       (
         await client.query<{
           action: ScheduleAction['action'];
+          actor_principal_id: string | null;
           occurrence_key: string | null;
           retry_number: number | null;
           previous_state: string;
@@ -520,12 +523,13 @@ export class PostgresSchedules {
           not_listed: number;
         }>(
           `SELECT action, occurrence_key::text AS occurrence_key, retry_number, previous_state, previous_outcome,
-                  skipped, not_listed
+                  skipped, not_listed, actor_principal_id
              FROM platform.schedule_history($1, $2)`,
           [companyId, scheduleId],
         )
       ).rows.map((row) => ({
         action: row.action,
+        actorPrincipalId: row.actor_principal_id,
         occurrenceKey: row.occurrence_key,
         retryNumber: row.retry_number,
         previousState: row.previous_state,

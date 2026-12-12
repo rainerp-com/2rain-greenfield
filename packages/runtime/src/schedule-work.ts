@@ -263,27 +263,23 @@ export function scheduleMissedWords(
       .length;
   const runs = (n: number) => (n === 1 ? '1 run' : `${String(n)} runs`);
   const words: string[] = [];
-  const superseded = count('superseded');
-  if (superseded > 0)
-    words.push(
-      `Missed ${runs(superseded)} while scheduled work was off; ran the latest.`,
-    );
-  const backlog = count('backlog');
-  if (backlog > 0)
-    words.push(
-      `${runs(backlog)} from while scheduled work was off ${backlog === 1 ? 'is' : 'are'} waiting for you to run or leave.`,
-    );
-  const stale = count('stale');
-  if (stale > 0)
-    words.push(`${runs(stale)} came too late to be useful and did not run.`);
-  const paused = count('paused');
-  if (paused > 0)
-    words.push(`${runs(paused)} did not run while this schedule was paused.`);
+  // A history row cannot tell us whether the schedule still permits retry,
+  // whether the stale window has closed, or how many attempts remain.
+  const skipped = [
+    ['superseded', 'did not run because a newer date was due.'],
+    ['backlog', 'exceeded the catch-up limit.'],
+    ['stale', 'came too late to be useful and did not run.'],
+    ['paused', 'did not run while this schedule was paused.'],
+    ['suspended', 'did not run while this schedule was suspended.'],
+    ['ended', 'did not run because this schedule was ended.'],
+    ['beforeArmed', 'fell before this schedule was switched on.'],
+  ] as const;
+  for (const [reason, explanation] of skipped) {
+    const n = count(reason);
+    if (n > 0) words.push(runs(n) + ' ' + explanation);
+  }
   const failed = occurrences.filter((o) => o.state === 'failed').length;
-  if (failed > 0)
-    words.push(
-      `${runs(failed)} failed. You can try ${failed === 1 ? 'it' : 'them'} again.`,
-    );
+  if (failed > 0) words.push(runs(failed) + ' failed.');
   return words;
 }
 

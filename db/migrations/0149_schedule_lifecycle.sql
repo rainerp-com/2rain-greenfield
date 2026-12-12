@@ -8,9 +8,9 @@
 -- (0143's primary key); catch-up records each missed date once, as fired, waiting
 -- or skipped with its reason. A retry moves the same row back to 'due'; it never
 -- adds a key, so a handler finds the effect it already made.
--- Never while paused or ended: only an active schedule's occurrences are claimed,
--- fresh, waiting or reclaimed; a lease that expires while its schedule is not
--- active is skipped with the schedule's state as the reason, visibly.
+-- Exhausting a rule stops future dates. Only an explicit end, a pause or a
+-- suspension cancels recorded work. A pause survives even a quick resume for
+-- the lease that was running at the time.
 -- TypeScript still computes every key and instant (amendment 16); SQL stores
 -- them, checks that keys increase, and decides only by comparing instants.
 
@@ -18,6 +18,7 @@
 -- 15, Recommended 3) are stored per schedule; the kind sets them at creation and
 -- the owner may change them (`schedule_set_catch_up`).
 ALTER TABLE platform.schedules
+  ADD COLUMN owner_ended boolean NOT NULL DEFAULT false CHECK (NOT owner_ended OR state = 'ended'),
   ADD COLUMN catch_up text NOT NULL DEFAULT 'latestOnly' CHECK (catch_up IN ('each','latestOnly')),
   ADD COLUMN stale_after interval CHECK (stale_after IS NULL OR stale_after > interval '0'),
   ADD COLUMN backlog_limit integer NOT NULL DEFAULT 3 CHECK (backlog_limit BETWEEN 1 AND 24),
@@ -26,6 +27,7 @@ ALTER TABLE platform.schedules
   ADD COLUMN suspended_code text CHECK (suspended_code ~ '^[a-zA-Z.]{1,64}$');
 
 ALTER TABLE platform.schedule_occurrences
+  ADD COLUMN stop_on_expiry text CHECK (stop_on_expiry IN ('paused','suspended')),
   ADD COLUMN retries integer NOT NULL DEFAULT 0 CHECK (retries >= 0),
   DROP CONSTRAINT schedule_occurrences_skip_reason_check,
   ADD CONSTRAINT schedule_occurrences_skip_reason CHECK (skip_reason IN
@@ -36,13 +38,16 @@ ALTER TABLE platform.schedule_occurrences
 CREATE TABLE platform.schedule_actions (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, schedule_id uuid NOT NULL,
   action_id uuid NOT NULL DEFAULT gen_random_uuid(),
-  action text NOT NULL CHECK (action IN ('pause','resume','end','retry')),
+  action text NOT NULL CHECK (action IN ('pause','resume','end','retry','catchUp')),
   occurrence_key date, retry_number integer CHECK (retry_number >= 1),
   previous_state text NOT NULL,
   previous_outcome jsonb,
   skipped integer NOT NULL DEFAULT 0 CHECK (skipped >= 0),
   not_listed integer NOT NULL DEFAULT 0 CHECK (not_listed >= 0),
-  actor_principal_id uuid NOT NULL,
+  -- The worker alone records the overflow count; never attribute it to a person.
+  actor_principal_id uuid,
+  CHECK ((action = 'catchUp') = (actor_principal_id IS NULL)),
+  CHECK (action <> 'catchUp' OR not_listed > 0),
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (tenant_id, environment_id, action_id),
   CONSTRAINT schedule_actions_retry_once UNIQUE (tenant_id, environment_id, schedule_id, occurrence_key, retry_number),
@@ -83,6 +88,14 @@ CREATE FUNCTION north_star_internal.schedule_lifecycle_guard() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   IF OLD.state = 'paused' AND NEW.revision <> OLD.revision THEN RAISE EXCEPTION 'schedule.paused'; END IF;
   IF NEW.state <> 'suspended' THEN NEW.suspended_code := NULL; END IF;
+  IF NEW.state = 'suspended' AND OLD.state <> 'suspended' THEN
+    UPDATE platform.schedule_occurrences o SET stop_on_expiry = 'suspended'
+      WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id) =
+        (OLD.tenant_id, OLD.environment_id, OLD.company_id, OLD.schedule_id) AND o.state = 'claimed';
+    UPDATE platform.schedule_occurrences o SET state = 'skipped', skip_reason = 'suspended', finished_at = clock_timestamp(),
+        outcome = jsonb_build_object('reason', 'schedule.suspended')
+      WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id) =
+        (OLD.tenant_id, OLD.environment_id, OLD.company_id, OLD.schedule_id) AND o.state = 'due'; END IF;
   RETURN NEW; END $$;
 CREATE TRIGGER schedules_lifecycle_guard BEFORE UPDATE ON platform.schedules
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.schedule_lifecycle_guard();
@@ -92,8 +105,8 @@ CREATE TRIGGER schedules_lifecycle_guard BEFORE UPDATE ON platform.schedules
 -- 0143, and the decision instant is returned (`decided_at`) so TypeScript lists
 -- the missed occurrences through exactly that instant. Three sources, in order:
 -- expired leases, occurrences waiting their turn ('due': a retry or a catch-up's
--- next), then each due schedule's next occurrence. Only an active schedule's
--- occurrence is ever claimed; one at a time per schedule (amendment 31: the next
+-- next), then each active schedule's next occurrence. A naturally exhausted
+-- rule can finish its recorded work. One at a time per schedule (amendment 31: the next
 -- waits while the previous is claimed or waiting).
 DROP FUNCTION platform.schedule_claim_due(integer, timestamptz);
 CREATE FUNCTION platform.schedule_claim_due(row_limit integer, requested_at timestamptz)
@@ -108,7 +121,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF t IS NULL OR e IS NULL OR row_limit IS NULL OR row_limit < 1 OR row_limit > 100 THEN
     RAISE EXCEPTION 'schedule.claimInvalid'; END IF;
   FOR r IN SELECT o.company_id, o.schedule_id, o.occurrence_key, o.due_at, o.attempts, o.retries, o.schedule_revision,
-        s.kind, s.due_floor, s.state AS schedule_state, v.recurrence, v.payload
+        s.kind, s.due_floor, s.state AS schedule_state, s.owner_ended, o.stop_on_expiry, v.recurrence, v.payload
       FROM platform.schedule_occurrences o
       JOIN platform.schedules s USING (tenant_id, environment_id, company_id, schedule_id)
       JOIN platform.schedule_revisions v ON (v.tenant_id, v.environment_id, v.schedule_id, v.revision)
@@ -118,9 +131,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     decided := greatest(r.due_floor, now_);
     UPDATE platform.schedules s SET due_floor = decided
       WHERE (s.tenant_id, s.environment_id, s.company_id, s.schedule_id) = (t, e, r.company_id, r.schedule_id);
-    IF r.schedule_state <> 'active' THEN
-      -- Paused, ended or suspended since it was claimed: never run again.
-      UPDATE platform.schedule_occurrences o SET state = 'skipped', skip_reason = r.schedule_state, lease_token = NULL,
+    IF r.stop_on_expiry IS NOT NULL OR r.owner_ended OR r.schedule_state IN ('paused','suspended') THEN
+      UPDATE platform.schedule_occurrences o SET state = 'skipped',
+        skip_reason = coalesce(r.stop_on_expiry, r.schedule_state), lease_token = NULL,
         lease_until = NULL, finished_at = decided, outcome = jsonb_build_object('reason', 'schedule.notActive')
         WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id, o.occurrence_key)
           = (t, e, r.company_id, r.schedule_id, r.occurrence_key);
@@ -143,7 +156,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     RETURN NEXT; END LOOP;
   IF taken >= row_limit THEN RETURN; END IF;
   FOR r IN SELECT o.company_id, o.schedule_id, o.occurrence_key, o.due_at, o.retries, o.schedule_revision,
-        s.kind, s.due_floor, s.stale_after, s.state AS schedule_state, v.recurrence, v.payload
+        s.kind, s.due_floor, s.stale_after, s.owner_ended, s.state AS schedule_state, v.recurrence, v.payload
       FROM platform.schedule_occurrences o
       JOIN platform.schedules s USING (tenant_id, environment_id, company_id, schedule_id)
       JOIN platform.schedule_revisions v ON (v.tenant_id, v.environment_id, v.schedule_id, v.revision)
@@ -156,9 +169,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     decided := greatest(r.due_floor, now_);
     UPDATE platform.schedules s SET due_floor = decided
       WHERE (s.tenant_id, s.environment_id, s.company_id, s.schedule_id) = (t, e, r.company_id, r.schedule_id);
-    IF r.schedule_state <> 'active' OR (r.stale_after IS NOT NULL AND decided > r.due_at + r.stale_after) THEN
+    IF r.owner_ended OR r.schedule_state IN ('paused','suspended')
+       OR (r.stale_after IS NOT NULL AND decided > r.due_at + r.stale_after) THEN
       UPDATE platform.schedule_occurrences o SET state = 'skipped', finished_at = decided,
-        skip_reason = CASE WHEN r.schedule_state <> 'active' THEN r.schedule_state ELSE 'stale' END,
+        skip_reason = CASE WHEN r.owner_ended OR r.schedule_state IN ('paused','suspended')
+          THEN r.schedule_state ELSE 'stale' END,
         outcome = jsonb_build_object('reason', 'schedule.notRun')
         WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id, o.occurrence_key)
           = (t, e, r.company_id, r.schedule_id, r.occurrence_key);
@@ -235,6 +250,12 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   UPDATE platform.schedules x SET next_key = next_occurrence, next_due_at = next_instant, suspended_reason = unarmed,
       state = CASE WHEN unarmed IS NOT NULL THEN 'suspended' WHEN next_occurrence IS NULL THEN 'ended' ELSE x.state END
     WHERE (x.tenant_id, x.environment_id, x.company_id, x.schedule_id) = (t, e, c, id);
+  -- The original key can already exist (token is null), or its skipped
+  -- outcome can be replaced on retry. The count belongs to this advance.
+  IF not_listed > 0 THEN
+    INSERT INTO platform.schedule_actions (tenant_id, environment_id, company_id, schedule_id,
+        action, previous_state, not_listed)
+      VALUES (t, e, c, id, 'catchUp', s.state, not_listed); END IF;
   keys := coalesce(missed_keys, '{}'); dues := coalesce(missed_due, '{}');
   IF token IS NOT NULL THEN
     -- The claimed occurrence is the oldest of the backlog.
@@ -247,13 +268,14 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   fire_from := CASE WHEN s.catch_up = 'latestOnly' THEN listed
     ELSE greatest(1, listed - s.backlog_limit + 1) END;
   FOR i IN 1..listed LOOP
-    reason := CASE WHEN i < fire_from AND s.catch_up = 'latestOnly' THEN 'superseded'
-      WHEN i < fire_from THEN 'backlog'
-      WHEN s.stale_after IS NOT NULL AND s.due_floor > dues[i] + s.stale_after THEN 'stale' END;
+    reason := CASE WHEN unarmed IS NOT NULL THEN 'suspended'
+      WHEN s.stale_after IS NOT NULL AND s.due_floor > dues[i] + s.stale_after THEN 'stale'
+      WHEN i < fire_from AND s.catch_up = 'latestOnly' THEN 'superseded'
+      WHEN i < fire_from THEN 'backlog' END;
     IF reason IS NOT NULL AND i = 1 AND token IS NOT NULL THEN
       UPDATE platform.schedule_occurrences o SET state = 'skipped', skip_reason = reason, lease_token = NULL,
         lease_until = NULL, finished_at = s.due_floor,
-        outcome = jsonb_build_object('reason', 'schedule.catchUp', 'notListed', not_listed)
+        outcome = jsonb_build_object('reason', 'schedule.catchUp')
         WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id, o.occurrence_key) = (t, e, c, id, from_key);
     ELSIF reason IS NOT NULL THEN
       INSERT INTO platform.schedule_occurrences AS o (tenant_id, environment_id, company_id, schedule_id, occurrence_key,
@@ -325,6 +347,10 @@ DECLARE s platform.schedules := north_star_internal.schedule_own(c, id); BEGIN
   IF s.state <> 'active' THEN RAISE EXCEPTION 'schedule.notActive'; END IF;
   UPDATE platform.schedules x SET state = 'paused'
     WHERE (x.tenant_id, x.environment_id, x.company_id, x.schedule_id) = (s.tenant_id, s.environment_id, c, id);
+  -- Its current holder may still finish, but this lease must never be reclaimed.
+  UPDATE platform.schedule_occurrences o SET stop_on_expiry = 'paused'
+    WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id) = (s.tenant_id, s.environment_id, c, id)
+      AND o.state = 'claimed';
   UPDATE platform.schedule_occurrences o SET state = 'skipped', skip_reason = 'paused', finished_at = clock_timestamp(),
       outcome = jsonb_build_object('reason', 'schedule.paused')
     WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id) = (s.tenant_id, s.environment_id, c, id)
@@ -337,8 +363,8 @@ DECLARE s platform.schedules := north_star_internal.schedule_own(c, id); BEGIN
 CREATE FUNCTION platform.schedule_end(c uuid, id uuid) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE s platform.schedules := north_star_internal.schedule_own(c, id); BEGIN
-  IF s.state = 'ended' THEN RAISE EXCEPTION 'schedule.notActive'; END IF;
-  UPDATE platform.schedules x SET state = 'ended', suspended_reason = NULL, next_key = NULL, next_due_at = NULL
+  IF s.owner_ended THEN RAISE EXCEPTION 'schedule.notActive'; END IF;
+  UPDATE platform.schedules x SET state = 'ended', owner_ended = true, suspended_reason = NULL, next_key = NULL, next_due_at = NULL
     WHERE (x.tenant_id, x.environment_id, x.company_id, x.schedule_id) = (s.tenant_id, s.environment_id, c, id);
   UPDATE platform.schedule_occurrences o SET state = 'skipped', skip_reason = 'ended', finished_at = clock_timestamp(),
       outcome = jsonb_build_object('reason', 'schedule.ended')
@@ -391,11 +417,11 @@ DECLARE s platform.schedules := north_star_internal.schedule_own(c, id); armed t
 -- under the SAME key (amendment 14: a retry is never a second effect; the
 -- handler's effect key is the schedule and civil date). Bounded: three retries
 -- per occurrence. Visible: each retry is an action row holding what it replaced.
--- Only an active schedule's occurrence, and never one past its stale window.
+-- Run-out schedules can retry too, within the same stale window.
 CREATE FUNCTION platform.schedule_retry(c uuid, id uuid, key date) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE s platform.schedules := north_star_internal.schedule_own(c, id); o platform.schedule_occurrences; BEGIN
-  IF s.state <> 'active' THEN RAISE EXCEPTION 'schedule.notActive'; END IF;
+  IF s.owner_ended OR s.state IN ('paused','suspended') THEN RAISE EXCEPTION 'schedule.notActive'; END IF;
   SELECT * INTO o FROM platform.schedule_occurrences x
     WHERE (x.tenant_id, x.environment_id, x.company_id, x.schedule_id, x.occurrence_key)
       = (s.tenant_id, s.environment_id, c, id, key) FOR UPDATE;
@@ -403,17 +429,32 @@ DECLARE s platform.schedules := north_star_internal.schedule_own(c, id); o platf
   IF NOT (o.state = 'failed' OR (o.state = 'skipped' AND o.skip_reason = 'backlog')) THEN
     RAISE EXCEPTION 'schedule.retryRefused'; END IF;
   IF o.retries >= 3 THEN RAISE EXCEPTION 'schedule.retryExhausted'; END IF;
-  IF s.stale_after IS NOT NULL AND clock_timestamp() > o.due_at + s.stale_after THEN
+  IF s.stale_after IS NOT NULL AND greatest(s.due_floor, clock_timestamp()) > o.due_at + s.stale_after THEN
     RAISE EXCEPTION 'schedule.retryStale'; END IF;
   INSERT INTO platform.schedule_actions (tenant_id, environment_id, company_id, schedule_id, action, occurrence_key,
     retry_number, previous_state, previous_outcome, actor_principal_id)
   VALUES (s.tenant_id, s.environment_id, c, id, 'retry', key, o.retries + 1, o.state, o.outcome,
     north_star_internal.address_principal());
   UPDATE platform.schedule_occurrences x SET state = 'due', skip_reason = NULL, finished_at = NULL, outcome = NULL,
-      attempts = 0, retries = o.retries + 1
+      attempts = 0, retries = o.retries + 1, stop_on_expiry = NULL
     WHERE (x.tenant_id, x.environment_id, x.company_id, x.schedule_id, x.occurrence_key)
       = (s.tenant_id, s.environment_id, c, id, key);
   RETURN o.retries + 1; END $$;
+
+-- The initial policy is part of creation, even if the rule was exhausted
+-- before arming. Keep the normal owner's setter closed on ended schedules.
+CREATE FUNCTION platform.schedule_create(c uuid, id uuid, schedule_kind text, rule jsonb, body jsonb,
+  next_occurrence date, next_instant timestamptz, unarmed text, policy text, stale interval, backlog integer)
+RETURNS integer
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE revision integer; BEGIN
+  revision := platform.schedule_save(c, id, schedule_kind, rule, body, 0, next_occurrence, next_instant, unarmed);
+  UPDATE platform.schedules x SET catch_up = policy, stale_after = stale, backlog_limit = backlog
+    WHERE (x.tenant_id, x.environment_id, x.company_id, x.schedule_id) =
+      (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), c, id);
+  RETURN revision; END $$;
+REVOKE ALL ON FUNCTION platform.schedule_create(uuid, uuid, text, jsonb, jsonb, date, timestamptz, text, text, interval, integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.schedule_create(uuid, uuid, text, jsonb, jsonb, date, timestamptz, text, text, interval, integer) TO north_star_runtime;
 
 -- Runtime: the catch-up policy (the kind's at creation; the owner's afterwards).
 CREATE FUNCTION platform.schedule_set_catch_up(c uuid, id uuid, policy text, stale interval, backlog integer)
@@ -428,12 +469,12 @@ DECLARE s platform.schedules := north_star_internal.schedule_own(c, id); BEGIN
 -- paused, resumed, ended or retried it, and what each retry replaced).
 CREATE FUNCTION platform.schedule_history(c uuid, id uuid)
 RETURNS TABLE (action text, occurrence_key date, retry_number integer, previous_state text, previous_outcome jsonb,
-  skipped integer, not_listed integer, created_at timestamptz)
+  skipped integer, not_listed integer, actor_principal_id uuid, created_at timestamptz)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 #variable_conflict use_column BEGIN
   IF NOT north_star_internal.schedule_member(c) THEN RETURN; END IF;
   RETURN QUERY SELECT a.action, a.occurrence_key, a.retry_number, a.previous_state, a.previous_outcome, a.skipped,
-      a.not_listed, a.created_at
+      a.not_listed, a.actor_principal_id, a.created_at
     FROM platform.schedule_actions a JOIN platform.schedules s USING (tenant_id, environment_id, company_id, schedule_id)
     WHERE (a.tenant_id, a.environment_id, a.company_id, a.schedule_id, s.owner_principal_id) = (north_star_internal.trusted_tenant_id(),
           north_star_internal.trusted_environment_id(), c, id, north_star_internal.address_principal())

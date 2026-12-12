@@ -492,14 +492,20 @@ test('missed occurrences are said in words, never silently (design §6)', () => 
       o('skipped', 'superseded'),
       o('skipped', 'backlog'),
       o('skipped', 'stale'),
+      o('skipped', 'suspended'),
+      o('skipped', 'ended'),
+      o('skipped', 'beforeArmed'),
       o('failed'),
       o('done'),
     ]),
     [
-      'Missed 2 runs while scheduled work was off; ran the latest.',
-      '1 run from while scheduled work was off is waiting for you to run or leave.',
+      '2 runs did not run because a newer date was due.',
+      '1 run exceeded the catch-up limit.',
       '1 run came too late to be useful and did not run.',
-      '1 run failed. You can try it again.',
+      '1 run did not run while this schedule was suspended.',
+      '1 run did not run because this schedule was ended.',
+      '1 run fell before this schedule was switched on.',
+      '1 run failed.',
     ],
   );
 });

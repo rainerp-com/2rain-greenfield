@@ -31,6 +31,7 @@ import {
   type ScheduleKindHandler,
   type ScheduleKindPolicy,
   type ScheduleScope,
+  type ScheduleRecurrence,
   type ScheduleWorkPort,
 } from '../../packages/runtime/src/schedule-work.js';
 import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
@@ -91,13 +92,17 @@ const DAY = 86_400_000;
 const ZONE = 'America/Toronto';
 const keyOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 /** The civil date `days` before today (UTC date of the real clock). */
-const daysAgo = (days: number) => keyOf(Date.now() - days * DAY);
+const today = Date.now();
+const daysAgo = (days: number) => keyOf(today - days * DAY);
 /** When the test rule (daily 08:00, company zone) is due on a civil date. */
 const dueOf = (key: string) =>
   new Date(localWallInstant(Date.parse(key + 'T08:00:00Z'), ZONE));
 const EACH: ScheduleKindPolicy = { id: TEST_RECORD_KIND, catchUp: 'each' };
 
-async function world(kinds: readonly (string | ScheduleKindPolicy)[] = [EACH]) {
+async function world(
+  kinds: readonly (string | ScheduleKindPolicy)[] = [EACH],
+  decide: ScheduleRecurrence = recurrence,
+) {
   const { pool: admin, runtime, worker, connection } = await database;
   const tenantId = randomUUID(),
     environmentId = randomUUID(),
@@ -145,13 +150,17 @@ async function world(kinds: readonly (string | ScheduleKindPolicy)[] = [EACH]) {
     };
   };
   const port = scopedPort(worker);
-  const schedules = new PostgresSchedules(runtime, recurrence, kinds);
+  const schedules = new PostgresSchedules(runtime, decide, kinds);
   const pass = (
     at: Date,
     handlers: ScheduleKindHandler[] = [testRecordKind(admin)],
     through: ScheduleWorkPort = port,
   ) =>
-    runSchedulePass(through, { kinds: handlers, recurrence, clock: () => at });
+    runSchedulePass(through, {
+      kinds: handlers,
+      recurrence: decide,
+      clock: () => at,
+    });
   const save = async (rule = { at: '08:00', start: '2026-01-01' }) => {
     const id = randomUUID();
     await schedules.save(owner, {
@@ -295,6 +304,10 @@ test('resuming fires none of the dates that fell while paused; each is recorded 
   );
   const history = await w.schedules.history(w.owner, w.company, id);
   assert.deepEqual(
+    history.map((a) => a.actorPrincipalId),
+    [w.owner.principalId, w.owner.principalId],
+  );
+  assert.deepEqual(
     history.map((a) => [a.action, a.previousState, a.skipped]),
     [
       ['resume', 'paused', skipped.length],
@@ -386,7 +399,7 @@ test('latest only: seven missed runs fire once, the latest; the others are skipp
     scheduleMissedWords(
       all.map((o) => ({ state: o.state, skipReason: o.skip_reason })),
     ),
-    ['Missed 6 runs while scheduled work was off; ran the latest.'],
+    ['6 runs did not run because a newer date was due.'],
   );
   assert.ok((await w.schedule(id)).next_key! > latest);
 });
@@ -426,9 +439,7 @@ test('after a long gap, each fires at most the bound and holds the rest for a pe
     scheduleMissedWords(
       all.map((o) => ({ state: o.state, skipReason: o.skip_reason })),
     ),
-    [
-      '9 runs from while scheduled work was off are waiting for you to run or leave.',
-    ],
+    ['9 runs exceeded the catch-up limit.'],
   );
   // A person runs one of the held drafts: same key, once.
   await w.schedules.retry(w.owner, w.company, id, daysAgo(12));
@@ -689,5 +700,309 @@ test("only a schedule's owner, in its own company, pauses, resumes, ends, retrie
     [],
     "company wall: a colleague read another person's schedule history",
   );
+  assert.equal((await w.schedules.history(w.owner, w.company, id)).length, 1);
+});
+
+// Save first, then move the stored rule's cursor back as for a worker outage.
+// The next call after the last date exhausts the rule.
+const finite: ScheduleRecurrence = (rule, calendar, after, through) =>
+  after !== null && after >= daysAgo(1)
+    ? null
+    : recurrence(rule, calendar, after, through);
+const atDay = (days: number, minutes = 1) =>
+  new Date(dueOf(daysAgo(days)).getTime() + minutes * MINUTE);
+const claimNext: Parameters<ScheduleWorkPort['claim']>[2] = (
+  occurrence,
+  calendar,
+) => scheduleCatchUp(recurrence, occurrence, calendar);
+const fail: ScheduleKindHandler = {
+  id: TEST_RECORD_KIND,
+  async run() {
+    return { state: 'failed', outcome: {} };
+  },
+};
+
+test('run-out drains every recorded occurrence', async () => {
+  const w = await world([EACH], finite);
+  const id = await w.save();
+  await w.backdate(id, 3);
+  await w.pass(atDay(1));
+  assert.equal((await w.schedule(id)).state, 'ended');
+  assert.deepEqual(
+    await w.effects(id),
+    [daysAgo(3), daysAgo(2), daysAgo(1)],
+    'run-out dropped a waiting occurrence',
+  );
+});
+
+test('run-out reclaims a crashed final date and permits retry until the owner ends it', async () => {
+  const w = await world([EACH], finite);
+  const id = await w.save();
+  const key = await w.backdate(id, 1);
+  const crash = testRecordKind(w.admin, new Set([id + '@' + key]));
+  await assert.rejects(w.pass(atDay(1), [crash]), /Schedule pass failed/u);
+  assert.equal((await w.schedule(id)).state, 'ended');
+  await w.pass(atDay(1, 7), [fail]);
+  assert.equal(
+    (await w.occurrences(id))[0]!.state,
+    'failed',
+    'run-out lost the final lease',
+  );
+  assert.equal(await w.schedules.retry(w.owner, w.company, id, key), 1);
+  await w.pass(atDay(1, 8), [fail]);
+  await w.schedules.end(w.owner, w.company, id);
+  await assert.rejects(
+    w.schedules.retry(w.owner, w.company, id, key),
+    /schedule.notActive/u,
+    'owner-ended schedule accepted retry',
+  );
+  assert.deepEqual(await w.effects(id), [key]);
+});
+
+test('an all-past rule saves its policy without a first run', async () => {
+  const w = await world([{ ...EACH, backlogLimit: 7 }], () => null);
+  const id = await w.save();
+  assert.deepEqual(
+    (
+      await w.admin.query(
+        'SELECT state, catch_up, backlog_limit, next_key FROM platform.schedules WHERE schedule_id=$1',
+        [id],
+      )
+    ).rows,
+    [{ state: 'ended', catch_up: 'each', backlog_limit: 7, next_key: null }],
+  );
+  await assert.rejects(
+    w.schedules.setCatchUp(w.owner, w.company, id, EACH),
+    /schedule.notActive/u,
+  );
+  await w.pass(atDay(1));
+  assert.deepEqual(await w.occurrences(id), []);
+});
+
+test('the retry transition requires a matching action under the same key', async () => {
+  const w = await world();
+  const id = await w.save();
+  const key = await w.backdate(id, 2);
+  await w.pass(atDay(1), [fail]);
+  await w.schedules.retry(w.owner, w.company, id, key);
+  await assert.rejects(
+    w.admin.query(
+      "UPDATE platform.schedule_occurrences SET state='due', finished_at=NULL, retries=1, outcome=NULL WHERE schedule_id=$1 AND occurrence_key=$2",
+      [id, daysAgo(1)],
+    ),
+    /schedule.occurrenceFinal/u,
+    'unpaired retry passed the trigger',
+  );
+});
+
+test('the stale window also covers owner retries', async () => {
+  const w = await world([{ ...EACH, staleAfterMinutes: 60 }]);
+  const id = await w.save();
+  const key = await w.backdate(id, 3);
+  await w.pass(atDay(3), [fail]);
+  await assert.rejects(
+    w.schedules.retry(w.owner, w.company, id, key),
+    /schedule.retryStale/u,
+    'a stale retry was accepted',
+  );
+  assert.deepEqual(await w.schedules.history(w.owner, w.company, id), []);
+});
+
+test('a waiting occurrence can become stale behind a claim', async () => {
+  const w = await world([{ ...EACH, staleAfterMinutes: 1500 }]);
+  const id = await w.save();
+  await w.backdate(id, 4);
+  const [first] = await w.port.claim(w.scope, atDay(3), claimNext);
+  assert.equal(first!.occurrenceKey, daysAgo(4));
+  await w.port.finish(first!, { state: 'done', outcome: {} });
+  await w.pass(atDay(2, 61));
+  assert.equal(
+    (await w.occurrences(id))[1]!.skip_reason,
+    'stale',
+    'waiting stale run was dispatched',
+  );
+});
+
+test('waiting runs cannot overtake another waiting or claimed run', async () => {
+  const w = await world();
+  const id = await w.save();
+  await w.backdate(id, 3);
+  const [first] = await w.port.claim(w.scope, atDay(1), claimNext);
+  assert.deepEqual(
+    await w.port.claim(w.scope, atDay(1, 2), claimNext),
+    [],
+    'waiting run overtook a claimed run',
+  );
+  await w.port.finish(first!, { state: 'done', outcome: {} });
+  const claimed = await withWorkflowTransaction(
+    w.worker,
+    { tenant_id: w.scope.tenantId, environment_id: w.scope.environmentId },
+    (client) =>
+      client.query(
+        'SELECT occurrence_key::text AS key FROM platform.schedule_claim_due(10,$1)',
+        [atDay(1, 3)],
+      ),
+  );
+  assert.deepEqual(
+    claimed.rows,
+    [{ key: daysAgo(2) }],
+    'more than one waiting run was claimed',
+  );
+});
+
+for (const action of ['pause', 'end'] as const) {
+  test(action + ' clears waiting runs immediately', async () => {
+    const w = await world();
+    const id = await w.save();
+    await w.backdate(id, 3);
+    const [first] = await w.port.claim(w.scope, atDay(1), claimNext);
+    await w.schedules[action](w.owner, w.company, id);
+    const reason = action === 'pause' ? 'paused' : 'ended';
+    assert.deepEqual(
+      (await w.occurrences(id)).map((o) => [o.state, o.skip_reason]),
+      [
+        ['claimed', null],
+        ['skipped', reason],
+        ['skipped', reason],
+      ],
+      action + ' left waiting runs',
+    );
+    assert.equal(
+      await w.port.finish(first!, { state: 'done', outcome: {} }),
+      true,
+    );
+  });
+}
+
+test('a pause followed by resume still cancels lease recovery', async () => {
+  const w = await world();
+  const id = await w.save();
+  const key = await w.backdate(id, 2);
+  const crash = testRecordKind(w.admin, new Set([id + '@' + key]));
+  await assert.rejects(w.pass(atDay(2), [crash]), /Schedule pass failed/u);
+  await w.schedules.pause(w.owner, w.company, id);
+  await w.schedules.resume(w.owner, w.company, id);
+  await w.pass(atDay(2, 7));
+  const row = (await w.occurrences(id))[0]!;
+  assert.deepEqual(
+    [row.state, row.skip_reason],
+    ['skipped', 'paused'],
+    'resume revived a cancelled lease',
+  );
+  assert.deepEqual(await w.effects(id), [key]);
+});
+
+test('stale dates outrank backlog and can never be offered as held runs', async () => {
+  const w = await world([
+    { ...EACH, backlogLimit: 1, staleAfterMinutes: 1500 },
+  ]);
+  const id = await w.save();
+  await w.backdate(id, 3);
+  await w.pass(atDay(1));
+  assert.deepEqual(
+    (await w.occurrences(id)).map((o) => o.skip_reason),
+    ['stale', 'backlog', null],
+    'stale date held as backlog',
+  );
+});
+
+test('worker catch-up counts older dates even on an existing first key', async () => {
+  const w = await world();
+  const id = await w.save({ at: '08:00', start: daysAgo(502) });
+  // The first date already fired on a prior revision. No fresh claim token
+  // exists on the second advance to carry the count of omitted dates.
+  await w.backdate(id, 410);
+  await w.pass(atDay(410));
+  await w.backdate(id, 410);
+  await w.pass(atDay(1));
+  const history = await w.schedules.history(w.owner, w.company, id);
+  assert.deepEqual(
+    history.map((a) => [a.action, a.notListed, a.actorPrincipalId]),
+    [['catchUp', 9, null]],
+    'worker overflow count missing',
+  );
+  assert.equal((await w.occurrences(id)).length, 401);
+  assert.deepEqual(await w.effects(id), [
+    daysAgo(410),
+    daysAgo(3),
+    daysAgo(2),
+    daysAgo(1),
+  ]);
+});
+
+test('a missing calendar suspends even the advance that discovers it', async () => {
+  const w = await world();
+  const id = await w.save();
+  const key = await w.backdate(id, 2);
+  const [result] = await w.port.claim(w.scope, atDay(1), () => ({
+    next: null,
+    unarmed: 'calendar',
+    missed: [{ key: daysAgo(1), dueAt: dueOf(daysAgo(1)) }],
+  }));
+  assert.equal(
+    result!.leaseToken,
+    null,
+    'calendar suspension fired a recorded date',
+  );
+  assert.equal((await w.schedule(id)).state, 'suspended');
+  assert.deepEqual(
+    (await w.occurrences(id)).map((o) => o.skip_reason),
+    ['suspended', 'suspended'],
+  );
+  await assert.rejects(
+    w.schedules.retry(w.owner, w.company, id, key),
+    /schedule.notActive/u,
+  );
+  await w.schedules.resume(w.owner, w.company, id);
+  await w.pass(atDay(1, 7));
+  assert.deepEqual(await w.effects(id), []);
+});
+
+test('thrown recurrence suspends with a bounded reason', async () => {
+  const w = await world();
+  const id = await w.save();
+  await w.backdate(id, 1);
+  await w.port.claim(w.scope, atDay(1), () => {
+    throw new Error('internal detail');
+  });
+  const row = await w.schedule(id);
+  assert.deepEqual(
+    [row.state, row.suspended_code],
+    ['suspended', 'schedule.recurrenceThrew'],
+  );
+  const [o] = await w.schedules.occurrences(w.owner, w.company, id);
+  assert.deepEqual(o!.outcome, {
+    reason: 'schedule.advanceFailed',
+    code: 'schedule.recurrenceThrew',
+  });
+});
+
+test('a catch-up change applies to the next pass and is scoped by owner, company and tenant', async () => {
+  const w = await world();
+  const id = await w.save();
+  await w.schedules.setCatchUp(w.owner, w.company, id, {
+    catchUp: 'latestOnly',
+  });
+  await w.backdate(id, 3);
+  await w.pass(atDay(1));
+  assert.deepEqual(await w.effects(id), [daysAgo(1)]);
+  await w.schedules.pause(w.owner, w.company, id);
+  const foreign = await world();
+  for (const [person, company] of [
+    [await w.staff(), w.company],
+    [w.owner, randomUUID()],
+    [foreign.owner, foreign.company],
+  ] as const) {
+    for (const act of [
+      () => w.schedules.pause(person, company, id),
+      () => w.schedules.resume(person, company, id),
+      () => w.schedules.end(person, company, id),
+      () => w.schedules.retry(person, company, id, daysAgo(1)),
+      () => w.schedules.setCatchUp(person, company, id, EACH),
+    ])
+      await assert.rejects(act(), /schedule.unavailable/u);
+    assert.deepEqual(await w.schedules.history(person, company, id), []);
+  }
+  assert.equal((await w.schedule(id)).state, 'paused');
   assert.equal((await w.schedules.history(w.owner, w.company, id)).length, 1);
 });
