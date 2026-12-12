@@ -1,7 +1,7 @@
-# TRAIN-8 - integration train: 5 Critical packets on TRAIN-7 (TIME-TOTALS-1 dropped), draft PR #279
+# TRAIN-8 - integration train: 5 Critical packets on TRAIN-7 (TIME-TOTALS-1 dropped), PR #279
 
-Status: BUILT at full CI green (run 48907526544)
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48907526544
+Status: BUILT at full CI green (run 48946747680)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48946747680
 
 Branch `packet/TRAIN-8` cut from `origin/packet/TRAIN-7` `817a998dc` (PR #276; landing order TRAIN-5 -> TRAIN-4 -> TRAIN-6 ->
 TRAIN-7 -> TRAIN-8). Each member a two-parent `git merge --no-ff` at its tip, dependency order (P2P-1 already on TRAIN-7;
@@ -76,4 +76,4 @@ INT-1a before INT-1b). Each review, confirm (Fable, MERGE) and orchestrator ruli
 - Schema snapshot regenerated with C collation (`initdb --locale=C`): the CLOSE-1 merge had taken CLOSE-1's en_US order of the
   two `attest_booking_approval` overloads (CI round 1 schema drift); TRAIN-7 and CI carry the C order. Replay snapshot identical.
 - `close-one-writer-catalogue` quotes with `$f$`: the runner's `String.replace` reads `$$` as `$`.
-- Never enqueued; main not pushed; no force push.
+- Reconciled 9d51dad6e at 6d36eac58. Kept both inventories and ledger-dimensions on 81. Moved acct-doc-baseline from 64 (563 s) to 84 at 3ceef313e. Final estimates 463 and 420 s. Preflight 14 passed. Full PR merge ff6efa18b matched the tree and passed.
