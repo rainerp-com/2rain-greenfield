@@ -71,6 +71,8 @@ import {
 } from '../../packages/runtime/src/list-behavior/index.js';
 import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
 
+import { pricedVisitPatch } from '../helpers/price-source-fixture.js';
+
 const authoredPath = resolve('apps/web/release/app.authored.json');
 const authored = JSON.parse(readFileSync(authoredPath, 'utf8')) as Record<
   string,
@@ -85,6 +87,119 @@ const acknowledgement = readUnboundPermissionAcknowledgementFor(
   authoredPath,
   'northstar.app:package.application',
 );
+
+test('two catalog priced documents built in Customize share lookups and keep separate prices', async () => {
+  const one = pricedVisitPatch();
+  const two = pricedVisitPatch('Callout');
+  const compiled = await compileInSandbox(sandboxRequest([one, two]));
+  assert.ok(
+    compiled.status === 'compiled',
+    JSON.stringify(compiled.status !== 'compiled' && compiled).slice(0, 4000),
+  );
+  assert.equal(compiled.steps.length, 2);
+  for (const step of compiled.steps) {
+    assert.match(
+      step.rendered.text,
+      /This change grants no permission to override a price/u,
+    );
+  }
+  const result = applyCustomizationPatches(authored, [one, two]);
+  assert.ok(result.status === 'applied');
+  const custom = normalizeApplicationPackage(result.authored);
+  assert.ok(custom.languageVersion === 'v6');
+  assert.equal(custom.resolvedValues?.length, 3);
+  for (const local of ['custom_site_visit', 'custom_callout']) {
+    const r = custom.resolvedValues?.find(
+      (rule) => rule.entityId === 'northstar.app:entity.' + local + '_lines',
+    );
+    assert.ok(r?.selectionPolicy);
+    assert.equal(
+      r.tiers.tables.assignment.headerFieldId,
+      'northstar.app:field.' + local + '_customer',
+    );
+    assert.equal(
+      r.tiers.rows.quantityFieldId,
+      'northstar.app:field.' + local + '_lines_hours',
+    );
+    assert.equal(
+      r.selectionPolicy.overridePermissionId,
+      'northstar.app:permission.' + local + '_lines_catalog_override',
+    );
+    assert.deepEqual(
+      custom.createOnlyFields
+        ?.filter((f) => f.entityId === 'northstar.app:entity.' + local)
+        .map((f) => f.fieldId)
+        .sort(),
+      ['currency', 'customer', 'pricing_date'].map(
+        (name) => 'northstar.app:field.' + local + '_' + name,
+      ),
+    );
+    const amount = custom.fields.find(
+      (f) => f.fieldId === r.fieldId,
+    )?.fieldType;
+    assert.ok(
+      amount?.kind === 'exactDecimalFieldType' &&
+        amount.precision === 38 &&
+        amount.scale === 18,
+    );
+    assert.ok(
+      custom.queries
+        .filter((q) => q.sourceEntity.targetId === r.entityId)
+        .every((q) => q.legalEntityScope?.cardinality === 'exactlyOne'),
+    );
+  }
+});
+
+test('catalog pricing refuses ambiguous sources, colliding roles and drafter-supplied grants', () => {
+  const member = pricedVisitPatch();
+  assert.ok(member.kind === 'addRecordType' && member.pricedLines);
+  const withChoice = (change: Record<string, unknown>) => ({
+    ...member,
+    pricedLines: { ...member.pricedLines, ...change },
+  });
+  for (const change of [
+    {
+      overridePermissionId:
+        'northstar.app:permission.custom_site_visit_lines_update',
+    },
+    { referenceQueryId: 'northstar.app:query.party_get' },
+    { allowOverride: true },
+  ]) {
+    assert.equal(
+      DRAFTER_KINDS.addRecordType.input.safeParse(withChoice(change)).success,
+      false,
+    );
+    assert.equal(
+      CustomizationPatchSchema.safeParse(withChoice(change)).success,
+      false,
+    );
+  }
+  assert.equal(
+    DRAFTER_KINDS.addRecordType.input.safeParse(member).success,
+    true,
+  );
+  assert.equal(
+    CustomizationPatchSchema.safeParse({
+      ...member,
+      companyOwnership: 'tenantShared',
+    }).success,
+    false,
+  );
+  const invalid = applyCustomizationPatches(authored, [
+    patch(withChoice({ quantityLabel: 'Unit price' })),
+  ]);
+  assert.ok(
+    invalid.status === 'refused' &&
+      invalid.code === 'CUSTOMIZE_DUPLICATE_LABEL',
+  );
+  const sources = authored.resolvedValues as unknown[];
+  for (const resolvedValues of [[], [...sources, ...sources]])
+    assert.equal(
+      applyCustomizationPatches({ ...authored, resolvedValues }, [member])
+        .status,
+      'unsupported',
+    );
+});
 
 const equipment = patch({
   fields: [

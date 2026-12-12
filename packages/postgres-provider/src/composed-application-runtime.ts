@@ -1176,7 +1176,14 @@ export async function provisionLocalDemoReleaseAuthorization(
     }),
   ];
   const bindings = [
-    ...releasePolicyBindings(normalizedDefinitionBytes, true),
+    // An owner-created priced document declares an override evaluator, never
+    // a grant. Provisioning either demo role must also keep a revocation.
+    ...releasePolicyBindings(normalizedDefinitionBytes, true).filter(
+      ({ permissionId }) =>
+        !/:permission\.custom_[a-z0-9_]+_lines_catalog_override$/u.test(
+          permissionId,
+        ),
+    ),
     {
       action: 'author',
       permissionId: 'northstar.runtime:permission.customize_author',

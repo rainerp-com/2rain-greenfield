@@ -78,6 +78,13 @@ export const RENDERED_DIFF_VERSION =
 type Json = Record<string, unknown>;
 
 export interface DiffDefinition extends LayoutDefinition {
+  readonly resolvedValues?:
+    | readonly {
+        readonly entityId: string;
+        readonly selectionPolicy?:
+          { readonly overridePermissionId: string } | undefined;
+      }[]
+    | undefined;
   readonly customerLinks?: readonly CustomerLinkDefinition[] | undefined;
   readonly documentTemplatePointers?:
     readonly DocumentTemplatePointer[] | undefined;
@@ -1419,6 +1426,16 @@ export function renderReleaseDiff(input: {
       lines.push('  Each record belongs to one company.');
     if (ownership === 'tenantShared')
       lines.push('  Records are shared by all companies in this tenant.');
+    if (
+      parent &&
+      to.resolvedValues?.some(
+        (r) => r.entityId === entityId && r.selectionPolicy,
+      )
+    ) {
+      lines.push(
+        '  Customer, currency and pricing date stay fixed after saving. Customer price lists and item prices determine the unit price for each quantity. This change grants no permission to override a price.',
+      );
+    }
     const stockDraft = lineStockDraftOf(to, entityId);
     if (!parent && stockDraft)
       lines.push(

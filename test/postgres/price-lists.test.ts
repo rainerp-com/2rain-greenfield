@@ -6,7 +6,13 @@ import { readFileSync } from 'node:fs';
 import { CanonicalIdSchema } from '../../packages/canonical-model/src/schemas.js';
 import { documentEditor } from '../../apps/web/src/document-editor.js';
 import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
-import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
+import { applyCustomizationPatches } from '../../packages/customization/src/index.js';
+import {
+  parseCompiledApplication,
+  ensureScope,
+  provisionLocalDemoReleaseAuthorization,
+} from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { compileWorkflowUnattendedOperations } from '../../packages/postgres-provider/src/workflow-verification.js';
 import {
   ModuleRuntimeInterpreterError,
@@ -42,6 +48,7 @@ import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runt
 import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
 import { partyStorageTarget } from '../fixtures/g2/party/compiler.js';
 import {
+  pricedVisitPatch,
   servicePricingFixture,
   serviceField,
 } from '../helpers/price-source-fixture.js';
@@ -73,6 +80,7 @@ async function renderEditor(
     removeSource?: () => Promise<void>;
     fields?: {
       form: string;
+      saveName?: string;
       date: string;
       party: string;
       currency: string;
@@ -164,6 +172,7 @@ async function renderEditor(
     }
     const preview = await render({
       ...postedDefaults,
+      ...(fields.saveName && { [inputName(fields.saveName)]: 'Plumbing' }),
       ...(selection.enteredDate && {
         [inputName(fields.date)]: selection.enteredDate,
       }),
@@ -175,6 +184,36 @@ async function renderEditor(
       [inputName(fields.item)]: fixture.item,
       [inputName(fields.quantity)]: selection.quantity,
     });
+    if (fields.saveName) {
+      const cell = /<td data-label="Unit price"[^>]*>(.*?)<\/td>/su.exec(
+        preview,
+      )?.[1];
+      assert.ok(
+        cell?.includes('8.75'),
+        'owner price preview missed the dated break: ' + String(cell),
+      );
+      assert.ok(!cell.includes('<input'), 'price preview offered an override');
+      const saved = await documentEditor(
+        view,
+        form,
+        surfaces,
+        url,
+        fixture.scope,
+        {
+          queryGateway,
+          operationGateway,
+          operationMediation,
+          companyCivilDays: fixture.app.runtime.companyCivilDays,
+        },
+        {
+          draftSession: hidden('draftSession', preview),
+          draftVersion: hidden('draftVersion', preview),
+          draftAction: 'save',
+        },
+      );
+      assert.equal(saved?.statusCode, 303, saved?.html?.slice(0, 1600));
+      return cell;
+    }
     const priceName = inputName(fields.price);
     const input = [...preview.matchAll(/<input\b[^>]*>/gu)].find(([tag]) =>
       tag.includes('name="' + priceName + '"'),
@@ -1811,8 +1850,15 @@ test(
   'service visit preview and writer resolve catalog prices under the service permission',
   { timeout: 300_000 },
   async () => {
-    const { authored, permissionBindings } = servicePricingFixture();
-    const application = rentalApplication(authored, permissionBindings);
+    const fixture = servicePricingFixture();
+    const custom = applyCustomizationPatches(fixture.authored, [
+      pricedVisitPatch(),
+    ]);
+    assert.ok(custom.status === 'applied');
+    const application = rentalApplication(
+      custom.authored,
+      custom.permissionBindings,
+    );
     const target = partyStorageTarget(
       parseCompiledApplication(application).application.compiled,
     );
@@ -2002,6 +2048,93 @@ test(
           ],
           'service override lost its actor or reference price',
         );
+
+        // The owner created a second, independently priced type from the form.
+        // Exercise the actual Save action and inspect the physical row.
+        await renderEditor(f, undefined, {
+          currency: 'CAD',
+          quantity: '5',
+          enteredDate: day,
+          fields: {
+            form: 'custom_site_visit_form',
+            saveName: 'custom_site_visit_name',
+            date: 'custom_site_visit_pricing_date',
+            party: 'custom_site_visit_customer',
+            currency: 'custom_site_visit_currency',
+            item: 'custom_site_visit_lines_item',
+            quantity: 'custom_site_visit_lines_hours',
+            price: 'custom_site_visit_lines_unit_price',
+          },
+        });
+        const jobs = target.entities.find(
+          (e) => e.entityId === ns + ':entity.custom_site_visit_lines',
+        )!;
+        const output = [
+          'unit_price',
+          'reference_price',
+          'source_row',
+          'source_revision',
+          'price_basis',
+          'approved_by',
+        ].map(
+          (name) =>
+            quote(fulfillmentColumn(jobs, 'custom_site_visit_lines_' + name)) +
+            '::text',
+        );
+        const read = async () => {
+          const result = await f.pool.query({
+            text:
+              'SELECT record_id,revision,' +
+              output.join(',') +
+              ' FROM ' +
+              fulfillmentTable(jobs),
+            rowMode: 'array',
+          });
+          assert.equal(result.rows.length, 1);
+          const [recordId, rev, price, ref, ...rest] = result.rows[0]!;
+          assert.deepEqual(
+            [textDecimal(price), textDecimal(ref), ...rest],
+            [
+              '8.75',
+              '8.75',
+              long.recordId,
+              String(long.revision),
+              'list',
+              null,
+            ],
+            'owner price or evidence missing after save',
+          );
+          return { recordId, expectedRevision: Number(rev) };
+        };
+        const saved = await read();
+        const denied = async () => {
+          for (const actor of ['buyer', 'manager'] as const)
+            await assert.rejects(
+              f.invoke(
+                'custom_site_visit_lines_update',
+                {
+                  ...saved,
+                  patch: {
+                    [ns + ':field.custom_site_visit_lines_unit_price']: '15',
+                  },
+                },
+                randomUUID(),
+                actor,
+              ),
+              refused('MODULE_RESOLVED_OVERRIDE_DENIED'),
+              'automatic role grants allowed a custom catalog override',
+            );
+        };
+        await denied();
+        await provisionLocalDemoReleaseAuthorization(
+          f.pool,
+          await ensureScope(f.pool, 'order-entry', 'production'),
+          parseCompiledApplication(application).application
+            .normalizedDefinitionBytes,
+          CAPABILITY_EXECUTOR_FACTORIES,
+        );
+        await denied();
+        assert.deepEqual(await read(), saved);
       },
       'demo',
       0,

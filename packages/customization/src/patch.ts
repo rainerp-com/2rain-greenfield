@@ -234,10 +234,28 @@ const addRecordType = z
     kind: z.literal('addRecordType'),
     label,
     fields: z.array(CustomFieldSchema).min(1).max(24),
+    pricedLines: z
+      .strictObject({
+        label,
+        quantityLabel: label,
+        fields: z.array(CustomFieldSchema).max(6).optional(),
+      })
+      .optional(),
     companyOwnership: z.enum(['entityOwned', 'tenantShared']).optional(),
     companyAccessIndex: z.literal(COMPANY_ACCESS_INDEX).optional(),
   })
   .superRefine((patch, context) => {
+    if (
+      patch.pricedLines &&
+      (patch.companyOwnership !== 'entityOwned' || patch.fields.length > 20)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['pricedLines'],
+        message:
+          'Catalog prices require a company-owned record with room for four pricing fields.',
+      });
+    }
     if (patch.companyAccessIndex && patch.companyOwnership !== 'entityOwned') {
       context.addIssue({
         code: 'custom',
