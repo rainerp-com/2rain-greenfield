@@ -12,10 +12,16 @@ Use a disposable demo company with a customer, stocked part, location, technicia
 |---|---|---|
 | 1. Quote | Choose a unit, customer, rental dates and currency. Quote the rental and collect the customer's decision and signature. | The customer, unit and dates match the contract. |
 | 2. Dispatch | Reserve the equipment and complete its linked delivery work order. | Check the booking has been handed over. The rental order has its own status. |
-| 3. Check in | Run Check in on the work order and record damage on a return inspection linked to the rental. | Check the booking shows a return. |
-| 4. Repair | Select Raise repair order on the inspection. Set the customer, currency and stock location. Enter a part, quantity, hours and billable amount. | Verify the inspection link, confirm the parts slip and log the technician's work. Hours and quantity alone do not set the price. |
+| 3. Check in | Run Check in on the work order. On the return inspection choose the rental, customer, currency and stock location (Take from). Record damage. | Check the booking shows a return. Compare customer and currency to the rental before saving. |
+| 4. Repair | Select Raise repair order on the inspection. Verify the copied customer, currency and stock location. Enter a part, quantity, hours and billable amount. | Verify the inspection link, confirm the parts slip and log the technician's work. Hours and quantity alone do not set the price. |
 | 5. Rental charge | Generate charges from the agreed interval and review the rental invoice draft. | Compare the dates and rate. Actual possession is an alternative binding, tested separately. |
 | 6. Repair charge | Confirm Bill repair lines. Review the separate repair invoice draft and repeat the action. | Check the customer, currency and amounts. A repeat must not duplicate a billed line. Posting happens at issue. |
+
+### Configure the record handoff
+
+In **Customize → Pages, buttons and calculations**, set up a button on Return inspection that creates a Repair order. Choose **Return inspection** as the link back. Copy Name, Currency, Rental order, Customer and Take from to their matching destinations. Choose the customer and stock location when entering the inspection. This configuration cannot add those links to an existing repair later. The inspection does not automatically check whether its customer matches the rental.
+
+The same Create from block works with other user-defined records. The billing picker also handles Project milestones and Consignment charges on a Fee note. All example names belong to test configurations.
 
 ### Where the repair button comes from
 

@@ -472,8 +472,12 @@ const STEPS: readonly Step[] = [
   // ---- 8. Return inspection and repair ------------------------------------
   { id: 'S35 return inspection and repair order record types', kind: 'addRecordType + addLink + addLineTable', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'changeSet', patches: [
-      record('Return inspection', [{ label: 'Damage found', type: 'yesNo' }, { label: 'Notes', type: 'longText' }]),
+      record('Return inspection', [{ label: 'Currency', type: 'currency', required: true }, { label: 'Damage found', type: 'yesNo' }, { label: 'Notes', type: 'longText' }]),
       { kind: 'addLink', entity: ent('return_inspection'), label: 'Rental order', target: ent('rental_order'), required: true },
+      // Links are chosen at creation. A raised repair must already know who
+      // to bill and where the parts come from. No link edits after creation.
+      { kind: 'addLink', entity: ent('return_inspection'), label: 'Customer', target: PARTY, required: true },
+      { kind: 'addLink', entity: ent('return_inspection'), label: 'Take from', target: `${NS}:entity.location`, required: false },
       // X5-DOCGEN slice 2: the repair order keeps its customer and currency, so its lines can be billed (S36b).
       record('Repair order', [{ label: 'Currency', type: 'currency' }]),
       { kind: 'addLink', entity: ent('repair_order'), label: 'Rental order', target: ent('rental_order'), required: false },
@@ -490,7 +494,13 @@ const STEPS: readonly Step[] = [
   { id: 'S36 inspection raises a repair order (create-from / document generation, X5)', kind: 'declareDocumentGeneration', drafter: true, expect: 'accepted', text: '',
     build: (a) => listedGeneration(a, { kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise repair order', source: ent('return_inspection'),
       target: { kind: 'create', entity: ent('repair_order'), backLink: rel('repair_order_return_inspection'),
-        header: [{ from: fld('return_inspection_name'), to: fld('repair_order_name') }, { from: rel('return_inspection_rental_order'), to: rel('repair_order_rental_order') }] } }) },
+        header: [
+            { from: fld('return_inspection_name'), to: fld('repair_order_name') },
+            { from: fld('return_inspection_currency'), to: fld('repair_order_currency') },
+            { from: rel('return_inspection_rental_order'), to: rel('repair_order_rental_order') },
+            { from: rel('return_inspection_customer'), to: rel('repair_order_customer') },
+            { from: rel('return_inspection_take_from'), to: rel('repair_order_take_from') },
+          ] } }) },
   // X5-DOCGEN slice 2 flips S36b: the repair order's lines are billed onto its own invoice draft (gathering is slice 3).
   // The drafter offers create only: billing onto an invoice is not listed (CUSTOMIZE-FORMS-2).
   { id: 'S36b repair lines billed onto a separate invoice draft (X5 bill, slice 2)', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'accepted', text: '',
@@ -897,4 +907,74 @@ test('invoice picker and approval distinguish customer links beyond the list col
       'Billing approval lost the customer link label',
     );
   }
+});
+
+test('one billing picker handles project milestones and freight charges in the same workspace', () => {
+  const setup = STEPS.filter((s) => /^S(19|20|21) /u.test(s.id)).map((s) =>
+    CustomizationPatchSchema.parse(
+      JSON.parse(
+        JSON.stringify(s.build(base, []))
+          .replaceAll('custom_invoice', 'custom_fee_note')
+          .replaceAll('"Invoice"', '"Fee note"'),
+      ),
+    ),
+  );
+  const sources = [
+    ['Project', 'Milestones', 'Client', 'Fee'],
+    ['Consignment', 'Charges', 'Shipper', 'Freight'],
+  ] as const;
+  const declarations = sources.map(([label, lines, customer, amount]) =>
+    CustomizationPatchSchema.parse({
+      kind: 'changeSet',
+      patches: [
+        record(label, [{ label: 'Settlement', type: 'currency' }]),
+        {
+          kind: 'addLink',
+          entity: ent(label.toLowerCase()),
+          label: customer,
+          target: PARTY,
+          required: true,
+        },
+        {
+          kind: 'addLineTable',
+          entity: ent(label.toLowerCase()),
+          label: lines,
+          fields: [
+            { label: 'Description', type: 'text' },
+            {
+              label: amount,
+              type: 'money',
+              currency: { kind: 'stored', fieldLabel: 'Settlement' },
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  const chain = [...setup, ...declarations];
+  for (const [label, lines, customer, amount] of sources) {
+    const ready = applyCustomizationPatches(base, chain);
+    assert.equal(ready.status, 'applied');
+    const targets =
+      customizationTargets(normalizeApplicationPackage(ready.authored) as never)
+        .lineBilling ?? [];
+    const source = label.toLowerCase();
+    const table = source + '_lines';
+    const chosen = targets.find(
+      (t) => t.source === ent(source) && t.document === ent('fee_note'),
+    );
+    assert.ok(chosen, 'Missing billing choice for ' + label);
+    assert.equal(chosen.customer, rel(source + '_' + customer.toLowerCase()));
+    assert.equal(chosen.amount, fld(table + '_' + amount.toLowerCase()));
+    assert.equal(chosen.lines, rel(table + '_parent'));
+    assert.deepEqual(chosen.currency, { fieldId: fld(source + '_settlement') });
+    const { member } = draftLineBilling(
+      targets,
+      lineBillingKey(chosen),
+      'Bill ' + lines,
+    );
+    chain.push(member);
+  }
+  const both = applyCustomizationPatches(base, chain, undefined, true);
+  assert.equal(both.status, 'applied');
 });
