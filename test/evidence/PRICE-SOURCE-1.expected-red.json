@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "PRICE-SOURCE-1",
+  "entries": [
+    {
+      "name": "price-source-preview-break",
+      "claim": "The service editor previews the dated quantity break rather than the item default.",
+      "file": "packages/domain/src/catalog/price-source.ts",
+      "original": "  const priceDefault = {\n    referenceFieldId: line.item,\n    sourceByHeader: priceInCurrency,\n    tiers: priceLists(),\n  };",
+      "replacement": "  const priceDefault = {\n    referenceFieldId: line.item,\n    sourceByHeader: priceInCurrency,\n  };",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "service visit preview and writer resolve catalog prices under the service permission"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "service visit preview and writer resolve catalog prices under the service permission",
+          "expected": "service preview missed the dated break"
+        }
+      ]
+    },
+    {
+      "name": "price-source-evidence",
+      "claim": "The service writer stores the winning entry and the overriding actor in separate, correctly bound fields.",
+      "file": "packages/domain/src/catalog/price-source.ts",
+      "original": "      sourceRowFieldId: line.priceSourceRowId,\n      actorFieldId: line.priceOverrideActor,",
+      "replacement": "      sourceRowFieldId: line.priceOverrideActor,\n      actorFieldId: line.priceSourceRowId,",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "service visit preview and writer resolve catalog prices under the service permission"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "service visit preview and writer resolve catalog prices under the service permission",
+          "expected": "service writer lost the price or winning evidence"
+        }
+      ]
+    },
+    {
+      "name": "price-source-override",
+      "claim": "A service user retaining ordinary line update rights cannot override the resolved price after losing the separate permission.",
+      "file": "packages/domain/src/catalog/price-source.ts",
+      "original": "        overridePermissionId,\n        maximumReductionPercent: 0,",
+      "replacement": "        overridePermissionId: line.entityId.replace(':entity.', ':permission.') + '_update',\n        maximumReductionPercent: 0,",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "service visit preview and writer resolve catalog prices under the service permission"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "service visit preview and writer resolve catalog prices under the service permission",
+          "expected": "service override accepted without its own permission"
+        }
+      ]
+    }
+  ]
+}
