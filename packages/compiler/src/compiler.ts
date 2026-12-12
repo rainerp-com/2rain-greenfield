@@ -15,6 +15,7 @@ import {
 } from '../../canonical-model/src/move-approval.js';
 import {
   documentPostingReleaseProblem,
+  ledgerDimensionCatalogOf,
   storageRelationCarriesCompany,
 } from './document-posting-admission.js';
 import {
@@ -164,6 +165,7 @@ import {
   bindProgress,
   progressCatalogMatches,
 } from '../../canonical-model/src/progress.js';
+import { bindDocumentMatches } from '../../canonical-model/src/document-match.js';
 import {
   PROGRESS_QUERY_READER,
   declaresProgressReader,
@@ -181,6 +183,10 @@ import {
   ledgerCostObjectCatalog,
   COST_OBJECT_QUERY_READER,
 } from '../../canonical-model/src/ledger-cost-object.js';
+import {
+  hasLedgerDimensions,
+  LEDGER_DIMENSION_QUERY_READER,
+} from '../../canonical-model/src/ledger-dimension.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { timeClockDeclarationProblem } from '../../canonical-model/src/time-clock.js';
 import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js';
@@ -785,6 +791,21 @@ function compileApplicationInternal(
     );
     return failure(
       [{ ...diagnostic, rule: progress.message }],
+      maximumDiagnostics,
+    );
+  }
+
+  // P2P-1: a match rule is checked at compile; it binds nothing into a release.
+  const documentMatches = bindDocumentMatches(packageRevision);
+  if (documentMatches.status === 'refused') {
+    const diagnostic = compilerDiagnostic(
+      'COMPILER_TYPE_INVALID',
+      'typeCheck',
+      documentMatches.path,
+      documentMatches.subjectId,
+    );
+    return failure(
+      [{ ...diagnostic, rule: documentMatches.message }],
       maximumDiagnostics,
     );
   }
@@ -2009,6 +2030,7 @@ function decorateV3ProjectionPlans(
   return plans.map((plan) => {
     if (plan.familyId === PROJECTION_FAMILY_IDS.queryCatalog) {
       const costObjects = ledgerCostObjectCatalog(packageRevision);
+      const dimensions = ledgerDimensionCatalogOf(packageRevision);
       const hasListSums = packageRevision.queries.some(
         (query) => 'listSumFields' in query && query.listSumFields,
       );
@@ -2044,7 +2066,11 @@ function decorateV3ProjectionPlans(
       };
       return {
         ...plan,
-        ...(costObjects || hasReadModels || hasListSums || rollups.size > 0
+        ...(costObjects ||
+        dimensions ||
+        hasReadModels ||
+        hasListSums ||
+        rollups.size > 0
           ? {
               requiredRuntimeCapability: {
                 capabilityId: 'northstar.runtime:capability.query-catalog',
@@ -2058,6 +2084,7 @@ function decorateV3ProjectionPlans(
                     ? RECORD_INQUIRY_QUERY_READER
                     : 0,
                   costObjects ? COST_OBJECT_QUERY_READER : 0,
+                  dimensions ? LEDGER_DIMENSION_QUERY_READER : 0,
                   hasBookingUsage(packageRevision)
                     ? BOOKING_USAGE_QUERY_READER
                     : 0,
@@ -2081,6 +2108,7 @@ function decorateV3ProjectionPlans(
         payload: {
           ...payload,
           ...(costObjects && { ledgerCostObjects: costObjects }),
+          ...(dimensions && { ledgerDimensions: dimensions }),
           queries: packageRevision.queries
             .map((query) =>
               query.queryType === 'aggregate'
@@ -2778,6 +2806,7 @@ function verifyCompleteness(
     imports ? RECORD_IMPORT_QUERY_READER : 0,
     hasRecordInquiries(packageRevision) ? RECORD_INQUIRY_QUERY_READER : 0,
     ledgerCostObjectCatalog(packageRevision) ? COST_OBJECT_QUERY_READER : 0,
+    hasLedgerDimensions(packageRevision) ? LEDGER_DIMENSION_QUERY_READER : 0,
     lineTotalsOf(packageRevision).filteredAggregates
       ? FILTERED_AGGREGATE_QUERY_READER
       : 0,

@@ -3,7 +3,7 @@ Confirming read of packet/AI-EMPLOYEE-S1 at 61fbf5937 (fix round vs c2f4c2f2c; m
 All seven ruling items are really fixed. No new silent harm found. Six notes below, none blocking, none reachable through S1's five tools.
 
 RULING ITEMS
-R1 fixed. db/migrations/0142_ai_employee_accounts.sql:494-507 rewrites the requester of an AI submission to the issuance's person, so the
+R1 fixed. db/migrations/0149_ai_employee_accounts.sql:494-507 rewrites the requester of an AI submission to the issuance's person, so the
    existing "requester cannot decide" bar (0119:77, :262, :313) stops that person approving it; an AI with no open issuance named by the host
    is refused (fails closed). 0141:473 bars an AI deciding a workflow retry; 0141:511-522 bars staff decision authority (same body as 0055:112
    plus the AI line; attributes and grants unchanged; no later redefinition exists). Host names the issuance at

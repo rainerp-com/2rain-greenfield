@@ -529,6 +529,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | requireApproval | yes (schema) | yes | - |
 | addLinkedStep | no | - | 2026-12-08 LINKED-STEP slice 2 |
 | declareDocumentTax | yes (schema) | yes | - |
+| declareDocumentMatch | yes (schema) | yes | - |
 | declareJournalCostObject | yes (schema) | yes | - |
 | declareOpenItemPosting | yes (schema) | yes | - |
 | arrangeLayout | yes (schema) | yes | - |

@@ -5,6 +5,7 @@ import {
 import { guardMoveRuleSentence } from './guard-move.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
+import { relationLabels } from './relation-labels.js';
 import type { DocumentGenerationDeclaration } from '@north-star/canonical-model';
 import { canonicalize, CONTEXT_OPERAND_IDS } from '@north-star/canonical-model';
 import {
@@ -132,6 +133,12 @@ export interface DiffDefinition extends LayoutDefinition {
     | undefined;
   /** X5-DOCGEN: declared generations (declareDocumentGeneration). */
   readonly documentGenerations?: readonly DocumentGenerationDeclaration[];
+  /** P2P-1: match rules (declareDocumentMatch). */
+  readonly documentMatches?: readonly {
+    readonly entityId: string;
+    readonly priceBasis: string;
+    readonly delivery?: unknown;
+  }[];
   readonly documentTaxes?: readonly {
     readonly entityId: string;
     readonly lineTaxCodeFieldId: string;
@@ -658,6 +665,13 @@ export function renderReleaseDiff(input: {
     const name = (fieldId: string) => `“${fieldLabel(to, fieldId)}”`;
     lines.push(
       `Adds tax to “${entityLabel(to, tax.entityId)}”: each line names its tax code in ${name(tax.lineTaxCodeFieldId)}; at issue the platform assesses tax from the tax catalog and writes ${name(tax.taxTotalFieldId)}, which nobody enters.${tax.taxPointFieldId ? ` The tax point is ${name(tax.taxPointFieldId)}, else the document date.` : ' The tax point is the document date.'}${tax.lineExemptionReasonFieldId && tax.lineExemptComponentsFieldId ? ` A line may be exempt, with ${name(tax.lineExemptionReasonFieldId)} and ${name(tax.lineExemptComponentsFieldId)}.` : ''}`,
+    );
+  }
+  for (const match of to.documentMatches ?? []) {
+    if (from.documentMatches?.some((m) => m.entityId === match.entityId))
+      continue;
+    lines.push(
+      `Checks each line of “${entityLabel(to, match.entityId)}” against its order line${match.delivery ? ' and its delivery' : ''} to the cent, expecting ${match.priceBasis === 'order' ? "the order's net price" : "the delivery's unit cost, else the order's net price"}; a difference beyond the owner's tolerance holds the document until someone allowed approves it.`,
     );
   }
   // X5-DOCGEN: a button that raises one record from another.
@@ -1963,6 +1977,23 @@ function billingBindingSentence(
         ? `${possession ? ', in cycles' : ''}, from the agreed “${label(to.fields, 'fieldId', interval.startFieldId)}” to “${label(to.fields, 'fieldId', interval.endFieldId)}” (${interval.zone}).`
         : '.'),
   ];
+  // CUSTOMIZE-FORMS-2 (P2): the preview names every field a role reads, so
+  // the owner sees which customer, currency and quantity are billed.
+  if (interval) {
+    const linkLabel = relationLabels(to);
+    const read = (id: string) =>
+      (to.fields as readonly Json[] | undefined)?.some((f) => f.fieldId === id)
+        ? label(to.fields, 'fieldId', id)
+        : linkLabel(id);
+    const reads = [
+      `the customer from “${read(interval.customerFieldId)}”`,
+      `the currency from “${read(interval.currencyFieldId)}”`,
+      ...(interval.quantityFieldId !== undefined
+        ? [`the quantity from “${read(interval.quantityFieldId)}”`]
+        : []),
+    ];
+    parts.push(`Reads ${reads.slice(0, -1).join(', ')} and ${reads.at(-1)!}.`);
+  }
   if (possession) {
     const rule = possession.earlyReturn;
     const term = rule?.minimumTerm
@@ -2289,12 +2320,13 @@ function documentGenerationSentence(
   const label = (rows: readonly Json[] | undefined, key: string, id: string) =>
     String(rows?.find((row) => row[key] === id)?.label ?? id);
   const entity = (id: string) => `“${label(to.entities, 'entityId', id)}”`;
+  const linkLabel = relationLabels(to);
   const named = (id: string) => {
     const field = to.fields.find((f) => f.fieldId === id);
     if (field) return `“${String(field.label)}”`;
     const relation = to.relations?.find((r) => r.relationId === id);
-    const linked = (relation?.targetEntity as Json | undefined)?.targetId;
-    return typeof linked === 'string' ? entity(linked) : `“${id}”`;
+    // A copied link is named by its own label, not its record type's.
+    return relation ? `“${linkLabel(id)}”` : `“${id}”`;
   };
   const and = (names: readonly string[]) =>
     names.length < 2
@@ -2307,6 +2339,18 @@ function documentGenerationSentence(
     return entity(id);
   };
   const copies = target.header.map((m) => named(m.from));
+  // More than one link on the new record points back at the source type:
+  // say which one the button fills.
+  const backLinkNote =
+    (to.relations ?? []).filter(
+      (r) =>
+        r.ownership === 'reference' &&
+        (r.sourceEntity as Json | undefined)?.targetId === target.entityId &&
+        (r.targetEntity as Json | undefined)?.targetId ===
+          generation.sourceEntityId,
+    ).length > 1
+      ? ` through “${linkLabel(target.backLinkRelationId)}”`
+      : '';
   const gate = generation.gateStateIds?.length
     ? ` (when it is ${and(
         generation.gateStateIds.map((stateId) => {
@@ -2318,7 +2362,7 @@ function documentGenerationSentence(
       )})`
     : '';
   return (
-    `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} linked back to it` +
+    `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} linked back to it${backLinkNote}` +
     (copies.length ? `, copying ${and(copies)}` : '') +
     (target.lines
       ? `, and up to 100 ${lineTable(target.lines.fromRelationId)} lines into ${lineTable(target.lines.toRelationId)}${target.lines.map.length ? ` (copying ${and(target.lines.map.map((m) => named(m.from)))})` : ''}, each calculated and checked as if a person added it`

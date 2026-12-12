@@ -498,6 +498,65 @@ export const DeclareDocumentTaxSchema = z.strictObject({
     ),
 });
 
+// P2P-1: declare how an issued document's lines match the order line each
+// names and, for goods, the delivery line it consumes. The member names
+// existing fields and links by ID (listed in the match targets); the rule ID,
+// its version and the tolerance setting are derived from the document type.
+const matchFieldIds = z.strictObject({
+  quantityFieldId: canonicalId,
+  unitPriceFieldId: canonicalId,
+  discountFieldId: canonicalId.optional(),
+  classFieldId: canonicalId.optional(),
+  unitFieldId: canonicalId.optional(),
+});
+export const DeclareDocumentMatchSchema = z.strictObject({
+  kind: z.literal('declareDocumentMatch'),
+  schemaVersion: z.literal('v6'),
+  entity: canonicalId.describe('A listed matchable document type, by its ID.'),
+  line: matchFieldIds.describe(
+    "Fields of the document's line type: quantity, unit price, optional discount percent, optional class (with twoWayClasses) and optional unit (with order.unitFieldId).",
+  ),
+  order: z
+    .strictObject({
+      relationId: canonicalId,
+      unitPriceFieldId: canonicalId,
+      discountFieldId: canonicalId.optional(),
+      quantityFieldId: canonicalId,
+      unitFieldId: canonicalId.optional(),
+      parentRelationId: canonicalId,
+      currencyFieldId: canonicalId,
+    })
+    .describe(
+      "The line's link to its order line, that line's price, discount, quantity and unit fields, its parent relation and the order header's currency field.",
+    ),
+  delivery: z
+    .strictObject({
+      progressLinkId: canonicalId,
+      unitCostFieldId: canonicalId.optional(),
+      currencyFieldId: canonicalId,
+    })
+    .optional()
+    .describe(
+      "Goods lines: the listed progress link they consume a delivery line through, the delivery line's unit cost and the delivery header's currency field.",
+    ),
+  priceBasis: z
+    .enum(['deliveryCostElseOrder', 'order'])
+    .describe(
+      "deliveryCostElseOrder: expect the delivery's unit cost when it has one, else the order's net price. order: always the order's net price.",
+    ),
+  twoWayClasses: z
+    .array(z.string().min(1).max(180))
+    .min(1)
+    .max(16)
+    .optional()
+    .describe(
+      'Line classes matched to the order only (services, freight); needs line.classFieldId.',
+    ),
+  deciderPermissionId: canonicalId.describe(
+    "A listed transition permission on the document type: who approves a price difference beyond the owner's tolerance.",
+  ),
+});
+
 // Price publication and source attachment have separate authority. This
 // authored member carries structural choices only.
 const rateStructure = z
@@ -577,6 +636,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   requireApproval,
   addLinkedStep,
   DeclareDocumentTaxSchema,
+  DeclareDocumentMatchSchema,
   OpenItemPostingChoiceSchema.extend({
     shape: postingShape
       .extend({ ruleId: canonicalId, lineRoleFieldId: canonicalId.nullable() })
@@ -784,6 +844,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'requireApproval',
   'addLinkedStep',
   'declareDocumentTax',
+  'declareDocumentMatch',
   'declareJournalCostObject',
   'declareOpenItemPosting',
   'arrangeLayout',
