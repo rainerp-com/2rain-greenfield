@@ -335,7 +335,7 @@ export const DRAFTER_KINDS = {
   declareLifecycle: {
     input: member('declareLifecycle'),
     guidance:
-      "Named states and actions on a tenant record type, or on its lines (entity = the chosen line table ID from addLineTable) when each line moves on its own; actions change the record's own status only, and a line moves while its header is in a state with an action. Roles: success, attention, blocked, inProgress. from, to and initial are state labels.",
+      'Named states and actions on a tenant record type, or on its lines (entity = the chosen line table ID from addLineTable) when each line moves on its own; a line moves while its header is in a state with an action. Only when asked to count linked lines, set progress on the header. Select its lines’ required sourceLink to another line table, their decimal quantity and text unit fields, and apply and undo action labels from and back to the initial state. A stored cap names the source lines’ decimal quantity and text unit. A net cap names the earlier consuming record type in from, optionally subtracting another in minus. To give quantity back use reduce with the consuming record type in of. All must use the same source lines. Roles: success, attention, blocked, inProgress. from, to and initial are state labels.',
   },
   extendLifecycle: {
     input: member('extendLifecycle'),

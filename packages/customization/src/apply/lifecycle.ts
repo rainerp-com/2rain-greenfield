@@ -4,6 +4,7 @@
  */
 import { MAXIMUM_LIFECYCLE_STATES } from '@north-star/canonical-model';
 import { lineStockMintedEntities } from '../../../canonical-model/src/line-stock.js';
+import { countLifecycleLines } from './progress.js';
 import { ownerBookingsIds } from '../booking-slot.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { MAXIMUM_LIFECYCLE_TRANSITIONS, unsupported } from '../patch.js';
@@ -374,6 +375,11 @@ export function declareLifecycle(
   // LINE-ROWS-1 (G6): a line row has no list or record page of its own, so
   // its status and moves live in its header page's line table.
   const lineHeader = lineTableHeader(authored, patch.entity);
+  if (lineHeader && patch.progress)
+    return unsupported(
+      'line progress on an individual row',
+      'Choose the lifecycle of the record that owns the lines.',
+    );
   if (lineHeader && !lineHeader.dataset)
     return unsupported(
       'lifecycles on line tables',
@@ -552,10 +558,19 @@ export function declareLifecycle(
   const form = surfaces.find(
     (surface) => surface.surfaceId === id('surface', '_form'),
   )!;
+  const machine = list(authored, 'stateMachines').find(
+    (candidate) => candidate.machineId === machineId,
+  )!;
+  if (patch.progress) {
+    const problem = countLifecycleLines(
+      authored,
+      patch.entity,
+      machine,
+      patch.progress,
+    );
+    if (problem) return problem;
+  }
   if (form.documentEditor) {
-    const machine = list(authored, 'stateMachines').find(
-      (candidate) => candidate.machineId === machineId,
-    )!;
     Object.assign(
       form.documentEditor,
       editorLifecycle(authored, patch.entity, machine),

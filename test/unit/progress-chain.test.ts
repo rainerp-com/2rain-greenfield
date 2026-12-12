@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import {
+  ownerChain,
+  configure,
+  baseApp,
+} from '../fixtures/progress-customize.js';
+import {
   bindProgress,
   canonicalize,
   normalizeApplicationPackage,
@@ -18,6 +23,7 @@ import {
   applyCustomizationPatches,
   CustomizationPatchSchema,
   customPermissionBindings,
+  renderReleaseDiff,
 } from '../../packages/customization/src/index.js';
 import { withoutStatedTotal } from '../helpers/without-stated-total.js';
 import { withoutCapabilityMoves } from '../helpers/without-capability-moves.js';
@@ -352,3 +358,147 @@ test('a chain release asks for the chain rung; an X31 release keeps its rung and
 // (re-measured there in the P2P-2 fix round).
 const X31_BINDING_DIGEST =
   '31046d0b318dadf8ab5793d1c47072b769a7e63d57eb2cb94e1fda4b5fd538c8';
+test('owner line progress compiles quantity, returns and later corrections from two change sets', () => {
+  for (const names of [SALES_CHAIN, FABRICATOR_CHAIN]) {
+    const changes = ownerChain(names);
+    const before = configure(changes.slice(0, 1));
+    const result = configure(changes);
+    assert.ok(
+      before.status === 'applied',
+      before.status === 'applied' ? '' : JSON.stringify(before),
+    );
+    assert.ok(
+      result.status === 'applied',
+      result.status === 'applied' ? '' : JSON.stringify(result),
+    );
+    const revision = normalizeApplicationPackage(result.authored);
+    assert.equal(revision.languageVersion, 'v6');
+    assert.ok(revision.languageVersion === 'v6');
+    assert.equal(
+      revision.progressLinks?.find(
+        (l) => l.id === app('link', local(names.reverse)),
+      )?.kind,
+      'reduce',
+      'a correction consumed more units',
+    );
+    const headerOp = (suffix: string) =>
+      revision.operations.find(
+        (o) =>
+          o.operationId === app('operation', local(names.receive) + suffix),
+      );
+    assert.deepEqual(
+      headerOp('_archive')?.precondition,
+      headerOp('_action_issue')?.precondition,
+      'an issued record could be archived',
+    );
+
+    const bound = bindProgress(revision);
+    assert.ok(
+      bound.status === 'bound',
+      JSON.stringify(bound.status === 'refused' && bound),
+    );
+    const bill = bound.operations.get(
+      app('operation', local(names.bill) + '_action_issue'),
+    );
+    assert.ok(bill?.action === 'apply');
+    assert.deepEqual(
+      bill.links[0]?.measure.cap,
+      {
+        kind: 'link',
+        linkIds: [app('link', local(names.receive))],
+        reduceLinkIds: [app('link', local(names.giveBack))],
+      },
+      'returned units would still be billable',
+    );
+    for (const correction of [names.credit, names.reverse]) {
+      const move = bound.operations.get(
+        app('operation', local(correction) + '_action_issue'),
+      );
+      assert.ok(move?.action === 'apply');
+      assert.equal(
+        move.links[0]?.link.kind,
+        'reduce',
+        'a correction consumed more units',
+      );
+      assert.equal(
+        bound.operations.get(
+          app('operation', local(correction) + '_action_reopen'),
+        )?.action,
+        'undo',
+      );
+    }
+    const query = revision.queries.find(
+      (q) => q.queryId === app('query', local(names.bill) + '_remaining'),
+    );
+    assert.ok(query && 'readModel' in query && query.readModel);
+    assert.equal(
+      Object.keys((query.readModel as { queries: object }).queries).length,
+      12,
+      'a contributing type was missing from the remaining reader',
+    );
+    assert.equal(progressReaderProblem(revision), undefined);
+    const preview = (from: Authored, to: Authored) =>
+      renderReleaseDiff({
+        diff: { changes: [] } as never,
+        from: normalizeApplicationPackage(from) as never,
+        to: normalizeApplicationPackage(to) as never,
+        storage: [],
+      }).text;
+    const text = preview(baseApp(), result.authored);
+    assert.ok(
+      text.includes(
+        'counts against ' + names.receive + ' minus ' + names.giveBack,
+      ),
+      'missing return deduction from owner preview',
+    );
+    assert.ok(
+      preview(before.authored, result.authored).includes(
+        'gives quantity back to ' + names.bill,
+      ),
+      'missing credit from owner preview',
+    );
+    if (names === SALES_CHAIN) {
+      const built = compileRental(result.authored, result.permissionBindings);
+      assert.ok(
+        built.status === 'compiled',
+        JSON.stringify(built.status === 'failed' && built.diagnostics).slice(
+          0,
+          1000,
+        ),
+      );
+    }
+  }
+});
+
+test('owner line progress refuses cross-wired or forged choices', () => {
+  for (const [change, reason] of [
+    [
+      { unit: app('field', 'custom_customer_order_lines_unit') },
+      'decimal quantity',
+    ],
+    [
+      { sourceLink: app('relation', 'custom_shipment_lines_parent') },
+      'required link',
+    ],
+    [{ undo: 'Issue' }, 'initial state'],
+    [
+      { cap: { kind: 'net', from: app('entity', 'custom_shipment') } },
+      'earlier record type',
+    ],
+  ] as const) {
+    const changes = ownerChain();
+    const action = changes[0]!.patches[5]!;
+    assert.ok('progress' in action);
+    Object.assign(action.progress, change);
+    const result = configure(changes.slice(0, 1));
+    assert.ok(
+      result.status === 'unsupported' && result.message.includes(reason),
+      reason,
+    );
+  }
+  const change = ownerChain()[0]!;
+  const action = change.patches[5]!;
+  assert.ok('progress' in action);
+  Object.assign(action.progress, { measureId: app('measure', 'other') });
+  assert.equal(CustomizationPatchSchema.safeParse(change).success, false);
+});
