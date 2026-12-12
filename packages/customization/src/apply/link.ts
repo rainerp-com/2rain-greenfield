@@ -1,7 +1,4 @@
-/**
- * Customize patch application, link (APPLY-SPLIT: moved verbatim from
- * apply.ts; apply.ts dispatches each member here).
- */
+import { recordLink } from '../../../canonical-model/src/record-expansion.js';
 import {
   MAXIMUM_LINE_RELATIONS,
   type LayoutDefinition,
@@ -171,28 +168,11 @@ export function addLink(
   // at most LIST_COLUMN_DISPLAY_LIMIT columns and the record page at most
   // RECORD_FIELD_DISPLAY_LIMIT entries by default; a link past either stays
   // stored, queryable and available to Arrange, just not shown by default.
-  push(authored, 'relations', {
-    archiveBehavior: 'restrict',
-    cardinality: 'manyToOne',
-    joinEligibility: 'query',
-    kind: 'relationDefinition',
-    orderKey: nextOrder(existing),
-    ownership: 'reference',
-    relationId,
-    required: patch.required ?? false,
-    ...(patch.recipientScope ? { recipientScope: patch.recipientScope } : {}),
-    schemaVersion: version,
-    sourceEntity: {
-      kind: 'entityReference',
-      schemaVersion: version,
-      targetId: patch.entity,
-    },
-    targetEntity: {
-      kind: 'entityReference',
-      schemaVersion: version,
-      targetId: patch.target,
-    },
-  });
+  push(
+    authored,
+    'relations',
+    recordLink(patch, relationId, nextOrder(existing)),
+  );
   const composition = recordComposition(authored, detail, patch.entity);
   const fields = composition.fields as Json[];
   const column = {

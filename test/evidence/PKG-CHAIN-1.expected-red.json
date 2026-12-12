@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "packet": "PKG-CHAIN-1",
+  "entries": [
+    {
+      "name": "pkg-chain-member",
+      "claim": "The Location package consumes each published field member.",
+      "file": "packages/domain/src/location/definition.ts",
+      "original": "      ...members,",
+      "replacement": "      ...members.filter(step => step.kind !== 'addField' || step.field.label !== 'Status reason'),",
+      "test": {
+        "files": ["test/unit/location-definition.test.ts"],
+        "namePattern": "^PKG-CHAIN-1 regenerates the released app byte for byte and preserves owner extensions$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/location-definition.test.ts",
+          "name": "PKG-CHAIN-1 regenerates the released app byte for byte and preserves owner extensions",
+          "expected": "Published field count differs for northstar.app:entity.location"
+        }
+      ]
+    },
+    {
+      "name": "pkg-chain-reserved",
+      "claim": "First-party source cannot mint an id reserved for tenant members.",
+      "file": "packages/domain/src/app/first-party-chain.ts",
+      "original": " || name.startsWith('custom_')",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/location-definition.test.ts"],
+        "namePattern": "^PKG-CHAIN-1 source members share owner syntax and cannot claim tenant ids$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/location-definition.test.ts",
+          "name": "PKG-CHAIN-1 source members share owner syntax and cannot claim tenant ids",
+          "expected": "a package minted a tenant option"
+        }
+      ]
+    },
+    {
+      "name": "pkg-chain-owner",
+      "claim": "The owner cannot supply a first-party record id.",
+      "file": "packages/canonical-model/src/record-members.ts",
+      "original": "    kind: z.literal('addRecordType'),",
+      "replacement": "    kind: z.literal('addRecordType'), entityId:canonicalId.optional(),",
+      "test": {
+        "files": ["test/unit/location-definition.test.ts"],
+        "namePattern": "^PKG-CHAIN-1 the same record member can be authored by an owner only in the custom namespace$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/location-definition.test.ts",
+          "name": "PKG-CHAIN-1 the same record member can be authored by an owner only in the custom namespace",
+          "expected": "a record specified a reserved entity id"
+        }
+      ]
+    }
+  ]
+}

@@ -1,7 +1,5 @@
-/**
- * Customize patch application, shared (APPLY-SPLIT: moved verbatim from
- * apply.ts; apply.ts dispatches each member here).
- */
+import { slug } from '../../../canonical-model/src/record-field.js';
+export { slug };
 import { CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS } from '@north-star/canonical-model';
 import type { UnsupportedCustomization } from '../patch.js';
 
@@ -108,20 +106,6 @@ export function tierBoundary(entityId: string): Outcome | null {
     'CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET',
     `${entityId} is read or written as a whole by a platform capability (plan §10.6), so it cannot be customized.`,
   );
-}
-
-/** A label's canonical-id local: lower case words joined by underscores. */
-export function slug(label: string): string {
-  const words = label
-    .normalize('NFKD')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/gu, ' ')
-    .trim()
-    .split(/\s+/u)
-    .filter(Boolean);
-  const joined = words.join('_').slice(0, 40).replace(/_+$/u, '');
-  if (joined === '') return 'field';
-  return /^[a-z]/u.test(joined) ? joined : `n${joined}`;
 }
 
 export function firstDuplicate(values: readonly string[]): string | null {

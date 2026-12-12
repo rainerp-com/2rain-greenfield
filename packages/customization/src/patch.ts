@@ -1,4 +1,21 @@
 import {
+  canonicalId,
+  label,
+  addRecordType,
+  addField,
+  addLink,
+  CustomFieldSchema,
+} from '../../canonical-model/src/record-members.js';
+export {
+  CUSTOM_FIELD_TYPES,
+  type CustomFieldType,
+  type CustomField,
+  STORED_MONEY_CURRENCIES,
+  FIXED_MONEY_CURRENCIES,
+  CustomFieldSchema,
+} from '../../canonical-model/src/record-members.js';
+
+import {
   postingChoiceSchema,
   postingShape,
   postingPin,
@@ -21,11 +38,6 @@ import { LayoutRevisionSchema } from './layout-revision.js';
 import { AddDerivedValueSchema } from './derived-value.js';
 import {
   COMPANY_ACCESS_INDEX,
-  CURRENCY_MINOR_UNITS_V0,
-  STORED_CURRENCY_CODES,
-  LOGICAL_DECIMAL_MAXIMUM_SCALE,
-  UnitLabelSchema,
-  UniqueScopeSchema,
   DATE_TIME_PATCH_VERSION,
   DateTimeZoneSourceSchema,
   CalculatedDisplayFieldDefinitionSchema,
@@ -88,179 +100,6 @@ export const MAXIMUM_LIFECYCLE_TRANSITIONS = 24;
 
 export const CUSTOMIZATION_PATCH_VERSION =
   'northstar.customization-patch/v1' as const;
-
-const canonicalId = z
-  .string()
-  .min(5)
-  .max(180)
-  .regex(
-    /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u,
-  );
-const label = z
-  .string()
-  .trim()
-  .min(1)
-  .max(80)
-  .regex(/[\p{L}\p{N}]/u, 'a label needs at least one letter or digit');
-
-export const CUSTOM_FIELD_TYPES = [
-  'text',
-  'number',
-  'date',
-  'yesNo',
-  'choice',
-  // CUSTOMIZE-6: exact decimals, money, quantities and paragraphs.
-  'decimal',
-  'money',
-  'quantity',
-  'longText',
-  'currency',
-] as const;
-export type CustomFieldType = (typeof CUSTOM_FIELD_TYPES)[number];
-/** The currencies a stored money field accepts (the REPORTS-1 binding). */
-export const STORED_MONEY_CURRENCIES = STORED_CURRENCY_CODES;
-/** A fixed currency has a registered minor unit, which is the field's scale. */
-export const FIXED_MONEY_CURRENCIES = Object.keys(CURRENCY_MINOR_UNITS_V0) as [
-  keyof typeof CURRENCY_MINOR_UNITS_V0,
-];
-
-const moneyCurrency = z
-  .discriminatedUnion('kind', [
-    z.strictObject({
-      kind: z.literal('fixed'),
-      code: z
-        .enum(FIXED_MONEY_CURRENCIES)
-        .describe('The one currency every amount of this field is in.'),
-    }),
-    z
-      .strictObject({
-        kind: z.literal('stored'),
-        fieldId: canonicalId
-          .optional()
-          .describe(
-            "The record type's existing currency field, by its listed field ID. A line field may name its record's (header's) currency field.",
-          ),
-        fieldLabel: label
-          .optional()
-          .describe(
-            "Or the label of a currency field added in this same record type or change. A line field's label is looked up on the line first, then on its record (header), so every line reads the header's currency.",
-          ),
-      })
-      .refine(
-        (stored) =>
-          (stored.fieldId === undefined) !== (stored.fieldLabel === undefined),
-        'a stored currency names its currency field by fieldId or fieldLabel, not both',
-      ),
-  ])
-  .describe(
-    "A money field's currency: fixed (one code) or stored (each record's own currency field, CAD, USD or EUR).",
-  );
-
-export const CustomFieldSchema = z
-  .strictObject({
-    label,
-    type: z
-      .enum(CUSTOM_FIELD_TYPES)
-      .describe(
-        'text is one line; longText is paragraphs; number is a whole number; decimal is an exact number with a scale; money is an exact amount with a currency; quantity is an exact amount in a unit; currency is a three-letter currency code (CAD, USD or EUR) that a stored money field reads.',
-      ),
-    required: z.boolean().optional(),
-    unique: UniqueScopeSchema.optional().describe(
-      'A new text or whole-number field may be unique everywhere in the tenant environment, per company on company-owned types, or per parent on line tables. Text ignores case. Omit to allow duplicates.',
-    ),
-    options: z.array(label).min(1).max(20).optional(),
-    scale: z
-      .int()
-      .min(0)
-      .max(LOGICAL_DECIMAL_MAXIMUM_SCALE)
-      .optional()
-      .describe(
-        'Required for type decimal or quantity, and only for them: digits after the decimal point.',
-      ),
-    currency: moneyCurrency
-      .optional()
-      .describe('Required for type money, and only for it.'),
-    unit: UnitLabelSchema.optional().describe(
-      'Required for type quantity, and only for it: the unit as people write it, such as kg, h, m3 or pallet.',
-    ),
-  })
-  .superRefine((field, context) => {
-    if (field.type === 'choice' && !field.options) {
-      context.addIssue({
-        code: 'custom',
-        message: 'a choice field lists its options',
-        path: ['options'],
-      });
-    }
-    if (field.type !== 'choice' && field.options) {
-      context.addIssue({
-        code: 'custom',
-        message: 'only a choice field has options',
-        path: ['options'],
-      });
-    }
-    const scaled = field.type === 'decimal' || field.type === 'quantity';
-    if (scaled !== (field.scale !== undefined))
-      context.addIssue({
-        code: 'custom',
-        message: scaled
-          ? 'a decimal or quantity field declares its scale'
-          : 'only a decimal or quantity field has a scale',
-        path: ['scale'],
-      });
-    if ((field.type === 'money') !== (field.currency !== undefined))
-      context.addIssue({
-        code: 'custom',
-        message:
-          field.type === 'money'
-            ? 'a money field declares its currency'
-            : 'only a money field has a currency',
-        path: ['currency'],
-      });
-    if ((field.type === 'quantity') !== (field.unit !== undefined))
-      context.addIssue({
-        code: 'custom',
-        message:
-          field.type === 'quantity'
-            ? 'a quantity field declares its unit'
-            : 'only a quantity field has a unit',
-        path: ['unit'],
-      });
-  });
-export type CustomField = z.infer<typeof CustomFieldSchema>;
-
-const addRecordType = z
-  .strictObject({
-    kind: z.literal('addRecordType'),
-    label,
-    fields: z.array(CustomFieldSchema).min(1).max(24),
-    companyOwnership: z.enum(['entityOwned', 'tenantShared']).optional(),
-    companyAccessIndex: z.literal(COMPANY_ACCESS_INDEX).optional(),
-  })
-  .superRefine((patch, context) => {
-    if (patch.companyAccessIndex && patch.companyOwnership !== 'entityOwned') {
-      context.addIssue({
-        code: 'custom',
-        path: ['companyAccessIndex'],
-        message: 'A company access index requires company ownership.',
-      });
-    }
-    if (patch.fields[0]?.type !== 'text') {
-      context.addIssue({
-        code: 'custom',
-        message: "a record type's first field is its name, a text field",
-        path: ['fields', 0, 'type'],
-      });
-    }
-  });
-
-const addField = z.strictObject({
-  kind: z.literal('addField'),
-  entity: canonicalId,
-  field: CustomFieldSchema,
-  // Stored with new patches so earlier chains reproduce their original screens.
-  screens: z.literal('record').optional(),
-});
 
 const addChoice = z.strictObject({
   kind: z.literal('addChoice'),
@@ -394,15 +233,6 @@ const addLineTable = z.strictObject({
   entity: canonicalId,
   label,
   fields: z.array(CustomFieldSchema).min(1).max(15),
-});
-
-const addLink = z.strictObject({
-  kind: z.literal('addLink'),
-  recipientScope: z.enum(['tenantShared', 'entityOwned']).optional(),
-  entity: canonicalId,
-  label,
-  target: canonicalId,
-  required: z.boolean().optional(),
 });
 
 const arrangeLayout = z
