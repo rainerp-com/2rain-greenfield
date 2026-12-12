@@ -55,6 +55,9 @@ import {
 import type { DocumentFieldAuthority } from './document-template-sources.js';
 import { PostgresDocumentPublication } from './document-publication.js';
 import type pg from 'pg';
+import { createHash } from 'node:crypto';
+import { releaseReportOffers } from '../../canonical-model/src/release-report-offers.js';
+import type { ReportCatalogSource } from '../../canonical-model/src/declared-report.js';
 import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
 import {
   SUPPORTED_STORAGE_TARGET_PAYLOAD_VERSIONS,
@@ -749,6 +752,11 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   ): ReturnType<SemanticQueryGateway['previewReport']> {
     return (await this.#gateway(args[0])).previewReport(...args);
   }
+  override async authorizeReportBody(
+    ...args: Parameters<SemanticQueryGateway['authorizeReportBody']>
+  ): ReturnType<SemanticQueryGateway['authorizeReportBody']> {
+    return (await this.#gateway(args[0])).authorizeReportBody(...args);
+  }
   override async authorizeOpenItemDetail(
     ...args: Parameters<SemanticQueryGateway['authorizeOpenItemDetail']>
   ): ReturnType<SemanticQueryGateway['authorizeOpenItemDetail']> {
@@ -947,7 +955,7 @@ function humanActorIssuer(): TrustedActorEnvelopeIssuer {
       // AI-EMPLOYEE-S1: an AI employee acting for the person who asked is
       // recorded as itself (AGENT), with that person as initiating human and
       // delegator and the issuance as the delegation; SQL re-checks all of it
-      // and the off switch at the write (0152 ai_attribution_guard).
+      // and the off switch at the write (0156 ai_attribution_guard).
       const agent = agentDelegationOf(context);
       if (agent)
         return {
@@ -1068,7 +1076,21 @@ export function releasePolicyBindings(
           },
         ]
       : []),
-    ...[...new Set(aggregates.flatMap((a) => a.fields))].map((fieldId) => ({
+    // RB-3a: a report field permission exists for every field a released
+    // report reads AND every field any report source offers, so a report not
+    // yet released (saved, ad hoc) has a permission to check. A binding is not
+    // a grant: who holds it is decided by the grants, unchanged here.
+    ...[
+      ...new Set([
+        ...aggregates.flatMap((a) => a.fields),
+        ...(definition.languageVersion === 'v6'
+          ? releaseReportOffers(
+              definition as unknown as ReportCatalogSource,
+              createHash('sha256').update(definitionBytes).digest('hex'),
+            ).fieldIds
+          : []),
+      ]),
+    ].map((fieldId) => ({
       action: 'read',
       permissionId: reportColumnPermission(fieldId),
       resourceId: fieldId,

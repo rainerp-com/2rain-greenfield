@@ -38,6 +38,10 @@ import {
   declaresLinkedReturn,
 } from './linked-step.js';
 import {
+  declaresProgressChain,
+  PROGRESS_CHAIN_OPERATION_READER,
+} from './progress.js';
+import {
   declaresSetRelation,
   SET_RELATION_OPERATION_READER,
 } from './link-set.js';
@@ -117,7 +121,7 @@ export function postingOperationReaderFloors(
     declared.push(SET_RELATION_OPERATION_READER);
   // FAB-GAPS-2: a runtime below rung 107 cannot read a quotient.
   if (declaresDivision(revision)) declared.push(DIVISION_OPERATION_READER);
-  // G16-LINKED-READS-S2: a runtime below rung 113 would write a header
+  // G16-LINKED-READS-S2: a runtime below rung 114 would write a header
   // without re-deriving the lines that read it.
   if (declaresHeaderReads(revision))
     declared.push(HEADER_READ_OPERATION_READER);
@@ -128,11 +132,14 @@ export function postingOperationReaderFloors(
   // booking state limit (§2.1 reader floor 3).
   if (hasBookingStateLimit(revision))
     declared.push(BOOKING_STATE_LIMIT_OPERATION_READER);
-  // ACCT-DOC-CORE: a runtime below rung 112 would issue without the
+  // ACCT-DOC-CORE: a runtime below rung 113 would issue without the
   // application or post a declared stock line to expense.
   if (declaresIssueApplyContract(revision))
     declared.push(ISSUE_APPLY_OPERATION_READER);
-  // OO-2a: a runtime below rung 114 does not know the carry-in binding.
+  // OO-2a: a runtime below rung 115 does not know the carry-in binding.
   if (declaresCarryIn(revision)) declared.push(CARRY_IN_OPERATION_READER);
+  // P2P-2: a runtime below rung 112 cannot read a chained cap or reduce link.
+  if (declaresProgressChain(revision))
+    declared.push(PROGRESS_CHAIN_OPERATION_READER);
   return declared.length ? [Math.max(...declared, ...floors)] : floors;
 }

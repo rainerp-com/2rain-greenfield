@@ -15,6 +15,30 @@ import {
   timeEntriesSentences,
 } from '../../../packages/customization/src/time-clock.js';
 import {
+  draftLinkedStep,
+  linkedStepSentence,
+  type LinkedStepTarget,
+} from '../../../packages/customization/src/linked-step.js';
+import {
+  draftLineStock,
+  lineStockSentence,
+  type LineStockTarget,
+} from '../../../packages/customization/src/line-stock-draft.js';
+import {
+  draftRatePlanBinding,
+  type RatePlanBindingTargets,
+} from '../../../packages/customization/src/billing-binding-draft.js';
+import {
+  documentGenerationSentence,
+  draftDocumentGeneration,
+  type DocumentGenerationTarget,
+} from '../../../packages/customization/src/document-generation-draft.js';
+import {
+  bookingSlotTasksSentence,
+  draftBookingSlotTasksChoice,
+  type BookingSlotTasksTarget,
+} from '../../../packages/customization/src/booking-slot-tasks-draft.js';
+import {
   SUGGESTED_WORK_LOG_CHOICES,
   workLogIds,
   workLogRevision,
@@ -83,6 +107,14 @@ import {
   type CustomerUploadTarget,
 } from '../../../packages/customization/src/customer-link.js';
 import type { DocumentTemplateTarget } from '../../../packages/customization/src/targets.js';
+import {
+  lineFillSentences,
+  type LineFillOffer,
+} from '../../../packages/customization/src/line-fill.js';
+import {
+  parseCustomizationPatch,
+  type CustomizationPatch,
+} from '../../../packages/customization/src/patch.js';
 import { slug } from '../../../packages/customization/src/apply.js';
 import {
   RATIO_MAXIMUM_PLACES,
@@ -148,6 +180,12 @@ interface CustomizationStatus {
 interface CustomizationTargets {
   readonly guardMoves?: ServiceTargets['guardMoves'];
   readonly bookingStates?: ServiceTargets['bookingStates'];
+  readonly lineFills?: ServiceTargets['lineFills'];
+  readonly linkedSteps?: ServiceTargets['linkedSteps'];
+  readonly lineStock?: ServiceTargets['lineStock'];
+  readonly ratePlanBindings?: ServiceTargets['ratePlanBindings'];
+  readonly documentGenerations?: ServiceTargets['documentGenerations'];
+  readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
   readonly workLogs?: ServiceTargets['workLogs'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
   readonly timeClockRules?: ServiceTargets['timeClockRules'];
@@ -534,6 +572,18 @@ export async function renderCustomizeScreen(
           'Add validation',
           validationForm(await loadTargets(), validation),
         );
+      const fillOffer = url.searchParams.get('lineFill');
+      if (fillOffer !== null) {
+        const offer = (await loadTargets()).lineFills?.find(
+          (o) => o.key === fillOffer,
+        );
+        return offer
+          ? page('Fill lines from a linked record', lineFillEditor(offer))
+          : page(
+              'Not drafted',
+              `${pageHeading('This change cannot be drafted')}<p>This fill is no longer offered.</p>${backLink()}`,
+            );
+      }
       const ratio = url.searchParams.get('ratio');
       if (ratio)
         return page(
@@ -564,6 +614,27 @@ export async function renderCustomizeScreen(
           return drafted(
             await service.draft(offer.change, 'visualBuilder'),
             `<section class="panel" aria-label="Time entries preview"><ul>${words.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}</ul></section>`,
+          );
+        }
+        // BOM-1: a fill of a record's lines from a linked record, from the
+        // owner's answers over one listed offer (the server records its ID).
+        if (submission.kind === 'declareLineFill') {
+          const offer = ((await loadTargets()).lineFills ?? []).find(
+            (o) => o.key === submission.offer,
+          );
+          const fill = offer
+            ? lineFillSubmission(offer, submission)
+            : 'This fill is no longer offered.';
+          if (typeof fill === 'string')
+            return page(
+              'Not drafted',
+              `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(fill)}</p>${backLink()}`,
+            );
+          return drafted(
+            await service.draft(fill.member, 'visualBuilder'),
+            `<section class="panel" aria-label="Fill preview"><ul>${fill.sentences
+              .map((w) => `<li>${escapeHtml(w)}</li>`)
+              .join('')}</ul></section>`,
           );
         }
         // WORK-LOG §5.3: the block, from the owner's answers. Ids are derived
@@ -645,6 +716,94 @@ export async function renderCustomizeScreen(
             )
               .map((w) => `<li>${escapeHtml(w)}</li>`)
               .join('')}</ul></section>`,
+          );
+        }
+        // CUSTOMIZE-FORMS-1: the three members drafted from listed choices,
+        // through the same draft functions the AI drafter uses.
+        if (submission.kind === 'addLinkedStep') {
+          const targets = (await loadTargets()).linkedSteps ?? [];
+          const member = linkedStepSubmission(submission);
+          const step = draftLinkedStep(targets, member);
+          const target = targets.find((t) => t.entityId === step.entity)!;
+          return drafted(
+            await service.draft(step, 'visualBuilder', undefined, actor),
+            `<section class="panel" aria-label="Linked step preview"><p>${escapeHtml(
+              linkedStepSentence(
+                target,
+                target.moves.find((m) => m.action === step.action)!,
+                target.steps.find(
+                  (x) => x.link === step.link && x.operation === step.operation,
+                )!,
+              ),
+            )}</p></section>`,
+          );
+        }
+        if (submission.kind === 'declareLineStock') {
+          const targets = (await loadTargets()).lineStock ?? [];
+          const member = draftLineStock(
+            targets,
+            lineStockSubmission(submission),
+          );
+          return drafted(
+            await service.draft(member, 'visualBuilder', undefined, actor),
+            `<section class="panel" aria-label="Lines take stock preview"><p>${escapeHtml(
+              lineStockSentence(targets.find((t) => t.lines === member.lines)!),
+            )}</p></section>`,
+          );
+        }
+        // CUSTOMIZE-FORMS-2: a button that creates one record from another,
+        // and a booking role's missing Tasks.
+        if (submission.kind === 'declareDocumentGeneration') {
+          const targets = (await loadTargets()).documentGenerations ?? [];
+          const member = draftDocumentGeneration(
+            targets,
+            documentGenerationSubmission(targets, submission),
+          );
+          const target = targets.find(
+            (t) =>
+              t.source === member.source &&
+              t.entity === (member.target as { entity: string }).entity,
+          )!;
+          return drafted(
+            await service.draft(member, 'visualBuilder', undefined, actor),
+            `<section class="panel" aria-label="Button preview"><p>${escapeHtml(
+              documentGenerationSentence(target, member),
+            )}</p></section>`,
+          );
+        }
+        if (submission.kind === 'addBookingSlotTasks') {
+          const targets = (await loadTargets()).bookingSlotTasks ?? [];
+          return drafted(
+            await service.draft(
+              draftBookingSlotTasksChoice(targets, {
+                kind: 'addBookingSlotTasks',
+                bookingSlotTasks: {
+                  action: 'add',
+                  slotId: String(submission.slotId ?? ''),
+                },
+              }),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
+        }
+        if (submission.kind === 'bindRatePlan') {
+          const targets = (await loadTargets()).ratePlanBindings ?? {
+            plans: [],
+            billedTypes: [],
+            invoices: [],
+          };
+          return drafted(
+            await service.draft(
+              draftRatePlanBinding(
+                targets,
+                ratePlanSubmission(targets, submission),
+              ),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
           );
         }
         // CROSS-RECORD-RULES §2.4: "Rule on an action", from listed choices.
@@ -978,6 +1137,17 @@ export async function renderCustomizeScreen(
       typeof error === 'object' && error !== null && 'code' in error
         ? String((error as { code: unknown }).code)
         : null;
+    // CUSTOMIZE-FORMS-2: a submission a schema refuses (a missing or
+    // tampered choice) reaches the owner as a sentence, never raw JSON.
+    if (
+      submission?.action === 'draft' &&
+      error instanceof Error &&
+      error.name === 'ZodError'
+    )
+      return failure(
+        'Some choices on that form are missing or were not offered. Open Customize again and choose from the lists.',
+        code,
+      );
     return failure(
       error instanceof Error ? error.message : String(error),
       code,
@@ -1100,6 +1270,8 @@ function overviewGroups(
         timeEntriesForm(targets) +
         workLogForm(targets) +
         guardMoveForms(targets) +
+        lineFillForm(targets) +
+        lineStockForms(targets.lineStock ?? []) +
         fieldForm(targets) +
         addressFieldForms(targets) +
         choiceForm(targets),
@@ -1122,6 +1294,8 @@ function overviewGroups(
         formArrangements,
         mapPlacementForms(targets.layouts ?? []),
         popupPicker(targets.popupActions ?? []),
+        documentGenerationForms(targets.documentGenerations ?? []),
+        bookingSlotTasksForms(targets.bookingSlotTasks ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
         metricPicker(targets),
         calculatedDisplaySelector(targets),
@@ -1131,12 +1305,16 @@ function overviewGroups(
     {
       id: 'rules-permissions',
       title: 'Rules and permissions',
-      content: validationSelector(targets) + permissionForm(targets),
+      content:
+        validationSelector(targets) +
+        linkedStepForms(targets.linkedSteps ?? []) +
+        permissionForm(targets),
     },
     {
       id: 'documents-reports',
       title: 'Documents and reports',
       content: [
+        ratePlanForms(targets.ratePlanBindings),
         documentFieldForm(targets),
         signatureSlotForms(targets),
         consentChangeForms(targets),
@@ -2338,6 +2516,10 @@ function describe(patch: PatchSummary): string {
       return 'Rate plan binding (prices and Generate charges)';
     case 'declareLineStock':
       return 'Lines take stock';
+    case 'declareLineFill':
+      return 'Fill lines from a linked record';
+    case 'addLinkedStep':
+      return `Linked step on “${label}”`;
     case 'declareDocumentGeneration':
       return `Button that creates one record from another “${label}”`;
     case 'addRecordType':
@@ -3573,4 +3755,412 @@ function workLogForm(targets: CustomizationTargets): string {
   if (!open.length) return '';
   const suggested = SUGGESTED_WORK_LOG_CHOICES.categories.labels.join(', ');
   return `<form method="post"><fieldset class="panel"><legend>Work log</legend><p>Let people keep a work log on a record type you built: each entry records who wrote it and when, and is never edited or deleted. Customers never see it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addWorkLog"><label>Record type <select name="entityId">${open.map((t) => `<option value="${escapeHtml(t.entityId)}">${escapeHtml(t.label)}</option>`).join('')}</select></label><label>What is the section called? <input name="label" maxlength="40" value="Work log"></label><label>Do entries need a kind? <select name="kinds"><option value="none">No</option><option value="optional" selected>Optional</option><option value="required">Required</option></select></label><label>Kinds (up to 8, separated by commas) <input name="kindNames" value="${escapeHtml(suggested)}"></label><label>Who can add entries? <select name="writers"><option value="permitted" selected>Anyone given permission</option><option value="permittedLinkedWorkers">Only people linked to a worker</option></select></label><button>Add Work log</button></fieldset></form>`;
+}
+
+/** BOM-1: "Fill lines from a linked record", one link per listed offer. */
+function lineFillForm(targets: CustomizationTargets): string {
+  const offers = targets.lineFills ?? [];
+  if (!offers.length) return '';
+  return `<fieldset class="panel"><legend>Fill lines from a linked record</legend><p>Let a record you built fill its lines from the lines of the record one of its links names, multiplied by a quantity: a work order from its parts list, a quote from a kit.</p><ul>${offers
+    .map(
+      (o) =>
+        `<li><a href="/?customize&amp;lineFill=${encodeURIComponent(o.key)}">${escapeHtml(`${o.recordLabel}: fill from its ${o.sourceLabel}`)}</a></li>`,
+    )
+    .join('')}</ul></fieldset>`;
+}
+
+/** BOM-1: the questions for one offer (design §3.1). */
+export function lineFillEditor(offer: LineFillOffer): string {
+  const options = (choices: readonly { id: string; label: string }[]) =>
+    choices
+      .map(
+        (c) =>
+          `<option value="${escapeHtml(c.id)}">${escapeHtml(c.label)}</option>`,
+      )
+      .join('');
+  const pairs = offer.pairs
+    .map(
+      (p, i) =>
+        `<label>${escapeHtml(p.label)} <select name="pair${String(i)}"><option value="copy"${p.number ? '' : ' selected'}>Copy</option>${p.number ? '<option value="multiply" selected>Multiply</option>' : ''}<option value="skip">Leave out</option></select></label>`,
+    )
+    .join('');
+  const states = offer.states
+    .map(
+      (s, i) =>
+        `<label><input type="checkbox" name="state${String(i)}" value="${escapeHtml(s.id)}"${i === 0 ? ' checked' : ''}> ${escapeHtml(s.label)}</label>`,
+    )
+    .join(' ');
+  return `<form method="post"><fieldset class="panel"><legend>${escapeHtml(`${offer.recordLabel}: fill lines from its ${offer.sourceLabel}`)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineFill"><input type="hidden" name="offer" value="${escapeHtml(offer.key)}"><label>How many to make <select name="quantity">${options(offer.quantities)}</select></label><label>How many one ${escapeHtml(offer.sourceLabel)} makes <select name="batch"><option value="">One</option>${options(offer.batches)}</select></label>${pairs}<p>Offer the button while the ${escapeHtml(offer.recordLabel)} is</p>${states}<button class="primary-action">Review fill</button></fieldset></form>${backLink()}`;
+}
+
+/** BOM-1: the member and its preview from the answers, or a sentence. */
+export function lineFillSubmission(
+  offer: LineFillOffer,
+  form: Readonly<Record<string, string>>,
+):
+  | {
+      readonly member: CustomizationPatch;
+      readonly sentences: readonly string[];
+    }
+  | string {
+  const quantity = offer.quantities.find((c) => c.id === form.quantity);
+  const batch = form.batch
+    ? offer.batches.find((c) => c.id === form.batch)
+    : undefined;
+  if (!quantity || (form.batch && !batch))
+    return 'Choose a listed quantity and batch.';
+  const chosen = offer.pairs.flatMap((p, i) => {
+    const answer = form['pair' + String(i)] ?? 'skip';
+    return answer === 'skip'
+      ? []
+      : [{ pair: p, scaled: answer === 'multiply' && p.number }];
+  });
+  const states = offer.states.filter(
+    (s, i) => form['state' + String(i)] === s.id,
+  );
+  if (!chosen.length) return 'Choose at least one field to copy.';
+  if (!states.length) return 'Choose at least one state.';
+  const member = parseCustomizationPatch({
+    kind: 'declareLineFill',
+    schemaVersion: 'v6',
+    recordType: offer.recordType,
+    lines: offer.lines,
+    sourceLink: offer.sourceLink,
+    sourceLines: offer.sourceLines,
+    quantity: quantity.id,
+    ...(batch ? { batch: batch.id } : {}),
+    map: chosen.map(({ pair, scaled }) => ({
+      from: pair.from,
+      to: pair.id,
+      scaled,
+    })),
+    states: states.map((s) => s.id),
+  });
+  if (member.status !== 'parsed') return 'This fill cannot be drafted.';
+  return {
+    member: member.patch,
+    sentences: lineFillSentences({
+      recordLabel: offer.recordLabel,
+      sourceLabel: offer.sourceLabel,
+      quantityLabel: quantity.label,
+      batchLabel: batch?.label ?? null,
+      multiplied: chosen.filter((c) => c.scaled).map((c) => c.pair.label),
+      copied: chosen.filter((c) => !c.scaled).map((c) => c.pair.label),
+      stateLabels: states.map((s) => s.label),
+    }),
+  };
+}
+
+/*
+ * CUSTOMIZE-FORMS-1: the screen forms for a linked step, lines that take
+ * stock and a rate plan binding. Each lists only what the shared catalog
+ * offers (targets.ts) and is turned into the member by the same draft
+ * function the AI drafter uses, so the screen and the drafter cannot differ.
+ * One form per record type, as the customer link forms are, because a
+ * plain form cannot narrow one select by another.
+ */
+const pair = (a: string, b: string) => `${a} ${b}`;
+const unpair = (value: unknown): [string, string] => {
+  const [a = '', b = ''] = String(value ?? '').split(' ');
+  return [a, b];
+};
+
+function linkedStepForms(targets: readonly LinkedStepTarget[]): string {
+  return targets
+    .map(
+      (t) =>
+        `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also does a step on a linked record</legend><p>When a person confirms the move, the same confirmation also does the step on the record the link names. Time recorded: when they confirm. If the link is empty, the move stops.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(t.moves.map((m) => [m.action, `${m.action} · ${m.from} → ${m.to}`]))}</select></label><label>Also do <select name="step">${options(t.steps.map((x) => [pair(x.link, x.operation), `${x.operationLabel} on the ${x.linkLabel} (${x.targetLabel})`]))}</select></label><button>Review linked step</button></fieldset></form>`,
+    )
+    .join('');
+}
+
+function linkedStepSubmission(form: CustomizeScreenSubmission) {
+  const [link, operation] = unpair(form.step);
+  return {
+    kind: 'addLinkedStep',
+    entity: String(form.entity ?? ''),
+    action: String(form.move ?? ''),
+    link,
+    operation,
+  };
+}
+
+function lineStockForms(targets: readonly LineStockTarget[]): string {
+  return targets
+    .map(
+      (t) =>
+        `<form method="post"><fieldset class="panel"><legend>${escapeHtml(t.label)} ${escapeHtml(t.linesLabel)} take stock</legend><p>${escapeHtml(lineStockSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}"><label>What the lines hold <input name="noun" maxlength="40" placeholder="${escapeHtml(t.linesLabel.toLowerCase())}"></label><label>Item <select name="item">${options(t.items.map((c) => [c.id, c.label]))}</select></label><label>How many <select name="quantity">${options(t.quantities.map((c) => [c.id, c.label]))}</select></label><label>Unit <select name="unit"><option value="">No unit field</option>${options(t.units.map((c) => [c.id, c.label]))}</select></label><label>Stock location <select name="location">${options(t.locations.map((c) => [pair(c.on, c.id), `${c.label} (on the ${c.on === 'line' ? 'lines' : 'record'})`]))}</select></label><p>Taken when a person presses Take; quantity only.</p><button>Review lines take stock</button></fieldset></form>`,
+    )
+    .join('');
+}
+
+function lineStockSubmission(form: CustomizeScreenSubmission) {
+  const [on, link] = unpair(form.location);
+  const noun = String(form.noun ?? '').trim();
+  const unit = String(form.unit ?? '');
+  return {
+    kind: 'declareLineStock',
+    lineTable: String(form.lines ?? ''),
+    ...(noun && { noun }),
+    item: String(form.item ?? ''),
+    quantity: String(form.quantity ?? ''),
+    ...(unit && { unit }),
+    location: { on, link },
+  };
+}
+
+function ratePlanForms(targets: RatePlanBindingTargets | undefined): string {
+  if (!targets?.plans.length) return '';
+  const plans = options(
+    targets.plans.map((p) => [
+      JSON.stringify([p.id, p.version]),
+      `${p.id} version ${p.version}`,
+    ]),
+  );
+  // One choice per invoice and posting role, so a role is only ever offered
+  // with the invoice that allows it (a plain form cannot narrow one select by
+  // another).
+  const invoices = targets.invoices.flatMap((i) =>
+    i.roleIds.length
+      ? i.roleIds.map(
+          (r) =>
+            [
+              pair(i.entityId, r),
+              `${i.label}, each charge posted as ${postingRoleLabel(r)}`,
+            ] as const,
+        )
+      : [[i.entityId, i.label] as const],
+  );
+  // Start and end are pre-selected by what their labels say, never by field
+  // order; otherwise the owner chooses (an empty choice is refused).
+  // Strong words first ("Starts at" over "Read from"); a weak word only
+  // when no field says it outright.
+  const START = [/\b(start|starts|begin|begins)\b/iu, /\b(from|out)\b/iu];
+  const END = [/\b(end|ends|until)\b/iu, /\b(to|due|return|returns|back)\b/iu];
+  const byMeaning = (
+    choices: readonly { id: string; label: string }[],
+    meaning: readonly RegExp[],
+    other: readonly RegExp[],
+  ) => {
+    for (const words of meaning) {
+      const found = choices.filter(
+        (c) => words.test(c.label) && !other.some((o) => o.test(c.label)),
+      );
+      if (found.length) return found.length === 1 ? found[0]!.id : undefined;
+    }
+    return undefined;
+  };
+  const dateSelect = (
+    name: string,
+    choices: readonly { id: string; label: string }[],
+    meaning: readonly RegExp[],
+    other: readonly RegExp[],
+  ) => {
+    const selected = byMeaning(choices, meaning, other);
+    return `<select name="${name}" required>${selected ? '' : '<option value="">Choose…</option>'}${options(
+      choices.map((c) => [c.id, c.label]),
+      selected,
+    )}</select>`;
+  };
+  return targets.billedTypes
+    .map(
+      (t) =>
+        `<form method="post"><fieldset class="panel"><legend>Bill ${escapeHtml(t.label)} by a rate plan</legend><p>Quotes the plan on each ${escapeHtml(t.label)}, adds the person-confirmed price actions and, with an invoice type, a person-confirmed Generate charges action. Prices are published separately.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="bindRatePlan"><input type="hidden" name="billedType" value="${escapeHtml(t.entityId)}"><label>Rate plan <select name="plan">${plans}</select></label><label>Customer <select name="customer">${options(t.customers.map((c) => [c.id, c.label]))}</select></label><label>Currency <select name="currency">${options(t.currencies.map((c) => [c.id, c.label]))}</select></label><label>Starts ${dateSelect('start', t.dateTimes, START, END)}</label><label>Ends ${dateSelect('end', t.dateTimes, END, START)}</label>${t.quantities.length ? `<label>Quantity <select name="quantity"><option value="">None</option>${options(t.quantities.map((c) => [c.id, c.label]))}</select></label>` : ''}<label>Time zone <input name="zone" required maxlength="100" placeholder="America/Edmonton"></label><label>What is billed <select name="source"><option value="">The agreed start to end</option>${options(t.slots.map((c) => [c.id, `Each hand-over to its return of ${c.label}`]))}</select></label><label>When charges are billed <select name="timing"><option value="">As the plan says</option><option value="advance">In advance</option><option value="arrears">In arrears</option></select></label><label>Generate charges onto <select name="documentType"><option value="">No invoice (quote only)</option>${options(invoices)}</select></label>${
+          targets.invoices.some((i) => i.taxed)
+            ? `<label>Tax code for every charge (taxed invoices: ${escapeHtml(
+                targets.invoices
+                  .filter((i) => i.taxed)
+                  .map((i) => i.label)
+                  .join(', '),
+              )}) <input name="taxCode" maxlength="32"></label>`
+            : ''
+        }<button>Review rate plan binding</button></fieldset></form>`,
+    )
+    .join('');
+}
+
+function ratePlanSubmission(
+  targets: RatePlanBindingTargets,
+  form: CustomizeScreenSubmission,
+) {
+  let plan: unknown;
+  try {
+    plan = JSON.parse(String(form.plan ?? ''));
+  } catch {
+    plan = null;
+  }
+  const [id = '', version = ''] = Array.isArray(plan) ? (plan as string[]) : [];
+  const components =
+    targets.plans.find((p) => p.id === id && p.version === version)
+      ?.components ?? [];
+  const value = (key: string) => String(form[key] ?? '').trim();
+  const timing = value('timing');
+  // The invoice choice carries its posting role (`invoice role`); a role or
+  // tax code with no invoice is refused, never dropped.
+  const [documentType, chosenRole] = unpair(value('documentType'));
+  const roleId = chosenRole || value('roleId');
+  const taxCode = value('taxCode');
+  const missing = [
+    [id, 'the rate plan'],
+    [value('customer'), 'the customer'],
+    [value('currency'), 'the currency'],
+    [value('start'), 'when it starts'],
+    [value('end'), 'when it ends'],
+    [value('zone'), 'the time zone'],
+  ].flatMap(([given, name]) => (given ? [] : [name]));
+  if (missing.length)
+    throw new Error(`Choose ${missing.join(', ')} before reviewing.`);
+  if (!documentType && (roleId || taxCode))
+    throw new Error(
+      'A posting role or tax code applies to drafted charges: choose an invoice to generate charges onto, or leave them empty.',
+    );
+  return {
+    kind: 'bindRatePlan',
+    plan: { id, version },
+    billedType: value('billedType'),
+    roles: {
+      customer: value('customer'),
+      currency: value('currency'),
+      start: value('start'),
+      end: value('end'),
+      ...(value('quantity') && { quantity: value('quantity') }),
+      zone: value('zone'),
+    },
+    source: value('source')
+      ? { kind: 'bookingPossession', slotId: value('source') }
+      : { kind: 'agreedInterval' },
+    ...(timing && {
+      timing: Object.fromEntries(
+        components.map((componentId) => [componentId, { when: timing }]),
+      ),
+    }),
+    ...(documentType && {
+      drafts: {
+        documentType,
+        ...((roleId || taxCode) && {
+          lines: components.map((componentId) => ({
+            componentId,
+            ...(roleId && { roleId }),
+            ...(taxCode && { taxCode: { code: taxCode } }),
+          })),
+        }),
+      },
+    }),
+  };
+}
+
+/*
+ * CUSTOMIZE-FORMS-2: the screen forms for a button that creates one record
+ * from another and for a booking role's missing Tasks. Each lists only what
+ * the shared catalog offers and is turned into the member by the same draft
+ * function the AI drafter uses. One form per pair of record types; each field
+ * of the new record has its own "copy from" select.
+ */
+function documentGenerationForms(
+  targets: readonly DocumentGenerationTarget[],
+): string {
+  // Never pre-select the first by field order: a choice is preselected only
+  // when it is the one choice or the one whose label matches; otherwise the
+  // owner is asked ("Choose...").
+  const choose = (
+    choices: readonly (readonly [string, string])[],
+    match: string,
+    matchOf: (id: string) => string,
+  ) => {
+    if (choices.length === 1) return options(choices);
+    const same = choices.filter(
+      ([id]) => matchOf(id).toLowerCase() === match.toLowerCase(),
+    );
+    return `<option value="">Choose...</option>${options(choices, same.length === 1 ? same[0]![0] : undefined)}`;
+  };
+  const copySelect = (
+    name: string,
+    copy: DocumentGenerationTarget['header'][number],
+  ) =>
+    `<label>${escapeHtml(copy.toLabel)}${copy.required ? ' (required)' : ''} <select name="${escapeHtml(name)}">${
+      copy.required
+        ? choose(
+            copy.from.map((f) => [f.id, `from ${f.label}`] as const),
+            copy.toLabel,
+            (id) => copy.from.find((f) => f.id === id)?.label ?? '',
+          )
+        : `<option value="">Not copied</option>${options(copy.from.map((f) => [f.id, `from ${f.label}`]))}`
+    }</select></label>`;
+  return targets
+    .map(
+      (t) =>
+        `<form method="post"><fieldset class="panel"><legend>A button on ${escapeHtml(t.sourceLabel)} creates a ${escapeHtml(t.entityLabel)}</legend><p>A person presses it on a ${escapeHtml(t.sourceLabel)} to create a ${escapeHtml(t.entityLabel)} that links back, with the values below copied. It never sets an amount you did not copy.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="raiseFrom" value="${escapeHtml(t.source)}"><input type="hidden" name="creates" value="${escapeHtml(t.entity)}"><label>Button name <input name="label" maxlength="60" required value="${escapeHtml(`Create ${t.entityLabel.toLowerCase()}`)}"></label><label>Link back <select name="backLink">${choose(
+          t.backLinks.map((b) => [b.id, b.label] as const),
+          t.sourceLabel,
+          (id) => t.backLinks.find((b) => b.id === id)?.label ?? '',
+        )}</select></label><fieldset><legend>Copy into the ${escapeHtml(t.entityLabel)}</legend>${t.header.map((c) => copySelect(`copy ${c.to}`, c)).join('')}</fieldset>${
+          t.lineTables.length
+            ? `<label>Copy lines <select name="lines"><option value="">No lines</option>${options(t.lineTables.map((l) => [pair(l.from, l.to), `each ${l.fromLabel} line as a ${l.toLabel} line`]))}</select></label>${t.lineTables
+                .map(
+                  (l) =>
+                    `<fieldset><legend>${escapeHtml(l.fromLabel)} into ${escapeHtml(l.toLabel)} (when chosen above)</legend>${l.copies.map((c) => copySelect(`line ${l.from} ${l.to} ${c.to}`, c)).join('')}</fieldset>`,
+                )
+                .join('')}`
+            : ''
+        }${
+          t.states.length
+            ? `<fieldset><legend>Only while the ${escapeHtml(t.sourceLabel)} is (none ticked: always)</legend>${t.states.map((st, i) => `<label><input type="checkbox" name="state ${String(i)}" value="${escapeHtml(st.id)}"> ${escapeHtml(st.label)}</label>`).join('')}</fieldset>`
+            : ''
+        }<label>How often <select name="repeat"><option value="once">Once per ${escapeHtml(t.sourceLabel)}</option><option value="eachPress">Every press creates another</option></select></label><button>Review button</button></fieldset></form>`,
+    )
+    .join('');
+}
+
+function documentGenerationSubmission(
+  targets: readonly DocumentGenerationTarget[],
+  form: CustomizeScreenSubmission,
+) {
+  const value = (key: string) => String(form[key] ?? '').trim();
+  const target = targets.find(
+    (t) => t.source === value('raiseFrom') && t.entity === value('creates'),
+  );
+  const chosen = (copies: DocumentGenerationTarget['header'], prefix: string) =>
+    copies.flatMap((c) => {
+      const from = value(`${prefix}${c.to}`);
+      return from ? [{ from, to: c.to }] : [];
+    });
+  const [fromLines, toLines] = unpair(value('lines'));
+  const lines = target?.lineTables.find(
+    (l) => l.from === fromLines && l.to === toLines,
+  );
+  const states = Object.keys(form)
+    .filter((key) => key.startsWith('state '))
+    .map((key) => value(key))
+    .filter(Boolean);
+  const repeat = value('repeat');
+  return {
+    kind: 'declareDocumentGeneration',
+    label: value('label'),
+    raiseFrom: value('raiseFrom'),
+    creates: value('creates'),
+    backLink: value('backLink'),
+    ...(states.length && { whenStates: states }),
+    copy: target ? chosen(target.header, 'copy ') : [],
+    ...(fromLines && {
+      copyLines: {
+        from: fromLines,
+        to: toLines,
+        copy: lines
+          ? chosen(lines.copies, `line ${lines.from} ${lines.to} `)
+          : [],
+      },
+    }),
+    ...(repeat && { repeat }),
+  };
+}
+
+function bookingSlotTasksForms(
+  targets: readonly BookingSlotTasksTarget[],
+): string {
+  return targets
+    .map(
+      (t) =>
+        `<form method="post"><fieldset class="panel"><legend>Book ${escapeHtml(t.roleLabel)} from the ${escapeHtml(t.ownerLabel)} page</legend><p>${escapeHtml(bookingSlotTasksSentence(t))}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><button>Review booking Tasks</button></fieldset></form>`,
+    )
+    .join('');
 }

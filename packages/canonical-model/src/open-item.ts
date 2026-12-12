@@ -73,14 +73,14 @@ export const PAYABLE_POSTING_OPERATION_READER = 25;
  * runtime below this rung would issue without the application or post a
  * stock line to expense, so a release declaring either is refused below it.
  */
-export const ISSUE_APPLY_OPERATION_READER = 112;
+export const ISSUE_APPLY_OPERATION_READER = 113;
 export const ISSUE_APPLY_BINDING_VERSION = 'openItem.issueApply/v1' as const;
 /**
  * OO-2a: the declared carry-in (OPENING-OPEN-ITEMS note §2). A runtime below
  * this rung does not know the carry-in binding, so a release declaring one
  * is refused below it.
  */
-export const CARRY_IN_OPERATION_READER = 114;
+export const CARRY_IN_OPERATION_READER = 115;
 export const CARRY_IN_BINDING_VERSION = 'openItem.carryIn/v1' as const;
 
 /** True when the definition declares a carry-in on any open-item type. */
@@ -366,7 +366,7 @@ export const OpenItemOperationBinding = z.discriminatedUnion('bindingVersion', [
   // ACCT-DOC-CORE: issue the source and apply its whole total to one target,
   // one confirmation and one grant per leg. Each leg is the ordinary binding
   // of its capability, so the poster and the deferred checks read a leg as
-  // they read that capability's own operation (operation reader 112).
+  // they read that capability's own operation (operation reader 113).
   z.strictObject({
     bindingVersion: z.literal(ISSUE_APPLY_BINDING_VERSION),
     issue: z.discriminatedUnion('bindingVersion', [issueV1, issueV2]),

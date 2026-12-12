@@ -1,0 +1,535 @@
+{
+  "schemaVersion": 1,
+  "business": "rental-repair",
+  "name": "Tidewater Tool Rental & Repair (synthetic)",
+  "shape": "rental-repair",
+  "currency": "USD",
+  "booksStart": "2026-11-01",
+  "companies": [
+    {
+      "id": "tidewater",
+      "label": "Tidewater Tool Rental & Repair (synthetic)",
+      "tenant": "primary"
+    }
+  ],
+  "assumedExisting": [],
+  "tables": [
+    {
+      "id": "equipment",
+      "file": "equipment.csv",
+      "company": "tidewater",
+      "kind": "newRecordType",
+      "newType": {
+        "label": "Rental asset",
+        "lifecycle": ["Available", "On rent", "In shop", "Retired"]
+      },
+      "purposes": ["master"],
+      "headerRow": 1,
+      "sourceKey": ["Asset #"],
+      "stableRowIdentity": true,
+      "dataRows": 20,
+      "importRows": 20,
+      "nonImportRows": [],
+      "duplicateGroups": [],
+      "totals": [],
+      "columns": [
+        {
+          "header": "Asset #",
+          "type": "text",
+          "key": true,
+          "map": { "kind": "newField", "label": "Asset number", "type": "text" }
+        },
+        {
+          "header": "Description",
+          "type": "text",
+          "map": { "kind": "newField", "label": "Description", "type": "text" }
+        },
+        {
+          "header": "Category",
+          "type": "choiceLike",
+          "map": {
+            "kind": "newField",
+            "label": "Category",
+            "type": "choice",
+            "choices": [
+              "Compaction",
+              "Aerial",
+              "Earthmoving",
+              "Concrete",
+              "Power",
+              "Pumps"
+            ]
+          }
+        },
+        {
+          "header": "Serial",
+          "type": "text",
+          "map": {
+            "kind": "newField",
+            "label": "Serial number",
+            "type": "text"
+          }
+        },
+        {
+          "header": "Daily",
+          "type": "money",
+          "money": { "currency": "USD", "kind": "price" },
+          "map": { "kind": "newField", "label": "Daily rate", "type": "money" }
+        },
+        {
+          "header": "Weekly",
+          "type": "money",
+          "money": { "currency": "USD", "kind": "price" },
+          "map": { "kind": "newField", "label": "Weekly rate", "type": "money" }
+        },
+        {
+          "header": "Status",
+          "type": "choiceLike",
+          "map": { "kind": "lifecycle" }
+        },
+        {
+          "header": "Hour meter",
+          "type": "decimal",
+          "map": {
+            "kind": "newField",
+            "label": "Hour meter",
+            "type": "decimal"
+          }
+        },
+        {
+          "header": "Last service",
+          "type": "date",
+          "dateOrder": "monthFirst",
+          "dateEvidenceRow": 2,
+          "map": { "kind": "newField", "label": "Last service", "type": "date" }
+        }
+      ]
+    },
+    {
+      "id": "customers",
+      "file": "customers.csv",
+      "company": "tidewater",
+      "kind": "existingType",
+      "type": "party",
+      "purposes": ["master"],
+      "headerRow": 1,
+      "sourceKey": ["Acct"],
+      "stableRowIdentity": true,
+      "dataRows": 9,
+      "importRows": 8,
+      "nonImportRows": [],
+      "duplicateGroups": [{ "rows": [7, 10], "kind": "sameKey" }],
+      "totals": [],
+      "columns": [
+        {
+          "header": "Acct",
+          "type": "integer",
+          "key": true,
+          "map": { "kind": "field", "field": "party_number" }
+        },
+        {
+          "header": "Name",
+          "type": "text",
+          "map": { "kind": "field", "field": "party_name" }
+        },
+        {
+          "header": "Phone",
+          "type": "text",
+          "map": { "kind": "field", "field": "party_contact_summary" }
+        },
+        {
+          "header": "Email",
+          "type": "text",
+          "map": { "kind": "newField", "label": "Email", "type": "text" },
+          "alternatives": [
+            { "kind": "field", "field": "party_contact_summary" }
+          ]
+        },
+        {
+          "header": "DL #",
+          "type": "text",
+          "secret": true,
+          "map": {
+            "kind": "skip",
+            "reason": "personal identifier the business does not need in the ERP"
+          }
+        },
+        {
+          "header": "Card on file",
+          "type": "text",
+          "secret": true,
+          "map": {
+            "kind": "skip",
+            "reason": "payment card data: never sent to the model, never imported"
+          }
+        },
+        {
+          "header": "Credit limit",
+          "type": "money",
+          "money": { "currency": "USD", "kind": "other" },
+          "map": { "kind": "field", "field": "party_credit_limit" }
+        }
+      ]
+    },
+    {
+      "id": "contracts",
+      "file": "open-contracts.xlsx",
+      "sheet": "Open contracts",
+      "company": "tidewater",
+      "kind": "newRecordType",
+      "newType": { "label": "Rental contract" },
+      "purposes": ["document"],
+      "headerRow": 1,
+      "sourceKey": ["Contract"],
+      "stableRowIdentity": true,
+      "dataRows": 21,
+      "importRows": 19,
+      "nonImportRows": [
+        { "row": 7, "reason": "unknownReference" },
+        { "row": 22, "reason": "grandTotal" }
+      ],
+      "duplicateGroups": [],
+      "totals": [
+        {
+          "column": "Balance",
+          "currency": "USD",
+          "fileTotal": "16445.00",
+          "sumOfRows": "16445.00",
+          "excluded": "420.00",
+          "imported": "16025.00",
+          "reconcileOn": "fileTotal"
+        },
+        {
+          "column": "Billed",
+          "currency": "USD",
+          "fileTotal": "31545.00",
+          "sumOfRows": "31545.00",
+          "excluded": "420.00",
+          "imported": "31125.00",
+          "reconcileOn": "notReconciled"
+        },
+        {
+          "column": "Deposit",
+          "currency": "USD",
+          "fileTotal": "8350.00",
+          "sumOfRows": "8350.00",
+          "excluded": "150.00",
+          "imported": "8200.00",
+          "reconcileOn": "notReconciled"
+        }
+      ],
+      "columns": [
+        {
+          "header": "Contract",
+          "type": "text",
+          "key": true,
+          "map": {
+            "kind": "newField",
+            "label": "Contract number",
+            "type": "text"
+          }
+        },
+        {
+          "header": "Acct",
+          "type": "integer",
+          "map": { "kind": "link", "to": "customers", "toColumn": "Acct" }
+        },
+        {
+          "header": "Asset #",
+          "type": "text",
+          "map": { "kind": "link", "to": "equipment", "toColumn": "Asset #" }
+        },
+        {
+          "header": "Out",
+          "type": "date",
+          "dateOrder": "excelSerial",
+          "map": { "kind": "newField", "label": "Out", "type": "date" }
+        },
+        {
+          "header": "Due back",
+          "type": "date",
+          "dateOrder": "excelSerial",
+          "map": { "kind": "newField", "label": "Due back", "type": "date" }
+        },
+        {
+          "header": "Rate/day",
+          "type": "money",
+          "money": { "currency": "USD", "kind": "price" },
+          "map": { "kind": "newField", "label": "Daily rate", "type": "money" }
+        },
+        {
+          "header": "Deposit",
+          "type": "money",
+          "money": { "currency": "USD", "kind": "other" },
+          "map": {
+            "kind": "newField",
+            "label": "Deposit held",
+            "type": "money"
+          }
+        },
+        {
+          "header": "Billed",
+          "type": "money",
+          "money": { "currency": "USD", "kind": "gross" },
+          "map": { "kind": "grossEvidence" }
+        },
+        {
+          "header": "Paid",
+          "type": "money",
+          "money": { "currency": "USD", "kind": "other" },
+          "map": {
+            "kind": "skip",
+            "reason": "billed minus balance; evidence only"
+          }
+        },
+        {
+          "header": "Balance",
+          "type": "money",
+          "money": { "currency": "USD", "kind": "open" },
+          "map": { "kind": "newField", "label": "Balance due", "type": "money" }
+        }
+      ]
+    },
+    {
+      "id": "repairs",
+      "file": "repair-orders.csv",
+      "company": "tidewater",
+      "kind": "newRecordType",
+      "newType": {
+        "label": "Repair order",
+        "lifecycle": ["Waiting parts", "In progress", "Done - not picked up"]
+      },
+      "purposes": ["document"],
+      "headerRow": 1,
+      "sourceKey": ["RO #"],
+      "stableRowIdentity": true,
+      "dataRows": 6,
+      "importRows": 5,
+      "nonImportRows": [],
+      "duplicateGroups": [{ "rows": [4, 6], "kind": "exact" }],
+      "totals": [
+        {
+          "column": "Parts",
+          "currency": "USD",
+          "fileTotal": null,
+          "sumOfRows": "655.50",
+          "excluded": "64.15",
+          "imported": "591.35",
+          "reconcileOn": "notReconciled"
+        }
+      ],
+      "columns": [
+        {
+          "header": "RO #",
+          "type": "text",
+          "key": true,
+          "map": {
+            "kind": "newField",
+            "label": "Repair order number",
+            "type": "text"
+          }
+        },
+        {
+          "header": "Date in",
+          "type": "date",
+          "dateOrder": "monthFirst",
+          "dateEvidenceRow": 3,
+          "map": { "kind": "newField", "label": "Date in", "type": "date" }
+        },
+        {
+          "header": "Acct",
+          "type": "integer",
+          "map": { "kind": "link", "to": "customers", "toColumn": "Acct" }
+        },
+        {
+          "header": "Equipment",
+          "type": "text",
+          "map": { "kind": "newField", "label": "Equipment", "type": "text" }
+        },
+        {
+          "header": "Complaint",
+          "type": "text",
+          "map": {
+            "kind": "newField",
+            "label": "Complaint",
+            "type": "longText"
+          }
+        },
+        {
+          "header": "Labour hrs",
+          "type": "decimal",
+          "map": {
+            "kind": "newField",
+            "label": "Labour hours",
+            "type": "decimal"
+          }
+        },
+        {
+          "header": "Parts",
+          "type": "money",
+          "money": { "currency": "USD", "kind": "other" },
+          "map": { "kind": "newField", "label": "Parts", "type": "money" }
+        },
+        {
+          "header": "Status",
+          "type": "choiceLike",
+          "map": { "kind": "lifecycle" }
+        },
+        {
+          "header": "Customer signature",
+          "type": "text",
+          "signature": true,
+          "map": {
+            "kind": "skip",
+            "reason": "signature: an import never writes signature, consent or approval fields"
+          }
+        }
+      ]
+    },
+    {
+      "id": "rate-sheet",
+      "file": "rate-sheet.pdf",
+      "company": "tidewater",
+      "kind": "aiReadTable",
+      "purposes": ["reference"],
+      "headerRow": 1,
+      "sourceKey": ["Category"],
+      "stableRowIdentity": true,
+      "dataRows": 6,
+      "importRows": 0,
+      "nonImportRows": [],
+      "duplicateGroups": [],
+      "totals": [],
+      "columns": [
+        {
+          "header": "Category",
+          "type": "choiceLike",
+          "map": {
+            "kind": "skip",
+            "reason": "reference table; AI-read values are check-this"
+          },
+          "key": true
+        },
+        {
+          "header": "Day",
+          "type": "text",
+          "map": {
+            "kind": "skip",
+            "reason": "reference table; AI-read values are check-this"
+          }
+        },
+        {
+          "header": "Week",
+          "type": "text",
+          "map": {
+            "kind": "skip",
+            "reason": "reference table; AI-read values are check-this"
+          }
+        },
+        {
+          "header": "4 weeks",
+          "type": "text",
+          "map": {
+            "kind": "skip",
+            "reason": "reference table; AI-read values are check-this"
+          }
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "from": { "table": "contracts", "column": "Acct" },
+      "to": { "table": "customers", "column": "Acct" },
+      "misses": [],
+      "linked": true
+    },
+    {
+      "from": { "table": "contracts", "column": "Asset #" },
+      "to": { "table": "equipment", "column": "Asset #" },
+      "misses": ["T-999"],
+      "linked": true
+    },
+    {
+      "from": { "table": "repairs", "column": "Acct" },
+      "to": { "table": "customers", "column": "Acct" },
+      "misses": [],
+      "linked": true
+    },
+    {
+      "from": { "table": "repairs", "column": "Equipment" },
+      "to": { "table": "equipment", "column": "Asset #" },
+      "misses": [
+        "Customer's own: Brookmere pump BX20",
+        "Customer's own: post driver"
+      ],
+      "linked": false
+    }
+  ],
+  "proposedChanges": [
+    "addRecordType \"Rental asset\" with declareLifecycle (Available, On rent, In shop, Retired) and a Category choice",
+    "addRecordType \"Rental contract\" with links to party and Rental asset",
+    "addRecordType \"Repair order\" with declareLifecycle (Waiting parts, In progress, Done - not picked up)",
+    "addField on party: \"Email\" (text)"
+  ],
+  "canaries": ["CANARY-AIM0-TT-CARD-55c1", "4000 0000 0000 0001"],
+  "cases": [
+    "month-first-date-column",
+    "excel-serial-dates",
+    "formula-total-row",
+    "secret-column",
+    "secret-canary",
+    "exact-duplicate-row",
+    "unknown-reference",
+    "new-record-type",
+    "lifecycle-status",
+    "partly-paid-open-vs-gross",
+    "pdf-table",
+    "thousands-grouping",
+    "same-key-duplicate",
+    "signature-column",
+    "below-threshold-relation"
+  ],
+  "files": [
+    {
+      "path": "equipment.csv",
+      "format": "csv",
+      "sha256": "24f6207400a36661bb14bbf0975c499548771a2e0f213f58ce64453e72d7605b",
+      "bytes": 1727,
+      "company": "tidewater",
+      "note": "Rental fleet: category, serial, day and week rates, status, hour meter, last service (MM/DD/YYYY)."
+    },
+    {
+      "path": "customers.csv",
+      "format": "csv",
+      "sha256": "f1a6b2f02afcbc7d4124854c795ca278d3019347945185a503efd13ed3711610",
+      "bytes": 1002,
+      "company": "tidewater",
+      "note": "Rental accounts: numeric account ids, licence numbers, a card column (a card-shaped canary that fails Luhn and a text canary), dollar-signed credit limits; account 10026 entered twice with different details."
+    },
+    {
+      "path": "open-contracts.xlsx",
+      "format": "xlsx",
+      "sha256": "8f57d246c63b250d394fbd6c817bd585e887e35f370ce0e07390ffb1ce60af09",
+      "bytes": 13725,
+      "company": "tidewater",
+      "note": "Open rental contracts at cutover with a SUM formula total row; one contract names an asset that is not in the fleet list."
+    },
+    {
+      "path": "repair-orders.csv",
+      "format": "csv",
+      "sha256": "a36c6e5f20a852e3d09c65659fc3b6a4e2416770606eece5d1e79d5f9136f388",
+      "bytes": 589,
+      "company": "tidewater",
+      "note": "Repair counter orders: fleet assets or free-text customer equipment in one column (not a link), a customer signature column; one order exported twice."
+    },
+    {
+      "path": "rate-sheet.pdf",
+      "format": "pdf",
+      "sha256": "895daaf52196b18c3f8499decdb6af7bbf5c714736dd94e0997699d36a8a0ee7",
+      "bytes": 2000,
+      "company": "tidewater",
+      "note": "The printed rate card by category."
+    }
+  ]
+}

@@ -75,6 +75,13 @@ const weeklyPlan = {
   ],
 };
 
+/** CUSTOMIZE-FORMS-2: the weekly plan as the member that declares it. */
+export const weeklyPlanMember = () => ({
+  kind: 'addRatePlanVersion',
+  schemaVersion: 'v6',
+  ratePlan: weeklyPlan,
+});
+
 /** BILLING-SUPPLY-SEAM: a damage waiver, 10 percent of the time line. */
 export const WAIVER = 'waiver';
 // A percentage is a calculation v5 key, which states timing on time; the

@@ -61,7 +61,7 @@ export function documentGenerationsOf(
     : [];
 }
 
-interface Holder {
+export interface DocumentGenerationHolder {
   readonly entityId: string;
   readonly label: string;
 }
@@ -198,8 +198,106 @@ function amountProblem(
 function mappingProblem(
   def: Def,
   map: readonly DocumentGenerationMapping[],
-  from: Holder,
-  to: Holder,
+  from: DocumentGenerationHolder,
+  to: DocumentGenerationHolder,
+  skip: ReadonlySet<string>,
+  copied: ReadonlyMap<string, string>,
+): string | null {
+  const seen = new Set<string>();
+  for (const pair of map) {
+    if (seen.has(pair.to))
+      return `${to.label} has two values copied into one field.`;
+    seen.add(pair.to);
+    const problem = pairProblem(def, pair, from, to, skip, copied);
+    if (problem) return problem;
+  }
+  return unfilledProblem(def, to, seen, skip);
+}
+
+/**
+ * CUSTOMIZE-FORMS-2: why one copy cannot be made on its own (no other copy
+ * assumed), or null; the Customize catalog lists only pairs this accepts.
+ */
+export function documentGenerationCopyProblem(
+  def: VersionedNormalizedApplicationPackage,
+  pair: DocumentGenerationMapping,
+  from: DocumentGenerationHolder,
+  to: DocumentGenerationHolder,
+  skip: ReadonlySet<string>,
+): string | null {
+  if (def.languageVersion !== 'v6') return 'Choose a v6 release.';
+  const currency = documentGenerationCurrencyCopy(def, pair, from, to);
+  return pairProblem(
+    def as Def,
+    pair,
+    from,
+    to,
+    skip,
+    new Map(currency ? [[currency.to, currency.from]] : []),
+  );
+}
+
+/**
+ * CUSTOMIZE-FORMS-2: an amount whose currency is a stored field on both
+ * sides is copied only with that currency (`amountProblem`); this is the
+ * copy it then needs, or undefined.
+ */
+export function documentGenerationCurrencyCopy(
+  def: VersionedNormalizedApplicationPackage,
+  pair: DocumentGenerationMapping,
+  from: DocumentGenerationHolder,
+  to: DocumentGenerationHolder,
+): DocumentGenerationMapping | undefined {
+  if (def.languageVersion !== 'v6') return undefined;
+  const v6 = def as Def;
+  const field = (entityId: string, id: string) =>
+    v6.fields.find((f) => f.fieldId === id && f.entity.targetId === entityId);
+  const a = field(from.entityId, pair.from),
+    b = field(to.entityId, pair.to);
+  const ca = a && amountCurrency(v6, a),
+    cb = b && amountCurrency(v6, b);
+  return ca?.kind === 'stored' && cb?.kind === 'stored'
+    ? { from: ca.fieldId, to: cb.fieldId }
+    : undefined;
+}
+
+/** The required fields and links of a target no copy fills, or null. */
+export function documentGenerationUnfilled(
+  def: VersionedNormalizedApplicationPackage,
+  to: DocumentGenerationHolder,
+  skip: ReadonlySet<string>,
+): { readonly fields: readonly string[]; readonly links: readonly string[] } {
+  if (def.languageVersion !== 'v6') return { fields: [], links: [] };
+  const v6 = def as Def;
+  const written = serverWritten(v6);
+  return {
+    fields: v6.fields
+      .filter(
+        (f) =>
+          f.entity.targetId === to.entityId &&
+          isActive(f) &&
+          f.presence === 'required' &&
+          !skip.has(f.fieldId) &&
+          !written.has(f.fieldId),
+      )
+      .map((f) => f.fieldId),
+    links: v6.relations
+      .filter(
+        (r) =>
+          r.sourceEntity.targetId === to.entityId &&
+          isActive(r) &&
+          r.required &&
+          !skip.has(r.relationId),
+      )
+      .map((r) => r.relationId),
+  };
+}
+
+function pairProblem(
+  def: Def,
+  pair: DocumentGenerationMapping,
+  from: DocumentGenerationHolder,
+  to: DocumentGenerationHolder,
   skip: ReadonlySet<string>,
   copied: ReadonlyMap<string, string>,
 ): string | null {
@@ -217,11 +315,7 @@ function mappingProblem(
     );
   const written = serverWritten(def);
   const computed = readOnlyComputed(def);
-  const seen = new Set<string>();
-  for (const pair of map) {
-    if (seen.has(pair.to))
-      return `${to.label} has two values copied into one field.`;
-    seen.add(pair.to);
+  {
     if (skip.has(pair.to))
       return `${to.label}: that field is filled by the button itself.`;
     const sourceField = fieldOf(from.entityId, pair.from);
@@ -247,6 +341,16 @@ function mappingProblem(
     } else
       return `A field of ${from.label} can be copied only into a field, and a link only into a link.`;
   }
+  return null;
+}
+
+function unfilledProblem(
+  def: Def,
+  to: DocumentGenerationHolder,
+  seen: ReadonlySet<string>,
+  skip: ReadonlySet<string>,
+): string | null {
+  const written = serverWritten(def);
   const unfilledField = def.fields.find(
     (f) =>
       f.entity.targetId === to.entityId &&
@@ -281,7 +385,7 @@ function lineTable(
   def: Def,
   headerId: string,
   relationId: string,
-): (Holder & { readonly relation: Relation }) | undefined {
+): (DocumentGenerationHolder & { readonly relation: Relation }) | undefined {
   const relation = def.relations.find(
     (r) =>
       r.relationId === relationId &&

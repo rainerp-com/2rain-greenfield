@@ -77,6 +77,56 @@ function exact(field: Field | undefined) {
 export function hasLineFills(def: unknown): boolean {
   return !!def && typeof def === 'object' && 'lineFills' in def;
 }
+/**
+ * The fields a fill never writes (money, derived, calculated, totals, roll-ups,
+ * state, tax and open-item fields) and the measured fields it never reads or
+ * writes: the binder's own sets, also read by the Customize offer and apply
+ * (BOM-1) so they say in a sentence what the binder would refuse.
+ */
+export function lineFillGuardedFields(
+  revision: VersionedNormalizedApplicationPackage,
+): {
+  readonly money: ReadonlySet<string>;
+  readonly protectedIds: ReadonlySet<string>;
+  readonly measuredFields: ReadonlySet<string>;
+} {
+  const pkg = revision as Pkg;
+  const money = new Set<string>(
+    pkg.entities.flatMap((e) =>
+      (e.reportSource?.amounts ?? []).map((a) => a.fieldId),
+    ),
+  );
+  const protectedIds = new Set<string>([
+    ...money,
+    ...(pkg.derivedDecimals ?? []).map((d) => d.fieldId),
+    ...(pkg.derivedTotals ?? []).map((d) => d.fieldId),
+    ...(pkg.rollups ?? []).map((d) => d.fieldId),
+    ...(pkg.calculatedDisplayFields ?? []).map((d) => d.fieldId),
+    ...pkg.stateMachines.map((m) => m.stateField.fieldId),
+    ...(pkg.documentTaxes ?? []).flatMap((t) =>
+      Object.values(t).filter((v): v is string => typeof v === 'string'),
+    ),
+    ...(pkg.openItems ?? []).flatMap((i) => [
+      i.subtotalFieldId,
+      i.totalFieldId,
+      i.balanceFieldId,
+      i.appliedFieldId,
+      i.lines?.amountFieldId ?? '',
+    ]),
+  ]);
+  // A stored decimal in a measured entry carries a base unit that is not
+  // encoded by its field type. A numeric copy or scale cannot preserve it.
+  const measuredFields = new Set(
+    quantityEntries(pkg).flatMap((entry) => [
+      entry.fieldId,
+      entry.enteredFieldId,
+      entry.enteredCodeId,
+      ...quantityOutputs(entry),
+    ]),
+  );
+  return { money, protectedIds, measuredFields };
+}
+
 function bind(pkg: Pkg, fill: LineFill) {
   function refuse(reason: string): never {
     throw new LineFillRefusal('lineFill.' + reason);
@@ -155,39 +205,7 @@ function bind(pkg: Pkg, fill: LineFill) {
     )
   )
     refuse('frozenState');
-  const money = new Set<string>(
-    pkg.entities.flatMap((e) =>
-      (e.reportSource?.amounts ?? []).map((a) => a.fieldId),
-    ),
-  );
-  const protectedIds = new Set<string>([
-    ...money,
-    ...(pkg.derivedDecimals ?? []).map((d) => d.fieldId),
-    ...(pkg.derivedTotals ?? []).map((d) => d.fieldId),
-    ...(pkg.rollups ?? []).map((d) => d.fieldId),
-    ...(pkg.calculatedDisplayFields ?? []).map((d) => d.fieldId),
-    ...pkg.stateMachines.map((m) => m.stateField.fieldId),
-    ...(pkg.documentTaxes ?? []).flatMap((t) =>
-      Object.values(t).filter((v): v is string => typeof v === 'string'),
-    ),
-    ...(pkg.openItems ?? []).flatMap((i) => [
-      i.subtotalFieldId,
-      i.totalFieldId,
-      i.balanceFieldId,
-      i.appliedFieldId,
-      i.lines?.amountFieldId ?? '',
-    ]),
-  ]);
-  // A stored decimal in a measured entry carries a base unit that is not
-  // encoded by its field type. A numeric copy or scale cannot preserve it.
-  const measuredFields = new Set(
-    quantityEntries(pkg).flatMap((entry) => [
-      entry.fieldId,
-      entry.enteredFieldId,
-      entry.enteredCodeId,
-      ...quantityOutputs(entry),
-    ]),
-  );
+  const { money, protectedIds, measuredFields } = lineFillGuardedFields(pkg);
   const scaleUnit = (id: string, owner: string) => {
     if (measuredFields.has(id)) refuse('measuredScaleOperand');
     const operand = field(id, owner);

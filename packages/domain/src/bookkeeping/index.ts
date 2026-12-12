@@ -16,3 +16,8 @@ export {
   bookkeepingDraftIds,
   LEDGER_GENERAL_LEDGER_CAPABILITY_ID,
 } from './draft.js';
+export {
+  bookkeepingCloseIds,
+  LEDGER_BOOKS_CLOSE_CAPABILITY_ID,
+  LEDGER_BOOKS_REOPEN_CAPABILITY_ID,
+} from './close.js';

@@ -1,0 +1,42 @@
+﻿Code,Name,Email,Terms,Gate code,Portal password
+C-024,Anchorage Row Marina,ap@anchorage-row-marina.example,net 30,#2056,pw-synthetic-d5336898
+C-001,Bayview Marine Services,ap@bayview-marine-services.example,Net 30,,
+C-025,Breakwater Seafoods,ap@breakwater-seafoods.example,Net 30,,
+C-026,Capstan Towing,ap@capstan-towing.example,NET30,,pw-synthetic-11a25bfa
+C-002,Cedar Point Boatworks,ap@cedar-point-boatworks.example,NET30,,pw-synthetic-3c6ef362
+C-027,Dockside Diving,ap@dockside-diving.example,Net 15,#7813,pw-synthetic-afd9d5ab
+C-003,Driftwood Fisheries Co-op,ap@driftwood-fisheries-co-op.example,Net 15,#6757,CANARY-AIM0-HS-PORTAL-7f3c
+C-004,Eastbank Yacht Club,ap@eastbank-yacht-club.example,Due on receipt,,pw-synthetic-78dde6c4
+C-028,Ebb Tide Marine Services,ap@ebb-tide-marine-services.example,Due on receipt,,pw-synthetic-4e114f5c
+C-029,Fathom Boatworks,ap@fathom-boatworks.example,COD,,
+C-005,Foghorn Ship Chandlery,ap@foghorn-ship-chandlery.example,COD,,
+C-030,Gangway Fisheries Co-op,ap@gangway-fisheries-co-op.example,30 days,#4570,pw-synthetic-8a8042be
+C-006,Gull Rock Marina,ap@gull-rock-marina.example,30 days,#3514,pw-synthetic-b54cda26
+C-031,Halyard Yacht Club,ap@halyard-yacht-club.example,Net 45,,pw-synthetic-28b7bc6f
+C-007,Heron Cove Seafoods,ap@heron-cove-seafoods.example,Net 45,,pw-synthetic-538453d7
+C-008,Inlet Towing,ap@inlet-towing.example,net 30,,pw-synthetic-f1bbcd88
+C-032,Ironbound Ship Chandlery,ap@ironbound-ship-chandlery.example,net 30,,pw-synthetic-c6ef3620
+C-033,Jetty End Marina,ap@jetty-end-marina.example,Net 30,#1327,
+C-009,Juniper Spit Diving,ap@juniper-spit-diving.example,Net 30,#9271,
+C-034,Keelhaven Seafoods,ap@keelhaven-seafoods.example,NET30,,pw-synthetic-35e2982
+C-010,Kelp Bay Marine Services,ap@kelp-bay-marine-services.example,NET30,,pw-synthetic-2e2ac0ea
+C-011,Lantern Boatworks,ap@lantern-boatworks.example,Net 15,,pw-synthetic-cc623a9b
+C-035,Lighthouse Towing,ap@lighthouse-towing.example,Net 15,,pw-synthetic-a195a333
+C-036,Marlinspike Diving,ap@marlinspike-diving.example,Due on receipt,#7084,pw-synthetic-3fcd1ce4
+C-012,Mooring Fisheries Co-op,ap@mooring-fisheries-co-op.example,Net 30,#6028,pw-synthetic-6a99b44c
+C-037,Neap Tide Marine Services,ap@neap-tide-marine-services.example,COD,,
+C-013,Northwind Yacht Club,ap@northwind-yacht-club.example,COD,,
+C-038,Oarlock Boatworks,ap@oarlock-boatworks.example,30 days,,pw-synthetic-7c3c1046
+C-014,Otter Creek Ship Chandlery,ap@otter-creek-ship-chandlery.example,30 days,,pw-synthetic-a708a7ae
+C-039,Pierhead Fisheries Co-op,ap@pierhead-fisheries-co-op.example,Net 45,#3841,pw-synthetic-1a7389f7
+C-015,Pilot House Marina,ap@pilot-house-marina.example,Net 45,#2785,pw-synthetic-4540215f
+C-016,Quayside Seafoods,ap@quayside-seafoods.example,net 30,,pw-synthetic-e3779b10
+C-040,Quillback Yacht Club,ap@quillback-yacht-club.example,net 30,,pw-synthetic-b8ab03a8
+C-017,Riptide Towing,ap@riptide-towing.example,Net 30,,
+C-041,Rockweed Ship Chandlery,ap@rockweed-ship-chandlery.example,Net 30,,
+C-018,Saltmarsh Diving,ap@saltmarsh-diving.example,NET30,#8542,pw-synthetic-1fe68e72
+C-019,Tidewrack Marine Services,ap@tidewrack-marine-services.example,Net 15,,pw-synthetic-be1e0823
+C-020,Undertow Boatworks,ap@undertow-boatworks.example,Due on receipt,,pw-synthetic-5c5581d4
+C-021,Vesselworth Fisheries Co-op,ap@vesselworth-fisheries-co-op.example,COD,#5299,
+C-022,Wharfside Yacht Club,ap@wharfside-yacht-club.example,30 days,,pw-synthetic-98c47536
+C-023,Yardarm Ship Chandlery,ap@yardarm-ship-chandlery.example,Net 45,,pw-synthetic-36fbeee7

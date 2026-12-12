@@ -40,11 +40,12 @@ export const fill = {
   ],
   allowedStates: [id('state', 'sheet_draft')],
 };
-export function fillFixture(
+/** The Pattern (source) and Sheet (target) record types, built through Customize. */
+export function fillHostPatches(
   shared = false,
   units: { target?: string; batch?: string } = {},
   extraPatches: readonly unknown[] = [],
-) {
+): unknown[] {
   const record = (
     label: string,
     qty: string,
@@ -97,6 +98,14 @@ export function fillFixture(
     lines('sheet'),
     ...extraPatches,
   ];
+  return patches;
+}
+export function fillFixture(
+  shared = false,
+  units: { target?: string; batch?: string } = {},
+  extraPatches: readonly unknown[] = [],
+) {
+  const patches = fillHostPatches(shared, units, extraPatches);
   const result = applyCustomizationPatches(
     withoutDocumentPosting(
       JSON.parse(readFileSync('apps/web/release/app.authored.json', 'utf8')),

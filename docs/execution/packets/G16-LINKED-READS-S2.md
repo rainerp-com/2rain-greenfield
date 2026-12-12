@@ -2,7 +2,7 @@
 
 Status: AMENDED (fix round 3 done; full CI rides a train)
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48895631242
-Critical: `release-verification-service.ts` (a header operand bounds no probe). No migration; rung 113 (TRAIN-10; was 109); no stops. Base
+Critical: `release-verification-service.ts` (a header operand bounds no probe). No migration; rung 114 (TRAIN-10; was 109); no stops. Base
 `origin/packet/TRAIN-3` `5ea65f0fd`. Design note (as built); design read GO (am. 1-15). Review findings 1-7 closed ("fix N"); round 2 items 1, 4, 5 ("r2"); round 3 item 1 ("r3").
 
 ## Claims

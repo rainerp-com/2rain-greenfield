@@ -1,4 +1,4 @@
-// postgres-suite: postgres-64 (estimate 90 s)
+// postgres-suite: postgres-81 (estimate 90 s)
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -499,7 +499,7 @@ test(
             'TRAIN-10: the merged writer keeps ME-3a, INV-BOOKS-RECEIVE, REVERSE-1 and OO-1',
             async () => {
               // Writer order ME-3a (0145) -> INV-BOOKS-RECEIVE (0146) ->
-              // REVERSE-1 (0150) -> OO-1 (0151): each re-cut from the one
+              // REVERSE-1 (0154) -> OO-1 (0155): each re-cut from the one
               // before. One transaction through the live writer exercises all
               // four: a scheduled reversal mirrors the three-kind journal with
               // its stored dimension sets (ME-3a) and a digest from

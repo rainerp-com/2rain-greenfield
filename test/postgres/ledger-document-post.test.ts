@@ -12,6 +12,7 @@ import {
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { submitSurfaceRuntimeIntent } from '../../apps/web/src/surface-runtime.js';
 import { LEDGER_REFUSAL_SENTENCES } from '../../apps/web/src/ledger-refusals.js';
+import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -1037,7 +1038,8 @@ test(
               )
             ).rows;
           const closeThrough = (day: string | null) =>
-            pool.query(
+            setClosedThroughAsOwner(
+              pool,
               'UPDATE platform.ledger_companies SET closed_through = $4 WHERE (tenant_id, environment_id, company_id) = ($1,$2,$3)',
               [tenant, environment, COMPANY, day],
             );

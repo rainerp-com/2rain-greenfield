@@ -358,7 +358,8 @@ const STEPS: readonly Step[] = [
     build: () => ({ kind: 'addRatePlanVersion', schemaVersion: 'v6', ratePlan: { ...freightPlan, slots: freightPlan.slots.slice(0, 2) } }) },
   { id: 'L12 rate sheet with a per-mile meter and a fuel surcharge on it (plan structure)', kind: 'addRatePlanVersion', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'addRatePlanVersion', schemaVersion: 'v6', ratePlan: freightPlanWithMiles }) },
-  { id: 'L14 bill the per-mile meter from the trip odometer on the shipment (a meter source on the binding)', kind: 'bindRatePlan (miles plan)', drafter: false, expect: 'invalid', text: 'source.kind: Invalid discriminator value. Expected \'agreedInterval\' | \'bookingPossession\'', keep: false,
+  // TRAIN-6 re-record (CUSTOMIZE-FORMS-1/2): the drafter now covers bindRatePlan; this variant is not offered (registered only).
+  { id: 'L14 bill the per-mile meter from the trip odometer on the shipment (a meter source on the binding)', kind: 'bindRatePlan (miles plan)', drafter: false, registered: true, expect: 'invalid', text: 'source.kind: Invalid discriminator value. Expected \'agreedInterval\' | \'bookingPossession\'', keep: false,
     build: () => bindShipment('freight-miles', { source: { kind: 'periodMeter', streamId: 'odometer', unit: 'mile', openingReadingFieldId: fld('trip_start_odometer'), closingReadingFieldId: fld('trip_end_odometer') } }) },
   { id: 'L15 price per stop and per zone pair / weight break (a lookup table)', kind: 'none exists', drafter: false, expect: 'unsupported',
     text: 'This version does not support patch kind "addRateTable".',
@@ -511,7 +512,8 @@ const STEPS: readonly Step[] = [
     build: () => ({ ...linkBase, definitionId: `${NS}:customer_link.custom_receiver_sign`, purpose: { kind: 'sign', ...linkPurpose, fieldId: fld('shipment_receiver_signature'), position: 1 } }) },
   { id: 'L45 a stop cannot be Completed without proof of delivery (a rule on the Complete move; typed in full, not offered by the screen)', kind: 'addValidation (on the Complete move)', drafter: false, registered: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => guard('stop_pod_guard', 'stop', ['custom_stop_action_complete'], [fld('stop_pod')], 'Add proof of delivery before completing the stop.', required(fld('stop_pod'))) },
-  { id: 'L46 completing the last stop also marks the shipment Delivered (a linked move)', kind: 'addLinkedStep (lifecycle move)', drafter: false, expect: 'accepted', text: '', keep: false, compile: 'A linked step does Hand over or Return on a unit or pool booking of the linked record type.',
+  // TRAIN-6 re-record (CUSTOMIZE-FORMS-1/2): the drafter now covers addLinkedStep; this variant is not offered (registered only).
+  { id: 'L46 completing the last stop also marks the shipment Delivered (a linked move)', kind: 'addLinkedStep (lifecycle move)', drafter: false, registered: true, expect: 'accepted', text: '', keep: false, compile: 'A linked step does Hand over or Return on a unit or pool booking of the linked record type.',
     build: () => ({ kind: 'addLinkedStep', entity: ent('stop'), action: 'Complete', link: rel('stop_shipment'), operation: `${NS}:operation.custom_shipment_action_deliver` }) },
   { id: 'L47 customer is told at each status change, per message type (e-mail / text)', kind: 'none exists', drafter: false, expect: 'unsupported',
     text: 'This version does not support patch kind "declareCustomerMessage".',
@@ -547,9 +549,11 @@ const STEPS: readonly Step[] = [
   { id: 'L55 warn the shop when the odometer passes the next due km (threshold trigger)', kind: 'none exists', drafter: false, expect: 'unsupported',
     text: 'This version does not support patch kind "declareDueTrigger".',
     build: () => ({ kind: 'declareDueTrigger', entity: ent('maintenance_plan') }) },
-  { id: 'L56 completing the shop order puts the truck back to Ready (a linked lifecycle move)', kind: 'addLinkedStep (truck move)', drafter: false, expect: 'accepted', text: '', keep: false, compile: 'A linked step does Hand over or Return on a unit or pool booking of the linked record type.',
+  // TRAIN-6 re-record (CUSTOMIZE-FORMS-1/2): the drafter now covers addLinkedStep; this variant is not offered (registered only).
+  { id: 'L56 completing the shop order puts the truck back to Ready (a linked lifecycle move)', kind: 'addLinkedStep (truck move)', drafter: false, registered: true, expect: 'accepted', text: '', keep: false, compile: 'A linked step does Hand over or Return on a unit or pool booking of the linked record type.',
     build: () => ({ kind: 'addLinkedStep', entity: ent('shop_order'), action: 'Complete', link: rel('shop_order_truck'), operation: `${NS}:operation.custom_truck_action_ready` }) },
-  { id: 'L57 shop parts taken off stock on a person-confirmed slip (declareLineStock)', kind: 'declareLineStock', drafter: false, expect: 'accepted', text: '', keep: false,
+  // TRAIN-6 re-record (CUSTOMIZE-FORMS-1/2): the drafter now covers declareLineStock.
+  { id: 'L57 shop parts taken off stock on a person-confirmed slip (declareLineStock)', kind: 'declareLineStock', drafter: true, expect: 'accepted', text: '', keep: false,
     build: () => ({ kind: 'declareLineStock', schemaVersion: 'v6', recordType: ent('shop_order'), lines: rel('shop_order_lines_parent'), noun: 'parts', item: rel('shop_order_lines_item'), quantity: fld('shop_order_lines_qty'), location: { on: 'header', link: rel('shop_order_take_from') }, take: { when: 'button' }, costing: 'quantityOnly' }) },
   // ---- 9. Invoicing ---------------------------------------------------------
   { id: 'L58 freight invoice record type, lifecycle, lines, customer link', kind: 'addRecordType + addLineTable + addLink + declareLifecycle', drafter: true, expect: 'accepted', text: '',
@@ -568,14 +572,18 @@ const STEPS: readonly Step[] = [
     build: () => ({ kind: 'declareOpenItemPosting', entity: ent('invoice'), defaultRoleId: 'northstar.ledger:role.revenue', allowedRoleIds: ['northstar.ledger:role.revenue'], lineChoosesAccount: false }) },
   { id: 'L61a invoice links back to the shipment it bills (a link added to the invoice built earlier)', kind: 'addLink', drafter: true, expect: 'accepted', text: '',
     build: () => link('invoice', 'Shipment', ent('shipment')) },
-  { id: 'L61 shipment raises its invoice (create-from, header copied)', kind: 'declareDocumentGeneration (create)', drafter: false, expect: 'accepted', text: '',
+  // TRAIN-6 re-record (CUSTOMIZE-FORMS-1/2): the drafter now covers declareDocumentGeneration.
+  { id: 'L61 shipment raises its invoice (create-from, header copied)', kind: 'declareDocumentGeneration (create)', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise invoice', source: ent('shipment'),
       target: { kind: 'create', entity: ent('invoice'), backLink: rel('invoice_shipment'), header: [{ from: fld('shipment_name'), to: fld('invoice_name') }, { from: rel('shipment_customer'), to: rel('invoice_customer') }, { from: fld('shipment_currency'), to: fld('invoice_currency') }] } }) },
-  { id: 'L13 quote the rate sheet on the shipment and draft its charges onto the invoice (bindRatePlan with drafts; pallets as quantity, pickup to deliver-by as the interval)', kind: 'bindRatePlan', drafter: false, expect: 'accepted', text: '', compile: 'compiled',
+  // TRAIN-6 re-record (CUSTOMIZE-FORMS-1/2): the drafter now covers bindRatePlan.
+  { id: 'L13 quote the rate sheet on the shipment and draft its charges onto the invoice (bindRatePlan with drafts; pallets as quantity, pickup to deliver-by as the interval)', kind: 'bindRatePlan', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => bindShipment('freight-rates', { drafts: { documentType: ent('invoice') } }) },
-  { id: 'L13b a second plan on the same shipment (the per-mile sheet beside the per-pallet sheet)', kind: 'bindRatePlan', drafter: false, expect: 'refused', text: 'CUSTOMIZE_BILLING_BINDING_INVALID: Shipment already bills under rate plan freight-rates. Changing a binding is not available yet.', keep: false,
+  // TRAIN-6 re-record (CUSTOMIZE-FORMS-1/2): the drafter now covers bindRatePlan; a second plan is not offered (registered only).
+  { id: 'L13b a second plan on the same shipment (the per-mile sheet beside the per-pallet sheet)', kind: 'bindRatePlan', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_BILLING_BINDING_INVALID: Shipment already bills under rate plan freight-rates. Changing a binding is not available yet.', keep: false,
     build: () => bindShipment('freight-miles') },
-  { id: 'L62 the shipment lines (pieces, accessorials) billed onto an open invoice (bill)', kind: 'declareDocumentGeneration (bill)', drafter: false, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Billing lines onto an invoice is not available yet; a later version adds it.',
+  // TRAIN-6 re-record (CUSTOMIZE-FORMS-1/2): the drafter now covers declareDocumentGeneration; this variant is not offered (registered only).
+  { id: 'L62 the shipment lines (pieces, accessorials) billed onto an open invoice (bill)', kind: 'declareDocumentGeneration (bill)', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Billing lines onto an invoice is not available yet; a later version adds it.',
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Bill accessorials', source: ent('shipment'),
       target: { kind: 'bill', document: ent('invoice'), counterparty: rel('shipment_customer'), currency: { code: 'CAD' },
         lines: { kind: 'relation', relation: rel('shipment_accessorials_parent'), amount: fld('shipment_accessorials_amount') }, earned: { kind: 'pressDay' } } }) },
@@ -599,7 +607,8 @@ const STEPS: readonly Step[] = [
       { kind: 'addLineTable', entity: ent('supply_contract'), label: 'Lines', fields: [{ label: 'Item', type: 'text' }, { label: 'Quantity', type: 'decimal', scale: 2 }, { label: 'Agreed price', ...money }] },
       { kind: 'addLink', entity: ent('supply_contract_lines'), label: 'Item', target: `${NS}:entity.item`, required: false },
     ] }) },
-  { id: 'L68 a release against the contract raises a first-party sales order (create-from onto a built-in type)', kind: 'declareDocumentGeneration (create on sales_order)', drafter: false, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a company-owned record type you built as the record to create.', keep: false,
+  // TRAIN-6 re-record (CUSTOMIZE-FORMS-1/2): the drafter now covers declareDocumentGeneration; this variant is not offered (registered only).
+  { id: 'L68 a release against the contract raises a first-party sales order (create-from onto a built-in type)', kind: 'declareDocumentGeneration (create on sales_order)', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Choose a company-owned record type you built as the record to create.', keep: false,
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Release to sales order', source: ent('supply_contract'),
       target: { kind: 'create', entity: `${NS}:entity.sales_order`, backLink: rel('supply_contract_sales_order'), header: [{ from: rel('supply_contract_party'), to: `${NS}:relation.sales_order_customer` }] } }) },
   { id: 'L69 sales order (walk-in sale) carries the shipment it came with', kind: 'addLink (sales_order)', drafter: true, expect: 'unsupported', text: 'A link can be added when a record type is first created, or later to a record type or line table you built (optional only); links on built-in record types are not supported yet',

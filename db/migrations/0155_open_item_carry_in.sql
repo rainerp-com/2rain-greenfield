@@ -8,7 +8,7 @@
 --
 -- Function changes, each the minimum:
 -- 1. platform.open_item_carry_in: new; the only caller that writes reason `openItem.carryIn`.
--- 2. ledger_write_entry (0150; TRAIN-10 re-cut it from REVERSE-1's body, which carries ME-3a
+-- 2. ledger_write_entry (0154; TRAIN-10 re-cut it from REVERSE-1's body, which carries ME-3a
 --    and INV-BOOKS-RECEIVE, keeping each change): an opening entry is dated exactly C and refuses once
 --    the company's cut-over is sealed; an opening line may touch a control account
 --    only for a carry-in or its pre-seal void, receivable<->customer or
@@ -16,7 +16,7 @@
 -- 3. open_item_post (0102, void path): a carried item's void mirrors its carry-in
 --    entry; before the seal as an opening entry dated C (`openItem.carryInVoid`),
 --    after it as the ordinary posting mirror dated the commit day.
--- 4. open_item_verify_post (0149): a carry-in grant needs its disposition; an end is
+-- 4. open_item_verify_post (0153): a carry-in grant needs its disposition; an end is
 --    posted when its issue or its carry-in posted; ends that differ refuse by the
 --    new name `openItemPost.carryInRequired` (was `unpostedEnd`; the one rename).
 -- The seal itself (setting cutover_sealed_at) is OO-3's; nothing here sets it.
@@ -621,7 +621,7 @@ DECLARE
   IF NOT FOUND THEN RAISE EXCEPTION 'ledger.unknownCurrency'; END IF;
   IF (item->>'scale')::int > minor OR outstanding <> trunc(outstanding,minor) THEN RAISE EXCEPTION 'openItemPost.scaleExceedsCurrency'; END IF;
   minor_amount := north_star_internal.ledger_minor_units(outstanding,minor);
-  -- Control from direction, side from side (the plan's rule, 0149); counter is always opening balance equity.
+  -- Control from direction, side from side (the plan's rule, 0153); counter is always opening balance equity.
   payable := item->>'direction' = 'payable';
   control_role := CASE WHEN payable THEN 'northstar.ledger:role.payable' ELSE 'northstar.ledger:role.receivable' END;
   control := CASE item->>'side' WHEN 'debit' THEN 'D' WHEN 'credit' THEN 'C' END;

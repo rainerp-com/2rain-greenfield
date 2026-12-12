@@ -1,0 +1,7 @@
+RO #,Date in,Acct,Equipment,Complaint,Labour hrs,Parts,Status,Customer signature
+RO-8801,10/02/2026,,T-111,Boom drifts down under load,6.5,412.80,Waiting parts,
+RO-8802,10/14/2026,10025,Customer's own: Brookmere pump BX20,Will not start,1.0,18.40,Done - not picked up,J. Corriveau
+RO-8803,10/19/2026,,T-130,Drum bearing noise,2.0,64.15,In progress,
+RO-8804,10/22/2026,10027,Customer's own: post driver,Cracked handle weld,0.5,0.00,In progress,R. Blackcomb
+RO-8803,10/19/2026,,T-130,Drum bearing noise,2.0,64.15,In progress,
+RO-8805,10/27/2026,,T-150,Impeller worn,1.5,96.00,Waiting parts,
