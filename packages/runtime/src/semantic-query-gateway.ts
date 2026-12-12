@@ -1610,6 +1610,7 @@ export class SemanticQueryGateway {
                 }
               : null,
             this.policyNarrowing !== undefined && this.policyNarrowing !== null,
+            legalEntityReadScope?.legalEntityIds,
             this.observePredicateReceipt,
           )
         : undefined;
@@ -2083,23 +2084,61 @@ async function authorizeRollups(
     readonly parameterId: string;
   } | null,
   narrowed: boolean,
+  companies: readonly string[] | undefined,
   observePredicateReceipt:
     ((receipt: PredicateKernelReceipt) => void) | undefined,
 ): Promise<AuthorizedRollups | undefined> {
   if (!definition.rollups?.length) return undefined;
   const authorized: string[] = [];
   const withheld: string[] = [];
+  // The clocked-time query is a registered get, not a list. Its SQL
+  // checks the runtime principal, but only this policy also carries a
+  // workflow approver's activation-time and live grants.
+  const mayReadTime = async (total: CompiledRollup) => {
+    const time = registeredQueryFromPinnedView(view, total.lineQueryId);
+    if (
+      !companies?.length ||
+      !time?.legalEntityScope ||
+      time.lifecycle !== 'active' ||
+      time.queryType !== 'get' ||
+      time.readModel?.capability.targetId !== TIME_ENTRIES_READ_CAPABILITY ||
+      time.sourceEntityId !== total.lineEntityId ||
+      time.permissionId !== total.timePermissionId
+    )
+      return false;
+    for (const company of companies) {
+      const decision = await authorizeCurrentPolicy(
+        currentPolicy,
+        view,
+        time.permissionId,
+        {
+          kind: 'registeredSemanticDependentReadPolicyInput',
+          queryId: time.queryId,
+          requestId: view.requestId,
+          schemaVersion: QUERY_POLICY_INPUT_VERSION,
+          arguments: {
+            legalEntityId: company,
+            [time.legalEntityScope.operand.parameterId]: company,
+          },
+        },
+      );
+      if (
+        decision.decision !== 'ALLOW' ||
+        decision.policyVersion !== view.entryPolicyVersion
+      )
+        return false;
+    }
+    return true;
+  };
   for (const rollup of definition.rollups) {
     if (narrowed) {
       withheld.push(rollup.fieldId);
       continue;
     }
-    // TIME-TOTALS-1: clocked time is decided in SQL, per record in its own
-    // company, under the Time list's pinned read permission; a record whose
-    // time is withheld withholds the total ("Hidden"), never a part of it.
-    // The record itself was read under this get.
     if (rollup.source === 'timeEntries') {
-      authorized.push(rollup.fieldId);
+      ((await mayReadTime(rollup)) ? authorized : withheld).push(
+        rollup.fieldId,
+      );
       continue;
     }
     const read = await authorizeDependentRead(
@@ -2126,8 +2165,9 @@ async function authorizeRollups(
     // ROLLUPS-S1: a total of totals also reads the inner total's own
     // children; withheld unless that list is readable too, never partial.
     const inner = rollup.aggregandTotal;
-    // TIME-TOTALS-1: an inner clocked-time total is decided in SQL per child.
-    if (allowed && inner && inner.source !== 'timeEntries') {
+    if (allowed && inner?.source === 'timeEntries') {
+      allowed = await mayReadTime(inner);
+    } else if (allowed && inner) {
       const innerRead = await authorizeDependentRead(
         currentPolicy,
         view,

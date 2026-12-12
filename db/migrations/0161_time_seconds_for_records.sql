@@ -26,7 +26,12 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp S
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   p uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid; BEGIN
   IF p IS NULL OR r IS NULL OR permission IS NULL OR entity IS NULL OR records IS NULL OR companies IS NULL OR counted IS NULL
-    OR cardinality(records) <> cardinality(companies) OR cardinality(records) <> cardinality(counted) OR cardinality(records) > 100000 THEN RETURN; END IF;
+    OR cardinality(records) <> cardinality(companies) OR cardinality(records) <> cardinality(counted) THEN RETURN; END IF;
+  -- A full roll-up has 100,000 children and one uncounted permission
+  -- check for its parent. The extra slot cannot add another child.
+  IF cardinality(records) > 100001 OR
+    (cardinality(records) = 100001 AND counted[array_upper(counted,1)] IS DISTINCT FROM false)
+    THEN RETURN; END IF;
   -- The release pins time rules only when it declares a time block.
   IF north_star_internal.booking_projection(t,e,r,'storageTargetPayload')->'timeClockRules' IS NULL THEN RETURN; END IF;
   RETURN QUERY

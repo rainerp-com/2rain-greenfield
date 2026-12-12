@@ -352,6 +352,7 @@ import {
   isCurrentPolicyVersion,
 } from './current-policy.js';
 import {
+  withReadSnapshot,
   withTrustedRequestRead,
   withTrustedRequestTransaction,
   type ReadSnapshotHandle,
@@ -1121,6 +1122,29 @@ export class PostgresModuleRuntimeInterpreter
     request:
       SemanticAggregateQueryExecutionRequest | SemanticQueryExecutionRequest,
   ): Promise<SemanticAggregateResultEnvelope | SemanticQueryResultEnvelope> {
+    // Clocked totals require more than one statement: the parent membership
+    // and each count/sum must observe the same set of ended entries. Reuse
+    // an enclosing page snapshot, or open one for a standalone get.
+    const clocked =
+      request.definition.queryType === 'get' &&
+      request.definition.rollups?.some(
+        (total) =>
+          total.source === 'timeEntries' ||
+          total.aggregandTotal?.source === 'timeEntries',
+      );
+    return clocked
+      ? withReadSnapshot(this.pool, () => this.#queryInContext(request, true), {
+          joinExisting: true,
+          retry: false,
+        })
+      : this.#queryInContext(request, false);
+  }
+
+  async #queryInContext(
+    request:
+      SemanticAggregateQueryExecutionRequest | SemanticQueryExecutionRequest,
+    clocked: boolean,
+  ): Promise<SemanticAggregateResultEnvelope | SemanticQueryResultEnvelope> {
     try {
       // A company-scoped aggregate keeps a cached anchor (an advisory lock
       // and an insert), so it is no pure read: it never joins a page's read
@@ -1318,6 +1342,20 @@ export class PostgresModuleRuntimeInterpreter
         this.pool,
         request.context,
         async (client, snapshot) => {
+          if (
+            clocked &&
+            (!snapshot ||
+              // The candidate verifier issues a synthetic policy. As in
+              // assertScopePolicyCurrent, only this provider's live policy
+              // version identifies a PostgreSQL epoch.
+              (isCurrentPolicyVersion(request.view.entryPolicyVersion) &&
+                currentPolicyVersionOf(snapshot.policyVersion) !==
+                  request.view.entryPolicyVersion))
+          )
+            throw failure(
+              'MODULE_READ_SCOPE_POLICY_CHANGED',
+              'Clocked totals require the authorized snapshot.',
+            );
           const storage = await this.#loadPinnedStorageTarget(client, request);
           if (snapshot) return { storage };
           if ('companyListScope' in request && request.companyListScope)

@@ -17,7 +17,14 @@ import {
   renderCompositionFields,
 } from '../../apps/web/src/surface-composition.js';
 import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
-import { withTrustedRequestRead } from '../../packages/postgres-provider/src/request-context.js';
+import { canonicalize } from '../../packages/canonical-model/src/index.js';
+import { PostgresCurrentPolicyGateway } from '../../packages/postgres-provider/src/current-policy.js';
+import { PostgresWorkflowGateway } from '../../packages/postgres-provider/src/workflow-gateway.js';
+import type { WorkflowRunPin } from '../../packages/postgres-provider/src/workflow-execution.js';
+import {
+  detachedFromReadSnapshot,
+  withTrustedRequestRead,
+} from '../../packages/postgres-provider/src/request-context.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
@@ -196,6 +203,64 @@ async function withoutTimeRead(w: TimeWorld, who: TimeWorld['ben']) {
   };
 }
 
+test('a delegated get reads hours and entry count from a single snapshot', async (t) => {
+  const query = pg.Client.prototype.query;
+  let reads = 0;
+  let barrier: (() => Promise<void>) | undefined;
+  // Install before world opens its connections. The request meter binds
+  // each client’s query method at connect, and later tests reuse that pool.
+  t.mock.method(
+    pg.Client.prototype,
+    'query',
+    function (this: pg.Client, ...args: unknown[]) {
+      const result = Reflect.apply(query, this, args);
+      if (
+        !barrier ||
+        typeof args[0] !== 'string' ||
+        !args[0].includes('FROM platform.time_seconds_for_records(')
+      )
+        return result;
+      return (result as Promise<pg.QueryResult>).then(async (rows) => {
+        if (++reads === 1) await barrier!();
+        return rows;
+      });
+    },
+  );
+  const { w, at } = await world();
+  const ro = await order(w, 'RO-SNAPSHOT');
+  const ai = w.world.runtime.aiEmployees;
+  const owner = headers('manager');
+  const person = headers('buyer');
+  const agent = await ai.create(owner, 'Sam');
+  await ai.assignRole(owner, agent, 'local-demo-manager', null);
+  const employee = await ai.open(person, agent, COMPANY);
+  try {
+    // Park the reader after the first total has returned. Commit the other
+    // writer's 30 minutes before allowing the second SQL statement.
+    barrier = () => detachedFromReadSnapshot(() => clocked(w, at, ro, 30));
+    const get = () =>
+      employee.entry.run(person, async (view) => {
+        const result = await w.world.runtime.queryGateway.invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: GET(REPAIR),
+          arguments: { recordId: ro, [GET_SCOPE(REPAIR)]: COMPANY },
+        });
+        const values = result.records[0]!.values;
+        return [values[ORDER_HOURS], values[ORDER_ENTRIES]];
+      });
+    assert.deepEqual(
+      await get(),
+      ['0.0', '0'],
+      'one get mixed hours and entries across a clock-out',
+    );
+    assert.ok(reads >= 2);
+    assert.deepEqual(await get(), ['0.5', '1']);
+  } finally {
+    barrier = undefined;
+    await employee.end();
+  }
+});
+
 test('C-F4b / C-F4d: a record shows the hours of its ended entries, seconds summed and rounded once; an open clock is not counted', async () => {
   const { w, at } = await world();
   const ro = await order(w, 'RO-HOURS');
@@ -243,12 +308,28 @@ test('C-F4d: a job adds its repair orders’ clocked seconds and rounds once; it
   assert.equal(empty.values[JOB_HOURS], '0.0');
 });
 
-test('C-F4c: a reader without the Time list permission sees the record, and its hours and the job’s are Hidden, never 0', async () => {
+test('C-F4c: a reader without the Time list permission sees the record, and its hours and the job’s are Hidden, never 0', async (t) => {
   const { w, at } = await world();
   const j = await job(w, 'JOB-HIDDEN', '4');
   const ro = await order(w, 'RO-HIDDEN', j);
   await clocked(w, at, ro, 30);
   const empty = await job(w, 'JOB-EMPTY-HIDDEN');
+  // Deliberately let the outer policy through to exercise the independent
+  // SQL withholding controls. The workflow case below tests that policy.
+  const authorize = PostgresCurrentPolicyGateway.prototype.authorize;
+  t.mock.method(
+    PostgresCurrentPolicyGateway.prototype,
+    'authorize',
+    async function (
+      this: PostgresCurrentPolicyGateway,
+      request: Parameters<typeof authorize>[0],
+    ) {
+      const result = await authorize.call(this, request);
+      return request.permissionId === ENTRIES_PERMISSION(REPAIR)
+        ? { ...result, decision: 'ALLOW' }
+        : result;
+    },
+  );
   const restore = await withoutTimeRead(w, w.ben);
   try {
     const shown = await read(w, 'buyer', REPAIR, ro);
@@ -301,10 +382,38 @@ test('delegated time totals honor the requesting person and issuance company', a
       assert.equal(result.records[0]?.recordId, recordId);
       return result.records[0]!;
     });
+  // Both principals have an unrestricted grant. Calling the actual reader
+  // below the gateway isolates the issuance's own company boundary.
+  const seconds = (company: string) =>
+    employee.entry.run(person, (view) =>
+      withTrustedRequestRead(
+        w.runtimePool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) =>
+          (
+            await client.query<{ seconds: string }>(
+              'SELECT seconds::text FROM platform.time_seconds_for_records($1,$2,$3,$4,$5,$6)',
+              [
+                view.release.releaseId,
+                ENTRIES_PERMISSION(REPAIR),
+                NS + ':entity.' + REPAIR,
+                [ro],
+                [company],
+                [true],
+              ],
+            )
+          ).rows,
+      ),
+    );
   try {
     assert.equal((await delegated(REPAIR, ro)).values[ORDER_HOURS], '0.5');
     const restore = await withoutTimeRead(w, w.ben);
     try {
+      assert.deepEqual(
+        await seconds(COMPANY),
+        [],
+        'an employee showed hours the person could not see',
+      );
       const direct = await delegated(REPAIR, ro);
       assert.ok(
         direct.withheldFieldIds?.includes(ORDER_HOURS),
@@ -320,29 +429,6 @@ test('delegated time totals honor the requesting person and issuance company', a
       await restore();
     }
     assert.equal((await delegated(JOB, j)).values[JOB_HOURS], '0.5');
-    // Both principals have an unrestricted grant. Calling the actual reader
-    // below the gateway isolates the issuance's own company boundary.
-    const seconds = (company: string) =>
-      employee.entry.run(person, (view) =>
-        withTrustedRequestRead(
-          w.runtimePool,
-          trustedContextForRequestRuntimeView(view),
-          async (client) =>
-            (
-              await client.query<{ seconds: string }>(
-                'SELECT seconds::text FROM platform.time_seconds_for_records($1,$2,$3,$4,$5,$6)',
-                [
-                  view.release.releaseId,
-                  ENTRIES_PERMISSION(REPAIR),
-                  NS + ':entity.' + REPAIR,
-                  [ro],
-                  [company],
-                  [true],
-                ],
-              )
-            ).rows,
-        ),
-      );
     assert.deepEqual(await seconds(COMPANY), [{ seconds: '1800' }]);
     assert.deepEqual(
       await seconds(w.companyB),
@@ -352,6 +438,168 @@ test('delegated time totals honor the requesting person and issuance company', a
   } finally {
     await employee.end();
   }
+});
+
+test('a full time roll-up admits 100000 children plus its uncounted parent', async () => {
+  const { w } = await world();
+  // Use repeated children to exercise the SQL array limit independently
+  // of record construction. Grouping returns the child and the parent.
+  await w.asRuntime('manager', async (client, view) => {
+    const count = async (includeParent: boolean) =>
+      (
+        await client.query<{ n: number }>(
+          `SELECT count(*)::integer AS n FROM platform.time_seconds_for_records(
+          $1,$2,$3,array_fill($4::uuid, ARRAY[100000]) || $5::uuid,
+          array_fill($6::uuid, ARRAY[100001]),array_fill(true, ARRAY[100000]) || $7::boolean)`,
+          [
+            view.release.releaseId,
+            ENTRIES_PERMISSION(REPAIR),
+            NS + ':entity.' + REPAIR,
+            randomUUID(),
+            randomUUID(),
+            COMPANY,
+            includeParent,
+          ],
+        )
+      ).rows[0]!.n;
+    assert.equal(
+      await count(false),
+      2,
+      'the parent displaced the last allowed child',
+    );
+    assert.equal(
+      await count(true),
+      0,
+      'the extra slot counted an additional child',
+    );
+  });
+});
+
+test('workflow result excludes clocked totals denied at activation or revoked later', async () => {
+  const { w, at } = await world();
+  const j = await job(w, 'JOB-WORKFLOW', '2');
+  const ro = await order(w, 'RO-WORKFLOW', j);
+  await clocked(w, at, ro, 30);
+  const gateway = new PostgresWorkflowGateway(w.runtimePool, [], null);
+  const who = {
+    tenantId: w.tenant,
+    environmentId: w.environment,
+    principalId: w.ana.principal,
+  };
+  const view = await gateway.loadView(who);
+  const grants = (
+    await w.admin.query<{
+      permission_id: string;
+      resource_id: string;
+      legal_entity_id: string | null;
+      role_id: string;
+    }>(
+      `SELECT g.permission_id,g.resource_id,m.legal_entity_id,m.role_id
+     FROM platform.current_policy_permission_grants g
+     JOIN platform.current_policy_memberships m USING (tenant_id,environment_id,role_id)
+     WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$3)
+       AND g.revoked_at IS NULL AND m.revoked_at IS NULL`,
+      [w.tenant, w.environment, w.ben.principal],
+    )
+  ).rows;
+  const pin: WorkflowRunPin = {
+    tenant_id: w.tenant,
+    environment_id: w.environment,
+    trigger_principal_id: w.ben.principal,
+    legal_entity_id: COMPANY,
+    trigger_record_id: ro,
+    record_type: null,
+    event_id: randomUUID(),
+    kind: null,
+    from_state: null,
+    to_state: null,
+    fact_id: null,
+    subject_id: null,
+    run_id: randomUUID(),
+    instance_id: randomUUID(),
+    pointer_id: view.pointer.pointerId,
+    release_id: view.release.releaseId,
+    release_root: view.release.contentHash,
+    initial_fence: String(view.pointer.fence),
+    execution_fence: String(view.pointer.fence),
+    automation_principal_id: w.ana.principal,
+    approver_id: w.ben.principal,
+    grants: { queries: [GET(REPAIR), GET(JOB)], operations: [] },
+    unattended_operations: {},
+    approver_grants: grants.map((g) => [
+      g.permission_id,
+      g.resource_id,
+      g.legal_entity_id,
+      g.role_id,
+    ]),
+  };
+  // The gateway output is the value handed to persistEffectResult. Use its
+  // actual serialized values for both own and nested reads.
+  const values = async (
+    run: WorkflowRunPin,
+    local: string,
+    recordId: string,
+  ) => {
+    const payload = await gateway.dispatch(
+      run,
+      {
+        kind: 'query',
+        id: GET(local),
+        input: { recordId, [GET_SCOPE(local)]: COMPANY },
+      },
+      randomUUID(),
+    );
+    const result = JSON.parse(canonicalize(payload)) as {
+      records: { recordId: string; values: Record<string, unknown> }[];
+    };
+    assert.equal(result.records[0]?.recordId, recordId);
+    return result.records[0]!.values;
+  };
+  const allowed = async () => {
+    assert.equal((await values(pin, REPAIR, ro))[ORDER_HOURS], '0.5');
+    assert.equal((await values(pin, JOB, j))[JOB_HOURS], '0.5');
+  };
+  const denied = async (run: WorkflowRunPin) => {
+    const own = await values(run, REPAIR, ro);
+    assert.equal(
+      Object.hasOwn(own, ORDER_HOURS),
+      false,
+      'workflow received forbidden clocked hours',
+    );
+    assert.equal(Object.hasOwn(own, ORDER_ENTRIES), false);
+    const parent = await values(run, JOB, j);
+    assert.equal(
+      Object.hasOwn(parent, JOB_HOURS),
+      false,
+      'workflow received forbidden child hours',
+    );
+    assert.equal(Object.hasOwn(parent, JOB_PERCENT), false);
+  };
+  await allowed();
+  await denied({
+    ...pin,
+    approver_grants: pin.approver_grants.filter(
+      ([p]) => p !== ENTRIES_PERMISSION(REPAIR),
+    ),
+  });
+  // Revoke only the pinned time grant on the existing role. Changing roles
+  // here would invalidate the workflow's own GET and mask a time leak.
+  const grant = grants.find(
+    (g) => g.permission_id === ENTRIES_PERMISSION(REPAIR),
+  )!;
+  const change = (revoke: boolean) =>
+    w.admin.query(
+      `UPDATE platform.current_policy_permission_grants SET revoked_at=CASE WHEN $5 THEN clock_timestamp() ELSE NULL END
+     WHERE (tenant_id,environment_id,role_id,permission_id)=($1,$2,$3,$4)`,
+      [w.tenant, w.environment, grant.role_id, grant.permission_id, revoke],
+    );
+  assert.equal((await change(true)).rowCount, 1);
+  try {
+    await denied(pin);
+  } finally {
+    await change(false);
+  }
+  await allowed();
 });
 
 test('C-F4a: an entry of another company on the same record is never counted', async () => {
