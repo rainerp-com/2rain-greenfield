@@ -182,6 +182,7 @@ test('staff decision registry', async (t) => {
             ['revoke', ['revoke']],
             ['cardCollection', ['collect']],
             ['cardMerchant', ['enable']],
+            ['connectionActivate', ['activate']],
             ['fixture', ['accept', 'decline']],
             ['fixture-either', ['accept', 'decline']],
             ['fixture-none', ['accept', 'decline']],

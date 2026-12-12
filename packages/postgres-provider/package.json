@@ -13,6 +13,8 @@
     "./time-clock": "./src/time-clock.ts",
     "./work-log": "./src/work-log.ts",
     "./composed-application-runtime": "./src/composed-application-runtime.ts",
+    "./connector-secrets": "./src/connector-secrets.ts",
+    "./connector-transport": "./src/connector-transport.ts",
     "./current-policy": "./src/current-policy.ts",
     "./customization-service": "./src/customization-service.ts",
     "./document-pdf-worker": "./src/document-pdf-worker.mjs",

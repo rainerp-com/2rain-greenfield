@@ -366,6 +366,7 @@ test('sales leads compiled business navigation and fulfillment is registered beh
     'catalog',
     'location',
     'bookkeeping',
+    'integration_hub',
   ]);
   const composed = composedApplicationDefinition() as unknown as Definition & {
     modules: Array<{ label: string; orderKey: number }>;

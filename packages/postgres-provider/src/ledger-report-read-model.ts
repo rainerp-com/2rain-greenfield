@@ -470,7 +470,7 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
       output.notes.push(
         'Company ' + company,
         'Books start ' + meta.booksStart,
-        'Accounting closed through ' + (meta.closedThrough ?? 'open'),
+        'Books closed through ' + (meta.closedThrough ?? 'open'),
         periodBoundaryLabel(
           view.projections.surface.payload,
           boundaryQuery,

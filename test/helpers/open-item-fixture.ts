@@ -19,7 +19,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import {
+  narrowAcknowledgementToDeclared,
+  readUnboundPermissionAcknowledgementFor,
+} from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   canonicalize,
   normalizeApplicationPackage,
@@ -782,9 +785,17 @@ export function compileOpenItems(
     ...authored,
     package: { ...authored.package, provenance: 'firstParty' },
   });
-  const acknowledgement = readUnboundPermissionAcknowledgementFor(
-    authoredPath,
-    normalized.package.packageId,
+  // Narrowed to this package's own census, as the release build narrows a
+  // recorded revision: an archived base cannot acknowledge permissions
+  // declared after it (CLOSE-1's books close and reopen).
+  const acknowledgement = narrowAcknowledgementToDeclared(
+    readUnboundPermissionAcknowledgementFor(
+      authoredPath,
+      normalized.package.packageId,
+    ),
+    new Set(
+      normalized.permissions.map((permission) => permission.permissionId),
+    ),
   );
   return compileApplicationRelease(
     {
