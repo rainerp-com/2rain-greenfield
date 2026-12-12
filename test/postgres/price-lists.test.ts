@@ -189,7 +189,7 @@ async function renderEditor(
         preview,
       )?.[1];
       assert.ok(
-        cell?.includes('8.75'),
+        cell && cell.includes('8.75'),
         'owner price preview missed the dated break: ' + String(cell),
       );
       assert.ok(!cell.includes('<input'), 'price preview offered an override');
@@ -212,7 +212,7 @@ async function renderEditor(
         },
       );
       assert.equal(saved?.statusCode, 303, saved?.html?.slice(0, 1600));
-      return cell;
+      return inputName(fields.saveName).split(':')[1]!;
     }
     const priceName = inputName(fields.price);
     const input = [...preview.matchAll(/<input\b[^>]*>/gu)].find(([tag]) =>
@@ -2050,8 +2050,8 @@ test(
         );
 
         // The owner created a second, independently priced type from the form.
-        // Exercise the actual Save action and inspect the physical row.
-        await renderEditor(f, undefined, {
+        // Exercise the actual Save action and inspect its physical row.
+        const visitId = await renderEditor(f, undefined, {
           currency: 'CAD',
           quantity: '5',
           enteredDate: day,
@@ -2069,6 +2069,10 @@ test(
         const jobs = target.entities.find(
           (e) => e.entityId === ns + ':entity.custom_site_visit_lines',
         )!;
+        const parentColumn = target.relations.find(
+          (r) =>
+            r.relationId === ns + ':relation.custom_site_visit_lines_parent',
+        )!.relationColumn.physicalName;
         const output = [
           'unit_price',
           'reference_price',
@@ -2087,7 +2091,11 @@ test(
               'SELECT record_id,revision,' +
               output.join(',') +
               ' FROM ' +
-              fulfillmentTable(jobs),
+              fulfillmentTable(jobs) +
+              ' WHERE ' +
+              quote(parentColumn) +
+              '=$1 AND legal_entity_id=$2',
+            values: [visitId, f.scope],
             rowMode: 'array',
           });
           assert.equal(result.rows.length, 1);

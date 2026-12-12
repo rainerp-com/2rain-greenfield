@@ -26,6 +26,7 @@ import {
   LIST_FILTER_SURFACE_READER,
   listNeedsListFilterReader,
   normalizeApplicationPackage,
+  parseNormalizedApplicationPackageJson,
   type SurfaceList,
   type SurfaceComposition,
   type SurfaceLayout,
@@ -104,9 +105,10 @@ test('two catalog priced documents built in Customize share lookups and keep sep
       /This change grants no permission to override a price/u,
     );
   }
-  const result = applyCustomizationPatches(authored, [one, two]);
-  assert.ok(result.status === 'applied');
-  const custom = normalizeApplicationPackage(result.authored);
+  const custom = parseNormalizedApplicationPackageJson(
+    parseSerializedRelease(compiled.steps[1]!.release)
+      .normalizedDefinitionBytes,
+  );
   assert.ok(custom.languageVersion === 'v6');
   assert.equal(custom.resolvedValues?.length, 3);
   for (const local of ['custom_site_visit', 'custom_callout']) {
@@ -144,10 +146,16 @@ test('two catalog priced documents built in Customize share lookups and keep sep
         amount.precision === 38 &&
         amount.scale === 18,
     );
+    const scoped = custom.queries.filter(
+      (q) => q.sourceEntity.targetId === r.entityId,
+    );
+    assert.equal(scoped.length, 4);
     assert.ok(
-      custom.queries
-        .filter((q) => q.sourceEntity.targetId === r.entityId)
-        .every((q) => q.legalEntityScope?.cardinality === 'exactlyOne'),
+      scoped.every(
+        (q) =>
+          'legalEntityScope' in q &&
+          q.legalEntityScope?.cardinality === 'exactlyOne',
+      ),
     );
   }
 });
