@@ -27,8 +27,13 @@ type EditorField = SurfaceDocumentEditor['headerFields'][number];
 // also offer creation and navigation actions, which do not come with it.
 function picker(field?: EditorField) {
   if (!field?.reference?.getQueryId) return null;
-  const { queryId, getQueryId, labelFieldIds } = field.reference;
-  return { queryId, getQueryId, labelFieldIds };
+  const { queryId, getQueryId, labelFieldIds, eligibility } = field.reference;
+  return {
+    queryId,
+    getQueryId,
+    labelFieldIds,
+    ...(eligibility ? { eligibility } : {}),
+  };
 }
 
 /** A platform upgrade may change its editor, but cannot quietly point a
@@ -52,7 +57,16 @@ export function pricedRecordBinding(authored: Json, label: string) {
   const item = picker(
     editor.lineFields.find((f) => f.fieldId === rule.referenceFieldId),
   );
-  return { rule, customer, item };
+  const currency = editor.headerFields.find(
+    (f) => f.fieldId === rule.sourceByHeader.headerFieldId,
+  );
+  return {
+    rule,
+    customer,
+    item,
+    currency: currency?.presentation ?? null,
+    defaultFrom: currency?.defaultFrom ?? null,
+  };
 }
 
 /**
@@ -91,9 +105,11 @@ export function addPricedRecord(
   const item = picker(
     supplied.lineFields.find((f) => f.fieldId === source.referenceFieldId),
   );
-  const currency = supplied.headerFields.find(
+  const currencyField = supplied.headerFields.find(
     (f) => f.fieldId === sourceByHeader.headerFieldId,
-  )?.presentation;
+  );
+  const currency = currencyField?.presentation;
+  const currencyDefault = currencyField?.defaultFrom;
   const reference = supplied.lineFields.find(
     (f) => f.fieldId === source.referenceValueFieldId,
   )?.presentation;
@@ -104,7 +120,10 @@ export function addPricedRecord(
     (f) => f.fieldId === source.fieldId,
   )?.fieldType as Json | undefined;
   if (
-    !customer ||
+    !customer?.eligibility ||
+    !currencyDefault ||
+    currencyDefault.referenceFieldId !==
+      tiers.tables.assignment.headerFieldId ||
     !item ||
     item.getQueryId !== source.referenceQueryId ||
     currency?.kind !== 'choice' ||
@@ -218,7 +237,14 @@ export function addPricedRecord(
       f.fieldId === id('Customer')
         ? { ...f, reference: customer }
         : f.fieldId === id('Currency')
-          ? { ...f, presentation: currency }
+          ? {
+              ...f,
+              presentation: currency,
+              defaultFrom: {
+                referenceFieldId: id('Customer'),
+                sourceFieldId: currencyDefault.sourceFieldId,
+              },
+            }
           : f,
     );
   const inputs = new Set([

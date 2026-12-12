@@ -1,3 +1,4 @@
+import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { PostgresRecordImportGateway } from './record-import-jobs.js';
 import type { RecordImportGateway } from '../../runtime/src/record-import.js';
@@ -1179,10 +1180,7 @@ export async function provisionLocalDemoReleaseAuthorization(
     // An owner-created priced document declares an override evaluator, never
     // a grant. Provisioning either demo role must also keep a revocation.
     ...releasePolicyBindings(normalizedDefinitionBytes, true).filter(
-      ({ permissionId }) =>
-        !/:permission\.custom_[a-z0-9_]+_lines_catalog_override$/u.test(
-          permissionId,
-        ),
+      ({ permissionId }) => !customCatalogOverride(permissionId),
     ),
     {
       action: 'author',

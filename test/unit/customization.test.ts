@@ -28,6 +28,7 @@ import {
   normalizeApplicationPackage,
   parseNormalizedApplicationPackageJson,
   type V6NormalizedApplicationPackage,
+  type SurfaceDocumentEditor,
   type SurfaceList,
   type SurfaceComposition,
   type SurfaceLayout,
@@ -119,6 +120,44 @@ test('two catalog priced documents built in Customize share lookups and keep sep
       (rule) => rule.entityId === 'northstar.app:entity.' + local + '_lines',
     );
     assert.ok(r?.selectionPolicy);
+    const editor: SurfaceDocumentEditor | undefined = custom.surfaces.find(
+      (s) => s.surfaceId === 'northstar.app:surface.' + local + '_form',
+    )?.documentEditor;
+    const party: SurfaceDocumentEditor['headerFields'][number]['reference'] =
+      editor?.headerFields.find(
+        (f) => f.fieldId === r.tiers.tables.assignment.headerFieldId,
+      )?.reference;
+    assert.deepEqual(
+      party?.eligibility,
+      {
+        queryId: 'northstar.app:query.party_role_list',
+        relationId: 'northstar.app:relation.party_role_party',
+        filters: [
+          {
+            fieldId: 'northstar.app:field.party_role_kind',
+            value: 'northstar.app:option.customer',
+          },
+          {
+            fieldId: 'northstar.app:field.party_role_status',
+            value: 'northstar.app:option.active',
+          },
+        ],
+      },
+      'customer eligibility was lost',
+    );
+    assert.equal(party?.create, undefined);
+    const currency: SurfaceDocumentEditor['headerFields'][number] | undefined =
+      editor?.headerFields.find(
+        (f) => f.fieldId === r.sourceByHeader.headerFieldId,
+      );
+    assert.deepEqual(
+      currency?.defaultFrom,
+      {
+        referenceFieldId: r.tiers.tables.assignment.headerFieldId,
+        sourceFieldId: 'northstar.app:field.party_default_currency',
+      },
+      'customer currency default was lost',
+    );
     assert.equal(
       r.tiers.tables.assignment.headerFieldId,
       'northstar.app:field.' + local + '_customer',

@@ -1,6 +1,8 @@
 // postgres-suite: postgres-31 (estimate 340 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
+import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { CanonicalIdSchema } from '../../packages/canonical-model/src/schemas.js';
@@ -2047,6 +2049,136 @@ test(
             f.app.runtime.identity.principalId,
           ],
           'service override lost its actor or reference price',
+        );
+
+        // A forged scalar ID must never obtain an item fallback. A
+        // supplier alone is not a customer. Check both entry and reprice.
+        const ownerVisit = (customer: string) =>
+          f.create('custom_site_visit', {
+            name: 'Callout',
+            customer,
+            currency: 'CAD',
+            pricing_date: day,
+          });
+        const ownerLine = (parent: string) =>
+          f.create(
+            'custom_site_visit_lines',
+            {
+              line_number: '1',
+              item: f.item,
+              hours: '5',
+            },
+            { parent },
+          );
+        const blocked = refused('MODULE_RESOLVED_VALUE_UNAVAILABLE');
+        await assert.rejects(
+          ownerVisit(randomUUID()),
+          blocked,
+          'missing customer accepted',
+        );
+        const party = await f.create(
+          'party',
+          {
+            number: 'P-VISIT',
+            name: 'Field contact',
+          },
+          {},
+          false,
+          'a' + randomUUID().slice(1),
+        );
+        const other = party.recordId;
+        await f.create(
+          'party_role',
+          {
+            kind: ns + ':option.supplier',
+            status: ns + ':option.active',
+          },
+          { party: other },
+          false,
+        );
+        await assert.rejects(
+          ownerVisit(other),
+          blocked,
+          'supplier counted as a customer',
+        );
+        const role = await f.create(
+          'party_role',
+          {
+            kind: ns + ':option.customer',
+            status: ns + ':option.active',
+          },
+          { party: other },
+          false,
+        );
+        await f.create(
+          'price_list_assignment',
+          {
+            party_id: other,
+            valid_from: day,
+            valid_to: day,
+          },
+          relation,
+          false,
+        );
+        await assert.rejects(
+          ownerVisit(other.toUpperCase()),
+          blocked,
+          'noncanonical customer could bypass the assigned price',
+        );
+        const approved = await ownerVisit(other);
+        const rated = await ownerLine(approved.recordId);
+        assert.equal(
+          textDecimal(
+            rated.values[ns + ':field.custom_site_visit_lines_unit_price'],
+          ),
+          '8.75',
+        );
+        await f.invoke('party_role_update', {
+          expectedRevision: role.revision,
+          recordId: role.recordId,
+          patch: { [ns + ':field.party_role_status']: ns + ':option.inactive' },
+        });
+        await assert.rejects(
+          ownerVisit(other),
+          blocked,
+          'inactive customer accepted',
+        );
+        await assert.rejects(
+          f.invoke('custom_site_visit_lines_update', {
+            expectedRevision: rated.revision,
+            recordId: rated.recordId,
+            patch: { [ns + ':field.custom_site_visit_lines_hours']: '6' },
+          }),
+          blocked,
+          'a price was resolved after the customer role ended',
+        );
+
+        const agent = new OperationsAgentSession({
+          immediateEdits: firstPartyImmediateEdits(),
+          runtime: f.app.runtime,
+          companyId: f.scope,
+          personHeaders: { cookie: 'northstar-demo-actor=manager' },
+          autoApproveReversible: true,
+          approve: () => Promise.resolve(false),
+        });
+        const plan = await agent.call('erp_plan', {
+          intents: [
+            {
+              operationId: 'custom_site_visit_create',
+              values: {
+                custom_site_visit_name: 'Visit',
+                custom_site_visit_customer: f.customer,
+                custom_site_visit_currency: 'CAD',
+                custom_site_visit_pricing_date: day,
+              },
+            },
+          ],
+        });
+        assert.match(
+          JSON.stringify(plan.content),
+          /did not come from a lookup/u,
+          'agent accepted a customer without lookup: ' +
+            JSON.stringify(plan.content),
         );
 
         // The owner created a second, independently priced type from the form.

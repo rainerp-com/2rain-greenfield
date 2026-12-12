@@ -6,8 +6,8 @@
       "name": "priced-lines-permission",
       "claim": "A new priced document grants no price override by default to either demo role.",
       "file": "packages/postgres-provider/src/composed-application-runtime.ts",
-      "original": "!/:permission\\.custom_[a-z0-9_]+_lines_catalog_override$/u.test(",
-      "replacement": "!/:permission\\.custom_[a-z0-9_]+_lines_other_override$/u.test(",
+      "original": "!customCatalogOverride(permissionId)",
+      "replacement": "!customCatalogOverride(permissionId + \"_other\")",
       "test": {
         "files": ["test/postgres/price-lists.test.ts"],
         "namePattern": "service visit preview and writer resolve catalog prices under the service permission"
@@ -71,6 +71,96 @@
           "file": "test/unit/customization.test.ts",
           "name": "catalog pricing refuses ambiguous sources, colliding roles and drafter-supplied grants",
           "expected": "catalog replay accepted a changed policy"
+        }
+      ]
+    },
+    {
+      "name": "priced-lines-role",
+      "claim": "Only an active customer can be selected through a direct write.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "customer.role.filters\n        .map(",
+      "replacement": "customer.role.filters.slice(1)\n        .map(",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "service visit preview and writer resolve catalog prices under the service permission"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "service visit preview and writer resolve catalog prices under the service permission",
+          "expected": "supplier counted as a customer"
+        }
+      ]
+    },
+    {
+      "name": "priced-lines-canonical",
+      "claim": "An uppercase ID cannot silently defeat an exact assignment.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "${key}::text = ${identity} AND",
+      "replacement": "${key}::text = lower(${identity}) AND",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "service visit preview and writer resolve catalog prices under the service permission"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "service visit preview and writer resolve catalog prices under the service permission",
+          "expected": "noncanonical customer could bypass the assigned price"
+        }
+      ]
+    },
+    {
+      "name": "priced-lines-reprice",
+      "claim": "A price cannot be recalculated after the qualifying role ends.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "const eligible = customer\n    ?",
+      "replacement": "const eligible = false\n    ?",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "service visit preview and writer resolve catalog prices under the service permission"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "service visit preview and writer resolve catalog prices under the service permission",
+          "expected": "a price was resolved after the customer role ended"
+        }
+      ]
+    },
+    {
+      "name": "priced-lines-agent",
+      "claim": "The agent must look up a customer before proposing a write.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "targets.set(customer.fieldId, get.sourceEntityId);",
+      "replacement": "targets.delete(customer.fieldId);",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "service visit preview and writer resolve catalog prices under the service permission"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "service visit preview and writer resolve catalog prices under the service permission",
+          "expected": "agent accepted a customer without lookup"
+        }
+      ]
+    },
+    {
+      "name": "priced-lines-default",
+      "claim": "The editor resolves currency from the selected customer.",
+      "file": "packages/customization/src/apply/priced-record.ts",
+      "original": "sourceFieldId: currencyDefault.sourceFieldId,",
+      "replacement": "sourceFieldId: customer.labelFieldIds[0]!,",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "two catalog priced documents built in Customize share lookups and keep separate prices"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "two catalog priced documents built in Customize share lookups and keep separate prices",
+          "expected": "customer currency default was lost"
         }
       ]
     }
