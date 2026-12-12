@@ -119,8 +119,8 @@
       "name": "confirm-without-run-grant",
       "claim": "Claim 3 (I5, mapping.targetNotWritable): only a person who may run the target's operation in the company can confirm a mapping onto it; otherwise the connection would write what the person could not.",
       "file": "packages/postgres-provider/src/connection-mapping-store.ts",
-      "original": "  if (!input.mayRun)",
-      "replacement": "  if (false)",
+      "original": "    )) !== 'eligible'",
+      "replacement": "    )) === 'ignored'",
       "test": {
         "files": ["test/unit/connection-mapping.test.ts"],
         "namePattern": "^(?:INT\\-3:\\ a\\ person\\ who\\ cannot\\ create\\ these\\ records\\ cannot\\ confirm\\ a\\ mapping\\ onto\\ them)$"
@@ -137,7 +137,7 @@
       "name": "credential-name-not-stripped",
       "claim": "Claim 5 (I3): a column named like a credential never reaches the model request.",
       "file": "packages/postgres-provider/src/connection-mapping-proposer.ts",
-      "original": "  if (words.some((word) => CREDENTIAL_WORDS.has(word))) return true;\n",
+      "original": "  if (CREDENTIAL_PART.test(words.join(''))) return true;\n",
       "replacement": "",
       "test": {
         "files": ["test/unit/connection-mapping.test.ts"],
@@ -155,8 +155,8 @@
       "name": "credential-value-not-stripped",
       "claim": "Claim 5 (I3): a column whose sample looks like a credential never reaches the model request, whatever its name.",
       "file": "packages/postgres-provider/src/connection-mapping-proposer.ts",
-      "original": "  return column.samples.some((sample) => looksLikeCredential(sample));",
-      "replacement": "  return false;",
+      "original": "column.samples.some(containsCredential)",
+      "replacement": "false",
       "test": {
         "files": ["test/unit/connection-mapping.test.ts"],
         "namePattern": "^(?:INT\\-3:\\ a\\ credential\\-shaped\\ column\\ never\\ reaches\\ the\\ model)$"
@@ -173,8 +173,8 @@
       "name": "spend-cap-not-checked",
       "claim": "Claim 6 (amendment 10): the one proposal call is refused before it starts when its worst case passes the stated cap.",
       "file": "packages/postgres-provider/src/connection-mapping-proposer.ts",
-      "original": "  if (worstCaseUsd > settings.spendCapUsd)",
-      "replacement": "  if (false)",
+      "original": "!(worstCaseUsd <= settings.spendCapUsd)",
+      "replacement": "false",
       "test": {
         "files": ["test/unit/connection-mapping.test.ts"],
         "namePattern": "^(?:INT\\-3:\\ a\\ proposal\\ whose\\ worst\\ case\\ passes\\ the\\ spend\\ cap\\ makes\\ no\\ call)$"
@@ -202,6 +202,654 @@
           "file": "test/unit/connection-mapping.test.ts",
           "name": "INT-3: the proposer cannot store or confirm: it reaches no store and no database",
           "expected": "the proposer can reach the mapping store"
+        }
+      ]
+    },
+    {
+      "name": "compound-header",
+      "claim": "Claim 5. A password inside a compound column name must stay off the request.",
+      "file": "packages/postgres-provider/src/connection-mapping-proposer.ts",
+      "original": "CREDENTIAL_PART.test(words.join(''))",
+      "replacement": "words.includes('password')",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ compound\\ headers\\ and\\ embedded\\ credentials\\ are\\ excluded\\ from\\ the\\ request)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: compound headers and embedded credentials are excluded from the request",
+          "expected": "compound credential header exposed"
+        }
+      ]
+    },
+    {
+      "name": "short-header",
+      "claim": "Claim 5. Cards is a credential name.",
+      "file": "packages/postgres-provider/src/connection-mapping-proposer.ts",
+      "original": "  'cards',\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ compound\\ headers\\ and\\ embedded\\ credentials\\ are\\ excluded\\ from\\ the\\ request)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: compound headers and embedded credentials are excluded from the request",
+          "expected": "short credential header exposed"
+        }
+      ]
+    },
+    {
+      "name": "embedded-credential",
+      "claim": "Claim 5. Search inside a cell as well as checking the whole cell.",
+      "file": "packages/postgres-provider/src/connection-mapping-proposer.ts",
+      "original": "if (looksLikeCredential(candidate)) return true;",
+      "replacement": "if (false) return true;",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ compound\\ headers\\ and\\ embedded\\ credentials\\ are\\ excluded\\ from\\ the\\ request)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: compound headers and embedded credentials are excluded from the request",
+          "expected": "embedded credential exposed"
+        }
+      ]
+    },
+    {
+      "name": "missing-lines",
+      "claim": "Claim 7. A missing or malformed array must never save a record without lines.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "if (!prefix || !Array.isArray(elements))",
+      "replacement": "if (!prefix || !Array.isArray(elements)) return {lines:[],problems:[]}; if (false)",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ a\\ bad\\ line\\ holds\\ the\\ entire\\ record\\ and\\ a\\ partial\\ star\\ is\\ a\\ literal\\ segment)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: a bad line holds the entire record and a partial star is a literal segment",
+          "expected": "malformed or incomplete lines changed the writes"
+        }
+      ]
+    },
+    {
+      "name": "incomplete-line",
+      "claim": "Claim 7. Required fields are checked for each line.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "!Object.hasOwn(values, target.id) &&",
+      "replacement": "false &&",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ a\\ bad\\ line\\ holds\\ the\\ entire\\ record\\ and\\ a\\ partial\\ star\\ is\\ a\\ literal\\ segment)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: a bad line holds the entire record and a partial star is a literal segment",
+          "expected": "malformed or incomplete lines changed the writes"
+        }
+      ]
+    },
+    {
+      "name": "line-segments",
+      "claim": "Claim 7. A partial star in a key is literal.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "segment === '*' ? String(index)",
+      "replacement": "segment.startsWith('*') ? String(index)",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ a\\ bad\\ line\\ holds\\ the\\ entire\\ record\\ and\\ a\\ partial\\ star\\ is\\ a\\ literal\\ segment)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: a bad line holds the entire record and a partial star is a literal segment",
+          "expected": "malformed or incomplete lines changed the writes"
+        }
+      ]
+    },
+    {
+      "name": "no-array-rule",
+      "claim": "Claim 7. Constants alone cannot identify a line array.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "arrays.size !== 1",
+      "replacement": "arrays.size > 1",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ a\\ bad\\ line\\ holds\\ the\\ entire\\ record\\ and\\ a\\ partial\\ star\\ is\\ a\\ literal\\ segment)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: a bad line holds the entire record and a partial star is a literal segment",
+          "expected": "accepted lines without an array rule"
+        }
+      ]
+    },
+    {
+      "name": "nested-lines",
+      "claim": "Claim 7. Refuse nested arrays.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "if (stars > 1) return 'nested';",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ lines\\ map\\ one\\ level\\ deep\\ from\\ one\\ array;\\ deeper\\ or\\ mixed\\ is\\ refused)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: lines map one level deep from one array; deeper or mixed is refused",
+          "expected": "nested lines were accepted"
+        }
+      ]
+    },
+    {
+      "name": "mixed-arrays",
+      "claim": "Claim 7. One revision cannot combine separate arrays.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "arrays.size !== 1",
+      "replacement": "arrays.size === 0",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ lines\\ map\\ one\\ level\\ deep\\ from\\ one\\ array;\\ deeper\\ or\\ mixed\\ is\\ refused)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: lines map one level deep from one array; deeper or mixed is refused",
+          "expected": "mixed line arrays were accepted"
+        }
+      ]
+    },
+    {
+      "name": "unpriced-output",
+      "claim": "Claim 6. The request must set the same output token limit used to price it.",
+      "file": "packages/postgres-provider/src/connection-mapping-proposer.ts",
+      "original": "    maxOutputTokens: settings.maxOutputTokens,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ the\\ proposal\\ enforces\\ the\\ priced\\ output\\ and\\ valid\\ rates)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: the proposal enforces the priced output and valid rates",
+          "expected": "priced token limit missing"
+        }
+      ]
+    },
+    {
+      "name": "invalid-prices",
+      "claim": "Claim 6. Negative and non-finite token rates are unusable.",
+      "file": "packages/postgres-provider/src/connection-mapping-proposer.ts",
+      "original": "Number.isFinite(price) && price >= 0",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ the\\ proposal\\ enforces\\ the\\ priced\\ output\\ and\\ valid\\ rates)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: the proposal enforces the priced output and valid rates",
+          "expected": "bad price accepted"
+        }
+      ]
+    },
+    {
+      "name": "duplicate-request",
+      "claim": "Claim 6. Send one request for all unmapped columns.",
+      "file": "packages/postgres-provider/src/connection-mapping-proposer.ts",
+      "original": "answer = await input.model.next(request);",
+      "replacement": "await input.model.next(request); answer = await input.model.next(request);",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ deterministic\\ matches\\ first,\\ then\\ one\\ batched\\ model\\ call\\ for\\ the\\ rest)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: deterministic matches first, then one batched model call for the rest",
+          "expected": "one call per proposal"
+        }
+      ]
+    },
+    {
+      "name": "unknown-model-target",
+      "claim": "Claim 6. No unknown target reaches the rows.",
+      "file": "packages/postgres-provider/src/connection-mapping-proposer.ts",
+      "original": "? byId.get(m.target) : undefined;",
+      "replacement": "? (byId.get(m.target) ?? {id:m.target,kind:'textFieldType'}) : undefined;",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ code\\ drops\\ an\\ AI\\ choice\\ outside\\ the\\ target\\ set\\ or\\ the\\ converter\\ table)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: code drops an AI choice outside the target set or the converter table",
+          "expected": "an invalid proposal survived selection"
+        }
+      ]
+    },
+    {
+      "name": "invalid-model-converter",
+      "claim": "Claim 6. A target can only accept compatible converters.",
+      "file": "packages/postgres-provider/src/connection-mapping-proposer.ts",
+      "original": "      !CONVERTERS_FOR_KIND[target.kind].includes(converter) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ code\\ drops\\ an\\ AI\\ choice\\ outside\\ the\\ target\\ set\\ or\\ the\\ converter\\ table)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: code drops an AI choice outside the target set or the converter table",
+          "expected": "an invalid proposal survived selection"
+        }
+      ]
+    },
+    {
+      "name": "date-tie",
+      "claim": "Claim 2. Ambiguity requires human choice.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "formats.length === 1 ?",
+      "replacement": "formats.length > 0 ?",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ a\\ date\\ format\\ tie\\ or\\ no\\ match\\ requires\\ a\\ choice\\ before\\ confirmation)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: a date format tie or no match requires a choice before confirmation",
+          "expected": "the proposer guessed an uncertain date"
+        }
+      ]
+    },
+    {
+      "name": "default-date",
+      "claim": "Claim 2. A blank date format cannot confirm.",
+      "file": "apps/web/src/mapping-table.ts",
+      "original": "edited = {};",
+      "replacement": "edited = {format:'dmy'};",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ a\\ date\\ format\\ tie\\ or\\ no\\ match\\ requires\\ a\\ choice\\ before\\ confirmation)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: a date format tie or no match requires a choice before confirmation",
+          "expected": "confirmed an unset date format"
+        }
+      ]
+    },
+    {
+      "name": "regroup-json",
+      "claim": "Claim 2. Separator options apply only to source text.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "numeric ? {} : options",
+      "replacement": "options",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ JSON\\ numbers\\ bypass\\ text\\ separators\\ and\\ unsafe\\ values\\ are\\ refused)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: JSON numbers bypass text separators and unsafe values are refused",
+          "expected": "JSON number was regrouped"
+        }
+      ]
+    },
+    {
+      "name": "unsafe-json",
+      "claim": "Claim 2. Require exact integers from already parsed numbers.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "!Number.isSafeInteger(raw)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ JSON\\ numbers\\ bypass\\ text\\ separators\\ and\\ unsafe\\ values\\ are\\ refused)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: JSON numbers bypass text separators and unsafe values are refused",
+          "expected": "unsafe JSON number accepted"
+        }
+      ]
+    },
+    {
+      "name": "lossy-json",
+      "claim": "Claim 2. Require a round trip for numeric source values.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "!Object.is(Number(String(raw)), raw)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ JSON\\ numbers\\ bypass\\ text\\ separators\\ and\\ unsafe\\ values\\ are\\ refused)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: JSON numbers bypass text separators and unsafe values are refused",
+          "expected": "unsafe JSON number accepted"
+        }
+      ]
+    },
+    {
+      "name": "wrong-actor",
+      "claim": "Claim 3. The confirmed actor must match the transaction.",
+      "file": "packages/postgres-provider/src/connection-mapping-store.ts",
+      "original": "    !(await store.sameActor(view)) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ only\\ matching\\ principals\\ and\\ record\\ operations\\ can\\ authorize\\ confirmation)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: only matching principals and record operations can authorize confirmation",
+          "expected": "mapping accepted wrong actor"
+        }
+      ]
+    },
+    {
+      "name": "wrong-target",
+      "claim": "Claim 3. Only the target record operation can authorize confirmation.",
+      "file": "packages/postgres-provider/src/connection-mapping-store.ts",
+      "original": "    effect.entity.targetId !== input.key.targetEntityId ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ only\\ matching\\ principals\\ and\\ record\\ operations\\ can\\ authorize\\ confirmation)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: only matching principals and record operations can authorize confirmation",
+          "expected": "mapping accepted wrong entity"
+        }
+      ]
+    },
+    {
+      "name": "wrong-operation",
+      "claim": "Claim 3. An operation for create cannot authorize an update.",
+      "file": "packages/postgres-provider/src/connection-mapping-store.ts",
+      "original": "    effect.kind !== needed ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ only\\ matching\\ principals\\ and\\ record\\ operations\\ can\\ authorize\\ confirmation)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: only matching principals and record operations can authorize confirmation",
+          "expected": "mapping accepted wrong effect"
+        }
+      ]
+    },
+    {
+      "name": "missing-confirmation",
+      "claim": "Claim 3. The run gate holds when no confirmed head exists.",
+      "file": "packages/postgres-provider/src/connection-mapping-store.ts",
+      "original": "      code: 'mapping.unconfirmed',",
+      "replacement": "      code: 'mapping.stale',",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ an\\ AI\\-proposed\\ revision\\ that\\ no\\ person\\ confirmed\\ runs\\ zero\\ writes)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: an AI-proposed revision that no person confirmed runs zero writes",
+          "expected": "an unconfirmed head did not hold the run"
+        }
+      ]
+    },
+    {
+      "name": "narrow-length",
+      "claim": "Claim 4. Hold a run on reduced length.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "      narrower(field.maximumLength, before.targetLength) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ narrowing\\ acceptance\\ bounds\\ holds\\ the\\ run)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: narrowing acceptance bounds holds the run",
+          "expected": "missed narrower length"
+        }
+      ]
+    },
+    {
+      "name": "narrow-scale",
+      "claim": "Claim 4. Hold a run on reduced scale.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "      narrower(field.scale, before.targetScale) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ narrowing\\ acceptance\\ bounds\\ holds\\ the\\ run)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: narrowing acceptance bounds holds the run",
+          "expected": "missed narrower scale"
+        }
+      ]
+    },
+    {
+      "name": "narrow-minorunit",
+      "claim": "Claim 4. Hold a run on reduced minor unit.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "      narrower(field.minorUnit, before.targetMinorUnit) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ narrowing\\ acceptance\\ bounds\\ holds\\ the\\ run)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: narrowing acceptance bounds holds the run",
+          "expected": "missed narrower minor unit"
+        }
+      ]
+    },
+    {
+      "name": "narrow-integer-part",
+      "claim": "Claim 4. A reduction in whole digits holds the run.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "digits(field.precision, field.scale),",
+      "replacement": "null,",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ narrowing\\ acceptance\\ bounds\\ holds\\ the\\ run)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: narrowing acceptance bounds holds the run",
+          "expected": "missed narrower whole digits"
+        }
+      ]
+    },
+    {
+      "name": "choose-link",
+      "claim": "Claim 1. A relation needs a key chooser.",
+      "file": "apps/web/src/mapping-table.ts",
+      "original": "Choose a declared link key",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ choose\\ an\\ available\\ link\\ key\\ for\\ that\\ relation\\ or\\ refuse)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: choose an available link key for that relation or refuse",
+          "expected": "missing link selector"
+        }
+      ]
+    },
+    {
+      "name": "read-link",
+      "claim": "Claim 1. The chosen key must survive the form round trip.",
+      "file": "apps/web/src/mapping-table.ts",
+      "original": "edited = keyFieldId ? { by: 'key', keyFieldId } : {};",
+      "replacement": "edited = {};",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ choose\\ an\\ available\\ link\\ key\\ for\\ that\\ relation\\ or\\ refuse)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: choose an available link key for that relation or refuse",
+          "expected": "selected link key lost"
+        }
+      ]
+    },
+    {
+      "name": "prototype-as-column",
+      "claim": "Claim 2. Flat sources only read own properties.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "isRecord(object) && Object.hasOwn(object, source)",
+      "replacement": "isRecord(object)",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ flat\\ file\\ columns\\ must\\ belong\\ to\\ the\\ source\\ object)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: flat file columns must belong to the source object",
+          "expected": "read a prototype property"
+        }
+      ]
+    },
+    {
+      "name": "serial-limit",
+      "claim": "Claim 2. The spreadsheet epoch determines the last acceptable serial number.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "epoch === '1904' ? 2_957_003 : 2_958_465",
+      "replacement": "2_958_465",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ the\\ 1904\\ calendar\\ ends\\ at\\ year\\ 9999)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: the 1904 calendar ends at year 9999",
+          "expected": "accepted a five digit year"
+        }
+      ]
+    },
+    {
+      "name": "minor-unit",
+      "claim": "Claim 2. Currency minor units govern allowable fractional digits.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "target.kind === 'moneyFieldType' ? target.minorUnit : storageScale",
+      "replacement": "storageScale",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ currency\\ minor\\ units\\ and\\ whole\\ number\\ limits\\ constrain\\ exact\\ text)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: currency minor units and whole number limits constrain exact text",
+          "expected": "ignored the currency minor unit"
+        }
+      ]
+    },
+    {
+      "name": "integer-size",
+      "claim": "Claim 2. Unbounded exact integers still respect the mapping input limit.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "target.precision ?? MAPPING_LIMITS.textBytes",
+      "replacement": "target.precision ?? Infinity",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ currency\\ minor\\ units\\ and\\ whole\\ number\\ limits\\ constrain\\ exact\\ text)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: currency minor units and whole number limits constrain exact text",
+          "expected": "unbounded integer accepted"
+        }
+      ]
+    },
+    {
+      "name": "integer-range",
+      "claim": "Claim 2. Whole numbers fit the declared precision.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "target.precision ?? MAPPING_LIMITS.textBytes",
+      "replacement": "MAPPING_LIMITS.textBytes",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ currency\\ minor\\ units\\ and\\ whole\\ number\\ limits\\ constrain\\ exact\\ text)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: currency minor units and whole number limits constrain exact text",
+          "expected": "whole number overflow accepted"
+        }
+      ]
+    },
+    {
+      "name": "transitive-store",
+      "claim": "Claim 3. A dynamic import in a mapping dependency cannot reach a store.",
+      "file": "packages/runtime/src/connection-mapping.ts",
+      "original": "export interface MappingSourceColumn {",
+      "replacement": "function loadStore(){return import('../../postgres-provider/src/connection-mapping-store.js');}\nexport interface MappingSourceColumn {",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ the\\ proposer\\ cannot\\ store\\ or\\ confirm:\\ it\\ reaches\\ no\\ store\\ and\\ no\\ database)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: the proposer cannot store or confirm: it reaches no store and no database",
+          "expected": "the proposer can reach the mapping store"
+        }
+      ]
+    },
+    {
+      "name": "web-provider",
+      "claim": "The mapping table does not pull in the PostgreSQL provider.",
+      "file": "apps/web/src/mapping-table.ts",
+      "original": "import { escapeHtml as h } from './html.js';",
+      "replacement": "import { escapeHtml as h } from './html.js';\nimport '../../../packages/postgres-provider/src/connection-mapping-proposer.js';",
+      "test": {
+        "files": ["test/unit/connection-mapping.test.ts"],
+        "namePattern": "^(?:INT\\-3:\\ the\\ mapping\\ table\\ stays\\ outside\\ the\\ provider\\ graph)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/connection-mapping.test.ts",
+          "name": "INT-3: the mapping table stays outside the provider graph",
+          "expected": "the mapping table imports the provider"
         }
       ]
     }

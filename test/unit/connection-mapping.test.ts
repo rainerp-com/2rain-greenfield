@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { dirname, join } from 'node:path';
+import type { Node, Expression } from 'typescript';
 
 import {
   applyLineMapping,
@@ -8,6 +10,8 @@ import {
   checkMappingFence,
   convertValue,
   mappingTargets,
+  readSource,
+  MAPPING_LIMITS,
   stampMappingRules,
   validateMappingRules,
   type MappingRule,
@@ -134,6 +138,7 @@ const labels: Record<string, string> = {
 };
 const describe = (id: string) => ({
   label: labels[id] ?? id,
+  ...(id === 'f.amount' ? { minorUnit: 2 } : {}),
   ...(id === 'f.tier'
     ? { optionLabels: { gold: 'Gold', silver: 'Silver' } }
     : {}),
@@ -148,6 +153,57 @@ const key: MappingKey = {
   targetEntityId: 'example.office:entity.customer',
 };
 const root = 'a'.repeat(64);
+function authorization(
+  allow = true,
+  principalId = 'person',
+  targetId = key.targetEntityId,
+) {
+  const operationId = 'example.office:operation.create';
+  const view = {
+    principalId,
+    projections: {
+      operation: {
+        payload: {
+          kind: 'operationCatalogPayload',
+          schemaVersion: 'northstar.operation-catalog-payload/v0-provisional',
+          operations: [
+            {
+              operationId,
+              confirmation: 'none',
+              lifecycle: 'active',
+              tier: 'o0',
+              permissionId: 'example.office:permission.create',
+              readBackQueryId: 'example.office:query.get',
+              precondition: {
+                kind: 'booleanPredicate',
+                schemaVersion: 'v0-experimental',
+                value: true,
+              },
+              effect: {
+                kind: 'createRecordEffect',
+                schemaVersion: 'v0-experimental',
+                entity: {
+                  kind: 'entityReference',
+                  schemaVersion: 'v0-experimental',
+                  targetId,
+                },
+              },
+            },
+          ],
+        },
+      },
+    },
+  } as unknown as Parameters<typeof confirmMapping>[1]['view'];
+  const gateway: Parameters<typeof confirmMapping>[1]['gateway'] = {
+    previewEligibility: async (current, ops, company) => {
+      assert.equal(current, view);
+      assert.deepEqual(ops, [operationId]);
+      assert.equal(company, key.company);
+      return allow ? 'eligible' : 'ineligible';
+    },
+  };
+  return { operationId, view, gateway };
+}
 const noLinks: ResolveLink = () => Promise.resolve({ outcome: 'notFound' });
 
 test('INT-3: the target set is what a person could type into, nothing the server owns', () => {
@@ -446,6 +502,7 @@ test('INT-3: lines map one level deep from one array; deeper or mixed is refused
       [{ source: '/Line/*/Sub/*/Amount', target: 'f.name', converter: 'text' }],
       'lines',
     ).includes('mapping.nestedLinesRefused'),
+    'nested lines were accepted',
   );
   assert.ok(
     codes(
@@ -455,6 +512,7 @@ test('INT-3: lines map one level deep from one array; deeper or mixed is refused
       ],
       'lines',
     ).includes('mapping.linesMixed'),
+    'mixed line arrays were accepted',
   );
   const order = {
     Id: '7',
@@ -579,6 +637,7 @@ test('INT-3: an AI-proposed revision that no person confirmed runs zero writes',
   assert.equal(
     outcome.status === 'held' && outcome.gate.code,
     'mapping.unconfirmed',
+    'an unconfirmed head did not hold the run',
   );
   assert.equal(writes, 0, 'an unconfirmed mapping wrote records');
 });
@@ -590,7 +649,7 @@ test('INT-3: Confirm mapping stores and confirms the rows as the person', async 
     rows,
     targets,
     releaseRoot: root,
-    mayRun: true,
+    ...authorization(),
   });
   assert.equal(revision, 1);
   const stored = store.revisions.get(mappingId)![0]!;
@@ -629,7 +688,7 @@ test('INT-3: a person who cannot create these records cannot confirm a mapping o
       rows,
       targets,
       releaseRoot: root,
-      mayRun: false,
+      ...authorization(false),
     }),
     (error: unknown) =>
       error instanceof MappingRefusal &&
@@ -643,7 +702,7 @@ test('INT-3: a person who cannot create these records cannot confirm a mapping o
       rows: [...rows, { ...rows[0]!, column: 'No', target: 'f.number' }],
       targets,
       releaseRoot: root,
-      mayRun: true,
+      ...authorization(),
     }),
     (error: unknown) =>
       error instanceof MappingRefusal &&
@@ -659,7 +718,7 @@ test('INT-3: retire a mapped field after confirmation: the run holds and writes 
     rows,
     targets,
     releaseRoot: root,
-    mayRun: true,
+    ...authorization(),
   });
   let writes = 0;
   const later = targets.filter((t) => t.id !== 'f.amount');
@@ -692,7 +751,7 @@ test('INT-3: a confirmed record mapping with an unconfirmed line mapping writes 
     rows,
     targets,
     releaseRoot: root,
-    mayRun: true,
+    ...authorization(),
   });
   const lineKey = {
     ...key,
@@ -794,10 +853,20 @@ test('INT-3: a credential-shaped column never reaches the model', async () => {
   assert.deepEqual(stripped, ['Portal password', 'Notes']);
 });
 
-test('INT-3: the credential name pattern is word-bound', () => {
+test('INT-3: compound credentials are hidden while short names stay word-bound', () => {
   const shaped = (name: string) =>
     credentialShapedColumn({ name, samples: [] });
   for (const name of [
+    'Cards',
+    'Password2',
+    'userpassword',
+    'passwordhash',
+    'pwd',
+    'clientsecret',
+    'AUTHORIZATIONid',
+    'headersignature',
+    'passWD',
+    'Tokenizer notes',
     'Card number',
     'api_key',
     'apiKey',
@@ -807,14 +876,7 @@ test('INT-3: the credential name pattern is word-bound', () => {
     'clientSecret',
   ])
     assert.equal(shaped(name), true, name);
-  for (const name of [
-    'Business',
-    'Discard',
-    'Cardinality',
-    'Tokenizer notes',
-    'Single',
-    'Basin',
-  ])
+  for (const name of ['Business', 'Discard', 'Cardinality', 'Single', 'Basin'])
     assert.equal(shaped(name), false, name);
 });
 
@@ -929,6 +991,7 @@ test('INT-3: code drops an AI choice outside the target set or the converter tab
   assert.deepEqual(
     outcome.rows.map((row) => row.target),
     [null, null, 'f.rate', null],
+    'an invalid proposal survived selection',
   );
   assert.deepEqual(outcome.model, {
     status: 'called',
@@ -1025,19 +1088,484 @@ test('INT-3: the mapping table shows every row with its reason and confidence, a
   assert.deepEqual(back[2]!.options, { format: 'mdy' });
 });
 
-test('INT-3: the proposer cannot store or confirm: it reaches no store and no database', () => {
-  const source = readFileSync(
-    'packages/postgres-provider/src/connection-mapping-proposer.ts',
-    'utf8',
-  );
-  const imports = [...source.matchAll(/(?:from|import) '([^']+)'/gu)].map(
-    (m) => m[1],
-  );
+// Follow imports, re-exports, require and dynamic import. Reject computed
+// module paths and new external dependencies until they are accounted for.
+async function checkImports(entry: string, web: boolean) {
+  const ts = await import('typescript');
+  const seen = new Set<string>();
+  const allowed = new Set([
+    'node:crypto',
+    'node:util',
+    'node:path',
+    'node:fs/promises',
+    'node:v8',
+    'node:buffer',
+    'zod',
+  ]);
+  const visit = (file: string) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    if (file.startsWith('packages/postgres-provider/')) {
+      assert.ok(!web, 'the mapping table imports the provider');
+      assert.ok(
+        [
+          'connection-mapping-proposer',
+          'connector-secrets',
+          'record-import-mapping',
+          'record-import-csv',
+        ].some(
+          (name) => file === 'packages/postgres-provider/src/' + name + '.ts',
+        ),
+        'the proposer can reach the mapping store or a new provider path through ' +
+          file,
+      );
+    }
+    const source = ts.createSourceFile(
+      file,
+      readFileSync(file, 'utf8'),
+      ts.ScriptTarget.Latest,
+    );
+    const walk = (node: Node) => {
+      let spec: Expression | undefined;
+      if (ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly)
+        spec = node.moduleSpecifier;
+      else if (ts.isExportDeclaration(node) && !node.isTypeOnly)
+        spec = node.moduleSpecifier;
+      else if (ts.isExternalModuleReference(node)) spec = node.expression;
+      else if (
+        ts.isCallExpression(node) &&
+        (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+          (ts.isIdentifier(node.expression) &&
+            node.expression.text === 'require'))
+      ) {
+        spec = node.arguments[0];
+        assert.ok(spec, 'missing module path');
+      }
+      if (spec) {
+        assert.ok(
+          ts.isStringLiteralLike(spec),
+          'computed module path in ' + file,
+        );
+        const name = spec.text;
+        if (name.startsWith('.'))
+          visit(join(dirname(file), name.replace(/\.js$/u, '.ts')));
+        else if (name === '@north-star/canonical-model')
+          visit('packages/canonical-model/src/index.ts');
+        else
+          assert.ok(
+            allowed.has(name),
+            'unexpected import ' + name + ' in ' + file,
+          );
+      }
+      ts.forEachChild(node, walk);
+    };
+    walk(source);
+  };
+  visit(entry);
   assert.ok(
-    imports.every(
-      (path) =>
-        !/connection-mapping-store|^pg$|postgres|request-context/u.test(path!),
-    ),
-    `the proposer can reach the mapping store: ${imports.join(', ')}`,
+    seen.has('packages/runtime/src/connection-mapping.ts'),
+    'did not reach the mapping engine',
   );
+}
+
+test('INT-3: the proposer cannot store or confirm: it reaches no store and no database', () => {
+  return checkImports(
+    'packages/postgres-provider/src/connection-mapping-proposer.ts',
+    false,
+  );
+});
+
+test('INT-3: the mapping table stays outside the provider graph', () => {
+  return checkImports('apps/web/src/mapping-table.ts', true);
+});
+
+test('INT-3: only matching principals and record operations can authorize confirmation', async () => {
+  const store = new MemoryConnectionMappingStore();
+  const base = { key, rows, targets, releaseRoot: root };
+  for (const [reason, overrides] of [
+    ['wrong actor', authorization(true, 'other')],
+    [
+      'wrong entity',
+      authorization(true, 'person', 'example.office:entity.item'),
+    ],
+    ['wrong effect', { ...authorization(), mode: 'update' }],
+  ] as const) {
+    await assert.rejects(
+      confirmMapping(store, { ...base, ...overrides }),
+      (error: unknown) =>
+        error instanceof MappingRefusal &&
+        error.code === 'mapping.targetNotWritable',
+      'mapping accepted ' + reason,
+    );
+  }
+  assert.equal(store.revisions.size, 0);
+});
+
+test('INT-3: a bad line holds the entire record and a partial star is a literal segment', async () => {
+  const store = new MemoryConnectionMappingStore();
+  const lineKey = { ...key, targetEntityId: 'example.office:entity.item' };
+  const col = '/a/*b/*/Name';
+  const lineRows = [{ ...rows[0]!, column: col }];
+  await confirmMapping(store, {
+    key,
+    rows,
+    targets,
+    releaseRoot: root,
+    ...authorization(),
+  });
+  await confirmMapping(store, {
+    key: lineKey,
+    rows: lineRows,
+    role: 'lines',
+    targets,
+    releaseRoot: root,
+    ...authorization(true, 'person', lineKey.targetEntityId),
+  });
+  const objects = [
+    {},
+    { '*b': {} },
+    { '*b': [{}] },
+    { '*b': [{ Name: 'one' }, {}] },
+    { '*b': [{ Name: 'one' }] },
+  ].map((a) => ({ Customer: 'Ada', a }));
+  const written: unknown[] = [];
+  const result = await runMapping(
+    store,
+    {
+      key,
+      targets,
+      objects,
+      resolveLink: noLinks,
+      lines: { key: lineKey, targets },
+    },
+    (mapped) => {
+      written.push([mapped.index, mapped.lines?.map((line) => line.values)]);
+      return Promise.resolve();
+    },
+  );
+  assert.equal(result.status, 'ran');
+  assert.deepEqual(
+    written,
+    [[4, [{ 'f.name': 'one' }]]],
+    'malformed or incomplete lines changed the writes',
+  );
+  assert.deepEqual(
+    result.problems.map((p) => p.problems[0]?.code),
+    Array.from({ length: 4 }, () => 'mapping.valueInvalid'),
+  );
+  const constants: MappingRule[] = [
+    {
+      source: '$',
+      target: 'f.name',
+      converter: 'constant',
+      options: { value: 'fixed' },
+    },
+  ];
+  assert.ok(
+    validateMappingRules(constants, targets, 'lines').some(
+      (i) => i.code === 'mapping.linesMixed',
+    ),
+    'accepted lines without an array rule',
+  );
+});
+
+test('INT-3: narrowing acceptance bounds holds the run', async () => {
+  const store = new MemoryConnectionMappingStore();
+  await confirmMapping(store, {
+    key,
+    rows,
+    targets,
+    releaseRoot: root,
+    ...authorization(),
+  });
+  for (const [change, id, limits] of [
+    ['length', 'f.name', { maximumLength: 19 }],
+    ['scale', 'f.amount', { scale: 1 }],
+    ['minor unit', 'f.amount', { minorUnit: 1 }],
+    ['whole digits', 'f.amount', { precision: 17 }],
+  ] as const) {
+    const gate = await runnableMapping(store, key, {
+      targets: targets.map((t) => (t.id === id ? { ...t, ...limits } : t)),
+    });
+    assert.equal(
+      gate.status === 'held' && gate.code,
+      'mapping.stale',
+      'missed narrower ' + change,
+    );
+    assert.deepEqual(gate.status === 'held' && gate.targets, [id]);
+  }
+  const wider = targets.map((t) =>
+    t.id === 'f.amount'
+      ? { ...t, precision: 19, scale: 3 }
+      : t.id === 'f.name'
+        ? { ...t, maximumLength: 25 }
+        : t,
+  );
+  assert.equal(
+    (await runnableMapping(store, key, { targets: wider })).status,
+    'ready',
+  );
+});
+
+test('INT-3: JSON numbers bypass text separators and unsafe values are refused', () => {
+  const number = (value: unknown) =>
+    convertValue(
+      {
+        source: 'x',
+        target: 'f.rate',
+        converter: 'decimal',
+        options: { decimalMark: ',', grouping: '.' },
+      },
+      target('f.rate'),
+      value,
+    );
+  assert.deepEqual(
+    number(1.234),
+    { value: '1.234' },
+    'JSON number was regrouped',
+  );
+  assert.deepEqual(number('1.234'), { value: '1234' });
+  for (const unsafe of [
+    NaN,
+    Infinity,
+    -Infinity,
+    -0,
+    Number.MAX_SAFE_INTEGER + 1,
+  ]) {
+    const result = convertValue(
+      { source: 'x', target: 'f.count', converter: 'integer' },
+      target('f.count'),
+      unsafe,
+    );
+    assert.equal(
+      result && 'problem' in result && result.problem.code,
+      'mapping.valueOutOfRange',
+      'unsafe JSON number accepted',
+    );
+  }
+});
+
+test('INT-3: currency minor units and whole number limits constrain exact text', () => {
+  const money = { ...target('f.amount'), minorUnit: 0 };
+  const amount = convertValue(
+    { source: 'x', target: money.id, converter: 'decimal' },
+    money,
+    '1.23',
+  );
+  assert.equal(
+    amount && 'problem' in amount && amount.problem.code,
+    'import.amountScale',
+    'ignored the currency minor unit',
+  );
+  const integer = (x: string, precision: number | null) =>
+    convertValue(
+      { source: 'x', target: 'f.count', converter: 'integer' },
+      { ...target('f.count'), precision },
+      x,
+    );
+  assert.deepEqual(integer('-00321', 3), { value: '-321' });
+  assert.ok('problem' in integer('1000', 3)!, 'whole number overflow accepted');
+  assert.ok(
+    'problem' in integer('1'.repeat(MAPPING_LIMITS.textBytes + 1), null)!,
+    'unbounded integer accepted',
+  );
+});
+
+test('INT-3: the 1904 calendar ends at year 9999', () => {
+  const date = (serial: number) =>
+    convertValue(
+      {
+        source: 'x',
+        target: 'f.due',
+        converter: 'date',
+        options: { format: 'serial1904' },
+      },
+      target('f.due'),
+      serial,
+    );
+  assert.deepEqual(date(2_957_003), { value: '9999-12-31' });
+  assert.ok('problem' in date(2_957_004)!, 'accepted a five digit year');
+});
+
+test('INT-3: flat file columns must belong to the source object', () => {
+  for (const name of ['__proto__', 'toString']) {
+    assert.equal(readSource(name, {}), undefined, 'read a prototype property');
+    assert.equal(readSource(name, { [name]: 'yes' }), 'yes');
+  }
+});
+
+test('INT-3: compound headers and embedded credentials are excluded from the request', async () => {
+  const model = recordedModel(() => []);
+  const columns = [
+    { name: 'Ordinary', samples: ['green'] },
+    { name: 'Cards', samples: [canaryPlain()] },
+    { name: 'userpassword', samples: [canaryPlain()] },
+    { name: 'Memo', samples: ['see [' + canaryToken() + '] in the notes'] },
+  ];
+  await proposeMapping({ columns, targets, model, prices });
+  const body = model.requests[0]!;
+  assert.ok(body.includes('Ordinary'));
+  assert.ok(!body.includes('Cards'), 'short credential header exposed');
+  assert.ok(
+    !body.includes('userpassword'),
+    'compound credential header exposed',
+  );
+  assert.ok(!body.includes(canaryToken()), 'embedded credential exposed');
+});
+
+test('INT-3: the proposal enforces the priced output and valid rates', async () => {
+  const model = recordedModel(() => []);
+  const settings = { ...MAPPING_PROPOSAL_RECOMMENDED, maxOutputTokens: 777 };
+  const base = {
+    model,
+    settings,
+    targets,
+    columns: [{ name: 'Misc', samples: ['x'] }],
+  };
+  for (const invalid of [-1, NaN, Infinity]) {
+    for (const rates of [
+      { input: invalid, output: 5 },
+      { input: 1, output: invalid },
+    ]) {
+      const outcome = await proposeMapping({ ...base, prices: rates });
+      assert.equal(
+        outcome.model.status === 'refused' && outcome.model.code,
+        'mapping.proposalUnpriced',
+        'bad price accepted',
+      );
+    }
+  }
+  assert.equal(model.requests.length, 0);
+  await proposeMapping({ ...base, prices });
+  assert.equal(
+    (JSON.parse(model.requests[0]!) as { maxOutputTokens: number })
+      .maxOutputTokens,
+    777,
+    'priced token limit missing',
+  );
+});
+
+test('INT-3: a date format tie or no match requires a choice before confirmation', async () => {
+  const store = new MemoryConnectionMappingStore();
+  for (const sample of ['03/04/2026', 'bad', '46022']) {
+    const columns = [
+      { name: 'Name', samples: ['Ada'] },
+      { name: 'Due date', samples: [sample] },
+    ];
+    const proposal = (await proposeMapping({ columns, targets })).rows;
+    assert.equal(
+      proposal[1]!.options?.format,
+      undefined,
+      'the proposer guessed an uncertain date',
+    );
+    const html = renderMappingTable({
+      caption: 'Dates',
+      formId: 'f',
+      rows: proposal,
+      targets,
+      columns,
+    });
+    assert.ok(
+      html.includes('Choose the date format'),
+      'missing blank date choice',
+    );
+    assert.ok(!html.includes('value="dmy" selected'));
+    const form = new URLSearchParams({
+      'map-1-target': 'f.name',
+      'map-1-converter': 'text',
+      'map-2-target': 'f.due',
+      'map-2-converter': 'date',
+      'map-2-format': '',
+    });
+    const confirm = () =>
+      confirmMapping(store, {
+        key,
+        rows: readMappingTable(form, proposal, columns, targets),
+        targets,
+        releaseRoot: root,
+        ...authorization(),
+      });
+    await assert.rejects(
+      confirm(),
+      (e: unknown) =>
+        e instanceof MappingRefusal && e.code === 'mapping.optionsInvalid',
+      'confirmed an unset date format',
+    );
+    form.set('map-2-format', 'mdy');
+    assert.equal(
+      readMappingTable(form, proposal, columns, targets)[1]!.options?.format,
+      'mdy',
+    );
+  }
+  const unique = await proposeMapping({
+    columns: [{ name: 'Due date', samples: ['12/31/2026'] }],
+    targets,
+  });
+  assert.equal(unique.rows[0]?.options?.format, 'mdy');
+});
+
+test('INT-3: choose an available link key for that relation or refuse', async () => {
+  for (const linkKeys of [[], ['f.code', 'f.alt']]) {
+    const available = targets.map((t) =>
+      t.kind === 'relation' ? { ...t, linkKeys } : t,
+    );
+    const columns = [
+      { name: 'Name', samples: ['Ada'] },
+      { name: 'Owner', samples: ['A'] },
+    ];
+    const proposal = (await proposeMapping({ columns, targets: available }))
+      .rows;
+    const html = renderMappingTable({
+      caption: 'Keys',
+      formId: 'f',
+      rows: proposal,
+      targets: available,
+      columns,
+    });
+    assert.ok(
+      html.includes('name="map-2-key"') &&
+        html.includes('Choose a declared link key'),
+      'missing link selector',
+    );
+    const form = new URLSearchParams({
+      'map-1-target': 'f.name',
+      'map-1-converter': 'text',
+      'map-2-target': 'r.owner',
+      'map-2-converter': 'link',
+    });
+    const store = new MemoryConnectionMappingStore();
+    const confirm = () =>
+      confirmMapping(store, {
+        key,
+        rows: readMappingTable(form, proposal, columns, available),
+        targets: available,
+        releaseRoot: root,
+        ...authorization(),
+      });
+    for (const invalid of [
+      '',
+      JSON.stringify(['other', 'f.alt']),
+      JSON.stringify(['r.owner', 'missing']),
+    ]) {
+      form.set('map-2-key', invalid);
+      await assert.rejects(
+        confirm(),
+        (e: unknown) =>
+          e instanceof MappingRefusal && e.code === 'mapping.optionsInvalid',
+        'invalid link accepted',
+      );
+    }
+    if (linkKeys.length) {
+      assert.ok(html.includes('Owner / f.alt'));
+      form.set('map-2-key', JSON.stringify(['r.owner', 'f.alt']));
+      assert.equal(
+        readMappingTable(form, proposal, columns, available)[1]!.options
+          ?.keyFieldId,
+        'f.alt',
+        'selected link key lost',
+      );
+      await confirm();
+      assert.equal(store.confirmations.length, 1);
+    }
+  }
 });

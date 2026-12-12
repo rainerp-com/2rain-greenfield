@@ -14,6 +14,11 @@
  *   one to the caller's write; a held gate writes nothing.
  */
 import { randomUUID } from 'node:crypto';
+import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import {
+  parsePinnedOperationCatalog,
+  type SemanticOperationGateway,
+} from '../../runtime/src/semantic-operation-gateway.js';
 
 import {
   applyLineMapping,
@@ -48,6 +53,7 @@ export interface ConfirmedMapping extends StoredMappingRevision {
 }
 
 export interface ConnectionMappingStore {
+  sameActor(view: RequestRuntimeView): Promise<boolean>;
   propose(
     key: MappingKey,
     mappingId: string,
@@ -75,6 +81,13 @@ export function postgresConnectionMappingStore(
   client: Queryable,
 ): ConnectionMappingStore {
   return {
+    async sameActor(view) {
+      const { rows } = await client.query<{ matches: boolean }>(
+        "SELECT current_setting('north_star.tenant_id', true)=$1 AND current_setting('north_star.environment_id', true)=$2 AND current_setting('north_star.principal_id', true)=$3 AS matches",
+        [view.tenantId, view.environmentId, view.principalId],
+      );
+      return rows[0]?.matches === true;
+    },
     async propose(key, mappingId, rules, releaseRoot, targetFieldIds) {
       const { rows } = await client.query<{ revision: number }>(
         'SELECT platform.connection_mapping_propose($1,$2,$3,$4,$5,$6::jsonb,$7,$8::text[]) AS revision',
@@ -151,12 +164,9 @@ export function rulesFromRows(rows: readonly ProposalRow[]): MappingRule[] {
   );
 }
 
-/**
- * Confirm mapping: the one act that makes a mapping runnable. `mayRun` is the
- * host's answer to "may this person run the target's operation in this
- * company" (the same eligibility that offers them its form); without it no
- * field is a field they could type into.
- */
+/** The human confirmation route takes a trusted request view and gateway.
+ * Resolve the operation from that release and require its current eligibility
+ * in the same company, as the principal used by the store transaction. */
 export async function confirmMapping(
   store: ConnectionMappingStore,
   input: {
@@ -165,12 +175,31 @@ export async function confirmMapping(
     readonly rows: readonly ProposalRow[];
     readonly targets: readonly MappingTarget[];
     readonly releaseRoot: string;
-    readonly mayRun: boolean;
+    readonly view: RequestRuntimeView;
+    readonly gateway: Pick<SemanticOperationGateway, 'previewEligibility'>;
+    readonly operationId: string;
     readonly role?: MappingRole;
     readonly mode?: MappingMode;
   },
 ): Promise<{ mappingId: string; revision: number }> {
-  if (!input.mayRun)
+  const { view, gateway, operationId } = input;
+  const operation = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((op) => op.operationId === operationId);
+  const effect = operation?.effect;
+  const needed =
+    input.mode === 'update' ? 'updateRecordEffect' : 'createRecordEffect';
+  if (
+    !effect ||
+    effect.kind !== needed ||
+    effect.entity.targetId !== input.key.targetEntityId ||
+    !(await store.sameActor(view)) ||
+    (await gateway.previewEligibility(
+      view,
+      [operationId],
+      input.key.company,
+    )) !== 'eligible'
+  )
     throw new MappingRefusal('mapping.targetNotWritable', [
       {
         code: 'mapping.targetNotWritable',
@@ -341,6 +370,9 @@ export class MemoryConnectionMappingStore implements ConnectionMappingStore {
     revision: number;
   }[] = [];
   constructor(private readonly person = 'person') {}
+  sameActor(view: RequestRuntimeView) {
+    return Promise.resolve(view.principalId === this.person);
+  }
   propose(
     key: MappingKey,
     mappingId: string,

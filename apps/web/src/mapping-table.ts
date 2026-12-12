@@ -18,12 +18,10 @@ import {
   type DateFormat,
   type MappingConverter,
   type MappingTarget,
-} from '../../../packages/runtime/src/connection-mapping.js';
-import {
   codeOptions,
   type MappingSourceColumn,
   type ProposalRow,
-} from '../../../packages/postgres-provider/src/connection-mapping-proposer.js';
+} from '../../../packages/runtime/src/connection-mapping.js';
 import { escapeHtml as h } from './html.js';
 
 const CONVERTER_LABELS: Readonly<Record<MappingConverter, string>> = {
@@ -112,15 +110,49 @@ export function renderMappingTable(input: {
           )
           .join('') +
         '</select>';
-      const format =
-        row.converter === 'date'
-          ? `<select name="map-${n}-format" aria-label="Date format of ${h(row.column)}">` +
-            DATE_FORMATS.map(
-              (f) =>
-                `<option value="${f}"${row.options?.format === f ? ' selected' : ''}>${h(FORMAT_LABELS[f])}</option>`,
-            ).join('') +
-            '</select>'
-          : '';
+      const format = input.targets.some((t) => t.kind === 'dateFieldType')
+        ? `<select name="map-${n}-format" aria-label="Date format of ${h(row.column)}">` +
+          '<option value="">Choose the date format</option>' +
+          DATE_FORMATS.map(
+            (f) =>
+              `<option value="${f}"${row.options?.format === f ? ' selected' : ''}>${h(FORMAT_LABELS[f])}</option>`,
+          ).join('') +
+          '</select>'
+        : '';
+      // Include the relation in each selection: changing the target must
+      // never silently reuse a different relation's key.
+      const keys = input.targets
+        .filter((t) => t.kind === 'relation')
+        .flatMap((t) =>
+          (t.linkKeys ?? []).map((key) => ({
+            target: t.id,
+            label: t.label,
+            key,
+          })),
+        );
+      const keySelect = input.targets.some((t) => t.kind === 'relation')
+        ? '<select name="map-' +
+          n +
+          '-key" aria-label="Key for ' +
+          h(row.column) +
+          '">' +
+          '<option value="">Choose a declared link key</option>' +
+          keys
+            .map(
+              ({ target, label, key }) =>
+                '<option value="' +
+                h(JSON.stringify([target, key])) +
+                '"' +
+                (row.target === target && row.options?.keyFieldId === key
+                  ? ' selected'
+                  : '') +
+                '>' +
+                h(label + ' / ' + key) +
+                '</option>',
+            )
+            .join('') +
+          '</select>'
+        : '';
       const check = row.check
         ? ' <strong class="mapping-check">Check this</strong>'
         : '';
@@ -128,8 +160,8 @@ export function renderMappingTable(input: {
         ? ' <em class="mapping-stripped">Never sent to the AI</em>'
         : '';
       return (
-        `<tr data-mapping-row="${n}"><th scope="row">${h(row.column)} ${samplesText(columns.get(row.column))}</th>` +
-        `<td>${fieldSelect}</td><td>${converterSelect} ${format}</td>` +
+        `<tr data-mapping-row="${n}"><th scope="row">${h(row.column)} ${row.stripped ? '' : samplesText(columns.get(row.column))}</th>` +
+        `<td>${fieldSelect}</td><td>${converterSelect} ${format} ${keySelect}</td>` +
         `<td>${h(row.reason)}${stripped}</td>` +
         `<td>${h(BY_LABELS[row.proposedBy])} · ${h(CONFIDENCE_LABELS[row.confidence])}${check}</td></tr>`
       );
@@ -202,15 +234,25 @@ export function readMappingTable(
       : chosen
         ? codeOptions(converter, chosen, samples.get(row.column) ?? []).options
         : undefined;
-    const withFormat =
-      converter === 'date' && format ? { ...(options ?? {}), format } : options;
-    if (same && (converter !== 'date' || format === row.options?.format))
+    let edited = options;
+    if (converter === 'date') {
+      if (!format || !DATE_FORMATS.includes(format as DateFormat)) edited = {};
+      else edited = { format };
+    }
+    if (converter === 'link') {
+      const value = form.get('map-' + n + '-key');
+      const keyFieldId = chosen?.linkKeys?.find(
+        (k) => JSON.stringify([target, k]) === value,
+      );
+      edited = keyFieldId ? { by: 'key', keyFieldId } : {};
+    }
+    if (same && JSON.stringify(edited) === JSON.stringify(row.options))
       return row;
     return {
       column: row.column,
       target,
       converter,
-      ...(withFormat ? { options: withFormat } : {}),
+      ...(edited ? { options: edited } : {}),
       reason: 'Chosen by you.',
       confidence: 'high',
       proposedBy: 'person',

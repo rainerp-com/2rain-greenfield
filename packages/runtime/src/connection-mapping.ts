@@ -6,7 +6,7 @@
  * expressions: anything beyond a lookup table is a workflow body (D2).
  *
  * This file is pure: no database, no model, no network. Integrations
- * (QuickBooks, Shopify, files) and AI-powered import (AIM-4) both build on it,
+ * and AI-powered import (AIM-4) both build on it,
  * so it names no connector and no first-party record type.
  *
  * - `mappingTargets` is the set a mapping may reach: what a person could type
@@ -53,6 +53,7 @@ export interface MappingTarget {
   readonly required: boolean;
   readonly precision?: number | null;
   readonly scale?: number | null;
+  readonly minorUnit?: number;
   readonly maximumLength?: number | null;
   /** enum: the option ids; `optionLabels` maps id -> label when known. */
   readonly optionIds?: readonly string[];
@@ -98,6 +99,8 @@ export function mappingTargets(
   mode: MappingMode,
   describe: (id: string) => {
     readonly label: string;
+    /** From the released money type. Storage scale can exceed its minor unit. */
+    readonly minorUnit?: number;
     readonly optionLabels?: Readonly<Record<string, string>>;
     readonly linkKeys?: readonly string[];
   } = (id) => ({ label: id }),
@@ -127,6 +130,9 @@ export function mappingTargets(
         required: mode === 'create' && field.required,
         precision: field.bounds.precision,
         scale: field.bounds.scale,
+        ...(kind === 'moneyFieldType' && about.minorUnit !== undefined
+          ? { minorUnit: about.minorUnit }
+          : {}),
         maximumLength: field.bounds.maximumLength,
         ...(kind === 'enumFieldType'
           ? {
@@ -239,7 +245,10 @@ function lineArray(source: string): string | null | 'nested' {
   const stars = segments.filter((segment) => segment === '*').length;
   if (stars === 0) return null;
   if (stars > 1) return 'nested';
-  return source.slice(0, source.indexOf('/*') + 2);
+  return source
+    .split('/')
+    .slice(0, segments.indexOf('*') + 2)
+    .join('/');
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -259,6 +268,10 @@ function optionsIssue(rule: MappingRule, target: MappingTarget): string | null {
   const allowed = new Set([
     ...OPTION_KEYS[rule.converter],
     'targetKind',
+    'targetScale',
+    'targetLength',
+    'targetPrecision',
+    'targetMinorUnit',
     'proposedBy',
   ]);
   for (const key of Object.keys(options))
@@ -437,10 +450,15 @@ export function validateMappingRules(
         issues.push(
           issue('mapping.linesMixed', 'every line rule reads the line array'),
         );
-      else if (array !== null) arrays.add(array);
+      else if (
+        array !== null &&
+        rule.converter !== 'constant' &&
+        rule.converter !== 'skip'
+      )
+        arrays.add(array);
     }
   }
-  if (arrays.size > 1)
+  if (role === 'lines' && arrays.size !== 1)
     issues.push({
       code: 'mapping.linesMixed',
       message: 'every line rule reads the same line array',
@@ -471,9 +489,19 @@ export function stampMappingRules(
 ): MappingRule[] {
   const byId = new Map(targets.map((target) => [target.id, target]));
   return rules.map((rule) => {
-    const kind = byId.get(rule.target)?.kind;
-    return kind
-      ? { ...rule, options: { ...(rule.options ?? {}), targetKind: kind } }
+    const t = byId.get(rule.target);
+    return t
+      ? {
+          ...rule,
+          options: {
+            ...(rule.options ?? {}),
+            targetKind: t.kind,
+            targetScale: t.scale ?? null,
+            targetLength: t.maximumLength ?? null,
+            targetPrecision: t.precision ?? null,
+            targetMinorUnit: t.minorUnit ?? null,
+          },
+        }
       : rule;
   });
 }
@@ -564,7 +592,7 @@ function serialDate(serial: number, epoch: '1900' | '1904'): string | null {
   if (
     !Number.isSafeInteger(serial) ||
     serial < (epoch === '1904' ? 0 : 1) ||
-    serial > 2_958_465
+    serial > (epoch === '1904' ? 2_957_003 : 2_958_465)
   )
     return null;
   // 1900 system: serial 60 is the 1900-02-29 that never was; refused.
@@ -619,14 +647,24 @@ export function convertValue(
       : null;
   }
   if (raw === undefined || raw === null) return null;
-  // Structured sources may carry numbers; their JSON text is the value read.
-  // (A JSON number past 2^53 is already lost in JSON.parse: the transport and
-  // file readers keep amounts as text, FILL §4.)
-  const text = (typeof raw === 'string' ? raw : JSON.stringify(raw)).trim();
-  if (text === '') return null;
   const problem = (code: MappingProblemCode, message: string): Converted => ({
     problem: { code, target: rule.target, source: rule.source, message },
   });
+  // Only text retains the original decimal spelling. Never apply textual
+  // separator rules to an already parsed JSON number.
+  const numeric = typeof raw === 'number';
+  if (
+    numeric &&
+    (!Number.isFinite(raw) ||
+      (Number.isInteger(raw) && !Number.isSafeInteger(raw)) ||
+      !Object.is(Number(String(raw)), raw))
+  )
+    return problem(
+      'mapping.valueOutOfRange',
+      'Use exact text for this number.',
+    );
+  const text = (typeof raw === 'string' ? raw : JSON.stringify(raw)).trim();
+  if (text === '') return null;
   const options = rule.options ?? {};
   switch (rule.converter) {
     case 'text':
@@ -639,10 +677,22 @@ export function convertValue(
           )
         : { value: text };
     case 'decimal': {
-      const parsed = exactDecimal(text, options);
+      const parsed = exactDecimal(text, numeric ? {} : options);
       if (!parsed)
         return problem('mapping.valueInvalid', `"${text}" is not a number`);
-      const scale = target.scale ?? 0;
+      const storageScale = target.scale ?? 0;
+      const scale =
+        target.kind === 'moneyFieldType' ? target.minorUnit : storageScale;
+      if (
+        scale === undefined ||
+        !Number.isInteger(scale) ||
+        scale < 0 ||
+        scale > storageScale
+      )
+        return problem(
+          'mapping.valueInvalid',
+          'Check the released currency and minor unit.',
+        );
       if (parsed.fraction.length > scale)
         return problem(
           'import.amountScale',
@@ -651,7 +701,7 @@ export function convertValue(
       if (
         target.precision != null &&
         parsed.integer !== '0' &&
-        parsed.integer.length > target.precision - scale
+        parsed.integer.length > target.precision - storageScale
       )
         return problem(
           'mapping.valueOutOfRange',
@@ -671,6 +721,11 @@ export function convertValue(
         return problem(
           'mapping.valueInvalid',
           `"${text}" is not a whole number`,
+        );
+      if (m[2]!.length > (target.precision ?? MAPPING_LIMITS.textBytes))
+        return problem(
+          'mapping.valueOutOfRange',
+          'This whole number is too large.',
         );
       return { value: (m[2] === '0' ? '' : m[1]!) + m[2]! };
     }
@@ -740,7 +795,10 @@ export function convertValue(
 /** Read a flat column or a JSON pointer (with `*` already bound). */
 export function readSource(source: string, object: unknown): unknown {
   const segments = sourceSegments(source);
-  if (!segments) return isRecord(object) ? object[source] : undefined;
+  if (!segments)
+    return isRecord(object) && Object.hasOwn(object, source)
+      ? object[source]
+      : undefined;
   let at: unknown = object;
   for (const segment of segments) {
     if (Array.isArray(at) && /^(?:0|[1-9]\d{0,5})$/u.test(segment))
@@ -803,6 +861,18 @@ export async function applyMapping(
         });
     } else values[rule.target] = value;
   }
+  for (const target of targets)
+    if (
+      target.required &&
+      !Object.hasOwn(values, target.id) &&
+      !problems.some((p) => p.target === target.id)
+    )
+      problems.push({
+        code: 'mapping.valueInvalid',
+        target: target.id,
+        source: rules.find((r) => r.target === target.id)?.source ?? '',
+        message: target.label + ' is required.',
+      });
   return { values, problems };
 }
 
@@ -820,11 +890,31 @@ export async function applyLineMapping(
   readonly lines: readonly MappedRecord[];
   readonly problems: readonly MappingProblem[];
 }> {
-  const arrayRule = rules.find((rule) => lineArray(rule.source));
+  const arrayRule = rules.find(
+    (rule) =>
+      rule.converter !== 'constant' &&
+      rule.converter !== 'skip' &&
+      lineArray(rule.source),
+  );
   const prefix = arrayRule ? (lineArray(arrayRule.source) as string) : null;
-  if (!prefix) return { lines: [], problems: [] };
-  const elements = readSource(prefix.slice(0, -2), object);
-  if (!Array.isArray(elements)) return { lines: [], problems: [] };
+  const elements =
+    prefix === '/*'
+      ? object
+      : prefix
+        ? readSource(prefix.slice(0, -2), object)
+        : undefined;
+  if (!prefix || !Array.isArray(elements))
+    return {
+      lines: [],
+      problems: [
+        {
+          code: 'mapping.valueInvalid',
+          source: prefix ?? '',
+          target: arrayRule?.target ?? '',
+          message: 'The source must contain the mapped line array.',
+        },
+      ],
+    };
   if (elements.length > MAPPING_LIMITS.lines)
     return {
       lines: [],
@@ -841,7 +931,13 @@ export async function applyLineMapping(
   for (let index = 0; index < elements.length; index += 1) {
     const bound = rules.map((rule) =>
       lineArray(rule.source)
-        ? { ...rule, source: rule.source.replace('/*', `/${String(index)}`) }
+        ? {
+            ...rule,
+            source: rule.source
+              .split('/')
+              .map((segment) => (segment === '*' ? String(index) : segment))
+              .join('/'),
+          }
         : rule,
     );
     lines.push(await applyMapping(bound, targets, object, resolveLink));
@@ -887,6 +983,39 @@ export function checkMappingFence(
     role,
     mode,
   );
+  const byId = new Map(current.targets.map((t) => [t.id, t]));
+  for (const rule of revision.rules) {
+    const field = byId.get(rule.target);
+    if (!field) continue;
+    const before = rule.options ?? {};
+    const narrower = (limit: number | null | undefined, old: unknown) =>
+      limit != null && (typeof old !== 'number' || limit < old);
+    const digits = (
+      precision: number | null | undefined,
+      scale: number | null | undefined,
+    ) => (precision == null ? null : precision - (scale ?? 0));
+    if (
+      narrower(field.scale, before.targetScale) ||
+      narrower(field.maximumLength, before.targetLength) ||
+      narrower(field.minorUnit, before.targetMinorUnit) ||
+      narrower(
+        digits(field.precision, field.scale),
+        typeof before.targetPrecision === 'number'
+          ? digits(
+              before.targetPrecision,
+              typeof before.targetScale === 'number'
+                ? before.targetScale
+                : null,
+            )
+          : null,
+      )
+    )
+      issues.push({
+        code: 'mapping.retyped',
+        target: field.id,
+        message: field.label + ' now accepts fewer values.',
+      });
+  }
   for (const id of revision.targetFieldIds)
     if (!known.has(id))
       issues.push({
@@ -905,4 +1034,82 @@ export function checkMappingFence(
     ].sort(),
     issues,
   };
+}
+
+export interface MappingSourceColumn {
+  /** The header (file) or the source path (connection object). */
+  readonly name: string;
+  readonly samples: readonly string[];
+}
+
+export type ProposalConfidence = 'high' | 'medium' | 'low';
+
+export interface ProposalRow {
+  readonly column: string;
+  /** null: the column is skipped. */
+  readonly target: string | null;
+  readonly converter: MappingConverter;
+  readonly options?: Readonly<Record<string, unknown>>;
+  readonly reason: string;
+  readonly confidence: ProposalConfidence;
+  readonly proposedBy: 'rule' | 'ai' | 'person' | 'none';
+  /** "Check this": the person should look before confirming. */
+  readonly check: boolean;
+  /** Stripped as credential-shaped: never sent to the model. */
+  readonly stripped?: true;
+}
+
+/** Options code can choose from the samples alone; `check` when it cannot. */
+export function codeOptions(
+  converter: MappingConverter,
+  target: MappingTarget,
+  samples: readonly string[],
+): { options?: Record<string, unknown>; check: boolean } {
+  switch (converter) {
+    case 'date': {
+      const fits = (format: DateFormat) =>
+        samples.length > 0 &&
+        !format.startsWith('serial') &&
+        samples.every((sample) => readDate(sample.trim(), format) !== null);
+      const formats = DATE_FORMATS.filter(fits);
+      // 03/04/2026 fits both day-first and month-first: the person chooses.
+      return {
+        ...(formats.length === 1 ? { options: { format: formats[0] } } : {}),
+        check: formats.length !== 1,
+      };
+    }
+    case 'choice': {
+      const values = new Map<string, string>();
+      const labels = target.optionLabels ?? {};
+      let missed = false;
+      for (const sample of samples) {
+        const text = sample.trim();
+        const id =
+          (target.optionIds ?? []).find((option) => option === text) ??
+          Object.entries(labels).find(([, label]) => label === text)?.[0];
+        if (id) values.set(text, id);
+        else missed = true;
+      }
+      return {
+        options: { values: Object.fromEntries(values) },
+        check: missed || samples.length === 0,
+      };
+    }
+    case 'link': {
+      const keys = target.linkKeys ?? [];
+      return keys.length === 1
+        ? { options: { by: 'key', keyFieldId: keys[0] }, check: true }
+        : { check: true };
+    }
+    case 'boolean':
+      return {
+        options: {
+          trueValues: ['true', 'yes', 'y', '1'],
+          falseValues: ['false', 'no', 'n', '0'],
+        },
+        check: false,
+      };
+    default:
+      return { check: false };
+  }
 }

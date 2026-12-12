@@ -39,6 +39,7 @@ const targets: MappingTarget[] = [
     kind: 'moneyFieldType',
     required: false,
     precision: 18,
+    minorUnit: 2,
     scale: 2,
     money: true,
   },
@@ -216,6 +217,55 @@ test('connection mapping: confirm, read back, hold', async (t) => {
           targetEntityId: ENTITY,
         };
         const root = 'a'.repeat(64);
+        // Stub only the gateway port. Transaction identity and grants are real.
+        const authorization = (principalId: string) => {
+          const operationId = 'example.office:operation.create';
+          const view = {
+            principalId,
+            tenantId: tenant,
+            environmentId: env,
+            projections: {
+              operation: {
+                payload: {
+                  kind: 'operationCatalogPayload',
+                  schemaVersion:
+                    'northstar.operation-catalog-payload/v0-provisional',
+                  operations: [
+                    {
+                      operationId,
+                      confirmation: 'none',
+                      lifecycle: 'active',
+                      tier: 'o0',
+                      permissionId: 'example.office:permission.create',
+                      readBackQueryId: 'example.office:query.get',
+                      precondition: {
+                        kind: 'booleanPredicate',
+                        schemaVersion: 'v0-experimental',
+                        value: true,
+                      },
+                      effect: {
+                        kind: 'createRecordEffect',
+                        schemaVersion: 'v0-experimental',
+                        entity: {
+                          kind: 'entityReference',
+                          schemaVersion: 'v0-experimental',
+                          targetId: ENTITY,
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          } as unknown as Parameters<typeof confirmMapping>[1]['view'];
+          return {
+            view,
+            operationId,
+            gateway: {
+              previewEligibility: () => Promise.resolve('eligible' as const),
+            },
+          };
+        };
         const objects = [{ Customer: 'Ada', Balance: '1.234,50', Level: 'G' }];
         const run = (k: MappingKey, current = targets) =>
           tx(manager, async (c) => {
@@ -274,7 +324,7 @@ test('connection mapping: confirm, read back, hold', async (t) => {
                 rows,
                 targets,
                 releaseRoot: root,
-                mayRun: true,
+                ...authorization(manager),
               }),
             );
             assert.equal(confirmed.revision, 1);
@@ -299,6 +349,10 @@ test('connection mapping: confirm, read back, hold', async (t) => {
                 decimalMark: ',',
                 grouping: '.',
                 targetKind: 'moneyFieldType',
+                targetScale: 2,
+                targetLength: null,
+                targetPrecision: 18,
+                targetMinorUnit: 2,
                 proposedBy: 'ai',
               },
             });
@@ -307,6 +361,24 @@ test('connection mapping: confirm, read back, hold', async (t) => {
             assert.deepEqual(written, [
               { 'f.name': 'Ada', 'f.amount': '1234.5', 'f.tier': 'gold' },
             ]);
+          },
+        );
+
+        await t.test(
+          'INT-3: a view cannot confirm as a different database principal',
+          async () => {
+            await assert.rejects(
+              tx(manager, (c) =>
+                confirmMapping(postgresConnectionMappingStore(c), {
+                  key: { ...key, objectKind: 'item' },
+                  rows,
+                  targets,
+                  releaseRoot: root,
+                  ...authorization(reader),
+                }),
+              ),
+              /mapping\.targetNotWritable/,
+            );
           },
         );
 
@@ -320,7 +392,7 @@ test('connection mapping: confirm, read back, hold', async (t) => {
                   rows,
                   targets,
                   releaseRoot: root,
-                  mayRun: true,
+                  ...authorization(reader),
                 }),
               ),
               /connection\.denied/,

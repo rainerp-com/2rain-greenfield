@@ -5,7 +5,7 @@
  * it returns is a stored or confirmed mapping (the confirm screen's Confirm
  * mapping, `connection-mapping-store.ts`, is the only path to a run).
  *
- * Order: (0) strip every column whose NAME is credential-shaped (word-bound)
+ * Order: (0) strip every column whose NAME is credential-shaped
  * or whose SAMPLES look like a credential (`looksLikeCredential`, INT-1b): it
  * never reaches the model and is proposed as skip; (1) deterministic
  * `suggestImportMapping` (exact field id, else unique label); (2) ONE batched,
@@ -18,37 +18,22 @@
 import type { DraftingModel } from '../../customization/src/ai-draft.js';
 import {
   CONVERTERS_FOR_KIND,
-  DATE_FORMATS,
+  codeOptions,
+  type MappingSourceColumn,
+  type ProposalRow,
+  type ProposalConfidence,
   naturalConverter,
-  type DateFormat,
   type MappingConverter,
   type MappingTarget,
 } from '../../runtime/src/connection-mapping.js';
 import { looksLikeCredential } from './connector-secrets.js';
 import { suggestImportMapping } from './record-import-mapping.js';
 
-export interface MappingSourceColumn {
-  /** The header (file) or the source path (connection object). */
-  readonly name: string;
-  readonly samples: readonly string[];
-}
-
-export type ProposalConfidence = 'high' | 'medium' | 'low';
-
-export interface ProposalRow {
-  readonly column: string;
-  /** null: the column is skipped. */
-  readonly target: string | null;
-  readonly converter: MappingConverter;
-  readonly options?: Readonly<Record<string, unknown>>;
-  readonly reason: string;
-  readonly confidence: ProposalConfidence;
-  readonly proposedBy: 'rule' | 'ai' | 'person' | 'none';
-  /** "Check this": the person should look before confirming. */
-  readonly check: boolean;
-  /** Stripped as credential-shaped: never sent to the model. */
-  readonly stripped?: true;
-}
+export type {
+  MappingSourceColumn,
+  ProposalRow,
+  ProposalConfidence,
+} from '../../runtime/src/connection-mapping.js';
 
 export interface MappingProposalSettings {
   /** D4: what the model sees beside names (Recommended: up to 3 samples). */
@@ -94,24 +79,31 @@ const SAMPLES = 3;
 const SAMPLE_CHARACTERS = 80;
 const REASON_CHARACTERS = 160;
 
-// I3, design read amendment 10: the name pattern is word-bound, so "Business"
-// (sin) and "Discard" (card) are ordinary headers.
+// Compound names are common. Keep short identifiers word-bound so that
+// Business and Discard remain ordinary headers.
 const CREDENTIAL_WORDS = new Set([
-  'token',
-  'tokens',
-  'secret',
-  'secrets',
-  'password',
-  'passwords',
-  'passwd',
-  'apikey',
-  'authorization',
-  'signature',
   'card',
+  'cards',
   'iban',
   'ssn',
   'sin',
+  'pin',
+  'cvv',
 ]);
+const CREDENTIAL_PART =
+  /password|passwd|pwd|secret|token|apikey|authorization|signature/u;
+
+function containsCredential(value: string): boolean {
+  if (looksLikeCredential(value)) return true;
+  if (/\b(?:Bearer|Basic)\s+\S+/iu.test(value)) return true;
+  for (const [candidate] of value.matchAll(
+    /[A-Za-z0-9+/_=-]+(?:\.[A-Za-z0-9_-]+){0,2}/gu,
+  ))
+    if (looksLikeCredential(candidate)) return true;
+  return Array.from(value.matchAll(/\b[0-9](?:[ -]?[0-9]){12,18}\b/gu)).some(
+    ([digits]) => looksLikeCredential(digits),
+  );
+}
 
 export function headerWords(name: string): string[] {
   return name
@@ -126,75 +118,10 @@ export function headerWords(name: string): string[] {
 export function credentialShapedColumn(column: MappingSourceColumn): boolean {
   const words = headerWords(column.name);
   if (words.some((word) => CREDENTIAL_WORDS.has(word))) return true;
-  for (let i = 0; i + 1 < words.length; i += 1)
-    if (words[i] === 'api' && words[i + 1] === 'key') return true;
-  return column.samples.some((sample) => looksLikeCredential(sample));
-}
-
-/** Options code can choose from the samples alone; `check` when it cannot. */
-export function codeOptions(
-  converter: MappingConverter,
-  target: MappingTarget,
-  samples: readonly string[],
-): { options?: Record<string, unknown>; check: boolean } {
-  switch (converter) {
-    case 'date': {
-      const fits = (format: DateFormat) =>
-        samples.length > 0 &&
-        samples.every((sample) => dateShape(format).test(sample.trim()));
-      const formats = DATE_FORMATS.filter(fits);
-      // 03/04/2026 fits both day-first and month-first: the person chooses.
-      return {
-        options: { format: formats[0] ?? 'iso' },
-        check: formats.length !== 1,
-      };
-    }
-    case 'choice': {
-      const values: Record<string, string> = {};
-      const labels = target.optionLabels ?? {};
-      let missed = false;
-      for (const sample of samples) {
-        const text = sample.trim();
-        const id =
-          (target.optionIds ?? []).find((option) => option === text) ??
-          Object.entries(labels).find(([, label]) => label === text)?.[0];
-        if (id) values[text] = id;
-        else missed = true;
-      }
-      return { options: { values }, check: missed || samples.length === 0 };
-    }
-    case 'link': {
-      const keys = target.linkKeys ?? [];
-      return keys.length === 1
-        ? { options: { by: 'key', keyFieldId: keys[0] }, check: true }
-        : { check: true };
-    }
-    case 'boolean':
-      return {
-        options: {
-          trueValues: ['true', 'yes', 'y', '1'],
-          falseValues: ['false', 'no', 'n', '0'],
-        },
-        check: false,
-      };
-    default:
-      return { check: false };
-  }
-}
-
-function dateShape(format: DateFormat): RegExp {
-  switch (format) {
-    case 'iso':
-      return /^\d{4}-\d{2}-\d{2}$/u;
-    case 'dmy':
-      return /^(?:0?[1-9]|[12]\d|3[01])([./-])(?:0?[1-9]|1[0-2])\1\d{4}$/u;
-    case 'mdy':
-      return /^(?:0?[1-9]|1[0-2])([./-])(?:0?[1-9]|[12]\d|3[01])\1\d{4}$/u;
-    case 'serial1900':
-    case 'serial1904':
-      // A bare day count is never guessed: the file reader knows the epoch.
-      return /^(?!)$/u;
-  }
+  if (CREDENTIAL_PART.test(words.join(''))) return true;
+  return (
+    containsCredential(column.name) || column.samples.some(containsCredential)
+  );
 }
 
 function proposalSchema(
@@ -355,7 +282,12 @@ export async function proposeMapping(input: {
   if (open.length === 0 || available.length === 0)
     return finish({ status: 'notNeeded' });
   if (!input.model) return finish({ status: 'off' });
-  if (!input.prices)
+  if (
+    !input.prices ||
+    ![input.prices.input, input.prices.output].every(
+      (price) => Number.isFinite(price) && price >= 0,
+    )
+  )
     return finish({ status: 'refused', code: 'mapping.proposalUnpriced' });
 
   const columnNames = open.map(({ column }) => column.name);
@@ -385,6 +317,7 @@ export async function proposeMapping(input: {
     inputSchema: proposalSchema(columnNames, available),
   };
   const request = {
+    maxOutputTokens: settings.maxOutputTokens,
     system: SYSTEM,
     tools: [tool],
     conversation: [{ role: 'user' as const, text: JSON.stringify(payload) }],
@@ -393,7 +326,13 @@ export async function proposeMapping(input: {
     (proposalInputTokens(request) * input.prices.input +
       settings.maxOutputTokens * input.prices.output) /
     1_000_000;
-  if (worstCaseUsd > settings.spendCapUsd)
+  if (
+    !Number.isSafeInteger(settings.maxOutputTokens) ||
+    settings.maxOutputTokens < 1 ||
+    !Number.isFinite(settings.spendCapUsd) ||
+    !Number.isFinite(worstCaseUsd) ||
+    !(worstCaseUsd <= settings.spendCapUsd)
+  )
     return finish({
       status: 'refused',
       code: 'mapping.proposalSpendCap',
@@ -419,6 +358,10 @@ export async function proposeMapping(input: {
   const openByName = new Map(open.map((entry) => [entry.column.name, entry]));
   let dropped = 0;
   for (const raw of mappings) {
+    if (!raw || typeof raw !== 'object') {
+      dropped += 1;
+      continue;
+    }
     const m = raw as Partial<Record<string, unknown>>;
     const entry =
       typeof m.column === 'string' ? openByName.get(m.column) : undefined;
