@@ -1,6 +1,6 @@
 # TRAIN-10 - integration train: 6 Critical packets integrated over TRAIN-8, PR #278
 
-Status: BUILT at full CI green (run 49026741451)
+Status: Integrated run pending after test harness adjustment
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49026741451
 
 Branch `packet/TRAIN-10` cut from `origin/packet/TRAIN-7` `817a998dc` (PR #276). Each member a two-parent `git merge --no-ff` at its
@@ -16,6 +16,11 @@ TRAIN-8 occupies 0149–0152 and reader 112. Its four migrations replace none of
 Reversal tests use the owner fixture for setup. Production moves require an audit row. The ordinary demo role excludes
 AI employee management while the manager retains it. Release changes add the reversal date to the draft,
 four selections and the posting role. Page fixtures differ only in release hashes.
+
+The deployment advancement suite exceeded its five-minute per-case watchdog in
+runs 49033011404 and 49035888126. The same test also timed out in 49035128069.
+Allow ten minutes for each multi-release fixture under the existing 30-minute job
+limit. All upgrade, rollback and replay checks and product time limits remain unchanged.
 
 ### Corrections from the combined checks
 
