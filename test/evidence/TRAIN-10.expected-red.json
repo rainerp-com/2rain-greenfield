@@ -35,6 +35,42 @@
           "expected": "delegated reopen borrowed ledger reopen"
         }
       ]
+    },
+    {
+      "name": "employee-guard-companyid",
+      "claim": "Malformed companyId input cannot become a tenant-wide request.",
+      "file": "apps/api/src/assistant-endpoint.ts",
+      "original": "body.companyId != null && typeof body.companyId !== 'string'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/agent/assistant-endpoint.test.ts"],
+        "namePattern": "employee administration rejects malformed scopes"
+      },
+      "kills": [
+        {
+          "file": "test/agent/assistant-endpoint.test.ts",
+          "name": "employee administration rejects malformed scopes before any grant, revocation or default change",
+          "expected": "malformed company widened an employee grant"
+        }
+      ]
+    },
+    {
+      "name": "employee-guard-employee",
+      "claim": "Malformed employee input cannot become a tenant-wide request.",
+      "file": "apps/api/src/assistant-endpoint.ts",
+      "original": "body.employee != null && typeof body.employee !== 'string'",
+      "replacement": "false",
+      "test": {
+        "files": ["test/agent/assistant-endpoint.test.ts"],
+        "namePattern": "employee administration rejects malformed scopes"
+      },
+      "kills": [
+        {
+          "file": "test/agent/assistant-endpoint.test.ts",
+          "name": "employee administration rejects malformed scopes before any grant, revocation or default change",
+          "expected": "malformed employee changed default settings"
+        }
+      ]
     }
   ]
 }

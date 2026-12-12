@@ -495,6 +495,18 @@ export function createAssistantEndpoint(
         response.setHeader('content-type', 'application/json; charset=utf-8');
         const directory = options.aiEmployees;
         const asker = { headers: request.headers };
+        // Null is a deliberate tenant-wide scope. A malformed company or
+        // employee must never turn into a tenant-wide role or default policy.
+        if (
+          (body.companyId != null && typeof body.companyId !== 'string') ||
+          (body.employee != null && typeof body.employee !== 'string')
+        ) {
+          response.statusCode = 400;
+          response.end(
+            JSON.stringify({ outcome: 'refused', code: 'invalid-scope' }),
+          );
+          return true;
+        }
         const employee =
           typeof body.employee === 'string' ? body.employee : null;
         const company =

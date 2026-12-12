@@ -1811,7 +1811,12 @@ test(
                   );
                 });
               for (const route of routes) {
-                const atClose = await attempt(route, '2025-01-31');
+                // Opening is valid only on the day before books start. Probe
+                // that day so the date-shape check cannot mask a missing close.
+                const atClose = await attempt(
+                  route,
+                  route[1] === 'opening' ? '2024-12-31' : '2025-01-31',
+                );
                 assert.match(
                   atClose,
                   /ledger\.closedBooks: 2025-01-31/u,

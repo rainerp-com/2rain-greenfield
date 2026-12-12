@@ -1626,3 +1626,68 @@ test('AI-RELY-1: a follow-up on the same release replays the earlier reasoning b
     server.close();
   }
 });
+
+test('employee administration rejects malformed scopes before any grant, revocation or default change', async () => {
+  const calls: unknown[][] = [];
+  const record = (_asker: unknown, ...args: unknown[]) => {
+    calls.push(args);
+    return Promise.resolve('recorded');
+  };
+  const { url, server } = await serve(
+    scriptedModel([]),
+    [],
+    undefined,
+    undefined,
+    undefined,
+    {
+      aiEmployees: {
+        assignRole: record,
+        revokeRole: record,
+        setSettings: record,
+      } as never,
+    },
+  );
+  const submit = async (body: Record<string, unknown>) =>
+    fetch(url + '/?assistant=employee-admin', {
+      method: 'POST',
+      headers: headers('manager', url),
+      body: JSON.stringify(body),
+    });
+  try {
+    const role = { employee: 'rae', roleKey: 'staff' };
+    for (const op of ['assignRole', 'revokeRole']) {
+      for (const companyId of [['company-a'], { id: 'company-a' }, 1, false]) {
+        const response = await submit({ ...role, op, companyId });
+        assert.equal(
+          response.status,
+          400,
+          'malformed company widened an employee grant',
+        );
+      }
+    }
+    const settings = await submit({
+      op: 'settings',
+      preset: 'default',
+      employee: ['rae'],
+    });
+    assert.equal(
+      settings.status,
+      400,
+      'malformed employee changed default settings',
+    );
+    assert.deepEqual(calls, []);
+    for (const scope of [{ companyId: 'company-a' }, { companyId: null }, {}]) {
+      assert.equal(
+        (await submit({ ...role, op: 'assignRole', ...scope })).status,
+        200,
+      );
+    }
+    assert.deepEqual(calls, [
+      ['rae', 'staff', 'company-a'],
+      ['rae', 'staff', null],
+      ['rae', 'staff', null],
+    ]);
+  } finally {
+    server.close();
+  }
+});
