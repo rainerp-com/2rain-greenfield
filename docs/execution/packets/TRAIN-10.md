@@ -1,7 +1,7 @@
 # TRAIN-10 - integration train: 6 Critical packets integrated over TRAIN-8, PR #278
 
-Status: Reconciled with TRAIN-8, integrated checks pending
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48895631242
+Status: BUILT at full CI green (run 49026741451)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49026741451
 
 Branch `packet/TRAIN-10` cut from `origin/packet/TRAIN-7` `817a998dc` (PR #276). Each member a two-parent `git merge --no-ff` at its
 tip, dependency order. Landing order TRAIN-5 -> TRAIN-4 -> TRAIN-6 -> TRAIN-7 -> TRAIN-8 -> TRAIN-10 -> TRAIN-9. Each review, confirm (Fable, MERGE) and orchestrator ruling read on its branch; owner ruling
@@ -9,7 +9,9 @@ tip, dependency order. Landing order TRAIN-5 -> TRAIN-4 -> TRAIN-6 -> TRAIN-7 ->
 
 ## Integration over TRAIN-8
 
-The prior full run above covers the original six members. Follow PR #278 for the new integrated run.
+The full run above tested 17dc7288a, whose tree matches e23277088 over 72215e4cc.
+Astra passed the final delegation fix at e23277088. The PR and merge queue also run on
+the final evidence and record changes. Those checks must pass before acceptance.
 TRAIN-8 occupies 0149–0152 and reader 112. Its four migrations replace none of the functions cut below.
 Reversal tests use the owner fixture for setup. Production moves require an audit row. The ordinary demo role excludes
 AI employee management while the manager retains it. Release changes add the reversal date to the draft,
@@ -29,6 +31,22 @@ four selections and the posting role. Page fixtures differ only in release hashe
   earlier fixtures. Regenerated the schema, retargeted the checks and replayed all eight application
   releases. Tests for the ledger permissions and company scope passed in runs 49023382677 and
   49023387348. The opening probe failed in those runs before the date correction.
+
+### Delegation and approval evidence
+
+Migration 0157 pins the live AI issuance to the approved human and company when the
+ledger consumes a Close or Reopen grant. The deferred audit check requires that same
+issuance. Ordinary human grants and earlier rows keep the prior checks. Reopen probes
+substitute a different person's session at consumption and the same person's other
+session in the audit entry. Both refusals leave the date and event count unchanged.
+Close shares the guard and has a separate revoked journal-read test.
+
+- PostgreSQL run 49026659825 and both independent mismatch controls in 49026673918 passed.
+- Four receipt controls passed in 49026684741. Removing the entire check also broke
+  rehearsal, as it should. Added that observed failure to the expected outcomes at
+  17f40b17f and reran the receipt control successfully in 49028273439.
+- The close date fixture passed 49024505825. Both admin scope controls and the corrected
+  close writer control passed 49024501076. All 14 local preflight steps passed at e23277088.
 
 ## Packets
 | Packet | Tip | Train merge | Integrator items done |
