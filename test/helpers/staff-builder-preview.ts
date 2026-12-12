@@ -4,7 +4,12 @@ import type { Page, Response } from '@playwright/test';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 import { parseServerTiming } from '../../packages/postgres-provider/src/request-work-meter.js';
 
-export function previewPaths(f: BrowserStaffFixture) {
+type PreviewFixture = Pick<
+  BrowserStaffFixture,
+  'realm' | 'pool' | 'locationId'
+>;
+
+export function previewPaths(f: PreviewFixture) {
   const location = (surface: string) =>
     '/?' +
     new URLSearchParams({
@@ -19,7 +24,7 @@ export function previewPaths(f: BrowserStaffFixture) {
 
 // An author grant is distinct from having an owner account or a readable record.
 export async function grantPreview(
-  f: BrowserStaffFixture,
+  f: PreviewFixture,
   company: string | null = null,
 ) {
   const { pool, realm: r } = f;
@@ -46,6 +51,11 @@ export async function grantPreview(
         'UPDATE platform.current_policy_memberships SET legal_entity_id=NULL WHERE tenant_id=$1 AND environment_id=$2 AND role_id=$3',
         ids,
       ),
+    retireMembership: () =>
+      pool.query(
+        'UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND role_id=$3',
+        ids,
+      ),
     revoke: () =>
       pool.query(
         'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND role_id=$3',
@@ -54,7 +64,7 @@ export async function grantPreview(
   };
 }
 
-export async function previewJourney(page: Page, f: BrowserStaffFixture) {
+export async function previewJourney(page: Page, f: PreviewFixture) {
   const { record } = previewPaths(f);
   const open = () => page.goto(f.realm.erpOrigin + record);
   const customize = page.getByRole('link', { name: 'Customize', exact: true });
@@ -150,4 +160,5 @@ export async function previewJourney(page: Page, f: BrowserStaffFixture) {
   await grant.revoke();
   assert.equal((await page.goto(builder))?.status(), 404);
   assert.equal(await field.count(), 0);
+  await grant.retireMembership();
 }
