@@ -3,7 +3,7 @@
 Status: evidence_ready
 CI tier: pending full
 
-No Critical path touched. No stops.
+Behavioral. No Critical path touched. No stops.
 
 ## Claims
 
@@ -28,7 +28,7 @@ No Critical path touched. No stops.
 
 ## Gates
 
-- Local checks passed for generated authored bytes, app and demo releases, typecheck, focused lint, formatting, Sales and workspace unit tests, service PostgreSQL test and static expected-red validation. Three isolated expected-red runs and full CI pending.
+- Local checks passed for generated authored bytes, app and demo releases, typecheck, focused lint, formatting, Sales and workspace unit tests, service PostgreSQL test and static expected-red validation. A search exclusion probe stopped the initial preview and evidence controls before their pricing assertions. The fixture now uses the existing searchable currency field type for the three-letter code. Repeat controls and integrated CI pending.
 
 ## Test it yourself
 
@@ -40,5 +40,5 @@ No Critical path touched. No stops.
 None.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"PRICE-SOURCE-1","base":"7e2e4c574c275816c0878add7f39bf2ef3ecfcc9","head":"b5cac699feed6b4edb857b51b58f24e1a545a32b","changedPaths":["packages/domain/src/app/order-entry.ts","packages/domain/src/catalog/price-source.ts","packages/domain/src/sales/definition.ts","test/evidence/PRICE-SOURCE-1.expected-red.json","test/helpers/price-source-fixture.ts","test/postgres/price-lists.test.ts","test/unit/sales-definition.test.ts"],"symbols":[{"path":"packages/domain/src/catalog/price-source.ts","name":"bindCatalogPricing"},{"path":"packages/domain/src/sales/definition.ts","name":"salesPriceSources"},{"path":"test/helpers/price-source-fixture.ts","name":"servicePricingFixture"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"PRICE-SOURCE-1","base":"7e2e4c574c275816c0878add7f39bf2ef3ecfcc9","head":"4b4dcfc50ff18c29f2fdd0a8e204d726ca8c6824","changedPaths":["packages/domain/src/app/order-entry.ts","packages/domain/src/catalog/price-source.ts","packages/domain/src/sales/definition.ts","test/evidence/PRICE-SOURCE-1.expected-red.json","test/helpers/price-source-fixture.ts","test/postgres/price-lists.test.ts","test/unit/sales-definition.test.ts"],"symbols":[{"path":"packages/domain/src/catalog/price-source.ts","name":"bindCatalogPricing"},{"path":"packages/domain/src/sales/definition.ts","name":"salesPriceSources"},{"path":"test/helpers/price-source-fixture.ts","name":"servicePricingFixture"}]}
 ```
