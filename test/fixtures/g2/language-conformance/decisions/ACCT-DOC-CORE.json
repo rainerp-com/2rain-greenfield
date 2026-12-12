@@ -1,0 +1,11 @@
+{
+  "packet": "ACCT-DOC-CORE",
+  "rationale": {
+    "unobserved": "Issue-with-application, the stock line flag and the stock lines member (BILL-CLAIM amendment 1) are opt-in open-item declarations. The first-party release declares none of them; test/unit/open-item-issue-apply.test.ts and test/postgres/open-item-issue-apply.test.ts exercise them through binding, binder refusals, the operation reader floor and an installed release in both directions."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.openItemApplications[].issueWithApplication.$presence",
+    "authoredLanguage:$.openItemPostings[].counterRole.stockLineFieldId.$presence",
+    "authoredLanguage:$.openItemPostings[].counterRole.stockLines.$presence"
+  ]
+}

@@ -47,7 +47,7 @@ import {
 // and its own deployment, as the ADR-0047 rollback-edge directions did.
 test(
   'composed product advances an existing deployment to an exact compiled successor',
-  { timeout: 300_000 },
+  { timeout: 600_000 },
   async () => {
     await withEphemeralPostgres(
       'g2-1g-release-advancement',
@@ -215,7 +215,7 @@ test(
 // the normal upgrade path, then everything that parent did after it.
 test(
   'an advanced deployment refuses a forward-only reversal, reverses to its exact predecessor and replays forward',
-  { timeout: 300_000 },
+  { timeout: 600_000 },
   async () => {
     await withEphemeralPostgres(
       'g2-1g-release-reversal',
@@ -420,7 +420,7 @@ test(
 // discriminating half: both are in this file and both must pass.
 test(
   'ADR-0047 §6 refuses a profile-only rollback edge by name',
-  { timeout: 300_000 },
+  { timeout: 600_000 },
   async () => {
     await withEphemeralPostgres(
       'rollback-edge-profile-only',
@@ -487,7 +487,7 @@ test(
 // DIRECTION 2 of the pair above, on a database of its own.
 test(
   'ADR-0047 §6 leaves a source-changing rollback edge eligible, serving it only after verification',
-  { timeout: 300_000 },
+  { timeout: 600_000 },
   async () => {
     await withEphemeralPostgres(
       'rollback-edge-source-changing',

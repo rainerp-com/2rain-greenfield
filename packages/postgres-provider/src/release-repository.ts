@@ -2674,12 +2674,29 @@ export function derivedPinsMismatch(
     )
       return operation.operationId;
     if (differs(expected, actual)) return operation.operationId;
+    // G16-LINKED-READS-S2: the lines a header write re-derives are exactly
+    // the binder's, so catalog bytes cannot drop a dependent and leave the
+    // lines stale.
+    const dependentEntity =
+      effect.kind === 'updateRecordEffect' && effect.entity
+        ? effect.entity.targetId
+        : args?.entityId;
+    if (
+      differs(
+        dependentEntity
+          ? binding?.headerDependents?.get(dependentEntity)
+          : undefined,
+        isRecord(contract) ? contract.headerDependents : undefined,
+      )
+    )
+      return operation.operationId;
   }
   for (const [operationId, operation] of operations)
     if (
       !declaredOperations.has(operationId) &&
       isRecord(operation.inputContract) &&
       (Object.hasOwn(operation.inputContract, 'derivedFields') ||
+        Object.hasOwn(operation.inputContract, 'headerDependents') ||
         Object.hasOwn(operation.inputContract, 'resolvedValues'))
     )
       return operationId;

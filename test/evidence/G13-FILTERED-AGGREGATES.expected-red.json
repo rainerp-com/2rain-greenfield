@@ -114,8 +114,8 @@
       "name": "g13-link-child-locks-parent",
       "claim": "A child write over an aggregated link locks its parent, so a rule reading the total and a child change are serialized.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    if (parentId === null) continue;",
-      "replacement": "    if (parentId === null || relation.ownership === 'reference') continue;",
+      "original": "row.rows[0].parent_record_id;\n      parentId = typeof value === 'string' ? value : null;\n    }\n    if (parentId === null) continue;",
+      "replacement": "row.rows[0].parent_record_id;\n      parentId = typeof value === 'string' ? value : null;\n    }\n    if (parentId === null || relation.ownership === 'reference') continue;",
       "test": {
         "files": ["test/postgres/filtered-aggregates.test.ts"],
         "namePattern": "^G13 aggregates: filtered, windowed and max over a reverse link, own company and live children only; a rule reads the total as the write leaves its window, under a grant in the order company; a visit write waits on its order$"

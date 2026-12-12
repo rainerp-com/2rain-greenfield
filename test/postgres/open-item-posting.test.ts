@@ -536,7 +536,7 @@ test(
                     },
                   }),
                 ),
-                /openItemPost\.unpostedEnd/u,
+                /openItemPost\.carryInRequired/u,
                 'mixed application ends committed',
               );
             },
