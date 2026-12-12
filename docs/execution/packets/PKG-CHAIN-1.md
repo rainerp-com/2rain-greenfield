@@ -1,6 +1,6 @@
 # PKG-CHAIN-1 - Location uses the shared record, field and link blocks
 
-Status: BUILT locally on 9d51dad6e, awaiting integration and full CI
+Status: BUILT against 72215e4cc, awaiting integration and full CI
 CI tier: pending full
 No migration, version, release, Critical path or grant change. Stops: none.
 
@@ -20,17 +20,17 @@ No migration, version, release, Critical path or grant change. Stops: none.
 
 ## Gates and controls
 
-- App generator output matched the checked-in app.authored.json byte for byte. Release checks cover the compiled app and demo. The focused tests also compare the standalone module to the pre-extraction canonical SHA-256, the offered targets to the checked-in base, and an added tenant field to the same extension on the previous base.
-- Local differential against 9d51dad6e before extraction matched canonical bytes for eight module variants (two namespaces, hierarchy on/off, inventory status on/off), app, target catalog, an added Location field and an owner record with a self link.
-- The three PKG-CHAIN-1 mutations drop a field, permit a reserved option id and permit a supplied record id. Each failed its one designated test and restored green. The existing reports-company-index-shared mutation was retargeted to the extracted schema and also failed alone and restored green. All 2238 entries validated.
-- At 2ba666f1b, typecheck, changed-file lint and formatting, app/demo release checks, regen-shared --check, language coverage preflight, 8 Location tests and 8 focused Customize and architecture tests passed. The standalone check:language-coverage attempt lacked the full suite run token and receipts. It remains a CI gate.
-- Integrated CI still owes the complete matrix including warehouse and PostgreSQL. No independent review or acceptance claimed.
+- The pre-conversion generators at 9d51dad6e supplied three independent SHA-256 baselines over canonical bytes. They cover standalone Location, product Location with hierarchy and inventory status, and that product Location after the owner adds Receiving note. This last baseline catches a change to both sides of a replay comparison. A separate assertion compares complete authored app bytes against app.authored.json and verifies the target catalog and owner patch result.
+- The original differential against 9d51dad6e matched eight module variants (two namespaces, hierarchy on/off, inventory status on/off), app, target catalog, an added Location field and an owner record with a self link.
+- [Location unit and PostgreSQL tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49024156872) passed on ed787de32. All eight Location unit tests also passed locally. Serialized preflight passed all 14 checks, including typecheck and app release. The only change from ed787de32 to e09c18da6 was the mutation input, corrected while the last preflight step ran. Changed-file formatting and static validation passed again on that input (2,417 entries in 178 manifests).
+- The first text-length mutation also changed published fields, tripping the complete app check before the owner assertion. Limiting the mutation to tenant IDs isolated the historical owner comparison. [All five controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49024480908) passed independently at e09c18da6. They remove a field, allow a reserved option ID, allow an owner-supplied record ID, change tenant text length, and relax the shared company index constraint.
+- Integrated CI still owes the complete matrix, including warehouse and PostgreSQL.
 
 ## Test it yourself
 
 Run `node --import tsx --test test/unit/location-definition.test.ts`. Expect eight passes covering the released fields, hierarchy, search, complete app bytes, owner namespace restrictions and extension behavior.
-Run `pnpm check:app-release` to verify the published release, or `bash scripts/check-expected-red.sh --run pkg-chain-member pkg-chain-reserved pkg-chain-owner reports-company-index-shared` on a clean candidate for the four control replays.
+Run `pnpm check:app-release` to verify the published release, or `bash scripts/check-expected-red.sh --run pkg-chain-member pkg-chain-reserved pkg-chain-owner pkg-chain-owner-field-length reports-company-index-shared` on a clean candidate for the five control replays.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"PKG-CHAIN-1","base":"9d51dad6e1b1e1162dff9328eefb5c9689fc7706","head":"2ba666f1b6844c9a5cfa66eddf370e35fc11ffcb","changedPaths":["packages/canonical-model/src/record-expansion.ts","packages/canonical-model/src/record-field.ts","packages/canonical-model/src/record-members.ts","packages/customization/src/apply/field-definition.ts","packages/customization/src/apply/link.ts","packages/customization/src/apply/record-type.ts","packages/customization/src/apply/shared.ts","packages/customization/src/patch.ts","packages/domain/src/app/first-party-chain.ts","packages/domain/src/location/definition.ts","test/evidence/PKG-CHAIN-1.expected-red.json","test/evidence/REPORTS-1-s1.expected-red.json","test/unit/location-definition.test.ts"],"symbols":[{"path":"packages/domain/src/location/definition.ts","name":"firstPartyLocation"},{"path":"packages/domain/src/app/first-party-chain.ts","name":"applyFirstPartyChain"},{"path":"packages/canonical-model/src/record-expansion.ts","name":"expandRecordType"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"PKG-CHAIN-1","base":"72215e4ccce67146f5546a614e9e354413c41460","head":"e09c18da6212001591cea14eb2df07b788f21eb4","changedPaths":["packages/canonical-model/src/record-expansion.ts","packages/canonical-model/src/record-field.ts","packages/canonical-model/src/record-members.ts","packages/customization/src/apply/field-definition.ts","packages/customization/src/apply/link.ts","packages/customization/src/apply/record-type.ts","packages/customization/src/apply/shared.ts","packages/customization/src/patch.ts","packages/domain/src/app/first-party-chain.ts","packages/domain/src/location/definition.ts","test/evidence/PKG-CHAIN-1.expected-red.json","test/evidence/REPORTS-1-s1.expected-red.json","test/unit/location-definition.test.ts"],"symbols":[{"path":"packages/domain/src/location/definition.ts","name":"firstPartyLocation"},{"path":"packages/domain/src/app/first-party-chain.ts","name":"applyFirstPartyChain"},{"path":"packages/canonical-model/src/record-expansion.ts","name":"expandRecordType"}]}
 ```
