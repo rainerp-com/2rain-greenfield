@@ -199,6 +199,24 @@
           "expected": "a lifecycle action could overwrite the captured pricing day"
         }
       ]
+    },
+    {
+      "name": "priced-lines-refresh",
+      "claim": "The item picker targets the actual read-only unit price for in-place refresh.",
+      "file": "apps/web/src/document-editor.ts",
+      "original": "    if (field.presentation?.kind === 'derived') return id;",
+      "replacement": "    if (field.presentation?.kind === 'derived') return id + '-value';",
+      "test": {
+        "files": ["test/postgres/price-lists.test.ts"],
+        "namePattern": "service visit preview and writer resolve catalog prices under the service permission"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-lists.test.ts",
+          "name": "service visit preview and writer resolve catalog prices under the service permission",
+          "expected": "item picker cannot refresh the rendered price"
+        }
+      ]
     }
   ]
 }

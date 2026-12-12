@@ -155,6 +155,24 @@ test('a sales line is priced from its customer’s price list, by quantity break
     await expect(
       page.getByLabel('Line 1 schedule', { exact: true }),
     ).toHaveText(list.code);
+    // With all pricing inputs unchanged these edits must replace the
+    // read-only outputs in place. A whole-page refresh can hide stale data.
+    let documents = 0;
+    let fragments = 0;
+    page.on('request', (request) => {
+      if (request.isNavigationRequest()) documents++;
+      if (request.headers()['x-rain-fragment'] === '1') fragments++;
+    });
+    const price = page.getByLabel('Line 1 unit price', { exact: true });
+    const schedule = page.getByLabel('Line 1 schedule', { exact: true });
+    await field(page, 'Line 1 item').locator('[data-reference-clear]').click();
+    await expect(price).toHaveText('\u2014');
+    await expect(schedule).toHaveText('\u2014');
+    await pick(page, 'Line 1 item', 'OFF-100', 'Field notebook');
+    await expect(price).toHaveText('8.75');
+    await expect(schedule).toHaveText(list.code);
+    expect(fragments).toBeGreaterThanOrEqual(2);
+    expect(documents, 'clearing and reselecting reloaded the form').toBe(0);
     await capture(page, testInfo, 'custom-priced-lines');
     await page.getByRole('button', { name: 'Save draft', exact: true }).click();
     await expect(page).toHaveURL(/custom_site_visit_detail/u);

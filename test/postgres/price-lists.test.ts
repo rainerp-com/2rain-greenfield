@@ -195,6 +195,17 @@ async function renderEditor(
         'owner price preview missed the dated break: ' + String(cell),
       );
       assert.ok(!cell.includes('<input'), 'price preview offered an override');
+      const outputId = /<output id="([^"]+)"/u.exec(cell)?.[1];
+      const itemPicker = /<td data-label="Item"[^>]*>(.*?)<\/td>/su.exec(
+        preview,
+      )?.[1];
+      const targets = /data-reference-dependents="([^"]+)"/u
+        .exec(itemPicker ?? '')?.[1]
+        ?.split(' ');
+      assert.ok(
+        outputId && targets?.includes(outputId),
+        'item picker cannot refresh the rendered price',
+      );
       const saved = await documentEditor(
         view,
         form,
