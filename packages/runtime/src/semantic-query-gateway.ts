@@ -26,10 +26,7 @@ import {
   type CompiledRollup,
 } from '../../canonical-model/src/line-totals.js';
 import {
-  REPORT_EXPORT_PERMISSION,
-  effectiveMeasures,
   reportColumnPermission,
-  reportQueryId,
   type RegisteredReport,
 } from '../../canonical-model/src/declared-report.js';
 import {
@@ -42,6 +39,10 @@ import {
   type ReportResult,
 } from './declared-report.js';
 import { requestDeadline } from './request-deadline.js';
+import {
+  reportCollection,
+  reportDependencies,
+} from './report-authorization.js';
 import { recordCatalogParse } from './catalog-parse-count.js';
 import {
   PROGRESS_REMAINING_CAPABILITY,
@@ -707,6 +708,8 @@ export class SemanticQueryGateway {
     });
   }
 
+  /** The released caller: the report is the release's own registration, and
+   * its own query grant is one more dependency. */
   async #authorizeReport(
     view: IssuedRequestRuntimeView,
     queryId: string,
@@ -715,8 +718,36 @@ export class SemanticQueryGateway {
   ) {
     assertRequestRuntimeView(view);
     const registration = registeredReportFromPinnedView(view, queryId);
-    if (!registration || !this.executor?.executeGrouped) return null;
-    const { report, collection } = registration;
+    if (!registration) return null;
+    return this.authorizeReportBody(
+      view,
+      registration.report,
+      company,
+      exporting,
+      registration.report.queryId,
+    );
+  }
+
+  /**
+   * RB-3a: the one authorization of a report body, for every caller (released
+   * today; saved, ad hoc, card and scheduled runs later). The viewer must hold,
+   * live and per request: the read of the list it reports on, `queryPermission`
+   * (the report's own grant; required of every caller, a missing one throws
+   * `ReportGrantMissingError`), every link's read (a group-only link may instead become a
+   * Restricted group), every approved measure, the report permission of EVERY
+   * field the body reads -- dimension, filter, measure, stored operand -- and
+   * the export grant when exporting. A missing one withholds the whole report.
+   */
+  async authorizeReportBody(
+    view: IssuedRequestRuntimeView,
+    report: RegisteredReport,
+    company: string,
+    exporting: boolean,
+    queryPermission: string,
+  ) {
+    assertRequestRuntimeView(view);
+    if (!this.executor?.executeGrouped) return null;
+    const collection = reportCollection(report);
     const list = registeredQueryFromPinnedView(view, collection.queryId);
     if (
       !list ||
@@ -734,21 +765,18 @@ export class SemanticQueryGateway {
     const scope = await issueLegalEntityReadScope(this.currentPolicy, view, [
       company,
     ]);
+    const dependencies = reportDependencies(report, {
+      boundaryPermission: QUERY_BOUNDARY_PERMISSION_ID,
+      listPermission: list.permissionId,
+      queryPermission,
+      exporting,
+    });
     const linkLists: {
       target: RegisteredQueryDefinition;
       dimension: Extract<ReportDimension, { kind: 'link' }> | undefined;
       hidden: boolean;
     }[] = [];
-    const body = report.revision.body;
-    const otherPaths: readonly (readonly string[])[] =
-      body.version === 'grouped-report/v3'
-        ? [
-            ...body.dimensions.filter((d) => d.kind !== 'link'),
-            ...body.filters,
-            ...effectiveMeasures(report).map((m) => m.operator),
-          ].flatMap((o) => ('via' in o && o.via ? [o.via] : []))
-        : [];
-    for (const link of report.links ?? []) {
+    for (const [i, link] of (report.links ?? []).entries()) {
       const target = registeredQueryFromPinnedView(view, link.queryId);
       if (
         !target ||
@@ -759,49 +787,18 @@ export class SemanticQueryGateway {
         inspectPredicateForExecution(target.filter).outcome !== 'accepted'
       )
         return null;
-      // A link used only as a group key can be withheld as Restricted. A link
-      // that also supplies a filter, measure or other dimension stays required.
-      const dimension =
-        body.version === 'grouped-report/v3' &&
-        link.via.length === 1 &&
-        !link.required &&
-        !otherPaths.some((path) => path[0] === link.via[0])
-          ? body.dimensions
-              .filter((d) => d.kind === 'link')
-              .find((d) => d.via[0] === link.via[0])
-          : undefined;
-      linkLists.push({ target, dimension, hidden: false });
+      linkLists.push({
+        target,
+        dimension: dependencies.groupOnly[i],
+        hidden: false,
+      });
     }
-    const permissions = [
-      QUERY_BOUNDARY_PERMISSION_ID,
-      list.permissionId,
-      report.queryId,
-      ...linkLists.flatMap(({ target, dimension }) =>
-        dimension ? [] : [target.permissionId],
-      ),
-      // A narrowed approved measure withholds every report that binds it.
-      ...(report.measures ?? []).flatMap((m) =>
-        m.approved ? [reportQueryId(m.measureId)] : [],
-      ),
-      ...report.columns.flatMap((c) =>
-        linkLists.some(
-          ({ dimension }) =>
-            dimension &&
-            c.via?.length === 1 &&
-            c.via[0] === dimension.via?.[0] &&
-            c.fieldId === dimension.fieldId,
-        )
-          ? []
-          : [reportColumnPermission(c.fieldId)],
-      ),
-      ...(exporting ? [REPORT_EXPORT_PERMISSION] : []),
-    ];
     if (
       exporting &&
       !report.revision.body.outputs.some((o) => o.kind === 'csv')
     )
       return null;
-    for (const permissionId of permissions) {
+    for (const permissionId of dependencies.required) {
       const decision = await authorizeCurrentPolicy(
         this.currentPolicy,
         view,

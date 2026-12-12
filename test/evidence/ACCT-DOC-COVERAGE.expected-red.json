@@ -53,6 +53,11 @@
           "file": "test/postgres/ledger-posting-coverage.test.ts",
           "name": "a narrower window is a smaller ask: the budget counts the window only",
           "expected": "the budget counted documents outside it"
+        },
+        {
+          "file": "test/postgres/ledger-posting-coverage.test.ts",
+          "name": "TRAIN-8 (CLOSE-1 landing 5): Close reads the real count: every missing document is an exception bound by the digest",
+          "expected": "\\{\"kind\":\"narrow\"\\}"
         }
       ]
     },
@@ -97,6 +102,11 @@
           "file": "test/postgres/ledger-posting-coverage.test.ts",
           "name": "an issued document with no posting rule counts once; a posted or zero one is not missing",
           "expected": "a zero-total or posted document was counted as missing"
+        },
+        {
+          "file": "test/postgres/ledger-posting-coverage.test.ts",
+          "name": "TRAIN-8 (CLOSE-1 landing 5): Close reads the real count: every missing document is an exception bound by the digest",
+          "expected": "the real count and its listed missing documents disagree"
         }
       ]
     },

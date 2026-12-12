@@ -13,6 +13,7 @@ import {
 import { journalInquiryQueries } from '../bookkeeping/reports.js';
 import { bookkeepingModuleDefinition } from '../bookkeeping/definition.js';
 import { bookkeepingCompanyWorkspace } from '../bookkeeping/workspace.js';
+import { integrationHubModuleDefinition } from '../integrations/definition.js';
 import { catalogModuleDefinition } from '../catalog/definition.js';
 import { priceListWorkspace } from '../catalog/workspace.js';
 import { inventoryModuleDefinition } from '../inventory/definition.js';
@@ -143,6 +144,12 @@ const MODULE_REGISTRY = Object.freeze([
       }),
     moduleName: 'bookkeeping',
   }),
+  Object.freeze({
+    // The one Connections module (INT-1a, INTEGRATIONS design read amendment
+    // 2), mounted empty: later INT packets declare its screens one at a time.
+    create: (namespace: string) => integrationHubModuleDefinition(namespace),
+    moduleName: 'integration_hub',
+  }),
 ] as const);
 
 /**
@@ -155,6 +162,7 @@ const COMPOSED_MODULE_LABELS: Readonly<Record<string, string>> = Object.freeze({
   party: 'Contacts',
   // A one-destination group is shown as that destination: its plain name.
   location: 'Locations',
+  integration_hub: 'Connections',
 });
 
 /** Each menu group's icon (LOOK-1), from the language's closed icon set. */
@@ -166,6 +174,7 @@ const COMPOSED_MODULE_ICONS: Readonly<Record<string, string>> = Object.freeze({
   catalog: 'box',
   location: 'location',
   bookkeeping: 'calculator',
+  integration_hub: 'settings',
 });
 
 /**

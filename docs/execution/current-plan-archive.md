@@ -80,6 +80,8 @@ carries the detail. No packet is chartered from this table without a user ruling
 | `AGENT` | 2026-11-17 | `corepack pnpm agent` from a checkout with a different compiled release installs and activates that release on the dev database instead of refusing. | [AGENT](packets/AGENT.md) |
 | CUSTOMIZE-3 | 2026-11-19 | The Sales order customer credit-limit rule needs a declared customer relation and a currency contract for the compared amounts. | [CUSTOMIZE-3](packets/CUSTOMIZE-3.md) |
 | CUSTOMIZE-3 | 2026-11-19 | The standard purchase order’s received quantity is a posting-derived read value. A tenant comparison against it needs a separately admitted aggregate or read binding under §5.12. | [CUSTOMIZE-3](packets/CUSTOMIZE-3.md) |
+| INT-1a confirm 4 | 2026-12-11 | The mapping head moves forward per mapping id, so a second mapping id for the same connection, kind and target can become head; INT-2 decides head-forward per connection and type. | [INT-1a](packets/INT-1a.md) |
+| INT-1a confirm 5 | 2026-12-11 | The import link's company binding skips record types that are not company-owned (a company-master record can be hand-linked from another company); INT-2 decides their binding. | [INT-1a](packets/INT-1a.md) |
 
 ## TRIAGE — 2026-08-13. Read this before the queue.
 
