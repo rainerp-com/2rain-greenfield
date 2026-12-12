@@ -962,7 +962,11 @@ test(
                   `the world has ${count} missing documents; the test needs 1 to 50`,
                 );
                 const keys = raw!.rows.map((row) => row.seek);
-                assert.equal(keys.length, count);
+                assert.equal(
+                  keys.length,
+                  count,
+                  'the real count and its listed missing documents disagree',
+                );
                 for (const key of keys)
                   assert.ok(
                     Array.isArray(key) && key.length === 2,
