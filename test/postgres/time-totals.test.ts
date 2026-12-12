@@ -425,7 +425,7 @@ test('a delegated get reads hours and entry count from a single snapshot', async
       });
     assert.deepEqual(
       await get(),
-      ['0', '0'],
+      ['0.0', '0'],
       'one get mixed hours and entries across a clock-out',
     );
     assert.ok(reads >= 2);

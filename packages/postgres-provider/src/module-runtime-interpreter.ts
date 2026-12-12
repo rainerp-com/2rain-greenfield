@@ -1344,8 +1344,12 @@ export class PostgresModuleRuntimeInterpreter
           if (
             clocked &&
             (!snapshot ||
-              currentPolicyVersionOf(snapshot.policyVersion) !==
-                request.view.entryPolicyVersion)
+              // The candidate verifier issues a synthetic policy. As in
+              // assertScopePolicyCurrent, only this provider's live policy
+              // version identifies a PostgreSQL epoch.
+              (isCurrentPolicyVersion(request.view.entryPolicyVersion) &&
+                currentPolicyVersionOf(snapshot.policyVersion) !==
+                  request.view.entryPolicyVersion))
           )
             throw failure(
               'MODULE_READ_SCOPE_POLICY_CHANGED',
