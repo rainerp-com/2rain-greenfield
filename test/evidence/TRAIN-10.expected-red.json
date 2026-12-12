@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "packet": "TRAIN-10",
+  "entries": [
+    {
+      "name": "delegated-ledger-close",
+      "claim": "Delegated close requires the asking person's journal read grant. Removing only the requesting person check for this permission must permit the forbidden move.",
+      "file": "db/migrations/0157_ledger_delegation.sql",
+      "original": "AND (NOT platform.is_ai_employee(m.tenant_id, m.environment_id, m.principal_id)",
+      "replacement": "AND (permission = 'northstar.ledger:permission.journal_read' OR NOT platform.is_ai_employee(m.tenant_id, m.environment_id, m.principal_id)",
+      "test": {
+        "files": ["test/postgres/delegated-ledger.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delegated-ledger.test.ts",
+          "name": "delegated close requires the asking person's journal read grant",
+          "expected": "delegated close borrowed journal read"
+        }
+      ]
+    },
+    {
+      "name": "delegated-ledger-reopen",
+      "claim": "Delegated reopen requires the asking person's ledger grant. Removing only the requesting person check for this permission must permit the forbidden move.",
+      "file": "db/migrations/0157_ledger_delegation.sql",
+      "original": "AND (NOT platform.is_ai_employee(m.tenant_id, m.environment_id, m.principal_id)",
+      "replacement": "AND (permission = 'northstar.ledger:permission.books_reopen' OR NOT platform.is_ai_employee(m.tenant_id, m.environment_id, m.principal_id)",
+      "test": {
+        "files": ["test/postgres/delegated-ledger.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delegated-ledger.test.ts",
+          "name": "delegated reopen requires the asking person's ledger grant",
+          "expected": "delegated reopen borrowed ledger reopen"
+        }
+      ]
+    }
+  ]
+}

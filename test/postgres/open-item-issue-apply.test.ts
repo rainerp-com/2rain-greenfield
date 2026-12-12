@@ -20,6 +20,7 @@ import { INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/po
 import { OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES } from '../../packages/postgres-provider/src/open-item-capability-executor.js';
 import { RECEIVING_CAPABILITY_EXECUTOR_FACTORY } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import { previewPosting } from '../helpers/billing-drafts-world.js';
 import { migrationsDirectory } from '../helpers/customization-fixture.js';
 import {
@@ -946,7 +947,8 @@ test(
                   await b.resultOf(crossed.issueApply('3', foreign.recordId)),
                   /openItem\.companyMismatch/u,
                 );
-                await pool.query(
+                await setClosedThroughAsOwner(
+                  pool,
                   "UPDATE platform.ledger_companies SET closed_through='2099-12-31' WHERE tenant_id=$1 AND company_id=$2",
                   [b.scope[0], COMPANY],
                 );
@@ -956,7 +958,8 @@ test(
                     /ledger\.closedBooks.*2099-12-31/u,
                   );
                 } finally {
-                  await pool.query(
+                  await setClosedThroughAsOwner(
+                    pool,
                     'UPDATE platform.ledger_companies SET closed_through=NULL WHERE tenant_id=$1 AND company_id=$2',
                     [b.scope[0], COMPANY],
                   );
