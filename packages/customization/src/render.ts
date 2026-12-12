@@ -555,6 +555,10 @@ export function renderReleaseDiff(input: {
         fieldId,
     );
   // Describe the compiled quantities and dependencies, never the draft.
+  // An owner label can itself contain “ plus ” or “ minus ”. Double the
+  // delimiters so one name cannot read as several contributing records.
+  const quoteProgress = (label: string) =>
+    '“' + label.replace(/[“”]/gu, '$&$&') + '”';
   const progressLinks = to.progressLinks ?? [];
   const progressLabel = progressLinks.length ? relationLabels(to) : String;
   const transitionLabel = (id: unknown) =>
@@ -583,11 +587,12 @@ export function renderReleaseDiff(input: {
             String(progressLinks.find((l) => l.id === id)?.targetHeaderType),
           ),
         )
-        .map((label) => '“' + label + '”')
+        .map(quoteProgress)
         .join(' plus ');
     const amount =
       cap.kind === 'storedField'
-        ? 'the source field “' + fieldLabel(to, String(cap.fieldId)) + '”'
+        ? 'the source field ' +
+          quoteProgress(fieldLabel(to, String(cap.fieldId)))
         : 'the net quantity from ' +
           contributor(cap.linkIds as unknown[]) +
           (cap.reduceLinkIds
@@ -607,7 +612,7 @@ export function renderReleaseDiff(input: {
     const countedLines = entityLabel(to, String(link.targetLineType));
     const sourceUnit = fieldLabel(to, String(measure.unitField));
     lines.push(
-      `On ${entityLabel(to, String(link.targetHeaderType))}, “${transitionLabel(link.applyTransition)}” ${rule}. Each “${countedLines}” line uses “${via}” to choose a ${sourceName} line in “${sourceLines}”. It counts “${fieldLabel(to, String(link.quantityField))}” when “${fieldLabel(to, String(link.unitField))}” matches the source “${sourceUnit}”. “${transitionLabel(link.undoTransition)}” reverses that change. Only the initial state allows edits, archiving or restoring.`,
+      `On ${quoteProgress(entityLabel(to, String(link.targetHeaderType)))}, ${quoteProgress(transitionLabel(link.applyTransition))} ${rule}. Each ${quoteProgress(countedLines)} line uses ${quoteProgress(via)} to choose a ${quoteProgress(sourceName)} line in ${quoteProgress(sourceLines)}. It counts ${quoteProgress(fieldLabel(to, String(link.quantityField)))} when ${quoteProgress(fieldLabel(to, String(link.unitField)))} matches the source ${quoteProgress(sourceUnit)}. ${quoteProgress(transitionLabel(link.undoTransition))} reverses that change. Only the initial state allows edits, archiving or restoring.`,
     );
   }
   for (const op of to.operations ?? []) {

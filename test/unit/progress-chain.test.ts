@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
+import { diffCompiledReleases } from '../../packages/compiler/src/index.js';
 import {
   ownerChain,
   configure,
@@ -640,5 +641,69 @@ test('owner line progress distinguishes a stored field and a record type with th
   assert.ok(
     record.text.includes('the net quantity from “Shipment”'),
     record.text,
+  );
+});
+
+test('owner line progress keeps quoted contributor names distinct from subtraction', () => {
+  const members = ownerChain()[0]!.patches;
+  // A single legal record name can itself contain both delimiters and "minus".
+  // Keep the three contributors identical on either side of the comparison.
+  const extra = ownerChain({
+    ...SALES_CHAIN,
+    receive: 'Shipment minus Customer return',
+  })[0]!.patches.slice(2, 6);
+  const header = extra[0]!;
+  assert.ok('label' in header);
+  header.label = 'Shipment” minus “Customer return';
+  const shared = {
+    kind: 'changeSet',
+    patches: [...members.slice(0, 10), ...extra],
+  };
+  const before = configure([shared]);
+  assert.equal(before.status, 'applied');
+  const parent = compileRental(before.authored, before.permissionBindings);
+  assert.equal(parent.status, 'compiled');
+  const preview = (single: boolean) => {
+    const invoice = structuredClone(members.slice(10));
+    const action = invoice[3]!;
+    assert.ok('progress' in action && action.progress);
+    if (single) {
+      action.progress.cap = {
+        kind: 'net',
+        from: app('entity', 'custom_shipment_minus_customer_return'),
+      };
+    }
+    const result = configure([shared, { kind: 'changeSet', patches: invoice }]);
+    assert.equal(result.status, 'applied');
+    const compiled = compileRental(
+      result.authored,
+      result.permissionBindings,
+      parent,
+    );
+    assert.equal(compiled.status, 'compiled');
+    const diff = diffCompiledReleases(parent, compiled);
+    return renderReleaseDiff({
+      diff,
+      from: normalizeApplicationPackage(before.authored) as never,
+      to: normalizeApplicationPackage(result.authored) as never,
+      storage: [],
+    });
+  };
+  const single = preview(true);
+  const subtraction = preview(false);
+  assert.notEqual(
+    single.renderedDigest,
+    subtraction.renderedDigest,
+    'one contributor had the same approval as a subtraction',
+  );
+  assert.ok(
+    single.text.includes(
+      'the net quantity from “Shipment”” minus ““Customer return”',
+    ),
+  );
+  assert.ok(
+    subtraction.text.includes(
+      'the net quantity from “Shipment” minus “Customer return”',
+    ),
   );
 });

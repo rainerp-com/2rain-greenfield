@@ -168,8 +168,8 @@
       "name": "progress-choice-preview-cap",
       "claim": "An earlier measure and a source field with the same label require distinct approvals.",
       "file": "packages/customization/src/render.ts",
-      "original": "'the source field “'",
-      "replacement": "'the net quantity from “'",
+      "original": "'the source field ' +",
+      "replacement": "'the net quantity from ' +",
       "test": {
         "files": ["test/unit/progress-chain.test.ts"],
         "namePattern": "owner line progress distinguishes"
@@ -179,6 +179,24 @@
           "file": "test/unit/progress-chain.test.ts",
           "name": "owner line progress distinguishes a stored field and a record type with the same name",
           "expected": "a stored quantity and a counted type had the same approval"
+        }
+      ]
+    },
+    {
+      "name": "progress-choice-preview-quotes",
+      "claim": "One contributor name containing embedded quotes is distinct from a subtraction.",
+      "file": "packages/customization/src/render.ts",
+      "original": "label.replace(/[“”]/gu, '$&$&')",
+      "replacement": "label",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"],
+        "namePattern": "owner line progress keeps quoted"
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "owner line progress keeps quoted contributor names distinct from subtraction",
+          "expected": "one contributor had the same approval as a subtraction"
         }
       ]
     }
