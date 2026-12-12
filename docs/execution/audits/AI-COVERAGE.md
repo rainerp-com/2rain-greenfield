@@ -493,7 +493,7 @@ exists (`session.ts:1170`). **Gap G-REPORT (see G):** pinned report measures and
 
 ## E. Drafter (Customize AI) coverage vs every patch kind
 
-58 `CUSTOMIZATION_PATCH_KINDS` (`patch.ts:747`): 46 drafted (`DRAFTER_KINDS`), 12 dated exceptions (`DRAFTER_EXCEPTIONS`,
+59 `CUSTOMIZATION_PATCH_KINDS` (`patch.ts:747`): 47 drafted (`DRAFTER_KINDS`), 12 dated exceptions (`DRAFTER_EXCEPTIONS`,
 `ai-draft-kinds.ts:417`); the existing test `customization-ai-draft-slice2.test.ts:86-114` fails closed on a new kind. Not duplicated here.
 **DRAFTER-COVERAGE-S1** (open on `origin/packet/DRAFTER-COVERAGE-S1`) removes `addDocumentTemplateRevision` and
 `retireDocumentTemplate`; design `docs/design-notes/DRAFTER-COVERAGE.md` plans `terms`, automations (`saveAutomation`) and a "mine" card
@@ -507,9 +507,11 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | declareBookableResource | yes (schema) | yes | - |
 | declareBookingSlot | yes (schema) | yes | - |
 | addBookingSlotTasks | no | - | 2026-12-06 BOOKING-SLOT-UI slice 3 |
+| limitBookingStates | yes (schema) | yes | - |
 | addRatePlanVersion | yes (schema) | yes | - |
 | bindRatePlan | no | - | 2026-12-06 BILLING-BINDINGS slice 2 |
 | declareLineStock | no | - | 2026-12-06 PARTS-FROM-STOCK slice 5 |
+| declareLineFill | yes (choice) | yes | - |
 | addTimeEntries | no | - | 2026-12-08 TIME-CLOCK slice 3 |
 | setTimeClockRules | no | - | 2026-12-08 TIME-CLOCK slice 3 |
 | addWorkLog | no | - | 2026-12-08 WORK-LOG slice 4 |
@@ -538,6 +540,8 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | addCalendarViewRevision | yes (choice) | yes | - |
 | addCalendarResourceRowsRevision | yes (schema) | yes | - |
 | declareBookingSet | yes (schema) | yes | - |
+| addTimelineViewRevision | yes (schema) | yes | - |
+| guardMove | yes (choice) | no | - |
 | addRecordTemplateBindingRevision | yes (schema) | yes | - |
 | addReportRevision | yes (choice) | yes | - |
 | addMeasureRevision | yes (choice) | yes | - |

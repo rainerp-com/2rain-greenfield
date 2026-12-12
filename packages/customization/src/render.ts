@@ -2,6 +2,7 @@ import {
   bookingDetailIds,
   bookingWindowIds,
 } from './resource-rows-revision.js';
+import { guardMoveRuleSentence } from './guard-move.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import type { DocumentGenerationDeclaration } from '@north-star/canonical-model';
@@ -33,9 +34,12 @@ import {
   type BoardSource,
 } from '@north-star/canonical-model';
 import { arrangeableLayoutFields } from './layout-revision.js';
+import { relationLinkLabel } from './signature-slot-draft.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
+import { lineFillSentences } from './line-fill.js';
 import { timeClockChangeSentences } from './time-clock.js';
 import { workLogChangeSentences } from './work-log.js';
+import { bookingStatesChangeSentences } from './booking-states.js';
 import {
   currencyHolderEntity,
   deriveLogicalFieldBindings,
@@ -49,6 +53,10 @@ import type {
   DocumentTemplatePointer,
   DocumentTemplateRevision,
 } from '../../canonical-model/src/document-template-schema.js';
+import {
+  timelineLinkLabel,
+  timelineNotShown,
+} from './timeline-view-revision.js';
 import type { WorkflowDefinition } from '../../canonical-model/src/schemas.js';
 import type {
   ValidationOperand,
@@ -97,6 +105,10 @@ export interface DiffDefinition extends LayoutDefinition {
           readonly title: string;
           readonly text: string;
         };
+        readonly signers?: readonly {
+          readonly label: string;
+          readonly party: { readonly relationId?: string };
+        }[];
       }
   )[];
   readonly documentCategories?: readonly {
@@ -149,6 +161,8 @@ export interface DiffDefinition extends LayoutDefinition {
   readonly surfaces: readonly Json[];
   readonly relations?: readonly Json[];
   readonly stateMachines?: readonly Json[];
+  /** BOM-1: fills of a record's lines from a linked record (declareLineFill). */
+  readonly lineFills?: readonly Json[];
   /** Staff roles: the preview names who can use generated actions. */
   readonly staffRoles?:
     | readonly {
@@ -499,6 +513,12 @@ export function renderReleaseDiff(input: {
     lines.push(sentence);
   // WORK-LOG slice 1: a work log (addWorkLog), one block per record type.
   for (const sentence of workLogChangeSentences(from, to)) lines.push(sentence);
+  // BOOKING-SLOT-UI slice 3: when each booking role may be booked.
+  for (const sentence of bookingStatesChangeSentences(from, to))
+    lines.push(sentence);
+  // BOM-1: a fill of a record's lines from a linked record (declareLineFill).
+  for (const sentence of lineFillChangeSentences(from, to))
+    lines.push(sentence);
   for (const plan of from.billingPlans ?? [])
     if (!to.billingPlans?.some((p) => sameVersion(p, plan)))
       lines.push(
@@ -930,7 +950,29 @@ export function renderReleaseDiff(input: {
       { body: TimelineBody; revisionId: string } | undefined;
     const before = from.surfaces.find((old) => old.surfaceId === s.surfaceId)
       ?.calendarResourceRows as typeof rows;
-    if (rows && before?.revisionId !== rows.revisionId) {
+    const related =
+      rows?.body.sources[0]?.kind === 'relatedInterval'
+        ? rows.body.sources[0]
+        : undefined;
+    // TIMELINE-VIEW-S1 §3.1: a timeline grouped by a link, in plain words.
+    if (rows && related && before?.revisionId !== rows.revisionId) {
+      const owner = entityLabel(to, rows.body.entityId);
+      const name = String(s.label);
+      const field = (id: string) =>
+        String(to.fields?.find((f) => f.fieldId === id)?.label ?? id);
+      const rowType = entityLabel(to, related.resourceEntityId);
+      const linkName = timelineLinkLabel(
+        to as never,
+        rows.body.listSurfaceId,
+        related.relationId,
+        rowType,
+      );
+      lines.push(
+        s.lifecycle === 'retired'
+          ? `Removes the timeline “${name}”. The ${owner} records stay.`
+          : `${before ? 'Changes' : 'Adds'} the timeline “${name}” to ${owner}: one row per ${rowType}, by the link “${linkName}”, each ${owner} a bar from ${field(related.interval.start.fieldId)} to ${field(related.interval.end.fieldId)}${related.interval.endConvention === 'inclusiveCivil' ? ' (inclusive)' : ''}. Key facts: ${rows.body.facts.map((f) => field(f.fieldId)).join(', ') || 'none'}. ${timelineNotShown(linkName)} It adds no permissions; a person sees only the records they may already read.`,
+      );
+    } else if (rows && before?.revisionId !== rows.revisionId) {
       const owner = entityLabel(to, rows.body.entityId);
       const name = String(s.label);
       if (s.lifecycle === 'retired')
@@ -1050,6 +1092,15 @@ export function renderReleaseDiff(input: {
     if (field.type === 'signature') {
       lines.push(
         `Adds the signature slot “${field.label}” to ${entityLabel(to, field.entityId)} with consent “${field.consent.title}” revision ${String(field.consent.revision)}.`,
+        // Fix round 1 F1: the approver reads which link names the signer,
+        // since two links can point at the same kind of contact.
+        ...(field.signers ?? []).flatMap((signer) =>
+          signer.party.relationId
+            ? [
+                `The contact in the link “${relationLinkLabel(to as never, signer.party.relationId)}” signs, shown as “${signer.label}”.`,
+              ]
+            : [],
+        ),
         `The signer accepts: ${quoted(field.consent.text)}`,
       );
       continue;
@@ -1267,10 +1318,17 @@ export function renderReleaseDiff(input: {
         );
   }
   for (const rule of to.formulaRules ?? []) {
-    if (!from.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId))
-      lines.push(
+    if (from.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId))
+      continue;
+    // CROSS-RECORD-RULES S1: a guard guardMove wrote reads as its preview.
+    const guard = guardMoveRuleSentence(
+      to as unknown as Parameters<typeof guardMoveRuleSentence>[0],
+      rule as unknown as Parameters<typeof guardMoveRuleSentence>[1],
+    );
+    lines.push(
+      guard ??
         `Checks ${entityLabel(to, rule.targetId)} on save. The form shows “${rule.message}” when the check fails. Existing records keep their values.`,
-      );
+    );
   }
   for (const rule of from.formulaRules ?? []) {
     if (!to.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId))
@@ -2273,4 +2331,55 @@ function documentGenerationSentence(
     // record's create permission alone does not give it.
     ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
   );
+}
+
+/** BOM-1: each newly declared fill, in plain words (design §3). */
+function lineFillChangeSentences(
+  from: DiffDefinition,
+  to: DiffDefinition,
+): string[] {
+  const out: string[] = [];
+  const label = (rows: readonly Json[] | undefined, key: string, id: string) =>
+    String(rows?.find((row) => row[key] === id)?.label ?? id);
+  const named = (id: string) => {
+    if (to.fields.some((f) => f.fieldId === id))
+      return label(to.fields, 'fieldId', id);
+    const relation = to.relations?.find((r) => r.relationId === id);
+    const linked = (relation?.targetEntity as Json | undefined)?.targetId;
+    return typeof linked === 'string'
+      ? label(to.entities, 'entityId', linked)
+      : id;
+  };
+  for (const fill of to.lineFills ?? []) {
+    if ((from.lineFills ?? []).some((f) => f.id === fill.id)) continue;
+    const target = String(fill.targetEntity);
+    const link = to.relations?.find((r) => r.relationId === fill.sourceLink);
+    const source = String((link?.targetEntity as Json | undefined)?.targetId);
+    const machine = to.stateMachines?.find(
+      (m) => (m.entity as Json).targetId === target,
+    );
+    const scale = fill.scale as Json;
+    const map = fill.map as readonly Json[];
+    out.push(
+      ...lineFillSentences({
+        recordLabel: label(to.entities, 'entityId', target),
+        sourceLabel: label(to.entities, 'entityId', source),
+        quantityLabel: label(
+          to.fields,
+          'fieldId',
+          String(scale.targetQuantityField),
+        ),
+        batchLabel:
+          typeof scale.sourceBatchField === 'string'
+            ? label(to.fields, 'fieldId', scale.sourceBatchField)
+            : null,
+        multiplied: map.filter((p) => p.scaled).map((p) => named(String(p.to))),
+        copied: map.filter((p) => !p.scaled).map((p) => named(String(p.to))),
+        stateLabels: (fill.allowedStates as readonly string[]).map((s) =>
+          label(machine?.states as Json[] | undefined, 'stateId', s),
+        ),
+      }),
+    );
+  }
+  return out;
 }

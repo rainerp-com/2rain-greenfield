@@ -34,6 +34,8 @@ import {
 import * as customization from '../../packages/customization/src/index.js';
 import * as openItemFixture from '../helpers/open-item-fixture.js';
 import * as lineStockFixture from '../helpers/line-stock-fixture.js';
+import { fillHostPatches } from '../helpers/line-fill-fixture.js';
+import { fillMember } from '../helpers/bom-fill-fixture.js';
 import {
   billingDraftsAuthored,
   bindRatePlanMember,
@@ -62,6 +64,10 @@ import { withoutDocumentPosting } from '../helpers/without-document-posting.js';
 import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
 import { DELIVERY, rolesChain } from '../helpers/resource-rows-fixture.js';
 import { setFixture } from '../helpers/booking-set-fixture.js';
+import {
+  lifecycle as statesLifecycle,
+  limitTo,
+} from '../helpers/booking-states-fixture.js';
 
 type Base = Record<string, unknown>;
 const file = 'apps/web/release/app.authored.json';
@@ -509,6 +515,16 @@ declaration(
   'entityId',
   id('entity.custom_repair_order'),
 ).lifecycle = 'retired';
+// BOM-1: the Pattern and Sheet record types before the Sheet fills its
+// lines from its Pattern, and the same with the Sheet retired.
+const fillHosts = applied(base, fillHostPatches()) as Base;
+const retiredFillHosts = structuredClone(fillHosts);
+declaration(
+  retiredFillHosts,
+  'entities',
+  'entityId',
+  id('entity.custom_sheet'),
+).lifecycle = 'retired';
 // TIME-CLOCK slice 1: a time block on the repair order (with its rules
 // member first), and the rules alone over a base whose rules no member wrote.
 const [timeBlock, timeRules] = customization.draftTimeEntries(
@@ -537,6 +553,49 @@ const linkedChain = linkedStepChain(base as never);
 const linkedSource = applied(base, linkedChain.before) as Base;
 const retiredDelivery = structuredClone(linkedSource);
 declaration(retiredDelivery, 'entities', 'entityId', deliveryId).lifecycle =
+  'retired';
+// CROSS-RECORD-RULES S1: a guardMove replays by labels; a destination that
+// retired the linked record type identifies it.
+const fabrication = id('entity.custom_fabrication');
+const guardSource = applied(base, [
+  changeSet(
+    {
+      kind: 'addRecordType',
+      label: 'Fabrication',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    {
+      kind: 'addRecordType',
+      label: 'Assembly',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    {
+      kind: 'addLink',
+      entity: id('entity.custom_assembly'),
+      label: 'Fabrication',
+      target: fabrication,
+      required: false,
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: fabrication,
+      initial: 'Open',
+      states: [{ label: 'Open' }, { label: 'Done' }],
+      transitions: [{ label: 'Finish', from: 'Open', to: 'Done' }],
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: id('entity.custom_assembly'),
+      initial: 'Planned',
+      states: [{ label: 'Planned' }, { label: 'Started' }],
+      transitions: [{ label: 'Start', from: 'Planned', to: 'Started' }],
+    },
+  ),
+]) as Base;
+const retiredFabrication = structuredClone(guardSource);
+declaration(retiredFabrication, 'entities', 'entityId', fabrication).lifecycle =
   'retired';
 // X5-DOCGEN: the Raise member replays over its two types; a retired source
 // is named.
@@ -1000,6 +1059,22 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: template.templateId,
   },
+  guardMove: {
+    source: guardSource,
+    conflict: retiredFabrication,
+    change: {
+      kind: 'guardMove',
+      entity: id('entity.custom_assembly'),
+      action: 'Start',
+      requires: {
+        kind: 'linkedIn',
+        link: id('relation.custom_assembly_fabrication'),
+        states: ['Done'],
+      },
+    },
+    code: 'RETIRED_TARGET',
+    subject: fabrication,
+  },
   narrowPermission: retiredAction(limit),
   unNarrowPermission: {
     ...retiredAction({ ...limit, kind: 'unNarrowPermission' }),
@@ -1055,6 +1130,29 @@ const cases = {
       code: 'INCOMPATIBLE_TYPE',
     };
   })(),
+  // BOOKING-SLOT-UI-3: a state limit replays on a new base; a destination
+  // whose owner lost its lifecycle names the owner.
+  limitBookingStates: (() => {
+    const source = applied(base, [...slotChain.slice(0, 3), statesLifecycle]);
+    const conflict = structuredClone(source);
+    declaration(
+      conflict,
+      'stateMachines',
+      'machineId',
+      id('machine.custom_visit'),
+    ).lifecycle = 'retired';
+    return {
+      source,
+      prefix: [slotChain[3], slotChain[4]],
+      change: limitTo(
+        applied(source, [slotChain[3]!, slotChain[4]!] as never),
+        ['Contract'],
+      )[0],
+      conflict,
+      subject: id('entity.custom_visit'),
+      code: 'INCOMPATIBLE_TYPE',
+    };
+  })(),
   // X17-S4a: the resource-row calendar replays on a new base; a destination
   // whose owner lost its bookings read names that permission.
   addCalendarResourceRowsRevision: (() => {
@@ -1072,6 +1170,50 @@ const cases = {
       }),
       conflict,
       subject: bookings,
+      code: 'INCOMPATIBLE_TYPE',
+    };
+  })(),
+  // TIMELINE-VIEW-S1: a timeline replays on a new base; a destination whose
+  // link was retired names the link.
+  addTimelineViewRevision: (() => {
+    const task = 'northstar.app:entity.custom_task';
+    const shop = applied(base, [
+      {
+        kind: 'addRecordType',
+        label: 'Project',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
+      {
+        kind: 'addRecordType',
+        label: 'Task',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Start date', type: 'date' },
+          { label: 'Finish date', type: 'date' },
+        ],
+      },
+      {
+        kind: 'addLink',
+        label: 'Project',
+        entity: task,
+        target: 'northstar.app:entity.custom_project',
+      },
+    ]);
+    const link = id('relation.custom_task_project');
+    const conflict = structuredClone(shop);
+    declaration(conflict, 'relations', 'relationId', link).lifecycle =
+      'retired';
+    return {
+      source: shop,
+      change: customization.draftTimelineViewFromInput(shop, {
+        kind: 'addTimelineViewRevision',
+        label: 'Shop timeline',
+        entity: task,
+      }),
+      conflict,
+      subject: link,
       code: 'INCOMPATIBLE_TYPE',
     };
   })(),
@@ -1131,6 +1273,15 @@ const cases = {
     ),
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
+  },
+  // BOM-1: the recorded fill ID replays verbatim; a destination that
+  // retired the record being filled identifies it.
+  declareLineFill: {
+    source: fillHosts,
+    conflict: retiredFillHosts,
+    change: customization.preparePatchForRecording(patch(fillMember())),
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_sheet'),
   },
   declareJournalCostObject: {
     source: extended,
@@ -1866,6 +2017,33 @@ for (const [kind, example] of Object.entries<ReplayCase>(cases)) {
     );
   });
 }
+
+// BOM-1 review 7: a destination that retired the record type the fill's
+// link names (the Pattern) identifies it as a retired target too.
+test('upgrade replay of a line fill identifies a destination that retired its source type', () => {
+  const retiredSource = structuredClone(fillHosts);
+  declaration(
+    retiredSource,
+    'entities',
+    'entityId',
+    id('entity.custom_pattern'),
+  ).lifecycle = 'retired';
+  const conflict = inspectReplay(
+    retiredSource,
+    [customization.preparePatchForRecording(patch(fillMember()))],
+    fillHosts,
+  );
+  assert.equal(conflict.status, 'replayConflict');
+  assert.ok(
+    conflict.findings.some(
+      (f) =>
+        f.patchKind === 'declareLineFill' &&
+        f.code === 'RETIRED_TARGET' &&
+        f.subject === id('entity.custom_pattern'),
+    ),
+    JSON.stringify(conflict),
+  );
+});
 
 // BILLING-BINDINGS-1B2 fix round 1 (review nit, design §5.1): a possession
 // binding replays over its tracked slot. The slot member has no retire

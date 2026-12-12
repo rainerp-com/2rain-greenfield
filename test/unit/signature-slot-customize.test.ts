@@ -31,6 +31,7 @@ import {
   compileCustomizationCandidate,
   customPermissionBindings,
   customizationTargets,
+  isDrafterKind,
   parseCustomizationPatch,
   renderReleaseDiff,
   signatureLineageRefusal,
@@ -766,14 +767,16 @@ test('a retired slot needs the retired-slot reader; an active one keeps its rung
   assert.equal(minimum(record.authored), RETIRED_SIGNATURE_SURFACE_READER);
 });
 
-test('both new kinds replay through upgrades and wait for the S4 drafter', () => {
-  for (const kind of ['amendSignatureConsent', 'retireSignatureSlot']) {
+test('both new kinds replay through upgrades; the drafter drafts the consent change (S3), not the retire', () => {
+  for (const kind of ['amendSignatureConsent', 'retireSignatureSlot'])
     assert.ok(UPGRADE_PATCH_KINDS.has(kind), kind);
-    const exception =
-      DRAFTER_EXCEPTIONS[kind as keyof typeof DRAFTER_EXCEPTIONS];
-    assert.equal(exception?.since, '2026-12-06', kind);
-    assert.equal(exception?.owner, 'SIGN-SLOT-CUSTOMIZE slice 4', kind);
-  }
+  // SIGN-SLOT-CUSTOMIZE S3 drafts amendSignatureConsent (its dated
+  // exception is deleted); retiring stays a form action a person confirms.
+  assert.ok(!('amendSignatureConsent' in DRAFTER_EXCEPTIONS));
+  assert.ok(isDrafterKind('amendSignatureConsent'));
+  const exception = DRAFTER_EXCEPTIONS.retireSignatureSlot;
+  assert.equal(exception?.since, '2026-12-06');
+  assert.equal(exception?.owner, 'SIGN-SLOT-CUSTOMIZE slice 4');
   // An add never carries a lifecycle: only retireSignatureSlot retires.
   assert.equal(
     parseCustomizationPatch(slotPatch(businesses[0], { lifecycle: 'retired' }))

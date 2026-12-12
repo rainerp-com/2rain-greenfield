@@ -40,6 +40,7 @@ export const reachabilityProducers = [
     'test/unit/time-clock-web.test.ts',
     'test/unit/work-log-customize.test.ts',
     'test/unit/work-log-web.test.ts',
+    'test/unit/guard-move-customize.test.ts',
     'test/unit/unit-down.test.ts',
     'test/unit/customization-resource-rows.test.ts',
     'test/unit/customization-booking-set.test.ts',
@@ -101,6 +102,7 @@ export const reachabilityProducers = [
     'test/unit/rollups-nested.test.ts',
     'test/unit/location-definition.test.ts',
     'test/unit/logical-field.test.ts',
+    'test/unit/logistics-discovery.test.ts',
     'test/unit/merge-queue.test.ts',
     'test/unit/module-provider-error-mappings.test.ts',
     'test/unit/observability.test.ts',
@@ -151,10 +153,18 @@ export const reachabilityProducers = [
     'test/unit/signature-slot-admission.test.ts',
     'test/unit/signature-slot-customize.test.ts',
     'test/unit/signature-slot-consent-plan.test.ts',
+    'test/unit/signature-slot-form.test.ts',
     'test/unit/contract-signing-http.test.ts',
     'test/unit/search-key.test.ts',
     'test/unit/regen-shared.test.ts',
     'test/unit/ai-coverage-reachability.test.ts',
+    'test/unit/customization-timeline-view.test.ts',
+    'test/unit/booking-slot-ui-states.test.ts',
+    'test/unit/line-fill-member.test.ts',
+    'test/unit/schedule-spread.test.ts',
+    'test/unit/cca-pool.test.ts',
+    'test/unit/xlsx-writer.test.ts',
+    'test/unit/ai-import-corpus.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
@@ -254,6 +264,12 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-79', 'postgres', 'test:postgres:79'),
   // LINKED-STEP-S2: shard 80 (76-79 are held by parallel lanes).
   postgresSuiteProducer('postgres-80', 'postgres', 'test:postgres:80'),
+  // TIMELINE-VIEW-S1: shard 81.
+  postgresSuiteProducer('postgres-81', 'postgres', 'test:postgres:81'),
+  // BOOKING-SLOT-UI-3: shard 83.
+  postgresSuiteProducer('postgres-83', 'postgres', 'test:postgres:83'),
+  // BOOKING-SLOT-UI-3 (exact-set journey): shard 84.
+  postgresSuiteProducer('postgres-84', 'postgres', 'test:postgres:84'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

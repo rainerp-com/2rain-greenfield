@@ -3,7 +3,7 @@
  * employee as a principal of its own, and the owner's decisions about it.
  *
  * Every call here runs as the signed-in person in their trusted request
- * context; SQL (0141) decides who may do what. Only a person who is an owner
+ * context; SQL (0142) decides who may do what. Only a person who is an owner
  * (staff owner, or the manage permission tenant-wide) may create an AI
  * employee, assign or revoke its role, stop or resume it, or change its
  * settings; an AI employee is refused all of them, whatever role it holds.
@@ -12,7 +12,7 @@
  * returns an entry adapter whose views act AS the AI employee: its live role
  * intersected with the person's live grants and bound to that company
  * (current-policy), attributed AGENT with the person as initiating human and
- * delegator (serving-gateways), refused in SQL once stopped (0141).
+ * delegator (serving-gateways), refused in SQL once stopped (0142).
  */
 import {
   AuthenticatedRequestEntryAdapter,

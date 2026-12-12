@@ -54,7 +54,9 @@ import {
   renderCompositionHeader,
   renderCompositionProgression,
   displayFieldValue,
+  isQuietFigure,
   logicalSuffix,
+  showAllFields,
   type CompositionData,
 } from './surface-composition.js';
 import { randomUUID } from 'node:crypto';
@@ -294,8 +296,17 @@ interface SurfaceValidationRefusal {
   };
 }
 
+/**
+ * CROSS-RECORD-RULES S1 (review FIX 1): a move a rule refused shows the
+ * rule's own sentence ("A-1 cannot start yet: Fabrication F-1 is Open, not
+ * Done."), escaped, with the refusal code as its reference line.
+ */
+interface SurfaceMoveRefusal {
+  readonly refusal: { readonly code: string; readonly message: string };
+}
+
 export type SurfaceOperationFeedback =
-  SurfaceOperationReceipt | SurfaceValidationRefusal;
+  SurfaceOperationReceipt | SurfaceValidationRefusal | SurfaceMoveRefusal;
 const validationMessageId = 'record-form-validation';
 
 export interface SurfaceDataComponentContext {
@@ -804,7 +815,11 @@ function renderBoardSlot(context: SurfaceComponentContext) {
     context.feedback &&
     'record' in context.feedback
       ? `<p role="status" data-board-result>${escapeHtml(context.feedback.label)} completed.</p>`
-      : '';
+      : context.slot.slot === 'title' &&
+          context.feedback &&
+          'refusal' in context.feedback
+        ? feedbackHtml(context.feedback)
+        : '';
   return slotPanel(
     context,
     link + content + receipt,
@@ -2065,8 +2080,15 @@ export function renderLayoutSection(
       names.push(escape(field.label.text));
     } else shown.push(html);
   }
+  // UI-POLISH-1: a detail field with no value waits behind "Show all fields".
+  const quietCount =
+    mode === 'detail'
+      ? [...shown, ...more].filter((html) => html.includes('data-field-quiet'))
+          .length
+      : 0;
   const content =
     wrap(shown.join('')) +
+    showAllFields(quietCount) +
     (more.length
       ? `<details class="draft-more"${more.some((s) => s.includes('aria-invalid="true"')) ? ' open' : ''}><summary>More details <span class="draft-more__names">${names.join(', ')}</span></summary>${wrap(more.join(''))}</details>`
       : '');
@@ -2091,7 +2113,11 @@ function renderLayoutDetailSection(
       const value = cells
         ? escapeHtml(cells[field.binding] ?? '—')
         : recordFieldValue(context, record, field.id);
-      return `<div data-field-id="${escapeHtml(field.id)}"><dt>${escapeHtml(field.label.text)}</dt><dd>${value}</dd></div>`;
+      const stored = record.values[field.id];
+      const empty = cells
+        ? isQuietFigure(cells[field.binding])
+        : stored === null || stored === undefined || stored === '';
+      return `<div data-field-id="${escapeHtml(field.id)}"${empty ? ' data-field-quiet' : ''}><dt>${escapeHtml(field.label.text)}</dt><dd>${value}</dd></div>`;
     },
     escapeHtml,
     'detail',
@@ -2203,7 +2229,7 @@ function renderSections(context: SurfaceComponentContext): string {
       slotPanel(
         context,
         record
-          ? `${data.status === 'READY' && data.receivingNavigation ? renderReceivingNavigation(data.receivingNavigation) : ''}${layout ? layout.sections.map((section) => renderLayoutDetailSection(context, section, record, undefined, maps?.[section.id])).join('') : `<section class="panel data-panel" data-data-state="exact"><details class="record-section-group" open><summary><h2>Details</h2></summary><dl class="record-fields">${context.surface.fieldIds.map((fieldId) => `<div data-field-id="${escapeHtml(fieldId)}"><dt>${escapeHtml(labels.get(fieldId) ?? fieldLabel(fieldId, surfaceEntityId(context), context.surface))}</dt><dd>${recordFieldValue(context, record, fieldId)}</dd></div>`).join('')}</dl></details></section>`}`
+          ? `${data.status === 'READY' && data.receivingNavigation ? renderReceivingNavigation(data.receivingNavigation) : ''}${layout ? layout.sections.map((section) => renderLayoutDetailSection(context, section, record, undefined, maps?.[section.id])).join('') : `<section class="panel data-panel" data-data-state="exact" data-show-fields-scope><details class="record-section-group" open><summary><h2>Details</h2></summary><dl class="record-fields">${context.surface.fieldIds.map((fieldId) => `<div data-field-id="${escapeHtml(fieldId)}"${isEmptyStored(record.values[fieldId]) ? ' data-field-quiet' : ''}><dt>${escapeHtml(labels.get(fieldId) ?? fieldLabel(fieldId, surfaceEntityId(context), context.surface))}</dt><dd>${recordFieldValue(context, record, fieldId)}</dd></div>`).join('')}</dl>${showAllFields(context.surface.fieldIds.filter((fieldId) => isEmptyStored(record.values[fieldId])).length)}</details></section>`}`
           : dataDiagnostic('QUERY_NOT_FOUND'),
         'sections-slot',
       ) + documents
@@ -2780,12 +2806,18 @@ function slotPanel(
   return html;
 }
 
+/** The refused move's sentence as text, never markup; the code is the reference. */
+export function moveRefusalHtml({ refusal }: SurfaceMoveRefusal): string {
+  return `<section class="operation-feedback" role="alert" data-move-refusal><p data-move-refusal-sentence>${escapeHtml(refusal.message)}</p><p class="message-reference" data-message-reference>Reference: <code>${escapeHtml(refusal.code)}</code></p></section>`;
+}
+
 function feedbackHtml(
   feedback: SurfaceOperationFeedback | null | undefined,
 ): string {
   if (feedback && 'validation' in feedback) {
     return `<section class="operation-feedback" role="alert" id="${validationMessageId}" data-form-validation-refusal>${escapeHtml(feedback.validation.message)}</section>`;
   }
+  if (feedback && 'refusal' in feedback) return moveRefusalHtml(feedback);
   return feedback
     ? `<section class="operation-feedback" role="status" data-operation-intent="${feedback.intent}" data-trust-linked="${String(feedback.trustLinked)}"><strong>${escapeHtml(feedback.label)} complete.</strong> The saved record is reflected below${feedback.trustLinked ? ' and its trust evidence is linked' : ''}.</section>`
     : '';
@@ -2877,7 +2909,7 @@ function operationAvailableForRecord(
   );
 }
 
-function findRelatedSurface(
+export function findRelatedSurface(
   view: RuntimeViewContract.RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
   surfaces: readonly CompiledSurfaceDefinition[],
@@ -3829,6 +3861,10 @@ function renderInputValue(value: unknown): string {
  * choice by its label, a date as a date, by the field's compiled kind --
  * never an option id or a raw instant.
  */
+function isEmptyStored(value: unknown): boolean {
+  return value === null || value === undefined || value === '';
+}
+
 function recordFieldValue(
   context: SurfaceComponentContext,
   record: SemanticRecordDto,
@@ -4021,6 +4057,22 @@ function tonePill(applied: AppliedTone): string {
 }
 
 /** Exported for the presentation render witness (UI-CUSTOM-1). */
+/** The List's CSV export link, or why it is refused, at the control row's end. */
+function listExportControl(
+  list: SurfaceList,
+  input: DeclaredListRenderInput,
+  state: DeclaredListState,
+  base: DeclaredListRenderInput['base'],
+  coverage: SharedListCoverage,
+): string {
+  if (!list.export || input.exportLimit === null) return '';
+  if (coverage.totalCount > input.exportLimit)
+    return `<p class="list-export list-export--refused" data-list-export="over-limit">Export is limited to ${escapeHtml(String(input.exportLimit))} records; narrow the view to export.</p>`;
+  return coverage.totalCount > 0
+    ? `<a class="secondary-action list-export" data-list-export="csv" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: 1 }).toString()}&export=csv`)}" download>Export CSV (${escapeHtml(String(coverage.totalCount))})</a>`
+    : '';
+}
+
 export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const { list, state, coverage, base } = input;
   const columns = orderedColumns(list, state.viewId);
@@ -4142,7 +4194,26 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           )}</select></div><div class="form-field"><label for="${controlId('dir')}">Order</label><select id="${controlId('dir')}" name="dir"><option value="asc"${current?.direction === 'descending' ? '' : ' selected'}>Ascending</option><option value="desc"${current?.direction === 'descending' ? ' selected' : ''}>Descending</option></select></div>`
       : '';
   const clearHref = `/?${declaredListParameters(state, base, { filterValues: {}, referenceScope: undefined, page: 1, search: '' }).toString()}`;
-  const controls = `<form class="list-controls" data-list-search method="get" action="/">${formHidden}<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>${viewerNotice}${pinnedFilters}${undeclaredPins}${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form>`;
+  // UI-POLISH-1: one control row -- search, filters, sort, Apply, then
+  // Export at its end. On a phone the row folds behind one "Filter"
+  // disclosure that counts what narrows the List, so records come first; on
+  // a wide screen the disclosure is transparent (ledger-styles.ts).
+  const activeFilters =
+    (state.search.length > 0 ? 1 : 0) +
+    adjustableFilters.filter(
+      (filter) => state.filterValues[filter.filterId] !== undefined,
+    ).length +
+    (state.referenceScope !== undefined ? 1 : 0);
+  const exportControl = listExportControl(list, input, state, base, coverage);
+  const controls = `<details class="list-filter" data-list-filter${activeFilters ? ` data-active-filters="${String(activeFilters)}"` : ''}><summary class="secondary-action">Filter${activeFilters ? ` <span class="list-filter__count" aria-label="${String(activeFilters)} active">${String(activeFilters)}</span>` : ''}</summary><form class="list-controls" data-list-search method="get" action="/">${formHidden}<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form></details>`;
+  // What the view says about itself (who it is filtered to, what it is pinned
+  // to) and Export stay outside the disclosure: a phone that never opens
+  // Filter still reads why a List is empty and can still export it.
+  const notes =
+    viewerNotice || pinnedFilters || undeclaredPins
+      ? `<div class="list-notes">${viewerNotice}${pinnedFilters}${undeclaredPins}</div>`
+      : '';
+  const controlBar = `<div class="list-bar">${notes}${controls}${exportControl}</div>`;
   const sortState = new Map(
     state.sort.map((sort) => [sort.columnId, sort.direction]),
   );
@@ -4209,13 +4280,34 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       return `<th scope="col"${kind(column)}${sized(column)} aria-sort="${direction ?? 'none'}"><a class="list-sort" href="${escapeHtml(href)}" data-sort-column="${escapeHtml(column.columnId)}">${escapeHtml(column.label)} <span aria-hidden="true">${mark}</span><span class="sr-only">${direction ? `, sorted ${direction}; activate to sort ${nextDirection}` : ', activate to sort ascending'}</span></a></th>`;
     })
     .join('');
-  const rowActions = (list.rowActions ?? []).length > 0;
+  // UI-POLISH-1: a row action that only opens the record page the row's
+  // title already links to (a declared "View") is not repeated; the Actions
+  // column shows only when some row on the page has an action of its own.
+  const rowAction = (record: SemanticRecordDto) => {
+    const action = declaredRowAction(list, record);
+    const href = action ? input.rowActionHref(record, action) : null;
+    return action && href && href !== input.detailHref(record)
+      ? { action, href }
+      : null;
+  };
+  const rowActions =
+    (list.rowActions ?? []).length > 0 &&
+    input.records.some((record) => rowAction(record) !== null);
   // The row's one action -- the first whose condition holds -- as a link to
   // its record page at the named section, named with the row it opens.
   const actionCell = (record: SemanticRecordDto, title: string) => {
     if (!rowActions) return '';
-    const action = declaredRowAction(list, record);
-    const href = action ? input.rowActionHref(record, action) : null;
+    const chosen = rowAction(record);
+    const action = chosen?.action;
+    const href = chosen?.href;
+    // A row whose only action repeats its title link shows nothing here.
+    const declared = chosen ? null : declaredRowAction(list, record);
+    if (
+      declared &&
+      input.detailHref(record) !== null &&
+      input.rowActionHref(record, declared) === input.detailHref(record)
+    )
+      return '<td data-column-label="Actions" data-cell-role="actions"></td>';
     return `<td data-column-label="Actions" data-cell-role="actions">${
       action && href
         ? `<a class="secondary-action" href="${escapeHtml(href)}" data-row-action="${escapeHtml(action.actionId)}" aria-label="${escapeHtml(`${action.label} ${title}`)}">${escapeHtml(action.label)}</a>`
@@ -4318,14 +4410,6 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
             '',
           )}<label><span class="sr-only">Go to page</span><input type="number" name="page" min="1" max="${String(pageCount)}" value="${String(page)}" inputmode="numeric"></label><button class="secondary-action" type="submit">Go</button></form></nav>`
       : '';
-  const exportControl =
-    list.export && input.exportLimit !== null
-      ? coverage.totalCount > input.exportLimit
-        ? `<p class="list-export list-export--refused" data-list-export="over-limit">Export is limited to ${escapeHtml(String(input.exportLimit))} records; narrow the view to export.</p>`
-        : coverage.totalCount > 0
-          ? `<a class="secondary-action list-export" data-list-export="csv" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: 1 }).toString()}&export=csv`)}" download>Export CSV (${escapeHtml(String(coverage.totalCount))})</a>`
-          : ''
-      : '';
   const count = `${String(coverage.totalCount)} matching ${coverage.totalCount === 1 ? 'record' : 'records'}`;
   const range =
     coverage.totalCount > 0
@@ -4350,7 +4434,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           .join(', '),
       )}.</p>`
     : '';
-  return `<section class="panel data-panel" data-data-state="exact" data-list-result="${escapeHtml(coverage.schemaVersion)}" data-declared-list="true"${anchor}><div class="panel__heading"><div><h2>${escapeHtml(input.recordLabel)}</h2></div><div class="list-summary"><span class="list-count" data-list-total="${String(coverage.totalCount)}">${escapeHtml(count)}</span>${range ? `<span class="muted">${escapeHtml(range)}</span>` : ''}${exportControl}</div></div>${withheld}${toneNote}${controls}${empty}${input.records.length > 0 ? `<div class="data-table-wrap" data-list-rendering="responsive-single"${list.compact ? ` data-compact="${escapeHtml(list.compact)}"` : ''}${density ? ` data-density="${density}"` : ''}><table><thead><tr>${input.selectionCell ? '<th scope="col">Select</th>' : ''}${header}${rowActions ? '<th scope="col">Actions</th>' : ''}</tr></thead><tbody>${body}</tbody></table></div>` : ''}${paging}</section>`;
+  return `<section class="panel data-panel" data-data-state="exact" data-list-result="${escapeHtml(coverage.schemaVersion)}" data-declared-list="true"${anchor}><div class="panel__heading"><div><h2>${escapeHtml(input.recordLabel)}</h2></div><div class="list-summary"><span class="list-count" data-list-total="${String(coverage.totalCount)}">${escapeHtml(count)}</span>${range ? `<span class="muted">${escapeHtml(range)}</span>` : ''}</div></div>${withheld}${toneNote}${controlBar}${empty}${input.records.length > 0 ? `<div class="data-table-wrap" data-list-rendering="responsive-single"${list.compact ? ` data-compact="${escapeHtml(list.compact)}"` : ''}${density ? ` data-density="${density}"` : ''}><table><thead><tr>${input.selectionCell ? '<th scope="col"><span class="sr-only">Select</span></th>' : ''}${header}${rowActions ? '<th scope="col">Actions</th>' : ''}</tr></thead><tbody>${body}</tbody></table></div>` : ''}${paging}</section>`;
 }
 
 export function renderDocumentSection(

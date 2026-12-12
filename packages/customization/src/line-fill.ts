@@ -1,0 +1,414 @@
+import { CanonicalIdSchema } from '@north-star/canonical-model';
+import { lineFillGuardedFields } from '../../canonical-model/src/line-fill.js';
+import { z } from 'zod';
+
+/**
+ * BOM-1: "Fill lines from a linked record" (`declareLineFill`,
+ * `docs/design-notes/BOM-PLANNING.md` §3, block B1). One generic member over
+ * the X29 line fill the runtime already serves (`lineFills`, X29-S1): a
+ * record type you built fills its lines from the lines of the record one of
+ * its links names, each multiplied number scaled by the record's quantity
+ * divided by the source's batch, exactly, rounded once half-up.
+ *
+ * This version is the X29 shape only: one level, an empty target, half-up.
+ * The design's `mode`, `round` and `depth` keys arrive with their own
+ * packets (BOM-2, BOM-4) and their own reader floor; until then the member
+ * has no key the runtime would not serve, so a member-built fill is
+ * byte-identical to the same fill written by hand (design read, amendment 4).
+ *
+ * The member names no operation ID: the fill's ID is derived from its link
+ * and recorded once, before the change is saved (`ids`), as
+ * `declareDocumentGeneration` does. Its permission is the record type's own
+ * edit permission, which the compiler binds.
+ */
+const id = CanonicalIdSchema;
+
+export const RecordedLineFillIdsSchema = z.strictObject({
+  /** `<record type local>_fill_<link local without the record type's>`. */
+  fillId: id,
+});
+export type RecordedLineFillIds = z.infer<typeof RecordedLineFillIdsSchema>;
+
+export const DeclareLineFillSchema = z.strictObject({
+  kind: z.literal('declareLineFill'),
+  schemaVersion: z.literal('v6'),
+  /** The record being filled: a company-owned record type you built. */
+  recordType: id,
+  /** Its lines table (the line table's parent relation). */
+  lines: id,
+  /** A link on the record type to the record type lines are copied from. */
+  sourceLink: id,
+  /** That record type's lines table (its parent relation). */
+  sourceLines: id,
+  /** A number field on the record: how many to make. */
+  quantity: id,
+  /** A number field on the source: how many one source makes (absent = 1). */
+  batch: id.optional(),
+  /** Source line field or link -> target line field or link. */
+  map: z
+    .array(z.strictObject({ from: id, to: id, scaled: z.boolean() }))
+    .min(1)
+    .max(24),
+  /** The record's lifecycle states in which the button is offered. */
+  states: z.array(id).min(1).max(12),
+  /** Recorded once before the change is saved; never authored. */
+  ids: RecordedLineFillIdsSchema.optional(),
+});
+export type DeclareLineFill = z.infer<typeof DeclareLineFillSchema>;
+
+/** The IDs are the server's, assigned when the change is saved. */
+export const LINE_FILL_IDS_ASSIGNED =
+  'Fill IDs are assigned when the change is saved.';
+
+function parts(canonicalId: string) {
+  const [namespace = '', rest = ''] = canonicalId.split(':');
+  return { namespace, local: rest.split('.').slice(1).join('.') };
+}
+
+/**
+ * The fill's operation ID: the record type's local, `_fill_`, then the
+ * link's local without the record type's own prefix (`addLink` names a link
+ * `<record type local>_<label>`). One fill per link, so two fills of one
+ * record type never share an ID.
+ */
+export function deriveLineFillIds(
+  patch: Pick<DeclareLineFill, 'recordType' | 'sourceLink'>,
+): RecordedLineFillIds {
+  const { namespace, local: host } = parts(patch.recordType);
+  const link = parts(patch.sourceLink).local;
+  const tail = (
+    link.startsWith(host + '_') ? link.slice(host.length + 1) : link
+  )
+    .replace(/^custom_/u, '')
+    .slice(0, 40)
+    .replace(/_+$/u, '');
+  return RecordedLineFillIdsSchema.parse({
+    fillId: `${namespace}:operation.${host}_fill_${tail}`,
+  });
+}
+
+/** Bind the IDs once, before persistence (replay parses them verbatim). */
+export function recordLineFillIds(patch: DeclareLineFill): DeclareLineFill {
+  return patch.ids ? patch : { ...patch, ids: deriveLineFillIds(patch) };
+}
+
+/** An authored member (drafter, screen, HTTP) never carries `ids`. */
+export function authoredLineFillIdsProblem(patch: {
+  readonly kind: string;
+  readonly patches?: readonly { readonly kind: string }[];
+}): string | null {
+  const members = patch.kind === 'changeSet' ? (patch.patches ?? []) : [patch];
+  return members.some(
+    (member) =>
+      member.kind === 'declareLineFill' &&
+      (member as { ids?: unknown }).ids !== undefined,
+  )
+    ? LINE_FILL_IDS_ASSIGNED
+    : null;
+}
+
+/** Refusal sentences (design §3.4), each said once here. */
+export const LINE_FILL_SENTENCES = Object.freeze({
+  recordType:
+    'Fill works between record types you built: choose one that belongs to one company.',
+  isLineTable: 'Choose the record type itself, not its lines.',
+  lines: 'Choose a lines table of this record type.',
+  sourceLink:
+    'Choose a link on this record type to another record type you built, the one lines are copied from.',
+  sourceShared:
+    'Fill copies from a record type that belongs to one company: choose a link to one.',
+  sourceLines: 'Choose a lines table of the record type lines are copied from.',
+  quantity: 'Choose a number field on this record type for how many to make.',
+  batch:
+    'Choose a number field on the record lines are copied from for how many it makes.',
+  unit: 'The quantity and the batch must be in the same unit.',
+  map: 'Each copied field needs a field of the same kind on the lines being filled, and a copied link a link to the same record type. Only numbers can be multiplied.',
+  mapTwice: 'Each field on the lines being filled can be filled once.',
+  lineNumber: 'A line number is copied as it is, never multiplied.',
+  unwritable:
+    'Fill cannot write a money, calculated, total, roll-up, tax or measured field, nor copy from a measured one: leave it out.',
+  lifecycle:
+    'Fill is offered in states of a lifecycle: give this record type one first.',
+  states: 'Choose states of this record type’s lifecycle.',
+  duplicate:
+    'This link already fills lines. Change that fill instead of adding another.',
+  catalog: 'The recorded fill ID does not match this link.',
+});
+
+/** What the Customize screen offers: a record type, its lines and a link to fill from. */
+export interface LineFillOffer {
+  readonly key: string;
+  readonly recordType: string;
+  readonly recordLabel: string;
+  readonly lines: string;
+  readonly sourceLink: string;
+  readonly sourceLabel: string;
+  readonly sourceLines: string;
+  readonly quantities: readonly FillChoice[];
+  readonly batches: readonly FillChoice[];
+  readonly states: readonly FillChoice[];
+  /** Same-named fields and links of the two line tables. */
+  readonly pairs: readonly (FillChoice & {
+    readonly from: string;
+    readonly number: boolean;
+  })[];
+}
+export interface FillChoice {
+  readonly id: string;
+  readonly label: string;
+}
+
+type Row = Record<string, unknown>;
+interface Catalog {
+  readonly entities: readonly Row[];
+  readonly relations: readonly Row[];
+  readonly fields: readonly Row[];
+  readonly stateMachines: readonly Row[];
+  readonly lineFills?: readonly Row[];
+}
+const live = (row: Row | undefined): row is Row =>
+  row !== undefined && row.lifecycle !== 'retired';
+const targetOf = (value: unknown) =>
+  value && typeof value === 'object'
+    ? String((value as Row).targetId)
+    : undefined;
+const NUMBER_KINDS: ReadonlySet<unknown> = new Set([
+  'integerFieldType',
+  'exactDecimalFieldType',
+  'quantityFieldType',
+]);
+const COPY_KINDS: ReadonlySet<unknown> = new Set([
+  ...NUMBER_KINDS,
+  'textFieldType',
+  'booleanFieldType',
+  'dateFieldType',
+]);
+
+/** A field's kind and unit, as the binder compares them. */
+export function fieldShape(field: Row): { kind: string; unit: string | null } {
+  const type = field.fieldType as Row | undefined;
+  const kind = String(type?.kind ?? '');
+  return {
+    kind,
+    unit:
+      kind === 'quantityFieldType' ? (targetOf(type?.baseUnit) ?? null) : null,
+  };
+}
+export const isNumberField = (field: Row) =>
+  NUMBER_KINDS.has(fieldShape(field).kind);
+
+/** The required "Line number" every Customize line table gets (`addLineTable`). */
+export const isLineNumberField = (fieldId: string, lineEntity: string) =>
+  fieldId === lineEntity.replace(':entity.', ':field.') + '_line_number';
+
+/**
+ * The fields the binder refuses as a fill's target (money, derived,
+ * calculated, totals, roll-ups, tax, open items) or as either end of a pair
+ * (measured): its own sets, read over the authored definition. A state
+ * field is derived at normalization, never authored, so never offered.
+ */
+export function lineFillGuarded(definition: object): {
+  readonly unwritable: (fieldId: string) => boolean;
+  readonly measured: (fieldId: string) => boolean;
+} {
+  const sets = lineFillGuardedFields({
+    ...definition,
+    stateMachines: [],
+  } as never);
+  return {
+    unwritable: (fieldId) =>
+      sets.protectedIds.has(fieldId) || sets.measuredFields.has(fieldId),
+    measured: (fieldId) => sets.measuredFields.has(fieldId),
+  };
+}
+
+/**
+ * A line link's own name: its relation local without its line table's
+ * (`addLink` names a link `<entity local>_<label slug>`).
+ */
+export function lineLinkName(relationId: string, lineEntity: string) {
+  const link = parts(relationId).local,
+    owner = parts(lineEntity).local;
+  return link.startsWith(owner + '_') ? link.slice(owner.length + 1) : null;
+}
+
+/** The line table a record type's parent relation scopes, if it is one. */
+export function lineTableOf(
+  source: Pick<Catalog, 'relations' | 'entities'>,
+  relationId: string,
+  header: string,
+): string | null {
+  const relation = source.relations.find((r) => r.relationId === relationId);
+  if (
+    !live(relation) ||
+    relation.ownership !== 'parentScopedChild' ||
+    targetOf(relation.targetEntity) !== header
+  )
+    return null;
+  const line = targetOf(relation.sourceEntity)!;
+  return live(source.entities.find((e) => e.entityId === line)) ? line : null;
+}
+
+/** Offers for "Fill lines from a linked record", from a definition. */
+export function lineFillOffers(source: Catalog): LineFillOffer[] {
+  const tenant = (entityId: string) =>
+    (entityId.split(':')[1] ?? '').split('.')[1]?.startsWith('custom_') ??
+    false;
+  const isLine = (entityId: string) =>
+    source.relations.some(
+      (r) =>
+        live(r) &&
+        r.ownership === 'parentScopedChild' &&
+        targetOf(r.sourceEntity) === entityId,
+    );
+  const label = (rows: readonly Row[], key: string, value: string) =>
+    String(rows.find((r) => r[key] === value)?.label ?? value);
+  const linesOf = (header: string) =>
+    source.relations.filter(
+      (r) =>
+        live(r) &&
+        r.ownership === 'parentScopedChild' &&
+        targetOf(r.targetEntity) === header,
+    );
+  const fieldsOf = (entity: string) =>
+    source.fields.filter(
+      (f) => live(f) && targetOf(f.entity) === entity && !f.numbering,
+    );
+  const linksOf = (entity: string) =>
+    source.relations.filter(
+      (r) =>
+        live(r) &&
+        r.ownership === 'reference' &&
+        targetOf(r.sourceEntity) === entity,
+    );
+  const choice = (row: Row, key: string): FillChoice => ({
+    id: String(row[key]),
+    label: String(row.label ?? row[key]),
+  });
+  const taken = new Set(
+    (source.lineFills ?? []).map((fill) => String(fill.sourceLink)),
+  );
+  const guarded = lineFillGuarded(source);
+  const offers: LineFillOffer[] = [];
+  for (const entity of source.entities) {
+    const recordType = String(entity.entityId);
+    if (
+      !live(entity) ||
+      !tenant(recordType) ||
+      entity.companyOwnership !== 'entityOwned' ||
+      isLine(recordType)
+    )
+      continue;
+    const machine = source.stateMachines.find(
+      (m) => live(m) && targetOf(m.entity) === recordType,
+    );
+    const quantities = fieldsOf(recordType).filter(isNumberField);
+    if (!machine || !quantities.length) continue;
+    for (const link of linksOf(recordType)) {
+      const from = targetOf(link.targetEntity)!;
+      if (
+        taken.has(String(link.relationId)) ||
+        !tenant(from) ||
+        source.entities.find((e) => e.entityId === from)?.companyOwnership !==
+          'entityOwned' ||
+        isLine(from) ||
+        from === recordType
+      )
+        continue;
+      for (const sourceLines of linesOf(from))
+        for (const lines of linesOf(recordType)) {
+          const sourceLine = targetOf(sourceLines.sourceEntity)!;
+          const targetLine = targetOf(lines.sourceEntity)!;
+          const pairs: LineFillOffer['pairs'][number][] = [];
+          for (const to of fieldsOf(targetLine)) {
+            if (guarded.unwritable(String(to.fieldId))) continue;
+            const match = fieldsOf(sourceLine).find(
+              (f) =>
+                !guarded.measured(String(f.fieldId)) &&
+                String(f.label).toLowerCase() ===
+                  String(to.label).toLowerCase() &&
+                fieldShape(f).kind === fieldShape(to).kind &&
+                fieldShape(f).unit === fieldShape(to).unit &&
+                COPY_KINDS.has(fieldShape(f).kind),
+            );
+            if (match)
+              pairs.push({
+                ...choice(to, 'fieldId'),
+                from: String(match.fieldId),
+                // A line number is copied, never multiplied (BOM-1 review 1).
+                number:
+                  isNumberField(to) &&
+                  !isLineNumberField(String(to.fieldId), targetLine),
+              });
+          }
+          // Links pair by their own name, as fields pair by label, and only
+          // when exactly one source link has it (BOM-1 review 2).
+          for (const to of linksOf(targetLine)) {
+            const name = lineLinkName(String(to.relationId), targetLine);
+            const matches = linksOf(sourceLine).filter(
+              (r) =>
+                name !== null &&
+                lineLinkName(String(r.relationId), sourceLine) === name &&
+                targetOf(r.targetEntity) === targetOf(to.targetEntity),
+            );
+            if (matches.length === 1)
+              pairs.push({
+                id: String(to.relationId),
+                // The target link's own name, as `addLink` slugged its label.
+                label:
+                  name!.charAt(0).toUpperCase() +
+                  name!.slice(1).replace(/_/gu, ' '),
+                from: String(matches[0]!.relationId),
+                number: false,
+              });
+          }
+          if (!pairs.length) continue;
+          offers.push({
+            key: `${String(link.relationId)} ${String(lines.relationId)} ${String(sourceLines.relationId)}`,
+            recordType,
+            recordLabel: String(entity.label),
+            lines: String(lines.relationId),
+            sourceLink: String(link.relationId),
+            sourceLabel: label(source.entities, 'entityId', from),
+            sourceLines: String(sourceLines.relationId),
+            quantities: quantities.map((f) => choice(f, 'fieldId')),
+            batches: fieldsOf(from)
+              .filter(isNumberField)
+              .map((f) => choice(f, 'fieldId')),
+            states: (machine.states as Row[]).map((s) => choice(s, 'stateId')),
+            pairs,
+          });
+        }
+    }
+  }
+  return offers;
+}
+
+/** The preview, in plain words (design §3, §13). */
+export function lineFillSentences(input: {
+  readonly recordLabel: string;
+  readonly sourceLabel: string;
+  readonly quantityLabel: string;
+  readonly batchLabel: string | null;
+  readonly copied: readonly string[];
+  readonly multiplied: readonly string[];
+  readonly stateLabels: readonly string[];
+}): string[] {
+  const scale = input.batchLabel
+    ? `“${input.quantityLabel}” ÷ the ${input.sourceLabel}’s “${input.batchLabel}”`
+    : `“${input.quantityLabel}”`;
+  return [
+    `A ${input.recordLabel} in ${input.stateLabels.map((s) => `“${s}”`).join(' or ')} with no filled lines can fill its lines from the lines of its ${input.sourceLabel}.`,
+    ...(input.multiplied.length
+      ? [
+          `${input.multiplied.map((s) => `“${s}”`).join(', ')} ${input.multiplied.length === 1 ? 'is' : 'are'} multiplied by ${scale}, exactly, rounded once.`,
+        ]
+      : []),
+    ...(input.copied.length
+      ? [
+          `${input.copied.map((s) => `“${s}”`).join(', ')} ${input.copied.length === 1 ? 'is' : 'are'} copied as they are.`,
+        ]
+      : []),
+    `A person reviews the lines before they are added. The filled lines are a copy: changing the ${input.sourceLabel} later does not change them.`,
+  ];
+}
