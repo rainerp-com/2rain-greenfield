@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { TrustedRequestContext } from '@north-star/runtime';
+import { stockDocumentMembers } from '../../canonical-model/src/inventory-document-posting.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import type { InventoryAdjustmentPostingCommandV1 } from './inventory-posting-service.js';
 
@@ -58,41 +59,118 @@ export interface FulfillmentBinding {
   readonly partyRole: Entity;
 }
 
+const outbound = 'shipment';
+const detailFamily = 'shipment_line';
+const coverageFamily = 'reservation_balance';
+
+function invalidBinding(detail: string): never {
+  throw fulfillmentError('INVENTORY_POSTING_STORAGE_INVALID', detail);
+}
+
+function exactRelation(target: StorageTargetPayloadV1, relationId: string) {
+  const matches = target.relations.filter((r) => r.relationId === relationId);
+  if (matches.length !== 1)
+    invalidBinding(`Expected one relation ${relationId}`);
+  return matches[0]!;
+}
+
+/** The released reference edges identify the order and its lines. The
+ * engine's own writers and masters retain their registered ids. A different
+ * namespace cannot borrow a missing document, link or projection. */
 export function fulfillmentBinding(
   target: StorageTargetPayloadV1,
 ): FulfillmentBinding | null {
-  const entity = (local: string): Entity => {
-    const matches = target.entities.filter((entry) =>
-      entry.entityId.endsWith(`:entity.${local}`),
-    );
-    if (matches.length !== 1)
-      throw fulfillmentError(
-        'INVENTORY_POSTING_STORAGE_INVALID',
-        `Expected one ${local} entity`,
-      );
-    return matches[0]!;
-  };
-  if (
-    !target.entities.some((entry) =>
-      entry.entityId.endsWith(':entity.shipment'),
+  const namespaces = [
+    'northstar.app',
+    FULFILLMENT_CAPABILITY_ID.split(':')[0]!,
+  ].filter(
+    (ns) =>
+      target.entities.some((e) => e.entityId === `${ns}:entity.${outbound}`) ||
+      target.relations.some(
+        (r) => r.relationId === `${ns}:relation.${outbound}_order`,
+      ),
+  );
+  if (!namespaces.length) return null;
+  if (namespaces.length !== 1) invalidBinding('Ambiguous storage namespace');
+  const namespace = namespaces[0]!;
+  const tables = new Set<string>();
+  const resolve = (id: string, company = true) => {
+    const matches = target.entities.filter((entry) => entry.entityId === id);
+    const entity = matches[0];
+    if (
+      !id.startsWith(`${namespace}:entity.`) ||
+      !entity ||
+      matches.length !== 1 ||
+      Boolean(entity.legalEntity) !== company ||
+      tables.has(entity.physicalTableName) ||
+      target.entities.some(
+        (other) =>
+          other !== entity &&
+          other.physicalTableName === entity.physicalTableName,
+      )
     )
+      invalidBinding(`Invalid storage for ${id}`);
+    tables.add(entity.physicalTableName);
+    return entity;
+  };
+  const entityId = (local: string) => `${namespace}:entity.${local}`;
+  const requiredLink = (local: string, parent = false) => {
+    const edge = exactRelation(target, `${namespace}:relation.${local}`);
+    if (
+      edge.ownership !== (parent ? 'parentScopedChild' : 'reference') ||
+      edge.relationColumn.nullable
+    )
+      invalidBinding(`Invalid link contract for ${edge.relationId}`);
+    return edge;
+  };
+  // Version 1 stock writers have registered source families and link keys.
+  // Resolve each link by its complete ID before reading either endpoint.
+  const reference = (family: string, key: string, parent = false) => {
+    const edge = requiredLink(`${family}_${key}`, parent);
+    if (edge.sourceEntityId !== entityId(family))
+      invalidBinding(`Wrong source for ${edge.relationId}`);
+    return edge;
+  };
+  const header = reference(outbound, 'order');
+  const line = reference(detailFamily, 'order_line');
+  const owns = requiredLink('sales_order_line_order', true);
+  const reserved = reference('reservation', 'order_line');
+  const counted = reference('sales_order_shipped', 'order_line');
+  const coverage = reference(coverageFamily, 'reservation');
+  if (
+    owns.targetEntityId !== header.targetEntityId ||
+    owns.sourceEntityId !== line.targetEntityId ||
+    reserved.targetEntityId !== line.targetEntityId ||
+    counted.targetEntityId !== line.targetEntityId ||
+    coverage.targetEntityId !== reserved.sourceEntityId ||
+    reference(detailFamily, outbound, true).targetEntityId !==
+      header.sourceEntityId ||
+    reference(detailFamily, 'reservation').targetEntityId !==
+      reserved.sourceEntityId
   )
-    return null;
+    invalidBinding('Order, line and stock references disagree');
+
+  const projection = (id: string) => {
+    const entity = resolve(id);
+    if (entity.consumerWriterRoots.writerOperationIds.length !== 0)
+      invalidBinding('A mutable record cannot be a stock projection');
+    return entity;
+  };
   return {
     target,
-    reservation: entity('reservation'),
-    reservationBalance: entity('reservation_balance'),
-    shipment: entity('shipment'),
-    shipmentLine: entity('shipment_line'),
-    order: entity('sales_order'),
-    orderLine: entity('sales_order_line'),
-    shipped: entity('sales_order_shipped'),
-    movement: entity('inventory_movement'),
-    balance: entity('posted_stock_balance'),
-    item: entity('item'),
-    location: entity('location'),
-    party: entity('party'),
-    partyRole: entity('party_role'),
+    reservation: resolve(reserved.sourceEntityId),
+    reservationBalance: projection(coverage.sourceEntityId),
+    shipment: resolve(header.sourceEntityId),
+    shipmentLine: resolve(line.sourceEntityId),
+    order: resolve(header.targetEntityId),
+    orderLine: resolve(line.targetEntityId),
+    shipped: projection(counted.sourceEntityId),
+    movement: resolve(stockDocumentMembers(namespace).movementEntity),
+    balance: resolve(entityId('posted_stock_balance')),
+    item: resolve(entityId('item'), false),
+    location: resolve(entityId('location'), false),
+    party: resolve(entityId('party'), false),
+    partyRole: resolve(entityId('party_role'), false),
   };
 }
 
@@ -106,16 +184,13 @@ export function quoteFulfillmentIdentifier(value: string): string {
 }
 
 export function fulfillmentColumn(entity: Entity, suffix: string): string {
+  const namespace = entity.entityId.split(':')[0];
   const found = entity.columns.filter(
     (entry) =>
-      entry.canonicalFieldId.endsWith(`:field.${suffix}`) ||
-      entry.canonicalFieldId.endsWith(`:${suffix}`),
+      entry.canonicalFieldId === `${namespace}:field.${suffix}` ||
+      entry.canonicalFieldId === `${namespace}:${suffix}`,
   );
-  if (found.length !== 1)
-    throw fulfillmentError(
-      'INVENTORY_POSTING_STORAGE_INVALID',
-      `Missing field ${suffix}`,
-    );
+  if (found.length !== 1) invalidBinding(`Missing field ${suffix}`);
   return found[0]!.physicalName;
 }
 
@@ -124,14 +199,13 @@ export function fulfillmentRelation(
   entity: Entity,
   suffix: string,
 ): string {
-  const relation = binding.target.relations.find((entry) =>
-    entry.relationId.endsWith(`:relation.${suffix}`),
+  const namespace = binding.order.entityId.split(':')[0];
+  const relation = exactRelation(
+    binding.target,
+    `${namespace}:relation.${suffix}`,
   );
-  if (!relation || relation.sourceEntityId !== entity.entityId)
-    throw fulfillmentError(
-      'INVENTORY_POSTING_STORAGE_INVALID',
-      `Missing relation ${suffix}`,
-    );
+  if (relation.sourceEntityId !== entity.entityId)
+    invalidBinding(`Missing relation ${suffix}`);
   return relation.relationColumn.physicalName;
 }
 
@@ -140,17 +214,14 @@ export function fulfillmentOption(
   suffix: string,
   option: string,
 ): string {
-  const column = entity.columns.find((entry) =>
-    entry.canonicalFieldId.endsWith(`:field.${suffix}`),
+  const namespace = entity.entityId.split(':')[0];
+  const column = entity.columns.find(
+    (entry) => entry.canonicalFieldId === `${namespace}:field.${suffix}`,
   );
   const found = column?.fieldContract.enumOptionIds.find(
     (entry) => entry.endsWith(`_${option}`) || entry.endsWith(`.${option}`),
   );
-  if (!found)
-    throw fulfillmentError(
-      'INVENTORY_POSTING_STORAGE_INVALID',
-      `Missing option ${suffix}/${option}`,
-    );
+  if (!found) invalidBinding(`Missing option ${suffix}/${option}`);
   return found;
 }
 
