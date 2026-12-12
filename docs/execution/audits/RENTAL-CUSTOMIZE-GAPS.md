@@ -2,7 +2,16 @@
 
 ## Rental and repair rehearsal · December 12
 
-On [LINE-BILL-FORM-1](https://github.com/rainerp-com/2rain-greenfield/tree/packet/LINE-BILL-FORM-1), a 39-change setup compiled with both return and invoice drafting enabled. The [setup test](../../../test/unit/rental-customize-discovery.test.ts) uses the supplied ERP base and creates the rental and repair types through changes. Some steps call the typed API directly. No signed-in blank-workspace rehearsal has been completed. The December 10 blockers below describe an earlier build.
+**The rental and repair workflow ran in a fresh local demo company.** The [setup test](../../../test/unit/rental-customize-discovery.test.ts) supplies reusable Customize declarations over the standard ERP base. The rehearsal grouped 39 changes into six change sets and called the real draft, approval and activation services programmatically. All six went live. Building the entire setup through the signed-in owner interface from an empty workspace remains unverified.
+
+### What ran on December 12
+
+- **Booking and return.** Through the operation gateway, the manager approved the quote and staff recorded acceptance. The demo held and confirmed a unit. Completing the linked delivery handed it over. Check-in returned it. The rental status advanced separately.
+- **Inspection and repair.** The inspection created a repair linked to the same rental and inspection. It copied the selected customer, currency and stock location. Billing the generated repair a second time produced no duplicate invoice or line.
+- **Test charges.** Billing used the agreed dates, independent of the live handover and return timestamps. The first period ended the next day and showed no rental charge due. The completed three-day period at CAD 45 per day yielded a CAD 135 rental invoice draft. The demo created a separate CAD 85 repair draft for the same customer. Neither invoice was issued.
+- **Browser and stock.** Chromium opened the rental, delivery work order, inspection, repair and invoice screens. The draft amounts appeared under Lines while the header totals were blank. A separate browser action on the second repair prepared and confirmed a slip for one seal kit. Its status became Taken and the posted balance read back from the Calgary warehouse fell from 10 to 9.
+
+The rehearsal did not exercise a customer signature, technician clock entries, work log entries or invoice posting. The December 10 findings below describe an earlier build.
 
 ### What to demonstrate
 
@@ -29,8 +38,9 @@ In **Customize → Pages, buttons and calculations → Bill lines on an invoice*
 
 ### Evidence and limits
 
+- During the rehearsal, creating an invoice type and its posting rule together failed before activation. Moving the posting rule from the third change set to the fourth let the demo continue without repeating earlier activations. The [separate posting fix](https://github.com/rainerp-com/2rain-greenfield/commit/5d3649c2d88fa0ad108e4c26619578aa8758022a) passed [database and unit tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49037780271) with both in one change.
 - [Five focused suites](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49031436016) passed on the combined candidate before the new billing form. They cover setup, booking to posted rental invoice, creating a record, linked booking steps and taking stock.
-- The billing form was submitted in a Chromium harness at 390 and 1280 pixels. The harness used the real Customize page and a test service. Separate database tests exercise the operations. These checks do not establish a single live walkthrough.
+- The billing form was submitted in a Chromium harness at 390 and 1280 pixels. The harness used the real Customize page and a test service. The live rehearsal used the service directly for setup. The signed-in field preview cannot publish this configuration.
 - The setup test also asserts expected refusals. Assigning a technician sign-in belongs to staff identity. A running charge column on the On rent list remains unavailable. The form creates the billing rule, while the AI drafter still offers only create-from for this member.
 
 ## Earlier findings
