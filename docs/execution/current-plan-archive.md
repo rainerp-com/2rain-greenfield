@@ -17,6 +17,7 @@ carries the detail. No packet is chartered from this table without a user ruling
 
 | packet | date | finding (one sentence) | record |
 |---|---|---|---|
+| TRAIN-9 | 2026-12-11 | The CI Unit tests job ran 14 and 21 min and was cancelled once at its 25 min limit on the train's tree; split it before the queue's cumulative runs grow, never raise the limit. | [TRAIN-9](packets/TRAIN-9.md) |
 | BOM-3a F8 | 2026-12-11 | The structure guard takes its company-wide advisory key on every write to a line of the type (a quantity edit too) and the path/walk joins compare `id::text`, which no index serves: slowness only; take the key only when `edgesOf` can return an edge and join on uuid. | [BOM-3a](packets/BOM-3a.md) |
 | BOM-3a | 2026-12-11 | The stored-loop check runs at Customize activation only: a rollback to a release that declared a structure, over lines entered while it was not declared, is not re-checked (each such loop still refuses on read by name). | [BOM-3a](packets/BOM-3a.md) |
 | UPGRADE-2 F6 | 2026-11-20 | Three older boot paths can overwrite a scoped refusal outside the preparation lock. Reconcile them when implementing wave reports. | [UPGRADE-2 fixes](packets/UPGRADE-2-fixes.md) |

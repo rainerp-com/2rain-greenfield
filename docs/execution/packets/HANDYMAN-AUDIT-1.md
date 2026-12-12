@@ -1,7 +1,7 @@
 # HANDYMAN-AUDIT-1 — what a handyman / appliance repair owner can and cannot build through Customize
 
 Status: AMENDED (on TRAIN-6; full CI rides an integration train)
-CI tier: full (pending)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48889496391
 Packet: test and audit doc only. No product code, no migration. Base `origin/main` `1875077fb`; branch `packet/HANDYMAN-AUDIT-1`.
 
 ## Claims

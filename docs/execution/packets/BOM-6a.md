@@ -1,7 +1,7 @@
 # BOM-6a — an item carries a lead time and a preferred supplier for planning, with no screen changed
 
 Status: AMENDED (fix round done; finding 4 ruled by the orchestrator 2026-12-11: the negative-lead-time refusal moves to BOM-6b, as filed; full CI rides a train)
-CI tier: full (pending)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48889496391
 Mount chain: catalog definition, `builder.ts`, release lineage (one entry, 4 -> 5). No migration, no rung, no Critical path. Stops: none.
 Base `origin/packet/TRAIN-3` `5ea65f0fd`. Charter: design read amendments 15 (mount-chain slot) and §3 (item fields through the materializer, pre-tenant, allowed) on `packet/BOM-PLANNING-DESIGN`; note §6.1, D13.
 **Train-drop fix (TRAIN-5 round 2):** `origin/main` merged (no rebase). composed-application-verification reddened "the catalog-extras entity item contributes its measured verifier scenarios" 25 !== 23: the two planning item fields are `searchable: false`, so each adds one search-exclusion scenario. `assertCatalogExtrasVerificationCoverage` now pins `item: 23 + catalogPlanningItemSearchExclusions()`, the non-searchable item fields `catalogModuleDefinition` adds with `planning` on versus off (the product's other catalog options held) = 2, so 25 is derived from the definition, never hand-edited.

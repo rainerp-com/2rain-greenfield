@@ -1,7 +1,7 @@
 # BOM-5 — lines of records built in Customize count as Committed and On order on the stock Lists
 
 Status: AMENDED (fix round done; full CI rides a train)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48889496391
 Base `origin/packet/TRAIN-3` `5ea65f0fd`. Design: `docs/design-notes/BOM-PLANNING.md` §5 on `packet/BOM-PLANNING-DESIGN`, read
 `docs/execution/reviews/BOM-PLANNING-DESIGN-design-read.md` (GO, amendments 13, 14, 20, 24; orchestrator ruling 2026-12-11).
 No migration, no SQL, no Critical path. Surface reader rung 107 (`ITEM_FLOW_SURFACE_READER`, renumbered at merge). Stops: none.

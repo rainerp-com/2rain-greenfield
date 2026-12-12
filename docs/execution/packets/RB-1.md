@@ -1,7 +1,7 @@
 # RB-1 — a report lays one fixed field out as columns, with row, column and first-group totals, exact per currency
 
 Status: AMENDED (fix round done; full CI rides a train)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48889496391
 Design `docs/design-notes/REPORT-BUILDER.md` on `origin/packet/REPORT-BUILDER-DESIGN` (`d27c1534`) §2.1 and its read
 (amendments 4, 5, 6, 20, 22; ruling: 500 counts grid rows, over it "narrow"). Base `origin/packet/TRAIN-3` `5ea65f0f`. No
 migration, no Critical path. Reader rung `REPORT_PIVOT_SURFACE_READER` = 107 (provisional, renumbered at merge). Stops:

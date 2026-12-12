@@ -1,7 +1,7 @@
 # BOM-3a — a line of a parts list may name another parts list, opened to any depth, and a list never contains itself
 Packet: structure only (design `docs/design-notes/BOM-PLANNING.md` §4 on `packet/BOM-PLANNING-DESIGN`, read amendments 8-10, ruling GO)
 Status: AMENDED (fix round done; full CI rides a train)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48889496391
 
 Base `origin/packet/TRAIN-3` `5ea65f0fd`. No migration, no SQL change (no schema snapshot). Operation reader rung 110
 `STRUCTURE_OPERATION_READER` (109 is BOM-2's; renumbered at merge). No Critical path. Stops: none. Roll-up is BOM-3b.

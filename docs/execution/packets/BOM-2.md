@@ -1,7 +1,7 @@
 # BOM-2 — "Fill lines from a linked record" adds after existing lines and rounds up to whole units
 
 Status: AMENDED (fix round done; full CI rides a train)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48889496391
 Built on `origin/packet/BOM-1` `64f4c5ec`; BOM-1's fix round `4f48d67b5` merged in (`cd35e9a68`, no rebase), re-verified. Design:
 `docs/design-notes/BOM-PLANNING.md` §3.2-§3.3 and the design read (amendments 1, 3, 6, 7; H7) on `origin/packet/BOM-PLANNING-DESIGN`.
 Migration `0141_line_fill_append_source.sql` (Critical path `db/migrations/**`: rides the train); operation rung 109. Stops: none.

@@ -1,7 +1,7 @@
 # AIM-1b — the AI-IMPORT code profiler: a parsed file table in, its columns, types, keys, relations and quality out
 
 Status: AMENDED (fix round done; full CI rides a train)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48889496391
 
 Pure function, no AI call, no database, no migration · Critical paths touched: none · stops: none · demo-only until sign-in closes (amendment 2; nothing here is wired to a screen or operation yet).
 Base `origin/packet/TRAIN-3` `5ea65f0f`; `origin/packet/AIM-0` `b42918d4` merged in (fix round, no rebase); then `origin/main` and AIM-0's tip `1920f902` merged (train-drop fix).

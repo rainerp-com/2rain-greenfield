@@ -1,7 +1,7 @@
 # X5-DOCGEN-3 — Raise one record per source line; the built-in purchase order as a Raise target
 
 Status: AMENDED (fix round done; full CI rides a train)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48889496391
 
 Cloud lane, 2026-12-11, `packet/X5-DOCGEN-3` from `4a8ab095a` (stacked on X5-DOCGEN-2 + TRAIN-3, as chartered). Design
 `docs/design-notes/X5-DOCGEN-3-DESIGN.md` (am. 1-9; GO 3a, 3b; 3c not built). Critical: migration `0143` (RLS,
