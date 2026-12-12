@@ -287,6 +287,11 @@ test('X6 W5: a view bound to the viewer says it is filtered to them, and tells a
     /Filtered to you\. Others with access can see these records\./u,
   );
   assert.match(unlinked, /You are not linked to a worker\./u);
+  // UI-POLISH-1 fix round 1: a phone that never opens "Filter" still reads
+  // both sentences -- they sit outside the disclosure, as Export does.
+  const outside = unlinked.replace(/<details[\s\S]*?<\/details>/u, '');
+  assert.match(outside, /Filtered to you\./u);
+  assert.match(outside, /You are not linked to a worker\./u);
   const linked = render('mine', { linked: true });
   assert.match(linked, /Filtered to you\./u);
   assert.doesNotMatch(linked, /not linked to a worker/u);

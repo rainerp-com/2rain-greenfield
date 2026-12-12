@@ -1,9 +1,11 @@
 export * from './upgrade-diagnostics.js';
 export * from './signature-consent.js';
+export * from './signature-slot-draft.js';
 export { finalFormulaConflict } from './upgrade-replay.js';
 export * from './board-revision.js';
 export * from './calendar-revision.js';
 export * from './resource-rows-revision.js';
+export * from './timeline-view-revision.js';
 export * from './booking-set.js';
 export * from './record-template-binding.js';
 export * from './document-template-draft.js';
@@ -51,6 +53,18 @@ export {
   ownerBookingsIds,
   bookingTaskIds,
 } from './booking-slot.js';
+export {
+  BOOKING_STATES_REFUSALS,
+  BookingStatesDraft,
+  BookingStatesPatch,
+  bookingStatesChangeSentences,
+  bookingStatesPrecondition,
+  bookingStatesRevision,
+  bookingStatesSentence,
+  bookingStatesTargets,
+  draftBookingStates,
+  type BookingStatesTarget,
+} from './booking-states.js';
 export * from './authoring-rules.js';
 export * from './field-member-draft.js';
 export * from './presentation-revision.js';
@@ -65,6 +79,7 @@ export * from './line-stock.js';
 export * from './line-fill.js';
 export * from './time-clock.js';
 export * from './work-log.js';
+export * from './guard-move.js';
 export * from './document-generation.js';
 export * from './linked-step.js';
 export * from './line-stock-draft.js';
