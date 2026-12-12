@@ -1,7 +1,7 @@
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
-import { renderPopupFillButton } from './form-fill.js';
 import { randomUUID } from 'node:crypto';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
+import { bookingStateLimit } from '../../../packages/canonical-model/src/booking.js';
 import { calculatedDisplaysForQuery } from '../../../packages/runtime/src/calculated-display.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -12,6 +12,7 @@ import {
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
   declaresLinkedStep,
+  evaluateRegisteredOperationPrecondition,
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
   requiresIssueReview,
@@ -464,6 +465,121 @@ async function present(
   return { record, cells };
 }
 
+/**
+ * BOOKING-SLOT-UI §3.5 `booking.ownerStateNotAllowed`: the states the refused
+ * operation's limit allows, in the record's own state words ("Quote or
+ * Contract"), and the role it limits. A set's root carries no limit: its
+ * members' own limits are read (the writer checks each member, 0140), and
+ * when they differ nothing is named. A state is named only by its label in
+ * the release, never by its ID; null when any label is missing or no limit
+ * applies (the sentence then names no states).
+ */
+export function allowedStates(
+  view: RequestRuntimeView,
+  operationId: string,
+): { readonly words: string; readonly slotIds: readonly string[] } | null {
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const byId = (id: string) =>
+    catalog.find((candidate) => candidate.operationId === id);
+  const operation = byId(operationId);
+  const members = (
+    operation as
+      { booking?: { memberOperations?: readonly string[] } } | undefined
+  )?.booking?.memberOperations;
+  const limited = (members ?? [operationId]).flatMap((id) => {
+    const op = byId(id);
+    const limit = op ? bookingStateLimit(op.precondition) : null;
+    const slotId = (op as { booking?: { slotId?: string } } | undefined)
+      ?.booking?.slotId;
+    return limit ? [{ limit, slotId: slotId ?? '' }] : [];
+  });
+  const first = limited[0]?.limit;
+  if (
+    !first ||
+    limited.some(
+      ({ limit }) =>
+        limit.fieldId !== first.fieldId ||
+        limit.states.join() !== first.states.join(),
+    )
+  )
+    return null;
+  const field = presentedField(view, first.fieldId);
+  const words = first.states.map((state) =>
+    field?.kind === 'enumFieldType'
+      ? field.options.find((option) => option.optionId === state)?.label
+      : undefined,
+  );
+  if (words.some((word) => word === undefined)) return null;
+  return {
+    words:
+      words.length > 1
+        ? words.slice(0, -1).join(', ') + ' or ' + words.at(-1)!
+        : words[0]!,
+    slotIds: limited.map(({ slotId }) => slotId),
+  };
+}
+/** The allowed states' words alone (see `allowedStates`). */
+export function allowedStatesWords(
+  view: RequestRuntimeView,
+  operationId: string,
+): string | null {
+  return allowedStates(view, operationId)?.words ?? null;
+}
+
+/**
+ * T5 (docs/design-notes/BOOKING-SLOT-UI.md §2.1, slice 3): a Task whose step 1
+ * runs on the page's own record (binds `recordId` from it, and its operation
+ * reads back the page's own type) is not offered while that operation's
+ * precondition does not hold on the record, as the bare command it replaces
+ * was not (`component-registry.ts` operationAvailableForRecord). Later steps
+ * and steps over other types are not evaluated: an earlier step may make
+ * theirs true, or they read another record (control C4). Only a precondition
+ * that provably fails on the record withholds the offer; one the page image
+ * cannot evaluate (a compared value absent from the image included) keeps
+ * today's offer, because the executor (for booking,
+ * `booking_apply`) is the authority either way.
+ */
+export function firstStepGuardHolds(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  record: SemanticRecordDto,
+  action: SurfaceComposition['actions'][number],
+): boolean {
+  const step = action.steps[0];
+  if (
+    !step?.bindings.some(
+      (binding) =>
+        binding.path.length === 1 &&
+        binding.path[0] === 'recordId' &&
+        binding.value.source === 'record' &&
+        binding.value.field === 'recordId',
+    )
+  )
+    return true;
+  const operation = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((candidate) => candidate.operationId === step.operation.targetId);
+  const entityId = surfaceSourceEntityId(view, surface);
+  if (
+    !operation ||
+    entityId === null ||
+    registeredSemanticQueryFromPinnedView(
+      view as never,
+      operation.readBackQueryId,
+    )?.sourceEntityId !== entityId
+  )
+    return true;
+  return (
+    evaluateRegisteredOperationPrecondition(
+      operation.precondition,
+      record.values,
+      { absentUnknown: true },
+    ).outcome !== 'refused'
+  );
+}
+
 export async function loadSurfaceComposition(
   view: RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
@@ -496,6 +612,7 @@ export async function loadSurfaceComposition(
             action.steps.every(
               (step) => !requiresIssueReview(view, step.operation.targetId),
             ) &&
+            firstStepGuardHolds(view, surface, record, action) &&
             (await gateways.operationGateway.previewTaskEligibility(
               view,
               action.steps.map((step) => step.operation.targetId),
@@ -1188,7 +1305,36 @@ function renderCompositionFacts(
       surface.composition!.fields.find((column) => column.columnId === id)!
         .label,
     );
-  return `<section class="panel composition-facts" aria-label="Key facts"><dl class="composition-header-facts">${header.facts.map((id) => `<div><dt>${label(id)}</dt><dd>${h(data.fields.cells[id] ?? '—')}</dd></div>`).join('')}</dl></section>`;
+  const facts = header.facts.map((id) => {
+    const value = data.fields.cells[id] ?? '—';
+    // A fact declared showWhenEmpty stays shown even when empty.
+    const column = surface.composition!.fields.find(
+      (candidate) => candidate.columnId === id,
+    );
+    return {
+      value,
+      quiet: !column?.showWhenEmpty && isQuietFigure(value),
+    };
+  });
+  return `<section class="panel composition-facts" aria-label="Key facts"><dl class="composition-header-facts">${header.facts.map((id, index) => `<div${facts[index]!.quiet ? ' data-field-quiet' : ''}><dt>${label(id)}</dt><dd>${h(facts[index]!.value)}</dd></div>`).join('')}</dl>${showAllFields(facts.filter((fact) => fact.quiet).length)}</section>`;
+}
+
+/**
+ * UI-POLISH-1: a summary block leads with what is known. Only an EMPTY value
+ * ("—", nothing) is quiet: it stays in the markup and is shown by the
+ * block's own "Show all fields" disclosure (CSS `:has`, so it works with
+ * scripts off). A zero is a fact (a balance, an on-hand quantity, a total)
+ * and is never folded, whatever text it is formatted as.
+ */
+export function isQuietFigure(value: string | undefined): boolean {
+  return value === undefined || value.trim() === '' || value === '—';
+}
+
+/** The disclosure that reveals a block's quiet fields; nothing when none. */
+export function showAllFields(quiet: number): string {
+  return quiet > 0
+    ? `<details class="show-all-fields" data-show-all-fields><summary>Show all fields <span class="muted">(${String(quiet)} more)</span></summary></details>`
+    : '';
 }
 /** A dataset's row name: its primary cell, else its first column's. */
 function rowName(
@@ -1937,16 +2083,27 @@ export function renderCompositionFields(
       .filter(
         (column) => !header || column.showWhenEmpty || present(column.columnId),
       )
-      .map((column) => ({
-        orderKey: column.orderKey,
-        html: `<div><dt>${h(column.label)}</dt><dd>${h(data.fields.cells[column.columnId] ?? '—')}</dd></div>`,
-      })),
+      .map((column) => {
+        const value = data.fields.cells[column.columnId] ?? '—';
+        // Under a declared header an empty field waits behind "Show all
+        // fields"; a field kept visible while empty stays shown.
+        // Customize marks every field it adds `showWhenEmpty` (a stored,
+        // replayed fact), so only a declared header's always-show is honoured:
+        // an owner-built record type, which has none, folds its empty fields.
+        const quiet = !(header && column.showWhenEmpty) && isQuietFigure(value);
+        return {
+          orderKey: column.orderKey,
+          quiet,
+          html: `<div${quiet ? ' data-field-quiet' : ''}><dt>${h(column.label)}</dt><dd>${h(value)}</dd></div>`,
+        };
+      }),
     ...blocks.map((block) => {
       const lines = block.columns
         .map((id) => data.fields.cells[id])
         .filter((value): value is string => !!value && value !== '—');
       return {
         orderKey: place(block.columns[0]!),
+        quiet: false,
         // One compact line on screen; printed documents keep one per line.
         html: `<div data-composition-block><dt>${h(block.label)}</dt><dd>${lines.length ? lines.map((line) => h(line)).join(', ') : '—'}</dd></div>`,
       };
@@ -1957,9 +2114,13 @@ export function renderCompositionFields(
   // repeated as this panel's heading.
   if (!cards.length) return '';
   // The first facts show; the rest wait under More details (round 3).
-  const shown = header ? cards.slice(0, 8) : cards;
-  const rest = header ? cards.slice(8) : [];
-  return `<section class="panel" data-composition-fields><h2>${h(header ? 'Details' : surface.label)}</h2><dl class="record-fields">${shown.map((card) => card.html).join('')}</dl>${rest.length ? `<details class="draft-more composition-more-fields"><summary>More details</summary><dl class="record-fields">${rest.map((card) => card.html).join('')}</dl></details>` : ''}</section>`;
+  // Quiet (empty) fields (UI-POLISH-1) do not take one of the eight places.
+  const loud = cards.filter((card) => !card.quiet);
+  const quiet = cards.filter((card) => card.quiet);
+  const lead = header ? new Set(loud.slice(0, 8)) : new Set(loud);
+  const shown = cards.filter((card) => lead.has(card) || card.quiet);
+  const rest = header ? loud.slice(8) : [];
+  return `<section class="panel" data-composition-fields><h2>${h(header ? 'Details' : surface.label)}</h2><dl class="record-fields">${shown.map((card) => card.html).join('')}</dl>${showAllFields(quiet.length)}${rest.length ? `<details class="draft-more composition-more-fields"><summary>More details</summary><dl class="record-fields">${rest.map((card) => card.html).join('')}</dl></details>` : ''}</section>`;
 }
 export function renderCompositionChildren(
   data: CompositionData,
@@ -2946,7 +3107,7 @@ export async function submitCompositionAction(
         .filter(Boolean)
         .join(' · ');
       return renderTask(
-        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(session.action.label)}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${popup ? `<p>Operation: ${h(popup.revision.target.operationId)} · Record: ${h(renderData.record.recordId)}</p>` : ''}${popup && phase === 'entry' ? renderPopupFillButton(view, surface, popup, renderData.record.recordId) : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
+        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(session.action.label)}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${popup ? `<p>Operation: ${h(popup.revision.target.operationId)} · Record: ${h(renderData.record.recordId)}</p>` : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
         renderData,
         200,
         outcome ? { inline: true, html: outcome() } : undefined,
@@ -3833,6 +3994,17 @@ export async function submitCompositionAction(
           candidate.operationId === current.action.steps[0]?.operation.targetId,
       ) as { booking?: { operation?: string; slotId?: string } } | undefined;
       const slot = firstOperation?.booking?.slotId;
+      // BOOKING-SLOT-UI-3: a state-limit refusal names the limited role and
+      // its states (a set's member, not the set's root).
+      const limit =
+        code === 'booking.ownerStateNotAllowed'
+          ? allowedStates(
+              view,
+              current.action.steps[0]?.operation.targetId ?? '',
+            )
+          : null;
+      const limitSlot =
+        limit?.slotIds.length === 1 ? limit.slotIds[0] : undefined;
       // WORK-LOG: a work-log refusal speaks in plain words naming the person;
       // the entry-step codes return to "1 · Enter details" (generic marks).
       const logCode =
@@ -3862,7 +4034,8 @@ export async function submitCompositionAction(
               {
                 unit: bookingUnitWords(slot),
                 owner: ownerLabel(surface),
-                role: slotBinding(view, slot)?.roleLabel ?? 'booking',
+                role:
+                  slotBinding(view, limitSlot ?? slot)?.roleLabel ?? 'booking',
                 zone: bookingZone(current.data),
                 pinnedDeadline:
                   reviewedBooking && 'unit' in reviewedBooking
@@ -3872,6 +4045,7 @@ export async function submitCompositionAction(
                   firstOperation?.booking?.operation ?? 'change',
                 ),
                 handedOverAt: bookingHandedOverAt(failure),
+                states: limit?.words ?? null,
               },
               Date.now(),
             )

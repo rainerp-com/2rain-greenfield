@@ -4403,8 +4403,14 @@ function derivedOperandValues(
     if (term.kind === 'duration')
       return { days: 10_000, hours: 240_000, minutes: 15_000_000 }[term.unit];
     if (term.kind === 'shift') return 0;
+    // G16-LINKED-READS-S2: a header operand is the header's own value, not
+    // one verification writes on the line, so it bounds nothing.
+    if (term.kind === 'path') return Number.POSITIVE_INFINITY;
     const left = bound(term.left);
     const right = bound(term.right);
+    // FAB-GAPS-2: a quotient has no bound from its operands' bounds (a small
+    // divisor makes it large), so its operands take the fallback "1".
+    if (term.operator === 'divide') return Number.POSITIVE_INFINITY;
     return term.operator === 'multiply' ? left * right : left + right;
   };
   // X7: a date or date-time operand keeps its own probe value; only the

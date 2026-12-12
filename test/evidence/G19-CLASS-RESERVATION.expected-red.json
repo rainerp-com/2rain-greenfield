@@ -107,7 +107,7 @@
     {
       "name": "booking-class-place-command",
       "claim": "A class place is changed only by the class commands; a unit command naming a place's booking is refused.",
-      "file": "db/migrations/0126_booking_exact_sets.sql",
+      "file": "db/migrations/0141_booking_state_limit.sql",
       "original": "IF prior_fact.parent_id IS NOT NULL THEN RAISE EXCEPTION 'booking.classPlaceOperationRequired'; END IF;",
       "replacement": "/* the place guard is removed */",
       "test": {

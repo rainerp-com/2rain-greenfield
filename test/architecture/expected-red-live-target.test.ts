@@ -802,8 +802,13 @@ function repositoryEntries(): ManifestEntry[] {
   return entries;
 }
 
+/** The classified count over this tree; scripts/regen-shared.mjs regenerates CLASSIFIED from it. */
+export function repositoryClassified(): number {
+  return analyse(repositoryMigrations(), repositoryEntries()).classified;
+}
+
 /** Classified migration-targeted entries on this tip. */
-const CLASSIFIED = 680;
+const CLASSIFIED = 894;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -823,6 +828,9 @@ const PINNED_UNCLASSIFIED = [
   'ledger-no-table-grant', // GRANT (0071)
   'ledger-op-execute', // GRANT (0074)
   'ledger-put-execute', // GRANT (0074)
+  'sched4a-runtime-cannot-deliver', // GRANT (0144 deliver_schedule_inbox_entry to the worker only)
+  'sched4a-worker-cannot-read', // GRANT (0144 schedule inbox reads and mark to the staff runtime only)
+  'sign-slot-floor-grant', // GRANT (0138 consent floor and waiting count to the Customize login only)
   'tax-forced-rls', // DO-block dynamic SQL (0072)
   'tax-function-execute', // DO-block dynamic SQL (0072)
   'tax-no-table-grant', // DO-block dynamic SQL (0072)

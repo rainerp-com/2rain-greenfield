@@ -51,6 +51,9 @@ export interface DocumentPostingRole {
   readonly decimal?: { readonly precision: number; readonly scale: number };
   readonly valueClass: DocumentPostingValueClass;
   readonly required: boolean;
+  /** An optional role a binding may leave out; an earlier binding stays valid
+   * when the engine adds it (REVERSE-1 `reverseOn`). Never with `required`. */
+  readonly omittable?: true;
   /** For a choice: the option role keys every binding must bind. */
   readonly options?: readonly string[];
 }
@@ -360,10 +363,47 @@ export function documentPostingDeclarationProblem(
       )
         return refuse('costObject');
     }
-    // 2. Roles: exactly the engine's set, each an active field of its value
-    // class, required where the role is; every option bound, distinct, and
-    // an option of its own field.
-    const declared = Object.keys(roles).sort();
+    // ME-3a: one to four kinds, strictly sorted, each a declared kind (the
+    // cost object keeps X21's company-owned rule), each a stored to-one link
+    // from the header or the line. The schema caps a release at four kinds.
+    if ('dimensions' in b) {
+      // A v3 binding reads its sources from the ledgerDimensions catalog: a
+      // release without one is refused here, never on every review.
+      if (!pkg.ledgerDimensions) return refuse('dimensions');
+      for (const [index, d] of b.dimensions.entries()) {
+        const previous = b.dimensions[index - 1];
+        const link = pkg.relations.find((r) => r.relationId === d.relationId);
+        const declared =
+          d.dimensionId === 'costObject'
+            ? pkg.costObjects?.some(
+                (type) => type.entityId === link?.targetEntity.targetId,
+              ) && context.companyScopedRelation(d.relationId)
+            : pkg.ledgerDimensions?.some(
+                (kind) =>
+                  kind.dimensionId === d.dimensionId &&
+                  kind.entityId === link?.targetEntity.targetId,
+              );
+        if (
+          (previous && !(previous.dimensionId < d.dimensionId)) ||
+          !link ||
+          !declared ||
+          link.lifecycle !== 'active' ||
+          link.cardinality !== 'manyToOne' ||
+          link.ownership !== 'reference' ||
+          !context.storedLink(link) ||
+          !context.companyOwnedEntity(link.sourceEntity.targetId) ||
+          link.sourceEntity.targetId !==
+            (d.scope === 'header' ? header.entityId : lineEntityId)
+        )
+          return refuse('dimensions');
+      }
+    }
+    // 2. Roles: exactly the engine's set (less omittable roles left out),
+    // each an active field of its value class, required where the role is;
+    // every option bound, distinct, and an option of its own field.
+    const declared = Object.keys(roles)
+      .filter((key) => Object.hasOwn(b.roles, key) || !roles[key]!.omittable)
+      .sort();
     const bound = Object.keys(b.roles).sort();
     if (JSON.stringify(declared) !== JSON.stringify(bound))
       return refuse('roles');

@@ -69,6 +69,7 @@ import {
 import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
+import { documentMatchSchemas } from './document-match-schema.js';
 import { documentGenerationSchemas } from './document-generation-schema.js';
 import { LEGAL_ENTITY_SCOPE_CONTRACT_V1 } from './legal-entity-scope-kernel.js';
 
@@ -3371,9 +3372,31 @@ const costObjects = z
   .min(1)
   .max(64)
   .optional();
+// ME-3a: tenant-declared ledger dimension kinds beside X21's cost objects.
+// At most four kinds per release, the cost-object kind included.
+const ledgerDimensions = z
+  .array(
+    z.strictObject({
+      dimensionId: z
+        .string()
+        .regex(/^[a-z][A-Za-z0-9]{0,63}$/u)
+        .refine((id) => id !== 'costObject'),
+      entityId: CanonicalIdSchema,
+    }),
+  )
+  .min(1)
+  .max(3)
+  // Two kinds never share one dimension ID (the writer keys a kind on both).
+  .refine(
+    (kinds) => new Set(kinds.map((k) => k.dimensionId)).size === kinds.length,
+    { message: 'ledgerDimensions: one kind per dimension ID' },
+  )
+  .optional();
 const openItems = openItemSchemas(CanonicalIdSchema);
 // TAX-2: document tax on a type with an issuing role.
 const documentTaxes = documentTaxSchemas(CanonicalIdSchema);
+// P2P-1: how an issued document's lines match its order and delivery lines.
+const documentMatches = documentMatchSchemas(CanonicalIdSchema);
 // X5-DOCGEN: one record raises another (declared generations).
 const documentGenerations = documentGenerationSchemas(CanonicalIdSchema);
 
@@ -3836,7 +3859,9 @@ const v6NormalizedShape = {
   ...openItems,
   ...progressDeclarations,
   costObjects,
+  ledgerDimensions,
   ...documentTaxes,
+  ...documentMatches,
   ...documentGenerations,
   operationRoleNarrowings,
   staffRoles,
@@ -3866,10 +3891,14 @@ function collectMixedNodeVersions(
   path: (string | number)[],
   found: { path: (string | number)[] }[],
 ): void {
+  // `path` is one stack pushed and popped around each child; a finding takes
+  // a copy of it.
   if (Array.isArray(value)) {
-    value.forEach((entry, index) =>
-      collectMixedNodeVersions(entry, languageVersion, [...path, index], found),
-    );
+    for (let index = 0; index < value.length; index += 1) {
+      path.push(index);
+      collectMixedNodeVersions(value[index], languageVersion, path, found);
+      path.pop();
+    }
     return;
   }
   if (typeof value !== 'object' || value === null) return;
@@ -3882,7 +3911,9 @@ function collectMixedNodeVersions(
   }
   for (const [key, entry] of Object.entries(record)) {
     if (key === 'schemaVersion') continue;
-    collectMixedNodeVersions(entry, languageVersion, [...path, key], found);
+    path.push(key);
+    collectMixedNodeVersions(entry, languageVersion, path, found);
+    path.pop();
   }
 }
 
@@ -4010,7 +4041,9 @@ const v6AuthoredShape = {
   ...openItems,
   ...progressDeclarations,
   costObjects,
+  ledgerDimensions,
   ...documentTaxes,
+  ...documentMatches,
   ...documentGenerations,
   operationRoleNarrowings,
   staffRoles,

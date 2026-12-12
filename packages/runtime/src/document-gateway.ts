@@ -187,11 +187,28 @@ export interface RecordSignatureLine {
   readonly fileName: string;
   readonly changedSince: boolean;
   readonly canVoid: boolean;
+  /** S2: the consent revision this line's obligation is under. */
+  readonly consentRevision?: number;
+  /**
+   * S2: the obligation was requested under the live release and fence and a
+   * live sign grant for its pointer exists, to the record's contact now.
+   */
+  readonly invitationLive?: boolean;
   readonly outcomes: readonly RecordSignatureOutcome[];
 }
 export interface RecordSignatures {
   readonly lines: readonly RecordSignatureLine[];
   readonly roots: readonly string[];
+}
+/**
+ * LINK-SET-LATER S2 (note §3.5): shown before a person confirms a set. The
+ * count is a disclosure, not a guard: the confirmation is bound to the record
+ * revision, and reloading recounts.
+ */
+export interface LinkSetDisclosure {
+  readonly openCustomerLinks: number;
+  /** Null when no open customer link would stop working. */
+  readonly sentence: string | null;
 }
 export interface DocumentGateway {
   readonly statements?: CustomerStatementGateway;
@@ -210,6 +227,12 @@ export interface DocumentGateway {
     view: RequestRuntimeView,
     target: DocumentTarget,
   ): Promise<ContactRecordAccess>;
+  /** LINK-SET-LATER S2: the open customer links a set would stop. */
+  linkSetDisclosure?(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    operationId: string,
+  ): Promise<LinkSetDisclosure>;
   readonly scannerLabel: string | null;
   generate?(
     view: RequestRuntimeView,

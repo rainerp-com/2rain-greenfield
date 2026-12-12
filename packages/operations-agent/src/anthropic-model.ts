@@ -7,13 +7,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 
 import type { ModelKey } from './keys.js';
-import type {
-  ConversationEntry,
-  FileReadPart,
-  FileReadTurn,
-  ModelAdapter,
-  ModelTurn,
-} from './model.js';
+import type { ConversationEntry, ModelAdapter, ModelTurn } from './model.js';
 import { asData } from './tools.js';
 
 /** Stated in the packet record; the owner may name another. */
@@ -26,17 +20,6 @@ export const SONNET_PRICES = Object.freeze({
   output: 10,
   cacheRead: 0.1,
   cacheWrite: 2.5,
-});
-
-/** FILL-FROM-FILE: the "fast" file reader (owner setting, Recommended). */
-export const HAIKU_MODEL = 'claude-haiku-5-5';
-// USD per million tokens, Anthropic's first-party API, prompts up to 100K
-// tokens (above: input 0.50, output 2.50); read 2026-12-11 (A9 spike).
-export const HAIKU_PRICES = Object.freeze({
-  input: 0.1,
-  output: 0.5,
-  cacheRead: 0.01,
-  cacheWrite: 0.125,
 });
 
 /** Route short, single requests without inspecting or naming any module. */
@@ -187,89 +170,7 @@ export function anthropicModel(options: AnthropicModelOptions): ModelAdapter {
         providerContent: response.content,
       };
     },
-    // FILL-FROM-FILE: a tool-free structured read of files. Citations are not
-    // requested: they cannot be combined with structured output (A9).
-    async read({
-      system,
-      parts,
-      schema,
-      signal,
-      onText,
-      maxOutputTokens,
-    }): Promise<FileReadTurn> {
-      let response: Anthropic.Message;
-      try {
-        const stream = client.messages.stream(
-          {
-            model: modelId,
-            max_tokens: Math.min(
-              options.maxTokens ?? 16_000,
-              maxOutputTokens ?? Number.POSITIVE_INFINITY,
-            ),
-            output_config: {
-              effort: options.effort ?? 'low',
-              format: { type: 'json_schema', schema },
-            },
-            system,
-            messages: [{ role: 'user', content: parts.map(toContentBlock) }],
-          },
-          signal ? { signal } : {},
-        );
-        if (onText) stream.on('text', (delta) => onText(delta));
-        response = await stream.finalMessage();
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        const scrubbed = new Error(
-          message.split(options.key.reveal()).join('[model key]'),
-        );
-        scrubbed.name =
-          error instanceof Anthropic.APIError
-            ? `AnthropicAPIError(${String(error.status)})`
-            : 'AnthropicModelError';
-        throw scrubbed;
-      }
-      return {
-        text: response.content
-          .filter(
-            (block): block is Anthropic.TextBlock => block.type === 'text',
-          )
-          .map((block) => block.text)
-          .join(''),
-        stop:
-          response.stop_reason === 'refusal'
-            ? 'refusal'
-            : response.stop_reason === 'max_tokens'
-              ? 'limit'
-              : 'end',
-        usage: {
-          inputTokens: response.usage.input_tokens,
-          outputTokens: response.usage.output_tokens,
-          cacheReadTokens: response.usage.cache_read_input_tokens ?? 0,
-          cacheWriteTokens: response.usage.cache_creation_input_tokens ?? 0,
-        },
-      };
-    },
   };
-}
-
-/**
- * The one place a file becomes a provider content block (A20: an
- * architecture test refuses a second builder).
- */
-export function toContentBlock(
-  part: FileReadPart,
-): Anthropic.ContentBlockParam {
-  if (part.kind === 'document')
-    return {
-      type: 'document',
-      source: { type: 'base64', media_type: part.mediaType, data: part.data },
-    };
-  if (part.kind === 'image')
-    return {
-      type: 'image',
-      source: { type: 'base64', media_type: part.mediaType, data: part.data },
-    };
-  return { type: 'text', text: part.text };
 }
 
 /**

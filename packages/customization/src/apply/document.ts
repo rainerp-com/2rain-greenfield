@@ -3,6 +3,7 @@
  * apply.ts; apply.ts dispatches each member here).
  */
 import type { SingleCustomizationPatch } from '../patch.js';
+import { statePrecondition } from './editor.js';
 import {
   type Json,
   type Outcome,
@@ -340,6 +341,15 @@ export function applyCustomerLink(
         });
     }
   }
+  if (patch.purpose.kind === 'decide') {
+    const locked = lockDecidedRecord(
+      authored,
+      patch.entityId,
+      patch.purpose.approveOperationId,
+      patch.purpose.declineOperationId,
+    );
+    if (locked) return locked;
+  }
   authored.customerLinks = [
     ...links,
     {
@@ -352,5 +362,67 @@ export function applyCustomerLink(
       purpose: patch.purpose,
     },
   ];
+  return null;
+}
+
+/**
+ * FAB-GAPS-2 (row 12): a customer decision needs the record locked once
+ * decided, so an approved version cannot change without a fresh decision
+ * (compiler `customerDecisionRefusal`). A record with a line table already
+ * has that rule: its header (and so its lines) can be changed only in its
+ * first state (`editorLifecycle`). A record WITHOUT lines had no edit rule,
+ * so its decide link compiled only once a line table was added. Here the
+ * decide link gives such a record the same rule: it can be changed only in
+ * its first state. When a decision would land the record back in that state
+ * the lock cannot hold, and the owner gets the reason in a sentence.
+ */
+function lockDecidedRecord(
+  authored: Json,
+  entityId: string,
+  approveOperationId: string,
+  declineOperationId: string,
+): Outcome | null {
+  const namespace = namespaceOf(authored);
+  if (!isTenantId(entityId) || !entityId.startsWith(`${namespace}:entity.`))
+    return null;
+  const hasLines = list(authored, 'relations').some(
+    (r) =>
+      r.ownership === 'parentScopedChild' &&
+      (r.targetEntity as Json).targetId === entityId,
+  );
+  const machine = list(authored, 'stateMachines').find(
+    (m) => (m.entity as Json).targetId === entityId,
+  );
+  const local = entityId.split(':entity.')[1]!;
+  const update = list(authored, 'operations').find(
+    (o) => o.operationId === `${namespace}:operation.${local}_update`,
+  );
+  if (hasLines || !machine || !update) return null;
+  const initial = String((machine.initialState as Json).targetId);
+  const states = machine.states as Json[];
+  const label = (stateId: string) =>
+    String(states.find((state) => state.stateId === stateId)?.label ?? stateId);
+  for (const operationId of [approveOperationId, declineOperationId]) {
+    const operation = list(authored, 'operations').find(
+      (o) => o.operationId === operationId,
+    );
+    const transitionId = (
+      (operation?.effect as Json | undefined)?.transition as Json | undefined
+    )?.targetId;
+    const move = (machine.transitions as Json[]).find(
+      (t) => t.transitionId === transitionId,
+    );
+    if (move && (move.toState as Json).targetId === initial)
+      return refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        `A customer decision locks the record once decided, so it can be changed only while “${label(initial)}”. Choose moves that leave “${label(initial)}” for another state; “${String(move.label)}” returns to it.`,
+      );
+  }
+  if (update.precondition !== undefined && update.precondition !== null)
+    return null;
+  update.precondition = statePrecondition(
+    `${namespace}:derived_state_field.${String(machine.machineId).split(':')[1]}`,
+    initial,
+  );
   return null;
 }

@@ -2,6 +2,7 @@ import {
   bookingDetailIds,
   bookingWindowIds,
 } from './resource-rows-revision.js';
+import { guardMoveRuleSentence } from './guard-move.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import type { DocumentGenerationDeclaration } from '@north-star/canonical-model';
@@ -33,9 +34,11 @@ import {
   type BoardSource,
 } from '@north-star/canonical-model';
 import { arrangeableLayoutFields } from './layout-revision.js';
+import { relationLinkLabel } from './signature-slot-draft.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
 import { timeClockChangeSentences } from './time-clock.js';
 import { workLogChangeSentences } from './work-log.js';
+import { bookingStatesChangeSentences } from './booking-states.js';
 import {
   currencyHolderEntity,
   deriveLogicalFieldBindings,
@@ -49,6 +52,10 @@ import type {
   DocumentTemplatePointer,
   DocumentTemplateRevision,
 } from '../../canonical-model/src/document-template-schema.js';
+import {
+  timelineLinkLabel,
+  timelineNotShown,
+} from './timeline-view-revision.js';
 import type { WorkflowDefinition } from '../../canonical-model/src/schemas.js';
 import type {
   ValidationOperand,
@@ -97,6 +104,10 @@ export interface DiffDefinition extends LayoutDefinition {
           readonly title: string;
           readonly text: string;
         };
+        readonly signers?: readonly {
+          readonly label: string;
+          readonly party: { readonly relationId?: string };
+        }[];
       }
   )[];
   readonly documentCategories?: readonly {
@@ -120,6 +131,12 @@ export interface DiffDefinition extends LayoutDefinition {
     | undefined;
   /** X5-DOCGEN: declared generations (declareDocumentGeneration). */
   readonly documentGenerations?: readonly DocumentGenerationDeclaration[];
+  /** P2P-1: match rules (declareDocumentMatch). */
+  readonly documentMatches?: readonly {
+    readonly entityId: string;
+    readonly priceBasis: string;
+    readonly delivery?: unknown;
+  }[];
   readonly documentTaxes?: readonly {
     readonly entityId: string;
     readonly lineTaxCodeFieldId: string;
@@ -499,6 +516,9 @@ export function renderReleaseDiff(input: {
     lines.push(sentence);
   // WORK-LOG slice 1: a work log (addWorkLog), one block per record type.
   for (const sentence of workLogChangeSentences(from, to)) lines.push(sentence);
+  // BOOKING-SLOT-UI slice 3: when each booking role may be booked.
+  for (const sentence of bookingStatesChangeSentences(from, to))
+    lines.push(sentence);
   for (const plan of from.billingPlans ?? [])
     if (!to.billingPlans?.some((p) => sameVersion(p, plan)))
       lines.push(
@@ -640,6 +660,13 @@ export function renderReleaseDiff(input: {
       `Adds tax to “${entityLabel(to, tax.entityId)}”: each line names its tax code in ${name(tax.lineTaxCodeFieldId)}; at issue the platform assesses tax from the tax catalog and writes ${name(tax.taxTotalFieldId)}, which nobody enters.${tax.taxPointFieldId ? ` The tax point is ${name(tax.taxPointFieldId)}, else the document date.` : ' The tax point is the document date.'}${tax.lineExemptionReasonFieldId && tax.lineExemptComponentsFieldId ? ` A line may be exempt, with ${name(tax.lineExemptionReasonFieldId)} and ${name(tax.lineExemptComponentsFieldId)}.` : ''}`,
     );
   }
+  for (const match of to.documentMatches ?? []) {
+    if (from.documentMatches?.some((m) => m.entityId === match.entityId))
+      continue;
+    lines.push(
+      `Checks each line of “${entityLabel(to, match.entityId)}” against its order line${match.delivery ? ' and its delivery' : ''} to the cent, expecting ${match.priceBasis === 'order' ? "the order's net price" : "the delivery's unit cost, else the order's net price"}; a difference beyond the owner's tolerance holds the document until someone allowed approves it.`,
+    );
+  }
   // X5-DOCGEN: a button that raises one record from another.
   for (const generation of to.documentGenerations ?? []) {
     if (
@@ -754,6 +781,31 @@ export function renderReleaseDiff(input: {
         purpose.disclosedFieldIds.map((id) => fieldLabel(to, id)).join(', ') +
         '. The Record records each authorized read.',
     );
+    // FAB-GAPS-2: a record with no line table is locked after a decision
+    // the way a line-table record is: changed only while it is in its first
+    // state. Say so before the owner accepts.
+    if (purpose.kind === 'decide') {
+      const hasLines = (to.relations ?? []).some(
+        (r) =>
+          r.ownership === 'parentScopedChild' &&
+          (r.targetEntity as Json | undefined)?.targetId === link.entityId,
+      );
+      const machine = (to.stateMachines ?? []).find(
+        (m) => (m.entity as Json | undefined)?.targetId === link.entityId,
+      );
+      if (!hasLines && machine) {
+        const initial = String((machine.initialState as Json).targetId);
+        const first = (machine.states as Json[]).find(
+          (state) => state.stateId === initial,
+        );
+        lines.push(
+          entityLabel(to, link.entityId) +
+            ' can then be changed only while ' +
+            String(first?.label ?? initial) +
+            '.',
+        );
+      }
+    }
   }
   for (const link of from.customerLinks ?? [])
     if (!to.customerLinks?.some((c) => c.definitionId === link.definitionId))
@@ -905,7 +957,29 @@ export function renderReleaseDiff(input: {
       { body: TimelineBody; revisionId: string } | undefined;
     const before = from.surfaces.find((old) => old.surfaceId === s.surfaceId)
       ?.calendarResourceRows as typeof rows;
-    if (rows && before?.revisionId !== rows.revisionId) {
+    const related =
+      rows?.body.sources[0]?.kind === 'relatedInterval'
+        ? rows.body.sources[0]
+        : undefined;
+    // TIMELINE-VIEW-S1 §3.1: a timeline grouped by a link, in plain words.
+    if (rows && related && before?.revisionId !== rows.revisionId) {
+      const owner = entityLabel(to, rows.body.entityId);
+      const name = String(s.label);
+      const field = (id: string) =>
+        String(to.fields?.find((f) => f.fieldId === id)?.label ?? id);
+      const rowType = entityLabel(to, related.resourceEntityId);
+      const linkName = timelineLinkLabel(
+        to as never,
+        rows.body.listSurfaceId,
+        related.relationId,
+        rowType,
+      );
+      lines.push(
+        s.lifecycle === 'retired'
+          ? `Removes the timeline “${name}”. The ${owner} records stay.`
+          : `${before ? 'Changes' : 'Adds'} the timeline “${name}” to ${owner}: one row per ${rowType}, by the link “${linkName}”, each ${owner} a bar from ${field(related.interval.start.fieldId)} to ${field(related.interval.end.fieldId)}${related.interval.endConvention === 'inclusiveCivil' ? ' (inclusive)' : ''}. Key facts: ${rows.body.facts.map((f) => field(f.fieldId)).join(', ') || 'none'}. ${timelineNotShown(linkName)} It adds no permissions; a person sees only the records they may already read.`,
+      );
+    } else if (rows && before?.revisionId !== rows.revisionId) {
       const owner = entityLabel(to, rows.body.entityId);
       const name = String(s.label);
       if (s.lifecycle === 'retired')
@@ -1025,6 +1099,15 @@ export function renderReleaseDiff(input: {
     if (field.type === 'signature') {
       lines.push(
         `Adds the signature slot “${field.label}” to ${entityLabel(to, field.entityId)} with consent “${field.consent.title}” revision ${String(field.consent.revision)}.`,
+        // Fix round 1 F1: the approver reads which link names the signer,
+        // since two links can point at the same kind of contact.
+        ...(field.signers ?? []).flatMap((signer) =>
+          signer.party.relationId
+            ? [
+                `The contact in the link “${relationLinkLabel(to as never, signer.party.relationId)}” signs, shown as “${signer.label}”.`,
+              ]
+            : [],
+        ),
         `The signer accepts: ${quoted(field.consent.text)}`,
       );
       continue;
@@ -1104,17 +1187,24 @@ export function renderReleaseDiff(input: {
   const formula = (term: Json): string =>
     term.kind === 'field'
       ? `“${valueLabel(String(term.fieldId))}”`
-      : term.kind === 'decimalLiteral'
-        ? String(term.value)
-        : term.kind === 'duration'
-          ? `(the ${String(term.unit)} from ${formula(term.from as Json)} to ${formula(term.to as Json)}, ${rounded(term)}${term.unit === 'days' ? ', counted on the calendar' : ''})`
-          : term.kind === 'shift'
-            ? `(${formula(term.from as Json)} + ${formula(term.amount as Json)} ${term.unit === 'days' ? 'calendar days' : String(term.unit)})`
-            : `(${formula(term.left as Json)} ${
-                { add: '+', subtract: '−', multiply: '×' }[
-                  String(term.operator) as 'add'
-                ]
-              } ${formula(term.right as Json)})`;
+      : // G16-LINKED-READS-S2: a number of the line's own header.
+        term.kind === 'path'
+        ? `the header's “${valueLabel(String(term.fieldId))}”`
+        : term.kind === 'decimalLiteral'
+          ? String(term.value)
+          : term.kind === 'duration'
+            ? `(the ${String(term.unit)} from ${formula(term.from as Json)} to ${formula(term.to as Json)}, ${rounded(term)}${term.unit === 'days' ? ', counted on the calendar' : ''})`
+            : term.kind === 'shift'
+              ? `(${formula(term.from as Json)} + ${formula(term.amount as Json)} ${term.unit === 'days' ? 'calendar days' : String(term.unit)})`
+              : term.operator === 'divide'
+                ? // FAB-GAPS-2: a quotient names its rounding and what an
+                  // empty divisor does.
+                  `(${formula(term.left as Json)} ÷ ${formula(term.right as Json)}, ${rounded(term)}; empty when ${formula(term.right as Json)} is zero)`
+                : `(${formula(term.left as Json)} ${
+                    { add: '+', subtract: '−', multiply: '×' }[
+                      String(term.operator) as 'add'
+                    ]
+                  } ${formula(term.right as Json)})`;
   // G13: an aggregate names what it computes, over which records, and
   // exactly which of them it counts (the filter and the window).
   const relationOf = (relationId: string) =>
@@ -1238,10 +1328,17 @@ export function renderReleaseDiff(input: {
         );
   }
   for (const rule of to.formulaRules ?? []) {
-    if (!from.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId))
-      lines.push(
+    if (from.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId))
+      continue;
+    // CROSS-RECORD-RULES S1: a guard guardMove wrote reads as its preview.
+    const guard = guardMoveRuleSentence(
+      to as unknown as Parameters<typeof guardMoveRuleSentence>[0],
+      rule as unknown as Parameters<typeof guardMoveRuleSentence>[1],
+    );
+    lines.push(
+      guard ??
         `Checks ${entityLabel(to, rule.targetId)} on save. The form shows “${rule.message}” when the check fails. Existing records keep their values.`,
-      );
+    );
   }
   for (const rule of from.formulaRules ?? []) {
     if (!to.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId))
@@ -2117,15 +2214,28 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
       ? entityLabel(to, String(booking.resourceEntity))
       : 'unit';
     const lower = (text: string) => text.toLowerCase();
+    // LINKED-STEP S2: Return, the second linkable operation.
+    if (booking?.operation === 'return') {
+      lines.push(
+        `When a person moves a ${a} to ${toState}, that same confirmation also returns the ${resource} on the ${target} it links to (Return), all of it that is out, recorded when they confirm. If the person's review showed it already returned on that ${lower(target)}'s booking, and nothing changed before they confirm, the ${lower(a)} completes and both records say who returned it and when. If it cannot be returned — it is not out, or there is no booking — the ${lower(a)} does not move.`,
+        'A person confirms; no workflow or assistant can do this step on its own.',
+      );
+      continue;
+    }
     lines.push(
       `When a person moves a ${a} to ${toState}, that same confirmation also marks the ${resource} on the ${target} it links to as Out (Hand over), recorded when they confirm. If the person's review showed the unit already handed over on that ${lower(target)}'s booking, and nothing changed before they confirm, the ${lower(a)} completes and both records say who handed it over and when. If the unit cannot be handed over — the booking is not confirmed, there is no open booking, or its hours have not started or have already ended — the ${lower(a)} does not move. A ${lower(a)} completed before the booked hours start cannot be completed until they do.`,
       'A person confirms; no workflow or assistant can do this step on its own.',
     );
   }
-  for (const [stepId, { machine, transition }] of before) {
+  for (const [stepId, { step, machine, transition }] of before) {
     if (after.has(stepId)) continue;
+    const operation = ((from.operations ?? []) as Json[]).find(
+      (op) => op.operationId === step.operationId,
+    );
+    const returns =
+      (operation?.booking as Json | undefined)?.operation === 'return';
     lines.push(
-      `${entityLabel(from, String((machine.entity as Json).targetId))} "${String(transition.label)}" no longer also hands over on the linked record.`,
+      `${entityLabel(from, String((machine.entity as Json).targetId))} "${String(transition.label)}" no longer also ${returns ? 'returns' : 'hands over'} on the linked record.`,
     );
   }
   return lines;

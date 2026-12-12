@@ -25,7 +25,9 @@ import {
   type DocumentMetadata,
   type DocumentTarget,
   type DocumentUpload,
+  type LinkSetDisclosure,
 } from '../../runtime/src/document-gateway.js';
+import { linkSetOpenLinksSentence } from '../../canonical-model/src/link-set-dependents.js';
 import {
   authorizeCurrentPolicy,
   LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID,
@@ -60,6 +62,7 @@ import {
 } from './request-context.js';
 import {
   OPERATION_BOUNDARY_PERMISSION_ID,
+  parsePinnedOperationCatalog,
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
@@ -230,6 +233,63 @@ export class PostgresDocumentGateway implements DocumentGateway {
     );
   }
 
+  /**
+   * LINK-SET-LATER S2 (note §3.5, P5, A1b, C13, C19): what a person reads
+   * before confirming a set -- how many open customer links on this record
+   * stop working if this link is set, changed or cleared. Gated on the set
+   * operation's own permission (whoever may change the link), never on the
+   * customer-link issue permission. The count FUNCTION takes no lock; this
+   * read holds the record under a share lock, like any record read (S2
+   * review P2), so it waits for a decide in flight on the same record.
+   */
+  async linkSetDisclosure(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    operationId: string,
+  ): Promise<LinkSetDisclosure> {
+    const operation = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).find(
+      (candidate) =>
+        candidate.operationId === operationId &&
+        candidate.lifecycle === 'active',
+    );
+    if (operation?.effect.kind !== 'setRelationEffect') throw notFound();
+    const { effect } = operation;
+    const relationId = effect.relationId ?? '';
+    return this.withRecord(
+      view,
+      target,
+      [OPERATION_BOUNDARY_PERMISSION_ID, operation.permissionId],
+      documentDeadline(),
+      async (c, record) => {
+        if (effect.entity.targetId !== record.entity.entityId) throw notFound();
+        const typed =
+          documentDefinition(view)?.customerLinks?.some(
+            (link) => link.entityId === record.entity.entityId,
+          ) ?? false;
+        const openCustomerLinks =
+          typed && record.scope !== 'shared'
+            ? ((
+                await c.query<{ count: number }>(
+                  'SELECT platform.contact_open_link_count($1,$2,$3,$4) AS count',
+                  [
+                    record.scope,
+                    record.entity.entityId,
+                    record.recordId,
+                    relationId,
+                  ],
+                )
+              ).rows[0]?.count ?? 0)
+            : 0;
+        return {
+          openCustomerLinks,
+          sentence: linkSetOpenLinksSentence(openCustomerLinks),
+        };
+      },
+    );
+  }
+
   async signatures(
     view: RequestRuntimeView,
     target: DocumentTarget,
@@ -281,6 +341,8 @@ export class PostgresDocumentGateway implements DocumentGateway {
         fileName: l.file_name,
         changedSince: l.changed_since,
         canVoid: l.can_void,
+        consentRevision: Number(l.consent_revision),
+        invitationLive: l.invitation_live,
         outcomes: l.checked.map(({ o, seal }) => ({
           outcomeId: o.outcomeId,
           kind: o.kind,
@@ -1216,6 +1278,12 @@ interface SignatureLineRow {
   outcomes: SignatureOutcomeRow[];
   can_download: boolean;
   can_void: boolean;
+  /** SIGN-SLOT-CUSTOMIZE S2 (migration 0138). */
+  consent_digest: string;
+  consent_revision: number;
+  release_id: string;
+  fence: string;
+  invitation_live: boolean;
 }
 function voidOf(
   lines: readonly {

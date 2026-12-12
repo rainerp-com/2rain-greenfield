@@ -41,9 +41,15 @@ export type DerivedValueTerm =
   | { readonly kind: 'decimalLiteral'; readonly value: string }
   | {
       readonly kind: 'arithmetic';
-      readonly operator: 'add' | 'subtract' | 'multiply';
+      readonly operator: 'add' | 'subtract' | 'multiply' | 'divide';
       readonly left: DerivedValueTerm;
       readonly right: DerivedValueTerm;
+      /**
+       * FAB-GAPS-2: a division's decimal places. Omitted: the value's own
+       * places when the division is the whole value, otherwise the value's places plus the power of
+       * ten of a literal multiplier above it. Only a division takes it.
+       */
+      readonly scale?: number | undefined;
     }
   // X7: date maths, placed as the canonical terms (bindLineTotals types them).
   | {
@@ -59,20 +65,35 @@ export type DerivedValueTerm =
       readonly unit: 'days' | 'hours' | 'minutes';
       readonly from: DerivedValueTerm;
       readonly amount: DerivedValueTerm;
+    }
+  // G16-LINKED-READS-S2: a number of the line's own header, through the line
+  // table's parent link (one hop; re-derived when the header changes).
+  | {
+      readonly kind: 'path';
+      readonly relationIds: readonly [string];
+      readonly fieldId: string;
     };
 const unit = z.enum(['days', 'hours', 'minutes']);
+/** FAB-GAPS-2: a division inside a larger expression keeps six places. */
+export const DEFAULT_NESTED_QUOTIENT_SCALE = 6;
 
 export const DerivedValueTermSchema: z.ZodType<DerivedValueTerm> = z.lazy(() =>
   z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('field'), fieldId: canonicalId }),
     z.strictObject({ kind: z.literal('value'), label }),
     z.strictObject({ kind: z.literal('decimalLiteral'), value: decimal }),
-    z.strictObject({
-      kind: z.literal('arithmetic'),
-      operator: z.enum(['add', 'subtract', 'multiply']),
-      left: DerivedValueTermSchema,
-      right: DerivedValueTermSchema,
-    }),
+    z
+      .strictObject({
+        kind: z.literal('arithmetic'),
+        operator: z.enum(['add', 'subtract', 'multiply', 'divide']),
+        left: DerivedValueTermSchema,
+        right: DerivedValueTermSchema,
+        scale: z.int().min(0).max(18).optional(),
+      })
+      .refine(
+        (term) => term.operator === 'divide' || term.scale === undefined,
+        'Only a division takes decimal places.',
+      ),
     z.strictObject({
       kind: z.literal('duration'),
       unit,
@@ -86,6 +107,11 @@ export const DerivedValueTermSchema: z.ZodType<DerivedValueTerm> = z.lazy(() =>
       unit,
       from: DerivedValueTermSchema,
       amount: DerivedValueTermSchema,
+    }),
+    z.strictObject({
+      kind: z.literal('path'),
+      relationIds: z.tuple([canonicalId]),
+      fieldId: canonicalId,
     }),
   ]),
 );
@@ -166,4 +192,4 @@ export const AddDerivedValueSchema = z.strictObject({
 export type AddDerivedValuePatch = z.infer<typeof AddDerivedValueSchema>;
 
 export const DERIVED_VALUE_DRAFTER_GUIDANCE =
-  'Use for a value the system computes instead of a person typing it: a number, a total, a date moved by days, or the time between two dates. "derived": an EXISTING number or money field of the record computed from other number fields of the same record and other derived values (line amount = quantity x price; discount amount = amount x discount % x 0.01; net = amount - discount amount); the field is then never typed in. "total": a new value on a record that sums one number or money field of its lines (relationId is the line table\'s parent link), or of the records linking to it (relationId is their link); operator "count" (no aggregandFieldId), "min" or "max" instead; where: conditions on those records\' own fields, all must hold (operator present/absent need no value); window: { fieldId: their required date, from/to: { fieldId: this record\'s date, shift: { unit, amount }, inclusive } } (last 30 days = from start shift -30 days). "derivedTotal": a new value on a record computed from its totals and its own number fields (total = subtotal + freight); name a total or derived total by { kind: "value", label }. "createOnly": a field fixed once the record is created; a total over amounts whose currency is a stored field needs that currency field createOnly and required. Put a whole chain in one changeSet, each value after the values it reads. Never divide; use multiply by a literal such as 0.01. Dates: { kind: "duration", unit, from, to, scale, rounding } is a number from one date or date-time field to another (days for dates; hours, minutes or civil days for date-times; rounding "ceiling" counts a part day as a whole); { kind: "shift", unit, from, amount } moves one by a whole number and fills a date or date-time field (warranty end = sold + 365 days).';
+  'Use for a value the system computes instead of a person typing it: a number, a total, a date moved by days, or the time between two dates. "derived": an EXISTING number or money field of the record computed from other number fields of the same record and other derived values (line amount = quantity x price; discount amount = amount x discount % x 0.01; net = amount - discount amount); the field is then never typed in. "total": a new value on a record that sums one number or money field of its lines (relationId is the line table\'s parent link), or of the records linking to it (relationId is their link), and aggregandFieldId may then be one of THEIR totals, declared earlier, to add a total of totals (project material cost = sum of every phase material cost); operator "count" (no aggregandFieldId), "min" or "max" instead; where: conditions on those records\' own fields, all must hold (operator present/absent need no value); window: { fieldId: their required date, from/to: { fieldId: this record\'s date, shift: { unit, amount }, inclusive } } (last 30 days = from start shift -30 days). "derivedTotal": a new value on a record computed from its totals and its own number fields (total = subtotal + freight); name a total or derived total by { kind: "value", label }. "createOnly": a field fixed once the record is created; a total over amounts whose currency is a stored field needs that currency field createOnly and required. Put a whole chain in one changeSet, each value after the values it reads. Divide with operator "divide" (percent complete = earned hours / planned hours x 100; cost per unit = cost / quantity): the quotient is exact, rounded half away from zero to "scale" decimal places (omit scale to use the value\'s own places; inside a larger expression it defaults to the value\'s places plus the power of ten of a literal multiplier, so x 100 keeps two more), and a zero divisor leaves the value empty, never an error. Money / money of the same currency is a plain number, money / number is money, money / quantity is money, quantity / quantity of the same unit is a number; a number cannot be divided by money or a quantity. For a percent use a literal such as 0.01 or 100. Dates: { kind: "duration", unit, from, to, scale, rounding } is a number from one date or date-time field to another (days for dates; hours, minutes or civil days for date-times; rounding "ceiling" counts a part day as a whole); { kind: "shift", unit, from, amount } moves one by a whole number and fills a date or date-time field (warranty end = sold + 365 days). A line value may read a number of its OWN header: { kind: "path", relationIds: [the line table\'s parent link], fieldId: one of the record\'s "Header numbers" } (quantity required = quantity per x the work order quantity); every line updates when the header changes. Any other link, money and dates are refused: show that field as a column instead.';

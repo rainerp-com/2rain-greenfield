@@ -1,0 +1,10 @@
+{
+  "packet": "ME-3a",
+  "rationale": {
+    "unobserved": "ME-3a adds ledgerDimensions (up to four declared dimension kinds on journal lines) and a v3 document posting's dimensions[].scope. No first-party sample declares one yet (ME-4 owns the first-party preset); the compiler admission, the catalog and the writer are exercised on a tenant-built bookkeeping draft with class, department and unit kinds (test/unit/ledger-dimensions.test.ts, test/postgres/ledger-dimensions.test.ts). Recorded at integration in TRAIN-7: the packet merged without this decision."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.ledgerDimensions.$presence",
+    "authoredLanguage:$.operations[].documentPosting.dimensions[].scope"
+  ]
+}

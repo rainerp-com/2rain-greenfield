@@ -395,6 +395,7 @@ export function orderEntrySurfaces(
               // does; the user changes it before saving.
               field(`${local}_requested_date`, 'Requested date', {
                 defaultDaysFromToday: 21,
+                dateOnly: true,
               }),
               // The order's currency, from the customer, before the ship-to.
               field(`${local}_currency`, 'Currency', {
@@ -985,6 +986,9 @@ export function orderEntrySurfaces(
         field('bookkeeping_draft_memo', 'Memo', {
           presentation: { kind: 'multiline' },
         }),
+        // REVERSE-1 fix round 3: no Reverse on here. The plain journal has no
+        // review card, so Post would refuse it (ledger.reverseOnNeedsReview);
+        // only a carded (cost-object) journal may carry the date.
       ],
       lineFields: [
         field('bookkeeping_draft_line_account_code', 'Account code'),

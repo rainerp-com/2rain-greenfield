@@ -66,7 +66,10 @@ import {
 import type { ObservabilityMetrics } from '@north-star/observability';
 import { monotonicMilliseconds } from '@north-star/observability';
 import type { MintedUuid } from '@north-star/platform-runtime';
-import type { TrustedRequestContext } from '@north-star/runtime';
+import {
+  agentDelegationOf,
+  type TrustedRequestContext,
+} from '@north-star/runtime';
 import {
   type RequestRuntimeView,
   RequestRuntimeViewRefusalError,
@@ -941,6 +944,26 @@ export function requiredProjection(compiled: CompileSuccess, familyId: string) {
 function humanActorIssuer(): TrustedActorEnvelopeIssuer {
   return new TrustedActorEnvelopeIssuer({
     async resolve(context) {
+      // AI-EMPLOYEE-S1: an AI employee acting for the person who asked is
+      // recorded as itself (AGENT), with that person as initiating human and
+      // delegator and the issuance as the delegation; SQL re-checks all of it
+      // and the off switch at the write (0152 ai_attribution_guard).
+      const agent = agentDelegationOf(context);
+      if (agent)
+        return {
+          approvingHumanId: agent.approvingHumanId,
+          delegation: {
+            delegationId: agent.issuanceId,
+            delegatingPrincipal: { kind: 'HUMAN', principalId: agent.humanId },
+            delegatedTo: { kind: 'AGENT', principalId: context.principalId },
+          },
+          executionPrincipal: {
+            kind: 'AGENT',
+            principalId: context.principalId,
+          },
+          initiatingHumanId: agent.humanId,
+          subject: null,
+        };
       return {
         approvingHumanId: null,
         delegation: null,

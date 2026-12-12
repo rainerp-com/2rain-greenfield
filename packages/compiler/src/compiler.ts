@@ -15,6 +15,7 @@ import {
 } from '../../canonical-model/src/move-approval.js';
 import {
   documentPostingReleaseProblem,
+  ledgerDimensionCatalogOf,
   storageRelationCarriesCompany,
 } from './document-posting-admission.js';
 import {
@@ -105,7 +106,8 @@ import {
   languageHasMaterializedStateFields,
   languageHasV3Features,
   canonicalize,
-  canonicalizeAndHash,
+  canonicalizeNormalized,
+  canonicalTextAndHash,
   parseNormalizedApplicationPackageJson,
   type CanonicalDiagnostic,
   type NormalizedApplicationPackage,
@@ -144,6 +146,7 @@ import {
   DATE_MATHS_OPERATION_READER,
   FILTERED_AGGREGATE_OPERATION_READER,
   FILTERED_AGGREGATE_QUERY_READER,
+  NESTED_AGGREGATE_QUERY_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
@@ -162,6 +165,7 @@ import {
   bindProgress,
   progressCatalogMatches,
 } from '../../canonical-model/src/progress.js';
+import { bindDocumentMatches } from '../../canonical-model/src/document-match.js';
 import {
   PROGRESS_QUERY_READER,
   declaresProgressReader,
@@ -179,6 +183,10 @@ import {
   ledgerCostObjectCatalog,
   COST_OBJECT_QUERY_READER,
 } from '../../canonical-model/src/ledger-cost-object.js';
+import {
+  hasLedgerDimensions,
+  LEDGER_DIMENSION_QUERY_READER,
+} from '../../canonical-model/src/ledger-dimension.js';
 import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
 import { timeClockDeclarationProblem } from '../../canonical-model/src/time-clock.js';
 import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js';
@@ -783,6 +791,21 @@ function compileApplicationInternal(
     );
     return failure(
       [{ ...diagnostic, rule: progress.message }],
+      maximumDiagnostics,
+    );
+  }
+
+  // P2P-1: a match rule is checked at compile; it binds nothing into a release.
+  const documentMatches = bindDocumentMatches(packageRevision);
+  if (documentMatches.status === 'refused') {
+    const diagnostic = compilerDiagnostic(
+      'COMPILER_TYPE_INVALID',
+      'typeCheck',
+      documentMatches.path,
+      documentMatches.subjectId,
+    );
+    return failure(
+      [{ ...diagnostic, rule: documentMatches.message }],
       maximumDiagnostics,
     );
   }
@@ -1435,7 +1458,9 @@ function decodeNormalizedPackage(bytes: Uint8Array):
   | { diagnostics: CompilerDiagnostic[] } {
   try {
     const packageRevision = parseNormalizedApplicationPackageJson(bytes);
-    const canonical = canonicalizeAndHash(packageRevision);
+    const canonical = canonicalTextAndHash(
+      canonicalizeNormalized(packageRevision),
+    );
     if (!equalBytes(bytes, canonical.bytes)) {
       return {
         diagnostics: [
@@ -2005,6 +2030,7 @@ function decorateV3ProjectionPlans(
   return plans.map((plan) => {
     if (plan.familyId === PROJECTION_FAMILY_IDS.queryCatalog) {
       const costObjects = ledgerCostObjectCatalog(packageRevision);
+      const dimensions = ledgerDimensionCatalogOf(packageRevision);
       const hasListSums = packageRevision.queries.some(
         (query) => 'listSumFields' in query && query.listSumFields,
       );
@@ -2021,7 +2047,7 @@ function decorateV3ProjectionPlans(
       };
       // ADR-0094: each active get of a totalled record carries its on-read
       // totals; emitted only when declared.
-      const { rollups, derivedTotals, filteredAggregates } =
+      const { rollups, derivedTotals, filteredAggregates, nestedAggregates } =
         lineTotalsOf(packageRevision);
       const rollupsOf = (query: (typeof packageRevision.queries)[number]) => {
         const declared = readsRollups(query)
@@ -2040,7 +2066,11 @@ function decorateV3ProjectionPlans(
       };
       return {
         ...plan,
-        ...(costObjects || hasReadModels || hasListSums || rollups.size > 0
+        ...(costObjects ||
+        dimensions ||
+        hasReadModels ||
+        hasListSums ||
+        rollups.size > 0
           ? {
               requiredRuntimeCapability: {
                 capabilityId: 'northstar.runtime:capability.query-catalog',
@@ -2054,6 +2084,7 @@ function decorateV3ProjectionPlans(
                     ? RECORD_INQUIRY_QUERY_READER
                     : 0,
                   costObjects ? COST_OBJECT_QUERY_READER : 0,
+                  dimensions ? LEDGER_DIMENSION_QUERY_READER : 0,
                   hasBookingUsage(packageRevision)
                     ? BOOKING_USAGE_QUERY_READER
                     : 0,
@@ -2069,6 +2100,7 @@ function decorateV3ProjectionPlans(
                   rollups.size > 0 ? ROLLUP_QUERY_READER : 0,
                   derivedTotals.size > 0 ? DERIVED_TOTAL_QUERY_READER : 0,
                   filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
+                  nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
                 ),
               },
             }
@@ -2076,6 +2108,7 @@ function decorateV3ProjectionPlans(
         payload: {
           ...payload,
           ...(costObjects && { ledgerCostObjects: costObjects }),
+          ...(dimensions && { ledgerDimensions: dimensions }),
           queries: packageRevision.queries
             .map((query) =>
               query.queryType === 'aggregate'
@@ -2773,8 +2806,12 @@ function verifyCompleteness(
     imports ? RECORD_IMPORT_QUERY_READER : 0,
     hasRecordInquiries(packageRevision) ? RECORD_INQUIRY_QUERY_READER : 0,
     ledgerCostObjectCatalog(packageRevision) ? COST_OBJECT_QUERY_READER : 0,
+    hasLedgerDimensions(packageRevision) ? LEDGER_DIMENSION_QUERY_READER : 0,
     lineTotalsOf(packageRevision).filteredAggregates
       ? FILTERED_AGGREGATE_QUERY_READER
+      : 0,
+    lineTotalsOf(packageRevision).nestedAggregates
+      ? NESTED_AGGREGATE_QUERY_READER
       : 0,
     lineTotalsOf(packageRevision).derivedTotals.size > 0
       ? DERIVED_TOTAL_QUERY_READER

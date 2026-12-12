@@ -175,12 +175,6 @@ export function openAiModel(options: OpenAiModelOptions): ModelAdapter {
         clearTimeout(timer);
       }
     },
-    // FILL-FROM-FILE A9: file reading is built on the Anthropic adapter only.
-    read() {
-      return Promise.reject(
-        new Error('Reading files needs the Anthropic provider.'),
-      );
-    },
   };
 }
 

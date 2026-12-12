@@ -7,6 +7,49 @@ import { createHash } from 'node:crypto';
  * field's own server-rendered action, and every answer is server HTML.
  */
 export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
+  // UI-POLISH-1: on a wide screen the sidebar's groups are disclosures. They
+  // start closed, except the group holding the current page and the first
+  // (top work) group, and remember in this browser, per person, what was
+  // opened or closed since. Without this script, or when storage is refused,
+  // every group stays open.
+  const nav = document.querySelector('nav[data-nav-memory]');
+  if (!nav) return;
+  // Per person: the principal id the server puts on the nav itself.
+  const key = 'northstar-nav:' + (nav.getAttribute('data-principal') || '');
+  const wide = window.matchMedia('(min-width: 901px)');
+  let chosen = {};
+  try { chosen = JSON.parse(localStorage.getItem(key) || '{}'); } catch { chosen = {}; }
+  if (!chosen || typeof chosen !== 'object' || Array.isArray(chosen)) chosen = {};
+  const groups = [...nav.querySelectorAll('details.navigation-group')];
+  const name = (group) => group.querySelector(':scope > summary .nav-group-label')?.textContent || '';
+  const apply = () => {
+    if (!wide.matches) return;
+    groups.forEach((group, index) => {
+      const remembered = chosen[name(group)];
+      const open = group.hasAttribute('data-current') || (typeof remembered === 'boolean' ? remembered : index === 0);
+      group.dataset.navApplied = String(open);
+      group.open = open;
+    });
+  };
+  apply();
+  document.documentElement.setAttribute('data-nav-memory-ready', '');
+  // On a wide screen a pointer on an open group's name does not fold it (the
+  // chevron, the row's edge and the keyboard do), so reaching for a
+  // destination never hides it; on a closed group's name it opens it.
+  for (const group of groups)
+    group.querySelector(':scope > summary')?.addEventListener('click', (event) => {
+      if (wide.matches && event.detail > 0 && group.open && event.target.closest('.nav-text')) event.preventDefault();
+    });
+  for (const group of groups)
+    group.addEventListener('toggle', () => {
+      if (!wide.matches || group.dataset.navApplied === String(group.open)) return;
+      group.dataset.navApplied = String(group.open);
+      chosen[name(group)] = group.open;
+      try { localStorage.setItem(key, JSON.stringify(chosen)); } catch {}
+    });
+  wide.addEventListener('change', apply);
+})();
+(() => {
   for (const form of document.querySelectorAll('[data-customize-action]')) {
     const progress = form.querySelector('[role="status"]');
     if (!progress) continue;
@@ -1537,190 +1580,6 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
   // lands on the record's heading so the reader starts from the record.
   if (header.getAttribute('data-page-header') === 'record' && document.querySelector('.operation-feedback[data-operation-intent]')) {
     document.getElementById('page-title')?.focus({ preventScroll: true });
-  }
-})();
-(() => {
-  // FILL-FROM-FILE slice 1: read PDFs and photos into this UNSAVED form.
-  // Nothing here submits; the person checks the marked fields and saves.
-  for (const block of document.querySelectorAll('[data-form-fill]')) {
-    const pick = block.querySelector('[data-fill-pick]');
-    const input = block.querySelector('[data-fill-input]');
-    const status = block.querySelector('[data-fill-status]');
-    const undo = block.querySelector('[data-fill-undo]');
-    const harder = block.querySelector('[data-fill-harder]');
-    const form = block.closest('form') || block.closest('dialog')?.querySelector('form.composition-inputs');
-    if (!pick || !input || !status || !form) continue;
-    const prefix = block.dataset.fillPrefix || '';
-    const control = (id) => Array.from(form.elements).find((element) => element.name === prefix + id);
-    const say = (text) => { status.textContent = text; };
-    let before = null;
-    let lastFiles = [];
-    let busy = false;
-    const ours = new Set();
-    const valueOf = (element) => element.type === 'checkbox' ? String(element.checked) : element.value;
-    const setValue = (element, value) => {
-      if (element.type === 'checkbox') { element.checked = value === 'true'; return true; }
-      if (element.tagName === 'SELECT' && !Array.from(element.options).some((option) => option.value === value)) return false;
-      element.value = value;
-      element.dispatchEvent(new Event('change', { bubbles: true }));
-      return true;
-    };
-    const clearMark = (element) => {
-      const wrap = element.closest('.form-field') || element.parentElement;
-      delete wrap.dataset.filled;
-      wrap.querySelector('[data-fill-mark]')?.remove();
-      wrap.querySelector('[data-fill-source]')?.remove();
-    };
-    const mark = (event, taken) => {
-      const element = control(event.fieldId);
-      if (!element) return false;
-      const wrap = element.closest('.form-field') || element.parentElement;
-      const empty = taken === true || valueOf(element) === '' || (element.type === 'checkbox' && !element.checked);
-      const where = event.source.fileName + (event.source.page ? ', page ' + event.source.page : '');
-      const check = event.confidence !== 'sure' || event.check === 'readByAi';
-      clearMark(element);
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'form-fill__mark';
-      button.dataset.fillMark = '';
-      const source = document.createElement('span');
-      source.className = 'form-fill__source';
-      source.dataset.fillSource = '';
-      source.hidden = true;
-      source.textContent = '“' + event.snippet + '” — ' + where + (event.check === 'readByAi' ? '. Read by the AI: check this number against the file.' : '');
-      if (!empty && !ours.has(event.fieldId)) {
-        // Taking the file's value over the person's own marks the field
-        // exactly as a fresh fill: "Check this" stays, the source words
-        // stay reachable (review 3).
-        button.textContent = 'File says: ' + event.value;
-        button.title = 'Keep yours, or press to use the value from the file. ' + event.snippet + ' — ' + where;
-        button.addEventListener('click', () => { mark(event, true); });
-        wrap.append(button, source);
-        return true;
-      }
-      if (!setValue(element, event.value)) return false;
-      ours.add(event.fieldId);
-      // A filled field inside a closed "More details" section is shown (review 6).
-      const details = wrap.closest('details');
-      if (details) details.open = true;
-      wrap.dataset.filled = check ? 'check' : 'sure';
-      button.textContent = check ? 'Check this' : 'From file';
-      button.title = event.snippet + ' — ' + where;
-      button.setAttribute('aria-expanded', 'false');
-      button.addEventListener('click', () => { source.hidden = !source.hidden; button.setAttribute('aria-expanded', String(!source.hidden)); });
-      button.addEventListener('mouseenter', () => { source.hidden = false; });
-      button.addEventListener('mouseleave', () => { source.hidden = true; button.setAttribute('aria-expanded', 'false'); });
-      wrap.append(button, source);
-      element.addEventListener('input', () => { ours.delete(event.fieldId); clearMark(element); }, { once: true });
-      return true;
-    };
-    const shrink = async (file) => {
-      if ((file.type !== 'image/jpeg' && file.type !== 'image/png') || typeof createImageBitmap !== 'function') return file;
-      try {
-        const bitmap = await createImageBitmap(file);
-        const scale = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height));
-        if (scale === 1 && file.type === 'image/jpeg' && file.size < 4000000) return file;
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-        canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
-        return blob ? new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }) : file;
-      } catch { return file; }
-    };
-    const claim = () => ({
-      surface: block.dataset.fillSurface, operation: block.dataset.fillOperation, mode: block.dataset.fillMode,
-      record: block.dataset.fillRecord, action: block.dataset.fillAction, page: window.location.search,
-    });
-    const stage = async (file) => {
-      const query = new URLSearchParams(claim());
-      query.set('formFill', 'stage');
-      query.set('fileName', file.name);
-      const response = await fetch('/?' + query.toString(), { method: 'POST', credentials: 'same-origin', headers: { 'x-northstar-fill': '1', 'content-type': file.type || 'application/octet-stream' }, body: file });
-      const answer = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(answer.message || 'The file could not be added.');
-      return answer.stageId;
-    };
-    const run = async (files, tryHarder) => {
-      if (busy || !files.length) return;
-      busy = true;
-      pick.disabled = true;
-      harder.hidden = true;
-      try {
-        say('Checking ' + files.length + (files.length === 1 ? ' file' : ' files') + ' for viruses…');
-        const stages = [];
-        try {
-          for (const file of files) stages.push(await stage(file));
-        } catch (error) {
-          // A refused file discards the ones already staged (review 4).
-          if (stages.length) void fetch('/?formFill=discard', { method: 'POST', credentials: 'same-origin', headers: { 'x-northstar-fill': '1', 'content-type': 'application/json' }, body: JSON.stringify({ stages }) }).catch(() => {});
-          throw error;
-        }
-        say(tryHarder ? 'Reading again with the stronger model…' : 'Reading…');
-        const response = await fetch('/?formFill=start', { method: 'POST', credentials: 'same-origin', headers: { 'x-northstar-fill': '1', 'content-type': 'application/json' }, body: JSON.stringify({ ...claim(), stages, tryHarder }) });
-        if (!response.ok) { const answer = await response.json().catch(() => ({})); throw new Error(answer.message || 'The file could not be read.'); }
-        if (!before) {
-          before = new Map();
-          for (const element of form.elements) if (element.name && element.name.indexOf(prefix) === 0) before.set(element, valueOf(element));
-        }
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-        let filled = 0;
-        let check = 0;
-        let notice = '';
-        for (;;) {
-          const chunk = await reader.read();
-          if (chunk.done) break;
-          buffer += decoder.decode(chunk.value, { stream: true });
-          let end;
-          while ((end = buffer.indexOf('\n')) >= 0) {
-            const line = buffer.slice(0, end);
-            buffer = buffer.slice(end + 1);
-            if (!line) continue;
-            const event = JSON.parse(line);
-            if (event.type === 'field' && mark(event)) { filled++; if (event.confidence !== 'sure' || event.check) check++; say('Filled ' + filled + (filled === 1 ? ' field' : ' fields') + '…'); }
-            else if (event.type === 'notice') notice = event.message;
-          }
-        }
-        say((notice ? notice + ' ' : '') + (filled ? 'Filled ' + filled + (filled === 1 ? ' field' : ' fields') + (check ? ', ' + check + ' to check' : '') + '. Nothing is saved until you press Save.' : 'The file did not say any of these fields.'));
-        undo.hidden = filled === 0 && !ours.size;
-        harder.hidden = tryHarder;
-      } catch (error) {
-        say(error instanceof Error ? error.message : 'The file could not be read.');
-      } finally {
-        busy = false;
-        pick.disabled = false;
-      }
-    };
-    const choose = async (list) => {
-      const files = [];
-      for (const file of Array.from(list).slice(0, 5)) files.push(await shrink(file));
-      lastFiles = files;
-      await run(files, false);
-    };
-    pick.addEventListener('click', () => input.click());
-    input.addEventListener('change', () => { void choose(input.files); input.value = ''; });
-    harder.addEventListener('click', () => { void run(lastFiles, true); });
-    undo.addEventListener('click', () => {
-      if (!before) return;
-      for (const [element, value] of before) { if (element.type === 'checkbox') element.checked = value === 'true'; else element.value = value; clearMark(element); }
-      before = null;
-      ours.clear();
-      undo.hidden = true;
-      harder.hidden = true;
-      say('Fill undone. Nothing was saved.');
-    });
-    for (const target of [block, form]) {
-      target.addEventListener('dragover', (event) => { if (event.dataTransfer && Array.from(event.dataTransfer.types).includes('Files') && !event.target.closest('[data-files-field], .files-field')) { event.preventDefault(); block.dataset.dragging = ''; } });
-      target.addEventListener('dragleave', () => { delete block.dataset.dragging; });
-      target.addEventListener('drop', (event) => {
-        if (!event.dataTransfer || !event.dataTransfer.files.length || event.target.closest('[data-files-field], .files-field')) return;
-        event.preventDefault();
-        delete block.dataset.dragging;
-        void choose(event.dataTransfer.files);
-      });
-    }
   }
 })();`;
 

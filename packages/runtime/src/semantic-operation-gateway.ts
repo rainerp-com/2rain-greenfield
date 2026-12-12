@@ -29,9 +29,11 @@ import {
   type CompiledResolvedValue,
   parseCompiledDerivedFields,
   parseCompiledTotalledRelations,
+  parseCompiledHeaderDependents,
   parseCreateOnlyFieldIds,
   type CompiledDerivedField,
   type CompiledTotalledRelation,
+  type CompiledHeaderDependent,
 } from '../../canonical-model/src/line-totals.js';
 import { DocumentPostingBinding } from '../../canonical-model/src/document-posting.js';
 import {
@@ -52,6 +54,7 @@ import {
 } from '@north-star/canonical-model';
 import {
   isOpenItemIssue,
+  isOpenItemIssueApply,
   OPEN_ITEM_BINDING_CAPABILITY,
   OPEN_ITEM_CAPABILITIES,
   OpenItemOperationBinding,
@@ -349,6 +352,8 @@ export interface RegisteredOperationInputContract {
   readonly createOnlyFieldIds?: readonly string[];
   /** ADR-0094: a line write's totalled parent: header lock and maximum. */
   readonly totalledRelations?: readonly CompiledTotalledRelation[];
+  /** G16-LINKED-READS-S2: the lines a header write re-derives. */
+  readonly headerDependents?: readonly CompiledHeaderDependent[];
   readonly writableFieldIds: readonly string[];
 }
 
@@ -545,7 +550,9 @@ export function requiresIssueReview(
     (declaresJournalCostObject(definition) ||
       declaresDocumentStock(definition) ||
       reviewsStockTransfer(definition) ||
-      (!!definition.openItem && isOpenItemIssue(definition.openItem)))
+      (!!definition.openItem &&
+        (isOpenItemIssue(definition.openItem) ||
+          isOpenItemIssueApply(definition.openItem))))
   );
 }
 
@@ -583,8 +590,18 @@ export interface LinkedStepReviewLine {
   readonly operationId: string;
   readonly targetEntityId: string;
   readonly targetRecordId: string | null;
-  /** handOver / alreadyOut: the step can run; otherwise why not (no token). */
-  readonly outcome: 'handOver' | 'alreadyOut' | LinkedStepRefusal;
+  /**
+   * handOver / alreadyOut (S1), return / alreadyReturned (S2): the step can
+   * run; otherwise why not (no token).
+   */
+  readonly outcome:
+    | 'handOver'
+    | 'alreadyOut'
+    | 'return'
+    | 'alreadyReturned'
+    | LinkedStepRefusal;
+  /** The step's booking operation: Hand over (`start`) or Return (S2). */
+  readonly operation?: 'start' | 'return';
   readonly resourceRecordId?: string | null;
   readonly agreed?: { readonly start: string; readonly end: string } | null;
   readonly handedOverBy?: string | null;
@@ -595,6 +612,10 @@ export interface LinkedStepReviewLine {
   readonly viewerName?: string | null;
   /** For a stopped step: the latest booking's state in that role, if any. */
   readonly latestState?: string | null;
+  /** S2 already returned: who returned it and when (its return row). */
+  readonly returnedBy?: string | null;
+  readonly returnedByName?: string | null;
+  readonly returnedAt?: string | null;
 }
 
 export interface LinkedStepPreview {
@@ -614,7 +635,9 @@ export interface LinkedStepRunLine {
   readonly aRecord: string;
   readonly aOperation: string;
   readonly bRecord: string;
-  readonly outcome: 'handedOver' | 'alreadyOut';
+  readonly outcome:
+    'handedOver' | 'alreadyOut' | 'returned' | 'alreadyReturned';
+  /** Who and when the booking event was recorded (hand-over or return row). */
   readonly handedOverBy: string;
   readonly handedOverByName: string | null;
   readonly handedOverAt: string;
@@ -691,12 +714,27 @@ export interface RegisteredOperationPreconditionEvaluation {
 export function evaluateRegisteredOperationPrecondition(
   precondition: Readonly<Record<string, ImmutableJsonValue>>,
   image: Readonly<Record<string, ImmutableJsonValue>>,
+  /**
+   * BOOKING-SLOT-UI-3 (T5): an offer reads a page image that may not carry
+   * every field the precondition compares. With `absentUnknown`, a failing
+   * evaluation that read an absent value is `unsupported` (not provable on
+   * this image), never `refused`. Executors leave it off: their image is the
+   * stored row, where an absent value is a fact.
+   */
+  options: { readonly absentUnknown?: boolean } = {},
 ): RegisteredOperationPreconditionEvaluation {
   try {
+    let readAbsent = false;
     const receipt = inspectPredicateForExecution(precondition, {
       bindingPosition: 'operationPrecondition',
-      resolveComparison: (comparison) =>
-        resolveOperationComparisonAgainstImage(comparison, image),
+      resolveComparison: (comparison) => {
+        const resolved = resolveOperationComparisonAgainstImage(
+          comparison,
+          image,
+        );
+        if (resolved.presence === 'absent') readAbsent = true;
+        return resolved;
+      },
     });
     return Object.freeze({
       outcome:
@@ -704,7 +742,9 @@ export function evaluateRegisteredOperationPrecondition(
           ? 'unsupported'
           : receipt.result
             ? 'holds'
-            : 'refused',
+            : readAbsent && options.absentUnknown
+              ? 'unsupported'
+              : 'refused',
     });
   } catch {
     return Object.freeze({ outcome: 'unsupported' });
@@ -1650,8 +1690,8 @@ export class SemanticOperationGateway {
         );
       }
       // LINK-SET-LATER S1 (A3): a set addresses its record in the company
-      // the entry names, when it names one (pinned, digested); otherwise the
-      // owner read is the update's (review N3: requiring it is owed to S4).
+      // the entry names (pinned, digested). On a company-owned type the
+      // writer refuses a set whose entry names none (S2, review N3).
       const recordCompanyId =
         (definition.effect.kind === 'transitionStateEffect' &&
           definition.effect.approval) ||
@@ -3165,6 +3205,7 @@ function assertOperationInputContract(
       'resolvedValues',
       'totalledRelations',
       'quantityEntries',
+      'headerDependents',
     ] as const
   ).filter((key) => Object.hasOwn(value, key));
   assertExactKeys(
@@ -3229,7 +3270,9 @@ function assertOperationInputContract(
     (Object.hasOwn(value, 'createOnlyFieldIds') &&
       parseCreateOnlyFieldIds(value.createOnlyFieldIds) === null) ||
     (Object.hasOwn(value, 'totalledRelations') &&
-      parseCompiledTotalledRelations(value.totalledRelations) === null)
+      parseCompiledTotalledRelations(value.totalledRelations) === null) ||
+    (Object.hasOwn(value, 'headerDependents') &&
+      parseCompiledHeaderDependents(value.headerDependents) === null)
   )
     throw invalid('pinned line-total contract has an invalid shape');
   if (

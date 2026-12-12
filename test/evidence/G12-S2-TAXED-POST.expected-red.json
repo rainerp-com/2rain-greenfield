@@ -5,7 +5,7 @@
     {
       "name": "g12-s2-exact-component",
       "claim": "A qualified tax liability can only resolve the same component.",
-      "file": "db/migrations/0103_ledger_stock_gates.sql",
+      "file": "db/migrations/0149_open_item_issue_apply.sql",
       "original": "      IF account IS NULL AND leg.qualifier IS NULL THEN",
       "replacement": "      IF account IS NULL AND leg.qualifier IS NOT NULL THEN\n        SELECT b.account_id INTO account FROM platform.ledger_account_bindings b\n          WHERE (b.tenant_id,b.environment_id,b.company_id,b.role_id)=(t,e,company,leg.role_id) AND b.qualifier IS NULL\n          AND (b.currency_code=currency OR b.currency_code IS NULL) ORDER BY b.currency_code NULLS LAST LIMIT 1; END IF;\n      IF account IS NULL AND leg.qualifier IS NULL THEN",
       "test": {
@@ -112,7 +112,7 @@
     {
       "name": "g12-s2-missing-map",
       "claim": "A missing map cannot be treated as the initial empty map.",
-      "file": "db/migrations/0103_ledger_stock_gates.sql",
+      "file": "db/migrations/0149_open_item_issue_apply.sql",
       "original": "IF map_version IS NULL THEN RAISE EXCEPTION 'ledger.companyUnavailable'; END IF;",
       "replacement": "map_version := coalesce(map_version,0);",
       "test": {

@@ -43,3 +43,24 @@ export function validationRefusalForOperation(
       rule.boundOperationIds.includes(operationId),
   )?.rule;
 }
+
+/**
+ * CROSS-RECORD-RULES S1 (review FIX 1): a move a rule refused carries the
+ * rule's own sentence. The runtime already decided what that sentence may
+ * name (the blocking record only to a reader, note §2.5 A8); the page shows
+ * it as text, escaped where it is rendered, with the code as the reference.
+ */
+export interface MoveRefusal {
+  readonly code: 'MODULE_TRANSITION_GUARD_REFUSED';
+  readonly message: string;
+}
+
+export function moveRefusalOf(error: unknown): MoveRefusal | undefined {
+  return error instanceof Error &&
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    'code' in error &&
+    error.code === 'MODULE_TRANSITION_GUARD_REFUSED' &&
+    error.message.trim().length > 0
+    ? { code: 'MODULE_TRANSITION_GUARD_REFUSED', message: error.message }
+    : undefined;
+}

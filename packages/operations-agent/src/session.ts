@@ -71,7 +71,16 @@ import {
   roleNoun,
   type BusinessWords,
 } from './business-words.js';
-import { operationRisk, type OperationRisk, type RiskClass } from './risk.js';
+import {
+  confirmationClassOf,
+  operationRisk,
+  planConfirmationClass,
+  settingsRunPlan,
+  type ConfirmationClass,
+  type ConfirmationSettings,
+  type OperationRisk,
+  type RiskClass,
+} from './risk.js';
 import { capabilityChildren } from '../../domain/src/app/capability-children.js';
 import { referenceTargets } from '../../domain/src/app/record-references.js';
 import type { ImmediateEditDeclaration } from '../../canonical-model/src/reversibility.js';
@@ -127,6 +136,18 @@ export interface OperationsAgentSessionOptions {
    */
   readonly autoApproveReversible?: boolean;
   /**
+   * AI-EMPLOYEE-S1: the session acts as an AI employee, and the owner's
+   * confirmation settings decide each plan, read live per plan: its riskiest
+   * class (`confirmationClassOf`) runs at once under `run`/`runWithUndo` and
+   * asks the person under `ask`. When set, `autoApproveReversible` is not used.
+   * `approvedArgument` names the host argument that tells the entry the person
+   * said yes (the write then records them as approving human).
+   */
+  readonly aiEmployee?: {
+    readonly confirmation: () => Promise<ConfirmationSettings>;
+    readonly approvedArgument: string;
+  };
+  /**
    * Which fields of the record types each capability owns may change at once
    * (AI-UNDO-1), supplied at product assembly. A field no owner declares asks.
    */
@@ -167,10 +188,13 @@ export interface ApprovalRecord {
   readonly steps: number;
   /**
    * Who approved: the person (their yes, or their Undo click), or the plan's
-   * risk class (a reversible in-app change runs at once). Never both.
+   * risk class (a reversible in-app change runs at once), or the owner's
+   * AI-employee setting for the plan's class. Never two of them.
    */
-  readonly by: 'person' | 'riskClass';
+  readonly by: 'person' | 'riskClass' | 'setting';
   readonly riskClass: RiskClass;
+  /** AI-EMPLOYEE-S1: the plan's confirmation class, when an AI employee planned it. */
+  readonly confirmationClass?: ConfirmationClass;
 }
 
 /** A change the agent made at once, and how Undo takes it back. */
@@ -257,6 +281,8 @@ interface StoredPlan {
   readonly digest: string;
   readonly riskClass: RiskClass;
   readonly approvalSignal?: AbortSignal;
+  /** Whether the person's own yes approved it (not a class or a setting). */
+  readonly approvedByPerson: boolean;
   status: 'approved' | 'declined' | 'executed' | 'failed';
   execution?: {
     readonly key: string;
@@ -372,9 +398,18 @@ export class OperationsAgentSession {
     }
   }
 
-  #run<T>(work: (view: RequestRuntimeView) => Promise<T>): Promise<T> {
+  #run<T>(
+    work: (view: RequestRuntimeView) => Promise<T>,
+    approvedByPerson = false,
+  ): Promise<T> {
+    const ai = this.#options.aiEmployee;
     return this.#options.runtime.entry.run(
-      { headers: { ...this.#options.personHeaders } },
+      {
+        headers: { ...this.#options.personHeaders },
+        ...(ai && approvedByPerson
+          ? { arguments: { [ai.approvedArgument]: true } }
+          : {}),
+      },
       work,
     );
   }
@@ -1892,20 +1927,35 @@ export class OperationsAgentSession {
       };
       // Act-then-undo is a host option: only a host that offers Undo (the
       // panel) turns it on; anywhere else a reversible plan asks too.
+      const ai = this.#options.aiEmployee;
+      const stepClasses = ai
+        ? steps.map((step) => confirmationClassOf(step.operation, step.risk))
+        : [];
+      const confirmationClass = ai
+        ? planConfirmationClass(stepClasses)
+        : undefined;
       const automatic =
         riskClass === 'reversible' &&
         !personsUndo &&
-        this.#options.autoApproveReversible === true;
+        this.#options.autoApproveReversible === true &&
+        !ai;
+      // AI-EMPLOYEE-S1: for an AI employee the owner's setting for the plan's
+      // class decides, read live now; the model never sees or sets it.
+      const bySetting =
+        ai !== undefined &&
+        !personsUndo &&
+        settingsRunPlan(await ai.confirmation(), stepClasses);
       const approved =
-        automatic || personsUndo
+        automatic || bySetting || personsUndo
           ? true
           : await this.#options.approve(presentation);
       this.approvals.push({
         planId,
         approved,
         steps: steps.length,
-        by: automatic ? 'riskClass' : 'person',
+        by: bySetting ? 'setting' : automatic ? 'riskClass' : 'person',
         riskClass,
+        ...(confirmationClass ? { confirmationClass } : {}),
       });
       this.#plans.set(planId, {
         planId,
@@ -1914,15 +1964,18 @@ export class OperationsAgentSession {
         digest,
         riskClass,
         ...(signal ? { approvalSignal: signal } : {}),
+        approvedByPerson: approved && !automatic && !bySetting,
         status: approved ? 'approved' : 'declined',
       });
       return {
         planId,
-        approval: automatic
-          ? 'runs at once: a reversible in-app change (risk class reversible); the person can Undo it'
-          : approved
-            ? 'approved by the person'
-            : 'declined by the person',
+        approval: bySetting
+          ? `runs at once: the owner's setting lets the AI employee act on ${confirmationClass!} changes without asking`
+          : automatic
+            ? 'runs at once: a reversible in-app change (risk class reversible); the person can Undo it'
+            : approved
+              ? 'approved by the person'
+              : 'declined by the person',
         steps: presentation.steps.map((step, index) => ({
           ...step,
           precondition: checks[index] ?? null,
@@ -2449,7 +2502,7 @@ export class OperationsAgentSession {
                 : undefined,
             ),
           );
-        });
+        }, plan.approvedByPerson);
         if (changedTo || linesChanged || !result) {
           stopped = true;
           releaseChanged = changedTo;

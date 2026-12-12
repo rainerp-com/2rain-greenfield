@@ -12,6 +12,9 @@ import {
   UNIT_LINK,
 } from '../helpers/ledger-cost-object-fixture.js';
 import { applicationFromFixture } from '../helpers/open-item-fixture.js';
+import pg from 'pg';
+import { manualJournalSummary } from '../../packages/postgres-provider/src/ledger-capability-executor.js';
+import { postDueReversals } from '../../packages/postgres-provider/src/ledger-scheduled-reversals.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -130,6 +133,8 @@ test(
               kind: 'northstar.app:option.bookkeeping_draft_kind_manual',
               currency: 'CAD',
               date: '2026-03-01',
+              // REVERSE-1: an accrual-style journal; its reversal must take the cost back off the unit.
+              reverse_on: '2026-03-03',
               memo: 'Repair',
             },
             {},
@@ -174,6 +179,7 @@ test(
             ),
             'succeeded',
           );
+          let summary: string | undefined;
           await app.runtime.entry.run(
             { headers: { cookie: 'northstar-demo-actor=manager' } },
             async (view) => {
@@ -190,6 +196,7 @@ test(
                 ['6000', '350.00', '', 'Unit 17'],
                 ['1000', '', '350.00', ''],
               ]);
+              summary = review.summary;
               assert.equal(
                 await outcome(
                   app.runtime.operationGateway.invoke(
@@ -205,6 +212,20 @@ test(
                   ),
                 ),
                 'succeeded',
+              );
+            },
+          );
+          await t.test(
+            'the posting review names the automatic reversal date',
+            () => {
+              assert.equal(
+                summary,
+                'Post manual journal dated 2026-03-01, reversing automatically on 2026-03-03',
+                'the posting review did not name the automatic reversal',
+              );
+              assert.equal(
+                manualJournalSummary({ date: '2026-03-01' }),
+                'Post manual journal dated 2026-03-01',
               );
             },
           );
@@ -432,6 +453,155 @@ test(
               );
               await context(principalId);
               assert.equal((await report()).rows[0].expenseMinor, '0');
+            },
+          );
+          await t.test(
+            'the scheduled reversal copies the original cost-object sets (kills original_sets on kind reversal)',
+            async () => {
+              const worker = new pg.Pool({
+                ...c,
+                user: 'north_star_workflow_worker',
+                max: 1,
+              });
+              try {
+                const posted = await postDueReversals(worker, {
+                  tenant_id: tenantId,
+                  environment_id: environmentId,
+                });
+                assert.deepEqual(
+                  posted.map((o) => [o.originalEntryId, o.state]),
+                  [[entry, 'posted']],
+                  'the reviewed post did not schedule its reversal',
+                );
+                assert.deepEqual(
+                  await dimensions(posted[0]!.entryId!),
+                  original,
+                  'the reversal left the cost on the unit',
+                );
+              } finally {
+                await worker.end();
+              }
+            },
+          );
+          await t.test(
+            'a carded journal whose reverse-on date is not after its date is refused by that guard, not posted',
+            async () => {
+              // Fix round 3 (confirm2 item 1): the reviewed path is the only one
+              // that can schedule a reversal, so the guard is proven here.
+              const cardedPost = async (date: string, reverseOn: string) => {
+                const id = randomUUID();
+                await world.create(
+                  'bookkeeping_draft',
+                  {
+                    kind: 'northstar.app:option.bookkeeping_draft_kind_manual',
+                    currency: 'CAD',
+                    date,
+                    reverse_on: reverseOn,
+                    memo: 'Repair (reverse-on not after)',
+                  },
+                  {},
+                  id,
+                );
+                for (const [i, account, side] of [
+                  [1, '6000', 'debit'],
+                  [2, '1000', 'credit'],
+                ] as const)
+                  assert.equal(
+                    await outcome(
+                      world.invoke('bookkeeping_draft_line_create', {
+                        recordId: randomUUID(),
+                        legalEntityId: COMPANY,
+                        relations: {
+                          'northstar.app:relation.bookkeeping_draft_line_draft':
+                            id,
+                          ...(i === 1 ? { [UNIT_LINK]: unit } : {}),
+                        },
+                        values: {
+                          'northstar.app:field.bookkeeping_draft_line_number':
+                            String(i),
+                          'northstar.app:field.bookkeeping_draft_line_account_code':
+                            account,
+                          'northstar.app:field.bookkeeping_draft_line_side':
+                            'northstar.app:option.bookkeeping_draft_line_side_' +
+                            side,
+                          'northstar.app:field.bookkeeping_draft_line_amount':
+                            '40',
+                        },
+                      }),
+                    ),
+                    'succeeded',
+                  );
+                assert.equal(
+                  await outcome(
+                    world.invoke('bookkeeping_draft_ready', {
+                      recordId: id,
+                      expectedRevision: (
+                        await world.read('bookkeeping_draft', id)
+                      ).revision,
+                    }),
+                  ),
+                  'succeeded',
+                );
+                // The card, then the confirmed post with its grant, as Post does.
+                const result = await app.runtime.entry
+                  .run(
+                    { headers: { cookie: 'northstar-demo-actor=manager' } },
+                    async (view) => {
+                      const operationId =
+                        'northstar.app:operation.bookkeeping_draft_post';
+                      const { grant, review } =
+                        await app.runtime.operationGateway.prepareIssueConfirmation(
+                          view,
+                          operationId,
+                          id,
+                          COMPANY,
+                        );
+                      return outcome(
+                        app.runtime.operationGateway.invoke(
+                          view,
+                          {
+                            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                            operationId,
+                            input: review.input,
+                            idempotencyKey: randomUUID(),
+                            confirmationGrant: grant,
+                          },
+                          app.runtime.operationMediation.issueInvocation(
+                            view,
+                            'UI',
+                          ),
+                        ),
+                      );
+                    },
+                  )
+                  .catch((error: unknown) => String((error as Error).message));
+                const written = (
+                  await client.query<{ n: number }>(
+                    `SELECT (SELECT count(*) FROM platform.ledger_entries WHERE record_id = $1)::int +
+                            (SELECT count(*) FROM platform.ledger_scheduled_reversals r
+                               JOIN platform.ledger_entries x ON x.entry_id = r.original_entry_id
+                              WHERE x.record_id = $1)::int AS n`,
+                    [id],
+                  )
+                ).rows[0]!.n;
+                return { result, written };
+              };
+              for (const [date, reverseOn] of [
+                ['2026-03-31', '2026-03-31'],
+                ['2026-03-31', '2026-03-15'],
+              ] as const) {
+                const { result, written } = await cardedPost(date, reverseOn);
+                assert.match(
+                  result,
+                  /ledger\.reverseOnNotAfter/u,
+                  `a carded journal dated ${date} reversing on ${reverseOn} was not refused by the not-after guard: ${result}`,
+                );
+                assert.equal(
+                  written,
+                  0,
+                  'a refused carded journal wrote a row',
+                );
+              }
             },
           );
         } finally {

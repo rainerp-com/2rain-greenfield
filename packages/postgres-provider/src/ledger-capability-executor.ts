@@ -146,10 +146,44 @@ const DOCUMENT_POST: LedgerAction = Object.freeze({
   target: 'document',
 });
 
+/**
+ * REVERSE-1: the person confirms the automatic reversal with the original, so
+ * the review names its date (D9 has no second confirm).
+ */
+export function manualJournalSummary(plan: {
+  readonly date: string;
+  readonly reverseOn?: string | null;
+}): string {
+  return (
+    'Post manual journal dated ' +
+    plan.date +
+    (plan.reverseOn ? ', reversing automatically on ' + plan.reverseOn : '')
+  );
+}
+
 function refused(reason = 'ledger.invalidOperation'): never {
   throw Object.assign(new Error(reason), {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
   });
+}
+
+/** ME-3a: one review column per bound kind, in the binding's order. */
+function dimensionColumns(definition: object): string[] {
+  const binding =
+    'documentPosting' in definition ? definition.documentPosting : undefined;
+  if (
+    typeof binding !== 'object' ||
+    binding === null ||
+    !('dimensions' in binding) ||
+    !Array.isArray(binding.dimensions)
+  )
+    return ['Cost object'];
+  return binding.dimensions.map((d: { dimensionId: string }) =>
+    d.dimensionId === 'costObject'
+      ? 'Cost object'
+      : d.dimensionId.charAt(0).toUpperCase() +
+        d.dimensionId.slice(1).replace(/[A-Z]/gu, (c) => ' ' + c.toLowerCase()),
+  );
 }
 
 class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
@@ -185,6 +219,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
               currency: string;
               rows: string[][];
               postingDigest: string;
+              reverseOn?: string;
             };
           }>('SELECT platform.ledger_manual_review($1,$2,$3,$4) AS plan', [
             request.view.release.releaseId,
@@ -200,12 +235,12 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         expectedRevision: plan.revision,
         arguments: { postingDigest: plan.postingDigest },
       },
-      summary: 'Post manual journal dated ' + plan.date,
+      summary: manualJournalSummary(plan),
       columns: [
         'Account',
         'Debit ' + plan.currency,
         'Credit ' + plan.currency,
-        'Cost object',
+        ...dimensionColumns(request.definition),
       ],
       rows: plan.rows,
     };
