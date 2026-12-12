@@ -19,3 +19,11 @@ The form covers a stored amount with a header currency, a single customer and no
 ## Connected setup
 
 The inspection now supplies Customer, Currency and Take from through the existing create mapping. The rental example uses test declarations exclusively. A second test authors Project milestones and Consignment charges against a Fee note in one workspace. It checks both distinct line amounts, parties, currencies and parent relations, then applies both billing rules. This checks setup. It does not exercise posting for those examples.
+
+## Local rehearsal on December 12
+
+The [connected setup test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49036686360) passed at 9cc6c83df. A separate disposable demo used the real Customize service to draft, approve and activate the 39 changes in six groups. A new document and its posting rule initially failed to save together. The rehearsal activated the document first and included its posting rule in the next group. The subsequent POSTING-BATCH-1 fix at 5d3649c2d passed [the same-change posting test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49037780271) separately.
+
+The operation gateway exercised approval, staff acceptance, a tracked booking, linked handover and return, inspection and repair creation. The completed test period produced a CAD 135 rental draft and a CAD 85 repair draft for one customer. Repeating repair billing left the original invoice and line intact. Chromium showed the amounts on the draft lines and blank header totals. Confirming the parts slip in Chromium took one unit from the warehouse, verified by a posted balance of 9 after opening with 10.
+
+These are local demo results. The [walkthrough](../audits/RENTAL-CUSTOMIZE-GAPS.md) distinguishes programmatic setup from signed-in authoring and lists the actions still untested in that journey.
