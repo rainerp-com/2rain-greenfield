@@ -392,7 +392,7 @@
       "claim": "CLOSE-1 confirm 5 (TRAIN-8): the route table's catalogue check sees any routine besides the writer that writes journal entries, lines or balances (here the closed-through setter).",
       "file": "db/migrations/0152_ledger_books_close.sql",
       "original": "  UPDATE platform.ledger_companies SET closed_through = day\n",
-      "replacement": "  DELETE FROM platform.ledger_lines WHERE false;\n  UPDATE platform.ledger_companies SET closed_through = day\n",
+      "replacement": "  IF false THEN DELETE FROM platform.ledger_lines WHERE false; END IF;\n  UPDATE platform.ledger_companies SET closed_through = day\n",
       "test": {
         "files": ["test/postgres/ledger-close.test.ts"]
       },
