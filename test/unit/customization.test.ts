@@ -71,6 +71,7 @@ import {
 } from '../../packages/runtime/src/list-behavior/index.js';
 import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
 
+import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import { pricedVisitPatch } from '../helpers/price-source-fixture.js';
 
 const authoredPath = resolve('apps/web/release/app.authored.json');
@@ -133,6 +134,7 @@ test('two catalog priced documents built in Customize share lookups and keep sep
       ['currency', 'customer', 'pricing_date'].map(
         (name) => 'northstar.app:field.' + local + '_' + name,
       ),
+      'saved pricing inputs are mutable',
     );
     const amount = custom.fields.find(
       (f) => f.fieldId === r.fieldId,
@@ -191,6 +193,29 @@ test('catalog pricing refuses ambiguous sources, colliding roles and drafter-sup
   assert.ok(
     invalid.status === 'refused' &&
       invalid.code === 'CUSTOMIZE_DUPLICATE_LABEL',
+  );
+  const origins = [{ differentBase: true, patchId: '1', parent: authored }];
+  assert.equal(
+    replayCustomizationPatches(authored, [member], origins).status,
+    'applied',
+  );
+  const changed = structuredClone(authored);
+  const policy = (
+    changed.resolvedValues as {
+      selectionPolicy: { maximumReductionPercent: number };
+    }[]
+  )[0]!.selectionPolicy;
+  policy.maximumReductionPercent = 20;
+  const replay = replayCustomizationPatches(changed, [member], origins);
+  assert.ok(
+    'findings' in replay &&
+      replay.findings.some(
+        (f) =>
+          f.code === 'INCOMPATIBLE_TYPE' &&
+          f.subject ===
+            'northstar.app:field.custom_site_visit_lines_unit_price',
+      ),
+    'catalog replay accepted a changed policy',
   );
   const sources = authored.resolvedValues as unknown[];
   for (const resolvedValues of [[], [...sources, ...sources]])

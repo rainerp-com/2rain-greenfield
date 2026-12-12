@@ -36,6 +36,7 @@ import {
   type BoardCheck,
 } from './board-revision.js';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
+import { pricedRecordBinding } from './apply/priced-record.js';
 import { OPEN_ITEM_ROLE_DECLARED } from './open-item-role.js';
 import {
   UPGRADE_PATCH_KINDS,
@@ -984,6 +985,25 @@ export function replayCustomizationPatches(
               );
             } else conflicts.push(applyRefusal(patch, authored, outcome));
           } else {
+            if (
+              original &&
+              patch.kind === 'addRecordType' &&
+              patch.pricedLines
+            ) {
+              const expected = pricedRecordBinding(original, patch.label);
+              const observed = pricedRecordBinding(trial, patch.label);
+              if (
+                !expected ||
+                !observed ||
+                canonicalize(expected) !== canonicalize(observed)
+              )
+                conflicts.push({
+                  code: 'INCOMPATIBLE_TYPE',
+                  subject: expected?.rule.fieldId ?? patch.label,
+                  expected,
+                  observed,
+                });
+            }
             if (original)
               conflicts.push(...formulaConflicts(patch, original, trial, base));
             if (!conflicts.length) {

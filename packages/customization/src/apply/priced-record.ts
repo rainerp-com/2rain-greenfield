@@ -31,6 +31,30 @@ function picker(field?: EditorField) {
   return { queryId, getQueryId, labelFieldIds };
 }
 
+/** A platform upgrade may change its editor, but cannot quietly point a
+ * previously priced document at a different catalog or override policy. */
+export function pricedRecordBinding(authored: Json, label: string) {
+  const ns = namespaceOf(authored);
+  const entity = recordTypeEntityId(ns, label);
+  const line = lineTableEntityId(entity);
+  const rule = (
+    authored as unknown as V6AuthoredApplicationPackage
+  ).resolvedValues?.find((r) => r.entityId === line);
+  const editor = list(authored, 'surfaces').find(
+    (s) => s.surfaceId === ns + ':surface.' + localOf(entity) + '_form',
+  )?.documentEditor as SurfaceDocumentEditor | undefined;
+  if (!rule || !editor) return null;
+  const customer = picker(
+    editor.headerFields.find(
+      (f) => f.fieldId === rule.tiers.tables.assignment.headerFieldId,
+    ),
+  );
+  const item = picker(
+    editor.lineFields.find((f) => f.fieldId === rule.referenceFieldId),
+  );
+  return { rule, customer, item };
+}
+
 /**
  * Reuse the one supplied dated price declaration in this release. Its
  * catalog queries, exact price type, date policy, fallback restrictions and
@@ -90,6 +114,10 @@ export function addPricedRecord(
     !reference.sourceByHeader ||
     schedule?.kind !== 'derived' ||
     schedule.tiers?.pick !== 'table' ||
+    !schedule.tiers.tables.getQueryId ||
+    !schedule.tiers.tables.labelFieldId ||
+    !customer.labelFieldIds[0] ||
+    !item.labelFieldIds[0] ||
     tiers.tables.match.some(
       (m) =>
         'headerFieldId' in m &&
@@ -148,9 +176,11 @@ export function addPricedRecord(
   );
   if (table) return table;
 
-  const editor = list(authored, 'surfaces').find(
-    (s) => s.surfaceId === ns + ':surface.' + localOf(entity) + '_form',
-  )!.documentEditor as Json;
+  const surface = (role: string) =>
+    list(authored, 'surfaces').find(
+      (s) => s.surfaceId === ns + ':surface.' + localOf(entity) + '_' + role,
+    )!;
+  const editor = surface('form').documentEditor as Json;
   const headerFields = editor.headerFields as Json[];
   const lineFields = editor.lineFields as Json[];
   const quantityFieldId = row(lines.quantityLabel);
@@ -231,6 +261,62 @@ export function addPricedRecord(
       },
     },
   ];
+
+  // Saved records use the same reference labels as entry. Revision and
+  // actor evidence remain queryable, off the everyday record and line grid.
+  const referenceTo = (queryId: string, labelId: string) => ({
+    query: {
+      kind: 'queryReference',
+      schemaVersion: version,
+      targetId: queryId,
+    },
+    labelField: {
+      kind: 'fieldReference',
+      schemaVersion: version,
+      targetId: labelId,
+    },
+  });
+  const headers = (columns: Json[], queryId: string) =>
+    columns
+      .filter((c) => c.field !== id('Captured day'))
+      .map((c) =>
+        c.field === id('Customer')
+          ? {
+              ...c,
+              reference: referenceTo(queryId, customer.labelFieldIds[0]!),
+            }
+          : c,
+      );
+  const listView = surface('list').list as Json;
+  listView.columns = headers(listView.columns as Json[], customer.queryId);
+  const detail = surface('detail').composition as Json;
+  detail.fields = headers(detail.fields as Json[], customer.getQueryId);
+  const grid = (detail.children as Json[])[0]!;
+  const show = new Set([
+    ...inputs,
+    row('Line number'),
+    fieldId,
+    tableFieldId,
+    row('Price basis'),
+  ]);
+  grid.columns = (grid.columns as Json[])
+    .filter((c) => show.has(String(c.field)))
+    .map((c) =>
+      c.field === referenceFieldId
+        ? {
+            ...c,
+            reference: referenceTo(item.getQueryId, item.labelFieldIds[0]!),
+          }
+        : c.field === tableFieldId
+          ? {
+              ...c,
+              reference: referenceTo(
+                schedule.tiers!.tables.getQueryId!,
+                schedule.tiers!.tables.labelFieldId!,
+              ),
+            }
+          : c,
+    );
 
   // A saved document must not relabel an already priced line under a
   // different customer, currency or day. Corrections use a new document.
