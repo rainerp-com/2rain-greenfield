@@ -275,7 +275,7 @@
     {
       "name": "ledger-grant-receipt",
       "claim": "A consumed grant never commits without a trust receipt that names its facts.",
-      "file": "db/migrations/0074_ledger_books_by_hand.sql",
+      "file": "db/migrations/0157_ledger_delegation.sql",
       "original": "    RAISE EXCEPTION 'ledger.receiptUnverified'; END IF;",
       "replacement": "    NULL; END IF;",
       "test": {
@@ -485,7 +485,7 @@
     {
       "name": "ledger-receipt-action",
       "claim": "The receipt check at commit refuses a trust receipt of another operation than the grant's (trust read amendment 2).",
-      "file": "db/migrations/0074_ledger_books_by_hand.sql",
+      "file": "db/migrations/0157_ledger_delegation.sql",
       "original": "\n        AND i.action_id = NEW.operation_id",
       "replacement": "",
       "test": {
@@ -502,7 +502,7 @@
     {
       "name": "ledger-receipt-channel",
       "claim": "The receipt check at commit refuses a trust receipt of another channel than the grant's (trust read amendment 2).",
-      "file": "db/migrations/0074_ledger_books_by_hand.sql",
+      "file": "db/migrations/0157_ledger_delegation.sql",
       "original": "\n        AND i.channel = NEW.channel",
       "replacement": "",
       "test": {
@@ -519,7 +519,7 @@
     {
       "name": "ledger-receipt-human",
       "claim": "The receipt check at commit refuses a trust receipt of another approving human than the grant's (trust read amendment 2).",
-      "file": "db/migrations/0074_ledger_books_by_hand.sql",
+      "file": "db/migrations/0157_ledger_delegation.sql",
       "original": "\n        AND NEW.human_id = coalesce(i.approving_human_id,\n              CASE WHEN i.execution_principal_kind = 'HUMAN' THEN i.execution_principal_id END)",
       "replacement": "",
       "test": {
@@ -536,7 +536,7 @@
     {
       "name": "ledger-receipt-record",
       "claim": "The receipt check at commit refuses a trust receipt of another company record than the grant's (trust read amendment 2).",
-      "file": "db/migrations/0074_ledger_books_by_hand.sql",
+      "file": "db/migrations/0157_ledger_delegation.sql",
       "original": "\n        AND d.record_id = NEW.input->>'recordId') THEN",
       "replacement": ") THEN",
       "test": {

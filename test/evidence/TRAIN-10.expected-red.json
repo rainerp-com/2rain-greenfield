@@ -71,6 +71,40 @@
           "expected": "malformed employee changed default settings"
         }
       ]
+    },
+    {
+      "name": "delegated-ledger-grant-identity",
+      "claim": "The human on the approval matches the issuance supplying the engine permission at consumption.",
+      "file": "db/migrations/0157_ledger_delegation.sql",
+      "original": "IF NOT platform.ai_employee_may_act(NEW.consuming_issuance_id, NEW.human_id, (NEW.input->>'recordId')::uuid)",
+      "replacement": "IF false",
+      "test": {
+        "files": ["test/postgres/delegated-ledger.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delegated-ledger.test.ts",
+          "name": "delegated reopen requires the asking person's ledger grant",
+          "expected": "delegated reopen accepted a different grant issuance"
+        }
+      ]
+    },
+    {
+      "name": "delegated-ledger-receipt-identity",
+      "claim": "The trusted audit row must use the same issuance as the ledger grant, even with the same human and company.",
+      "file": "db/migrations/0157_ledger_delegation.sql",
+      "original": "AND (NEW.consuming_issuance_id IS NULL OR i.delegation_id = NEW.consuming_issuance_id)",
+      "replacement": "AND true",
+      "test": {
+        "files": ["test/postgres/delegated-ledger.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/delegated-ledger.test.ts",
+          "name": "delegated reopen requires the asking person's ledger grant",
+          "expected": "delegated reopen accepted a different receipt issuance"
+        }
+      ]
     }
   ]
 }

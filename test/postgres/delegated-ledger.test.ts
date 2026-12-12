@@ -138,6 +138,53 @@ test("TRAIN-10: a delegated ledger move needs the asking person's engine grants"
             events: scenario.action === 'close' ? 0 : 1,
           });
 
+          // Introduce the mismatch below the gateway. The real approval and
+          // invocation stay with the buyer throughout. The first probe lends
+          // the manager's active session at consumption. The second substitutes
+          // another session of the same buyer only on the audit row.
+          const mismatch = async (stage: 'grant' | 'receipt') => {
+            const grant = stage === 'grant';
+            const other = await ai.open(grant ? owner : buyer, agent, company);
+            assert.notEqual(other.issuanceId, employee.issuanceId);
+            const table = grant
+              ? 'ledger_approval_grants'
+              : 'trust_action_invocations';
+            try {
+              await pool.query(`
+                CREATE FUNCTION platform.test_change_issuance() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                  ${
+                    grant
+                      ? "PERFORM set_config('north_star.ai_issuance_id', TG_ARGV[0], true);"
+                      : 'NEW.delegation_id := TG_ARGV[0]::uuid;'
+                  }
+                  RETURN NEW;
+                END $$;
+                CREATE TRIGGER aaa_change_issuance BEFORE ${grant ? 'UPDATE' : 'INSERT'}
+                  ON platform.${table} FOR EACH ROW
+                  EXECUTE FUNCTION platform.test_change_issuance('${other.issuanceId}');
+              `);
+              try {
+                await assert.rejects(
+                  delegated(),
+                  {
+                    message: grant
+                      ? 'ledger.approvalDelegation'
+                      : 'ledger.receiptUnverified',
+                  },
+                  'delegated reopen accepted a different ' +
+                    stage +
+                    ' issuance',
+                );
+                assert.deepEqual(await boundary(), before);
+              } finally {
+                await pool.query(`DROP TRIGGER aaa_change_issuance ON platform.${table};
+                  DROP FUNCTION platform.test_change_issuance()`);
+              }
+            } finally {
+              await other.end();
+            }
+          };
           // Keep both application permissions and the employee's separate
           // manager role intact. Only the buyer's engine grant changes.
           const permission =
@@ -164,6 +211,7 @@ test("TRAIN-10: a delegated ledger move needs the asking person's engine grants"
               scenario.message,
             );
             assert.deepEqual(await boundary(), before, scenario.message);
+            if (scenario.action === 'reopen') await mismatch('grant');
           } finally {
             const restored = await pool.query(
               `UPDATE platform.current_policy_permission_grants SET revoked_at = NULL
@@ -173,6 +221,7 @@ test("TRAIN-10: a delegated ledger move needs the asking person's engine grants"
             assert.equal(restored.rowCount, 1);
           }
 
+          if (scenario.action === 'reopen') await mismatch('receipt');
           // The same issuance and the same approval path now commit exactly once.
           const result = await delegated();
           assert.equal(result.outcome, 'succeeded');
