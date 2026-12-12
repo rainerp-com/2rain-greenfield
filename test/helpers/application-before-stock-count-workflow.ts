@@ -50,7 +50,44 @@ export function applicationBeforeStockCountWorkflow() {
   return (fixture ??= compileFixture());
 }
 
-function compileFixture() {
+let withCompanyList: ReturnType<typeof compileFixture> | undefined;
+/** The same base with a declared List on Companies, so a report may group
+ * by a link to the company master (RB-1 review finding 2). */
+export function applicationBeforeStockCountWorkflowWithCompanyList() {
+  return (withCompanyList ??= compileFixture((authored) => {
+    const surfaces = authored.surfaces as Record<string, unknown>[];
+    const companies = surfaces.find(
+      (s) => s.surfaceId === 'northstar.app:surface.legal_entity_list',
+    );
+    assert.ok(companies && !companies.list);
+    companies.list = {
+      kind: 'surfaceList',
+      schemaVersion: 'v6',
+      pageSize: 50,
+      columns: [
+        {
+          columnId: 'northstar.app:list_column.legal_entity_list_name',
+          label: 'Name',
+          orderKey: 10,
+          field: 'northstar.app:field.legal_entity_name',
+          role: 'title',
+          priority: 0,
+          sortable: true,
+        },
+      ],
+      defaultSort: [
+        {
+          columnId: 'northstar.app:list_column.legal_entity_list_name',
+          direction: 'ascending',
+        },
+      ],
+      views: [],
+      filters: [],
+    };
+  }));
+}
+
+function compileFixture(patch?: (authored: Record<string, unknown>) => void) {
   // These witnesses exercise pre-X14 protocols. Their readers must see the
   // recorded base before Shipment gained a recipient relation and new forms.
   const authored = withoutStockCountWorkflow(
@@ -58,6 +95,7 @@ function compileFixture() {
       readBeforeCustomerLinks('apps/web/release/app.authored.json'),
     ),
   );
+  patch?.(authored);
   // The archived Customize compiler does not acknowledge the two PO deciders
   // introduced with staged amendments. Neither existed on this historical base.
   const laterDeciders = new Set([

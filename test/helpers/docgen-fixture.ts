@@ -276,3 +276,469 @@ export function raiseJob(
     },
   };
 }
+
+/**
+ * X5-DOCGEN slice 2 test fixture (rule 17: a test case only): a client's
+ * work order with Lines (Part, Kind = Parts or Labour, Amount in the work
+ * order's Currency, Done on) billed onto a taxed invoice whose lines choose
+ * their account. Labour is a host line like parts (§9.2 route 1): its rate is
+ * a field the business keeps, copied onto the line, so the line's Amount is
+ * what is billed.
+ */
+export const DOCGEN_BILL = {
+  client: `${NS}entity.custom_client`,
+  order: `${NS}entity.custom_work_order`,
+  orderLines: `${NS}entity.custom_work_order_lines`,
+  orderLinesParent: `${NS}relation.custom_work_order_lines_parent`,
+  orderClient: `${NS}relation.custom_work_order_client`,
+  invoice: `${NS}entity.custom_invoice`,
+  invoiceLines: `${NS}entity.custom_invoice_lines`,
+  invoiceLinesParent: `${NS}relation.custom_invoice_lines_parent`,
+  invoiceClient: `${NS}relation.custom_invoice_client`,
+  field: (local: string) => `${NS}field.custom_${local}`,
+  state: (local: string) => `${NS}state.custom_${local}`,
+  operation: `${NS}operation.custom_work_order_invoice_generate`,
+  permission: `${NS}permission.custom_work_order_invoice_generate`,
+  call: `${NS}entity.custom_service_call`,
+  callLines: `${NS}entity.custom_service_call_lines`,
+  callLinesParent: `${NS}relation.custom_service_call_lines_parent`,
+  callClient: `${NS}relation.custom_service_call_client`,
+} as const;
+
+/** The client, the invoice (an open item with lines) and the work order. */
+export function docgenBillTypes() {
+  const b = DOCGEN_BILL;
+  const f = b.field;
+  const stored = { kind: 'stored', fieldLabel: 'Currency' };
+  return {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Client',
+        companyOwnership: 'tenantShared',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
+      {
+        kind: 'addRecordType',
+        label: 'Invoice',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Currency', type: 'currency', required: true },
+          { label: 'Number', type: 'text' },
+          { label: 'Document date', type: 'date' },
+          { label: 'Subtotal', type: 'money', currency: stored },
+          { label: 'Total', type: 'money', currency: stored },
+          { label: 'Applied', type: 'money', currency: stored },
+          { label: 'Balance', type: 'money', currency: stored },
+        ],
+      },
+      {
+        kind: 'declareLifecycle',
+        entity: b.invoice,
+        initial: 'Draft',
+        states: [
+          { label: 'Draft' },
+          { label: 'Open' },
+          { label: 'Partially settled' },
+          { label: 'Settled' },
+          { label: 'Void' },
+        ],
+        transitions: [
+          { label: 'Issue', from: 'Draft', to: 'Open' },
+          { label: 'Void', from: 'Open', to: 'Void' },
+        ],
+      },
+      {
+        kind: 'addLineTable',
+        entity: b.invoice,
+        label: 'Lines',
+        fields: [
+          { label: 'Item', type: 'text' },
+          { label: 'Amount', type: 'money', currency: stored },
+        ],
+      },
+      {
+        kind: 'addLink',
+        entity: b.invoice,
+        label: 'Client',
+        target: b.client,
+        required: true,
+      },
+      {
+        kind: 'declareOpenItem',
+        entity: b.invoice,
+        direction: 'receivable',
+        side: 'debit',
+        counterparty: b.invoiceClient,
+        currencyField: f('invoice_currency'),
+        numberField: f('invoice_number'),
+        documentDateField: f('invoice_document_date'),
+        subtotalField: f('invoice_subtotal'),
+        totalField: f('invoice_total'),
+        appliedField: f('invoice_applied'),
+        balanceField: f('invoice_balance'),
+        lines: {
+          relation: b.invoiceLinesParent,
+          amountField: f('invoice_lines_amount'),
+        },
+        states: {
+          draft: b.state('invoice_draft'),
+          open: b.state('invoice_open'),
+          partiallySettled: b.state('invoice_partially_settled'),
+          settled: b.state('invoice_settled'),
+          void: b.state('invoice_void'),
+        },
+        issue: `${NS}transition.custom_invoice_issue`,
+        void: `${NS}transition.custom_invoice_void`,
+        numbering: { prefix: 'FN' },
+      },
+      {
+        kind: 'addRecordType',
+        label: 'Work order',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Currency', type: 'currency', required: true },
+          { label: 'PO number', type: 'text' },
+          { label: 'Notes', type: 'text' },
+          { label: 'Tax code', type: 'text' },
+        ],
+      },
+      {
+        kind: 'addLink',
+        entity: b.order,
+        label: 'Client',
+        target: b.client,
+        required: true,
+      },
+      {
+        kind: 'declareLifecycle',
+        entity: b.order,
+        initial: 'Open',
+        states: [
+          { label: 'Open' },
+          { label: 'Done' },
+          { label: 'Closed' },
+          { label: 'Cancelled' },
+        ],
+        transitions: [
+          { label: 'Finish', from: 'Open', to: 'Done' },
+          { label: 'Close', from: 'Done', to: 'Closed' },
+          { label: 'Cancel', from: 'Done', to: 'Cancelled' },
+        ],
+      },
+      {
+        kind: 'addLineTable',
+        entity: b.order,
+        label: 'Lines',
+        fields: [
+          { label: 'Part', type: 'text' },
+          { label: 'Kind', type: 'choice', options: ['Parts', 'Labour'] },
+          { label: 'Amount', type: 'money', currency: stored },
+          { label: 'Done on', type: 'date' },
+        ],
+      },
+    ],
+  };
+}
+
+/** The invoice's posting (lines choose revenue or other income) and tax. */
+export function docgenBillPosting() {
+  return [
+    {
+      kind: 'declareOpenItemPosting',
+      entity: DOCGEN_BILL.invoice,
+      defaultRoleId: 'northstar.ledger:role.revenue',
+      allowedRoleIds: [
+        'northstar.ledger:role.revenue',
+        'northstar.ledger:role.other_income',
+      ],
+      lineChoosesAccount: true,
+    },
+    {
+      kind: 'declareDocumentTax',
+      schemaVersion: 'v6',
+      entity: DOCGEN_BILL.invoice,
+    },
+  ];
+}
+
+/** "Bill work order" (D6: one press, two roles, one tax code). */
+export function billWorkOrder(
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const b = DOCGEN_BILL;
+  const f = b.field;
+  return {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Bill work order',
+    source: b.order,
+    gate: {
+      states: [b.state('work_order_open'), b.state('work_order_done')],
+    },
+    target: {
+      kind: 'bill',
+      document: b.invoice,
+      counterparty: b.orderClient,
+      currency: { fieldId: f('work_order_currency') },
+      lines: {
+        kind: 'relation',
+        relation: b.orderLinesParent,
+        amount: f('work_order_lines_amount'),
+        role: {
+          fieldId: f('work_order_lines_kind'),
+          map: [
+            { value: 'Parts', roleId: 'northstar.ledger:role.revenue' },
+            { value: 'Labour', roleId: 'northstar.ledger:role.other_income' },
+          ],
+        },
+        taxCode: { code: 'TEST-GST' },
+        copy: [
+          { from: f('work_order_lines_part'), to: f('invoice_lines_item') },
+        ],
+        lock: 'notIssued',
+      },
+      earned: { kind: 'field', fieldId: f('work_order_lines_done_on') },
+      fence: [f('work_order_po_number')],
+      holdStates: [
+        b.state('work_order_open'),
+        b.state('work_order_done'),
+        b.state('work_order_closed'),
+      ],
+    },
+    ...overrides,
+  };
+}
+
+/**
+ * A second billed type for the `notOnInvoice` lock (fix round 1): a service
+ * call with no lifecycle, whose Lines (Part, Amount) bill onto the same
+ * invoice under one role, and cannot be changed while on any invoice.
+ */
+export function docgenServiceCallType() {
+  const b = DOCGEN_BILL;
+  return {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Service call',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Currency', type: 'currency', required: true },
+        ],
+      },
+      {
+        kind: 'addLink',
+        entity: b.call,
+        label: 'Client',
+        target: b.client,
+        required: true,
+      },
+      {
+        kind: 'addLineTable',
+        entity: b.call,
+        label: 'Lines',
+        fields: [
+          { label: 'Part', type: 'text' },
+          {
+            label: 'Amount',
+            type: 'money',
+            currency: { kind: 'stored', fieldLabel: 'Currency' },
+          },
+        ],
+      },
+    ],
+  };
+}
+
+/** "Bill service call": one role, the press day, `notOnInvoice`. */
+export function billServiceCall(): Record<string, unknown> {
+  const b = DOCGEN_BILL;
+  const f = b.field;
+  return {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Bill service call',
+    source: b.call,
+    target: {
+      kind: 'bill',
+      document: b.invoice,
+      counterparty: b.callClient,
+      currency: { fieldId: f('service_call_currency') },
+      lines: {
+        kind: 'relation',
+        relation: b.callLinesParent,
+        amount: f('service_call_lines_amount'),
+        role: { roleId: 'northstar.ledger:role.revenue' },
+        taxCode: { code: 'TEST-GST' },
+        copy: [
+          { from: f('service_call_lines_part'), to: f('invoice_lines_item') },
+        ],
+        lock: 'notOnInvoice',
+      },
+      earned: { kind: 'pressDay' },
+    },
+  };
+}
+
+/**
+ * X5-DOCGEN-3a (per-line Raise, rule 17: a test case only): an inspection
+ * raises one work ticket per finding, copying the finding's Part into the
+ * ticket's Name, its Hours, and the inspection's name into Notes.
+ */
+export const DOCGEN_TICKET = {
+  ticket: `${NS}entity.custom_work_ticket`,
+  backLink: `${NS}relation.custom_work_ticket_inspection`,
+  operation: `${NS}operation.custom_inspection_work_ticket_generate`,
+  permission: `${NS}permission.custom_inspection_work_ticket_generate`,
+} as const;
+
+export function docgenTicketTypes() {
+  return {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Work ticket',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Notes', type: 'text' },
+          { label: 'Hours', type: 'decimal', scale: 2 },
+        ],
+      },
+      {
+        kind: 'addLink',
+        entity: DOCGEN_TICKET.ticket,
+        label: 'Inspection',
+        target: DOCGEN.inspection,
+        required: false,
+      },
+    ],
+  };
+}
+
+/** "Raise work tickets": one work ticket per live finding of an inspection. */
+export function raiseTicketPerFinding(
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const f = DOCGEN.field;
+  return {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Raise work tickets',
+    source: DOCGEN.inspection,
+    target: {
+      kind: 'create',
+      entity: DOCGEN_TICKET.ticket,
+      backLink: DOCGEN_TICKET.backLink,
+      header: [
+        { from: f('inspection_lines_part'), to: f('work_ticket_name') },
+        { from: f('inspection_lines_hours'), to: f('work_ticket_hours') },
+        { from: f('inspection_name'), to: f('work_ticket_notes') },
+      ],
+      perLine: { relation: DOCGEN.findingsParent },
+      repeat: 'once',
+    },
+    ...overrides,
+  };
+}
+
+/**
+ * X5-DOCGEN-3b (built-in target, rule 17: a test case only): a material
+ * request with lines raises a draft purchase order through the purchase
+ * order's own create; the purchasing module admits the target by declaring
+ * `generationTarget` on its create.
+ */
+export const DOCGEN_PO = {
+  request: `${NS}entity.custom_material_request`,
+  requestLines: `${NS}entity.custom_material_request_lines`,
+  requestLinesParent: `${NS}relation.custom_material_request_lines_parent`,
+  order: `${NS}entity.purchase_order`,
+  orderLines: `${NS}entity.purchase_order_line`,
+  orderLinesParent: `${NS}relation.purchase_order_line_order`,
+  operation: `${NS}operation.custom_material_request_purchase_order_generate`,
+  permission: `${NS}permission.custom_material_request_purchase_order_generate`,
+  createPermission: `${NS}permission.purchase_order_create`,
+  lineCreatePermission: `${NS}permission.purchase_order_line_create`,
+  field: (id: string) => `${NS}field.${id}`,
+} as const;
+
+export function docgenPoTypes() {
+  return {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Material request',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Supplier id', type: 'text', required: true },
+          { label: 'Currency code', type: 'text', required: true },
+          { label: 'Unit cost', type: 'decimal', scale: 2 },
+        ],
+      },
+      {
+        kind: 'addLineTable',
+        entity: DOCGEN_PO.request,
+        label: 'Lines',
+        fields: [
+          { label: 'Item', type: 'text' },
+          { label: 'Qty', type: 'decimal', scale: 2 },
+          { label: 'Cost', type: 'decimal', scale: 2 },
+        ],
+      },
+    ],
+  };
+}
+
+/** "Raise purchase order": a draft PO with the request's supplier and lines. */
+export function raisePurchaseOrder(
+  target: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const f = DOCGEN.field;
+  const p = DOCGEN_PO.field;
+  return {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Raise purchase order',
+    source: DOCGEN_PO.request,
+    target: {
+      kind: 'create',
+      entity: DOCGEN_PO.order,
+      header: [
+        {
+          from: f('material_request_supplier_id'),
+          to: p('purchase_order_supplier_party_id'),
+        },
+        {
+          from: f('material_request_currency_code'),
+          to: p('purchase_order_currency'),
+        },
+        { from: f('material_request_name'), to: p('purchase_order_notes') },
+      ],
+      lines: {
+        from: DOCGEN_PO.requestLinesParent,
+        to: DOCGEN_PO.orderLinesParent,
+        map: [
+          {
+            from: f('material_request_lines_item'),
+            to: p('purchase_order_line_item_id'),
+          },
+          {
+            from: f('material_request_lines_qty'),
+            to: p('purchase_order_line_ordered_quantity'),
+          },
+        ],
+      },
+      repeat: 'once',
+      ...target,
+    },
+  };
+}

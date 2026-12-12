@@ -124,6 +124,7 @@ import {
   REPORT_LINK_GROUP_SURFACE_READER,
   REPORT_MEASURE_READER,
 } from '../../canonical-model/src/declared-report-v2.js';
+import { REPORT_PIVOT_SURFACE_READER } from '../../canonical-model/src/report-pivot.js';
 import { PRESENTATION_READER } from '../../canonical-model/src/surface-presentation-schema.js';
 import {
   LINE_LOGICAL_FIELD_READER,
@@ -964,6 +965,22 @@ function verifyCompiledRelease(
     throw integrity(
       'REPORT_ANALYSIS_READER_MISMATCH',
       'Link-grouped reports and the surface reader floor disagree.',
+    );
+  const hasPivot = declaredSurfaces.some(
+    (s) =>
+      isRecord(s) &&
+      isRecord(s.report) &&
+      isRecord(s.report.body) &&
+      s.report.body.version === 'grouped-report/v4',
+  );
+  if (
+    hasPivot
+      ? surfaceFloor < REPORT_PIVOT_SURFACE_READER
+      : surfaceFloor === REPORT_PIVOT_SURFACE_READER
+  )
+    throw integrity(
+      'REPORT_ANALYSIS_READER_MISMATCH',
+      'Pivot reports and the surface reader floor disagree.',
     );
   const hasMeasure = declaredSurfaces.some((s) => isRecord(s) && s.measure);
   if (

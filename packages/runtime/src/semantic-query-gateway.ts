@@ -33,6 +33,10 @@ import {
   type RegisteredReport,
 } from '../../canonical-model/src/declared-report.js';
 import {
+  linkGroupsBody,
+  reportColumnAxes,
+} from '../../canonical-model/src/report-pivot.js';
+import {
   REPORT_READER_POLICY,
   registeredReportFromPinnedView,
   registeredReportReadModelFromPinnedView,
@@ -740,14 +744,14 @@ export class SemanticQueryGateway {
       hidden: boolean;
     }[] = [];
     const body = report.revision.body;
-    const otherPaths: readonly (readonly string[])[] =
-      body.version === 'grouped-report/v3'
-        ? [
-            ...body.dimensions.filter((d) => d.kind !== 'link'),
-            ...body.filters,
-            ...effectiveMeasures(report).map((m) => m.operator),
-          ].flatMap((o) => ('via' in o && o.via ? [o.via] : []))
-        : [];
+    const otherPaths: readonly (readonly string[])[] = linkGroupsBody(body)
+      ? [
+          ...body.dimensions.filter((d) => d.kind !== 'link'),
+          ...reportColumnAxes(body),
+          ...body.filters,
+          ...effectiveMeasures(report).map((m) => m.operator),
+        ].flatMap((o) => ('via' in o && o.via ? [o.via] : []))
+      : [];
     for (const link of report.links ?? []) {
       const target = registeredQueryFromPinnedView(view, link.queryId);
       if (
@@ -762,7 +766,7 @@ export class SemanticQueryGateway {
       // A link used only as a group key can be withheld as Restricted. A link
       // that also supplies a filter, measure or other dimension stays required.
       const dimension =
-        body.version === 'grouped-report/v3' &&
+        linkGroupsBody(body) &&
         link.via.length === 1 &&
         !link.required &&
         !otherPaths.some((path) => path[0] === link.via[0])
@@ -2359,11 +2363,20 @@ async function authorizeSharedListProjection(
     const referenced = (within: { readonly referenceFieldId?: string }) =>
       within.referenceFieldId === undefined ? [] : [within.referenceFieldId];
     for (const sum of query.figures.sums) {
-      use(sum.rows.queryId, [
-        sum.rows.matchFieldId,
-        ...(sum.rows.quantityFieldId ? [sum.rows.quantityFieldId] : []),
-        ...(sum.within ? referenced(sum.within) : []),
-      ]);
+      // BOM-5: rows matched through their link to the listed record read
+      // that relation, and a settled number is a field the rows' query
+      // must select, as the quantity is.
+      const throughLink = sum.rows.matchThrough === 'relation';
+      use(
+        sum.rows.queryId,
+        [
+          ...(throughLink ? [] : [sum.rows.matchFieldId]),
+          ...(sum.rows.quantityFieldId ? [sum.rows.quantityFieldId] : []),
+          ...(sum.settledFieldId ? [sum.settledFieldId] : []),
+          ...(sum.within ? referenced(sum.within) : []),
+        ],
+        throughLink ? sum.rows.matchFieldId : undefined,
+      );
       if (sum.within)
         use(sum.within.queryId, [sum.within.fieldId], sum.within.relationId);
       if (sum.related)

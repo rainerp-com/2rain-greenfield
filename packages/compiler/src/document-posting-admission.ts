@@ -5,6 +5,10 @@ import {
   LINE_STOCK_DRAFT_CAPABILITY,
   lineStockDeclarationProblem,
 } from '../../canonical-model/src/line-stock.js';
+import {
+  structureCatalogTerms,
+  structureDeclarationProblem,
+} from '../../canonical-model/src/structure.js';
 import { guardableMachineIds } from './workflows.js';
 import {
   canonicalize,
@@ -160,6 +164,15 @@ export function documentPostingReleaseProblem(
     guardableMachineIds(revision),
   );
   if (lineStock) return lineStock;
+  // BOM-3a: "Lines can contain another list" (compile, activation, load),
+  // and the executing catalog carries exactly the declared bindings.
+  const structure = structureDeclarationProblem(revision);
+  if (structure) return structure;
+  if (
+    canonicalize(structureCatalogTerms(revision)) !==
+    canonicalize(structureCatalogTerms(operations))
+  )
+    return { operationId: revision.package.packageId, reason: 'structure' };
   const costObjects = ledgerCostObjectCatalog(revision);
   if (
     canonicalize(costObjects ?? null) !==

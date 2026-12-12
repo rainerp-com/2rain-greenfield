@@ -10,6 +10,7 @@ import {
 } from './document-posting-schema.js';
 import { openItemPostingReaderFloors } from './open-item.js';
 import { hasLineStock, LINE_STOCK_OPERATION_READER } from './line-stock.js';
+import { declaresStructure, STRUCTURE_OPERATION_READER } from './structure.js';
 import { hasTimeClock, TIME_CLOCK_OPERATION_READER } from './time-clock.js';
 import { hasWorkLog, WORK_LOG_OPERATION_READER } from './work-log.js';
 import {
@@ -22,6 +23,10 @@ import {
   LINKED_STEP_RETURN_OPERATION_READER,
   declaresLinkedReturn,
 } from './linked-step.js';
+import {
+  declaresLineFillOptions,
+  LINE_FILL_APPEND_OPERATION_READER,
+} from './line-fill.js';
 import {
   declaresSetRelation,
   SET_RELATION_OPERATION_READER,
@@ -98,5 +103,10 @@ export function postingOperationReaderFloors(
   // LINKED-STEP S2: a runtime below rung 108 would refuse a Return step.
   if (declaresLinkedReturn(revision))
     declared.push(LINKED_STEP_RETURN_OPERATION_READER);
+  // BOM-2: a runtime below rung 112 would ignore append and round up.
+  if (declaresLineFillOptions(revision))
+    declared.push(LINE_FILL_APPEND_OPERATION_READER);
+  // BOM-3a: a runtime below rung 113 would skip the acyclic check.
+  if (declaresStructure(revision)) declared.push(STRUCTURE_OPERATION_READER);
   return declared.length ? [Math.max(...declared, ...floors)] : floors;
 }

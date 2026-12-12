@@ -44,6 +44,7 @@ import {
   allFields,
   at,
   dimensionChoices,
+  columnChoices,
   measureChoices,
   measureSubmission,
   pick,
@@ -170,6 +171,7 @@ interface CustomizationTargets {
   readonly documentGenerations?: ServiceTargets['documentGenerations'];
   readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
   readonly workLogs?: ServiceTargets['workLogs'];
+  readonly structures?: ServiceTargets['structures'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
   readonly timeClockRules?: ServiceTargets['timeClockRules'];
   readonly journalCostObjectTargets?: NonNullable<
@@ -521,6 +523,12 @@ export async function renderCustomizeScreen(
               `${pageHeading('This change cannot be drafted')}<p>This fill is no longer offered.</p>${backLink()}`,
             );
       }
+      const structure = url.searchParams.get('structure');
+      if (structure)
+        return page(
+          'Lines can contain another list',
+          structureForm(await loadTargets(), structure),
+        );
       const ratio = url.searchParams.get('ratio');
       if (ratio)
         return page(
@@ -1110,6 +1118,7 @@ function overviewGroups(
         metricPicker(targets),
         calculatedDisplaySelector(targets),
         ratioSelector(targets),
+        structureSelector(targets),
       ].join(''),
     },
     {
@@ -1470,6 +1479,54 @@ function calculatedDisplayForm(
     )
     .join('');
   return `${pageHeading('Add a calculated display field to ' + target.label)}<form class="panel" method="post" data-customize-form="calculatedDisplay"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addCalculatedDisplayField"><input type="hidden" name="surface" value="${escapeHtml(surface)}"><label>Field name <input name="label" required maxlength="80"></label><label for="calculated-first">First field</label> <select id="calculated-first" name="leftFieldId" required>${fields}</select><label for="calculated-operation">Operation</label> <select id="calculated-operation" name="operator" required>${operations}</select><label for="calculated-second">Second field</label> <select id="calculated-second" name="rightFieldId" required>${fields}</select>${lists ? `<label for="calculated-list">Also show on a list</label> <select id="calculated-list" name="listSurfaceId"><option value="">Record page only</option>${lists}</select>` : ''}<p><button class="primary-action">Draft calculation</button></p></form>${backLink()}`;
+}
+
+/** BOM-3a: "Lines can contain another list" (declareStructure), the picker. */
+function structureSelector(targets: CustomizationTargets): string {
+  const options = (targets.structures ?? [])
+    .map(
+      (target) =>
+        `<option value="${escapeHtml(target.entityId)}">${escapeHtml(target.label)}</option>`,
+    )
+    .join('');
+  if (!options) return '';
+  return `<form method="get" data-customize-form="structurePicker"><fieldset class="panel"><legend>Lines can contain another list</legend><p>A line can name another record of the same type, such as a sub-assembly in a parts list. A list can never contain itself.</p><input type="hidden" name="customize" value=""><label>Record type <select name="structure" required>${options}</select></label><p><button class="primary-action">Set up</button></p></fieldset></form>`;
+}
+
+/** BOM-3a: the form for one offered record type. */
+function structureForm(
+  targets: CustomizationTargets,
+  entityId: string,
+): string {
+  const found = (targets.structures ?? []).find(
+    (target) => target.entityId === entityId,
+  );
+  if (!found)
+    return `<p class="refusal" role="alert">This record type cannot contain another list. Add an optional link on its lines to the same record type first.</p>${backLink()}`;
+  const current = found.current;
+  const options = (
+    choices: readonly { id: string; label: string }[],
+    selected: string | undefined,
+    none?: string,
+  ) =>
+    (none === undefined
+      ? ''
+      : `<option value="">${escapeHtml(none)}</option>`) +
+    choices
+      .map(
+        (choice) =>
+          `<option value="${escapeHtml(choice.id)}"${choice.id === selected ? ' selected' : ''}>${escapeHtml(choice.label)}</option>`,
+      )
+      .join('');
+  const label = escapeHtml(found.label);
+  const optional = (
+    name: string,
+    text: string,
+    choices: readonly { id: string; label: string }[],
+    none: string,
+  ) =>
+    `<label>${text} <select name="${name}">${options(choices, current?.[name as keyof typeof current], none)}</select></label>`;
+  return `${pageHeading('Lines can contain another list on ' + found.label)}${current ? `<p>${label} lines can already contain another list. Drafting here replaces what they say.</p>` : ''}<form class="panel" method="post" data-customize-form="structure"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareStructure"><input type="hidden" name="entity" value="${escapeHtml(found.entityId)}"><input type="hidden" name="lines" value="${escapeHtml(found.lines)}"><label>The line names another ${label} in <select name="child" required>${options(found.children, current?.child)}</select></label><label>How many <select name="quantity" required>${options(found.quantities, current?.quantity)}</select></label>${optional('batch', `One ${label} makes`, found.batches, 'One')}${optional('item', 'Item on the line', found.items, 'None')}${optional('makes', `This ${label} makes (item)`, found.makes, 'None')}${optional('explode', 'Build inside', found.explodes, 'Always')}${optional('isDefault', 'Default list for this item', found.defaults, 'None')}<p>Quantities multiply through every level (at most 8) and are rounded once. A line that would make a list contain itself is refused, naming the path; with an item on the line and an item the list makes, two items whose lists name each other are refused too. Lines already entered are checked when this is activated.</p><p><button class="primary-action">Draft</button></p></form>${backLink()}`;
 }
 
 /** FAB-GAPS-2 (row 5): a record type with at least two numbers to divide. */
@@ -1913,6 +1970,20 @@ export function patchFromForm(
         places: String(form.places ?? ''),
         percent: form.percent === 'on',
       });
+    case 'declareStructure':
+      return {
+        kind: 'declareStructure',
+        schemaVersion: 'v6',
+        recordType: String(form.entity ?? ''),
+        lines: String(form.lines ?? ''),
+        child: String(form.child ?? ''),
+        quantity: String(form.quantity ?? ''),
+        ...(form.batch ? { batch: String(form.batch) } : {}),
+        ...(form.item ? { item: String(form.item) } : {}),
+        ...(form.makes ? { makes: String(form.makes) } : {}),
+        ...(form.explode ? { explode: String(form.explode) } : {}),
+        ...(form.isDefault ? { isDefault: String(form.isDefault) } : {}),
+      };
     case 'addLink':
       return {
         kind: 'addLink',
@@ -2166,8 +2237,12 @@ function describe(patch: PatchSummary): string {
       return 'Lines take stock';
     case 'declareLineFill':
       return 'Fill lines from a linked record';
+    case 'declareStructure':
+      return 'Lines can contain another list';
     case 'addLinkedStep':
       return `Linked step on “${label}”`;
+    case 'declareItemFlow':
+      return `Lines count toward stock planning “${label}”`;
     case 'declareDocumentGeneration':
       return `Button that creates one record from another “${label}”`;
     case 'addRecordType':
@@ -3145,7 +3220,11 @@ function reportEditor(target: ReportTarget, reportId: string | null) {
         `<a href="/?${escapeHtml(new URLSearchParams({ customize: '', report: target.source.listSurfaceId, editReport: r.revision.reportId }).toString())}">${escapeHtml(r.label)}</a>`,
     )
     .join(' ');
-  const ageDim = body?.dimensions.find((d) => d.kind === 'age');
+  const ageDim =
+    body?.dimensions.find((d) => d.kind === 'age') ??
+    (body?.version === 'grouped-report/v4' && body.columns?.kind === 'age'
+      ? body.columns
+      : undefined);
   const edges = ageDim
     ? ageDim.bands
         .slice(1, -1)
@@ -3159,6 +3238,13 @@ function reportEditor(target: ReportTarget, reportId: string | null) {
       : undefined;
     return `<label>Group ${i + 1}<select name="group${i}">${option('', 'Choose a field', !chosen)}${dims.map((d) => option(JSON.stringify(d.value), d.label, d === chosen)).join('')}</select></label>`;
   }).join('');
+  // RB-1: one optional column axis and first-dimension subtotals.
+  const axis = body?.version === 'grouped-report/v4' ? body.columns : undefined;
+  const columns = columnChoices(target, edges);
+  const chosenColumn = axis
+    ? columns.find((c) => same(c.value, axis))
+    : undefined;
+  const pivot = `<label>Columns<select name="columns">${option('', 'No columns', !chosenColumn)}${columns.map((c) => option(JSON.stringify(c.value), c.label, c === chosenColumn)).join('')}</select></label><label><input type="checkbox" name="subtotals"${body?.version === 'grouped-report/v4' && body.subtotals ? ' checked' : ''}>Subtotals for each first group</label>`;
   const filters = allFields(target)
     .map((f) => {
       const selected = body?.filters.find((c) =>
@@ -3184,7 +3270,7 @@ function reportEditor(target: ReportTarget, reportId: string | null) {
   );
   const grain =
     target.grain === 'line' ? 'One row per line' : 'One row per record';
-  return `${pageHeading(previous ? 'Edit report' : 'Add report')}${existing && '<nav aria-label="Reports">' + existing + '</nav>'}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reportId', reportId ?? '')}${hidden('prior', previous?.revision.revisionId ?? '')}<p>${escapeHtml(grain)}</p><label>Report name <input name="label" value="${escapeHtml(previous?.label ?? '')}" required maxlength="240"></label><fieldset class="panel"><legend>Group by</legend>${groups}<label>Age band edges in days <input name="ageEdges" value="${escapeHtml(edges)}" maxlength="80"></label></fieldset><fieldset class="panel"><legend>Measures</legend>${measures.map((m, i) => `<label><input type="checkbox" name="measure${i}" value="${escapeHtml(JSON.stringify(m.value))}"${chosen.has(m) ? ' checked' : ''}>${escapeHtml(m.label)}</label>`).join('')}</fieldset><details><summary>Filter parameters</summary>${filters}</details><label><input type="checkbox" name="csv"${!body || body.outputs.some((o) => o.kind === 'csv') ? ' checked' : ''}>Allow audited CSV</label><button class="primary-action" name="status" value="active">Draft report</button>${previous ? '<button class="secondary-action" name="status" value="retired">Draft retirement</button>' : ''}</form>${measureEditor(target)}`;
+  return `${pageHeading(previous ? 'Edit report' : 'Add report')}${existing && '<nav aria-label="Reports">' + existing + '</nav>'}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reportId', reportId ?? '')}${hidden('prior', previous?.revision.revisionId ?? '')}<p>${escapeHtml(grain)}</p><label>Report name <input name="label" value="${escapeHtml(previous?.label ?? '')}" required maxlength="240"></label><fieldset class="panel"><legend>Group by</legend>${groups}${pivot}<label>Age band edges in days <input name="ageEdges" value="${escapeHtml(edges)}" maxlength="80"></label></fieldset><fieldset class="panel"><legend>Measures</legend>${measures.map((m, i) => `<label><input type="checkbox" name="measure${i}" value="${escapeHtml(JSON.stringify(m.value))}"${chosen.has(m) ? ' checked' : ''}>${escapeHtml(m.label)}</label>`).join('')}</fieldset><details><summary>Filter parameters</summary>${filters}</details><label><input type="checkbox" name="csv"${!body || body.outputs.some((o) => o.kind === 'csv') ? ' checked' : ''}>Allow audited CSV</label><button class="primary-action" name="status" value="active">Draft report</button>${previous ? '<button class="secondary-action" name="status" value="retired">Draft retirement</button>' : ''}</form>${measureEditor(target)}`;
 }
 
 /** Trial a named measure on authorized data, then approve exactly that. */
@@ -3300,7 +3386,7 @@ export function lineFillEditor(offer: LineFillOffer): string {
         `<label><input type="checkbox" name="state${String(i)}" value="${escapeHtml(s.id)}"${i === 0 ? ' checked' : ''}> ${escapeHtml(s.label)}</label>`,
     )
     .join(' ');
-  return `<form method="post"><fieldset class="panel"><legend>${escapeHtml(`${offer.recordLabel}: fill lines from its ${offer.sourceLabel}`)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineFill"><input type="hidden" name="offer" value="${escapeHtml(offer.key)}"><label>How many to make <select name="quantity">${options(offer.quantities)}</select></label><label>How many one ${escapeHtml(offer.sourceLabel)} makes <select name="batch"><option value="">One</option>${options(offer.batches)}</select></label>${pairs}<p>Offer the button while the ${escapeHtml(offer.recordLabel)} is</p>${states}<button class="primary-action">Review fill</button></fieldset></form>${backLink()}`;
+  return `<form method="post"><fieldset class="panel"><legend>${escapeHtml(`${offer.recordLabel}: fill lines from its ${offer.sourceLabel}`)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineFill"><input type="hidden" name="offer" value="${escapeHtml(offer.key)}"><label>How many to make <select name="quantity">${options(offer.quantities)}</select></label><label>How many one ${escapeHtml(offer.sourceLabel)} makes <select name="batch"><option value="">One</option>${options(offer.batches)}</select></label>${pairs}<label>When the ${escapeHtml(offer.recordLabel)} already has lines <select name="mode"><option value="emptyOnly" selected>Fill only a ${escapeHtml(offer.recordLabel)} with no filled lines</option><option value="append">Add after its lines (the same ${escapeHtml(offer.sourceLabel)} once until it changes)</option></select></label><label>Rounding <select name="round"><option value="halfUp" selected>To the nearest (half up)</option><option value="up">Up, to whole units</option></select></label><p>Offer the button while the ${escapeHtml(offer.recordLabel)} is</p>${states}<button class="primary-action">Review fill</button></fieldset></form>${backLink()}`;
 }
 
 /** BOM-1: the member and its preview from the answers, or a sentence. */
@@ -3330,6 +3416,8 @@ export function lineFillSubmission(
   );
   if (!chosen.length) return 'Choose at least one field to copy.';
   if (!states.length) return 'Choose at least one state.';
+  const append = form.mode === 'append';
+  const roundUp = form.round === 'up';
   const member = parseCustomizationPatch({
     kind: 'declareLineFill',
     schemaVersion: 'v6',
@@ -3345,6 +3433,8 @@ export function lineFillSubmission(
       scaled,
     })),
     states: states.map((s) => s.id),
+    ...(append ? { mode: 'append' } : {}),
+    ...(roundUp ? { round: 'up' } : {}),
   });
   if (member.status !== 'parsed') return 'This fill cannot be drafted.';
   return {
@@ -3357,6 +3447,8 @@ export function lineFillSubmission(
       multiplied: chosen.filter((c) => c.scaled).map((c) => c.pair.label),
       copied: chosen.filter((c) => !c.scaled).map((c) => c.pair.label),
       stateLabels: states.map((s) => s.label),
+      append,
+      roundUp,
     }),
   };
 }

@@ -4,6 +4,9 @@ import {
   BOOKING_TASK_SURFACE_READER,
 } from '../../canonical-model/src/booking-binding-schema.js';
 import {
+  DOCGEN_BILL_SURFACE_READER,
+  DOCGEN_BUILT_IN_SURFACE_READER,
+  DOCGEN_PER_LINE_SURFACE_READER,
   DOCGEN_SURFACE_READER,
   documentGenerationsOf,
 } from '../../canonical-model/src/document-generation.js';
@@ -15,6 +18,7 @@ import {
   readsViewer,
   WORK_LOG_SURFACE_READER,
 } from '../../canonical-model/src/work-log.js';
+import { ITEM_FLOW_SURFACE_READER } from '../../canonical-model/src/item-flow.js';
 import { coupledScenarios } from './coupled-record-witness.js';
 import {
   QUANTITY_ENTRY_OPERATION_READER,
@@ -132,6 +136,7 @@ import {
   REPORT_LINK_GROUP_SURFACE_READER,
   REPORT_MEASURE_READER,
 } from '../../canonical-model/src/declared-report-v2.js';
+import { REPORT_PIVOT_SURFACE_READER } from '../../canonical-model/src/report-pivot.js';
 import { billingReleaseTerms } from '../../canonical-model/src/billing.js';
 import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
@@ -748,6 +753,9 @@ export function lowerBaseProjectionPayloads(
       surfaces.some((s) => s.report?.body.version === 'grouped-report/v3')
         ? REPORT_LINK_GROUP_SURFACE_READER
         : 0,
+      surfaces.some((s) => s.report?.body.version === 'grouped-report/v4')
+        ? REPORT_PIVOT_SURFACE_READER
+        : 0,
       surfaces.some((s) => 'measure' in s && s.measure)
         ? REPORT_MEASURE_READER
         : 0,
@@ -1113,7 +1121,22 @@ export function lowerBaseProjectionPayloads(
     surface.requiredRuntimeCapability = {
       ...surface.requiredRuntimeCapability,
       minimumVersion: Math.max(
-        DOCGEN_SURFACE_READER,
+        // Slice 2: a `bill` generation needs the reader that parses it.
+        generations.some((g) => g.target.kind === 'bill')
+          ? DOCGEN_BILL_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // X5-DOCGEN-3a: a per-line Raise needs the reader that parses it.
+        generations.some((g) => g.target.kind === 'create' && g.target.perLine)
+          ? DOCGEN_PER_LINE_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // X5-DOCGEN-3b: a Raise into a built-in type (no back link, stamps).
+        generations.some(
+          (g) =>
+            g.target.kind === 'create' &&
+            !/:entity\.custom_/u.test(g.target.entityId),
+        )
+          ? DOCGEN_BUILT_IN_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),
     };
@@ -1606,6 +1629,10 @@ function operationCatalogPayload(
         ...('lineStock' in operation && operation.lineStock
           ? { lineStock: operation.lineStock }
           : {}),
+        // BOM-3a: "Lines can contain another list" (structure/v1).
+        ...('structure' in operation && operation.structure
+          ? { structure: operation.structure }
+          : {}),
         // TIME-CLOCK: the block's Clock in or Clock out binding.
         ...('timeClock' in operation && operation.timeClock
           ? { timeClock: operation.timeClock }
@@ -2051,6 +2078,18 @@ function surfaceManifestPayload(
     // WORK-LOG: the generic viewer value, read on the server for the viewer.
     [...compositions.values()].some((value) => readsViewer(value))
       ? WORK_LOG_SURFACE_READER
+      : 0,
+    // BOM-5: a List figure matching its rows through a link, or subtracting
+    // a settled number of the row's own (item flows on the stock Lists).
+    original.surfaces.some((surface) =>
+      (
+        ('list' in surface ? surface.list : undefined) as
+          SurfaceList | undefined
+      )?.figures?.sums.some(
+        (sum) => sum.rows.relation === true || sum.settled !== undefined,
+      ),
+    )
+      ? ITEM_FLOW_SURFACE_READER
       : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
@@ -3124,9 +3163,11 @@ function agentFigures(figures: SurfaceListFigures) {
       figureId: sum.figureId,
       rows: {
         matchFieldId: sum.rows.match,
+        ...(sum.rows.relation ? { matchThrough: 'relation' as const } : {}),
         queryId: sum.rows.query.targetId,
         ...(sum.rows.quantity ? { quantityFieldId: sum.rows.quantity } : {}),
       },
+      ...(sum.settled ? { settledFieldId: sum.settled } : {}),
       ...(sum.within ? { within: within(sum.within) } : {}),
       ...(sum.related
         ? {

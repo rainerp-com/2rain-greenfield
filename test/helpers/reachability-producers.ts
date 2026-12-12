@@ -48,6 +48,7 @@ export const reachabilityProducers = [
     'test/unit/document-template-draft.test.ts',
     'test/unit/link-set-later.test.ts',
     'test/unit/link-set-dependents.test.ts',
+    'test/unit/docgen-bill-customize.test.ts',
     'test/unit/calculated-display.test.ts',
     'test/unit/close-fixture-app.test.ts',
     'test/unit/canonical-model/diagnostic-ordering.test.ts',
@@ -121,8 +122,10 @@ export const reachabilityProducers = [
     'test/unit/record-writer-request-key.test.ts',
     'test/unit/remerge-packet.test.ts',
     'test/unit/rental-customize-discovery.test.ts',
+    'test/unit/dist-discovery.test.ts',
     'test/unit/fab-project-discovery.test.ts',
     'test/unit/fab-gaps-2.test.ts',
+    'test/unit/handyman-discovery.test.ts',
     'test/unit/request-work-meter.test.ts',
     'test/unit/resolved-values.test.ts',
     'test/unit/sales-definition.test.ts',
@@ -157,11 +160,19 @@ export const reachabilityProducers = [
     'test/unit/regen-shared.test.ts',
     'test/unit/ai-coverage-reachability.test.ts',
     'test/unit/line-fill-member.test.ts',
+    'test/unit/line-fill-append.test.ts',
+    'test/unit/catalog-planning-fields.test.ts',
     'test/unit/schedule-spread.test.ts',
     'test/unit/cca-pool.test.ts',
     'test/unit/xlsx-writer.test.ts',
+    'test/unit/import-profile.test.ts',
+    'test/unit/report-pivot.test.ts',
     'test/unit/ai-import-corpus.test.ts',
+    'test/unit/structure.test.ts',
     'test/unit/acct-doc-baseline.test.ts',
+    'test/unit/learn-guide.test.ts',
+    'test/unit/learn-tour.test.ts',
+    'test/unit/item-flow-customize.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
@@ -257,10 +268,14 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-76', 'postgres', 'test:postgres:76'),
   // LINK-SET-LATER-S2: shard 77.
   postgresSuiteProducer('postgres-77', 'postgres', 'test:postgres:77'),
+  // X5-DOCGEN-2: shard 78 (docgen-bill, one tenant install, about 420 s).
+  postgresSuiteProducer('postgres-78', 'postgres', 'test:postgres:78'),
   // SIGN-SLOT-CUSTOMIZE-S2: shard 79 (77-78 are held by parallel lanes).
   postgresSuiteProducer('postgres-79', 'postgres', 'test:postgres:79'),
   // LINKED-STEP-S2: shard 80 (76-79 are held by parallel lanes).
   postgresSuiteProducer('postgres-80', 'postgres', 'test:postgres:80'),
+  // TRAIN-9: shard 85 (81-84 are held by TRAIN-4 and TRAIN-7).
+  postgresSuiteProducer('postgres-85', 'postgres', 'test:postgres:85'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

@@ -17,6 +17,9 @@ carries the detail. No packet is chartered from this table without a user ruling
 
 | packet | date | finding (one sentence) | record |
 |---|---|---|---|
+| TRAIN-9 | 2026-12-11 | The CI Unit tests job ran 14 and 21 min and was cancelled once at its 25 min limit on the train's tree; split it before the queue's cumulative runs grow, never raise the limit. | [TRAIN-9](packets/TRAIN-9.md) |
+| BOM-3a F8 | 2026-12-11 | The structure guard takes its company-wide advisory key on every write to a line of the type (a quantity edit too) and the path/walk joins compare `id::text`, which no index serves: slowness only; take the key only when `edgesOf` can return an edge and join on uuid. | [BOM-3a](packets/BOM-3a.md) |
+| BOM-3a | 2026-12-11 | The stored-loop check runs at Customize activation only: a rollback to a release that declared a structure, over lines entered while it was not declared, is not re-checked (each such loop still refuses on read by name). | [BOM-3a](packets/BOM-3a.md) |
 | UPGRADE-2 F6 | 2026-11-20 | Three older boot paths can overwrite a scoped refusal outside the preparation lock. Reconcile them when implementing wave reports. | [UPGRADE-2 fixes](packets/UPGRADE-2-fixes.md) |
 | UPGRADE-2 F7 | 2026-11-20 | A later ordinary layout revision drops the placement-rule marker. Decide its lifetime in the next layout slice. | [UPGRADE-2 fixes](packets/UPGRADE-2-fixes.md) |
 | UPGRADE-2 F8 | 2026-11-20 | The archived floor-33 proof observes a load before refusal. Its serving leg still owes a successful query. | [UPGRADE-2 fixes](packets/UPGRADE-2-fixes.md) |
@@ -79,6 +82,13 @@ carries the detail. No packet is chartered from this table without a user ruling
 | `AGENT` | 2026-11-17 | `corepack pnpm agent` from a checkout with a different compiled release installs and activates that release on the dev database instead of refusing. | [AGENT](packets/AGENT.md) |
 | CUSTOMIZE-3 | 2026-11-19 | The Sales order customer credit-limit rule needs a declared customer relation and a currency contract for the compared amounts. | [CUSTOMIZE-3](packets/CUSTOMIZE-3.md) |
 | CUSTOMIZE-3 | 2026-11-19 | The standard purchase order’s received quantity is a posting-derived read value. A tenant comparison against it needs a separately admitted aggregate or read binding under §5.12. | [CUSTOMIZE-3](packets/CUSTOMIZE-3.md) |
+| LEARN-1-S1 | 2026-12-11 | The guide does not list, per lifecycle state, which buttons the role has there (LEARN.md §2 content item 3); a later LEARN slice builds it from the state machines' transitions. | [LEARN-1-S1](packets/LEARN-1-S1.md) |
+| LEARN-1-S1 | 2026-12-11 | The guide lists no workflows or documents the role triggers or receives (LEARN.md §2 content item 5); tasks come from operations only, so a composition-action button is not in the guide either. | [LEARN-1-S1](packets/LEARN-1-S1.md) |
+| LEARN-1-S1 | 2026-12-11 | The guide does not quote a field's declared help text (LEARN.md §1 row "Field help", §2 item 3); fields carry label, required and classified only. | [LEARN-1-S1](packets/LEARN-1-S1.md) |
+| LEARN-1-S1 | 2026-12-11 | The "already holds its access" rule of who may open a guide ignores per-role narrowing, so a person narrowed out of an action can read, as a label, that a smaller role lists it. | [LEARN-1-S1](packets/LEARN-1-S1.md) |
+| LEARN-1-S2 | 2026-12-11 | Data-changing buttons without a tour anchor (task-stage, document editor, board, Clock out, Generate PDF/Attach, approval decisions and others) are listed in the conformance inventory and owed `data-action-id`. | [LEARN-1-S2](packets/LEARN-1-S2.md) |
+| LEARN-1-S2 | 2026-12-11 | Tours do not reach the button of the 52 Admin tasks a composition action runs: the button carries the action id and sits on the composition's screen. | [LEARN-1-S2](packets/LEARN-1-S2.md) |
+| LEARN-1-S2 | 2026-12-11 | LEARN.md §6 (on `packet/LEARN-1-DESIGN`) still says tour state lives in the link; the build keeps it in a cookie. | [LEARN-1-S2](packets/LEARN-1-S2.md) |
 
 ## TRIAGE — 2026-08-13. Read this before the queue.
 

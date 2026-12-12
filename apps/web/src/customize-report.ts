@@ -1,6 +1,7 @@
 import {
   DEFAULT_AGE_BANDS,
   ReportChoicesSchema,
+  ReportColumnAxisSchema,
   ReportDimensionSchema,
   ReportOperatorSchema,
   canonicalize,
@@ -89,6 +90,36 @@ export function dimensionChoices(t: ReportTarget, edges: string) {
         label: `${f.label} by ${unit}`,
         value: { kind: 'calendar', ...base, unit },
       })),
+      {
+        label: `${f.label} age`,
+        value: {
+          kind: 'age',
+          ...base,
+          bands: ageBandsFromEdges(edges),
+          absentLabel: 'No ' + f.label.toLowerCase(),
+        },
+      },
+    ];
+  });
+}
+
+/** RB-1: every field the source offers as a column axis: a choice or a
+ * yes/no, age bands, or months of the report's date range. */
+export function columnChoices(t: ReportTarget, edges: string) {
+  return allFields(t).flatMap((f) => {
+    const base = at(f);
+    if (f.operand.type === 'choice' || f.operand.type === 'boolean')
+      return [{ label: f.label, value: { kind: 'direct', ...base } }];
+    if (!f.operand.basis) return [];
+    return [
+      ...(f.operand.via
+        ? []
+        : [
+            {
+              label: `${f.label} by month`,
+              value: { kind: 'calendar', fieldId: base.fieldId, unit: 'month' },
+            },
+          ]),
       {
         label: `${f.label} age`,
         value: {
@@ -218,6 +249,10 @@ export function reportSubmission(
     const d = ReportDimensionSchema.parse(JSON.parse(v));
     return d.kind === 'age' ? { ...d, bands: ageBandsFromEdges(edges) } : d;
   };
+  const column = (v: string) => {
+    const c = ReportColumnAxisSchema.parse(JSON.parse(v));
+    return c.kind === 'age' ? { ...c, bands: ageBandsFromEdges(edges) } : c;
+  };
   const dimensions = Array.from({ length: 4 }, (_, i) => form['group' + i])
     .filter((v): v is string => !!v)
     .map(dimension);
@@ -250,6 +285,8 @@ export function reportSubmission(
       .filter(([k, v]) => k.startsWith('filter:') && v)
       .map(([k, kind]) => ({ kind, ...filter(k.slice('filter:'.length)) })),
     outputs: [{ kind: 'table' }, ...(form.csv ? [{ kind: 'csv' }] : [])],
+    ...(form.columns && { columns: column(form.columns) }),
+    ...(form.subtotals && { subtotals: 'firstDimension' }),
   });
   return draftReport(target, form.label ?? '', choices, id);
 }

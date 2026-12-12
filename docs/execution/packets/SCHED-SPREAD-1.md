@@ -1,7 +1,7 @@
 # SCHED-SPREAD-1 — one pure Spread computes every schedule's dated lines to the cent
 
 Status: AMENDED (fix round done; full CI rides a train)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48755472356
 Wave 1 of REVREC-ASSETS. Branch `packet/SCHED-SPREAD-1` from `origin/packet/TRAIN-3` `5ea65f0fd`. Design: `docs/design-notes/REVREC-ASSETS.md` on `origin/packet/REVREC-ASSETS-DESIGN`, amended by its design read (7, 8, 24) and the orchestrator ruling of 2026-12-11. No migration, no Critical path, no database write, no writer call. Stops taken: none.
 
 ## Claims

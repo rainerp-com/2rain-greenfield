@@ -1,0 +1,15 @@
+{
+  "packet": "BOM-3a",
+  "rationale": {
+    "unobserved": "BOM-3a adds the optional structure/v1 binding a lines' create operation carries (item, makes, batch, explode, isDefault); packet tests outside the G2 corpus exercise it: test/unit/structure.test.ts compiles it on the lines' create, refuses a malformed, moved or re-pointed binding (each optional field's wrong kind or owner) and checks batch's exact carry against the oracle, and test/postgres/structure{,-read,-writers}.test.ts run the cycle guard through item and makes and the explosion with batch and explode; isDefault is declared and validated only, no read consults it before BOM planning."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].structure.$presence",
+    "authoredLanguage:$.operations[].structure.batch.$presence",
+    "authoredLanguage:$.operations[].structure.bindingVersion",
+    "authoredLanguage:$.operations[].structure.explode.$presence",
+    "authoredLanguage:$.operations[].structure.isDefault.$presence",
+    "authoredLanguage:$.operations[].structure.item.$presence",
+    "authoredLanguage:$.operations[].structure.makes.$presence"
+  ]
+}

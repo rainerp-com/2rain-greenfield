@@ -23,6 +23,7 @@ import { DocumentGenerationDraft } from './document-generation-draft.js';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
 import { DERIVED_VALUE_DRAFTER_GUIDANCE } from './derived-value.js';
+import { STRUCTURE_DRAFTER_GUIDANCE } from './structure.js';
 import {
   OpenItemPostingChoiceSchema,
   CUSTOMIZATION_CHANGE_MEMBER_KINDS,
@@ -95,6 +96,9 @@ export const DRAFTER_SELECTION_SCHEMAS = {
       .min(1)
       .max(24),
     states: z.array(id).min(1).max(12),
+    // BOM-2: add after existing lines; round up to whole units.
+    append: z.boolean().optional(),
+    roundUp: z.boolean().optional(),
   }),
   addReportRevision: z.strictObject({
     kind: z.literal('addReportRevision'),
@@ -329,7 +333,7 @@ export const DRAFTER_KINDS = {
   declareLineFill: {
     input: DRAFTER_SELECTION_SCHEMAS.declareLineFill,
     guidance:
-      "Fill a record's lines from the lines of the record one of its links names, multiplied by a quantity: a work order from its parts list, a quote from a kit, a job from a template. Choose one listed line fill offer (its link, lines and source lines), the quantity field, optionally the batch field (how many one source makes), the fields to copy (multiply: true only for a listed number) and the states where the button is offered. A person reviews the lines before they are added; the copy does not follow later changes to the source.",
+      "Fill a record's lines from the lines of the record one of its links names, multiplied by a quantity: a work order from its parts list, a quote from a kit, a job from a template. Choose one listed line fill offer (its link, lines and source lines), the quantity field, optionally the batch field (how many one source makes), the fields to copy (multiply: true only for a listed number) and the states where the button is offered. append: true adds after the lines a record already has (the same source once until it changes); roundUp: true rounds multiplied numbers up to whole units (bolts, sheets). A person reviews the lines before they are added; the copy does not follow later changes to the source.",
   },
   addValidation: {
     input: DRAFTER_SELECTION_SCHEMAS.addValidation,
@@ -344,6 +348,13 @@ export const DRAFTER_KINDS = {
   addDerivedValue: {
     input: member('addDerivedValue'),
     guidance: DERIVED_VALUE_DRAFTER_GUIDANCE,
+  },
+  // BOM-3a: lines can contain another list of the same record type.
+  declareStructure: {
+    input: member('declareStructure'),
+    guidance: STRUCTURE_DRAFTER_GUIDANCE,
+    // `lines` is an object in another kind's member: one key, one type.
+    hidden: ['lines', 'rollUp'],
   },
   addRecordTemplateBindingRevision: {
     input: z.strictObject({
@@ -483,6 +494,12 @@ export const DRAFTER_KINDS = {
 export const DRAFTER_EXCEPTIONS: Readonly<
   Partial<Record<CustomizationPatchKind, DrafterException>>
 > = Object.freeze({
+  declareItemFlow: {
+    since: '2026-12-11',
+    owner: 'BOM-6b PLAN-READ',
+    reason:
+      'BOM-5 lands the member applied by hand (the typed change through the Customize service; the Customize screen has no form for it and only names it in the change list); its form and the choice draft over listed record types with lines, their Item links, number fields and lifecycle states come with the planner that reads flows, so the model never names an ID it was not offered (design §8).',
+  },
   addTimeEntries: {
     since: '2026-12-08',
     owner: 'TIME-CLOCK slice 3',

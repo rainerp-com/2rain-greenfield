@@ -5,7 +5,7 @@
     {
       "name": "x29-line-fill-duplicate",
       "claim": "Live generated rows block another release and principal.",
-      "file": "db/migrations/0089_line_fill_claims.sql",
+      "file": "db/migrations/0141_line_fill_append_source.sql",
       "original": "AND c.target_id = target AND c.fill_id = fill",
       "replacement": "AND c.target_id = target AND c.fill_id = fill AND c.release_id IN (SELECT p.release_id FROM platform.active_release_pointers p WHERE p.tenant_id=c.tenant_id AND p.environment_id=c.environment_id)",
       "test": {

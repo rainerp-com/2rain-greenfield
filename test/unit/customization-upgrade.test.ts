@@ -36,6 +36,8 @@ import * as openItemFixture from '../helpers/open-item-fixture.js';
 import * as lineStockFixture from '../helpers/line-stock-fixture.js';
 import { fillHostPatches } from '../helpers/line-fill-fixture.js';
 import { fillMember } from '../helpers/bom-fill-fixture.js';
+import * as structureFixture from '../helpers/structure-fixture.js';
+import { itemFlowMember } from '../helpers/item-flow-fixture.js';
 import {
   billingDraftsAuthored,
   bindRatePlanMember,
@@ -505,6 +507,15 @@ declaration(
 // stock, and the same with the repair order retired.
 const repairOrders = applied(base, [lineStockFixture.hostChange()]) as Base;
 const retiredRepairOrders = structuredClone(repairOrders);
+// BOM-3a: a parts list whose lines may name another parts list.
+const partsLists = applied(base, [structureFixture.listChange()]) as Base;
+const retiredPartsLists = structuredClone(partsLists);
+declaration(
+  retiredPartsLists,
+  'entities',
+  'entityId',
+  structureFixture.LIST,
+).lifecycle = 'retired';
 declaration(
   retiredRepairOrders,
   'entities',
@@ -1152,6 +1163,23 @@ const cases = {
     change: customization.preparePatchForRecording(patch(fillMember())),
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_sheet'),
+  },
+  // BOM-3a: the member replays verbatim; a retired parts list identifies it.
+  declareStructure: {
+    source: partsLists,
+    conflict: retiredPartsLists,
+    change: patch(structureFixture.structureMember()),
+    code: 'RETIRED_TARGET',
+    subject: structureFixture.LIST,
+  },
+  // BOM-5: a flow replays by its names; a destination that retired the
+  // record type identifies it.
+  declareItemFlow: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: patch(itemFlowMember()),
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
   },
   declareJournalCostObject: {
     source: extended,

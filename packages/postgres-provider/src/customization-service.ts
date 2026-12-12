@@ -69,6 +69,7 @@ import {
   signatureLineageRefusal,
   consentRevisionPlan,
   type ConsentRevisionPlan,
+  type GuideAudience,
 } from '@north-star/customization';
 import {
   PROJECTION_FAMILY_IDS,
@@ -80,10 +81,17 @@ import {
   compilerAttestationFromManifest,
   type ReleaseManifestEnvelope,
   type ContentAddressedArtifact,
+  type StorageTargetPayloadV1,
 } from '@north-star/compiler';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import { workflowScheduleFieldTargets } from '../../canonical-model/src/workflow-schedule.js';
 import { workflowConditionFieldTargets } from '../../canonical-model/src/workflow-condition.js';
+import {
+  STRUCTURE_SENTENCES,
+  structureBindings,
+} from '../../canonical-model/src/structure.js';
+import { storedStructureCycle } from './structure-read.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import pg from 'pg';
 
@@ -126,6 +134,7 @@ import {
   ModuleStorageMaterializationError,
   PostgresModuleStorageMaterializer,
 } from './module-storage-materializer.js';
+import { readGuideAudience } from './learn-guide-audience.js';
 import { PostgresReleaseActivationService } from './release-activation-service.js';
 import {
   authorizeReverseTransitionIfApplicable,
@@ -189,7 +198,52 @@ export type CustomizationRefusalCode =
   // OPEN-ITEM-1 s3 fix F1: a release that drops or changes a declared role.
   | 'CUSTOMIZE_OPEN_ITEM_ROLE_KEPT'
   // SIGN-SLOT-CUSTOMIZE S1: an edge that would break a signature lineage rule.
-  | 'CUSTOMIZE_SIGNATURE_SLOT_KEPT';
+  | 'CUSTOMIZE_SIGNATURE_SLOT_KEPT'
+  // BOM-3a fix round: lines stored before the structure was declared loop.
+  | 'CUSTOMIZE_STRUCTURE_CYCLE_STORED';
+
+/**
+ * BOM-3a fix round (finding 4): a structure declared, or changed, over lines
+ * that already loop is refused at activation, naming the loop. Lines entered
+ * before the member was active were never checked by the write guard. Read
+ * with the live storage: a table or link the candidate adds holds no rows.
+ */
+async function assertNoStoredStructureCycle(
+  pool: pg.Pool,
+  context: TrustedRequestContext,
+  live: Pick<ParsedRelease, 'compiled'>,
+  candidate: Pick<ParsedRelease, 'compiled'>,
+): Promise<void> {
+  const catalog = (release: Pick<ParsedRelease, 'compiled'>) =>
+    projectionBinding(release.compiled, PROJECTION_FAMILY_IDS.operationCatalog)
+      .payload;
+  const before = new Set(
+    structureBindings(catalog(live)).map(({ binding }) =>
+      JSON.stringify(binding),
+    ),
+  );
+  const changed = structureBindings(catalog(candidate)).filter(
+    ({ binding }) => !before.has(JSON.stringify(binding)),
+  );
+  if (!changed.length) return;
+  const storage = projectionBinding(
+    live.compiled,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  ).payload as StorageTargetPayloadV1;
+  for (const { binding } of changed) {
+    // The runtime login, then the module role, as the interpreter reads.
+    const loop = await withTrustedRequestTransaction(pool, context, (client) =>
+      withModuleRuntimeRole(client, () =>
+        storedStructureCycle(client, storage, binding),
+      ),
+    );
+    if (loop)
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_STRUCTURE_CYCLE_STORED',
+        STRUCTURE_SENTENCES.readCycle(loop),
+      );
+  }
+}
 
 /**
  * OPEN-ITEM-1 s3 fix F1: a declared open-item role is one-way. Its issued
@@ -1199,6 +1253,53 @@ export class PostgresCustomizationService {
           )
         ).rows[0]?.count ?? null,
     );
+  }
+
+  /**
+   * LEARN-1 S1: the role guide's inputs for the release a request pinned --
+   * that release, its predecessor in the lineage (null for the first), and
+   * what the requester holds. The audience is read under the requester's own
+   * trusted context, never the service's.
+   */
+  async guideInputs(
+    actor: TrustedRequestContext,
+    releaseId: MintedUuid,
+  ): Promise<{
+    readonly release: ParsedRelease;
+    readonly predecessor: ParsedRelease | null;
+    readonly audience: GuideAudience;
+  }> {
+    const context = await this.#context(actor);
+    const audience = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      actor,
+      (client) => readGuideAudience(client, actor),
+    );
+    const release = await this.#loadRelease(context, releaseId);
+    const parsed = this.#checkedIn();
+    const index = parsed.applications.findIndex(
+      (entry) => entry.compiled.releaseRoot === release.compiled.releaseRoot,
+    );
+    if (index >= 0)
+      return {
+        release,
+        predecessor: index > 0 ? parsed.applications[index - 1]! : null,
+        audience,
+      };
+    const lineage = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) => readCustomizationLineage(client, { ...context, releaseId }),
+    ).catch((error: unknown) => {
+      if (error instanceof CustomizationLineageError) return [];
+      throw error;
+    });
+    const previous = lineage[1]?.release_id;
+    return {
+      release,
+      predecessor: previous ? await this.#loadRelease(context, previous) : null,
+      audience,
+    };
   }
 
   async status(actor?: TrustedRequestContext): Promise<CustomizationStatus> {
@@ -2529,6 +2630,12 @@ export class PostgresCustomizationService {
       assertAgentOperationsPlannable(candidate);
       const live = await this.#loadRelease(context, active.releaseId);
       assertActivationLineageKept(live, candidate);
+      await assertNoStoredStructureCycle(
+        this.connection.runtimePool,
+        context,
+        live,
+        candidate,
+      );
       if (approved.transition_plan_digest !== null) {
         const generation = await admin.query<{
           generation_id: string;
@@ -3009,12 +3116,25 @@ export class PostgresCustomizationService {
   }
 
   /** Read the immutable package and artifacts for an exact, scoped release. */
+  /**
+   * The checked-in lineage, parsed once per service (LEARN-1 S2 review item
+   * 8): the same release objects every request, so the guide's definition
+   * cache (keyed by the definition bytes) hits instead of re-parsing.
+   */
+  #checkedInLineage: ReturnType<typeof parseCompiledApplication> | undefined;
+  #checkedIn(): ReturnType<typeof parseCompiledApplication> {
+    this.#checkedInLineage ??= parseCompiledApplication(
+      this.options.compiledApplication,
+    );
+    return this.#checkedInLineage;
+  }
+
   async #loadRelease(
     context: TrustedRequestContext,
     releaseId: MintedUuid,
   ): Promise<ParsedRelease> {
     const root = await this.#root(context, releaseId);
-    const parsed = parseCompiledApplication(this.options.compiledApplication);
+    const parsed = this.#checkedIn();
     const checkedIn = [parsed.bootstrap, ...parsed.applications].find(
       (release) => release.compiled.releaseRoot === root,
     );
@@ -3875,6 +3995,8 @@ export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'CUSTOMIZE_BOOKING_SLOT_CONFLICT',
   // BOM-1: a fill naming a field, link or state its offer lacks.
   'CUSTOMIZE_LINE_FILL_INVALID',
+  // BOM-3a: a structure naming a link or field the record type lacks.
+  'CUSTOMIZE_STRUCTURE_INVALID',
 ] satisfies readonly PatchRefusalCode[]);
 
 export function classifyDraftOutcome(

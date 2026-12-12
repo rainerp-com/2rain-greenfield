@@ -1,0 +1,14 @@
+{
+  "packet": "X5-DOCGEN-3",
+  "rationale": {
+    "unobserved": "X5-DOCGEN-3a adds perLine to the create target of documentGenerations (one target record per live line of a source line table). No first-party sample declares one; the Customize member, the shared binder (test/unit/docgen-customize.test.ts) and the docgen Raise PostgreSQL file (test/postgres/docgen-raise.test.ts) exercise it on a tenant-built inspection and work ticket. X5-DOCGEN-3b adds generationTarget on a first-party create operation (the purchase order's, in the first-party release) and, on a Raise into it, an absent backLinkRelationId and stampFieldIds; the binder and compiler (test/unit/docgen-customize.test.ts) and the same PostgreSQL file exercise them on a material request raising a purchase order."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].target.backLinkRelationId.$presence",
+    "authoredLanguage:$.documentGenerations[].target.perLine.$presence",
+    "authoredLanguage:$.documentGenerations[].target.stampFieldIds.$presence",
+    "authoredLanguage:$.operations[].generationTarget.$presence",
+    "authoredLanguage:$.operations[].generationTarget.lines.$presence",
+    "authoredLanguage:$.operations[].generationTarget.stamp.$presence"
+  ]
+}

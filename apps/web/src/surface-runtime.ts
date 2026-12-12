@@ -164,6 +164,19 @@ import {
   ExactSetHoldInput,
 } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import { escapeHtml, shortIdentity } from './html.js';
+import type {
+  GuideDocument,
+  GuideStep,
+  GuideTask,
+  RoleGuideOutcome,
+} from '../../../packages/customization/src/learn-guide.js';
+import { ROLE_GUIDE_HREF, type RoleGuidePage } from './role-guide.js';
+import {
+  guideTourEndHref,
+  guideTourHref,
+  opensRecord,
+  type GuideTourState,
+} from './guide-tour.js';
 import {
   operationMessageRef,
   queryMessageCode,
@@ -2589,6 +2602,10 @@ async function submitSurfaceRuntimeIntentInContext(
         'lineFill.stalePreview': 'The records changed. Review the lines again.',
         'lineFill.targetNotEmpty':
           'This fill already has live lines on the record.',
+        'lineFill.sourceAlreadyFilled':
+          'These lines were already added from this source. Remove them first, or add again after the source changes.',
+        'lineFill.unknownSourceFilled':
+          'This record has lines from an earlier fill that did not record its source. Remove the lines that fill added first.',
         'lineFill.stateRefused':
           'The record is no longer in an editable state.',
         'lineFill.roundsToZero': 'A nonzero quantity would round to zero.',
@@ -3445,7 +3462,7 @@ async function recordPopupButtons(
   const buttons = offered
     .map(
       ({ revision }) =>
-        `<form method="post" action="${escapeHtml(url)}"><input type="hidden" name="compositionAction" value="${escapeHtml(revision.actionId)}"><button class="secondary-action">${escapeHtml(revision.label.text)}</button></form>`,
+        `<form method="post" action="${escapeHtml(url)}"><input type="hidden" name="compositionAction" value="${escapeHtml(revision.actionId)}"><button class="secondary-action" data-action-id="${escapeHtml(revision.actionId)}">${escapeHtml(revision.label.text)}</button></form>`,
     )
     .join('');
   return buttons
@@ -3659,7 +3676,7 @@ function renderSelectedSurface(
     selected.composition?.presentation?.task?.mode === 'nativeDialog' ||
     !!selected.popupActions;
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}
-    <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}">
+    <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}">
       ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
     </div>`;
   // The one hash-pinned script also enhances draft-editor reference controls and
@@ -5358,7 +5375,7 @@ function navigationLink(
       // never guesses a parameter id when the pinned artifact is malformed.
     }
   }
-  return `<a href="/?${parameters.toString()}"${current ? ' aria-current="page"' : ''}><span class="nav-icon" aria-hidden="true">${navigationIcon(surface)}</span><span>${escapeHtml(label)}</span><span class="nav-arrow" aria-hidden="true">›</span></a>`;
+  return `<a href="/?${parameters.toString()}"${current ? ' aria-current="page"' : ''} data-nav-id="${escapeHtml(surface.surfaceId)}"><span class="nav-icon" aria-hidden="true">${navigationIcon(surface)}</span><span>${escapeHtml(label)}</span><span class="nav-arrow" aria-hidden="true">›</span></a>`;
 }
 
 function renderWorkspaceContextBar(context: WorkspaceContextBar): string {
@@ -6926,3 +6943,222 @@ export function renderSignaturesSection(
 
 /** TIME-CLOCK §6.4: the top-bar indicator, delegated to the composition interpreter. */
 export { withTimeClockIndicator } from './surface-composition.js';
+
+/** LEARN-1 S1: the role guide page at `/?guide` and `/?guide=<roleKey>` (see role-guide.ts). */
+export function renderRoleGuidePage(
+  outcome: RoleGuideOutcome,
+  stylesheetHref = '',
+): RoleGuidePage {
+  const roles = guideRoleList(outcome.roles);
+  if (outcome.kind === 'list')
+    return guidePage(
+      'Guides',
+      guideHeading('Guides for your roles') +
+        (outcome.roles.length
+          ? `<p>Pick a role to see what it can do in this app.</p>${roles}`
+          : '<p role="status">There is no guide you can open: you hold no role in this app yet.</p>'),
+      stylesheetHref,
+    );
+  if (outcome.kind === 'refused')
+    return guidePage(
+      'Guide unavailable',
+      guideHeading('Guide unavailable') +
+        `<p role="alert">You can open the guide of a role you hold, or of a role whose access you already have.</p>${roles}`,
+      stylesheetHref,
+      403,
+    );
+  const document = outcome.guide.document;
+  return guidePage(
+    `${document.role.label} guide`,
+    guideHeading(`${document.role.label} guide`) +
+      (outcome.pendingRoleUpdate
+        ? '<p role="status" data-guide-pending-role>Your access to this role is pending an update: an owner must confirm the new version before these steps match what you can do.</p>'
+        : '') +
+      '<p>This guide is built from the app your company runs today. It lists only what this role can see and do. Your company memberships decide where the role applies, not what it can do.</p>' +
+      guideChanges(document) +
+      guidePlaces(document) +
+      guideRecordTypes(document) +
+      guideTasks(document) +
+      `<footer class="guide-footer"><p>Release <code>${escapeHtml(document.releaseRoot.slice(0, 12))}</code> · role version <code>${escapeHtml(document.role.version)}</code> · guide digest <code data-guide-digest>${escapeHtml(outcome.guide.digest)}</code></p>${roles}</footer>`,
+    stylesheetHref,
+    200,
+    `data-guide-role="${escapeHtml(document.role.roleKey)}"`,
+  );
+}
+
+function guideChanges(document: GuideDocument): string {
+  const body = document.changes.firstRelease
+    ? '<p>This is the first release.</p>'
+    : document.changes.lines.length
+      ? guideList(document.changes.lines)
+      : '<p>Nothing this role uses changed in this release.</p>';
+  return guideSection(
+    'guide-changes',
+    'What changed since the last release',
+    body,
+  );
+}
+
+function guidePlaces(document: GuideDocument): string {
+  if (!document.places.length)
+    return guideSection(
+      'guide-places',
+      'Where things are',
+      '<p>This role has no lists or task screens of its own.</p>',
+    );
+  const groups = new Map<string, string[]>();
+  for (const place of document.places)
+    groups.set(place.moduleLabel, [
+      ...(groups.get(place.moduleLabel) ?? []),
+      `<li data-guide-surface="${escapeHtml(place.surfaceId)}">${escapeHtml(place.label)}</li>`,
+    ]);
+  return guideSection(
+    'guide-places',
+    'Where things are',
+    [...groups]
+      .map(
+        ([module, items]) =>
+          `<h3>${escapeHtml(module)}</h3><ul>${items.join('')}</ul>`,
+      )
+      .join(''),
+  );
+}
+
+function guideRecordTypes(document: GuideDocument): string {
+  const titles = new Map(document.tasks.map((task) => [task.taskId, task]));
+  return guideSection(
+    'guide-records',
+    'Records you work with',
+    document.recordTypes
+      .map(
+        (record) =>
+          `<article data-guide-record="${escapeHtml(record.entityId)}"><h3>${escapeHtml(record.label)}</h3>` +
+          (record.lifecycle
+            ? `<p>Moves through: ${escapeHtml(record.lifecycle)}.</p>`
+            : '') +
+          (record.fields.length
+            ? `<p>Fields: ${record.fields
+                .map(
+                  (field) =>
+                    escapeHtml(field.label) +
+                    (field.required ? ' (required)' : '') +
+                    (field.classified
+                      ? ' (values may be hidden from you)'
+                      : ''),
+                )
+                .join(', ')}.</p>`
+            : '') +
+          (record.taskIds.length
+            ? `<p>You can: ${record.taskIds
+                .map((id) => {
+                  const task = titles.get(id);
+                  return task
+                    ? `<a href="#${escapeHtml(guideAnchorOf(id))}">${escapeHtml(task.title)}</a>`
+                    : '';
+                })
+                .join(', ')}.</p>`
+            : '<p>You can look these up; you cannot change them.</p>') +
+          '</article>',
+      )
+      .join('') || '<p>This role reads no records.</p>',
+  );
+}
+
+function guideTasks(document: GuideDocument): string {
+  return guideSection(
+    'guide-tasks',
+    'Step by step',
+    document.tasks
+      .map(
+        (task) =>
+          `<article id="${escapeHtml(guideAnchorOf(task.taskId))}" data-guide-task="${escapeHtml(task.taskId)}"><h3>${escapeHtml(task.title)}</h3><p><a class="secondary-action" data-guide-show-me href="${escapeHtml(guideTourHref({ roleKey: document.role.roleKey, taskId: task.taskId, step: 0 }))}">Show me</a></p><ol>${task.steps
+            .map(
+              (step) =>
+                `<li data-guide-step="${escapeHtml(step.stepId)}">${escapeHtml(step.text)}</li>`,
+            )
+            .join('')}</ol></article>`,
+      )
+      .join('') || '<p>This role has no actions to take.</p>',
+  );
+}
+
+function guideRoleList(
+  roles: readonly { roleKey: string; label: string }[],
+): string {
+  return roles.length
+    ? `<nav aria-label="Role guides"><ul>${roles
+        .map(
+          (role) =>
+            `<li><a href="${ROLE_GUIDE_HREF}=${encodeURIComponent(role.roleKey)}">${escapeHtml(role.label)}</a></li>`,
+        )
+        .join('')}</ul></nav>`
+    : '';
+}
+
+function guideAnchorOf(taskId: string): string {
+  return `task-${taskId.replaceAll(/[^A-Za-z0-9_-]/gu, '-')}`;
+}
+
+function guideSection(name: string, title: string, body: string): string {
+  return `<section class="guide-section" data-${name}><h2>${escapeHtml(title)}</h2>${body}</section>`;
+}
+
+function guideList(lines: readonly string[]): string {
+  return `<ul>${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>`;
+}
+
+function guideHeading(title: string): string {
+  return `<header class="surface-heading"><a class="secondary-action" href="/">Back to the application</a><div><h1>${escapeHtml(title)}</h1></div></header>`;
+}
+
+function guidePage(
+  title: string,
+  body: string,
+  stylesheetHref: string,
+  statusCode = 200,
+  attributes = '',
+): RoleGuidePage {
+  const stylesheet = stylesheetHref
+    ? `<link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${escapeHtml(stylesheetHref)}">`
+    : '';
+  return Object.freeze({
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · 2rain</title>${stylesheet}</head><body class="standalone guide-page"><main data-role-guide ${attributes}>${body}</main></body></html>`,
+    statusCode,
+  });
+}
+
+/** LEARN-1 S2: the guided-tour banner (see guide-tour.ts). */
+function guideTourAnchorOf(
+  step: GuideStep,
+): { kind: string; value: string } | null {
+  const { anchor } = step;
+  // On the record page the whole page is the target; on the list it is not
+  // there yet, and the banner says to open one.
+  if (opensRecord(step) && anchor.surfaceId)
+    return { kind: 'surface', value: anchor.surfaceId };
+  if (step.kind === 'open' && anchor.surfaceId)
+    return { kind: 'nav', value: anchor.surfaceId };
+  if (anchor.fieldId) return { kind: 'field', value: anchor.fieldId };
+  if (anchor.operationId) return { kind: 'action', value: anchor.operationId };
+  if (anchor.surfaceId) return { kind: 'surface', value: anchor.surfaceId };
+  return null;
+}
+
+/** The banner a shell page carries while a tour is on. */
+export function renderGuideTourBanner(
+  task: GuideTask,
+  state: GuideTourState,
+  here: string,
+): string {
+  const step = task.steps[state.step]!;
+  const anchor = guideTourAnchorOf(step);
+  const back =
+    state.step > 0
+      ? `<a class="secondary-action" href="${escapeHtml(guideTourHref({ ...state, step: state.step - 1 }, here))}">Back</a>`
+      : '';
+  const next =
+    state.step + 1 < task.steps.length
+      ? `<a class="primary-action" href="${escapeHtml(guideTourHref({ ...state, step: state.step + 1 }, here))}">Next step</a>`
+      : `<a class="primary-action" href="${escapeHtml(guideTourEndHref(state.roleKey))}">Finish</a>`;
+  return `<aside class="guide-tour" aria-label="Guided tour" data-guide-tour data-guide-tour-step="${escapeHtml(step.stepId)}"${anchor ? ` data-guide-tour-anchor="${anchor.kind}" data-guide-tour-target="${escapeHtml(anchor.value)}"` : ''}><p><strong>${escapeHtml(task.title)}</strong> · step ${state.step + 1} of ${task.steps.length}</p><p data-guide-tour-text>${escapeHtml(step.text)}</p><p data-guide-tour-missing hidden>${opensRecord(step) ? 'Open one from the list, and the tour follows you.' : 'This is not on this screen. Open the screen the step names, and the tour follows you.'}</p><p>The tour only points; it never presses anything for you.</p><nav>${back}${next}<a class="secondary-action" href="${escapeHtml(guideTourEndHref(state.roleKey))}" data-guide-tour-end>End tour</a></nav></aside>`;
+}

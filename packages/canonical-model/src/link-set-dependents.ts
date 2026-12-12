@@ -144,6 +144,16 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'never',
     reason: 'the line structure a generation writes (X5 generation)',
   },
+  // X5-DOCGEN-3: the per-line table a Raise reads, and the line table a
+  // first-party module admits a Raise to write.
+  'documentGenerations[].target.perLine.relationId': {
+    class: 'never',
+    reason: 'the line structure a per-line Raise reads (X5-DOCGEN-3a)',
+  },
+  'operations[].generationTarget.lines.relation': {
+    class: 'never',
+    reason: 'the line table a module admits a Raise to write (X5-DOCGEN-3b)',
+  },
   'documentGenerations[].target.header[].from': {
     class: 'emit',
     reason:

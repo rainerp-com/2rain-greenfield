@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "packet": "RB-1",
+  "entries": [
+    {
+      "name": "rb1-row-total-own-grouping-set",
+      "claim": "A pivot row total is the reader's own figure for the row's grouping set; the runtime never adds cells (a distinct count across columns would double).",
+      "file": "packages/runtime/src/report-pivot-page.ts",
+      "original": "  const grid = pivot.byColumn ? pivot.rowTotals : snapshot.groups;",
+      "replacement": "  const grid = pivot.byColumn ? pivot.rowTotals.map((r) => ({ ...r, cells: r.cells.map((c, m) => ({ ...c, value: String(pivot.columnKeys.reduce((n, k) => n + Number(at.get(id(r.partition, [...r.keys, k]))?.cells[m]?.value ?? 0), 0)) })) })) : snapshot.groups;",
+      "test": {
+        "files": ["test/unit/report-pivot.test.ts"],
+        "namePattern": "^RB\\-1:\\ a\\ pivot\\ page\\ is\\ cut\\ by\\ grid\\ row;\\ each\\ row\\ carries\\ its\\ own\\ total,\\ read\\ for\\ its\\ grouping\\ set$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-pivot.test.ts",
+          "name": "RB-1: a pivot page is cut by grid row; each row carries its own total, read for its grouping set",
+          "expected": "added up from its cells"
+        }
+      ]
+    },
+    {
+      "name": "rb1-subtotal-currency-partition",
+      "claim": "A subtotal never merges currency partitions: every grouping set groups by the partition.",
+      "file": "packages/postgres-provider/src/grouped-report-v2.ts",
+      "original": "            '(' + ['part', ...l.positions.map((p) => 'd' + p)].join(',') + ')',",
+      "replacement": "            '(' + [...(l.level === 'subtotals' ? [] : ['part']), ...l.positions.map((p) => 'd' + p)].join(',') + ')',",
+      "test": {
+        "files": ["test/postgres/report-pivot-provider.test.ts"],
+        "namePattern": "^RB\\-1:\\ the\\ v4\\ pivot\\ reads\\ every\\ level\\ for\\ its\\ own\\ grouping\\ set,\\ per\\ currency\\ and\\ company,\\ exactly\\ as\\ the\\ reference$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-pivot-provider.test.ts",
+          "name": "RB-1: the v4 pivot reads every level for its own grouping set, per currency and company, exactly as the reference",
+          "expected": "the provider pivot differs from the reference pivot: levels"
+        }
+      ]
+    },
+    {
+      "name": "rb1-ceiling-counts-grid-rows",
+      "claim": "The 500 ceiling counts pivot grid rows (ADR-0089 R6, amendment 6), never cells: a pivot at the ceiling in rows is served, one row over says narrow.",
+      "file": "packages/postgres-provider/src/grouped-report-v2.ts",
+      "original": "    if (pivotGridRows(finished).length > limits.groups)",
+      "replacement": "    if (finished.groups.length > limits.groups)",
+      "test": {
+        "files": ["test/postgres/report-pivot-provider.test.ts"],
+        "namePattern": "^RB\\-1:\\ the\\ v4\\ pivot\\ reads\\ every\\ level\\ for\\ its\\ own\\ grouping\\ set,\\ per\\ currency\\ and\\ company,\\ exactly\\ as\\ the\\ reference$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-pivot-provider.test.ts",
+          "name": "RB-1: the v4 pivot reads every level for its own grouping set, per currency and company, exactly as the reference",
+          "expected": "the ceiling counted cells"
+        }
+      ]
+    },
+    {
+      "name": "rb1-pivot-company-scope",
+      "claim": "A pivot reads only the working company's rows (another company's sentinel never enters a cell, a row total or a subtotal).",
+      "file": "packages/postgres-provider/src/grouped-report-v2.ts",
+      "original": "    conditions.push(`g.legal_entity_id=${param(company)}::uuid`);",
+      "replacement": "    conditions.push(`(g.legal_entity_id=${param(company)}::uuid OR TRUE)`);",
+      "test": {
+        "files": ["test/postgres/report-pivot-provider.test.ts"],
+        "namePattern": "^RB\\-1:\\ the\\ v4\\ pivot\\ reads\\ every\\ level\\ for\\ its\\ own\\ grouping\\ set,\\ per\\ currency\\ and\\ company,\\ exactly\\ as\\ the\\ reference$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-pivot-provider.test.ts",
+          "name": "RB-1: the v4 pivot reads every level for its own grouping set, per currency and company, exactly as the reference",
+          "expected": "the provider pivot differs from the reference pivot"
+        }
+      ]
+    },
+    {
+      "name": "rb1-v4-reader-floor",
+      "claim": "A release carrying a v4 report requires the pivot reader rung; an older binary refuses it instead of misreading the body.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "      surfaces.some((s) => s.report?.body.version === 'grouped-report/v4')\n        ? REPORT_PIVOT_SURFACE_READER",
+      "replacement": "      surfaces.some((s) => s.report?.body.version === 'grouped-report/v4')\n        ? REPORT_LINK_GROUP_SURFACE_READER",
+      "test": {
+        "files": ["test/postgres/report-admission.test.ts"],
+        "namePattern": "^release\\ admission\\ refuses\\ an\\ analysed\\ report\\ or\\ a\\ named\\ measure\\ whose\\ release\\ understates\\ its\\ reader\\ floor$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-admission.test.ts",
+          "name": "release admission refuses an analysed report or a named measure whose release understates its reader floor",
+          "expected": "the compiled surface floor is not the reader rung"
+        }
+      ]
+    },
+    {
+      "name": "rb1-v4-company-master-link",
+      "claim": "A v4 report grouped by a link to the company master resolves only the working company's master row: another company's id and name never reach a group.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "                      linkGroupsBody(report.revision.body) &&",
+      "replacement": "                      report.revision.body.version === 'grouped-report/v3' &&",
+      "test": {
+        "files": ["test/postgres/link-grouped-views.test.ts"],
+        "namePattern": "^link\\ grouping\\ uses\\ scoped\\ target\\ reads\\ and\\ requires\\ the\\ new\\ Map\\ and\\ report\\ readers$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-grouped-views.test.ts",
+          "name": "link grouping uses scoped target reads and requires the new Map and report readers",
+          "expected": "a v4 pivot resolved another company’s master row"
+        }
+      ]
+    },
+    {
+      "name": "rb1-v4-axis-keeps-link-required",
+      "claim": "A column axis reached through a link keeps that link required: a viewer who cannot read the link's target gets no report, never one built on a withheld link.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "          ...reportColumnAxes(body),",
+      "replacement": "          ...(reportColumnAxes(body) && []),",
+      "test": {
+        "files": ["test/postgres/link-grouped-views.test.ts"],
+        "namePattern": "^link\\ grouping\\ uses\\ scoped\\ target\\ reads\\ and\\ requires\\ the\\ new\\ Map\\ and\\ report\\ readers$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-grouped-views.test.ts",
+          "name": "link grouping uses scoped target reads and requires the new Map and report readers",
+          "expected": "an axis through a hidden link was served"
+        }
+      ]
+    },
+    {
+      "name": "rb1-v4-reader-floor-overstated",
+      "claim": "Admission refuses a release that claims the pivot reader rung without carrying a v4 report (the floor agrees both ways).",
+      "file": "packages/postgres-provider/src/release-repository.ts",
+      "original": "      : surfaceFloor === REPORT_PIVOT_SURFACE_READER",
+      "replacement": "      : false",
+      "test": {
+        "files": ["test/postgres/report-admission.test.ts"],
+        "namePattern": "^release\\ admission\\ refuses\\ an\\ analysed\\ report\\ or\\ a\\ named\\ measure\\ whose\\ release\\ understates\\ its\\ reader\\ floor$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-admission.test.ts",
+          "name": "release admission refuses an analysed report or a named measure whose release understates its reader floor",
+          "expected": "a release without a pivot report claimed the pivot reader rung"
+        }
+      ]
+    },
+    {
+      "name": "rb1-i0-report-read-only",
+      "claim": "I0: a report run refuses a snapshot that is not READ ONLY (executeGrouped checks transaction_read_only), so a report path cannot write a ledger, stock or booking row.",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "          : 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY',",
+      "replacement": "          : 'BEGIN ISOLATION LEVEL REPEATABLE READ',",
+      "test": {
+        "files": ["test/postgres/link-grouped-views.test.ts"],
+        "namePattern": "^link\\ grouping\\ uses\\ scoped\\ target\\ reads\\ and\\ requires\\ the\\ new\\ Map\\ and\\ report\\ readers$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/link-grouped-views.test.ts",
+          "name": "link grouping uses scoped target reads and requires the new Map and report readers",
+          "expected": "I0: its snapshot must be read-only"
+        }
+      ]
+    },
+    {
+      "name": "rb1-i0-staff-snapshot-sealed",
+      "claim": "I0: a signed-in staff session's read snapshot (the one a manager's report run reads in) is sealed READ ONLY after session verification.",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "        await client.query('SET TRANSACTION READ ONLY');",
+      "replacement": "        await client.query('SELECT 1');",
+      "test": {
+        "files": ["test/postgres/staff-signin.test.ts"],
+        "namePattern": "^staff\\ sessions\\ derive\\ one\\ live\\ scoped\\ principal\\ at\\ entry\\ and\\ again\\ at\\ the\\ protected\\ write$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-signin.test.ts",
+          "name": "staff sessions derive one live scoped principal at entry and again at the protected write",
+          "expected": "a staff read snapshot is writable"
+        }
+      ]
+    }
+  ]
+}

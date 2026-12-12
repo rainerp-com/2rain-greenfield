@@ -1,4 +1,7 @@
-import { CanonicalIdSchema } from '@north-star/canonical-model';
+import {
+  CanonicalIdSchema,
+  TAX_CODE_PATTERN,
+} from '@north-star/canonical-model';
 import { z } from 'zod';
 
 /**
@@ -16,8 +19,9 @@ import { z } from 'zod';
  */
 const id = CanonicalIdSchema;
 const map = z.array(z.strictObject({ from: id, to: id })).max(24);
+// A catalog tax code (`TEST-GST`), never an ID: the X1 grammar.
 const tax = z.union([
-  z.strictObject({ code: id }),
+  z.strictObject({ code: z.string().regex(TAX_CODE_PATTERN) }),
   z.strictObject({ fieldId: id }),
 ]);
 const role = z.union([
@@ -42,6 +46,8 @@ const lineSource = z.discriminatedUnion('kind', [
     role: role.optional(),
     taxCode: tax.optional(),
     copy: map.optional(),
+    /** A7: refuse line edits while billed (`notOnInvoice`) or issued. */
+    lock: z.enum(['notOnInvoice', 'notIssued']).optional(),
   }),
 ]);
 
@@ -65,9 +71,15 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
     z.strictObject({
       kind: z.literal('create'),
       entity: id,
-      backLink: id,
+      /** Required on a tenant target; X5-DOCGEN-3b: optional on a built-in one. */
+      backLink: id.optional(),
       header: map,
       lines: z.strictObject({ from: id, to: id, map: map.min(1) }).optional(),
+      /**
+       * X5-DOCGEN-3a: one record per live line of this source line table;
+       * the header map may then copy the line's fields and links.
+       */
+      perLine: z.strictObject({ relation: id }).optional(),
       repeat: z.enum(['once', 'eachPress']).default('once'),
     }),
     z.strictObject({

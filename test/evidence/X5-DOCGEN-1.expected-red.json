@@ -25,33 +25,11 @@
       ]
     },
     {
-      "name": "docgen1-once-dropped",
-      "claim": "D1 (repeated record): repeat once refuses while a live target links back; without the check a second press creates a second repair order.",
-      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
-      "original": "          if (found.rows.length > 0)\n",
-      "replacement": "          if (found.rows.length > 1)\n",
-      "test": {
-        "files": ["test/postgres/docgen-raise.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/docgen-raise.test.ts",
-          "name": "D1: a second press names the repair order it made and creates nothing",
-          "expected": "a second press must refuse while the repair order links back"
-        },
-        {
-          "file": "test/postgres/docgen-raise.test.ts",
-          "name": "P1: more presses than the runtime pool holds, on one inspection and on many, all finish; one repair order per inspection",
-          "expected": "one of the presses on the same inspection makes the repair order"
-        }
-      ]
-    },
-    {
       "name": "docgen1-company-from-scope",
       "claim": "D2 (crossed company): the target is created in the source's STORED company. Taking the request's default company instead makes company B's press fail: the back link to a company B inspection is refused in company A by the create's own relation fence, so no wrong-company repair order is written (D2 then cannot pass).",
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
-      "original": "        legalEntityId: company,\n",
-      "replacement": "        legalEntityId: '74000000-0000-4000-8000-000000000001',\n",
+      "original": "        return { recordId, legalEntityId: company, values, relations };\n",
+      "replacement": "        return { recordId, legalEntityId: '74000000-0000-4000-8000-000000000001', values, relations };\n",
       "test": {
         "files": ["test/postgres/docgen-raise.test.ts"]
       },
@@ -60,6 +38,16 @@
           "file": "test/postgres/docgen-raise.test.ts",
           "name": "D2: an inspection stored in company B raises its repair order in company B, from a screen that sees both",
           "expected": "relation target was not found"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a I4: an inspection stored in company B raises its tickets in company B",
+          "expected": "the company B press raises its tickets|each ticket's company is the inspection's stored company"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3b I4: a request stored in company B raises its purchase order in company B",
+          "expected": "the purchase order's company is the request's stored company"
         }
       ]
     },
@@ -77,6 +65,16 @@
           "file": "test/postgres/docgen-raise.test.ts",
           "name": "D3: the generation grant without the inspection's read grant is refused; with it the press runs",
           "expected": "nothing is raised without the inspection read grant"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a permissions: the ticket button's grant without the inspection read grant is refused",
+          "expected": "no ticket is raised without the inspection read grant"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "C4: the generation grant decides at runtime: the target's create grant alone is refused, the generation grant alone may press",
+          "expected": "current policy denied query"
         }
       ]
     },
@@ -157,24 +155,6 @@
       ]
     },
     {
-      "name": "docgen1-bill-accepted",
-      "claim": "Refusal S36b: the bill target is refused by name until slice 2.",
-      "file": "packages/customization/src/apply/document-generation.ts",
-      "original": "  if (patch.target.kind !== 'create') return invalid(BILL_NOT_YET);\n",
-      "replacement": "  if (patch.target.kind === ('none' as string)) return invalid(BILL_NOT_YET);\n",
-      "test": {
-        "files": ["test/unit/docgen-customize.test.ts"],
-        "namePattern": "^D11: each refusal"
-      },
-      "kills": [
-        {
-          "file": "test/unit/docgen-customize.test.ts",
-          "name": "D11: each refusal in its plain sentence",
-          "expected": "the bill target \\(S36b, slice 2\\)"
-        }
-      ]
-    },
-    {
       "name": "docgen1-lock-dropped",
       "claim": "C1/P1 (repeated record): the generation key is a transaction lock taken inside the create; without it concurrent presses on one inspection each create a repair order.",
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
@@ -187,7 +167,17 @@
         {
           "file": "test/postgres/docgen-raise.test.ts",
           "name": "P1: more presses than the runtime pool holds, on one inspection and on many, all finish; one repair order per inspection",
-          "expected": "one of the presses on the same inspection makes the repair order"
+          "expected": "docgen\\.alreadyRaised|one of the presses on the same inspection makes the repair order"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a I1: two presses at once raise one set",
+          "expected": "the presses never reached the key"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3a I2: a finding edited or archived between the plan and the key refuses the press and commits nothing",
+          "expected": "the presses never reached the key"
         }
       ]
     },
@@ -246,8 +236,8 @@
       "name": "docgen1-each-press-as-once",
       "claim": "C3 (refused press): repeat eachPress raises a record on every press; checking \"already raised\" for it refuses the second.",
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
-      "original": "          if (target.repeat !== 'once') return;\n",
-      "replacement": "          if (target.repeat === ('never' as string)) return;\n",
+      "original": "        if (!once) return;\n",
+      "replacement": "        if (String(once) === 'never') return;\n",
       "test": {
         "files": ["test/postgres/docgen-raise.test.ts"]
       },
@@ -273,23 +263,33 @@
           "file": "test/postgres/docgen-raise.test.ts",
           "name": "C4: the generation grant decides at runtime: the target's create grant alone is refused, the generation grant alone may press",
           "expected": "holding the repair order create grant without the generation grant is refused"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3b permissions: without the purchase order's own create grant, or its line create grant, the press is refused",
+          "expected": "without northstar.app:permission.purchase_order_create the press is refused"
+        },
+        {
+          "file": "test/postgres/docgen-raise.test.ts",
+          "name": "X5-DOCGEN-3b permissions: purchase order create held only in another company is refused in the source company",
+          "expected": "current policy denied operation"
         }
       ]
     },
     {
       "name": "docgen1-retry-not-replayed",
-      "claim": "P5: the raised record ID is derived from the press request key, so a retry replays the create receipt; a fresh ID per attempt makes the retry fail.",
+      "claim": "P5: a press's record ID derives from (operation, request key), so a replayed press names the record its first run raised (since the X5-DOCGEN-3 fix round the receipt is bound to the press's own input, so a random ID no longer refuses the retry; it names the wrong record).",
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
-      "original": "      const recordId = pressRecordId(\n",
-      "replacement": "      const recordId = globalThis.crypto.randomUUID() || pressRecordId(\n",
+      "original": "              line: undefined,\n              recordId: pressRecordId(\n",
+      "replacement": "              line: undefined,\n              recordId: globalThis.crypto.randomUUID() || pressRecordId(\n",
       "test": {
         "files": ["test/postgres/docgen-raise.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/docgen-raise.test.ts",
-          "name": "P5: a retry of a made press replays its receipt, never a refusal",
-          "expected": "idempotency key is already bound to different canonical input"
+          "name": "X5-DOCGEN-3b P5: a retry of a made purchase order press replays its receipt, never a refusal",
+          "expected": "a replay names the purchase order its first press raised"
         }
       ]
     },

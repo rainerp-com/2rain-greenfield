@@ -857,8 +857,27 @@ export function validateSurfaceLists(
       const matched = (rows: {
         query: { targetId: string };
         match: string;
+        relation?: true | undefined;
       }) => {
         const source = read(rows.query.targetId);
+        // BOM-5: the rows' many-to-one link to the listed entity, compared
+        // as the listed record's identity.
+        if (rows.relation) {
+          const link = relations.get(rows.match);
+          if (
+            !link ||
+            link.lifecycle !== 'active' ||
+            link.ownership !== 'reference' ||
+            link.cardinality !== 'manyToOne' ||
+            link.sourceEntity.targetId !== source.sourceEntity.targetId ||
+            link.targetEntity.targetId !== query.sourceEntity.targetId
+          )
+            fail(
+              id,
+              "a figure's rows link to the listed record through a many-to-one relation of theirs",
+            );
+          return source;
+        }
         const match = fields.get(rows.match);
         // A record id is 36 characters; a shorter field could not hold one.
         if (
@@ -877,14 +896,28 @@ export function validateSurfaceLists(
       for (const sum of figures.sums) {
         const rows = matched(sum.rows);
         // `rows` adds a quantity, `related` related rows, `remaining` both.
+        // BOM-5: a settled number of the row's own takes the place of
+        // related rows in `remaining`.
         const quantity = sum.sum !== 'related';
-        const related = sum.sum !== 'rows';
+        const related = sum.sum !== 'rows' && sum.settled === undefined;
         if (
           (sum.rows.quantity !== undefined) !== quantity ||
-          (sum.related !== undefined) !== related
+          (sum.related !== undefined) !== related ||
+          (sum.settled !== undefined && sum.sum !== 'remaining')
         )
           fail(id, 'a figure names exactly the parts its sum adds up');
-        if (sum.rows.quantity !== undefined) decimal(rows, sum.rows.quantity);
+        // A tenant line's number may be whole (BOM-5); a first-party row's
+        // quantity stays an exact decimal.
+        const number = (fieldId: string) => {
+          if (
+            !sum.rows.relation ||
+            fields.get(fieldId)?.fieldType.kind !== 'integerFieldType' ||
+            !selects(rows, fieldId)
+          )
+            decimal(rows, fieldId);
+        };
+        if (sum.rows.quantity !== undefined) number(sum.rows.quantity);
+        if (sum.settled !== undefined) number(sum.settled);
         if (sum.within) parentOf(rows, sum.within);
         if (sum.related) {
           const pointing = read(sum.related.query.targetId);

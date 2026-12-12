@@ -18,10 +18,11 @@ import {
   reportColumnFor,
   type RegisteredReport,
 } from '../../../packages/canonical-model/src/declared-report.js';
-import type { GroupedRow } from '@north-star/canonical-model';
+import type { GroupedCell, GroupedRow } from '@north-star/canonical-model';
 import {
   displayGroupKey,
   partitionLabel,
+  type ReportPage,
   type ReportResult,
   reportHash,
   REPORT_READER_POLICY,
@@ -1786,7 +1787,9 @@ function renderCommandBar(context: SurfaceComponentContext): string {
     const admission = resolveFormAdmission(context, record);
     return slotPanel(
       context,
-      admission.status === 'admitted' ? renderFormActions(context, record) : '',
+      admission.status === 'admitted'
+        ? renderFormActions(context, record, admission.operation.operationId)
+        : '',
       'command-bar-slot',
     );
   }
@@ -1987,7 +1990,7 @@ function renderCapabilityCommand(
   // for the first time on a tree where transitions actually bind.
   // The button says what it does; no developer sentence beside it (LOOP-1).
   const explanation = '';
-  return `<form class="capability-command" method="post" action="${escapeHtml(surfaceHref(context.surface, record.recordId, record.archived, context))}" data-capability-id="${escapeHtml(operation.capabilityId ?? '')}" data-operation-id="${escapeHtml(operation.operationId)}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(record.recordId)}"><input type="hidden" name="expectedRevision" value="${record.revision}">${explanation}<button type="submit"${next ? ` aria-label="${escapeHtml(next.name)}"` : ''}>${escapeHtml(operation.label)}</button></form>`;
+  return `<form class="capability-command" method="post" action="${escapeHtml(surfaceHref(context.surface, record.recordId, record.archived, context))}" data-capability-id="${escapeHtml(operation.capabilityId ?? '')}" data-operation-id="${escapeHtml(operation.operationId)}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(record.recordId)}"><input type="hidden" name="expectedRevision" value="${record.revision}">${explanation}<button type="submit" data-action-id="${escapeHtml(operation.operationId)}"${next ? ` aria-label="${escapeHtml(next.name)}"` : ''}>${escapeHtml(operation.label)}</button></form>`;
 }
 
 function renderKeyFacts(context: SurfaceComponentContext): string {
@@ -2653,7 +2656,7 @@ function renderLifecycleForm(
     (binding) => binding.intent === intent,
   );
   return operation
-    ? `<form class="lifecycle-action" method="post" action="${escapeHtml(surfaceHref(context.surface, record.recordId, record.archived, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(record.recordId)}"><input type="hidden" name="expectedRevision" value="${record.revision}"><button class="secondary-action" type="submit">${escapeHtml(operation.label)}</button></form>`
+    ? `<form class="lifecycle-action" method="post" action="${escapeHtml(surfaceHref(context.surface, record.recordId, record.archived, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(record.recordId)}"><input type="hidden" name="expectedRevision" value="${record.revision}"><button class="secondary-action" type="submit" data-action-id="${escapeHtml(operation.operationId)}">${escapeHtml(operation.label)}</button></form>`
     : '';
 }
 
@@ -3089,6 +3092,8 @@ export const FORM_EMPTY_INTENT_PREFIX = 'empty:';
 function renderFormActions(
   context: SurfaceComponentContext,
   record: SemanticRecordDto | null,
+  /** LEARN-1 S2: the form's operation, the tour anchor of its Save. */
+  operationId?: string,
 ): string {
   const detail = record ? relatedSurface(context, 'record') : undefined;
   const list = relatedSurface(context, 'list');
@@ -3097,7 +3102,7 @@ function renderFormActions(
     : list
       ? surfaceHref(list, undefined, false, context)
       : undefined;
-  return `<div class="command-bar" aria-label="Record commands"><button type="submit" form="surface-record-form" class="primary-action" data-record-form-save>Save</button>${cancel ? `<a class="secondary-action" data-form-cancel href="${escapeHtml(cancel)}">Cancel</a>` : ''}<span class="command-bar__status" role="status" data-form-status></span></div>`;
+  return `<div class="command-bar" aria-label="Record commands"><button type="submit" form="surface-record-form" class="primary-action" data-record-form-save${operationId ? ` data-action-id="${escapeHtml(operationId)}"` : ''}>Save</button>${cancel ? `<a class="secondary-action" data-form-cancel href="${escapeHtml(cancel)}">Cancel</a>` : ''}<span class="command-bar__status" role="status" data-form-status></span></div>`;
 }
 
 interface RenderedFormFields {
@@ -4967,18 +4972,20 @@ export function groupedReportHtml(
       })
       .join('') +
     '</tr>';
-  const table =
-    '<table class="grouped-report-table"><caption>' +
-    escapeHtml(report.label) +
-    '</caption><thead><tr>' +
-    headings
-      .map((label) => '<th scope="col">' + escapeHtml(label) + '</th>')
-      .join('') +
-    '</tr></thead><tbody>' +
-    answer.groups.map((r) => row(r, false)).join('') +
-    '</tbody><tfoot>' +
-    answer.totals.map((r) => row(r, true)).join('') +
-    '</tfoot></table>';
+  const pivot = answer.pivot;
+  const table = pivot
+    ? renderPivotTable(report, { ...answer, pivot })
+    : '<table class="grouped-report-table"><caption>' +
+      escapeHtml(report.label) +
+      '</caption><thead><tr>' +
+      headings
+        .map((label) => '<th scope="col">' + escapeHtml(label) + '</th>')
+        .join('') +
+      '</tr></thead><tbody>' +
+      answer.groups.map((r) => row(r, false)).join('') +
+      '</tbody><tfoot>' +
+      answer.totals.map((r) => row(r, true)).join('') +
+      '</tfoot></table>';
   const next = new URLSearchParams(base);
   if (answer.next) next.set('after', answer.next);
   const csv = new URLSearchParams(base);
@@ -5282,5 +5289,155 @@ export function statementAccountActionsHtml(
     (links.length && !body ? '<ul>' + links.join('') + '</ul>' : '') +
     body +
     '</section>'
+  );
+}
+
+/** RB-1: a v4 page as one table. Each column of the axis shows every
+ * measure, then the row's own total; subtotal rows follow the last row of
+ * their first group on the page; the footer carries each column's total and
+ * the grand total, one row per currency (partitions never merge). */
+function renderPivotTable(
+  report: RegisteredReport,
+  answer: ReportPage & { pivot: NonNullable<ReportPage['pivot']> },
+) {
+  const { pivot } = answer;
+  const measures = effectiveMeasures(report);
+  const isMoney = report.columns.some((c) => c.currency);
+  const many = measures.length > 1;
+  const measureHeads = (prefix: string) =>
+    measures.map((m) => (many ? prefix + ' · ' + m.label : prefix));
+  const headings = [
+    ...answer.dimensionLabels,
+    ...(isMoney ? ['Currency'] : []),
+    ...pivot.columns.flatMap((c) => measureHeads(c.label)),
+    ...(pivot.columns.length
+      ? measureHeads('Total')
+      : measures.map((m) => m.label)),
+  ];
+  const value = (label: string, c: GroupedCell, i: number) => {
+    const m = measures[i]!;
+    const coverage =
+      c.recordsWithoutMeasure > 0 &&
+      m.operator.kind !== 'count' &&
+      m.operator.kind !== 'distinctTargets'
+        ? ' <small>' +
+          c.recordsWithoutMeasure +
+          (c.recordsWithoutMeasure === 1
+            ? ' record without '
+            : ' records without ') +
+          escapeHtml(m.label) +
+          '</small>'
+        : '';
+    return (
+      '<td data-label="' +
+      escapeHtml(label) +
+      '">' +
+      // Tagged absence (an empty min, max or average) is never zero.
+      escapeHtml(c.value ?? 'No value') +
+      (c.unitId ? ' ' + escapeHtml(c.unitId) : '') +
+      coverage +
+      '</td>'
+    );
+  };
+  const figures = (
+    columns: readonly (readonly GroupedCell[])[],
+    total: readonly GroupedCell[],
+  ) =>
+    columns
+      .map((cells, c) =>
+        cells
+          .map((cell, i) =>
+            value(measureHeads(pivot.columns[c]!.label)[i]!, cell, i),
+          )
+          .join(''),
+      )
+      .join('') +
+    total
+      .map((cell, i) =>
+        value(
+          pivot.columns.length ? measureHeads('Total')[i]! : measures[i]!.label,
+          cell,
+          i,
+        ),
+      )
+      .join('');
+  const keyCells = (r: GroupedRow, shown: number, first?: string) =>
+    answer.dimensionLabels
+      .map(
+        (label, i) =>
+          '<td data-label="' +
+          escapeHtml(label) +
+          '">' +
+          escapeHtml(
+            first !== undefined && i === 0
+              ? first
+              : i < shown
+                ? displayGroupKey(
+                    report,
+                    i,
+                    r.keys[i] ?? null,
+                    r.keyLabels?.[i],
+                  )
+                : '',
+          ) +
+          '</td>',
+      )
+      .join('') +
+    (isMoney
+      ? '<td data-label="Currency">' + escapeHtml(partitionLabel(r)) + '</td>'
+      : '');
+  const sameFirst = (a: GroupedRow, b: GroupedRow) =>
+    JSON.stringify([a.partition, a.keys[0]]) ===
+    JSON.stringify([b.partition, b.keys[0]]);
+  const body = answer.groups
+    .map((r, i) => {
+      const line =
+        '<tr>' +
+        keyCells(r, r.keys.length) +
+        figures(pivot.rows[i] ?? [], r.cells) +
+        '</tr>';
+      const next = answer.groups[i + 1];
+      if (next && sameFirst(r, next)) return line;
+      const sub = pivot.subtotals.find((s) => sameFirst(s, r));
+      return sub
+        ? line +
+            '<tr class="report-subtotal">' +
+            keyCells(
+              sub,
+              1,
+              displayGroupKey(
+                report,
+                0,
+                sub.keys[0] ?? null,
+                sub.keyLabels?.[0],
+              ) + ' subtotal',
+            ) +
+            figures(sub.columns, sub.cells) +
+            '</tr>'
+        : line;
+    })
+    .join('');
+  const foot = answer.totals
+    .map(
+      (t, i) =>
+        '<tr>' +
+        keyCells(t, 0, 'All groups') +
+        figures(pivot.columnTotals[i] ?? [], t.cells) +
+        '</tr>',
+    )
+    .join('');
+  return (
+    '<table class="grouped-report-table"><caption>' +
+    escapeHtml(report.label) +
+    (pivot.columnLabel ? ' · columns: ' + escapeHtml(pivot.columnLabel) : '') +
+    '</caption><thead><tr>' +
+    headings
+      .map((label) => '<th scope="col">' + escapeHtml(label) + '</th>')
+      .join('') +
+    '</tr></thead><tbody>' +
+    body +
+    '</tbody><tfoot>' +
+    foot +
+    '</tfoot></table>'
   );
 }

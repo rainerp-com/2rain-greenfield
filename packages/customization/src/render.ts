@@ -6,7 +6,12 @@ import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
 import { relationLabels } from './relation-labels.js';
 import type { DocumentGenerationDeclaration } from '@north-star/canonical-model';
-import { canonicalize, CONTEXT_OPERAND_IDS } from '@north-star/canonical-model';
+import {
+  canonicalize,
+  CONTEXT_OPERAND_IDS,
+  DOCGEN_PER_LINE_CAP,
+  itemFlowsOf,
+} from '@north-star/canonical-model';
 import {
   BOOKING_AVAILABILITY_CAPABILITY,
   type BookingOperationBinding,
@@ -497,6 +502,10 @@ export function renderReleaseDiff(input: {
   }
   // PARTS-FROM-STOCK slice 1: lines that take stock (declareLineStock).
   for (const sentence of lineStockSentences(from, to)) lines.push(sentence);
+  // BOM-3a: lines that can contain another list (declareStructure).
+  for (const sentence of structureSentences(from, to)) lines.push(sentence);
+  // BOM-5: lines that count toward stock planning (declareItemFlow).
+  for (const sentence of itemFlowSentences(from, to)) lines.push(sentence);
   // TIME-CLOCK slice 1: a time block (addTimeEntries) and the business's
   // time rules (setTimeClockRules), each on its own line.
   for (const sentence of timeClockChangeSentences(from, to))
@@ -2101,10 +2110,25 @@ function describeV2(
       ? `approved measure ${m.measureId} at contract ${m.contractDigest.slice(0, 12)}`
       : `${m.label} (${m.operator.kind}${'fieldId' in m.operator ? ' of ' + at(m.operator) : 'via' in m.operator ? ' of ' + m.operator.via.join(' › ') : ''})`,
   );
-  return `One row per ${body.source.grain === 'line' ? 'line of ' : ''}${label(body.source.entityId)}. Groups: ${dims.join(', ') || 'none'}. Measures: ${measures.join(', ')}. Joins: ${body.links.map((l) => `${l.via.join(' › ')} to ${label(l.entityId)}${l.required ? ' (required parent)' : ''}`).join(', ') || 'none'}. Filters: ${body.filters.map(at).join(', ') || 'none'}. Outputs: ${body.outputs.map((o) => o.kind).join(', ')}. Requires the source read, each joined record type's read and read access to each selected operand; a hidden linked record is grouped as Restricted. Ages and periods use the company business date captured once per run. CSV requires export authority. Access path: tenant, environment, ${body.source.scope === 'company' ? 'company, ' : ''}${body.filters
+  return `One row per ${body.source.grain === 'line' ? 'line of ' : ''}${label(body.source.entityId)}. Groups: ${dims.join(', ') || 'none'}.${pivotSentence(body, at)} Measures: ${measures.join(', ')}. Joins: ${body.links.map((l) => `${l.via.join(' › ')} to ${label(l.entityId)}${l.required ? ' (required parent)' : ''}`).join(', ') || 'none'}. Filters: ${body.filters.map(at).join(', ') || 'none'}. Outputs: ${body.outputs.map((o) => o.kind).join(', ')}. Requires the source read, each joined record type's read and read access to each selected operand; a hidden linked record is grouped as Restricted. Ages and periods use the company business date captured once per run. CSV requires export authority. Access path: tenant, environment, ${body.source.scope === 'company' ? 'company, ' : ''}${body.filters
     .filter((f) => f.kind === 'dateRange')
     .map((f) => f.fieldId + ', ')
     .join('')}record ID.`;
+}
+
+/** RB-1: a v4 body's column axis and subtotals, in words; empty before v4. */
+function pivotSentence(
+  body: LinkedReportBody,
+  at: (f: { fieldId: string; via?: readonly string[] | undefined }) => string,
+) {
+  if (body.version !== 'grouped-report/v4') return '';
+  const c = body.columns;
+  return (
+    (c
+      ? ` Columns: ${at(c)}${c.kind === 'calendar' ? ' by month inside the date range (at most 24)' : c.kind === 'age' ? ` age in ${c.bands.map((b) => b.label).join(', ')} (absent: ${c.absentLabel})` : ''}, with a total for each row and each column.`
+      : '') +
+    (body.subtotals ? ` Subtotals for each ${at(body.dimensions[0]!)}.` : '')
+  );
 }
 
 /** How a viewer operand reads in a change summary; never an identifier. */
@@ -2211,6 +2235,36 @@ function lineStockDraftOf(
 }
 
 /** One paragraph per newly declared "Lines take stock" (design §4.2). */
+/** One sentence per flow the release adds to the stock Lists (BOM-5). */
+function itemFlowSentences(from: DiffDefinition, to: DiffDefinition): string[] {
+  // A flow declared again, or joined by a new state, keeps its figure id:
+  // said as what it now counts.
+  const before = new Map(
+    itemFlowsOf(from).map((flow) => [flow.figureId, JSON.stringify(flow)]),
+  );
+  const label = (entityId: string) =>
+    String(
+      to.entities.find((entity) => entity.entityId === entityId)?.label ??
+        entityId,
+    );
+  return itemFlowsOf(to)
+    .filter((flow) => before.get(flow.figureId) !== JSON.stringify(flow))
+    .map((flow) => {
+      const parent = (to.relations ?? []).find(
+        (r) => r.relationId === flow.parentRelationId,
+      );
+      const record = label(String((parent?.targetEntity as Json).targetId));
+      const lines = label(String((parent?.sourceEntity as Json).targetId));
+      const states = (to.stateMachines ?? [])
+        .flatMap((machine) => (machine.states ?? []) as Json[])
+        .filter((state) => flow.states.includes(String(state.stateId)))
+        .map((state) => `“${String(state.label)}”`)
+        .join(', ');
+      const now = before.has(flow.figureId) ? 'now count' : 'count';
+      return `${lines} of "${record}" ${now} toward stock planning as ${flow.direction === 'demand' ? 'demand (Committed)' : 'supply (On order)'} on Stock by item and the Buying worklist while the ${record.toLowerCase()} is ${states}${flow.settledFieldId ? ', less what each line records as done' : ''}.`;
+    });
+}
+
 function lineStockSentences(
   from: DiffDefinition,
   to: DiffDefinition,
@@ -2247,6 +2301,37 @@ function lineStockSentences(
   }
   return out;
 }
+/** BOM-3a: one paragraph per newly declared "Lines can contain another list". */
+function structureSentences(from: DiffDefinition, to: DiffDefinition) {
+  const out: string[] = [];
+  const label = (rows: readonly Json[] | undefined, key: string, id: unknown) =>
+    String(rows?.find((row) => row[key] === id)?.label ?? id);
+  for (const operation of to.operations ?? []) {
+    const binding = operation.structure as Json | undefined;
+    if (!binding) continue;
+    const before = (from.operations ?? []).find(
+      (o) => o.operationId === operation.operationId,
+    );
+    const record = label(to.entities, 'entityId', binding.entity);
+    const quantity = label(to.fields, 'fieldId', binding.quantity);
+    const stored = `Lines of "${record}" already entered are checked when this is activated: if some of them already make a ${record} contain itself, activation is refused, naming them.`;
+    if (before?.structure) {
+      if (JSON.stringify(before.structure) !== JSON.stringify(binding))
+        out.push(
+          `What a line of "${record}" can contain changes; "${quantity}" says how many.`,
+          stored,
+        );
+      continue;
+    }
+    out.push(
+      `A line of "${record}" may name another ${record}; "${quantity}" says how many. A ${record} can never contain itself, directly or through others: such a line is refused, naming the path.`,
+      `Opening a ${record} lists every level below it (at most ${String(8)} levels) with quantities multiplied through each level${binding.batch ? ` and divided by "${label(to.fields, 'fieldId', binding.batch)}"` : ''}.`,
+      stored,
+    );
+  }
+  return out;
+}
+
 /** X5-DOCGEN §7: the preview of a Raise button, in plain words. */
 function documentGenerationSentence(
   to: DiffDefinition,
@@ -2267,16 +2352,112 @@ function documentGenerationSentence(
     names.length < 2
       ? (names[0] ?? '')
       : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`;
-  const target = generation.target;
   const lineTable = (relationId: string) => {
     const relation = to.relations?.find((r) => r.relationId === relationId);
     const id = String((relation?.sourceEntity as Json | undefined)?.targetId);
     return entity(id);
   };
+  const stateNames = (ids: readonly string[]) =>
+    and(
+      ids.map((stateId) => {
+        const state = (to.stateMachines ?? [])
+          .flatMap((m) => (m.states as Json[] | undefined) ?? [])
+          .find((s) => s.stateId === stateId);
+        return `“${String(state?.label ?? stateId)}”`;
+      }),
+    );
+  const gate = generation.gateStateIds?.length
+    ? ` (when it is ${stateNames(generation.gateStateIds)})`
+    : '';
+  const target = generation.target;
+  if (target.kind === 'bill') {
+    const lines = target.lines;
+    const role = lines.role;
+    const roleText = !role
+      ? ''
+      : 'roleId' in role
+        ? `, posting to ${postingRoleLabel(role.roleId)}`
+        : `, posting role by the line's ${named(role.fieldId)} (${role.map
+            .map((m) => {
+              const field = to.fields.find((f) => f.fieldId === role.fieldId);
+              const option = (
+                ((field?.fieldType as Json | undefined)?.options ??
+                  []) as Json[]
+              ).find((o) => o.optionId === m.optionId);
+              return `${String(option?.label ?? m.optionId)} → ${postingRoleLabel(m.roleId)}`;
+            })
+            .join(', ')})`;
+    const tax = !lines.taxCode
+      ? ''
+      : 'code' in lines.taxCode
+        ? `, tax ${lines.taxCode.code}`
+        : `, tax code from ${named(lines.taxCode.fieldId)}`;
+    const copied = lines.copy?.length
+      ? `, copying ${and(lines.copy.map((m) => `${named(m.from)} into ${named(m.to)}`))}`
+      : '';
+    // Fix round 1: every fenced cell is named, the company and a header
+    // earned day or tax code included (billFenceKeys's order).
+    const onHeader = (id: string) =>
+      String(
+        (to.fields.find((f) => f.fieldId === id)?.entity as Json | undefined)
+          ?.targetId,
+      ) === generation.sourceEntityId;
+    const fence = [
+      named(target.counterpartyRelationId),
+      ...('fieldId' in target.currency ? [named(target.currency.fieldId)] : []),
+      'company',
+      ...(target.earned.kind === 'field' && onHeader(target.earned.fieldId)
+        ? [named(target.earned.fieldId)]
+        : []),
+      ...(lines.taxCode &&
+      'fieldId' in lines.taxCode &&
+      onHeader(lines.taxCode.fieldId)
+        ? [named(lines.taxCode.fieldId)]
+        : []),
+      ...(target.fenceFieldIds ?? []).map(named),
+    ];
+    const document = entity(target.documentEntityId);
+    const article = /^“[AEIOUaeiou]/u.test(document) ? 'an' : 'a';
+    const holds = target.holdStateIds?.length
+      ? `, or it leaves ${stateNames(target.holdStateIds)}`
+      : '';
+    const earned =
+      target.earned.kind === 'pressDay'
+        ? 'Each line counts as earned on the day of the press, so the invoice day must be that day or later.'
+        : `Each line counts as earned on its ${named(target.earned.fieldId)} date; a line dated after the invoice's day keeps the invoice from issuing.`;
+    const twins = (
+      (to as { documentGenerations?: readonly DocumentGenerationDeclaration[] })
+        .documentGenerations ?? []
+    ).filter(
+      (g) =>
+        g.operationId !== generation.operationId &&
+        g.target.kind === 'bill' &&
+        g.target.lines.relationId === lines.relationId,
+    );
+    return (
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: each ${lineTable(lines.relationId)} line's ${named(lines.amountFieldId)} becomes a line on ${article} ${document} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}${roleText}${tax}${copied}. ` +
+      `${earned} A billed line stays on its invoice until the ${and(fence)} or the line itself changes${holds}; then press again. ` +
+      'A zero amount is skipped and named; a negative amount is refused. A line is billed once; to bill it again, void the invoice.' +
+      (lines.lock === 'notIssued'
+        ? ` A ${lineTable(lines.relationId)} line on an issued invoice cannot be changed or archived.`
+        : lines.lock === 'notOnInvoice'
+          ? ` A ${lineTable(lines.relationId)} line on an invoice cannot be changed or archived.`
+          : '') +
+      twins
+        .map(
+          (g) =>
+            ` ${lineTable(lines.relationId)} lines are also billed onto ${entity((g.target as { documentEntityId: string }).documentEntityId)} by “${g.label}”.`,
+        )
+        .join('') +
+      ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the record. A person confirms each press, also when the assistant proposes it.'
+    );
+  }
   const copies = target.header.map((m) => named(m.from));
   // More than one link on the new record points back at the source type:
   // say which one the button fills.
+  // X5-DOCGEN-3b: a built-in target may have no back link, then no note.
   const backLinkNote =
+    target.backLinkRelationId !== undefined &&
     (to.relations ?? []).filter(
       (r) =>
         r.ownership === 'reference' &&
@@ -2286,16 +2467,14 @@ function documentGenerationSentence(
     ).length > 1
       ? ` through “${linkLabel(target.backLinkRelationId)}”`
       : '';
-  const gate = generation.gateStateIds?.length
-    ? ` (when it is ${and(
-        generation.gateStateIds.map((stateId) => {
-          const state = (to.stateMachines ?? [])
-            .flatMap((m) => (m.states as Json[] | undefined) ?? [])
-            .find((s) => s.stateId === stateId);
-          return `“${String(state?.label ?? stateId)}”`;
-        }),
-      )})`
-    : '';
+  // X5-DOCGEN-3a (design note §Stored shape, §Cap): one record per line.
+  if (target.perLine)
+    return (
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} for each line of ${lineTable(target.perLine.relationId)}, linked back to it` +
+      (copies.length ? `, copying ${and(copies)}` : '') +
+      `. A press raises up to ${String(DOCGEN_PER_LINE_CAP)} lines in line order, all or none; pressing again raises only lines not raised yet and says how many are left. A line is raised once while its ${entity(target.entityId)} is live.` +
+      ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
+    );
   return (
     `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} linked back to it${backLinkNote}` +
     (copies.length ? `, copying ${and(copies)}` : '') +
@@ -2357,6 +2536,8 @@ function lineFillChangeSentences(
         stateLabels: (fill.allowedStates as readonly string[]).map((s) =>
           label(machine?.states as Json[] | undefined, 'stateId', s),
         ),
+        append: fill.mode === 'append',
+        roundUp: fill.round === 'up',
       }),
     );
   }

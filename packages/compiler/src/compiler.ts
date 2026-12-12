@@ -118,6 +118,7 @@ import {
 } from '@north-star/canonical-model';
 
 import {
+  resolveLegalEntityFamily,
   validateModuleConformance,
   validateUnboundPermissionAcknowledgement,
 } from './conformance.js';
@@ -663,6 +664,44 @@ function compileApplicationInternal(
             workLogProblem.subject,
           ),
           rule: workLogProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // X5-DOCGEN-3b: only a first-party module admits its own create as a
+  // Raise target, and only on a company-owned record type (the target lands
+  // in the source's company, I4); a tenant type carrying it is refused here.
+  const admissionProblem =
+    packageRevision.languageVersion === 'v6'
+      ? packageRevision.operations.find((op) => {
+          if (!('generationTarget' in op) || !op.generationTarget) return false;
+          const entity = packageRevision.entities.find(
+            (e) =>
+              op.effect.kind === 'createRecordEffect' &&
+              e.entityId === op.effect.entity.targetId,
+          );
+          const family =
+            entity &&
+            resolveLegalEntityFamily(packageRevision.package.packageId, entity);
+          return (
+            !entity ||
+            /:entity\.custom_/u.test(entity.entityId) ||
+            family?.status !== 'classified' ||
+            family.classification !== 'entityOwned'
+          );
+        })
+      : undefined;
+  if (admissionProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.operations',
+            admissionProblem.operationId,
+          ),
+          rule: "Only a built-in, company-owned record type's own create can be offered to a button.",
         },
       ],
       maximumDiagnostics,
