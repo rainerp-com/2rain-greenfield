@@ -1,11 +1,11 @@
 # FILL-FROM-FILE-1-S1 — "Fill from file" on record forms and pop-ups: the AI reads a PDF or photo into the unsaved form; a person saves
 
-Status: AMENDED (fix round 1; confirm read owed; full CI rides an integration train)
-CI tier: full (pending)
+Status: AMENDED (train-drop fix done; full CI rides a train)
+CI tier: pending full
 
 Tier Critical (`db/migrations/**`, `.github/` shard line). Base `origin/main` `aae9fe1a0`; branch `packet/FILL-FROM-FILE-1-S1`. Design:
 `docs/design-notes/FILL-FROM-FILE.md` (A1-A24, `packet/FILL-FROM-FILE-1-DESIGN`). One migration, **0153** at TRAIN-10 (was 0138; also
-retire_read_stage, confirm item 7). Shard **85** at TRAIN-10 (77 is LINK-SET-LATER-S2's on the train). Stops: none. No full CI, no PR (charter).
+retire_read_stage, confirm item 7). Shard **88** (77 at its pin, 85 at TRAIN-10; 85 is TRAIN-9's). Stops: none. No full CI, no PR (charter).
 
 **For the owner:** where the demo serves the fill (local demo with the virus scanner), every record form drawn by the plain form
 renderer (create and edit) and every pop-up with fields you type in has a **Fill from file** button; elsewhere there is none.
@@ -36,30 +36,30 @@ Recommended preset (on) until `ai_settings` (AI-EMPLOYEE-S1) is on main; it beco
 8. `ModelAdapter.read()` (Anthropic, no tools); `scriptedReader` for tests. Metering: a stopped/failed read counts at least its
    files' floor; prompts over 100K tokens at the 5x tier; a cut-off reply says so. Provider facts (A9) are unproven live until s1b.
 
-## Fix round 1 (review `docs/execution/reviews/FILL-FROM-FILE-1-S1-review.md`)
-- 1 button only where served, pop-up resolver: `f7b3ff032` (+ unit test). 2 never-fill preset, name guess stated: `f7b3ff032`.
-- 3 "Check this" and source kept on taking the file's value: `558369206`. 4 every-exit retire `f7b3ff032`, discard `f7b3ff032` +
-  `558369206`, read-once, stale-free, sweep rule `1a1f5521b`. 5 tests `32837f113`, controls `0d6b86d3a` (+`3929df801`, `451876a99`, `0cfb9fe8a`, `60887f344`).
-- 6 layout intersection `f7b3ff032`, open "More details" `558369206`. 7 floor, tier, cut-off notice `f7b3ff032`; parallel starts
-  closed by read-once `1a1f5521b`. 8 corrections: this record; pop-up labels `f7b3ff032`. Snapshot `bfd09739e`; shard 77 `8e241328b`.
-
 ## Decisions
 - The never-fill preset matches the field name's own words (`payment_terms`, `iban`, `bank`, ...), not the record type's.
 - Read-once replaces "retired when the fill ends" as the stage's life; Try harder re-stages. Switch-off: tests only.
 - No layout "read-only" concept on main; no first-party form has a stored layout, so the layout intersection has no test case yet.
 - Commits `f7b3ff032`..`8e241328b` lack the `Packet:` trailer (pushed; no history rewrite); `3929df801` on carry it.
+- Fix round 1 (review): `f7b3ff032`, `558369206`, `1a1f5521b`; tests `32837f113`; controls `0d6b86d3a`..`60887f344`.
 
-## Controls (`test/evidence/FILL-FROM-FILE-1-S1.expected-red.json`, 14; all reproduced red and restored with `expected-red.mjs`)
+## Controls (`test/evidence/FILL-FROM-FILE-1-S1.expected-red.json`, 16; all reproduced red and restored with `expected-red.mjs`)
 c2 permission, c5 kind list (validation-function message), c4 unscanned and own-stage (missing-rejection), c9 switch; new: c1 one set
 (route offers the whole form: 3 kills), never-fill preset, c3 refused value, c5 route saves a record, r4 refused start retires,
 claim-4 edit reads the record, c8 a request-named company, pop-up only while offered, pop-up userEntry only.
-Runs at `8e241328b`..`60887f344`; each later test fix touched only subtests whose controls were rerun after it.
+Runs at `8e241328b`..`60887f344`. Train-drop fix, at `53fc81c3b`..`86eb1aae7`: the 13 changed FILL controls red as declared
+(claim-4 and c8 now also declare the TRAIN-10 real-company subtest they kill); 7 FILES-STAGING and 1 DOCS-1 retargets red on 0153.
 
-## Gates (local, Node 22, PostgreSQL 16 via the fake-docker recipe)
-- `pnpm typecheck`, `pnpm lint`, `pnpm format`: clean. `test/postgres/form-fill.test.ts`: 13/13 subtests (~157 s locally).
-- `pnpm test:unit` (unshallowed): 1427/1428; the red is `record-import-task`'s frozen-tree check, red only while this record was
-  uncommitted; UNIT_RERUN. rental-customize-discovery isolated compile 51.7 s, under the unchanged 90 s limit.
-- `db/schema.snapshot.json` regenerated; fresh-tenant replay snapshot unchanged. test-reachability 20/20 with shard 77.
+## Train-drop fix (TRAIN-10 dropped it at `ba26b35e8`: SURF001)
+- Merged `origin/packet/TRAIN-10` `fd9d067cc`, reverted its revert (`a6fa701bc`): 0153 and the four integrator items are back (C3
+  control; never-fill pop-up control; real other/archived company and real other-type record; discard retires read stages only).
+- Seam (`b48096764`): `form-fill.ts` is the route only (no surface contract, composition interpreter or markup); the fillable sets,
+  both buttons and `resolveFormFillTarget` live in `surface-composition.ts`; SurfaceRuntime exports the resolver, the app server
+  composes the route with it; the field mark is a server-rendered `<template>` the client clones. No exception; no seam, grammar
+  or assertion changed. `form_fill_log` classified (257, `9e45bdb3c`); shard 88 (`53fc81c3b`).
+- Gates (Node 22, PostgreSQL 16, fake-docker; tip `86eb1aae7`): typecheck, eslint, prettier clean; regen-shared: nothing; seam +
+  UX grammar + binding + form-fill unit 61/61 (SURF001: 0); test:unit 1897/1897; test:architecture 366/372 (6 sandbox reds: fake
+  docker has no `ps`, root ignores chmod; same on TRAIN-10's tip); check:schema PASS (153, C collation); PostgreSQL form-fill 15/15.
 
 ## Test it yourself
 1. `node --import tsx --test test/unit/form-fill.test.ts` (13 tests, seconds).
