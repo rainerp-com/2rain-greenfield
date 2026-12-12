@@ -274,7 +274,7 @@
     },
     {
       "name": "reports-sql-company",
-      "claim": "Removing only the provider company predicate adds South’s CAD 90 to North’s CAD 12 in the rows, total and CSV.",
+      "claim": "Removing only the provider company predicate adds South\u2019s CAD 90 to North\u2019s CAD 12 in the rows, total and CSV.",
       "file": "packages/postgres-provider/src/grouped-report.ts",
       "original": "if (entity.legalEntity)\n    conditions.push(`legal_entity_id=${param(scope.legalEntityIds[0])}::uuid`);",
       "replacement": "",
@@ -311,9 +311,9 @@
     {
       "name": "reports-hidden-operand",
       "claim": "Removing the field permission decision exposes the report after the currency grant is revoked.",
-      "file": "packages/runtime/src/semantic-query-gateway.ts",
-      "original": ": [reportColumnPermission(c.fieldId)],",
-      "replacement": ": [],",
+      "file": "packages/runtime/src/report-authorization.ts",
+      "original": "      restrictedField(f) ? [] : [reportColumnPermission(f.fieldId)],",
+      "replacement": "      restrictedField(f) ? [] : [],",
       "test": {
         "files": ["test/postgres/report-company-reader-invoice-report.test.ts"],
         "namePattern": "Invoice report reads"

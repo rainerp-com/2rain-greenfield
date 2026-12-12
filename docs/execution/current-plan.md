@@ -1,6 +1,35 @@
 # Current plan — active execution state
 
-## TRUNK AND THE SIX-WEEK TEST — 2026-11-14 (owner rulings R1 and R2; read this first)
+## Seven reusable capabilities — owner priority, 2026-12-12
+
+Judge coverage by what an owner or the AI can assemble through Customize. Count a
+shipped engine, a compiled example and an owner-built workflow separately. Keep
+the current architecture. No new industry-specific screens. Messaging is parked.
+
+**In review — [PRICE-SOURCE-1](packets/PRICE-SOURCE-1.md) (gap 1).** One internal
+price declaration serves Sales and a compiled service visit example. Sales
+release bytes stayed unchanged. Three independent controls catch a wrong preview,
+misplaced price evidence and an unauthorized override.
+The next boundary is owner-visible binding of customer and item links
+without a free-text ID or a grant supplied by the drafter.
+
+| Gap | Reuse and next dependency | What proves the gap is closed |
+|---|---|---|
+| 1. Bind records to engines | Prove pricing first, then bind roles per document instance. Preserve historical retries. | A user builds a service order from scratch and gets the correct dated list price and evidence, alongside the supplied order. |
+| 2. Line progress | Extend P2P-2's declared caps and reductions to owner-configured lines, including returns and corrections. | Receive ten, return two, bill five. The line shows three billable and refuses four under concurrent requests. |
+| 3. Document conversion | Reuse X5-DOCGEN-2/3 on TRAIN-9 after the current accounting integration. Connect the open quantities from gap 2. | Combine two jobs on an invoice, split a partial quantity and retry without a duplicate. |
+| 4. Stock and ledger effects | Use TRAIN-10's accounting work. Resolve the transaction boundary in PARTS-FROM-STOCK-S2 before automatic stock moves. Bind roles from gap 1. | A custom document reserves, receives or ships and posts once. Reversal reconciles stock and accounts, including after remapping. |
+| 5. Operational totals | TIME-TOTALS-1 follows TRAIN-9's billing changes. Add costed stock and invoice facts as those bindings land. | A parent shows approved hours, actual cost and billed amounts. Corrections and voids change totals exactly once. |
+| 6. Recurrence and approvals | Verify SCHED-2b, then expose repeat rules, delegated approval steps and explicitly authorized actions. | A missed cycle recovers once, waits for the right approval and cannot run after authorization is revoked. |
+| 7. Extend and replace supplied types | PKG-CHAIN-1 proves shared Location expansion. Follow with an enforced dependency boundary and unambiguous binding instances before copying transactional records. | An owner extends lines and relationships, copies a type, upgrades the original and can reverse a historical transaction. |
+
+**Integration order.** TRAIN-8 merged as 7e2e4c574. Next reconcile TRAIN-10,
+then TRAIN-9, in that order for migration numbering. Bring the price proof in without a new schema change. Treat work on
+branches as pending until tested on the integrated tree. The signed-in Builder
+preview needs permission, passkey and no-write evidence before it counts as usable.
+The November and September entries below are background for this queue.
+
+## TRUNK AND THE SIX-WEEK TEST — 2026-11-14 (owner rulings R1 and R2)
 
 - **R1, "Yes, write week 1":** `packet/INTEGRATION` becomes `main`'s trunk, superseding PR #29's "do not merge". ADR-0066's re-baseline (ruling I1) now stands on `main`; pre-tenant mode holds; a dev database built from an older lineage runs `dev:reset`. Record: [INTEGRATION](packets/INTEGRATION.md); the first read's prompt: [ruling note](rulings/2026-11-15-review-after-merge.md).
 - **R2, feature freeze until the week-6 decision:** no new distributor features, no nav relabeling, and the parked set is not folded in: UNITS, SPECIAL-ORDER + DROP-SHIP, STOCK-COUNTS, RETURNS, RETURNABLE-ASSETS, LOCATIONS-2, PRs #32-#34, the item page (I-V1).

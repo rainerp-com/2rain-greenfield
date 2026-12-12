@@ -1,3 +1,5 @@
+import { bookkeepingCloseActions } from './close.js';
+
 /** One fact of the company record the page shows, declared by its owner. */
 export interface BookkeepingCompanyColumn {
   readonly field: string;
@@ -106,6 +108,7 @@ export function bookkeepingCompanyWorkspace(
       },
       accountPutAction(id),
       chartSetupAction(id),
+      ...bookkeepingCloseActions(id),
     ],
   };
 }

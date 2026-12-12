@@ -327,8 +327,8 @@ function assertPeriodLockComposition(
 }
 
 /**
- * The company page (ACCOUNTING-1 1a-ii): Books adds its books-start,
- * account-put and chart-setup Tasks to Inventory's legal-entity record, binding only the
+ * The company page (ACCOUNTING-1 1a-ii, CLOSE-1): Books adds its books-start,
+ * account-put, chart-setup, close and reopen Tasks to Inventory's legal-entity record, binding only the
  * record, its revision and the operations' `arguments`; it adds no rows and only the slots
  * that render it.
  */
@@ -391,8 +391,46 @@ function assertCompanyBooksComposition(
           ],
         ],
       ],
+      [
+        [
+          id('operation', 'bookkeeping_books_close'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.date', 'input'],
+            ['arguments.expectedPrior', 'input'],
+            ['arguments.span', 'literal'],
+            ['arguments.acknowledged', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_books_close'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.date', 'input'],
+            ['arguments.expectedPrior', 'input'],
+            ['arguments.span', 'literal'],
+            ['arguments.acknowledged', 'input'],
+          ],
+        ],
+      ],
+      [
+        [
+          id('operation', 'bookkeeping_books_reopen'),
+          [
+            ['recordId', 'record'],
+            ['expectedRevision', 'record'],
+            ['arguments.date', 'input'],
+            ['arguments.expectedPrior', 'input'],
+            ['arguments.reason', 'input'],
+          ],
+        ],
+      ],
     ],
-    "the company page's only commands are Books' books start, account put and chart setup",
+    "the company page's only commands are Books' books start, account put, chart setup, close (period and year) and reopen",
   );
   const original = source.slots as Value[];
   const slotId = `${String(source.surfaceId).replace(':surface.', ':slot.')}`;

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-64 (estimate 100 s)
+// postgres-suite: postgres-84 (estimate 100 s)
 // ACCT-DOC-BASELINE: the built-in Sales and Purchasing engine's figures for the
 // X35 235.20 sale and 134.40 bill journeys, on the shipped release, through the
 // governed operations. The figures live in test/helpers/acct-doc-baseline.ts,

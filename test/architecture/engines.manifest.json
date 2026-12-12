@@ -139,7 +139,9 @@
         "ledger_account_put",
         "ledger_map_put",
         "ledger_chart_setup",
-        "ledger_report_read"
+        "ledger_report_read",
+        "ledger_books_close",
+        "ledger_books_reopen"
       ],
       "nameScope": "engines-only",
       "businesses": [
