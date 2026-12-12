@@ -1,3 +1,7 @@
+import { LEGACY_RECEIVABLES_SOURCE } from './customer-statement.js';
+import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
+import moduleWriters from './module-wide-writers.json' with { type: 'json' };
+import stockRoutes from './stock-accounting-routes.json' with { type: 'json' };
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
 /**
@@ -115,7 +119,7 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
       why: 'create: the generated record type and its lines; bill (X5-DOCGEN-2): the invoice document and its lines, drafted through the open-item supply API; the source is only read; any other variant is unknown',
       moves: 'none',
     },
-    'northstar.inventory:capability.line_stock_draft': one(
+    [LINE_STOCK_DRAFT_CAPABILITY]: one(
       'readBackAndLines',
       'drafts the slip header and its slip lines',
       'declared',
@@ -128,11 +132,11 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
     'northstar.billing:capability.generate': one('unknown', MODULE_WIDE),
     'northstar.billing:capability.quote': one('unknown', MODULE_WIDE),
     'northstar.billing:capability.terms': one('unknown', MODULE_WIDE),
-    'northstar.purchasing:capability.receiving': one('unknown', MODULE_WIDE),
-    'northstar.purchasing:capability.payables': one('unknown', MODULE_WIDE),
-    'northstar.sales:capability.fulfillment': one('unknown', MODULE_WIDE),
-    'northstar.sales:capability.receivables': one('unknown', MODULE_WIDE),
-    'northstar.sales:capability.commercial': one('unknown', MODULE_WIDE),
+    [stockRoutes.receipt.capability]: one('unknown', MODULE_WIDE),
+    [moduleWriters.payables]: one('unknown', MODULE_WIDE),
+    [stockRoutes.shipment.capability]: one('unknown', MODULE_WIDE),
+    [LEGACY_RECEIVABLES_SOURCE.capabilityId]: one('unknown', MODULE_WIDE),
+    [moduleWriters.commercial]: one('unknown', MODULE_WIDE),
     'northstar.settlement:capability.stated_total': one('unknown', MODULE_WIDE),
     'northstar.ledger:capability.books': one('unknown', MODULE_WIDE),
     'northstar.ledger:capability.general_ledger': one('unknown', MODULE_WIDE),
@@ -158,8 +162,8 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
       MODULE_WIDE,
     ),
     'northstar.ledger:capability.ledger_map_put': one('unknown', MODULE_WIDE),
-    'northstar.inventory:capability.posting': one('unknown', MODULE_WIDE),
-    'northstar.inventory:capability.valuation': one('unknown', MODULE_WIDE),
+    [stockRoutes.transfer.capability]: one('unknown', MODULE_WIDE),
+    [moduleWriters.valuation]: one('unknown', MODULE_WIDE),
     'northstar.openitem:capability.open_item_issue': one(
       'unknown',
       MODULE_WIDE,
