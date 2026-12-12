@@ -1591,8 +1591,9 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
     const status = block.querySelector('[data-fill-status]');
     const undo = block.querySelector('[data-fill-undo]');
     const harder = block.querySelector('[data-fill-harder]');
+    const markTemplate = block.querySelector('template[data-fill-mark-template]');
     const form = block.closest('form') || block.closest('dialog')?.querySelector('form.composition-inputs');
-    if (!pick || !input || !status || !form) continue;
+    if (!pick || !input || !status || !form || !markTemplate) continue;
     const prefix = block.dataset.fillPrefix || '';
     const control = (id) => Array.from(form.elements).find((element) => element.name === prefix + id);
     const say = (text) => { status.textContent = text; };
@@ -1622,14 +1623,9 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       const where = event.source.fileName + (event.source.page ? ', page ' + event.source.page : '');
       const check = event.confidence !== 'sure' || event.check === 'readByAi';
       clearMark(element);
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'form-fill__mark';
-      button.dataset.fillMark = '';
-      const source = document.createElement('span');
-      source.className = 'form-fill__source';
-      source.dataset.fillSource = '';
-      source.hidden = true;
+      // The mark and its source line are the server's own markup (the
+      // block's template); this script only fills in their words.
+      const [button, source] = Array.from(markTemplate.content.cloneNode(true).children);
       source.textContent = '“' + event.snippet + '” — ' + where + (event.check === 'readByAi' ? '. Read by the AI: check this number against the file.' : '');
       if (!empty && !ours.has(event.fieldId)) {
         // Taking the file's value over the person's own marks the field

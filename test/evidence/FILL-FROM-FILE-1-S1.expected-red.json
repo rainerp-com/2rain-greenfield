@@ -5,7 +5,7 @@
     {
       "name": "fill-c2-field-permission",
       "claim": "C2 (field-permission filter): a person who cannot save the form -- previewTaskEligibility on its operation, the only edit permission there is (E9) -- gets no staging, no fill and no model call.",
-      "file": "apps/web/src/form-fill.ts",
+      "file": "apps/web/src/surface-composition.ts",
       "original": "  if (!(await eligible(operation.operationId)))",
       "replacement": "  if (!(await eligible(operation.operationId)) && false)",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "fill-c1-one-field-set",
       "claim": "C1: the route offers the model exactly the set the renderer marks, from the one function fillableFieldIds -- not the form's whole field list.",
-      "file": "apps/web/src/form-fill.ts",
+      "file": "apps/web/src/surface-composition.ts",
       "original": "      fillableFieldIds(view, surface, operation, fillMode, settings),",
       "replacement": "      formFieldIds(surface),",
       "test": {
@@ -123,7 +123,7 @@
     {
       "name": "fill-never-fill-preset",
       "claim": "Review 2 (§3.2, §3.8): bank, IBAN and payment-terms fields are never offered to the AI (the Recommended neverFill preset).",
-      "file": "apps/web/src/form-fill.ts",
+      "file": "apps/web/src/surface-composition.ts",
       "original": "      !isNeverFilled(fieldId, settings) &&",
       "replacement": "      true &&",
       "test": {
@@ -195,7 +195,7 @@
     {
       "name": "fill-claim4-edit-reads-record",
       "claim": "Claim 4 on edit: the record is read as the person (in the page's company) before anything is read or sent.",
-      "file": "apps/web/src/form-fill.ts",
+      "file": "apps/web/src/surface-composition.ts",
       "original": "  if (fillMode === 'edit') {",
       "replacement": "  if (fillMode === 'edit' && false) {",
       "test": {
@@ -213,7 +213,7 @@
     {
       "name": "fill-c8-page-company",
       "claim": "C8: the company is the page's, proved through the person's workspace entry; a company the request names is never used.",
-      "file": "apps/web/src/form-fill.ts",
+      "file": "apps/web/src/surface-composition.ts",
       "original": "  const scope = query.legalEntityScope ? company?.companyId : 'shared';",
       "replacement": "  const scope = query.legalEntityScope ? str('company') || company?.companyId : 'shared';",
       "test": {
@@ -231,9 +231,9 @@
     {
       "name": "fill-popup-only-when-offered",
       "claim": "Claim 3: a pop-up is filled only while availablePopups offers it on this record.",
-      "file": "apps/web/src/form-fill.ts",
-      "original": "    if (offered.length !== 1) throw new Refusal(404, UNAVAILABLE);",
-      "replacement": "    if (offered.length !== 1 && false) throw new Refusal(404, UNAVAILABLE);",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "    if (offered.length !== 1)\n      throw new FormFillRefusal(404, FORM_FILL_UNAVAILABLE);",
+      "replacement": "    if (offered.length !== 1 && false)\n      throw new FormFillRefusal(404, FORM_FILL_UNAVAILABLE);",
       "test": {
         "files": ["test/postgres/form-fill.test.ts"],
         "namePattern": "^a file fills only the fields this person may edit, into an unsaved form, and writes no record$"
@@ -249,7 +249,7 @@
     {
       "name": "fill-popup-user-entry-only",
       "claim": "Claim 3 (A5): a pop-up offers only inputs the person enters, never a constant or record-field input.",
-      "file": "apps/web/src/form-fill.ts",
+      "file": "apps/web/src/surface-composition.ts",
       "original": "        input.source.kind === 'userEntry' &&",
       "replacement": "        true &&",
       "test": {
@@ -267,7 +267,7 @@
     {
       "name": "fill-popup-never-fill",
       "claim": "Never fill holds in pop-ups too: an input on the never-fill list is not offered from a pop-up (TRAIN-10, confirm ruling 5).",
-      "file": "apps/web/src/form-fill.ts",
+      "file": "apps/web/src/surface-composition.ts",
       "original": "        !isNeverFilled(input.binding, settings) &&\n",
       "replacement": "",
       "test": {

@@ -1,5 +1,10 @@
 import { mapCentre } from '@north-star/canonical-model';
-import { withFormFillOffer, type FormFillEndpoint } from './form-fill.js';
+import {
+  createFormFillRoute,
+  withFormFillOffer,
+  type FormFillEndpoint,
+  type FormFillEndpointOptions,
+} from './form-fill.js';
 import {
   type MapFrameDocument,
   type mapDisplayOrigins,
@@ -59,6 +64,7 @@ import {
   submitSurfaceRuntimeIntent,
   SURFACE_STYLESHEET,
   taskRecoveryNotice,
+  resolveFormFillTarget,
   type SurfaceRuntimeGateways,
   type SurfaceRuntimeResponse,
 } from './surface-runtime.js';
@@ -1148,4 +1154,14 @@ function writeHtml(
   );
 }
 export { assistantCompany, type AssistantCompany } from './surface-runtime.js';
-export { createFormFillEndpoint, type FormFillEndpoint } from './form-fill.js';
+export type { FormFillEndpoint } from './form-fill.js';
+
+/**
+ * FILL-FROM-FILE slice 1: the fill route over SurfaceRuntime's target
+ * resolver; the route itself reads no compiled surface (SURF001).
+ */
+export function createFormFillEndpoint(
+  options: FormFillEndpointOptions,
+): FormFillEndpoint {
+  return createFormFillRoute(options, resolveFormFillTarget);
+}

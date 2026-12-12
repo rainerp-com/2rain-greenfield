@@ -16,7 +16,7 @@ import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
-import { createFormFillEndpoint } from '../../apps/web/src/form-fill.js';
+import { createFormFillEndpoint } from '../../apps/web/src/app-server.js';
 import { assistantCompany } from '../../apps/web/src/surface-runtime.js';
 import {
   FORM_FILL_RECOMMENDED,

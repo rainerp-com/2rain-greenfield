@@ -60,8 +60,10 @@ import {
   canonicalDecimal,
   compositionValueResolver,
   allowedStates,
+  resolveFormFillTarget as resolveCompositionFormFillTarget,
   type CompositionData,
 } from './surface-composition.js';
+import type { FormFillTargetResolver } from './form-fill.js';
 import {
   bookingRefusal,
   refusalCode,
@@ -7044,3 +7046,16 @@ export function renderSignaturesSection(
 
 /** TIME-CLOCK §6.4: the top-bar indicator, delegated to the composition interpreter. */
 export { withTimeClockIndicator } from './surface-composition.js';
+
+/**
+ * FILL-FROM-FILE slice 1: the fill route reads no compiled surface itself.
+ * Its target -- surface, operation, fillable set, company and permission --
+ * is resolved here, by the composition interpreter SurfaceRuntime delegates
+ * to, the same way every page reaches it (ux-grammar rule 1, SURF001).
+ */
+export const resolveFormFillTarget: FormFillTargetResolver = (
+  options,
+  view,
+  claim,
+  settings,
+) => resolveCompositionFormFillTarget(options, view, claim, settings);

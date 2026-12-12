@@ -57,6 +57,8 @@ import {
   isQuietFigure,
   logicalSuffix,
   showAllFields,
+  fillableFieldIds,
+  renderFillButton,
   type CompositionData,
 } from './surface-composition.js';
 import { randomUUID } from 'node:crypto';
@@ -77,7 +79,6 @@ import {
 import { compactCardFacts } from './compact-card.js';
 import { escapeHtml, shortIdentity } from './html.js';
 import { renderFilesFields } from './files-fields.js';
-import { fillableFieldIds, renderFillButton } from './form-fill.js';
 import {
   presentRow,
   type AppliedTone,
