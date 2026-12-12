@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { TrustedRequestContext } from '@north-star/runtime';
+import { stockDocumentMembers } from '../../canonical-model/src/inventory-document-posting.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import type { InventoryAdjustmentPostingCommandV1 } from './inventory-posting-service.js';
 
@@ -43,6 +44,24 @@ export interface DerivedGoodsReceiptCommand extends Omit<
 }
 
 type Entity = StorageTargetPayloadV1['entities'][number];
+type Relation = StorageTargetPayloadV1['relations'][number];
+
+// Historical targets publish these stable relation identities. Their endpoints,
+// not the spelling of a table or entity, select this receiving instance.
+const receiptLinks = {
+  receiptOrder: 'goods_receipt_order',
+  receiptSupersedes: 'goods_receipt_supersedes',
+  lineReceipt: 'goods_receipt_line_receipt',
+  lineOrderLine: 'goods_receipt_line_order_line',
+  orderLineOrder: 'purchase_order_line_order',
+  receivedOrderLine: 'purchase_order_received_order_line',
+} as const;
+
+/** Exact identities from one pinned release. Never supplied by a command. */
+export type ReceiptRoleIds = Readonly<
+  Record<keyof typeof receiptLinks, string> & { movement: string }
+>;
+
 export interface ReceiptBinding {
   readonly target: StorageTargetPayloadV1;
   readonly receipt: Entity;
@@ -51,35 +70,120 @@ export interface ReceiptBinding {
   readonly orderLine: Entity;
   readonly received: Entity;
   readonly movement: Entity;
+  readonly relations: ReadonlyMap<string, Relation>;
 }
+
+function invalidReceiptRoles(): never {
+  throw receiptError(
+    'INVENTORY_POSTING_STORAGE_INVALID',
+    'Receiving roles must name one connected company-scoped set in the pinned release',
+  );
+}
+
+function suppliedReceiptRoles(
+  target: StorageTargetPayloadV1,
+): ReceiptRoleIds | null {
+  const namespaces = [
+    'northstar.app',
+    RECEIVING_CAPABILITY_ID.split(':')[0]!,
+  ].filter(
+    (ns) =>
+      target.relations.some(
+        (r) => r.relationId === ns + ':relation.' + receiptLinks.receiptOrder,
+      ) ||
+      target.entities.some((e) => e.entityId === ns + ':entity.goods_receipt'),
+  );
+  if (namespaces.length === 0) return null;
+  if (namespaces.length !== 1) invalidReceiptRoles();
+  const ns = namespaces[0]!;
+  const relation = (key: keyof typeof receiptLinks) =>
+    ns + ':relation.' + receiptLinks[key];
+  return {
+    receiptOrder: relation('receiptOrder'),
+    receiptSupersedes: relation('receiptSupersedes'),
+    lineReceipt: relation('lineReceipt'),
+    lineOrderLine: relation('lineOrderLine'),
+    orderLineOrder: relation('orderLineOrder'),
+    receivedOrderLine: relation('receivedOrderLine'),
+    movement: stockDocumentMembers(ns).movementEntity,
+  };
+}
+
 export function receiptBinding(
   target: StorageTargetPayloadV1,
+  roles?: ReceiptRoleIds,
 ): ReceiptBinding | null {
-  const entity = (local: string) => {
-    const matches = target.entities.filter((entry) =>
-      entry.entityId.endsWith(`:entity.${local}`),
-    );
-    if (matches.length !== 1)
-      throw receiptError(
-        'INVENTORY_POSTING_STORAGE_INVALID',
-        `Expected one ${local} entity`,
-      );
-    return matches[0]!;
-  };
-  if (
-    !target.entities.some((entry) =>
-      entry.entityId.endsWith(':entity.goods_receipt'),
-    )
-  )
+  const ids = roles === undefined ? suppliedReceiptRoles(target) : roles;
+  if (!ids) {
+    if (roles !== undefined) invalidReceiptRoles();
     return null;
+  }
+  if (typeof ids.receiptOrder !== 'string') invalidReceiptRoles();
+  const ns = ids.receiptOrder.split(':')[0]!;
+  if (!ns || ids.movement !== stockDocumentMembers(ns).movementEntity)
+    invalidReceiptRoles();
+  const relations = new Map<string, Relation>();
+  const link = (
+    key: keyof typeof receiptLinks,
+    ownership: Relation['ownership'],
+    nullable = false,
+  ) => {
+    const id = ids[key];
+    const matches = target.relations.filter((r) => r.relationId === id);
+    const r = matches[0];
+    if (
+      !r ||
+      matches.length !== 1 ||
+      !id.startsWith(ns + ':relation.') ||
+      r.ownership !== ownership ||
+      r.relationColumn.nullable !== nullable
+    )
+      invalidReceiptRoles();
+    relations.set(receiptLinks[key], r);
+    return r;
+  };
+  const source = link('receiptOrder', 'reference');
+  const supersedes = link('receiptSupersedes', 'reference', true);
+  const lines = link('lineReceipt', 'parentScopedChild');
+  const ordered = link('lineOrderLine', 'reference');
+  const parent = link('orderLineOrder', 'parentScopedChild');
+  const progress = link('receivedOrderLine', 'reference');
+  if (
+    supersedes.relationColumn.physicalName ===
+      source.relationColumn.physicalName ||
+    lines.relationColumn.physicalName === ordered.relationColumn.physicalName ||
+    supersedes.sourceEntityId !== source.sourceEntityId ||
+    supersedes.targetEntityId !== source.sourceEntityId ||
+    lines.targetEntityId !== source.sourceEntityId ||
+    ordered.sourceEntityId !== lines.sourceEntityId ||
+    ordered.targetEntityId !== parent.sourceEntityId ||
+    parent.targetEntityId !== source.targetEntityId ||
+    progress.targetEntityId !== parent.sourceEntityId
+  )
+    invalidReceiptRoles();
+  const tables = new Set<string>();
+  const entity = (id: string) => {
+    const matches = target.entities.filter((e) => e.entityId === id);
+    const found = matches[0];
+    if (
+      !found?.legalEntity ||
+      matches.length !== 1 ||
+      !id.startsWith(ns + ':entity.') ||
+      tables.has(found.physicalTableName)
+    )
+      invalidReceiptRoles();
+    tables.add(found.physicalTableName);
+    return found;
+  };
   return {
     target,
-    receipt: entity('goods_receipt'),
-    line: entity('goods_receipt_line'),
-    order: entity('purchase_order'),
-    orderLine: entity('purchase_order_line'),
-    received: entity('purchase_order_received'),
-    movement: entity('inventory_movement'),
+    receipt: entity(source.sourceEntityId),
+    order: entity(source.targetEntityId),
+    line: entity(lines.sourceEntityId),
+    orderLine: entity(parent.sourceEntityId),
+    received: entity(progress.sourceEntityId),
+    movement: entity(ids.movement),
+    relations,
   };
 }
 export const receiptTable = (entity: Entity): string =>
@@ -107,9 +211,19 @@ export function receiptRelation(
   entity: Entity,
   suffix: string,
 ): string {
-  const relation = binding.target.relations.find((entry) =>
-    entry.relationId.endsWith(`:relation.${suffix}`),
-  );
+  // Payables also asks for its bill-to-order link. It is outside this
+  // graph, but must still resolve exactly to the same order.
+  let relation = binding.relations.get(suffix);
+  if (!relation) {
+    const id = binding.order.entityId.split(':')[0] + ':relation.' + suffix;
+    const matches = binding.target.relations.filter((r) => r.relationId === id);
+    if (
+      matches.length !== 1 ||
+      matches[0]!.targetEntityId !== binding.order.entityId
+    )
+      invalidReceiptRoles();
+    relation = matches[0];
+  }
   if (!relation)
     throw receiptError(
       'INVENTORY_POSTING_STORAGE_INVALID',
@@ -245,7 +359,7 @@ export async function lockReceipt(
     if (
       row.archived_at !== null ||
       row[
-        receiptRelation(binding, binding.orderLine, 'purchase_order_line_order')
+        receiptRelation(binding, binding.orderLine, receiptLinks.orderLineOrder)
       ] !== command.orderId
     )
       throw receiptError(
@@ -295,7 +409,7 @@ export async function lockReceipt(
   const linesResult = await client.query(
     `SELECT line.* FROM ${receiptTable(binding.line)} line
     WHERE tenant_id=$1 AND environment_id=$2 AND ${quoteReceiptIdentifier(binding.line.legalEntity!.column)}=$3
-      AND ${quoteReceiptIdentifier(receiptRelation(binding, binding.line, 'goods_receipt_line_receipt'))}=$4 AND archived_at IS NULL ORDER BY record_id FOR NO KEY UPDATE`,
+      AND ${quoteReceiptIdentifier(receiptRelation(binding, binding.line, receiptLinks.lineReceipt))}=$4 AND archived_at IS NULL ORDER BY record_id FOR NO KEY UPDATE`,
     [
       context.tenantId,
       context.environmentId,
@@ -342,10 +456,11 @@ export async function lockReceipt(
       ? instant
       : new Date(String(instant))
     ).toISOString() !== command.effectiveAt ||
-    header[receiptRelation(binding, binding.receipt, 'goods_receipt_order')] !==
-      command.orderId ||
     header[
-      receiptRelation(binding, binding.receipt, 'goods_receipt_supersedes')
+      receiptRelation(binding, binding.receipt, receiptLinks.receiptOrder)
+    ] !== command.orderId ||
+    header[
+      receiptRelation(binding, binding.receipt, receiptLinks.receiptSupersedes)
     ] !== command.supersedesReceiptId
   )
     throw receiptError(
@@ -358,7 +473,7 @@ export async function lockReceipt(
     if (
       !stored ||
       stored[
-        receiptRelation(binding, binding.line, 'goods_receipt_line_order_line')
+        receiptRelation(binding, binding.line, receiptLinks.lineOrderLine)
       ] !== line.orderLineId ||
       orderLine[
         receiptColumn(binding.orderLine, 'purchase_order_line_item_id')
@@ -445,9 +560,9 @@ export async function receivedLedger(
     FROM ${receiptTable(m)} m JOIN ${receiptTable(l)} l ON l.tenant_id=m.tenant_id AND l.environment_id=m.environment_id
       AND l.${quoteReceiptIdentifier(l.legalEntity!.column)}=m.${quoteReceiptIdentifier(m.legalEntity!.column)}
       AND l.record_id::text=m.${quoteReceiptIdentifier(receiptColumn(m, 'inventory_movement_source_line'))}
-      AND l.${quoteReceiptIdentifier(receiptRelation(binding, l, 'goods_receipt_line_receipt'))}::text=m.${quoteReceiptIdentifier(receiptColumn(m, 'inventory_movement_source_id'))}
+      AND l.${quoteReceiptIdentifier(receiptRelation(binding, l, receiptLinks.lineReceipt))}::text=m.${quoteReceiptIdentifier(receiptColumn(m, 'inventory_movement_source_id'))}
     WHERE m.tenant_id=$1 AND m.environment_id=$2 AND m.${quoteReceiptIdentifier(m.legalEntity!.column)}=$3
-      AND l.${quoteReceiptIdentifier(receiptRelation(binding, l, 'goods_receipt_line_order_line'))}=$4
+      AND l.${quoteReceiptIdentifier(receiptRelation(binding, l, receiptLinks.lineOrderLine))}=$4
       AND m.${quoteReceiptIdentifier(receiptColumn(m, 'inventory_movement_source_type'))}='goodsReceipt' AND m.archived_at IS NULL`,
     [context.tenantId, context.environmentId, legalEntityId, orderLineId],
   );
@@ -534,7 +649,7 @@ export async function writeReceivedProjection(
     );
     await client.query(
       `INSERT INTO ${receiptTable(entity)} AS progress (tenant_id,environment_id,${quoteReceiptIdentifier(entity.legalEntity!.column)},record_id,revision,archived_at,
-      ${quoteReceiptIdentifier(receiptRelation(binding, entity, 'purchase_order_received_order_line'))},${quoteReceiptIdentifier(receiptColumn(entity, 'purchase_order_received_received_quantity'))},${quoteReceiptIdentifier(receiptColumn(entity, 'purchase_order_received_unit_id'))})
+      ${quoteReceiptIdentifier(receiptRelation(binding, entity, receiptLinks.receivedOrderLine))},${quoteReceiptIdentifier(receiptColumn(entity, 'purchase_order_received_received_quantity'))},${quoteReceiptIdentifier(receiptColumn(entity, 'purchase_order_received_unit_id'))})
       VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7) ON CONFLICT (tenant_id,environment_id,${quoteReceiptIdentifier(entity.legalEntity!.column)},record_id)
       DO UPDATE SET revision=progress.revision+1,archived_at=NULL,${quoteReceiptIdentifier(receiptColumn(entity, 'purchase_order_received_received_quantity'))}=EXCLUDED.${quoteReceiptIdentifier(receiptColumn(entity, 'purchase_order_received_received_quantity'))},${quoteReceiptIdentifier(receiptColumn(entity, 'purchase_order_received_unit_id'))}=EXCLUDED.${quoteReceiptIdentifier(receiptColumn(entity, 'purchase_order_received_unit_id'))}`,
       [
