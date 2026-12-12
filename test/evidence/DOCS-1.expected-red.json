@@ -290,7 +290,7 @@
     {
       "name": "generated-pdf-staging-stored-source",
       "claim": "Replay authorizes the stored source and withholds metadata when it is revoked.",
-      "file": "db/migrations/0136_files_form_staging.sql",
+      "file": "db/migrations/0153_form_fill_read_stage.sql",
       "original": "        AND platform.document_generated_allowed(v.generated_source,v.release_id,scope,entity,record_key,false)\n",
       "replacement": "",
       "test": {

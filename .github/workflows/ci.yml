@@ -616,7 +616,8 @@ jobs:
         # CROSS-RECORD-RULES-S1 guard-move (200 s) joins it (73 over budget with rollups-nested).
         # BOOKING-SLOT-UI-3: booking-slot-ui-states (state limits), shard 83 (92 at its pin).
         # BOOKING-SLOT-UI-3: booking-slot-ui-states-set, shard 84 (93 at its pin).
-        # TRAIN-10 split postgres-64 (928 s) and postgres-57 (750 s); 85 is TRAIN-9's: g16-linked-reads-s2 and
+        # FILL-FROM-FILE-1-S1: form-fill (two Customize activations), shard 85 (77 at its pin; TRAIN-10).
+        # TRAIN-10 split postgres-64 (928 s) and postgres-57 (750 s): g16-linked-reads-s2 and
         # open-item-issue-apply to shard 86, open-item-carry-in and its Customize test to
         # shard 87, ai-employee to shard 81.
         shard:
@@ -701,6 +702,7 @@ jobs:
             81,
             83,
             84,
+            85,
             86,
             87,
           ]
@@ -969,6 +971,9 @@ jobs:
       - name: Run PostgreSQL shard 84
         if: matrix.shard == 84
         run: corepack pnpm test:postgres:84
+      - name: Run PostgreSQL shard 85
+        if: matrix.shard == 85
+        run: corepack pnpm test:postgres:85
       - name: Run PostgreSQL shard 86
         if: matrix.shard == 86
         run: corepack pnpm test:postgres:86

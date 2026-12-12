@@ -175,6 +175,7 @@ export const reachabilityProducers = [
     'test/unit/reverse-on-surface.test.ts',
     'test/unit/g16-linked-reads-s2.test.ts',
     'test/unit/open-item-carry-in.test.ts',
+    'test/unit/form-fill.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
@@ -280,7 +281,9 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-83', 'postgres', 'test:postgres:83'),
   // BOOKING-SLOT-UI-3 (exact-set journey): shard 84.
   postgresSuiteProducer('postgres-84', 'postgres', 'test:postgres:84'),
-  // TRAIN-10: postgres-64 and postgres-57 split under the 480 s budget (85 is TRAIN-9's).
+  // FILL-FROM-FILE-1-S1: shard 85 (77 at its pin, held by LINK-SET-LATER-S2; TRAIN-10).
+  postgresSuiteProducer('postgres-85', 'postgres', 'test:postgres:85'),
+  // TRAIN-10: postgres-64 and postgres-57 split under the 480 s budget.
   postgresSuiteProducer('postgres-86', 'postgres', 'test:postgres:86'),
   postgresSuiteProducer('postgres-87', 'postgres', 'test:postgres:87'),
   postgresSuiteProducer(
