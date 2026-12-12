@@ -3698,6 +3698,12 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'The five-business two-stage fixture scores the relation, template revision, disclosed fields and deadline with a scripted model. BUILD_CASES has no published template and named contact fixture.',
     },
+    declareDocumentMatch: {
+      since: '2026-12-11',
+      owner: 'P2P-10 AI-BILL',
+      reason:
+        'Scored offline with a scripted model over the two match fixtures (test/unit/document-match-customize.test.ts); a BUILD_CASES base needs an installed matchable document and a capped live run, which P2P-10 adds with the bill draft.',
+    },
     // CUSTOMIZE-FORMS-1: each scored offline with a scripted model against
     // its fixture (test/unit/customize-forms.test.ts); BUILD_CASES has no
     // base with a booking role, a lines table on Items or an unbound plan.

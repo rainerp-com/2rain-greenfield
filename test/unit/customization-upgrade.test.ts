@@ -33,6 +33,7 @@ import {
 } from '../../packages/customization/src/booking-slot.js';
 import * as customization from '../../packages/customization/src/index.js';
 import * as openItemFixture from '../helpers/open-item-fixture.js';
+import * as matchFixture from '../fixtures/document-match.js';
 import * as lineStockFixture from '../helpers/line-stock-fixture.js';
 import { fillHostPatches } from '../helpers/line-fill-fixture.js';
 import { fillMember } from '../helpers/bom-fill-fixture.js';
@@ -491,6 +492,34 @@ const taxableFeeNotes = openItemAuthored().authored as Base;
 const retiredFeeNotes = structuredClone(taxableFeeNotes);
 declaration(retiredFeeNotes, 'entities', 'entityId', FEE_NOTE).lifecycle =
   'retired';
+// P2P-1: a charging document with order lines, and the same retired.
+const matchableCharges = matchFixture.matchCustomized(matchFixture.MILL)
+  .authored as Base;
+const retiredCharges = structuredClone(matchableCharges);
+declaration(
+  retiredCharges,
+  'entities',
+  'entityId',
+  matchFixture.ids(matchFixture.MILL).charge,
+).lifecycle = 'retired';
+const orderMatch = (() => {
+  const d = matchFixture.matchDeclaration(matchableCharges, matchFixture.MILL);
+  return {
+    kind: 'declareDocumentMatch',
+    schemaVersion: 'v6',
+    entity: d.entityId,
+    line: {
+      quantityFieldId: d.line.quantityFieldId,
+      unitPriceFieldId: d.line.unitPriceFieldId,
+      discountFieldId: d.line.discountFieldId,
+    },
+    order: Object.fromEntries(
+      Object.entries(d.order).filter(([key]) => key !== 'unitFieldId'),
+    ),
+    priceBasis: 'order',
+    deciderPermissionId: d.deciderPermissionId,
+  };
+})();
 const flippedFeeNotes = structuredClone(taxableFeeNotes);
 (flippedFeeNotes.openItems as Base[]).find(
   (i) => i.entityId === FEE_NOTE,
@@ -1342,6 +1371,13 @@ const cases = {
     change: linkedChain.step,
     code: 'RETIRED_TARGET',
     subject: deliveryId,
+  },
+  declareDocumentMatch: {
+    source: matchableCharges,
+    conflict: retiredCharges,
+    change: orderMatch,
+    code: 'RETIRED_TARGET',
+    subject: orderMatch.entity,
   },
   declareDocumentGeneration: {
     source: docgenBase,

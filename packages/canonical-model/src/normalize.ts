@@ -584,6 +584,12 @@ function normalizeParsed(
         ),
       }),
     ...(authored.languageVersion === 'v6' &&
+      authored.ledgerDimensions && {
+        ledgerDimensions: [...authored.ledgerDimensions].sort((a, b) =>
+          compareCodeUnits(a.dimensionId, b.dimensionId),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
       authored.cardCollections && {
         cardCollections: [...authored.cardCollections].sort((a, b) =>
           compareCodeUnits(a.receiptEntityId, b.receiptEntityId),
@@ -621,6 +627,13 @@ function normalizeParsed(
       authored.documentTaxes && {
         documentTaxes: [...authored.documentTaxes].sort((left, right) =>
           compareCodeUnits(left.entityId, right.entityId),
+        ),
+      }),
+    // P2P-1: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.documentMatches && {
+        documentMatches: [...authored.documentMatches].sort((left, right) =>
+          compareCodeUnits(left.matchId, right.matchId),
         ),
       }),
     // X5-DOCGEN: emitted only when declared, so omission keeps every byte.

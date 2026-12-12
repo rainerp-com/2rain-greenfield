@@ -5,6 +5,7 @@ import test from 'node:test';
 import { COMPANY, type AgentWorld } from '../agent/agent-world.js';
 import { composedApplicationSeed } from '../../packages/domain/src/app/seed.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
+import { stockReceipts } from '../helpers/stock-books-fixture.js';
 
 test(
   'X22 company cutover and stock movement completeness',
@@ -12,20 +13,22 @@ test(
   async (t) => {
     await withStockDocuments(
       false,
-      async ({
-        pool,
-        scope,
-        world,
-        field,
-        review,
-        post,
-        runtime,
-        manager,
-        ns,
-        table,
-        location,
-        item,
-      }) => {
+      async (stockWorld) => {
+        const {
+          pool,
+          scope,
+          world,
+          field,
+          review,
+          post,
+          runtime,
+          manager,
+          ns,
+          table,
+          location,
+          item,
+          master,
+        } = stockWorld;
         const db = await pool.connect(),
           writer = await pool.connect();
         const asset = randomUUID(),
@@ -239,6 +242,12 @@ test(
             r: Awaited<ReturnType<typeof confirm>>,
             key = randomUUID(),
           ) => post(r, key, r.grant, op);
+          // An enrolled company keeps negative stock refused (INV-BOOKS-RECEIVE): stock the source by a receipt.
+          const stocked = await stockReceipts(
+            stockWorld,
+            await master('party'),
+          ).receive([{ quantity: '100', unitCost: '1' }], COMPANY);
+          assert.equal(stocked.result.outcome, 'succeeded');
           const { command, addLine } = stockDrafts(world, ns, item, location);
           await t.test(
             'an enrolled company refuses a valued adjustment before append',
@@ -246,20 +255,20 @@ test(
               const reviewed = await confirm(
                 await command('adjustment', location),
               );
-              await assert.rejects(
-                submit(reviewed),
-                /INVENTORY_STOCK_ACCOUNTING_REFUSED/u,
-                'a valued adjustment reached the write path',
-              );
-              assert.equal(
+              const movementCount = async () =>
                 (
                   await db.query(
                     `SELECT FROM ${table(ns + 'entity.inventory_movement')} WHERE legal_entity_id=$1`,
                     [COMPANY],
                   )
-                ).rowCount,
-                0,
+                ).rowCount;
+              const before = await movementCount();
+              await assert.rejects(
+                submit(reviewed),
+                /INVENTORY_STOCK_ACCOUNTING_REFUSED/u,
+                'a valued adjustment reached the write path',
               );
+              assert.equal(await movementCount(), before);
             },
           );
           const second = composedApplicationSeed('distributor').find(
@@ -276,10 +285,6 @@ test(
               })
             ).outcome,
             'succeeded',
-          );
-          await db.query(
-            "UPDATE platform.inventory_posting_configurations SET negative_stock='allowWithFlag',revision=revision+1 WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3)",
-            keys,
           );
 
           await t.test(
@@ -301,7 +306,8 @@ test(
                   'a transfer committed without its outcome',
                 );
                 const result = await db.query(
-                  'SELECT (SELECT count(*) FROM platform.inventory_legacy_posts) AS posts,(SELECT count(*) FROM platform.stock_accounting_obligations) AS obligations',
+                  'SELECT (SELECT count(*) FROM platform.inventory_legacy_posts WHERE transaction_id=$1) AS posts,(SELECT count(*) FROM platform.stock_accounting_obligations WHERE transaction_id=$1) AS obligations',
+                  [reviewed.review.input.recordId],
                 );
                 assert.deepEqual(result.rows, [
                   { posts: '0', obligations: '0' },
@@ -350,8 +356,8 @@ test(
                 `SELECT o.disposition,array_agg(m.effect ORDER BY m.effect) AS effects,sum(m.quantity_delta)=0 AS neutral
           FROM platform.inventory_movement_facts m JOIN platform.stock_accounting_obligations b USING(tenant_id,environment_id,company_id,transaction_id)
           JOIN platform.stock_accounting_outcomes o USING(tenant_id,environment_id,company_id,transaction_id)
-          WHERE (m.tenant_id,m.environment_id,m.company_id)=($1,$2,$3) GROUP BY o.transaction_id,o.disposition`,
-                keys,
+          WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=($1,$2,$3,$4) GROUP BY o.transaction_id,o.disposition`,
+                [...keys, reviewed.review.input.recordId],
               );
               assert.deepEqual(result.rows, [
                 {
@@ -363,8 +369,8 @@ test(
               assert.equal(
                 (
                   await db.query(
-                    'SELECT FROM platform.ledger_entries WHERE (tenant_id,environment_id,company_id)=($1,$2,$3)',
-                    keys,
+                    'SELECT FROM platform.ledger_entries WHERE (tenant_id,environment_id,company_id,record_id)=($1,$2,$3,$4)',
+                    [...keys, reviewed.review.input.recordId],
                   )
                 ).rowCount,
                 0,

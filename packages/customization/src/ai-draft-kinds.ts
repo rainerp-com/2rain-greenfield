@@ -362,6 +362,11 @@ export const DRAFTER_KINDS = {
     guidance:
       'Allow one named contact to read one published update, or to approve or decline it. Choose a listed publication revision and stored recipient relation, a label and a lifetime of at most 24 hours. Only when the owner asks for the customer to approve or decline, also set approveOperationId and declineOperationId to two different moves listed for that publication; otherwise omit both.',
   },
+  declareDocumentMatch: {
+    input: member('declareDocumentMatch'),
+    guidance:
+      "Check a listed matchable document's prices against its order (and, for goods, its delivery) to the cent, so a price difference beyond the owner's tolerance holds the document for approval. Name only IDs listed for that document type: its line quantity, unit price and optional discount and unit fields; one order link with that order line's unit price, quantity, optional discount and unit fields, its parentRelationId and a header currency field; optionally one progress link as the delivery with a delivery unit cost and header currency field; a decider. Use priceBasis order unless a delivery unit cost is named. Never compute prices, tolerances or variances yourself. For any other record type return unsupported.",
+  },
   declareDocumentTax: {
     input: member('declareDocumentTax'),
     guidance:

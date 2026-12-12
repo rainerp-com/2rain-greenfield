@@ -1,0 +1,496 @@
+{
+  "version": 1,
+  "packet": "INV-BOOKS-RECEIVE",
+  "entries": [
+    {
+      "name": "books-one-rounding",
+      "claim": "A receipt's actual cost is rounded once per document and currency, residual cents by largest remainder: 10 @ 8.00 plus 3 @ 0.3333 books 81.00, not 80.99.",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "round(sum(exact) OVER ())-sum(floor_minor) OVER () AS residual",
+      "replacement": "0 AS residual",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a confirmed receipt books inventory and clearing to the cent",
+          "expected": "the receipt did not book its cost once per document"
+        },
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "two half cents round once and the cent goes to the lower line id",
+          "expected": "the residual cent did not go to the lower line id"
+        }
+      ]
+    },
+    {
+      "name": "books-unknown-cost",
+      "claim": "An unknown cost refuses by name before any fact is written: the person is told to enter the unit cost (stockAccounting.costHoldRefused), not a later or raw refusal.",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "IF valued AND EXISTS (SELECT FROM jsonb_each(image->'lines') x(k,v) WHERE v->>'reversal' IS NULL",
+      "replacement": "IF false AND valued AND EXISTS (SELECT FROM jsonb_each(image->'lines') x(k,v) WHERE v->>'reversal' IS NULL",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "an unknown cost refuses by name before anything commits",
+          "expected": "an unpriced receipt was not refused with the cost wording"
+        }
+      ]
+    },
+    {
+      "name": "books-closed-ledger-hold",
+      "claim": "A closed ledger day commits the stock and holds the journal, with zero writer calls (X22 Q2, amendment 12).",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "IF books.closed_through IS NOT NULL AND north_star_internal.ledger_business_day(c,instant)<=books.closed_through THEN held:='ledgerClosed';",
+      "replacement": "IF false AND books.closed_through IS NOT NULL AND north_star_internal.ledger_business_day(c,instant)<=books.closed_through THEN held:='ledgerClosed';",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a closed ledger day commits stock and holds the journal with zero writer calls",
+          "expected": "a closed ledger day refused the stock"
+        },
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a held mirror retires the entitlement at once and books at release",
+          "expected": "a closed ledger day refused the stock"
+        },
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "releasing a held mirror waits for a bill holding a retired entitlement (X22 A8)",
+          "expected": "a closed ledger day refused the stock"
+        }
+      ]
+    },
+    {
+      "name": "books-partial-reversal",
+      "claim": "An enrolled company refuses a partial compensation: only a full mirror of one booked receipt reaches the books (X22:101).",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "IF EXISTS (SELECT FROM (SELECT o.movement_id,o.quantity_delta,o.disposition,o.effect",
+      "replacement": "IF false AND EXISTS (SELECT FROM (SELECT o.movement_id,o.quantity_delta,o.disposition,o.effect",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a full reversal mirrors the stored entry penny for penny",
+          "expected": "a partial reversal reached the books"
+        }
+      ]
+    },
+    {
+      "name": "books-mirror-cents",
+      "claim": "A full reversal negates the stored components, so stock value and the mirrored entry restore the original cents (I11).",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "SELECT t,e,c,m.movement_id,k.currency,k.minor_scale,-k.minor_delta,",
+      "replacement": "SELECT t,e,c,m.movement_id,k.currency,k.minor_scale,k.minor_delta,",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a full reversal mirrors the stored entry penny for penny",
+          "expected": "the reversal did not restore the original cents"
+        },
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a held mirror retires the entitlement at once and books at release",
+          "expected": "a held mirror did not hold its negated cents"
+        }
+      ]
+    },
+    {
+      "name": "books-reconcile-names-cent",
+      "claim": "Reconcile names the first booked movement whose stored component disagrees with its own entitlement or journal lines; a one-cent change in a stored component is named (the per-movement check, asset and entitlement amounts alike).",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "wrong AS (SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f WHERE f.minor<>0 AND NOT f.unbooked",
+      "replacement": "wrong AS (SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f WHERE false AND f.minor<>0 AND NOT f.unbooked",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "reconcile names a one-cent change in a stored component",
+          "expected": "reconcile missed a one-cent component change"
+        },
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "reconcile names a wrong entitlement on one movement when totals agree",
+          "expected": "reconcile missed a wrong entitlement amount"
+        }
+      ]
+    },
+    {
+      "name": "books-reconcile-company",
+      "claim": "Reconcile reads one company: another enrolled company's receipt never enters its facts (amendment 13).",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "WHERE (m.tenant_id,m.environment_id,m.company_id)=(t,e,c)),",
+      "replacement": "WHERE (m.tenant_id,m.environment_id)=(t,e)),",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "reconcile reads one company only",
+          "expected": "reconcile counted another company's stock"
+        }
+      ]
+    },
+    {
+      "name": "books-negative-policy",
+      "claim": "An enrolled company cannot change negative stock away from reject (D9, amendment 14).",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "ELSIF NEW.negative_stock<>'reject' THEN",
+      "replacement": "ELSIF false THEN",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "an enrolled company keeps negative stock refused",
+          "expected": "an enrolled company allowed negative stock"
+        }
+      ]
+    },
+    {
+      "name": "books-reused-confirmation-cost",
+      "claim": "Finding 1: a confirmation re-used after a failed post re-reads each valued line's stored unit cost; a corrected cost refuses (stockAccounting.costChanged) instead of booking the attested one.",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "OR (stored->>(cost_columns->>'unitCost'))::numeric IS DISTINCT FROM (line->>'unitCost')::numeric",
+      "replacement": "OR false",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a confirmation re-used after a failed post re-reads the stored cost",
+          "expected": "a re-used confirmation booked the attested cost, not the stored one"
+        }
+      ]
+    },
+    {
+      "name": "books-mixed-currency",
+      "claim": "Claim 4 / finding 3: a receipt in two currencies refuses; without the guard 1 @ 8 CAD + 1 @ 8 USD books 16.00 CAD, balanced and reconciled.",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "IF total<>1 OR scale IS NULL THEN",
+      "replacement": "IF scale IS NULL THEN",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "mixed currencies refuse before anything commits",
+          "expected": "a mixed-currency receipt reached the books"
+        }
+      ]
+    },
+    {
+      "name": "books-zero-value",
+      "claim": "Claim 3: an all-zero receipt settles as zeroValue with no journal, claim or entitlement.",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "IF total=0 THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "an all-zero receipt settles as zeroValue with no journal",
+          "expected": "an all-zero receipt did not settle as zeroValue"
+        }
+      ]
+    },
+    {
+      "name": "books-missing-map",
+      "claim": "Claim 5: an inactive designated account commits the stock and holds the journal (missingMap) with zero writer calls.",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": ")<>2 THEN held:='missingMap';",
+      "replacement": ")<>2 AND false THEN held:='missingMap';",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "an inactive designated account holds the journal until release",
+          "expected": "an inactive designated account refused the stock"
+        }
+      ]
+    },
+    {
+      "name": "books-held-reversal",
+      "claim": "Claim 7: reversing a receipt whose journal is still held refuses by name until it is released.",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "IF source.disposition='held' AND NOT EXISTS",
+      "replacement": "IF false AND source.disposition='held' AND NOT EXISTS",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a closed ledger day commits stock and holds the journal with zero writer calls",
+          "expected": "a held receipt was reversed before its release"
+        }
+      ]
+    },
+    {
+      "name": "books-rounding-line-order",
+      "claim": "Claim 1: residual cents go by largest remainder, then the lower line id: two lines of 1 @ 0.005 book one cent, on the lower line.",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "ORDER BY exact-floor_minor DESC,source_line_id) AS rank",
+      "replacement": "ORDER BY exact-floor_minor DESC,source_line_id DESC) AS rank",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "two half cents round once and the cent goes to the lower line id",
+          "expected": "the residual cent did not go to the lower line id"
+        }
+      ]
+    },
+    {
+      "name": "books-cost-order",
+      "claim": "A receipt dated before a later valued movement of the same item refuses (stockAccounting.costOrder): valued facts append in cost order.",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "IF EXISTS (SELECT FROM platform.inventory_movement_facts x JOIN platform.inventory_movement_facts m",
+      "replacement": "IF false AND EXISTS (SELECT FROM platform.inventory_movement_facts x JOIN platform.inventory_movement_facts m",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a back-dated receipt behind a later valued movement refuses",
+          "expected": "a back-dated receipt reached the books behind a later valued movement"
+        }
+      ]
+    },
+    {
+      "name": "books-release-before-receipt",
+      "claim": "Finding 6: a held receipt cannot be released on a day before the goods arrived.",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "north_star_internal.ledger_business_day(c,at)<north_star_internal.ledger_business_day(c,m.effective_at)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a closed ledger day commits stock and holds the journal with zero writer calls",
+          "expected": "a release was dated before the receipt"
+        }
+      ]
+    },
+    {
+      "name": "books-entitlement-amount",
+      "claim": "Claim 8 / finding 4: each booked receipt movement opens an entitlement for its own booked amount; their live sum equals the GRNI balance.",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "k.minor_delta::bigint,m.quantity_delta,m.item_id",
+      "replacement": "k.minor_delta::bigint+1,m.quantity_delta,m.item_id",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a confirmed receipt books inventory and clearing to the cent",
+          "expected": "GRNI entitlements do not equal the clearing balance"
+        },
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "two half cents round once and the cent goes to the lower line id",
+          "expected": "a booked movement did not open its own entitlement"
+        },
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "an inactive designated account holds the journal until release",
+          "expected": "a released hold did not book its entitlement"
+        },
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a full reversal mirrors the stored entry penny for penny",
+          "expected": "the reversal did not restore the original cents"
+        },
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a held mirror retires the entitlement at once and books at release",
+          "expected": "a held mirror left the entitlement open"
+        }
+      ]
+    },
+    {
+      "name": "books-reconcile-entitlement-amount",
+      "claim": "Finding 4: reconcile names a movement whose entitlement amount is wrong even when the totals agree (80.00/1.00 booked, 79.99/1.01 entitled).",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "AND r.amount_minor=abs(f.minor) AND r.currency_code=f.code",
+      "replacement": "AND r.currency_code=f.code",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "reconcile names a wrong entitlement on one movement when totals agree",
+          "expected": "reconcile missed a wrong entitlement amount"
+        }
+      ]
+    },
+    {
+      "name": "books-reconcile-clearing-account",
+      "claim": "Finding 4: reconcile names a movement whose entitlement is not on the account of its clearing line.",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "AND g.account_id=r.clearing_account_id AND ",
+      "replacement": "AND ",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "reconcile names a wrong entitlement on one movement when totals agree",
+          "expected": "reconcile missed an entitlement on the wrong clearing account"
+        }
+      ]
+    },
+    {
+      "name": "books-entitlement-lock",
+      "claim": "BILL-CLAIM amendment 3 / X22 A8: a receipt reversal locks the original entitlements FOR UPDATE, so it waits for a bill holding one.",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "ORDER BY r.movement_id FOR UPDATE; END IF;",
+      "replacement": "ORDER BY r.movement_id; END IF;",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a receipt reversal waits for a bill holding its entitlement (X22 A8)",
+          "expected": "a receipt reversal did not wait for the entitlement a bill holds"
+        }
+      ]
+    },
+    {
+      "name": "books-retire-at-once",
+      "claim": "BILL-CLAIM amendment 3: a full mirror retires every original entitlement in stock_clearing_retirements when it is decided, booked or held.",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "IF source.transaction_id IS NOT NULL THEN",
+      "replacement": "IF false AND source.transaction_id IS NOT NULL THEN",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a full reversal mirrors the stored entry penny for penny",
+          "expected": "the reversal did not restore the original cents"
+        },
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a receipt reversal waits for a bill holding its entitlement (X22 A8)",
+          "expected": "a mirror did not retire the entitlement"
+        },
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "a held mirror retires the entitlement at once and books at release",
+          "expected": "a held mirror left the entitlement open"
+        },
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "releasing a held mirror waits for a bill holding a retired entitlement (X22 A8)",
+          "expected": "a mirror did not retire the entitlement"
+        }
+      ]
+    },
+    {
+      "name": "books-digest-normalisation",
+      "claim": "BILL-CLAIM amendment 3: one digest function with the writer's accepted normalisation; a manual entry's digest uses the stored account's role, byte for byte as 0103.",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "'roleId',CASE WHEN kind IN ('manual','opening') THEN a.kind_role_id ELSE x.l->>'roleId' END,",
+      "replacement": "'roleId',x.l->>'roleId',",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "the writer digest is the 0103 digest byte for byte",
+          "expected": "the writer digest changed"
+        }
+      ]
+    },
+    {
+      "name": "train7-digest-dimensions",
+      "claim": "TRAIN-7 hand-merge: ledger_entry_digest normalises ME-3a's dimensions as 0145's inline digest did, so a dimensioned entry's digest is not the digest of the same lines untagged.",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "        CASE WHEN x.l ? 'dimensions' THEN jsonb_build_object('dimensions',x.l->'dimensions') ELSE '{}'::jsonb END ORDER BY x.n)",
+      "replacement": "        '{}'::jsonb ORDER BY x.n)",
+      "test": {
+        "files": ["test/postgres/ledger-dimensions.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-dimensions.test.ts",
+          "name": "TRAIN-7: the merged writer posts a dimension and signs it through ledger_entry_digest",
+          "expected": "the merged digest left out the dimensions"
+        },
+        {
+          "file": "test/postgres/ledger-dimensions.test.ts",
+          "name": "voiding a three-kind line returns every bucket to zero",
+          "expected": "the void digest lost a dimension member"
+        }
+      ]
+    },
+    {
+      "name": "train7-writer-digest-call",
+      "claim": "TRAIN-7 hand-merge: the merged writer signs with ledger_entry_digest (INV-BOOKS-RECEIVE), not ME-3a's inline digest; taking ME-3a's side alone would drop it.",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "  -- IDs and amounts only: labels never enter the digest. One derivation, shared with every claim issuer.\n  digest := north_star_internal.ledger_entry_digest(company, kind, currency, entry_day, lines, provenance);",
+      "replacement": "  -- IDs and amounts only: labels never enter the digest.\n  digest := encode(sha256(convert_to(jsonb_build_object('company', company, 'kind', kind, 'currency', currency,\n    'accountingDate', to_char(entry_day, 'YYYY-MM-DD'), 'lines', accepted,\n    'provenance', coalesce(provenance, '{}'))::text, 'UTF8')), 'hex');",
+      "test": {
+        "files": ["test/postgres/ledger-dimensions.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-dimensions.test.ts",
+          "name": "TRAIN-7: the merged writer posts a dimension and signs it through ledger_entry_digest",
+          "expected": "the live writer lost the ledger_entry_digest call"
+        }
+      ]
+    },
+    {
+      "name": "books-release-entitlement-lock",
+      "claim": "Claim 15, release side (TRAIN-7, ruling item 11): releasing a held mirror locks its retired entitlements FOR UPDATE, so it waits for a bill holding one.",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "ORDER BY q.movement_id FOR UPDATE OF q; END IF;",
+      "replacement": "ORDER BY q.movement_id; END IF;",
+      "test": {
+        "files": ["test/postgres/stock-books-receive.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "releasing a held mirror waits for a bill holding a retired entitlement (X22 A8)",
+          "expected": "releasing a held mirror did not wait for the entitlement a bill holds"
+        }
+      ]
+    }
+  ]
+}
