@@ -504,3 +504,85 @@ test('owner line progress refuses cross-wired or forged choices', () => {
   Object.assign(action.progress, { measureId: app('measure', 'other') });
   assert.equal(CustomizationPatchSchema.safeParse(change).success, false);
 });
+
+test('owner line progress approval identifies the source link, both line tables and the source unit', () => {
+  // The record definitions are identical. Only the selected link or unit
+  // differs, so listing every field or link in the general diff is not enough.
+  const preview = (link: string, unit: string) => {
+    const members = ownerChain()[0]!.patches.slice(0, 6);
+    const source = members[1]!,
+      target = members[3]!,
+      authority = members[4]!,
+      action = members[5]!;
+    assert.ok(
+      'fields' in source &&
+        source.fields &&
+        'label' in target &&
+        'progress' in action &&
+        'target' in authority &&
+        authority.target !== undefined,
+    );
+    source.label = 'Order details';
+    target.label = 'Shipment contents';
+    source.fields.push({ label: 'Pack unit', type: 'text', required: true });
+    members.splice(5, 0, { ...authority, label: 'Backup' });
+    action.progress.sourceLink = app(
+      'relation',
+      'custom_shipment_lines_' + link,
+    );
+    Object.assign(action.progress.cap, {
+      unit: app('field', 'custom_customer_order_lines_' + unit),
+    });
+    const result = configure([{ kind: 'changeSet', patches: members }]);
+    assert.ok(
+      result.status === 'applied',
+      JSON.stringify(result.status !== 'applied' && result),
+    );
+    const revision = normalizeApplicationPackage(result.authored);
+    assert.equal(bindProgress(revision).status, 'bound');
+    return renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from: normalizeApplicationPackage(baseApp()) as never,
+      to: revision as never,
+      storage: [],
+    });
+  };
+  const ordinary = preview('authority', 'unit');
+  const backup = preview('backup', 'unit');
+  const pack = preview('authority', 'pack_unit');
+  assert.notEqual(
+    ordinary.renderedDigest,
+    backup.renderedDigest,
+    'a different progress link had the same approval',
+  );
+  assert.notEqual(
+    ordinary.renderedDigest,
+    pack.renderedDigest,
+    'a different source unit had the same approval',
+  );
+  assert.ok(backup.text.includes('“Backup”'), backup.text);
+  assert.ok(pack.text.includes('“Pack unit”'), pack.text);
+  assert.ok(
+    ordinary.text.includes('“Order details”') &&
+      ordinary.text.includes('“Shipment contents”'),
+    'approval omitted a line table',
+  );
+});
+
+test('owner line progress names the actual actions even when two labels have the same slug', () => {
+  for (const direction of ['apply', 'undo'] as const) {
+    const change = ownerChain()[0]!;
+    change.patches = change.patches.slice(0, 6);
+    const action = change.patches[5]!;
+    assert.ok('progress' in action && action.transitions);
+    action.transitions[direction === 'apply' ? 0 : 1]!.label = '発送';
+    action.progress[direction] = '取消';
+    assert.equal(
+      configure([change]).status,
+      'unsupported',
+      'an undeclared action changed line progress',
+    );
+    action.progress[direction] = '発送';
+    assert.equal(configure([change]).status, 'applied');
+  }
+});

@@ -18,7 +18,6 @@ import {
   list,
   localOf,
   namespaceOf,
-  slug,
   version,
 } from './shared.js';
 import { statePrecondition } from './editor.js';
@@ -47,8 +46,12 @@ export function countLifecycleLines(
   const key = localOf(header);
   const id = (kind: string) => ns + ':' + kind + '.' + key;
   const transitions = machine.transitions as Json[];
+  // A generated ID slug can discard punctuation, truncate text or reduce
+  // unrelated non-Latin labels to the same fallback. Match the full choice.
+  const fullName = (label: string) =>
+    label.normalize('NFC').trim().replace(/\s+/gu, ' ');
   const action = (name: string) =>
-    transitions.find((t) => slug(String(t.label)) === slug(name));
+    transitions.find((t) => fullName(String(t.label)) === fullName(name));
   const apply = action(choice.apply),
     undo = action(choice.undo);
   const draft = target(machine.initialState);

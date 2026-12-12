@@ -91,6 +91,78 @@
           "expected": "missing return deduction from owner preview"
         }
       ]
+    },
+    {
+      "name": "progress-choice-preview-source",
+      "claim": "The owner approves the precise source relation.",
+      "file": "packages/customization/src/render.ts",
+      "original": "progressLabel(String(link.sourceRelation))",
+      "replacement": "'a linked line'",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"],
+        "namePattern": "owner line progress approval"
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "owner line progress approval identifies the source link, both line tables and the source unit",
+          "expected": "a different progress link had the same approval"
+        }
+      ]
+    },
+    {
+      "name": "progress-choice-preview-unit",
+      "claim": "The approval states which source unit must match.",
+      "file": "packages/customization/src/render.ts",
+      "original": "fieldLabel(to, String(measure.unitField))",
+      "replacement": "'Unit'",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"],
+        "namePattern": "owner line progress approval"
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "owner line progress approval identifies the source link, both line tables and the source unit",
+          "expected": "a different source unit had the same approval"
+        }
+      ]
+    },
+    {
+      "name": "progress-choice-preview-tables",
+      "claim": "The approval names the counted and source line tables.",
+      "file": "packages/customization/src/render.ts",
+      "original": "entityLabel(to, String(link.targetLineType))",
+      "replacement": "'Rows'",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"],
+        "namePattern": "owner line progress approval"
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "owner line progress approval identifies the source link, both line tables and the source unit",
+          "expected": "approval omitted a line table"
+        }
+      ]
+    },
+    {
+      "name": "progress-choice-action",
+      "claim": "An undeclared action with the same generated slug cannot change line progress.",
+      "file": "packages/customization/src/apply/progress.ts",
+      "original": "label.normalize('NFC').trim().replace(/\\s+/gu, ' ')",
+      "replacement": "label.replace(/[^a-z]/gu, '')",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"],
+        "namePattern": "owner line progress names"
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "owner line progress names the actual actions even when two labels have the same slug",
+          "expected": "an undeclared action changed line progress"
+        }
+      ]
     }
   ]
 }

@@ -540,6 +540,7 @@ export function renderReleaseDiff(input: {
     );
   // Describe the compiled quantities and dependencies, never the draft.
   const progressLinks = to.progressLinks ?? [];
+  const progressLabel = progressLinks.length ? relationLabels(to) : String;
   const transitionLabel = (id: unknown) =>
     String(
       to.stateMachines
@@ -583,8 +584,12 @@ export function renderReleaseDiff(input: {
               .map((l) => l.id),
           )
         : 'counts against ' + amount;
+    const via = progressLabel(String(link.sourceRelation));
+    const sourceLines = entityLabel(to, String(measure.sourceLineType));
+    const countedLines = entityLabel(to, String(link.targetLineType));
+    const sourceUnit = fieldLabel(to, String(measure.unitField));
     lines.push(
-      `On ${entityLabel(to, String(link.targetHeaderType))}, “${transitionLabel(link.applyTransition)}” ${rule} on each linked ${sourceName} line using ${fieldLabel(to, String(link.quantityField))} in ${fieldLabel(to, String(link.unitField))}. “${transitionLabel(link.undoTransition)}” reverses that change. Only the initial state allows edits or archiving.`,
+      `On ${entityLabel(to, String(link.targetHeaderType))}, “${transitionLabel(link.applyTransition)}” ${rule}. Each “${countedLines}” line uses “${via}” to choose a ${sourceName} line in “${sourceLines}”. It counts “${fieldLabel(to, String(link.quantityField))}” when “${fieldLabel(to, String(link.unitField))}” matches the source “${sourceUnit}”. “${transitionLabel(link.undoTransition)}” reverses that change. Only the initial state allows edits, archiving or restoring.`,
     );
   }
   for (const op of to.operations ?? []) {
