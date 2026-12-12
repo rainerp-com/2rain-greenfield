@@ -190,6 +190,13 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       reason:
         'The journal definer records the Ready-to-Posted move after its guarded header update.',
     },
+    'db/migrations/0150_ledger_scheduled_reversals.sql': {
+      updates: 1,
+      machines: ['bookkeeping_draft_lifecycle'],
+      names: true,
+      reason:
+        'REVERSE-1 re-declares the journal definer (0102): the same Ready-to-Posted move after its guarded header update, plus the reverse-on obligation row.',
+    },
     'db/migrations/0127_customer_link_decisions.sql': {
       updates: 1,
       names: true,
@@ -367,6 +374,7 @@ test('every SQL UPDATE of a run-time table is classified', () => {
     'db/migrations/0102_ledger_cost_objects.sql',
     'db/migrations/0117_hosted_card_collection.sql',
     'db/migrations/0127_customer_link_decisions.sql',
+    'db/migrations/0150_ledger_scheduled_reversals.sql',
   ]);
   assert.deepEqual(
     found,

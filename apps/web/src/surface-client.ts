@@ -7,6 +7,49 @@ import { createHash } from 'node:crypto';
  * field's own server-rendered action, and every answer is server HTML.
  */
 export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
+  // UI-POLISH-1: on a wide screen the sidebar's groups are disclosures. They
+  // start closed, except the group holding the current page and the first
+  // (top work) group, and remember in this browser, per person, what was
+  // opened or closed since. Without this script, or when storage is refused,
+  // every group stays open.
+  const nav = document.querySelector('nav[data-nav-memory]');
+  if (!nav) return;
+  // Per person: the principal id the server puts on the nav itself.
+  const key = 'northstar-nav:' + (nav.getAttribute('data-principal') || '');
+  const wide = window.matchMedia('(min-width: 901px)');
+  let chosen = {};
+  try { chosen = JSON.parse(localStorage.getItem(key) || '{}'); } catch { chosen = {}; }
+  if (!chosen || typeof chosen !== 'object' || Array.isArray(chosen)) chosen = {};
+  const groups = [...nav.querySelectorAll('details.navigation-group')];
+  const name = (group) => group.querySelector(':scope > summary .nav-group-label')?.textContent || '';
+  const apply = () => {
+    if (!wide.matches) return;
+    groups.forEach((group, index) => {
+      const remembered = chosen[name(group)];
+      const open = group.hasAttribute('data-current') || (typeof remembered === 'boolean' ? remembered : index === 0);
+      group.dataset.navApplied = String(open);
+      group.open = open;
+    });
+  };
+  apply();
+  document.documentElement.setAttribute('data-nav-memory-ready', '');
+  // On a wide screen a pointer on an open group's name does not fold it (the
+  // chevron, the row's edge and the keyboard do), so reaching for a
+  // destination never hides it; on a closed group's name it opens it.
+  for (const group of groups)
+    group.querySelector(':scope > summary')?.addEventListener('click', (event) => {
+      if (wide.matches && event.detail > 0 && group.open && event.target.closest('.nav-text')) event.preventDefault();
+    });
+  for (const group of groups)
+    group.addEventListener('toggle', () => {
+      if (!wide.matches || group.dataset.navApplied === String(group.open)) return;
+      group.dataset.navApplied = String(group.open);
+      chosen[name(group)] = group.open;
+      try { localStorage.setItem(key, JSON.stringify(chosen)); } catch {}
+    });
+  wide.addEventListener('change', apply);
+})();
+(() => {
   for (const form of document.querySelectorAll('[data-customize-action]')) {
     const progress = form.querySelector('[role="status"]');
     if (!progress) continue;
@@ -1548,8 +1591,9 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
     const status = block.querySelector('[data-fill-status]');
     const undo = block.querySelector('[data-fill-undo]');
     const harder = block.querySelector('[data-fill-harder]');
+    const markTemplate = block.querySelector('template[data-fill-mark-template]');
     const form = block.closest('form') || block.closest('dialog')?.querySelector('form.composition-inputs');
-    if (!pick || !input || !status || !form) continue;
+    if (!pick || !input || !status || !form || !markTemplate) continue;
     const prefix = block.dataset.fillPrefix || '';
     const control = (id) => Array.from(form.elements).find((element) => element.name === prefix + id);
     const say = (text) => { status.textContent = text; };
@@ -1579,14 +1623,9 @@ export const SURFACE_CLIENT_SCRIPT = String.raw`(() => {
       const where = event.source.fileName + (event.source.page ? ', page ' + event.source.page : '') + (event.source.cell ? ', sheet ' + event.source.sheet + ', cell ' + event.source.cell : '');
       const check = event.confidence !== 'sure' || event.check === 'readByAi';
       clearMark(element);
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'form-fill__mark';
-      button.dataset.fillMark = '';
-      const source = document.createElement('span');
-      source.className = 'form-fill__source';
-      source.dataset.fillSource = '';
-      source.hidden = true;
+      // The mark and its source line are the server's own markup (the
+      // block's template); this script only fills in their words.
+      const [button, source] = Array.from(markTemplate.content.cloneNode(true).children);
       source.textContent = '“' + event.snippet + '” — ' + where + (event.check === 'readByAi' ? '. Read by the AI: check this number against the file.' : '') + (event.reason === 'moreDecimalsThanField' ? '. The cell has more decimals than this field takes; it was not rounded. Change it before you save.' : '');
       if (!empty && !ours.has(event.fieldId)) {
         // Taking the file's value over the person's own marks the field

@@ -66,6 +66,13 @@ import {
   type SandboxRunnerOptions,
   type SandboxStep,
   signatureLineageRefusal,
+  consentRevisionPlan,
+  CONSENT_REVISION_UNREAD,
+  draftConsentChange,
+  draftSignatureSlot,
+  draftSlotRetire,
+  resolveSignatureSlot,
+  type ConsentRevisionPlan,
 } from '@north-star/customization';
 import {
   PROJECTION_FAMILY_IDS,
@@ -186,7 +193,9 @@ export type CustomizationRefusalCode =
   // OPEN-ITEM-1 s3 fix F1: a release that drops or changes a declared role.
   | 'CUSTOMIZE_OPEN_ITEM_ROLE_KEPT'
   // SIGN-SLOT-CUSTOMIZE S1: an edge that would break a signature lineage rule.
-  | 'CUSTOMIZE_SIGNATURE_SLOT_KEPT';
+  | 'CUSTOMIZE_SIGNATURE_SLOT_KEPT'
+  // S3 (C10): the stored consent maximum could not be read; nothing drafted.
+  | 'CUSTOMIZE_CONSENT_REVISION_UNREAD';
 
 /**
  * OPEN-ITEM-1 s3 fix F1: a declared open-item role is one-way. Its issued
@@ -1149,6 +1158,138 @@ export class PostgresCustomizationService {
     );
   }
 
+  /**
+   * SIGN-SLOT-CUSTOMIZE S2 (note section 4.3): the next consent revision of a
+   * slot, from its current revision (0 on add) and the highest revision this
+   * tenant and environment have stored for the consent, read by
+   * platform.consent_revision_floor, which takes no tenant argument. Null when
+   * the stored maximum cannot be read (no identity, K10, or the read fails),
+   * the step-up does not fit one change set, or the next revision passes the
+   * schema's 1,000,000; the S3 form and the assistant then show C10.
+   */
+  async nextConsentRevision(
+    consentId: string,
+    currentRevision: number,
+    actor?: TrustedRequestContext,
+  ): Promise<ConsentRevisionPlan | null> {
+    const context = await this.#context(actor);
+    // Fix round 1 P10: a read that fails is a floor that cannot be read, so
+    // the form and the assistant show C10's sentence, never a database error.
+    const floor = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      async (client) =>
+        (
+          await client.query<{ floor: number | null }>(
+            'SELECT platform.consent_revision_floor($1) AS floor',
+            [consentId],
+          )
+        ).rows[0]?.floor ?? null,
+    ).catch(() => null);
+    return consentRevisionPlan(currentRevision, floor);
+  }
+
+  /**
+   * SIGN-SLOT-CUSTOMIZE S3 (note section 5.1): New signature slot. The slot
+   * and its sign link are drafted as one change set from choices over the
+   * listed signature targets; the consent revision is the server's (stored
+   * maximum + 1, never the form's). C10 when the stored maximum cannot be read.
+   */
+  async draftSignatureSlot(
+    value: unknown,
+    signal?: AbortSignal,
+    actor?: TrustedRequestContext,
+  ): Promise<DraftOutcome> {
+    const { targets, definition } = await this.#targetsAndDefinition(actor);
+    const signatureTargets = targets.signatureTargets ?? [];
+    const { ids } = resolveSignatureSlot(definition, signatureTargets, value);
+    const plan = await this.nextConsentRevision(ids.consentId, 0, actor);
+    if (!plan)
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_CONSENT_REVISION_UNREAD',
+        CONSENT_REVISION_UNREAD,
+      );
+    return this.draft(
+      draftSignatureSlot(
+        definition,
+        signatureTargets,
+        targets.customerLinkTargets ?? [],
+        value,
+        plan.next,
+      ),
+      'visualBuilder',
+      signal,
+      actor,
+    );
+  }
+
+  /**
+   * SIGN-SLOT-CUSTOMIZE S3 (note section 5.2): Change consent wording. The
+   * next revision is the server's (stored maximum and the slot's revision,
+   * plus one, stepping up by at most 1,000 per member, K11); C10 when the
+   * stored maximum cannot be read.
+   */
+  async draftConsentChange(
+    value: unknown,
+    signal?: AbortSignal,
+    actor?: TrustedRequestContext,
+  ): Promise<DraftOutcome> {
+    const { targets } = await this.#targetsAndDefinition(actor);
+    const slots = targets.signatureSlots ?? [];
+    const fieldId = (value as { fieldId?: unknown } | null)?.fieldId;
+    const slot = slots.find((s) => s.fieldId === fieldId);
+    const plan = slot
+      ? await this.nextConsentRevision(slot.consentId, slot.revision, actor)
+      : null;
+    if (slot && !plan)
+      throw new CustomizationServiceRefusal(
+        'CUSTOMIZE_CONSENT_REVISION_UNREAD',
+        CONSENT_REVISION_UNREAD,
+      );
+    return this.draft(
+      draftConsentChange(slots, value, plan ?? { next: 1, steps: [1] }),
+      'visualBuilder',
+      signal,
+      actor,
+    );
+  }
+
+  /** SIGN-SLOT-CUSTOMIZE S3 (note section 5.3): Retire a signature slot. */
+  async draftSlotRetire(
+    fieldId: string,
+    signal?: AbortSignal,
+    actor?: TrustedRequestContext,
+  ): Promise<DraftOutcome> {
+    const { targets, definition } = await this.#targetsAndDefinition(actor);
+    return this.draft(
+      draftSlotRetire(definition, targets.signatureSlots ?? [], fieldId),
+      'visualBuilder',
+      signal,
+      actor,
+    );
+  }
+
+  /**
+   * S2 (note section 5.4, A5): sign invitations still waiting for a contact in
+   * this tenant and environment. Every publish and Roll back ends them. Null
+   * when it cannot be read; the page then warns without a number.
+   */
+  async liveSignInvitationCount(
+    actor?: TrustedRequestContext,
+  ): Promise<number | null> {
+    const context = await this.#context(actor);
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      async (client) =>
+        (
+          await client.query<{ count: number | null }>(
+            'SELECT platform.live_sign_invitation_count() AS count',
+          )
+        ).rows[0]?.count ?? null,
+    );
+  }
+
   async status(actor?: TrustedRequestContext): Promise<CustomizationStatus> {
     const context = await this.#context(actor);
     const pointer = await this.#livePointer(context);
@@ -1527,6 +1668,11 @@ export class PostgresCustomizationService {
         check,
         definition,
         workflowRules: workflowAuthoringRules(),
+        // SIGN-SLOT-CUSTOMIZE S3: the next consent revision is the server's.
+        consentRevisionFloor: async (consentId: string) => {
+          const plan = await this.nextConsentRevision(consentId, 0, actor);
+          return plan ? plan.next - 1 : null;
+        },
         ...(signal ? { signal } : {}),
       },
     );
@@ -3799,6 +3945,8 @@ export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'CUSTOMIZE_CALENDAR_CONFLICT',
   // X17-S4a: a resource-row calendar naming a role or read not offered.
   'CUSTOMIZE_RESOURCE_ROWS_CONFLICT',
+  // TIMELINE-VIEW-S1: a timeline naming a link or endpoint not offered.
+  'CUSTOMIZE_TIMELINE_VIEW_CONFLICT',
   // X17-S4b1: a booking set naming a role, calendar or read not offered.
   'CUSTOMIZE_BOOKING_SET_CONFLICT',
   'CUSTOMIZE_LAYOUT_CONFLICT',
@@ -3813,6 +3961,10 @@ export const REPAIRABLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // BOOKING-SLOT-1: a resource or role naming an ID that is not offered.
   'CUSTOMIZE_BOOKABLE_RESOURCE_CONFLICT',
   'CUSTOMIZE_BOOKING_SLOT_CONFLICT',
+  // CROSS-RECORD-RULES S1: a guardMove naming an action, link or stage not offered.
+  'CUSTOMIZE_GUARD_MOVE_INVALID',
+  // BOOKING-SLOT-UI slice 3: a state limit naming a role or state not offered.
+  'CUSTOMIZE_BOOKING_STATES_CONFLICT',
 ] satisfies readonly PatchRefusalCode[]);
 
 export function classifyDraftOutcome(

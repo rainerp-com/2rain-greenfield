@@ -30,22 +30,24 @@ export const observabilityTestFiles = [
 export const reachabilityProducers = [
   nodeProducer('unit', 'unit', 'test:unit', [
     'test/unit/apply-split-digests.test.ts',
-    'test/unit/form-fill.test.ts',
-    'test/unit/form-fill-sheet.test.ts',
     'test/unit/billing-binding-customize.test.ts',
     'test/unit/line-stock-customize.test.ts',
     'test/unit/booking-slot-tracked.test.ts',
     'test/unit/linked-step.test.ts',
+    'test/unit/linked-step-return.test.ts',
     'test/unit/booking-slot-ui.test.ts',
     'test/unit/time-clock-customize.test.ts',
     'test/unit/time-clock-web.test.ts',
     'test/unit/work-log-customize.test.ts',
     'test/unit/work-log-web.test.ts',
+    'test/unit/guard-move-customize.test.ts',
     'test/unit/unit-down.test.ts',
     'test/unit/customization-resource-rows.test.ts',
     'test/unit/customization-booking-set.test.ts',
     'test/unit/docgen-customize.test.ts',
+    'test/unit/document-template-draft.test.ts',
     'test/unit/link-set-later.test.ts',
+    'test/unit/link-set-dependents.test.ts',
     'test/unit/calculated-display.test.ts',
     'test/unit/close-fixture-app.test.ts',
     'test/unit/canonical-model/diagnostic-ordering.test.ts',
@@ -97,8 +99,10 @@ export const reachabilityProducers = [
     'test/unit/date-maths-member.test.ts',
     'test/unit/filtered-aggregates.test.ts',
     'test/unit/filtered-aggregates-member.test.ts',
+    'test/unit/rollups-nested.test.ts',
     'test/unit/location-definition.test.ts',
     'test/unit/logical-field.test.ts',
+    'test/unit/logistics-discovery.test.ts',
     'test/unit/merge-queue.test.ts',
     'test/unit/module-provider-error-mappings.test.ts',
     'test/unit/observability.test.ts',
@@ -118,6 +122,8 @@ export const reachabilityProducers = [
     'test/unit/record-writer-request-key.test.ts',
     'test/unit/remerge-packet.test.ts',
     'test/unit/rental-customize-discovery.test.ts',
+    'test/unit/fab-project-discovery.test.ts',
+    'test/unit/fab-gaps-2.test.ts',
     'test/unit/request-work-meter.test.ts',
     'test/unit/resolved-values.test.ts',
     'test/unit/sales-definition.test.ts',
@@ -146,8 +152,31 @@ export const reachabilityProducers = [
     'test/unit/signature-receipt.test.ts',
     'test/unit/signature-slot-admission.test.ts',
     'test/unit/signature-slot-customize.test.ts',
+    'test/unit/signature-slot-consent-plan.test.ts',
+    'test/unit/signature-slot-form.test.ts',
     'test/unit/contract-signing-http.test.ts',
     'test/unit/search-key.test.ts',
+    'test/unit/regen-shared.test.ts',
+    'test/unit/ai-coverage-reachability.test.ts',
+    'test/unit/customization-timeline-view.test.ts',
+    'test/unit/booking-slot-ui-states.test.ts',
+    'test/unit/inventory-costing-property.test.ts',
+    'test/unit/inventory-costing.test.ts',
+    'test/unit/dated-factor-oracle.test.ts',
+    'test/unit/schedule-work.test.ts',
+    'test/unit/calendar-recurrence.test.ts',
+    'test/unit/ledger-dimensions.test.ts',
+    'test/unit/ledger-posting-coverage.test.ts',
+    'test/unit/document-tolerance.test.ts',
+    'test/unit/document-match-customize.test.ts',
+    'test/unit/match-variance.test.ts',
+    'test/unit/clearing-relief.test.ts',
+    'test/unit/open-item-issue-apply.test.ts',
+    'test/unit/reverse-on-surface.test.ts',
+    'test/unit/g16-linked-reads-s2.test.ts',
+    'test/unit/open-item-carry-in.test.ts',
+    'test/unit/form-fill.test.ts',
+    'test/unit/form-fill-sheet.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
@@ -241,11 +270,25 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-75', 'postgres', 'test:postgres:75'),
   // LINK-SET-LATER-S1: shard 76.
   postgresSuiteProducer('postgres-76', 'postgres', 'test:postgres:76'),
-  // FILL-FROM-FILE-1-S1: shard 77 (one Customize activation pair; 76 held
-  // no room beside link-set-later).
+  // LINK-SET-LATER-S2: shard 77.
   postgresSuiteProducer('postgres-77', 'postgres', 'test:postgres:77'),
-  // FILL-FROM-FILE-1-S2A: shard 78 (77 holds form-fill at 330 s).
-  postgresSuiteProducer('postgres-78', 'postgres', 'test:postgres:78'),
+  // SIGN-SLOT-CUSTOMIZE-S2: shard 79 (77-78 are held by parallel lanes).
+  postgresSuiteProducer('postgres-79', 'postgres', 'test:postgres:79'),
+  // LINKED-STEP-S2: shard 80 (76-79 are held by parallel lanes).
+  postgresSuiteProducer('postgres-80', 'postgres', 'test:postgres:80'),
+  // TIMELINE-VIEW-S1: shard 81.
+  postgresSuiteProducer('postgres-81', 'postgres', 'test:postgres:81'),
+  // BOOKING-SLOT-UI-3: shard 83.
+  postgresSuiteProducer('postgres-83', 'postgres', 'test:postgres:83'),
+  // BOOKING-SLOT-UI-3 (exact-set journey): shard 84.
+  postgresSuiteProducer('postgres-84', 'postgres', 'test:postgres:84'),
+  // TRAIN-10: postgres-64 and postgres-57 split under the 480 s budget (85 is TRAIN-9's).
+  postgresSuiteProducer('postgres-86', 'postgres', 'test:postgres:86'),
+  postgresSuiteProducer('postgres-87', 'postgres', 'test:postgres:87'),
+  // FILL-FROM-FILE-1-S1: shard 88 (77 at its pin, 85 at TRAIN-10; 85 is TRAIN-9's).
+  postgresSuiteProducer('postgres-88', 'postgres', 'test:postgres:88'),
+  // FILL-FROM-FILE-1-S2A: shard 89 (78 at its pin; 78 stays reserved).
+  postgresSuiteProducer('postgres-89', 'postgres', 'test:postgres:89'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

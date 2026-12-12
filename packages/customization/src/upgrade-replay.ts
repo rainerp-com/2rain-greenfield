@@ -36,7 +36,10 @@ import {
   type BoardCheck,
 } from './board-revision.js';
 import type { CustomizationPatch, SingleCustomizationPatch } from './patch.js';
-import { OPEN_ITEM_ROLE_DECLARED } from './open-item-role.js';
+import {
+  OPEN_ITEM_CARRY_IN_DECLARED,
+  OPEN_ITEM_ROLE_DECLARED,
+} from './open-item-role.js';
 import {
   UPGRADE_PATCH_KINDS,
   type EditLocation,
@@ -547,7 +550,9 @@ function applyRefusal(
     patch.kind === 'declareBookableResource' ||
     patch.kind === 'declareBookingSlot' ||
     patch.kind === 'addBookingSlotTasks' ||
+    patch.kind === 'limitBookingStates' ||
     patch.kind === 'addCalendarResourceRowsRevision' ||
+    patch.kind === 'addTimelineViewRevision' ||
     patch.kind === 'declareBookingSet'
   ) {
     // BOOKING-SLOT: the plain sentence ends with the blocking ID.
@@ -558,9 +563,11 @@ function applyRefusal(
       expected:
         patch.kind === 'declareBookingSlot'
           ? patch.slotRevision
-          : patch.kind === 'addBookingSlotTasks'
+          : patch.kind === 'addBookingSlotTasks' ||
+              patch.kind === 'limitBookingStates'
             ? patch.revision
-            : patch.kind === 'addCalendarResourceRowsRevision'
+            : patch.kind === 'addCalendarResourceRowsRevision' ||
+                patch.kind === 'addTimelineViewRevision'
               ? patch.revisionId
               : patch.kind === 'declareBookingSet'
                 ? patch.setRevision
@@ -600,6 +607,19 @@ function applyRefusal(
       observed: outcome.message,
     };
   }
+  // P2P-1: the destination retired the matched type, dropped its issuing
+  // role, or already declares a match rule on it.
+  if (patch.kind === 'declareDocumentMatch')
+    return {
+      code:
+        outcome.status === 'refused' &&
+        outcome.code === 'CUSTOMIZE_DUPLICATE_LABEL'
+          ? 'ID_COLLISION'
+          : 'RETIRED_TARGET',
+      subject: patch.entity,
+      expected: { kind: patch.kind, entity: patch.entity },
+      observed: outcome.message,
+    };
   if (patch.kind === 'addField' || patch.kind === 'addAddressField') {
     const label = patch.kind === 'addField' ? patch.field.label : patch.label;
     const collision = (target.fields as Member[]).find(
@@ -622,17 +642,42 @@ function applyRefusal(
   // (a collision), or lacks a field, state or action the role names.
   if (
     patch.kind === 'declareOpenItem' ||
-    patch.kind === 'declareOpenItemApplication'
+    patch.kind === 'declareOpenItemApplication' ||
+    patch.kind === 'declareOpenItemCarryIn'
   )
     return {
       code:
-        outcome.message === OPEN_ITEM_ROLE_DECLARED
+        outcome.message === OPEN_ITEM_ROLE_DECLARED ||
+        outcome.message === OPEN_ITEM_CARRY_IN_DECLARED
           ? 'ID_COLLISION'
           : 'RETIRED_TARGET',
       subject: patch.entity,
       expected: { kind: patch.kind, entity: patch.entity },
       observed: outcome.message,
     };
+  // CROSS-RECORD-RULES S1: a guardMove replays by labels; a retired record
+  // type or linked type is absent, anything else is a changed contract.
+  if (patch.kind === 'guardMove') {
+    const relation = (target.relations as Member[] | undefined)?.find(
+      (r) => r.relationId === patch.requires.link,
+    );
+    const linked = relation
+      ? String((relation.targetEntity as Member).targetId)
+      : undefined;
+    const retired = [patch.entity, linked].find(
+      (entityId) =>
+        entityId !== undefined &&
+        !(target.entities as Member[]).some(
+          (e) => e.entityId === entityId && e.lifecycle !== 'retired',
+        ),
+    );
+    return {
+      code: retired || !relation ? 'RETIRED_TARGET' : 'INCOMPATIBLE_TYPE',
+      subject: retired ?? patch.requires.link,
+      expected: { action: patch.action, requires: patch.requires },
+      observed: outcome.message,
+    };
+  }
   if (patch.kind === 'narrowPermission' || patch.kind === 'unNarrowPermission')
     return {
       code:
@@ -679,6 +724,7 @@ export function replayCustomizationPatches(
   const superseded = {
     addCalendarViewRevision: supersededBoardRevisions(chain),
     addCalendarResourceRowsRevision: supersededBoardRevisions(chain),
+    addTimelineViewRevision: supersededBoardRevisions(chain),
     addBoardViewRevision: supersededBoardRevisions(chain),
     addMapViewRevision: supersededBoardRevisions(chain),
     addRecordTemplateBindingRevision: supersededBoardRevisions(
@@ -791,6 +837,7 @@ export function replayCustomizationPatches(
         const board =
           patch.kind === 'addCalendarViewRevision' ||
           patch.kind === 'addCalendarResourceRowsRevision' ||
+          patch.kind === 'addTimelineViewRevision' ||
           patch.kind === 'addBoardViewRevision' ||
           patch.kind === 'addRecordTemplateBindingRevision' ||
           patch.kind === 'addMapViewRevision'

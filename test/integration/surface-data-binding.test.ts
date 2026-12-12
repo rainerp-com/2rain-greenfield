@@ -6,12 +6,18 @@ import {
 import type { SurfaceComposition } from '../../packages/canonical-model/src/index.js';
 import { documentEditor } from '../../apps/web/src/document-editor.js';
 import { boardSlots } from '../../apps/web/src/board.js';
+import {
+  launcherDigest,
+  renderLauncherDigest,
+} from '../../apps/web/src/surface-launcher.js';
 import { readMapSlots } from '../../apps/web/src/map-view.js';
 import {
   resolveWorkspaceEntry,
   workspaceSearch,
 } from '../../apps/web/src/workspace-entry.js';
+import { isDateOnlyField } from '../../apps/web/src/field-value-format.js';
 import {
+  isQuietFigure,
   loadSurfaceComposition,
   submitCompositionAction,
   renderCompositionFields,
@@ -10120,10 +10126,14 @@ test('ORDER-PARITY: order Lists sum their lines, link each row to its work, and 
     scope,
   );
   assert.equal(target.hash, `#${id('dataset', 'fulfillment_lines')}`);
+  // UI-POLISH-1: a View that only repeats the row's title link is dropped;
+  // the row's Actions cell is empty.
   for (const other of [shipped, draft]) {
-    const view = action(sales.html, other)!;
-    assert.equal(view.label, 'View');
-    assert.equal(new URL(view.href, 'http://fixture.local').hash, '');
+    assert.equal(action(sales.html, other), null);
+    assert.match(
+      row(sales.html, other),
+      /<td data-column-label="Actions" data-cell-role="actions"><\/td>/u,
+    );
   }
   // Progress re-enters current policy for the companies listed, every request
   // -- the page's and the sidebar's queue counts' (To receive sums purchase
@@ -10187,7 +10197,7 @@ test('ORDER-PARITY: order Lists sum their lines, link each row to its work, and 
     ),
   );
   // Nothing open can be stated, so no row promises the work.
-  assert.equal(action(withheld.html, open)?.label, 'View');
+  assert.equal(action(withheld.html, open), null); // UI-POLISH-1: no repeated View
   const refusedView = await renderSurfaceRuntimeWithData(
     f.view,
     salesUrl({ view: salesView('to_ship') }),
@@ -10392,8 +10402,8 @@ test('ORDER-PARITY: order Lists sum their lines, link each row to its work, and 
     scope,
   );
   assert.equal(receiving.hash, `#${id('dataset', 'purchasing_lines')}`);
-  assert.equal(action(orders.html, received)?.label, 'View');
-  assert.equal(action(orders.html, unpriced)?.label, 'View');
+  assert.equal(action(orders.html, received), null); // UI-POLISH-1: no repeated View
+  assert.equal(action(orders.html, unpriced), null); // UI-POLISH-1: no repeated View
   // The page read its query and each paged order's lines, nothing else.
   const binding = readCompiledSurfaceDataBinding(
     f.view,
@@ -10430,7 +10440,7 @@ test('ORDER-PARITY: order Lists sum their lines, link each row to its work, and 
     ),
   );
   assert.doesNotMatch(linesWithheld.html, /data-overdue-days=/u);
-  assert.equal(action(linesWithheld.html, late)?.label, 'View');
+  assert.equal(action(linesWithheld.html, late), null); // UI-POLISH-1: no repeated View
   const lateRefused = await renderSurfaceRuntimeWithData(
     f.view,
     purchaseUrl({ view: purchaseView('late') }),
@@ -10743,7 +10753,7 @@ test('SUPPLY-WARNINGS: the Sales orders List counts Blocked by supply and Reserv
   assert.equal(action(sales.html, elsewhere.orderId)?.label, 'Post shipment');
   assert.equal(action(sales.html, bolts.orderId)?.label, 'Fulfill');
   for (const order of [draft, closed])
-    assert.equal(action(sales.html, order.orderId)?.label, 'View');
+    assert.equal(action(sales.html, order.orderId), null); // UI-POLISH-1: no repeated View
   // The supply re-enters current policy for the List's company on every
   // request -- the page, each of the eight tab counts and the To ship queue
   // count (SPEED-1) -- query by query.
@@ -11363,7 +11373,9 @@ test('ORDER-PARITY: an invoice states its sales order through its own get, label
     [id('parameter', 'customer_invoice_get_legal_entity_scope')]: scope,
   }).toString()}`;
   const fact = (html: string) =>
-    /<div><dt>Sales order<\/dt><dd>([^<]*)<\/dd><\/div>/u.exec(html)?.[1];
+    /<div(?: data-field-quiet)?><dt>Sales order<\/dt><dd>([^<]*)<\/dd><\/div>/u.exec(
+      html,
+    )?.[1];
 
   const page = await renderSurfaceRuntimeWithData(f.view, path, gateways);
   assert.equal(page.statusCode, 200);
@@ -12701,7 +12713,9 @@ test('PAYABLES (PY-G): each order line shows its three-way match as the read mod
     [id('parameter', 'bill_comparison_get_legal_entity_scope')]: scope,
   }).toString()}`;
   const fact = (html: string) =>
-    /<div><dt>Purchase order<\/dt><dd>([^<]*)<\/dd><\/div>/u.exec(html)?.[1];
+    /<div(?: data-field-quiet)?><dt>Purchase order<\/dt><dd>([^<]*)<\/dd><\/div>/u.exec(
+      html,
+    )?.[1];
   const page = await renderSurfaceRuntimeWithData(
     f.view,
     billPath,
@@ -16777,4 +16791,146 @@ test('UX-EMPTY-WORDING: New follows create eligibility on both list renderers an
   assert.ok(archived.html.includes(`data-record-id="${f.item}"`));
   assert.match(archived.html, /data-archive-view="shown"/u);
   assert.doesNotMatch(readOnly.html, /data-empty-create/u);
+});
+
+test('UI-POLISH-1 fix round 1: Today digest pages past 25 overdue orders to the three due tomorrow, and a digest that read nothing says nothing', async () => {
+  const f = await orderEntryWitness();
+  f.executor.pageLists = true;
+  const ns = f.ns;
+  const scope = f.scopes[0]!;
+  const id = (kind: string, local: string) => `${ns}:${kind}.${local}`;
+  const field = (local: string) => id('field', local);
+  const today = f.surfaces.find(
+    (surface) => surface.launcher && surface.label === 'Today',
+  )!;
+  const purchase = (number: string, expected: string) => {
+    const orderId = f.executor.seed(
+      'purchase_order',
+      {
+        [field('purchase_order_number')]: number,
+        [field('purchase_order_supplier_party_id')]: f.party,
+        [field('purchase_order_expected_date')]: expected,
+        [field('purchase_order_currency')]: 'CAD',
+        [id('derived_state_field', 'machine.purchase_order_lifecycle')]: id(
+          'state',
+          'purchase_order_released',
+        ),
+      },
+      scope,
+    );
+    f.executor.seed(
+      'purchase_order_line',
+      {
+        [field('purchase_order_line_ordered_quantity')]: '5',
+        [id('relation', 'purchase_order_line_order')]: orderId,
+      },
+      scope,
+    );
+    return orderId;
+  };
+  for (let index = 1; index <= 25; index += 1)
+    purchase(
+      `PO-L${String(index).padStart(3, '0')}`,
+      `2026-09-${String((index % 20) + 1).padStart(2, '0')}T00:00:00.000Z`,
+    );
+  for (const number of ['PO-D1', 'PO-D2', 'PO-D3'])
+    purchase(number, '2026-10-03T00:00:00.000Z');
+  const now = new Date('2026-10-02T12:00:00.000Z');
+  const read = (company: string | null) =>
+    launcherDigest(
+      f.view,
+      today.launcher!,
+      f.surfaces,
+      company,
+      f.gateways.queryGateway,
+      now,
+      () => undefined,
+    );
+  const digest = await read(scope);
+  assert.deepEqual(
+    digest.due?.map((row) => row.title).sort(),
+    ['PO-D1', 'PO-D2', 'PO-D3'],
+    'the three due tomorrow show, past the 25 late rows',
+  );
+  // No company chosen: nothing was read, so no panel and no empty sentence.
+  const unread = await read(null);
+  assert.equal(unread.recent, undefined);
+  assert.equal(unread.due, undefined);
+  assert.equal(renderLauncherDigest(unread), '');
+  assert.doesNotMatch(
+    renderLauncherDigest({ recent: [], due: undefined }),
+    /Due this week|seven days/u,
+  );
+});
+
+test('UI-POLISH-1 fix round 1: only an empty value folds; a zero balance or on-hand figure stays visible', () => {
+  for (const shown of [
+    'Balance 0.00 USD',
+    '0.00 USD',
+    'On hand 0',
+    '0',
+    '0.00',
+  ])
+    assert.equal(isQuietFigure(shown), false, shown);
+  for (const empty of ['—', '', undefined])
+    assert.equal(isQuietFigure(empty), true);
+});
+
+test('UI-POLISH-1 fix round 1: a date-only field comes from its declared type, never from a List display format', async () => {
+  const f = await orderEntryWitness();
+  const fields = new Set(
+    f.surfaces.flatMap((surface) =>
+      (surface.list?.columns ?? []).flatMap((column) =>
+        column.format === 'date' ? [column.field] : [],
+      ),
+    ),
+  );
+  const counted = [...fields].filter((id) => id.endsWith('_counted_at'));
+  const effective = [...fields].filter((id) => id.endsWith('_effective_at'));
+  assert.ok(counted.length > 0 && effective.length > 0);
+  // Shown with format 'date' in a List, yet an instant with a clock.
+  for (const id of [...counted, ...effective])
+    assert.equal(isDateOnlyField(f.view, id), false, id);
+  const id = (local: string) => `${f.ns}:field.${local}`;
+  assert.equal(isDateOnlyField(f.view, id('sales_order_requested_date')), true);
+  assert.equal(isDateOnlyField(f.view, id('sales_order_order_date')), true);
+});
+
+test("UI-POLISH-1 fix round 1: an owner-built record type folds its empty fields, Customize's showWhenEmpty included; a declared header keeps always-show", () => {
+  const composition = {
+    fields: [
+      { columnId: 'a', label: 'Colour', orderKey: 1 },
+      { columnId: 'b', label: 'Notes', orderKey: 2 },
+      { columnId: 'c', label: 'Pinned', orderKey: 3, showWhenEmpty: true },
+      { columnId: 'd', label: 'Weight', orderKey: 4 },
+    ],
+    children: [],
+    actions: [],
+  };
+  const data = {
+    fields: { cells: { a: 'Red', d: '0' } },
+    fieldsFailed: false,
+  } as never;
+  // Owner-built: no declared header. Customize marks its fields showWhenEmpty.
+  const built = renderCompositionFields(
+    { label: 'Widget', composition } as never,
+    data,
+  );
+  assert.match(built, /<div><dt>Colour<\/dt>/u);
+  assert.match(built, /<div data-field-quiet><dt>Notes<\/dt>/u);
+  assert.match(built, /<div data-field-quiet><dt>Pinned<\/dt>/u);
+  assert.match(built, /<div><dt>Weight<\/dt><dd>0<\/dd>/u, 'a zero is a value');
+  assert.match(built, /Show all fields <span class="muted">\(2 more\)/u);
+  // A declared header keeps a field it marks always-show.
+  const declared = renderCompositionFields(
+    {
+      label: 'Widget',
+      composition: {
+        ...composition,
+        presentation: { header: { title: 'x', subtitle: [], facts: [] } },
+      },
+    } as never,
+    data,
+  );
+  assert.match(declared, /<div><dt>Pinned<\/dt>/u);
 });

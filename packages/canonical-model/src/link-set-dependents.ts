@@ -1,0 +1,447 @@
+/**
+ * LINK-SET-LATER slice 2 (`docs/design-notes/LINK-SET-LATER.md` §4, A2, W5):
+ * the closed dependents registry and its STRUCTURAL collector.
+ *
+ * The collector does not look for known kinds of declaration. It walks the
+ * whole normalized definition of a release and records every member whose
+ * VALUE is the relation id being asked about, under the member's generalized
+ * path (`customerLinks[].contactRelationId`). Each path is then looked up in
+ * the closed registry below. A path the registry does not name is
+ * `unclassified`, and an unclassified reference means NO set operation is
+ * emitted for that link (deny by default, controls C9, C10, C20). A new
+ * declaration that names a relation under a new key is therefore refused
+ * until someone classifies it here, with a reason.
+ *
+ * Classes (note §4): `emit` -- the dependent re-reads the link when it acts,
+ * or copied a value at create that is not recomputed; `confirm` -- something a
+ * person already sent to a customer stops working, so a person confirms (the
+ * set is always `humanRequired`; the open-link count is disclosed); `never` --
+ * the link is owned by the system, a rule or a posted value, and has no set
+ * operation at all (R3). S3 (Customize) emits a set operation only for
+ * `emit` and `confirm`.
+ */
+
+export type LinkDependentClass = 'emit' | 'confirm' | 'never';
+
+export interface LinkDependentRule {
+  readonly class: LinkDependentClass;
+  /** Why, in one line, with the code that makes it so. */
+  readonly reason: string;
+}
+
+/**
+ * The closed registry: generalized path -> class. Paths are relative to the
+ * normalized application package (`normalizeApplicationPackage`); `[]` stands
+ * for any array element. `relations[].relationId` is the declaration itself
+ * and is never a dependent.
+ */
+export const LINK_DEPENDENT_REGISTRY: Readonly<
+  Record<string, LinkDependentRule>
+> = Object.freeze({
+  // The set operation itself (S1 writer).
+  'operations[].effect.relationId': {
+    class: 'emit',
+    reason:
+      'the setRelationEffect of this link (S1); any other effect naming a relation is refused at compile',
+  },
+  // X14 customer links: a grant re-resolves the record's contact on every use
+  // (0116 contact_live_grant), and decide re-checks the record revision
+  // (0127 contact_decide). A person confirms; the open-link count is shown.
+  'customerLinks[].contactRelationId': {
+    class: 'confirm',
+    reason:
+      'an open sign/view/decide link stops working once the contact differs (0116 contact_live_grant)',
+  },
+  // R3: posted values and system-owned links have no set operation.
+  'operations[].custody.event.positionRelationId': {
+    class: 'never',
+    reason: 'custody events are posted against the position (custody.ts)',
+  },
+  'operations[].custody.holder.relationId': {
+    class: 'never',
+    reason:
+      'custody holder is written at posting (custody-capability-executor.ts)',
+  },
+  'operations[].custody.kind.relationId': {
+    class: 'never',
+    reason:
+      'custody kind is written at posting (custody-capability-executor.ts)',
+  },
+  'operations[].custody.lot.relationId': {
+    class: 'never',
+    reason: 'custody lot is written at posting',
+  },
+  'operations[].custody.obligor.relationId': {
+    class: 'never',
+    reason: 'custody obligor is written at posting',
+  },
+  'operations[].custody.parent.relationId': {
+    class: 'never',
+    reason: 'custody parent is read when a posting is made',
+  },
+  'operations[].custody.position.holderRelationId': {
+    class: 'never',
+    reason: 'custody position holder (custody.ts:229-230)',
+  },
+  'operations[].custody.position.kindRelationId': {
+    class: 'never',
+    reason: 'custody position kind (custody.ts:229-230)',
+  },
+  'quantityEntries[].conversion.fromRelationId': {
+    class: 'never',
+    reason: 'unit conversions are posted values (quantity-entry.ts:162-166)',
+  },
+  'quantityEntries[].conversion.toRelationId': {
+    class: 'never',
+    reason: 'unit conversions are posted values (quantity-entry.ts:162-166)',
+  },
+  'quantityEntries[].conversion.ownerRelationId': {
+    class: 'never',
+    reason: 'conversion owner link (quantity-entry.ts:162-166)',
+  },
+  'quantityEntries[].owner.relationId': {
+    class: 'never',
+    reason: 'the unit owner of a measured entry (quantity-entry.ts)',
+  },
+  'operations[].booking.resourceEligibility.relationId': {
+    class: 'never',
+    reason:
+      'a booking "related" eligibility rule names it (booking.ts:264-292)',
+  },
+  'openItems[].counterpartyRelationId': {
+    class: 'never',
+    reason:
+      'an issued open item is a posted balance against its counterparty (open-item-schema.ts)',
+  },
+  'openItems[].lines.relationId': {
+    class: 'never',
+    reason: 'the lines of a posted open item (open-item-schema.ts)',
+  },
+  'openItemApplications[].sourceRelationId': {
+    class: 'never',
+    reason: 'a posted settlement (open-item-schema.ts)',
+  },
+  'openItemApplications[].targetRelationId': {
+    class: 'never',
+    reason: 'a posted settlement (open-item-schema.ts)',
+  },
+  'operations[].documentPosting.lines.relation': {
+    class: 'never',
+    reason: 'document posting reads its lines through it when it posts',
+  },
+  // W5, X5 document generation and gathering: the back link is written by
+  // the system on the generated record. A gathering (`bill`) target is not in
+  // the language yet; its keys stay unclassified until its lander adds them.
+  'documentGenerations[].target.backLinkRelationId': {
+    class: 'never',
+    reason: 'written by the system on the generated record (X5 generation)',
+  },
+  'documentGenerations[].target.lines.fromRelationId': {
+    class: 'never',
+    reason: 'the line structure a generation copies from (X5 generation)',
+  },
+  'documentGenerations[].target.lines.toRelationId': {
+    class: 'never',
+    reason: 'the line structure a generation writes (X5 generation)',
+  },
+  'documentGenerations[].target.header[].from': {
+    class: 'emit',
+    reason:
+      'copied once when the button is pressed; not recomputed (disclosed, note §3.5)',
+  },
+  'documentGenerations[].target.header[].to': {
+    class: 'emit',
+    reason:
+      'a value the generation wrote at create; a later change is an ordinary edit',
+  },
+  // Validation rules are re-read at run time against the new target (S1, P4).
+  'formulaRules[].predicate.left.relationIds[]': {
+    class: 'emit',
+    reason: 'checked against the new target at run time (S1 linkSetBindings)',
+  },
+  'formulaRules[].predicate.right.relationIds[]': {
+    class: 'emit',
+    reason: 'checked against the new target at run time (S1 linkSetBindings)',
+  },
+  // Values copied at create; not recomputed (disclosed, note §3.5).
+  'lineFills[].sourceLink': {
+    class: 'emit',
+    reason: 'line fill copies values at create; not recomputed',
+  },
+  'lineFills[].sourceLines': {
+    class: 'emit',
+    reason: 'line fill copies values at create; not recomputed',
+  },
+  'lineFills[].targetLines': {
+    class: 'emit',
+    reason: 'line fill copies values at create; not recomputed',
+  },
+  'progressMeasures[].sourceParentRelation': {
+    class: 'emit',
+    reason:
+      'progress reads a line-table link; line tables are refused at emission (A9)',
+  },
+  'progressLinks[].lineParentRelation': {
+    class: 'emit',
+    reason:
+      'progress reads a line-table link; line tables are refused at emission (A9)',
+  },
+  'progressLinks[].sourceRelation': {
+    class: 'emit',
+    reason:
+      'progress reads a line-table link; line tables are refused at emission (A9)',
+  },
+  'resolvedValues[].parentRelationId': {
+    class: 'emit',
+    reason: 'resolved at read or copied at create; not recomputed',
+  },
+  'resolvedValues[].tiers.rows.relationId': {
+    class: 'emit',
+    reason: 'resolved at read or copied at create; not recomputed',
+  },
+  'resolvedValues[].tiers.tables.assignment.relationId': {
+    class: 'emit',
+    reason: 'resolved at read or copied at create; not recomputed',
+  },
+  'rollups[].relationId': {
+    class: 'emit',
+    reason: 'totals are computed on read (ADR-0094)',
+  },
+  'entities[].accountLinkTarget.eligibility.relationId': {
+    class: 'emit',
+    reason: 'staff account link eligibility is decided when a link is made',
+  },
+  // Pages, lists and pickers read the column live (note §4, "Emit, no action").
+  'surfaces[].composition.actions[].inputs[].eligibility.relationId': {
+    class: 'emit',
+    reason: 'picker eligibility, read live',
+  },
+  'surfaces[].composition.actions[].navigate.record.field': {
+    class: 'emit',
+    reason: 'navigation follows the link live',
+  },
+  'surfaces[].composition.actions[].steps[].bindings[].path[]': {
+    class: 'emit',
+    reason: 'action bindings read the link when pressed',
+  },
+  'surfaces[].composition.children[].parent.relationId': {
+    class: 'emit',
+    reason: 'child lists read the link live',
+  },
+  'surfaces[].composition.fields[].field': {
+    class: 'emit',
+    reason: 'the record page shows the link live',
+  },
+  'surfaces[].documentEditor.headerFields[].reference.create.steps[].relations[].relationId':
+    {
+      class: 'emit',
+      reason: 'inline create of a linked record; create-time only',
+    },
+  'surfaces[].documentEditor.headerFields[].reference.eligibility.relationId': {
+    class: 'emit',
+    reason: 'picker eligibility, read live',
+  },
+  'surfaces[].documentEditor.headerFields[].reference.within.relationId': {
+    class: 'emit',
+    reason: 'picker scope, read live',
+  },
+  'surfaces[].documentEditor.headerRelations[].fieldId': {
+    class: 'emit',
+    reason: 'the editor shows the link live',
+  },
+  'surfaces[].documentEditor.lineFields[].defaultFrom.tiers.rows.relationId': {
+    class: 'emit',
+    reason: 'a default copied at create; not recomputed',
+  },
+  'surfaces[].documentEditor.lineFields[].defaultFrom.tiers.tables.assignment.relationId':
+    {
+      class: 'emit',
+      reason: 'a default copied at create; not recomputed',
+    },
+  'surfaces[].documentEditor.lineFields[].presentation.tiers.rows.relationId': {
+    class: 'emit',
+    reason: 'presentation, read live',
+  },
+  'surfaces[].documentEditor.lineFields[].presentation.tiers.tables.assignment.relationId':
+    {
+      class: 'emit',
+      reason: 'presentation, read live',
+    },
+  'surfaces[].documentEditor.lineFields[].reference.searchChildren[].relationId':
+    {
+      class: 'emit',
+      reason: 'picker search, read live',
+    },
+  'surfaces[].documentEditor.lineRelations[].fieldId': {
+    class: 'emit',
+    reason:
+      'create-only links of a line (LINE-ROWS-1); line tables are refused at emission (A9)',
+  },
+  'surfaces[].documentEditor.parentRelationId': {
+    class: 'emit',
+    reason: 'the line editor reads its header link live',
+  },
+  'surfaces[].list.columns[].field': {
+    class: 'emit',
+    reason: 'list column, read live',
+  },
+  'surfaces[].list.figures.latest[].within.relation': {
+    class: 'emit',
+    reason: 'list figure, read live',
+  },
+  'surfaces[].list.figures.sums[].related.relation': {
+    class: 'emit',
+    reason: 'list figure, read live',
+  },
+  'surfaces[].list.figures.sums[].within.relation': {
+    class: 'emit',
+    reason: 'list figure, read live',
+  },
+  'surfaces[].list.progress.done.relation': {
+    class: 'emit',
+    reason: 'list progress, read live',
+  },
+  'surfaces[].list.progress.lines.relation': {
+    class: 'emit',
+    reason: 'list progress, read live',
+  },
+  'surfaces[].list.progress.supply.coverage.related.relation': {
+    class: 'emit',
+    reason: 'list progress, read live',
+  },
+  'surfaces[].list.progress.supply.coverage.relation': {
+    class: 'emit',
+    reason: 'list progress, read live',
+  },
+  'surfaces[].list.progress.supply.free.minus[].related.relation': {
+    class: 'emit',
+    reason: 'list progress, read live',
+  },
+  'surfaces[].list.searchChildren[].relation': {
+    class: 'emit',
+    reason: 'list search, read live',
+  },
+});
+
+/** The declaration itself; never a dependent. */
+const DECLARATION_PATH = 'relations[].relationId';
+
+export interface LinkReference {
+  readonly path: string;
+  readonly class: LinkDependentClass | 'unclassified';
+}
+
+export type LinkSetDecision = LinkDependentClass | 'unclassified';
+
+export interface LinkSetClassification {
+  readonly relationId: string;
+  /** never > unclassified > confirm > emit. */
+  readonly decision: LinkSetDecision;
+  /** Every reference found, sorted by path; one entry per path. */
+  readonly references: readonly LinkReference[];
+}
+
+interface DefinitionShape {
+  readonly relations?: readonly {
+    readonly relationId?: unknown;
+    readonly sourceEntity?: { readonly targetId?: unknown };
+  }[];
+  readonly customerLinks?: readonly { readonly entityId?: unknown }[];
+}
+
+/**
+ * Every member of `definition` whose value is exactly `relationId`, by
+ * generalized path. Keys are walked in sorted order so the result is the same
+ * for the same definition, whatever its key order.
+ */
+export function collectLinkReferencePaths(
+  definition: unknown,
+  relationId: string,
+): readonly string[] {
+  const found = new Set<string>();
+  const walk = (value: unknown, path: string): void => {
+    if (typeof value === 'string') {
+      if (value === relationId && path !== DECLARATION_PATH) found.add(path);
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item, `${path}[]`);
+      return;
+    }
+    if (value !== null && typeof value === 'object')
+      for (const key of Object.keys(value).sort())
+        walk(
+          (value as Record<string, unknown>)[key],
+          path ? `${path}.${key}` : key,
+        );
+  };
+  walk(definition, '');
+  return [...found].sort();
+}
+
+const RANK: Readonly<Record<LinkSetDecision, number>> = {
+  emit: 0,
+  confirm: 1,
+  unclassified: 2,
+  never: 3,
+};
+
+/**
+ * Classify one link of a normalized definition. A link on a record type that
+ * has a customer link is at least `confirm` (A1b): decide re-checks the
+ * record revision, so ANY set on that type can stop an open link working.
+ */
+export function classifyLinkDependents(
+  definition: unknown,
+  relationId: string,
+  registry: Readonly<
+    Record<string, LinkDependentRule>
+  > = LINK_DEPENDENT_REGISTRY,
+): LinkSetClassification {
+  const references = collectLinkReferencePaths(definition, relationId).map(
+    (path): LinkReference => ({
+      path,
+      class: Object.hasOwn(registry, path)
+        ? registry[path]!.class
+        : 'unclassified',
+    }),
+  );
+  let decision: LinkSetDecision = 'emit';
+  for (const reference of references)
+    if (RANK[reference.class] > RANK[decision]) decision = reference.class;
+  const shape = definition as DefinitionShape | null;
+  const source = shape?.relations?.find(
+    (relation) => relation.relationId === relationId,
+  )?.sourceEntity?.targetId;
+  if (
+    decision === 'emit' &&
+    typeof source === 'string' &&
+    (shape?.customerLinks ?? []).some((link) => link.entityId === source)
+  )
+    decision = 'confirm';
+  return Object.freeze({
+    relationId,
+    decision,
+    references: Object.freeze(references),
+  });
+}
+
+/** Only `emit` and `confirm` may carry a set operation (S3 consumes this). */
+export function linkSetMayBeEmitted(
+  classification: LinkSetClassification,
+): boolean {
+  return (
+    classification.decision === 'emit' || classification.decision === 'confirm'
+  );
+}
+
+/**
+ * The confirm sentence (note §3.5, A1b), without a type name: the record page
+ * (S4) names the type. Null when nothing a customer holds would stop working.
+ */
+export function linkSetOpenLinksSentence(count: number): string | null {
+  if (!Number.isInteger(count) || count <= 0) return null;
+  return count === 1
+    ? '1 open customer link for this record stops working if you change this. Continue?'
+    : `${String(count)} open customer links for this record stop working if you change this. Continue?`;
+}

@@ -1,7 +1,25 @@
 import { availablePopups } from '../../../packages/runtime/src/popup-actions.js';
-import { renderPopupFillButton } from './form-fill.js';
+import type { CompiledPopup } from '../../../packages/canonical-model/src/popup-actions.js';
+import {
+  FORM_FILL_UNAVAILABLE,
+  FormFillRefusal,
+  offeredFormFillSettings,
+  offeredNeverFill,
+  type FillMode,
+  type FormFillTargetResolver,
+} from './form-fill.js';
+import {
+  isFillableKind,
+  isNeverFilled,
+  PROVIDER_OFF_SENTENCE,
+  type FillField,
+  type FillableFieldKind,
+  type FormFillSettings,
+} from '../../../packages/runtime/src/file-read.js';
+import { dateTimeBindings } from './date-time-field.js';
 import { randomUUID } from 'node:crypto';
 import type { SurfaceComposition } from '../../../packages/canonical-model/src/index.js';
+import { bookingStateLimit } from '../../../packages/canonical-model/src/booking.js';
 import { calculatedDisplaysForQuery } from '../../../packages/runtime/src/calculated-display.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -12,10 +30,12 @@ import {
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
   declaresLinkedStep,
+  evaluateRegisteredOperationPrecondition,
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
   requiresIssueReview,
   SEMANTIC_OPERATION_REQUEST_VERSION,
+  type RegisteredOperationInputContract,
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
@@ -31,6 +51,9 @@ import type {
 import {
   type CompiledSurfaceDefinition,
   type CompiledSurfaceInputField,
+  type CompiledSurfaceOperationBinding,
+  formFieldIds,
+  readCompiledSurfaceDataBinding,
   readCompiledSurfaceManifest,
   surfaceSourceEntityId,
 } from './surface-contract.js';
@@ -464,6 +487,122 @@ async function present(
   return { record, cells };
 }
 
+/**
+ * BOOKING-SLOT-UI §3.5 `booking.ownerStateNotAllowed`: the states the refused
+ * operation's limit allows, in the record's own state words ("Quote or
+ * Contract"), and the role it limits. A set's root carries no limit: its
+ * members' own limits are read (the writer checks each member, 0140), and
+ * when they differ nothing is named. A state is named only by its label in
+ * the release, never by its ID; null when any label is missing or no limit
+ * applies (the sentence then names no states).
+ */
+export function allowedStates(
+  view: RequestRuntimeView,
+  operationId: string,
+): { readonly words: string; readonly slotIds: readonly string[] } | null {
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const byId = (id: string) =>
+    catalog.find((candidate) => candidate.operationId === id);
+  const operation = byId(operationId);
+  const members = (
+    operation as
+      | { booking?: { memberOperations?: readonly string[] } }
+      | undefined
+  )?.booking?.memberOperations;
+  const limited = (members ?? [operationId]).flatMap((id) => {
+    const op = byId(id);
+    const limit = op ? bookingStateLimit(op.precondition) : null;
+    const slotId = (op as { booking?: { slotId?: string } } | undefined)
+      ?.booking?.slotId;
+    return limit ? [{ limit, slotId: slotId ?? '' }] : [];
+  });
+  const first = limited[0]?.limit;
+  if (
+    !first ||
+    limited.some(
+      ({ limit }) =>
+        limit.fieldId !== first.fieldId ||
+        limit.states.join() !== first.states.join(),
+    )
+  )
+    return null;
+  const field = presentedField(view, first.fieldId);
+  const words = first.states.map((state) =>
+    field?.kind === 'enumFieldType'
+      ? field.options.find((option) => option.optionId === state)?.label
+      : undefined,
+  );
+  if (words.some((word) => word === undefined)) return null;
+  return {
+    words:
+      words.length > 1
+        ? words.slice(0, -1).join(', ') + ' or ' + words.at(-1)!
+        : words[0]!,
+    slotIds: limited.map(({ slotId }) => slotId),
+  };
+}
+/** The allowed states' words alone (see `allowedStates`). */
+export function allowedStatesWords(
+  view: RequestRuntimeView,
+  operationId: string,
+): string | null {
+  return allowedStates(view, operationId)?.words ?? null;
+}
+
+/**
+ * T5 (docs/design-notes/BOOKING-SLOT-UI.md §2.1, slice 3): a Task whose step 1
+ * runs on the page's own record (binds `recordId` from it, and its operation
+ * reads back the page's own type) is not offered while that operation's
+ * precondition does not hold on the record, as the bare command it replaces
+ * was not (`component-registry.ts` operationAvailableForRecord). Later steps
+ * and steps over other types are not evaluated: an earlier step may make
+ * theirs true, or they read another record (control C4). Only a precondition
+ * that provably fails on the record withholds the offer; one the page image
+ * cannot evaluate (a compared value absent from the image included) keeps
+ * today's offer, because the executor (for booking,
+ * `booking_apply`) is the authority either way.
+ */
+export function firstStepGuardHolds(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  record: SemanticRecordDto,
+  action: SurfaceComposition['actions'][number],
+): boolean {
+  const step = action.steps[0];
+  if (
+    !step?.bindings.some(
+      (binding) =>
+        binding.path.length === 1 &&
+        binding.path[0] === 'recordId' &&
+        binding.value.source === 'record' &&
+        binding.value.field === 'recordId',
+    )
+  )
+    return true;
+  const operation = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((candidate) => candidate.operationId === step.operation.targetId);
+  const entityId = surfaceSourceEntityId(view, surface);
+  if (
+    !operation ||
+    entityId === null ||
+    registeredSemanticQueryFromPinnedView(
+      view as never,
+      operation.readBackQueryId,
+    )?.sourceEntityId !== entityId
+  )
+    return true;
+  return (
+    evaluateRegisteredOperationPrecondition(
+      operation.precondition,
+      record.values,
+      { absentUnknown: true },
+    ).outcome !== 'refused'
+  );
+}
+
 export async function loadSurfaceComposition(
   view: RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
@@ -496,6 +635,7 @@ export async function loadSurfaceComposition(
             action.steps.every(
               (step) => !requiresIssueReview(view, step.operation.targetId),
             ) &&
+            firstStepGuardHolds(view, surface, record, action) &&
             (await gateways.operationGateway.previewTaskEligibility(
               view,
               action.steps.map((step) => step.operation.targetId),
@@ -1188,7 +1328,36 @@ function renderCompositionFacts(
       surface.composition!.fields.find((column) => column.columnId === id)!
         .label,
     );
-  return `<section class="panel composition-facts" aria-label="Key facts"><dl class="composition-header-facts">${header.facts.map((id) => `<div><dt>${label(id)}</dt><dd>${h(data.fields.cells[id] ?? '—')}</dd></div>`).join('')}</dl></section>`;
+  const facts = header.facts.map((id) => {
+    const value = data.fields.cells[id] ?? '—';
+    // A fact declared showWhenEmpty stays shown even when empty.
+    const column = surface.composition!.fields.find(
+      (candidate) => candidate.columnId === id,
+    );
+    return {
+      value,
+      quiet: !column?.showWhenEmpty && isQuietFigure(value),
+    };
+  });
+  return `<section class="panel composition-facts" aria-label="Key facts"><dl class="composition-header-facts">${header.facts.map((id, index) => `<div${facts[index]!.quiet ? ' data-field-quiet' : ''}><dt>${label(id)}</dt><dd>${h(facts[index]!.value)}</dd></div>`).join('')}</dl>${showAllFields(facts.filter((fact) => fact.quiet).length)}</section>`;
+}
+
+/**
+ * UI-POLISH-1: a summary block leads with what is known. Only an EMPTY value
+ * ("—", nothing) is quiet: it stays in the markup and is shown by the
+ * block's own "Show all fields" disclosure (CSS `:has`, so it works with
+ * scripts off). A zero is a fact (a balance, an on-hand quantity, a total)
+ * and is never folded, whatever text it is formatted as.
+ */
+export function isQuietFigure(value: string | undefined): boolean {
+  return value === undefined || value.trim() === '' || value === '—';
+}
+
+/** The disclosure that reveals a block's quiet fields; nothing when none. */
+export function showAllFields(quiet: number): string {
+  return quiet > 0
+    ? `<details class="show-all-fields" data-show-all-fields><summary>Show all fields <span class="muted">(${String(quiet)} more)</span></summary></details>`
+    : '';
 }
 /** A dataset's row name: its primary cell, else its first column's. */
 function rowName(
@@ -1239,7 +1408,11 @@ export function renderCompositionAlerts(
 }
 
 type ProgressionStepState =
-  'complete' | 'current' | 'attention' | 'stopped' | 'upcoming';
+  | 'complete'
+  | 'current'
+  | 'attention'
+  | 'stopped'
+  | 'upcoming';
 
 /** Each step's state: stopped, needing attention, complete, current, or upcoming. */
 export function compositionProgressionStates(
@@ -1937,16 +2110,27 @@ export function renderCompositionFields(
       .filter(
         (column) => !header || column.showWhenEmpty || present(column.columnId),
       )
-      .map((column) => ({
-        orderKey: column.orderKey,
-        html: `<div><dt>${h(column.label)}</dt><dd>${h(data.fields.cells[column.columnId] ?? '—')}</dd></div>`,
-      })),
+      .map((column) => {
+        const value = data.fields.cells[column.columnId] ?? '—';
+        // Under a declared header an empty field waits behind "Show all
+        // fields"; a field kept visible while empty stays shown.
+        // Customize marks every field it adds `showWhenEmpty` (a stored,
+        // replayed fact), so only a declared header's always-show is honoured:
+        // an owner-built record type, which has none, folds its empty fields.
+        const quiet = !(header && column.showWhenEmpty) && isQuietFigure(value);
+        return {
+          orderKey: column.orderKey,
+          quiet,
+          html: `<div${quiet ? ' data-field-quiet' : ''}><dt>${h(column.label)}</dt><dd>${h(value)}</dd></div>`,
+        };
+      }),
     ...blocks.map((block) => {
       const lines = block.columns
         .map((id) => data.fields.cells[id])
         .filter((value): value is string => !!value && value !== '—');
       return {
         orderKey: place(block.columns[0]!),
+        quiet: false,
         // One compact line on screen; printed documents keep one per line.
         html: `<div data-composition-block><dt>${h(block.label)}</dt><dd>${lines.length ? lines.map((line) => h(line)).join(', ') : '—'}</dd></div>`,
       };
@@ -1957,9 +2141,13 @@ export function renderCompositionFields(
   // repeated as this panel's heading.
   if (!cards.length) return '';
   // The first facts show; the rest wait under More details (round 3).
-  const shown = header ? cards.slice(0, 8) : cards;
-  const rest = header ? cards.slice(8) : [];
-  return `<section class="panel" data-composition-fields><h2>${h(header ? 'Details' : surface.label)}</h2><dl class="record-fields">${shown.map((card) => card.html).join('')}</dl>${rest.length ? `<details class="draft-more composition-more-fields"><summary>More details</summary><dl class="record-fields">${rest.map((card) => card.html).join('')}</dl></details>` : ''}</section>`;
+  // Quiet (empty) fields (UI-POLISH-1) do not take one of the eight places.
+  const loud = cards.filter((card) => !card.quiet);
+  const quiet = cards.filter((card) => card.quiet);
+  const lead = header ? new Set(loud.slice(0, 8)) : new Set(loud);
+  const shown = cards.filter((card) => lead.has(card) || card.quiet);
+  const rest = header ? loud.slice(8) : [];
+  return `<section class="panel" data-composition-fields><h2>${h(header ? 'Details' : surface.label)}</h2><dl class="record-fields">${shown.map((card) => card.html).join('')}</dl>${showAllFields(quiet.length)}${rest.length ? `<details class="draft-more composition-more-fields"><summary>More details</summary><dl class="record-fields">${rest.map((card) => card.html).join('')}</dl></details>` : ''}</section>`;
 }
 export function renderCompositionChildren(
   data: CompositionData,
@@ -3833,6 +4021,17 @@ export async function submitCompositionAction(
           candidate.operationId === current.action.steps[0]?.operation.targetId,
       ) as { booking?: { operation?: string; slotId?: string } } | undefined;
       const slot = firstOperation?.booking?.slotId;
+      // BOOKING-SLOT-UI-3: a state-limit refusal names the limited role and
+      // its states (a set's member, not the set's root).
+      const limit =
+        code === 'booking.ownerStateNotAllowed'
+          ? allowedStates(
+              view,
+              current.action.steps[0]?.operation.targetId ?? '',
+            )
+          : null;
+      const limitSlot =
+        limit?.slotIds.length === 1 ? limit.slotIds[0] : undefined;
       // WORK-LOG: a work-log refusal speaks in plain words naming the person;
       // the entry-step codes return to "1 · Enter details" (generic marks).
       const logCode =
@@ -3862,7 +4061,8 @@ export async function submitCompositionAction(
               {
                 unit: bookingUnitWords(slot),
                 owner: ownerLabel(surface),
-                role: slotBinding(view, slot)?.roleLabel ?? 'booking',
+                role:
+                  slotBinding(view, limitSlot ?? slot)?.roleLabel ?? 'booking',
                 zone: bookingZone(current.data),
                 pinnedDeadline:
                   reviewedBooking && 'unit' in reviewedBooking
@@ -3872,6 +4072,7 @@ export async function submitCompositionAction(
                   firstOperation?.booking?.operation ?? 'change',
                 ),
                 handedOverAt: bookingHandedOverAt(failure),
+                states: limit?.words ?? null,
               },
               Date.now(),
             )
@@ -4313,3 +4514,387 @@ export async function withTimeClockIndicator<
       }
     : page;
 }
+
+// ---------------------------------------------------------------------------
+// FILL-FROM-FILE slice 1 (docs/design-notes/FILL-FROM-FILE.md §2, §3): the
+// form's fillable set, the "Fill from file" button and the fill route's target.
+// They read the compiled surface and draw its markup, so they live behind the
+// SurfaceRuntime seam: the registry's record form and this interpreter's Task
+// dialog draw the button; SurfaceRuntime hands `resolveFormFillTarget` to the
+// route (`apps/web/src/form-fill.ts`), which reads no surface itself. One
+// `fillableFieldIds` marks the inputs and builds the model's schema (C1).
+
+function fillInputContract(
+  view: RequestRuntimeView,
+  operationId: string,
+): RegisteredOperationInputContract | null {
+  const definition = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((candidate) => candidate.operationId === operationId);
+  return definition?.lifecycle === 'active'
+    ? (definition.inputContract ?? null)
+    : null;
+}
+
+/** Fields a write assigns, derives or resolves itself: never an input. */
+function fillServerOwned(
+  contract: RegisteredOperationInputContract,
+  mode: FillMode,
+): Set<string> {
+  return new Set([
+    ...(contract.assignedFields ?? []).map((field) => field.fieldId),
+    ...(contract.derivedFields ?? []).map((field) => field.fieldId),
+    ...(contract.resolvedValues ?? []).map((rule) => rule.fieldId),
+    ...(mode === 'edit' ? (contract.createOnlyFieldIds ?? []) : []),
+  ]);
+}
+
+/**
+ * THE fillable set of a record form (§3.2). The renderer calls this to mark
+ * inputs `data-fillable`; the route calls it to build the model's schema and
+ * to admit what comes back. One function, so the two cannot drift (C1).
+ */
+export function fillableFieldIds(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  operation: CompiledSurfaceOperationBinding,
+  mode: FillMode,
+  settings: Pick<FormFillSettings, 'neverFill'> = offeredNeverFill(),
+): string[] {
+  const contract = fillInputContract(view, operation.operationId);
+  if (!contract || operation.inputFields === null) return [];
+  // Review 6: with a stored layout the form draws only the fields it places.
+  const layout = surface.layouts?.find((l) => l.body.mode === mode)?.body;
+  const placed = layout
+    ? new Set(layout.sections.flatMap((s) => s.fields.map((f) => f.id)))
+    : null;
+  const rendered = new Map(
+    operation.inputFields.map((field) => [field.fieldId, field]),
+  );
+  const writable = new Set(contract.writableFieldIds);
+  const owned = fillServerOwned(contract, mode);
+  for (const field of operation.derivedFields ?? []) owned.add(field.fieldId);
+  if (mode === 'edit')
+    for (const id of operation.createOnlyFieldIds ?? []) owned.add(id);
+  const dateTimes = dateTimeBindings(view.projections.surface.payload);
+  return formFieldIds(surface).filter((fieldId) => {
+    const field = rendered.get(fieldId);
+    return (
+      field !== undefined &&
+      writable.has(fieldId) &&
+      !owned.has(fieldId) &&
+      !dateTimes.has(fieldId) &&
+      (placed === null || placed.has(fieldId)) &&
+      !isNeverFilled(fieldId, settings) &&
+      isFillableKind(field.kind)
+    );
+  });
+}
+
+/**
+ * A pop-up's fillable set (A5): only inputs the person enters (`userEntry`),
+ * never `recordField` or `constant`, and only fields the target operation
+ * accepts as written input.
+ */
+export function popupFillableFieldIds(
+  view: RequestRuntimeView,
+  popup: CompiledPopup,
+  settings: Pick<FormFillSettings, 'neverFill'> = offeredNeverFill(),
+) {
+  const contract = fillInputContract(view, popup.revision.target.operationId);
+  if (!contract) return [];
+  const writable = new Set(contract.writableFieldIds);
+  const owned = fillServerOwned(contract, 'edit');
+  const kinds = new Map(contract.fields.map((f) => [f.fieldId, f.fieldKind]));
+  return popup.revision.inputs
+    .filter(
+      (input) =>
+        input.source.kind === 'userEntry' &&
+        writable.has(input.binding) &&
+        !owned.has(input.binding) &&
+        !isNeverFilled(input.binding, settings) &&
+        isFillableKind(kinds.get(input.binding) ?? ''),
+    )
+    .map((input) => input.binding);
+}
+
+/** The fields as the model is told about them (labels, types, options). */
+function describeFillFields(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  operationId: string,
+  ids: readonly string[],
+  labelOf: (fieldId: string) => string | undefined,
+): FillField[] {
+  const contract = fillInputContract(view, operationId);
+  const byId = new Map(contract?.fields.map((f) => [f.fieldId, f]));
+  const declared = new Map(
+    (surface.form?.fields ?? []).map((f) => [String(f.fieldId), f]),
+  );
+  return ids.flatMap((fieldId) => {
+    const field = byId.get(fieldId);
+    if (!field || !isFillableKind(field.fieldKind)) return [];
+    const help = (declared.get(fieldId) as { help?: unknown } | undefined)
+      ?.help;
+    return [
+      {
+        fieldId,
+        label: labelOf(fieldId) ?? fillHumanName(fieldId),
+        help: typeof help === 'string' && help.trim() ? help : null,
+        kind: field.fieldKind as FillableFieldKind,
+        maximumLength: field.bounds.maximumLength,
+        precision: field.bounds.precision,
+        scale: field.bounds.scale,
+        options: field.enumOptionIds.map((id) => ({
+          id,
+          label: fillHumanName(id),
+        })),
+        allowedTexts: field.allowedTexts ?? null,
+      },
+    ];
+  });
+}
+
+const fillHumanName = (id: string) => {
+  const local = id.split(':').pop()?.split('.').pop() ?? id;
+  const words = local.replaceAll('_', ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+/** A pop-up input's own label (review 8), else the field's name. */
+function fillPopupLabel(popup: CompiledPopup, fieldId: string) {
+  const label = popup.task?.inputs.find(
+    (input) => String(input.inputId) === fieldId,
+  )?.label as unknown;
+  if (typeof label === 'string') return label;
+  const text = (label as { text?: unknown } | undefined)?.text;
+  return typeof text === 'string' ? text : undefined;
+}
+
+function fillFormLabels(surface: CompiledSurfaceDefinition, mode: FillMode) {
+  const labels = new Map<string, string>();
+  for (const field of surface.form?.fields ?? [])
+    if (field.label) labels.set(String(field.fieldId), String(field.label));
+  const layout = surface.layouts?.find((l) => l.body.mode === mode)?.body;
+  for (const section of layout?.sections ?? [])
+    for (const field of section.fields) labels.set(field.id, field.label.text);
+  return labels;
+}
+
+/**
+ * The button (§2): on by default, and only where the fill route is composed
+ * for this request (review 1). With the provider switched off by the owner
+ * it is shown disabled with the reason, and reads nothing.
+ */
+export function renderFillButton(
+  target: {
+    readonly surfaceId: string;
+    readonly operationId: string;
+    readonly mode: FillMode | 'popup';
+    readonly recordId: string | null;
+    readonly actionId?: string;
+    readonly fieldIds: readonly string[];
+    readonly namePrefix: string;
+  },
+  settings: Pick<
+    FormFillSettings,
+    'sendFilesToProvider'
+  > | null = offeredFormFillSettings(),
+): string {
+  if (settings === null || target.fieldIds.length === 0) return '';
+  if (!settings.sendFilesToProvider)
+    return `<div class="form-fill" data-form-fill-off><button type="button" class="secondary-action" disabled>Fill from file</button><p class="form-fill__status">${h(PROVIDER_OFF_SENTENCE)}</p></div>`;
+  const attributes = [
+    ['data-form-fill', ''],
+    ['data-fill-surface', target.surfaceId],
+    ['data-fill-operation', target.operationId],
+    ['data-fill-mode', target.mode],
+    ['data-fill-record', target.recordId ?? ''],
+    ['data-fill-action', target.actionId ?? ''],
+    ['data-fill-prefix', target.namePrefix],
+    ['data-fill-fields', target.fieldIds.join(' ')],
+  ]
+    .map(([name, value]) => ` ${name}="${h(value!)}"`)
+    .join('');
+  return `<div class="form-fill"${attributes}><button type="button" class="secondary-action" data-fill-pick>Fill from file</button><input type="file" accept="application/pdf,image/jpeg,image/png,text/csv,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xlsx" multiple hidden data-fill-input><span class="form-fill__status" role="status" aria-live="polite" data-fill-status>PDF, photo or spreadsheet. Nothing is saved until you press Save.</span><button type="button" class="link-action" data-fill-undo hidden>Undo fill</button><button type="button" class="link-action" data-fill-harder hidden>Try harder</button><template data-fill-mark-template><button type="button" class="form-fill__mark" data-fill-mark></button><span class="form-fill__source" data-fill-source hidden></span></template></div>`;
+}
+
+/** A pop-up's button, for the Task dialog's entry step. */
+export function renderPopupFillButton(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  popup: CompiledPopup,
+  recordId: string,
+): string {
+  return renderFillButton({
+    surfaceId: surface.surfaceId,
+    operationId: popup.revision.target.operationId,
+    mode: 'popup',
+    recordId,
+    actionId: popup.revision.actionId,
+    fieldIds: popupFillableFieldIds(view, popup),
+    namePrefix: '',
+  });
+}
+
+/**
+ * Resolves the browser's claim (surface, operation, mode, record, action)
+ * against the pinned release, as this person, in the page's company (A6).
+ * Every refusal happens here, before any file is read or model called.
+ */
+export const resolveFormFillTarget: FormFillTargetResolver = async (
+  options,
+  view,
+  claim,
+  settings,
+) => {
+  const str = (key: string) =>
+    typeof claim[key] === 'string' ? (claim[key] as string) : '';
+  const surfaceId = str('surface');
+  const mode = str('mode');
+  const surface = readCompiledSurfaceManifest(view).surfaces.find(
+    (s) => s.surfaceId === surfaceId && s.lifecycle === 'active',
+  );
+  if (!surface || !['create', 'edit', 'popup'].includes(mode))
+    throw new FormFillRefusal(404, FORM_FILL_UNAVAILABLE);
+  const search = str('page');
+  const company = await options.company(view, {
+    surfaceId,
+    search: search.length <= 2000 ? search : '',
+  });
+  const query = registeredSemanticQueryFromPinnedView(
+    view,
+    surface.dataSourceQueryId,
+  );
+  if (!query) throw new FormFillRefusal(404, FORM_FILL_UNAVAILABLE);
+  // C8: the company is the page's, proved through the person's workspace
+  // entry; a company the request merely names is never used.
+  const scope = query.legalEntityScope ? company?.companyId : 'shared';
+  if (!scope) throw new FormFillRefusal(404, FORM_FILL_UNAVAILABLE);
+  const recordId = str('record');
+  const readRecord = async (): Promise<SemanticRecordDto> => {
+    if (!/^[0-9a-f-]{36}$/u.test(recordId))
+      throw new FormFillRefusal(404, FORM_FILL_UNAVAILABLE);
+    const result = await options.queryGateway
+      .invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: surface.dataSourceQueryId,
+        arguments: {
+          recordId,
+          includeArchived: false,
+          ...(query.legalEntityScope
+            ? { [query.legalEntityScope.operand.parameterId]: scope }
+            : {}),
+        },
+      })
+      .catch(() => null);
+    if (!result || result.outcome !== 'exact' || result.records.length !== 1)
+      throw new FormFillRefusal(404, FORM_FILL_UNAVAILABLE);
+    return result.records[0]!;
+  };
+  const entityId = surfaceSourceEntityId(view, surface);
+  if (!entityId) throw new FormFillRefusal(404, FORM_FILL_UNAVAILABLE);
+  const eligible = async (operationId: string) =>
+    (await options.operationGateway
+      .previewTaskEligibility(
+        view,
+        [operationId],
+        query.legalEntityScope ? scope : null,
+      )
+      .catch(() => 'ineligible')) === 'eligible';
+
+  if (mode === 'popup') {
+    const popup = surface.popupActions?.find(
+      (p) => p.revision.actionId === str('action'),
+    );
+    if (!popup) throw new FormFillRefusal(404, FORM_FILL_UNAVAILABLE);
+    const record = await readRecord();
+    // The page's own resolver for conditions over declared values (review 1).
+    const resolve =
+      surface.composition && options.operationMediation
+        ? compositionValueResolver(
+            await loadSurfaceComposition(
+              view,
+              surface,
+              record,
+              `/${search.startsWith('?') ? search : `?${search}`}`,
+              query.legalEntityScope ? scope : (company?.companyId ?? null),
+              {
+                queryGateway: options.queryGateway,
+                operationGateway: options.operationGateway,
+                operationMediation: options.operationMediation,
+              },
+            ).catch(() => undefined),
+          )
+        : undefined;
+    const offered = await availablePopups(
+      view,
+      [popup],
+      record,
+      query.legalEntityScope ? scope : null,
+      options.operationGateway,
+      resolve,
+    );
+    if (offered.length !== 1)
+      throw new FormFillRefusal(404, FORM_FILL_UNAVAILABLE);
+    const operationId = popup.revision.target.operationId;
+    if (!(await eligible(operationId)))
+      throw new FormFillRefusal(403, 'You cannot use this action.');
+    return {
+      surfaceId: surface.surfaceId,
+      operationId,
+      formKind: 'popup',
+      entityId,
+      scope,
+      formName: popup.revision.label.text,
+      fields: describeFillFields(
+        view,
+        surface,
+        operationId,
+        popupFillableFieldIds(view, popup, settings),
+        (id) => fillPopupLabel(popup, id),
+      ),
+    };
+  }
+  const fillMode = mode as FillMode;
+  const binding = readCompiledSurfaceDataBinding(view, surface);
+  const operation = binding.operations.find(
+    (candidate) =>
+      candidate.operationId === str('operation') &&
+      candidate.intent === (fillMode === 'edit' ? 'update' : 'create'),
+  );
+  if (!operation) throw new FormFillRefusal(404, FORM_FILL_UNAVAILABLE);
+  // Claim 4 on edit: the record is read as this person, in the page's
+  // company, and the update's precondition holds on it.
+  if (fillMode === 'edit') {
+    const current = await readRecord();
+    if (
+      evaluateRegisteredOperationPrecondition(
+        operation.precondition,
+        current.values,
+      ).outcome !== 'holds'
+    )
+      throw new FormFillRefusal(404, FORM_FILL_UNAVAILABLE);
+  }
+  if (!(await eligible(operation.operationId)))
+    throw new FormFillRefusal(
+      403,
+      'You cannot save this form, so it cannot be filled.',
+    );
+  const labels = fillFormLabels(surface, fillMode);
+  return {
+    surfaceId: surface.surfaceId,
+    operationId: operation.operationId,
+    formKind: fillMode === 'edit' ? 'recordEdit' : 'recordCreate',
+    entityId,
+    scope,
+    formName: surface.label,
+    fields: describeFillFields(
+      view,
+      surface,
+      operation.operationId,
+      fillableFieldIds(view, surface, operation, fillMode, settings),
+      (id) => labels.get(id),
+    ),
+  };
+};

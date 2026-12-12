@@ -8,10 +8,8 @@ import { ModelKey } from '../../packages/operations-agent/src/keys.js';
 import { scriptedReader } from '../../packages/operations-agent/src/model.js';
 import { openAiModel } from '../../packages/operations-agent/src/openai-model.js';
 import { fileReadCost } from '../../apps/api/src/composition-root.js';
-import {
-  renderFillButton,
-  withFormFillOffer,
-} from '../../apps/web/src/form-fill.js';
+import { withFormFillOffer } from '../../apps/web/src/form-fill.js';
+import { renderFillButton } from '../../apps/web/src/surface-composition.js';
 import {
   admitProposal,
   admitValue,

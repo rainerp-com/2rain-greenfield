@@ -6,6 +6,7 @@ export * from './unique-scope.js';
 export * from './record-template.js';
 export * from './layout.js';
 export * from './read-model-dependencies.js';
+export * from './document-tolerance.js';
 export {
   ADOPTED_LANGUAGE_VERSION,
   ADOPTED_NORMALIZATION_PROFILE_VERSION,
@@ -120,6 +121,7 @@ export {
 } from './schemas.js';
 export {
   canonicalAuthoredProjection,
+  canonicalizeNormalized,
   normalizeApplicationPackage,
   parseAuthoredApplicationPackageJson,
   parseNormalizedApplicationPackageJson,
@@ -174,6 +176,8 @@ export {
 export {
   canonicalize,
   canonicalizeAndHash,
+  canonicalTextAndHash,
+  COMPILE_REFERENCE_PATH,
   type CanonicalizedContent,
 } from './canonicalize.js';
 export {
@@ -197,6 +201,7 @@ export * from './address.js';
 export * from './booking.js';
 export * from './engine-facts.js';
 export * from './workflow-schedule.js';
+export * from './calendar-recurrence.js';
 export * from './workflow-condition.js';
 export {
   ReportBodySchema,
@@ -260,12 +265,16 @@ export * from './open-item-detail.js';
 export * from './progress.js';
 export * from './progress-reader.js';
 export * from './document-tax.js';
+export * from './document-match.js';
+export * from './match-variance.js';
 export * from './document-posting.js';
 export * from './line-stock.js';
 export * from './time-clock.js';
 export * from './work-log.js';
 export * from './linked-step.js';
 export * from './link-set.js';
+export * from './link-set-dependents.js';
 export * from './document-posting-engines.js';
 export * from './ledger-document-posting.js';
 export * from './document-generation.js';
+export * from './header-reads.js';

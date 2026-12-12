@@ -1,0 +1,183 @@
+{
+  "version": 1,
+  "packet": "OO-2a",
+  "entries": [
+    {
+      "name": "oo-2a-carry-in-without-posting",
+      "claim": "A carry-in compiles only on a type with its own posting rule (openItem.carryInWithoutPosting): no carried item without a rule identity to post and void under.",
+      "file": "packages/canonical-model/src/open-item.ts",
+      "original": "      if (!posting)",
+      "replacement": "      if (false)",
+      "test": {
+        "files": ["test/unit/open-item-carry-in.test.ts"],
+        "namePattern": "compile refuses a carry-in without the type’s posting rule"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "compile refuses a carry-in without the type’s posting rule",
+          "expected": "the binder accepted it"
+        }
+      ]
+    },
+    {
+      "name": "oo-2a-original-gross-core-written",
+      "claim": "The original gross (the old system's evidence the carry-in checks the outstanding amount against) is written only by the carry-in: it leaves every generic create and update.",
+      "file": "packages/canonical-model/src/open-item.ts",
+      "original": "      ? [...written, legacyGrossFieldId]",
+      "replacement": "      ? written",
+      "test": {
+        "files": ["test/unit/open-item-carry-in.test.ts"],
+        "namePattern": "openItem\\.carryIn/v1 on the type’s own item binding|the original gross leaves"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "a declared carry-in binds openItem.carryIn/v1 on the type’s own item binding",
+          "expected": "the original gross is writable outside the carry-in"
+        },
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "the original gross leaves the fee note’s create and update",
+          "expected": "a generic write offers the original gross"
+        }
+      ]
+    },
+    {
+      "name": "oo-2a-older-reader",
+      "claim": "A runtime below operation reader 114 refuses a release declaring a carry-in, by name, instead of running a binding it does not know.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "  if (declaresCarryIn(revision)) declared.push(CARRY_IN_OPERATION_READER);",
+      "replacement": "  if (declaresCarryIn(revision)) void CARRY_IN_OPERATION_READER;",
+      "test": {
+        "files": ["test/unit/open-item-carry-in.test.ts"],
+        "namePattern": "floors at 114|below reader 114"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "a release without a carry-in keeps its bindings and reader floor; one with it floors at 114",
+          "expected": "the carry-in release does not floor at its reader"
+        },
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "a runtime below reader 114 refuses the carry-in release by name",
+          "expected": "an older runtime admits the carry-in release"
+        }
+      ]
+    },
+    {
+      "name": "oo-2a-carry-in-has-no-executor",
+      "claim": "Nothing executes the declared carry-in yet: no executor registers its capability, so the gateway refuses the invocation (NoSuchRegisteredCapabilityError) before any executor prepares a grant, a number or a posting.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "  unapply: OPEN_ITEM_UNAPPLY_CAPABILITY,",
+      "replacement": "  unapply: OPEN_ITEM_UNAPPLY_CAPABILITY && 'northstar.openitem:capability.open_item_carry_in',",
+      "test": {
+        "files": ["test/unit/open-item-carry-in.test.ts"],
+        "namePattern": "invoking the carry-in is refused at the gateway"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "invoking the carry-in is refused at the gateway: no executor is registered on its capability",
+          "expected": "an executor answered the carry-in"
+        }
+      ]
+    },
+    {
+      "name": "oo-2a-carry-in-withheld-from-agent",
+      "claim": "The assistant is not offered the declared carry-in until it can execute: the operation stays out of agent discovery (operations and reversibility) while it remains in the operation catalog, and discovery declares it withheld by name and reason.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "      isOpenItemCarryIn(binding) ? [operationId] : [],",
+      "replacement": "      isOpenItemCarryIn(binding) && false ? [operationId] : [],",
+      "test": {
+        "files": ["test/unit/open-item-carry-in.test.ts"],
+        "namePattern": "the assistant is not offered the carry-in|the withholding is a declared marker"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "the assistant is not offered the carry-in until it can execute (OO-2b)",
+          "expected": "agent discovery offers the carry-in"
+        },
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "a release declaring the carry-in passes the activation parity check: the withholding is a declared marker",
+          "expected": "agent discovery declares no withholding of the carry-in"
+        }
+      ]
+    },
+    {
+      "name": "oo-2a-withheld-marker",
+      "claim": "Hiding the carry-in from the assistant does not refuse its activation: agent discovery declares the withheld operation (by name, reason notYetExecutable), and the activation parity check excludes exactly what that marker declares. Without the marker a carry-in release is refused at activation (install, swap, Customize).",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "    ...(withheld.size > 0",
+      "replacement": "    ...(false && withheld.size > 0",
+      "test": {
+        "files": ["test/unit/open-item-carry-in.test.ts"],
+        "namePattern": "the withholding is a declared marker"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "a release declaring the carry-in passes the activation parity check: the withholding is a declared marker",
+          "expected": "activation refuses the carry-in release"
+        }
+      ]
+    },
+    {
+      "name": "oo-2a-parity-honours-marker",
+      "claim": "The activation parity check skips an operation only because the release's declared marker names it; with the skip gone the carry-in release is refused at activation.",
+      "file": "packages/postgres-provider/src/composed-application-runtime.ts",
+      "original": "    if (withheld.has(action.operationId)) continue;",
+      "replacement": "    if (false) continue;",
+      "test": {
+        "files": ["test/unit/open-item-carry-in.test.ts"],
+        "namePattern": "the withholding is a declared marker"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "a release declaring the carry-in passes the activation parity check: the withholding is a declared marker",
+          "expected": "activation refuses the carry-in release"
+        }
+      ]
+    },
+    {
+      "name": "oo-2a-withheld-marker-reason",
+      "claim": "A withholding marker is honoured only with the declared not-yet-executable reason: any other reason refuses the release.",
+      "file": "packages/postgres-provider/src/composed-application-runtime.ts",
+      "original": "      entry.reason !== AGENT_WITHHELD_NOT_YET_EXECUTABLE ||",
+      "replacement": "      false ||",
+      "test": {
+        "files": ["test/unit/open-item-carry-in.test.ts"],
+        "namePattern": "a marker is only a declared not-yet-executable withholding"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "every operation the marker does not name is still checked, and a marker is only a declared not-yet-executable withholding",
+          "expected": "a marker with another reason was honoured"
+        }
+      ]
+    },
+    {
+      "name": "oo-2a-withheld-marker-not-offered",
+      "claim": "A withholding marker cannot exempt an operation the assistant is still offered: such a release is refused, so the marker never hides an unchecked live action.",
+      "file": "packages/postgres-provider/src/composed-application-runtime.ts",
+      "original": "      profile.operations.some((op) => op.operationId === entry.operationId)",
+      "replacement": "      profile.operations.some((op) => op.operationId === entry.operationId && false)",
+      "test": {
+        "files": ["test/unit/open-item-carry-in.test.ts"],
+        "namePattern": "a marker is only a declared not-yet-executable withholding"
+      },
+      "kills": [
+        {
+          "file": "test/unit/open-item-carry-in.test.ts",
+          "name": "every operation the marker does not name is still checked, and a marker is only a declared not-yet-executable withholding",
+          "expected": "a marker on an operation the assistant is offered was honoured"
+        }
+      ]
+    }
+  ]
+}

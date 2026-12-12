@@ -59,8 +59,15 @@ import {
   DECIMAL_KINDS,
   canonicalDecimal,
   compositionValueResolver,
+  allowedStates,
+  resolveFormFillTarget as resolveCompositionFormFillTarget,
   type CompositionData,
 } from './surface-composition.js';
+import type { FormFillTargetResolver } from './form-fill.js';
+import {
+  bookingRefusal,
+  refusalCode,
+} from '../../../packages/runtime/src/refusal-sentences.js';
 import {
   workspaceList,
   workspaceSearch,
@@ -71,6 +78,7 @@ import { documentEditor } from './document-editor.js';
 import {
   companyParameterFor,
   launcherMetrics,
+  launcherDigest,
   launcherTiles,
   loadDeclaredListCounts,
   resolveLauncherScan,
@@ -91,7 +99,10 @@ import {
   type DeclaredListState,
 } from './list-declaration.js';
 import type { SurfaceList } from '../../../packages/canonical-model/src/index.js';
-import { validationRefusalForOperation } from './validation-refusal.js';
+import {
+  moveRefusalOf,
+  validationRefusalForOperation,
+} from './validation-refusal.js';
 import { assertRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
 import type {
@@ -99,6 +110,7 @@ import type {
   RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
 import { LineFillRefusal } from '../../../packages/canonical-model/src/line-fill.js';
+import { ledgerRefusalSentence } from './ledger-refusals.js';
 import {
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
@@ -126,6 +138,7 @@ import {
   FORM_EMPTY_INTENT_PREFIX,
   entityLabel,
   recordWorkspaceOwners,
+  findRelatedSurface,
   renderRegisteredSurfaceComponent,
   groupedReportHtml,
   openItemAccountsHtml,
@@ -807,6 +820,29 @@ async function renderSurfaceRuntimeWithDataInContext(
         selection.selected.surfaceId,
       true,
     );
+    // UI-POLISH-1: Today is never blank -- when no queue has work waiting,
+    // the newest documents and the work due this week, from its tiles' own
+    // Lists. A Today with work waiting reads nothing more.
+    const landing =
+      landingSurface(selection.navigation, selection.surfaces)?.surfaceId ===
+      selection.selected.surfaceId;
+    const nothingWaits =
+      tiles.length > 0 && tiles.every((tile) => tile.count === 0);
+    const digest =
+      landing && nothingWaits
+        ? await launcherDigest(
+            view,
+            launcher,
+            selection.surfaces,
+            company,
+            gateways.queryGateway,
+            now,
+            (list) =>
+              findRelatedSurface(view, list, selection.surfaces, 'record'),
+            (record, fieldId, value) =>
+              displayFieldValue(view, record, fieldId, value),
+          )
+        : undefined;
     const metrics = launcher.metrics
       ? await launcherMetrics(
           view,
@@ -830,6 +866,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 : null,
             tiles,
             ...(metrics ? { metrics } : {}),
+            ...(digest ? { digest } : {}),
           },
           status: 'LAUNCHER_READY',
         },
@@ -2873,7 +2910,7 @@ async function submitSurfaceRuntimeIntentInContext(
       )
         return {
           statusCode: 422,
-          html: `<main role="alert"><h1>Issue unavailable</h1><p>${escapeHtml(error.message)}</p></main>`,
+          html: `<main role="alert"><h1>Issue unavailable</h1><p>${escapeHtml(ledgerRefusalSentence(error) ?? error.message)}</p></main>`,
         };
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
     }
@@ -3207,6 +3244,29 @@ async function submitSurfaceRuntimeIntentInContext(
         return { ...page, statusCode: 422 };
       }
     }
+    // CROSS-RECORD-RULES S1 (review FIX 1): a move a rule refused shows the
+    // rule's own sentence on the page it was pressed on (record page, board,
+    // form), escaped, with the code as its reference line.
+    const moveRefusal = moveRefusalOf(error);
+    if (moveRefusal) {
+      const url = new URL(requestUrl, 'http://surface-runtime.local');
+      if (boardOperation) url.searchParams.delete('cards');
+      const page = await renderSurfaceRuntimeWithData(
+        view,
+        `${url.pathname}${url.search}`,
+        gateways,
+        { refusal: moveRefusal },
+      ).catch(() => null);
+      if (page && page.statusCode === 200) return { ...page, statusCode: 422 };
+    }
+    // REVERSE-1 fix round 3: a ledger refusal a person can act on is said in
+    // plain words, never by its name.
+    const ledgerSentence = ledgerRefusalSentence(error);
+    if (ledgerSentence)
+      return {
+        statusCode: 422,
+        html: `<main role="alert"><h1>Not posted</h1><p>${escapeHtml(ledgerSentence)}</p></main>`,
+      };
     const ref = operationMessageRef(error);
     if (boardOperation && ref.code !== 'OPERATION_PERMISSION_DENIED') {
       const url = new URL(requestUrl, 'http://surface-runtime.local');
@@ -5066,6 +5126,18 @@ function shellDocument(
       'timeClock' in operation &&
       operation.timeClock !== undefined,
   );
+  const sidebarHtml = renderSidebarNavigation(
+    view,
+    sidebarNavigation(navigation, launcher),
+    surfaces,
+    selected,
+    workspaceContext,
+  );
+  // UI-POLISH-1: collapsible sidebar groups remember their state per person
+  // in this browser, through the pinned client script; without a script
+  // every group stays open.
+  const enhance =
+    enhanceTaskDialog || sidebarHtml.includes('class="navigation-group"');
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -5084,7 +5156,7 @@ function shellDocument(
         ${workspaceContext ? renderWorkspaceContextBar(workspaceContext) : '<div class="brand"></div>'}
         <div class="sidebar-scroll">
         ${launcher ? renderWorkQueues(view, launcher, surfaces, selected, workspaceContext, queueCounts ?? queueCountsFor(view)) : ''}
-        <nav aria-label="Release navigation">${renderSidebarNavigation(view, sidebarNavigation(navigation, launcher), surfaces, selected, workspaceContext)}</nav>
+        <nav aria-label="Release navigation" data-nav-memory data-principal="${escapeHtml(view.principalId)}">${sidebarHtml}</nav>
         </div>
         <div class="side-foot" data-shell-region="principal"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span><span class="side-foot__who"><strong>Signed in</strong></span></div>
       </aside>
@@ -5101,7 +5173,7 @@ function shellDocument(
         ${surfaceContent(body)}
       </div>
     </div>
-    ${enhanceTaskDialog ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}
+    ${enhance ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}
   </body>
 </html>`;
 }
@@ -5185,7 +5257,16 @@ function renderShellSearch(
         `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
     )
     .join('');
-  return `<form class="shell-search" method="get" action="/" role="search">${hidden}<label><span class="sr-only">${escapeHtml(scan.label)}</span><span class="nav-icon" aria-hidden="true">${NAVIGATION_ICONS.search}</span><input name="scan" type="text" placeholder="${escapeHtml(scan.label)}" autocomplete="off" spellcheck="false" enterkeyhint="go" maxlength="120"></label></form>`;
+  return `<form class="shell-search" method="get" action="/" role="search">${hidden}<label><span class="sr-only">${escapeHtml(scan.label)}</span><span class="nav-icon" aria-hidden="true">${NAVIGATION_ICONS.search}</span><input name="scan" type="text" placeholder="${escapeHtml(shellSearchHint(scan.label))}" autocomplete="off" spellcheck="false" enterkeyhint="go" maxlength="120"></label></form>`;
+}
+
+/**
+ * UI-POLISH-1: the top bar's visible hint fits its box; the declared scan
+ * label stays the field's accessible name. A label of 32 characters or fewer
+ * is its own hint.
+ */
+export function shellSearchHint(label: string): string {
+  return label.length <= 32 ? label : 'Find by number or code';
 }
 
 /** A surface's link in the page's company, as navigation builds it. */
@@ -6201,7 +6282,7 @@ export async function recordDisplayName(
 /** B's block: a titled list, or nothing when no run names this record. */
 export function renderLinkedStepRuns(lines: readonly string[]): string {
   if (lines.length === 0) return '';
-  return `<section class="linked-step-runs" data-linked-step-runs aria-label="Linked hand-overs"><h2>Linked hand-overs</h2><ul>${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul></section>`;
+  return `<section class="linked-step-runs" data-linked-step-runs aria-label="Linked steps"><h2>Linked steps</h2><ul>${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul></section>`;
 }
 
 /**
@@ -6447,22 +6528,52 @@ async function bookingSetTask(
     const args = (
       d.b.operation === 'hold' ? ExactSetHoldInput : ExactSetChangeInput
     ).parse(JSON.parse(s.prepared));
-    const answer = await gateways.operationGateway.invoke(
-      view,
-      {
-        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-        operationId: d.op.operationId,
-        input: {
-          recordId,
-          expectedRevision: Number(s.expectedRevision),
-          arguments: args,
+    // BOOKING-SLOT-UI-3: a member's state limit refuses the set in plain
+    // words, naming the member's role and its allowed states (never the root's).
+    const limitRefusal = (error: unknown) => {
+      if (refusalCode(error, 'booking') !== 'booking.ownerStateNotAllowed')
+        throw error;
+      const limit = allowedStates(view, d.op.operationId);
+      const slotId = limit?.slotIds.length === 1 ? limit.slotIds[0] : undefined;
+      return bookingRefusal(
+        'booking.ownerStateNotAllowed',
+        d.b.operation,
+        {
+          unit: '',
+          owner: label,
+          role:
+            sources.find((source) => source.slotId === slotId)?.roleLabel ??
+            title,
+          zone: null,
+          pinnedDeadline: null,
+          verb: d.b.operation,
+          states: limit?.words ?? null,
         },
-        idempotencyKey: s.idempotencyKey,
-        confirmationGrant: s.confirmationGrant,
-      },
-      gateways.operationMediation.issueInvocation(view, 'UI', company),
-    );
-    if (answer.outcome === 'succeeded') {
+        Date.now(),
+      )!.sentence;
+    };
+    let refusedSentence: string | null = null;
+    const answer = await gateways.operationGateway
+      .invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId: d.op.operationId,
+          input: {
+            recordId,
+            expectedRevision: Number(s.expectedRevision),
+            arguments: args,
+          },
+          idempotencyKey: s.idempotencyKey,
+          confirmationGrant: s.confirmationGrant,
+        },
+        gateways.operationMediation.issueInvocation(view, 'UI', company),
+      )
+      .catch((error: unknown) => {
+        refusedSentence = limitRefusal(error);
+        return null;
+      });
+    if (answer?.outcome === 'succeeded') {
       const receipt = answer.capabilityResult;
       const groupId =
         receipt && typeof receipt === 'object' && 'groupId' in receipt
@@ -6500,7 +6611,9 @@ async function bookingSetTask(
           '</ul>',
       };
     }
-    message = 'No longer available. Review the current resources and hours.';
+    message =
+      refusedSentence ??
+      'No longer available. Review the current resources and hours.';
   }
   const pages = await Promise.all(
     sources.map(async (source, i) => {
@@ -6854,8 +6967,15 @@ export function renderSignaturesSection(
         o.kind === 'voided' && o.voids ? [[o.voids, o] as const] : [],
       ),
     );
+    // SIGN-SLOT-CUSTOMIZE §6 (A5, K3): an open line tells the truth about
+    // its invitation. Any activation, an expiry or a re-issued account ends
+    // it; status alone said "Awaiting signature" on a dead invitation.
     if (line.status === 'open')
-      items.push(`Awaiting signature — v${line.pointerRevision}`);
+      items.push(
+        line.invitationLive === false
+          ? 'The invitation has ended. Request the signature again.'
+          : `Awaiting signature — v${line.pointerRevision}${line.consentRevision === undefined ? '' : `, under consent revision ${String(line.consentRevision)}`}.`,
+      );
     for (const o of line.outcomes) {
       if (o.kind === 'voided') {
         items.push(
@@ -6926,3 +7046,16 @@ export function renderSignaturesSection(
 
 /** TIME-CLOCK §6.4: the top-bar indicator, delegated to the composition interpreter. */
 export { withTimeClockIndicator } from './surface-composition.js';
+
+/**
+ * FILL-FROM-FILE slice 1: the fill route reads no compiled surface itself.
+ * Its target -- surface, operation, fillable set, company and permission --
+ * is resolved here, by the composition interpreter SurfaceRuntime delegates
+ * to, the same way every page reaches it (ux-grammar rule 1, SURF001).
+ */
+export const resolveFormFillTarget: FormFillTargetResolver = (
+  options,
+  view,
+  claim,
+  settings,
+) => resolveCompositionFormFillTarget(options, view, claim, settings);

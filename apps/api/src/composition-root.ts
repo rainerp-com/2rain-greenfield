@@ -17,6 +17,7 @@ import {
   type InventoryScopeProvisioning,
 } from '@north-star/postgres-provider/composed-application-runtime';
 import { registerDiscussionInboxWork } from '@north-star/postgres-provider/personal-inbox';
+import { registerScheduledReversalWork } from '@north-star/postgres-provider/ledger-scheduled-reversals';
 import { registerBookingDueWork } from '@north-star/postgres-provider/booking-capability-executor';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '@north-star/postgres-provider/inventory-provider-error-mappings';
 import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
@@ -252,6 +253,7 @@ export async function startComposedApplication(
         ? createAssistantEndpoint({
             immediateEdits: firstPartyImmediateEdits(),
             runtime,
+            aiEmployees: runtime.aiEmployees,
             // The page's company, proved through the person's workspace
             // entry as the page proves it (end review X9).
             company: ({ cookie, surfaceId, search }) =>
@@ -311,7 +313,11 @@ export async function startComposedApplication(
         () => {
           process.stderr.write('WORKFLOW_SCHEDULER_POLL_FAILED\n');
         },
-        [registerBookingDueWork, registerDiscussionInboxWork],
+        [
+          registerBookingDueWork,
+          registerDiscussionInboxWork,
+          registerScheduledReversalWork,
+        ],
         INVENTORY_WRITE_INVARIANTS,
       );
     }

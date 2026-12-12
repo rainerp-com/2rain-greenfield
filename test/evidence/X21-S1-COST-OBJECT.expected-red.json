@@ -54,7 +54,7 @@
     {
       "name": "x21-target-lock",
       "claim": "A readable target must stay live through commit.",
-      "file": "db/migrations/0103_ledger_stock_gates.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": " || ' FOR SHARE NOWAIT)'",
       "replacement": " || ')'",
       "test": {
@@ -71,9 +71,9 @@
     {
       "name": "x21-retained-digest",
       "claim": "An unassigned leg preserves every legacy digest byte.",
-      "file": "db/migrations/0103_ledger_stock_gates.sql",
-      "original": "'lines', accepted,",
-      "replacement": "'lines', (SELECT jsonb_agg(jsonb_build_object('costObject',NULL) || value ORDER BY ordinality) FROM jsonb_array_elements(accepted) WITH ORDINALITY),",
+      "file": "db/migrations/0146_stock_books_receive.sql",
+      "original": "CASE WHEN x.l ? 'costObject' THEN jsonb_build_object('costObject',x.l->'costObject') ELSE '{}'::jsonb END",
+      "replacement": "jsonb_build_object('costObject',x.l->'costObject')",
       "test": {
         "files": ["test/postgres/ledger-journal-core.test.ts"]
       },
@@ -105,7 +105,7 @@
     {
       "name": "x21-mirror",
       "claim": "A historical reversal keeps the stored dimension on each line.",
-      "file": "db/migrations/0103_ledger_stock_gates.sql",
+      "file": "db/migrations/0151_open_item_carry_in.sql",
       "original": "THEN (original_sets->>((a->>'n')::integer-1))::uuid",
       "replacement": "THEN NULL::uuid",
       "test": {
@@ -116,13 +116,18 @@
           "file": "test/postgres/ledger-cost-objects.test.ts",
           "name": "the mirror copies stored sets after target access is lost",
           "expected": "mirror lost original attribution"
+        },
+        {
+          "file": "test/postgres/ledger-cost-objects.test.ts",
+          "name": "the scheduled reversal copies the original cost-object sets (kills original_sets on kind reversal)",
+          "expected": "the reversal left the cost on the unit"
         }
       ]
     },
     {
       "name": "x21-balance",
       "claim": "A breakdown with a balance discrepancy is withheld.",
-      "file": "db/migrations/0102_ledger_cost_objects.sql",
+      "file": "db/migrations/0145_ledger_dimensions.sql",
       "original": "IF NOT reconciled THEN",
       "replacement": "IF false AND NOT reconciled THEN",
       "test": {

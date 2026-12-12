@@ -1,7 +1,7 @@
 {
   "schemaVersion": "northstar.tenant-completeness-manifest/v1",
   "tenantIndependentDefinition": "A table is tenant-independent only when its rows represent a database-wide kernel mechanism or immutable content deliberately shared across tenants; business records are never tenant-independent, and absence of a tenant column is not evidence.",
-  "expectedTableCount": 241,
+  "expectedTableCount": 257,
   "tables": [
     {
       "schema": "north_star_internal",
@@ -1099,6 +1099,12 @@
     },
     {
       "schema": "platform",
+      "table": "dated_factors",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "ledger_chart_starter_accounts",
       "classification": "tenant-independent",
       "reasonCode": "shared-immutable-catalog",
@@ -1137,6 +1143,12 @@
     {
       "schema": "platform",
       "table": "open_item_post_dispositions",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "open_item_carry_ins",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -1231,6 +1243,12 @@
     {
       "schema": "platform",
       "table": "tax_registrations",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "document_tolerances",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -1339,6 +1357,30 @@
     {
       "schema": "platform",
       "table": "stock_accounting_outcomes",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "stock_accounting_releases",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "stock_clearing_entitlements",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "stock_clearing_retirements",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "stock_books_claims",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -1467,6 +1509,60 @@
     {
       "schema": "platform",
       "table": "contact_submissions",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "schedules",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "schedule_revisions",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "schedule_occurrences",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "ledger_scheduled_reversals",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "ai_employee_accounts",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "ai_employee_issuances",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "ai_employee_decisions",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "ai_settings",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "form_fill_log",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     }

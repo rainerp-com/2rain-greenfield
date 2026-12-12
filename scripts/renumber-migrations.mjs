@@ -125,10 +125,15 @@ export function renumberMigrations({ root, base, check = false }) {
   const stems = new Map(
     plan.renames.map(({ from, to }) => [stemOf(from), stemOf(to)]),
   );
-  const written = rewriteExact(root, textFiles(root), stems, {
-    before: '(?<![0-9A-Za-z_])',
-    after: '(?![0-9a-z_])',
-  });
+  const notes = [];
+  const written = rewriteExact(
+    root,
+    textFiles(root),
+    stems,
+    { before: '(?<![0-9A-Za-z_])', after: '(?![0-9a-z_])' },
+    [],
+    notes,
+  );
   const tracked = new Set(
     git(root, 'ls-files', '--', `${MIGRATION_DIRECTORY}/`).split('\n'),
   );
@@ -139,6 +144,7 @@ export function renumberMigrations({ root, base, check = false }) {
     else renameSync(join(root, source), join(root, target));
   }
   for (const name of written) lines.push(`rewrote references in ${name}`);
+  lines.push(...notes);
 
   const bare = new Map(
     plan.renames.map(({ from }) => [NAME.exec(from)[1], from]),

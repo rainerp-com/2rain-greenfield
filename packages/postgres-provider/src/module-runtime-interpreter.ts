@@ -13,6 +13,12 @@ import { compareCodeUnits } from '../../canonical-model/src/diagnostics.js';
 import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
 import { parseNormalizedApplicationPackageJson } from '../../canonical-model/src/index.js';
 import {
+  actionInWords,
+  guardMoveDefaultMessage,
+  linkedInGuardShape,
+  stagesInWords,
+} from '../../customization/src/guard-move.js';
+import {
   CONTEXT_OPERAND_IDS,
   isViewerOperand,
 } from '../../canonical-model/src/surface-presentation-schema.js';
@@ -82,6 +88,8 @@ import {
   sameDecimal,
   sameDerivedValue,
   sameStoredOperand,
+  termHeaderReads,
+  type CompiledDerivedField,
   type CompiledDerivedTotal,
   type CompiledResolvedValue,
 } from '../../canonical-model/src/line-totals.js';
@@ -89,6 +97,7 @@ import type {
   CompiledAggregateFilter,
   CompiledAggregateWindow,
 } from '../../canonical-model/src/filtered-aggregates.js';
+import type { CompiledRollup } from '../../canonical-model/src/line-totals.js';
 import type {
   ValidationOperand,
   ValidationPredicate,
@@ -1588,6 +1597,7 @@ export class PostgresModuleRuntimeInterpreter
             );
             const derived = await deriveStoredDecimals(
               client,
+              scope.storage,
               line,
               request.create,
               numbered,
@@ -2096,6 +2106,7 @@ export class PostgresModuleRuntimeInterpreter
               // header lock, keeping the line-then-header order.
               const derived = await deriveStoredDecimals(
                 client,
+                currentStorage,
                 currentEntity,
                 request.definition,
                 await resolveStoredValues(
@@ -2180,6 +2191,49 @@ export class PostgresModuleRuntimeInterpreter
                     request.readBackDefinition.selections,
                   )
                 : await write();
+              // G16-LINKED-READS-S2: after the header's own write (its own
+              // derived values included), every live line reading a header
+              // field it changed is re-derived; a restored line re-reads its
+              // header. Their changes ride on this change document.
+              const effectKind = request.definition.effect.kind;
+              if (
+                writeSource &&
+                progressEditTouchesHeaderRead(
+                  request.definition.inputContract?.headerDependents,
+                  input.patch,
+                )
+              )
+                throw failure(
+                  'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
+                  'A progress edit cannot change a value its lines read.',
+                  request.definition.operationId,
+                );
+              const lineChanges =
+                effectKind === 'updateRecordEffect' ||
+                effectKind === 'transitionStateEffect'
+                  ? await rederiveHeaderLines(
+                      client,
+                      currentStorage,
+                      request,
+                      prepareMutation,
+                      currentEntity,
+                      input.recordId,
+                      input.patch,
+                      verifier,
+                      this.#boundWriteInvariants(currentStorage),
+                    )
+                  : effectKind === 'restoreRecordEffect'
+                    ? await rederiveRestoredLine(
+                        client,
+                        currentStorage,
+                        request,
+                        prepareMutation,
+                        currentEntity,
+                        input,
+                        verifier,
+                        this.#boundWriteInvariants(currentStorage),
+                      )
+                    : [];
 
               const memberRows: Record<string, string> = {};
               // X5-DOCGEN N1: the one line-insert path a create's lines take,
@@ -2247,6 +2301,7 @@ export class PostgresModuleRuntimeInterpreter
                   );
                   const derivedLine = await deriveStoredDecimals(
                     client,
+                    currentStorage,
                     line,
                     create,
                     await resolveStoredValues(
@@ -2394,7 +2449,12 @@ export class PostgresModuleRuntimeInterpreter
                 outboxId: ids.outboxId,
                 command: acceptedCommand(
                   { ...request, policyVersion },
-                  preparation,
+                  lineChanges.length
+                    ? {
+                        ...preparation,
+                        changes: [...preparation.changes, ...lineChanges],
+                      }
+                    : preparation,
                   ids,
                   // ADR-0073 A1: a write a workflow run commits names the run
                   // as its causation, taken from the run row, never the script.
@@ -2729,7 +2789,9 @@ export class PostgresModuleRuntimeInterpreter
    * in the record's stored company? Decided exactly as a direct get of the
    * target would be: the query boundary, the target get's own permission and,
    * for a company-owned target, the company read scope -- at this write's
-   * policy epoch. Anything undecidable is "no" (fail closed).
+   * policy epoch, for every active record get of the target type (no read
+   * model). A missing get is "no"; a fault is not a decision and propagates
+   * (review N2).
    */
   async #authorizeLinkTargetRead(
     request: SemanticOperationExecutionRequest,
@@ -2749,22 +2811,38 @@ export class PostgresModuleRuntimeInterpreter
         }[];
       }
     ).queries;
-    const get = (Array.isArray(queries) ? queries : []).find(
-      (query) =>
-        query.queryType === 'get' &&
-        query.lifecycle === 'active' &&
-        query.sourceEntityId === targetEntityId,
-    );
-    const definition =
-      typeof get?.queryId === 'string'
-        ? registeredSemanticQueryFromPinnedView(view, get.queryId)
-        : undefined;
-    if (!definition) return false;
-    try {
-      const policy = await this.#validationReadPolicy(view.release.releaseId);
-      const current = (decision: { decision: string; policyVersion: string }) =>
-        decision.decision === 'ALLOW' &&
-        decision.policyVersion === request.policyVersion;
+    // Review N4: every active RECORD get of the target type (get, active, no
+    // read model -- the rule the record page uses for its primary get), in id
+    // order, never the first one the catalog happens to list; the actor may
+    // read the target only if EVERY one of them allows it (fail closed). A
+    // read-model get (a report such as a trial balance) is not a read of the
+    // record and does not decide (S2 review P1).
+    const definitions = (Array.isArray(queries) ? queries : [])
+      .filter(
+        (query) =>
+          query.queryType === 'get' &&
+          query.lifecycle === 'active' &&
+          query.sourceEntityId === targetEntityId &&
+          typeof query.queryId === 'string',
+      )
+      .map((query) => query.queryId as string)
+      .sort()
+      .map((queryId) => registeredSemanticQueryFromPinnedView(view, queryId))
+      .filter(
+        (definition) =>
+          !definition || !('readModel' in definition) || !definition.readModel,
+      );
+    if (!definitions.length || definitions.some((definition) => !definition))
+      return false;
+    // Review N2: no catch-all here. A policy-store fault, a deadlock or a lost
+    // connection propagates under its own name and aborts the write (fail
+    // closed); only a decision that says "no" becomes "not readable".
+    const policy = await this.#validationReadPolicy(view.release.releaseId);
+    const current = (decision: { decision: string; policyVersion: string }) =>
+      decision.decision === 'ALLOW' &&
+      decision.policyVersion === request.policyVersion;
+    for (const definition of definitions) {
+      if (!definition) return false;
       const scope = definition.legalEntityScope?.operand.parameterId;
       if (scope) {
         if (company === null) return false;
@@ -2800,17 +2878,8 @@ export class PostgresModuleRuntimeInterpreter
         );
         if (!current(decision)) return false;
       }
-      return true;
-    } catch (error) {
-      // Review N2: a policy-store fault refuses the write under its own name
-      // (fail closed), never as "that record isn't available".
-      throw failure(
-        'MODULE_LINK_SET_POLICY_UNAVAILABLE',
-        'The permission check could not be completed. Try again.',
-        targetEntityId,
-        { cause: String(error) },
-      );
     }
+    return true;
   }
 
   async #authorizeValidationReads(
@@ -3237,6 +3306,8 @@ async function readLineFillPreview(
 
 interface PinnedStorageTarget extends StorageTargetPayloadV1 {
   retiredDateTimeFields: ReadonlySet<string>;
+  /** CROSS-RECORD-RULES S1: present when a guard guardMove wrote is pinned. */
+  guardLabels?: GuardMoveLabels;
 }
 
 export interface PinnedStorageTargetCacheKey {
@@ -3584,22 +3655,56 @@ export async function validateSelectionSources(
       ...rule.tables.match.map((m) => m.fieldId),
     ];
     const changed = entity === row ? 'r1' : entity === assign ? 'a1' : 't1';
-    const windows = ['1', '2'].flatMap((n) => [
-      window(row, 'r' + n, p.rowRange),
-      window(assign, 'a' + n, p.assignmentRange),
-    ]);
+    // CI-FLAKES-1: the written record's side is anchored first. On freshly
+    // created tables (no statistics, every estimate one row) the planner
+    // otherwise joined from the far side and filtered the written record
+    // last: thousands of inner probes per write, 60-300 ms a call, most of a
+    // fresh install's PostgreSQL time. The predicates are unchanged, only
+    // split: the written side's own predicates run in the CTE, the pairwise
+    // ones outside it.
+    const anchored: string[] = [];
+    const side1 = (alias: 't1' | 'r1' | 'a1', column: string) => {
+      const name = quoted(`${alias}_${String(anchored.length)}`);
+      anchored.push(`${alias}.${column} AS ${name}`);
+      return `c1.${name}`;
+    };
+    const scope1 = (
+      alias: 't1' | 'r1' | 'a1',
+      other: string,
+      e: StorageEntity,
+    ) =>
+      e.legalEntity
+        ? ` AND ${side1(alias, quoted(e.legalEntity.column))} = ${other}.${quoted(e.legalEntity.column)}`
+        : '';
+    const window1 = (
+      e: StorageEntity,
+      alias: 'r1' | 'a1',
+      range: typeof p.rowRange,
+    ) =>
+      `daterange(${side1(alias, col(e, range.fromFieldId))},${side1(alias, col(e, range.toFieldId))},'[]')`;
+    const windows = [
+      window1(row, 'r1', p.rowRange),
+      window1(assign, 'a1', p.assignmentRange),
+      window(row, 'r2', p.rowRange),
+      window(assign, 'a2', p.assignmentRange),
+    ];
+    const pairwise = `${side1('t1', 'record_id')}<>t2.record_id ${scope1('t1', 't2', table)}
+       ${scope1('a1', 'a2', assign)} ${scope1('r1', 'r2', row)}
+       AND ${[live(table, 't2'), live(row, 'r2'), live(assign, 'a2')].join(' AND ')}
+       AND ${dims.map((id) => side1('t1', col(table, id)) + '=t2.' + col(table, id)).join(' AND ')}
+       AND ${side1('a1', col(assign, rule.tables.assignment.fieldId))}=a2.${col(assign, rule.tables.assignment.fieldId)}
+       AND ${side1('r1', col(row, rule.rows.referenceFieldId))}=r2.${col(row, rule.rows.referenceFieldId)}
+       AND ${side1('r1', col(row, rule.rows.minimumFieldId))}=r2.${col(row, rule.rows.minimumFieldId)}
+       AND ${side1('r1', col(row, p.rowRange.fromFieldId))} IS NOT DISTINCT FROM r2.${col(row, p.rowRange.fromFieldId)}
+       AND NOT isempty(${windows.join(' * ')})`;
     const clash = await client.query(
-      `SELECT 1 FROM ${candidates('1')} CROSS JOIN ${candidates('2')}
-      WHERE ${changed}.record_id=$1 AND t1.record_id<>t2.record_id ${sameScope('t1', 't2', table)}
-       ${sameScope('a1', 'a2', assign)} ${sameScope('r1', 'r2', row)}
-       AND ${['1', '2'].flatMap((n) => [live(table, 't' + n), live(row, 'r' + n), live(assign, 'a' + n)]).join(' AND ')}
-       AND ${matches.join(' AND ') || 'TRUE'}
-       AND ${dims.map((id) => 't1.' + col(table, id) + '=t2.' + col(table, id)).join(' AND ')}
-       AND a1.${col(assign, rule.tables.assignment.fieldId)}=a2.${col(assign, rule.tables.assignment.fieldId)}
-       AND r1.${col(row, rule.rows.referenceFieldId)}=r2.${col(row, rule.rows.referenceFieldId)}
-       AND r1.${col(row, rule.rows.minimumFieldId)}=r2.${col(row, rule.rows.minimumFieldId)}
-       AND r1.${col(row, p.rowRange.fromFieldId)} IS NOT DISTINCT FROM r2.${col(row, p.rowRange.fromFieldId)}
-       AND NOT isempty(${windows.join(' * ')}) LIMIT 1`,
+      `WITH c1 AS MATERIALIZED (
+        SELECT ${anchored.join(', ')} FROM ${candidates('1')}
+        WHERE ${changed}.record_id=$1
+         AND ${[live(table, 't1'), live(row, 'r1'), live(assign, 'a1')].join(' AND ')}
+         AND ${matches.join(' AND ') || 'TRUE'})
+      SELECT 1 FROM c1 CROSS JOIN ${candidates('2')}
+      WHERE ${pairwise} LIMIT 1`,
       params,
     );
     if (clash.rowCount)
@@ -3991,12 +4096,18 @@ async function resolveStoredValues(
  */
 async function deriveStoredDecimals(
   client: PoolClient,
+  storage: StorageTargetPayloadV1,
   entity: StorageEntity,
   definition:
     | RegisteredRecordOperationDefinition
     | RegisteredTransitionOperationDefinition,
   input: MutationInput,
   quantityPrior?: RawRecord | null,
+  /**
+   * G16-LINKED-READS-S2: the header fields a header write changed; every
+   * value reading one of them is recomputed (the header's re-derive).
+   */
+  headerChanged: ReadonlySet<string> = new Set(),
 ): Promise<{
   readonly input: MutationInput;
   readonly overflow: string | null;
@@ -4034,6 +4145,21 @@ async function deriveStoredDecimals(
   const values: Record<string, ImmutableJsonValue> = prior
     ? { ...prior.values, ...input.patch }
     : { ...input.patch };
+  // G16-LINKED-READS-S2: the header's values, read under the header lock in
+  // the line's own company, by their own field IDs (no line field shares one).
+  const headerReads = derivedHeaderReads(derived);
+  if (headerReads.size)
+    Object.assign(
+      values,
+      await readHeaderOperands(
+        client,
+        storage,
+        entity,
+        input,
+        update,
+        headerReads,
+      ),
+    );
   const patch: Record<string, ImmutableJsonValue> = { ...input.patch };
   let overflow: string | null = null;
   let zoneMismatch: string | null = null;
@@ -4042,7 +4168,7 @@ async function deriveStoredDecimals(
   // upgrade (or a rounding or formula change) never rewrites it on an
   // unrelated edit; a recomputed value that changed joins the set, so its
   // dependents recompute in order.
-  const changed = new Set<string>();
+  const changed = new Set<string>(headerChanged);
   if (prior)
     for (const [fieldId, value] of Object.entries(input.patch))
       if (!sameStoredOperand(prior.values[fieldId] ?? null, value))
@@ -4111,6 +4237,376 @@ function refuseDerivedOverflow(
       'a duration in civil days reads date-times captured in two different zones',
       zoneMismatch,
     );
+}
+
+/** G16-LINKED-READS-S2: the header fields derived values read, by relation. */
+function derivedHeaderReads(
+  derived: readonly CompiledDerivedField[] | undefined,
+): ReadonlyMap<string, ReadonlySet<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const field of derived ?? [])
+    for (const read of termHeaderReads(field.expression))
+      out.set(
+        read.relationId,
+        (out.get(read.relationId) ?? new Set()).add(read.fieldId),
+      );
+  return out;
+}
+
+/**
+ * G16-LINKED-READS-S2: the header values a line's stored derived values read.
+ * The header row is read FOR NO KEY UPDATE (amendment 1), so a header write
+ * and a line write are serialized: a line created or edited while the header
+ * changes reads the committed new value, never the old one. ADR-0094
+ * obligation 9's order holds: an update has already locked its own line row
+ * (the prior read), then takes the header. The header is looked up in the
+ * line's own company -- the writer's on a create, where the header id is
+ * caller input (amendment 7), the stored row's otherwise -- so another
+ * company's header is never read or locked; it refuses by name. A line with
+ * no header leaves the value absent, and its required link refuses it.
+ */
+async function readHeaderOperands(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  input: MutationInput,
+  update: boolean,
+  reads: ReadonlyMap<string, ReadonlySet<string>>,
+): Promise<Record<string, ImmutableJsonValue>> {
+  const out: Record<string, ImmutableJsonValue> = {};
+  for (const [relationId, fieldIds] of reads) {
+    const relation = storage.relations.find(
+      (candidate) =>
+        candidate.relationId === relationId &&
+        candidate.sourceEntityId === entity.entityId &&
+        candidate.ownership === 'parentScopedChild',
+    );
+    if (!relation)
+      throw failure(
+        'MODULE_STORAGE_TARGET_MALFORMED',
+        'a header read names no parent relation of its line',
+        relationId,
+      );
+    const header = requiredEntity(storage, relation.targetEntityId);
+    const parentColumn = quoted(relation.relationColumn.physicalName);
+    let parentId: string | null;
+    let company: string | null;
+    if (!update) {
+      parentId = input.relations[relationId] ?? null;
+      company = input.editCompany ?? writerCompany(entity, input);
+    } else {
+      const row = await client.query<QueryResultRow>(
+        `SELECT ${parentColumn} AS parent_record_id${
+          entity.legalEntity
+            ? `, ${quoted(entity.legalEntity.column)} AS owner`
+            : ''
+        }
+           FROM north_star_module.${quoted(entity.physicalTableName)}
+          WHERE tenant_id = north_star_internal.trusted_tenant_id()
+            AND environment_id = north_star_internal.trusted_environment_id()
+            AND ${quoted(entity.recordIdentity.column)} = $1`,
+        [input.recordId],
+      );
+      const value = row.rows[0]?.parent_record_id;
+      parentId = typeof value === 'string' ? value : null;
+      const owner = row.rows[0]?.owner;
+      company = typeof owner === 'string' ? owner : null;
+    }
+    if (parentId === null) continue;
+    if (header.legalEntity && company === null)
+      throw failure(
+        HEADER_NOT_FOUND,
+        'the record this line belongs to was not found in its company',
+        relationId,
+      );
+    const values: unknown[] = [parentId];
+    const predicates = [
+      'tenant_id = north_star_internal.trusted_tenant_id()',
+      'environment_id = north_star_internal.trusted_environment_id()',
+      `${quoted(header.recordIdentity.column)} = $1`,
+    ];
+    if (header.legalEntity)
+      predicates.push(
+        `${quoted(header.legalEntity.column)} = $${String(values.push(company))}::uuid`,
+      );
+    const found = await client.query<QueryResultRow>(
+      selectSql(header, predicates, 'LIMIT 1 FOR NO KEY UPDATE'),
+      values,
+    );
+    if (!found.rows[0])
+      throw failure(
+        HEADER_NOT_FOUND,
+        'the record this line belongs to was not found in its company',
+        relationId,
+      );
+    const record = rawRecord(header, found.rows[0]);
+    for (const fieldId of fieldIds)
+      out[fieldId] = record.values[fieldId] ?? null;
+  }
+  return out;
+}
+
+const HEADER_NOT_FOUND = 'MODULE_DERIVED_HEADER_NOT_FOUND';
+/** G16-LINKED-READS-S2 (amendment 2): a named, retryable refusal. */
+export const HEADER_LINES_BUSY = 'MODULE_HEADER_LINES_BUSY';
+
+/**
+ * G16-LINKED-READS-S2: after a header write, every live line whose stored
+ * value reads a header field the write changed is re-derived in the same
+ * transaction, through its own edit action's checks (I2: one line refusing
+ * refuses the header write whole), with its row version bumped and its
+ * change carried on the header's change document (amendment 10).
+ *
+ * Lock order (amendment 2, ADR-0094 obligation 9 kept): the header row is
+ * already held by this write; the lines are then taken FOR UPDATE NOWAIT,
+ * so this writer never waits on a line while holding the header. A line
+ * another writer holds refuses the header write by name
+ * (`MODULE_HEADER_LINES_BUSY`, retryable); there is no wait, so no deadlock.
+ * Archived lines are records and are not touched (I3); a restore re-derives
+ * the one line it brings back (`rederiveRestoredLine`). The bound is the
+ * relation's line maximum, held on every line create under the header lock.
+ */
+/**
+ * G16-LINKED-READS-S2 fix round (finding 4): a progress edit refuses only
+ * when its patch holds a header field a line reads (the same test the
+ * re-derive applies), never for an edit of anything else.
+ */
+export function progressEditTouchesHeaderRead(
+  dependents: readonly { readonly fieldIds: readonly string[] }[] | undefined,
+  patch: Readonly<Record<string, unknown>>,
+): boolean {
+  return (dependents ?? []).some((dependent) =>
+    dependent.fieldIds.some((fieldId) => Object.hasOwn(patch, fieldId)),
+  );
+}
+
+async function rederiveHeaderLines(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  request: SemanticOperationExecutionRequest,
+  prepare: typeof prepareMutationOnClient extends (
+    grant: never,
+    ...rest: infer R
+  ) => infer T
+    ? (...rest: R) => T
+    : never,
+  header: StorageEntity,
+  headerRecordId: string,
+  patch: Readonly<Record<string, ImmutableJsonValue>>,
+  verifying: boolean,
+  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+): Promise<readonly BusinessFieldChangeInput[]> {
+  const dependents = request.definition.inputContract?.headerDependents;
+  if (!dependents?.length) return [];
+  const changes: BusinessFieldChangeInput[] = [];
+  for (const dependent of dependents) {
+    const changedFields = new Set(
+      dependent.fieldIds.filter((fieldId) => Object.hasOwn(patch, fieldId)),
+    );
+    if (!changedFields.size) continue;
+    const line = requiredEntity(storage, dependent.lineEntityId);
+    const relation = storage.relations.find(
+      (candidate) =>
+        candidate.relationId === dependent.relationId &&
+        candidate.sourceEntityId === line.entityId &&
+        candidate.targetEntityId === header.entityId &&
+        candidate.ownership === 'parentScopedChild',
+    );
+    if (!relation)
+      throw failure(
+        'MODULE_STORAGE_TARGET_MALFORMED',
+        'a header dependent names no parent relation of its line',
+        dependent.relationId,
+      );
+    const lineUpdate = lineUpdateFor(request, line.entityId);
+    const company = header.legalEntity
+      ? await readRecordCompany(client, header, headerRecordId)
+      : null;
+    const values: unknown[] = [headerRecordId];
+    let ids: string[];
+    try {
+      const rows = await client.query<{ id: string }>(
+        `SELECT ${quoted(line.recordIdentity.column)}::text AS id
+           FROM north_star_module.${quoted(line.physicalTableName)}
+          WHERE tenant_id = north_star_internal.trusted_tenant_id()
+            AND environment_id = north_star_internal.trusted_environment_id()
+            AND ${quoted(relation.relationColumn.physicalName)} = $1${approvalCompanyPredicate(line, company, values)}
+            AND ${quoted(line.archive.archivedAtColumn)} IS NULL
+          ORDER BY ${quoted(line.recordIdentity.column)}
+          FOR UPDATE NOWAIT`,
+        values,
+      );
+      ids = rows.rows.map((row) => row.id);
+    } catch (error) {
+      if ((error as { code?: unknown }).code === '55P03')
+        throw failure(
+          HEADER_LINES_BUSY,
+          'A line of this record is being changed by someone else. Try again.',
+          line.entityId,
+        );
+      throw error;
+    }
+    for (const id of ids)
+      changes.push(
+        ...(await rederiveLine(
+          client,
+          storage,
+          request,
+          prepare,
+          line,
+          lineUpdate,
+          id,
+          company,
+          changedFields,
+          verifying,
+          writeInvariants,
+        )),
+      );
+  }
+  return changes;
+}
+
+/**
+ * G16-LINKED-READS-S2 (I1, I3): an archived line kept its value while the
+ * header changed; restoring it makes it live, so it re-reads its header now.
+ */
+async function rederiveRestoredLine(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  request: SemanticOperationExecutionRequest,
+  prepare: Parameters<typeof rederiveHeaderLines>[3],
+  line: StorageEntity,
+  input: MutationInput,
+  verifying: boolean,
+  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+): Promise<readonly BusinessFieldChangeInput[]> {
+  const update = parsePinnedOperationCatalog(
+    request.view.projections.operation.payload,
+  ).find(
+    (op) =>
+      op.lifecycle === 'active' &&
+      op.effect.kind === 'updateRecordEffect' &&
+      op.effect.entity.targetId === line.entityId &&
+      'inputContract' in op &&
+      derivedHeaderReads(op.inputContract?.derivedFields).size > 0,
+  );
+  if (!update || !('inputContract' in update)) return [];
+  const lineUpdate = update as RegisteredRecordOperationDefinition;
+  const reads = derivedHeaderReads(lineUpdate.inputContract?.derivedFields);
+  const company =
+    input.editCompany ??
+    (line.legalEntity
+      ? await readRecordCompany(client, line, input.recordId)
+      : null);
+  return rederiveLine(
+    client,
+    storage,
+    request,
+    prepare,
+    line,
+    lineUpdate,
+    input.recordId,
+    company,
+    new Set([...reads.values()].flatMap((ids) => [...ids])),
+    verifying,
+    writeInvariants,
+    false,
+  );
+}
+
+/** G16-LINKED-READS-S2: the line type's edit action, from the pinned catalog. */
+function lineUpdateFor(
+  request: SemanticOperationExecutionRequest,
+  lineEntityId: string,
+): RegisteredRecordOperationDefinition {
+  const update = parsePinnedOperationCatalog(
+    request.view.projections.operation.payload,
+  ).find(
+    (op) =>
+      op.lifecycle === 'active' &&
+      op.effect.kind === 'updateRecordEffect' &&
+      op.effect.entity.targetId === lineEntityId &&
+      'inputContract' in op &&
+      derivedHeaderReads(op.inputContract?.derivedFields).size > 0,
+  );
+  if (!update || !('inputContract' in update))
+    throw failure(
+      'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
+      'The line edit that re-derives a header read is unavailable.',
+      lineEntityId,
+    );
+  return update as RegisteredRecordOperationDefinition;
+}
+
+/**
+ * One line, re-derived as its own edit would derive it, under its row lock:
+ * the values reading a changed header field are recomputed; a line whose
+ * values are unchanged is not written. Its edit's checks run on the new
+ * values (precondition, write invariants, rules, period lock), an overflow
+ * refuses by name, and its change rides on the header's change document.
+ */
+async function rederiveLine(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  request: SemanticOperationExecutionRequest,
+  prepare: Parameters<typeof rederiveHeaderLines>[3],
+  line: StorageEntity,
+  lineUpdate: RegisteredRecordOperationDefinition,
+  recordId: string,
+  company: string | null,
+  headerChanged: ReadonlySet<string>,
+  verifying: boolean,
+  writeInvariants: ReadonlyMap<string, readonly StateDependentWriteInvariant[]>,
+  onHeader = true,
+): Promise<readonly BusinessFieldChangeInput[]> {
+  const prior = await loadRawRecord(
+    client,
+    line,
+    recordId,
+    false,
+    [],
+    true,
+    company,
+  );
+  if (!prior) return [];
+  const input: MutationInput = {
+    recordId,
+    expectedRevision: prior.revision,
+    patch: {},
+    relations: {},
+    systemInput: null,
+    ...(company ? { editCompany: company } : {}),
+  };
+  const derived = await deriveStoredDecimals(
+    client,
+    storage,
+    line,
+    lineUpdate,
+    input,
+    prior,
+    headerChanged,
+  );
+  if (!Object.keys(derived.input.patch).length) return [];
+  const prepared = await prepare(
+    client,
+    { ...request, definition: lineUpdate, input: { recordId, patch: {} } },
+    storage,
+    line,
+    derived.input,
+    verifying,
+    new Set(),
+    writeInvariants,
+  );
+  refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
+  await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));
+  return onHeader
+    ? prepared.changes.map((change) =>
+        Object.freeze({
+          ...change,
+          fieldId: auditFieldId(`line.${recordId}.${change.fieldId}`),
+        }),
+      )
+    : prepared.changes;
 }
 
 /**
@@ -4401,6 +4897,7 @@ async function prepareMutationOnClient(
     );
     const derived = await deriveStoredDecimals(
       client,
+      storage,
       entity,
       request.definition,
       { ...input, patch },
@@ -4880,16 +5377,229 @@ async function requireFormulaValidation(
       prior ?? aggregateRecord,
     ),
   })[0];
-  if (first)
+  if (first) {
+    // CROSS-RECORD-RULES S1 (note §2.5): a guard guardMove wrote names the
+    // blocking record, only to a person who may read it (A8); otherwise the
+    // sentence names no record and no count. The code stays one (X3).
+    const named =
+      transitionGuard && prior
+        ? await guardMoveRefusal(
+            client,
+            request,
+            storage,
+            entity,
+            input,
+            bindings.find(({ rule }) => rule.ruleId === first.ruleId),
+            prior,
+            authorizedValidationReads,
+          )
+        : null;
     throw failure(
       // X3: false, unknown, unreadable and malformed all refuse the move
       // with one code, so an unreadable linked operand never passes and the
       // refusal tells nothing about another company's row.
       transitionGuard ? 'MODULE_TRANSITION_GUARD_REFUSED' : first.code,
-      first.message,
+      named?.message ?? first.message,
       first.ruleId,
-      { fieldAnchors: JSON.stringify(first.fieldAnchors) },
+      {
+        fieldAnchors: JSON.stringify(first.fieldAnchors),
+        ...(named?.blocking
+          ? { blocking: JSON.stringify(named.blocking) }
+          : {}),
+      },
     );
+  }
+}
+
+/**
+ * CROSS-RECORD-RULES S1 (note §2.5, A8, A9): the refusal sentence of a guard
+ * guardMove wrote. The blocking record is read only when the person may read
+ * it: the target's get is authorized for them in the row's company (the same
+ * decision the guard's own read used), and readability is part of the naming
+ * query itself (company, archive), never a filter on its result. Anything
+ * else (no grant, other company, archived, dangling, empty link) gives the
+ * sentence that names no record and no count. Null keeps the rule's message.
+ */
+async function guardMoveRefusal(
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  storage: StorageTargetPayloadV1,
+  source: StorageEntity,
+  input: MutationInput,
+  binding: BoundFormulaValidation | undefined,
+  prior: RawRecord,
+  authorizedQueries: ReadonlySet<string>,
+): Promise<{
+  message: string;
+  blocking?: { title: string; stage: string; more: boolean };
+} | null> {
+  const shape = binding ? linkedInGuardShape(binding.rule) : null;
+  if (!binding || !shape) return null;
+  const path = (binding.paths ?? []).find(
+    (candidate) =>
+      candidate.relationId === shape.relationId &&
+      candidate.fieldId === shape.fieldId,
+  );
+  const relation = storage.relations.find(
+    (r) =>
+      r.relationId === shape.relationId && r.sourceEntityId === source.entityId,
+  );
+  if (!path || !relation) return null;
+  const target = requiredEntity(storage, relation.targetEntityId);
+  const definition = (storage as Partial<PinnedStorageTarget>).guardLabels;
+  if (!definition) return null;
+  const rows = (name: keyof GuardMoveLabels) => definition[name];
+  const ref = (value: unknown) =>
+    isRecord(value) ? String(value.targetId) : '';
+  const typeLabel = (entityId: string) =>
+    String(rows('entities').find((e) => e.entityId === entityId)?.label ?? '');
+  const machineOf = (entityId: string) =>
+    rows('stateMachines').find(
+      (m) => m.lifecycle !== 'retired' && ref(m.entity) === entityId,
+    );
+  const ownMachine = machineOf(source.entityId);
+  const targetMachine = machineOf(target.entityId);
+  if (!ownMachine || !targetMachine) return null;
+  const transitionLabel = (operationId: string) => {
+    const operation = rows('operations').find(
+      (o) => o.operationId === operationId,
+    );
+    const effect = operation?.effect;
+    const transition = (
+      (ownMachine.transitions ?? []) as Record<string, unknown>[]
+    ).find(
+      (t) => isRecord(effect) && t.transitionId === ref(effect.transition),
+    );
+    return transition ? String(transition.label) : null;
+  };
+  const stateLabel = (stateId: unknown) =>
+    String(
+      ((targetMachine.states ?? []) as Record<string, unknown>[]).find(
+        (state) => state.stateId === stateId,
+      )?.label ?? '',
+    );
+  const action = transitionLabel(request.definition.operationId);
+  const ownType = typeLabel(source.entityId);
+  const targetType = typeLabel(target.entityId);
+  const wanted = shape.stateIds.map(stateLabel);
+  if (!action || !ownType || !targetType || wanted.some((label) => !label))
+    return null;
+  // The owner's sentence replaces the default; the default is the one apply
+  // wrote for any action bound to the rule (the name may differ by alias).
+  const isDefault = binding.rule.boundOperationIds.some((operationId) => {
+    const label = transitionLabel(operationId);
+    return (
+      label !== null &&
+      binding.rule.message ===
+        guardMoveDefaultMessage(ownType, label, targetType, wanted)
+    );
+  });
+  // A record's title is its list's title column, a text field its get
+  // selects (A8: never a field the reader's get does not show).
+  const titleColumn = (entity: StorageEntity, readQueryId?: string) => {
+    const getQuery = rows('queries').find(
+      (q) =>
+        (readQueryId
+          ? q.queryId === readQueryId
+          : q.lifecycle !== 'retired' && q.queryType === 'get') &&
+        ref(q.sourceEntity) === entity.entityId,
+    );
+    const selected = new Set(
+      ((getQuery?.selections ?? []) as Record<string, unknown>[]).map((s) =>
+        ref(s.field),
+      ),
+    );
+    const listed = rows('surfaces').flatMap((surface) => {
+      const list = surface.list;
+      const query = rows('queries').find(
+        (q) => q.queryId === ref(surface.dataSource),
+      );
+      return surface.lifecycle !== 'retired' &&
+        isRecord(list) &&
+        Array.isArray(list.columns) &&
+        query &&
+        ref(query.sourceEntity) === entity.entityId
+        ? (list.columns as Record<string, unknown>[]).flatMap((column) =>
+            column.role === 'title' ? [String(column.field)] : [],
+          )
+        : [];
+    });
+    const fieldId = listed.find((id) => selected.has(id));
+    return entity.columns.find(
+      (column) =>
+        column.canonicalFieldId === fieldId &&
+        column.fieldContract.fieldKind === 'textFieldType',
+    );
+  };
+  const ownTitleColumn = titleColumn(source);
+  const ownTitle = ownTitleColumn
+    ? ((
+        await client.query<{ title: string | null }>(
+          `SELECT ${quoted(ownTitleColumn.physicalName)}::text AS title
+             FROM north_star_module.${quoted(source.physicalTableName)}
+            WHERE ${quoted(source.recordIdentity.column)} = $1`,
+          [prior.recordId],
+        )
+      ).rows[0]?.title ?? '')
+    : '';
+  const subject = ownTitle.trim() || ownType;
+  const verb = actionInWords(action);
+  const unnamed = {
+    message: isDefault
+      ? `${subject} cannot ${verb} yet: it needs the linked ${targetType} to be ${stagesInWords(wanted)}.`
+      : binding.rule.message,
+  };
+  // A8: the person's grant on the target's get (the guard's own decision).
+  if (!authorizedQueries.has(path.readQueryId)) return unnamed;
+  const targetTitle = titleColumn(target, path.readQueryId);
+  const stateColumn = target.columns.find(
+    (column) => column.canonicalFieldId === shape.fieldId,
+  );
+  if (!targetTitle || !stateColumn) return unnamed;
+  // G16: a company-owned target is read in the source record's company,
+  // over a link whose foreign key carries the company; otherwise unnamed.
+  const targetScope = legalEntityReadScopeRequirement(target);
+  const values: unknown[] = [prior.recordId];
+  let company: string | null = null;
+  if (targetScope) {
+    if (
+      !source.legalEntity ||
+      !relation.foreignKey.sourceColumns.includes(targetScope.column) ||
+      !relation.foreignKey.targetColumns.includes(targetScope.column)
+    )
+      return unnamed;
+    company = await readRecordCompany(client, source, prior.recordId, {
+      pinnedCompany: input.editCompany,
+    });
+  }
+  // C-a2: the naming read's own company predicate (the record's company).
+  const guardNamingCompanyTest = '=';
+  const sameCompany = targetScope
+    ? ` AND (${qualified('t', targetScope.column)} ${guardNamingCompanyTest} $${String(values.push(company))}::uuid)`
+    : '';
+  const blocker = await client.query<{ title: string | null; state: string }>(
+    `SELECT ${qualified('t', targetTitle.physicalName)}::text AS title,
+            ${qualified('t', stateColumn.physicalName)}::text AS state
+       FROM north_star_module.${quoted(target.physicalTableName)} AS t
+      WHERE ${qualified('t', target.recordIdentity.column)} = (
+              SELECT ${qualified('s', relation.relationColumn.physicalName)}
+                FROM north_star_module.${quoted(source.physicalTableName)} AS s
+               WHERE ${qualified('s', source.recordIdentity.column)} = $1)
+        AND ${qualified('t', target.archive.archivedAtColumn)} IS NULL${sameCompany}
+      LIMIT 2`,
+    values,
+  );
+  const row = blocker.rows[0];
+  const title = row?.title?.trim();
+  if (!row || !title || shape.stateIds.includes(row.state)) return unnamed;
+  const stage = stateLabel(row.state);
+  if (!stage) return unnamed;
+  return {
+    message: isDefault
+      ? `${subject} cannot ${verb} yet: ${targetType} ${title} is ${stage}, not ${stagesInWords(wanted)}.`
+      : `${binding.rule.message} (${targetType} ${title} is ${stage}.)`,
+    blocking: { title, stage, more: false },
+  };
 }
 
 /**
@@ -6390,6 +7100,19 @@ export const LINK_SET_REFUSALS = Object.freeze({
     message:
       "This record can't be edited, so its links can't be changed either.",
   },
+  // LINK-SET-LATER S2, review N1: a set to the value the link already has
+  // writes nothing and does not bump the revision (which would stop an open
+  // customer decide link and make a drafted invoice need re-drafting).
+  unchanged: {
+    code: 'MODULE_LINK_SET_UNCHANGED',
+    message: 'This link already points there, so nothing was changed.',
+  },
+  // Review N3: on a company-owned type the entry must name the record's
+  // company; a set is never addressed as "whichever row has the id".
+  company: {
+    code: 'MODULE_LINK_SET_COMPANY_REQUIRED',
+    message: 'Open this record from its company before changing its links.',
+  },
 } as const);
 
 /**
@@ -6461,6 +7184,11 @@ async function prepareLinkSet(
       'a link change names a link of its own record type',
       definition.operationId,
     );
+  // Review N3: on a company-owned type the entry must name the company. (The
+  // authorization stage has already read the owner by id; without a pin its
+  // result is never used for a set, because the set is refused here.)
+  if (entity.legalEntity && !request.recordCompanyId)
+    throw linkSetRefusal('company', relation.relationId);
   // Step 1: the record, locked, in the company the write was authorized for
   // (pinned; `editCompany` comes from the locked owner read, never the body).
   const prior = await loadRawRecord(
@@ -6514,11 +7242,17 @@ async function prepareLinkSet(
     for (const update of updates)
       requirePrecondition(update.precondition, prior.values, 'prior');
     requirePrecondition(definition.precondition, prior.values, 'prior');
-  } catch {
+  } catch (error) {
+    // Review N2: only a precondition that does not hold is "can't be changed
+    // in its current state"; an unexecutable one keeps its own name.
+    if (
+      (error as { code?: unknown }).code !==
+      'MODULE_OPERATION_PRECONDITION_REFUSED'
+    )
+      throw error;
     throw linkSetRefusal('state', relation.relationId);
   }
-  // The prior link value, for the audit row. A set to the same target still
-  // writes (review N1, owed to S2: decide refuse or no-op before S3 emits).
+  // The prior link value, for the audit row and the "nothing changed" case.
   const priorValues: unknown[] = [input.recordId];
   const priorLink = (
     await client.query<{ target: string | null }>(
@@ -6574,6 +7308,10 @@ async function prepareLinkSet(
     if (found.archivedAt !== null)
       throw linkSetRefusal('unavailable', relation.relationId);
   }
+  // Review N1: after the target checks (so an unreadable target still reads
+  // as unavailable), a set to the stored value writes nothing.
+  if ((priorLink?.toLowerCase() ?? null) === (target?.toLowerCase() ?? null))
+    throw linkSetRefusal('unchanged', relation.relationId);
   // Step 4 (P4, A6): every validation rule of the type's active update
   // operations that reads through this link, against the NEW target.
   const projection = request.view.projections.formulaRule;
@@ -12094,8 +12832,10 @@ interface RollupReadPlan {
   readonly fieldId: string;
   readonly lines: StorageEntity;
   readonly parentColumn: string;
-  /** Absent for a count (G13). */
+  /** Absent for a count (G13) and for a total of totals. */
   readonly aggregandColumn: string | null;
+  /** ROLLUPS-S1: each child's own total, computed per child row. */
+  readonly aggregandTotal?: RollupReadPlan;
   readonly operator: 'sum' | 'count' | 'min' | 'max';
   readonly precision: number;
   readonly scale: number;
@@ -12121,6 +12861,8 @@ interface AggregateSpec {
   readonly source: 'lines' | 'link';
   readonly operator: 'sum' | 'count' | 'min' | 'max';
   readonly aggregandFieldId?: string;
+  /** ROLLUPS-S1: the children's own total, read in place of a field. */
+  readonly aggregandTotal?: AggregateSpec;
   readonly precision: number;
   readonly scale: number;
   readonly filter?: CompiledAggregateFilter;
@@ -12167,15 +12909,28 @@ function resolveAggregatePlan(
   );
   const lines = relation && requiredEntity(storage, spec.lineEntityId);
   if (!relation || !lines) throw malformed();
+  // ROLLUPS-S1: a total of totals reads the records of a link, and the
+  // inner total (never itself nested) is resolved against the child type.
+  if (
+    spec.aggregandTotal &&
+    (spec.source !== 'link' ||
+      spec.operator === 'count' ||
+      spec.aggregandFieldId !== undefined ||
+      spec.aggregandTotal.aggregandTotal)
+  )
+    throw malformed();
+  const aggregandTotal = spec.aggregandTotal
+    ? resolveAggregatePlan(storage, lines, spec.aggregandTotal)
+    : undefined;
   const aggregandColumn =
-    spec.operator === 'count'
+    spec.operator === 'count' || aggregandTotal
       ? null
       : spec.aggregandFieldId === undefined
         ? undefined
         : aggregateColumn(lines, spec.aggregandFieldId);
   if (
     aggregandColumn === undefined ||
-    (aggregandColumn === null && spec.operator !== 'count')
+    (aggregandColumn === null && spec.operator !== 'count' && !aggregandTotal)
   )
     throw malformed();
   let filter: RollupReadPlan['filter'];
@@ -12217,6 +12972,7 @@ function resolveAggregatePlan(
     lines,
     parentColumn: relation.relationColumn.physicalName,
     aggregandColumn,
+    ...(aggregandTotal ? { aggregandTotal } : {}),
     operator: spec.operator,
     precision: spec.precision,
     scale: spec.scale,
@@ -12240,22 +12996,29 @@ function rollupReadPlans(
   const allowed = new Set(authorized.authorized);
   return definition.rollups
     .filter((rollup) => allowed.has(rollup.fieldId))
-    .map((rollup) =>
-      resolveAggregatePlan(storage, entity, {
-        fieldId: rollup.fieldId,
-        lineEntityId: rollup.lineEntityId,
-        relationId: rollup.relationId,
-        source: rollup.source === 'link' ? 'link' : 'lines',
-        operator: rollup.operator ?? 'sum',
-        ...(rollup.aggregandFieldId !== undefined
-          ? { aggregandFieldId: rollup.aggregandFieldId }
-          : {}),
-        precision: rollup.precision,
-        scale: rollup.scale,
-        ...(rollup.filter ? { filter: rollup.filter } : {}),
-        ...(rollup.window ? { window: rollup.window } : {}),
-      }),
-    );
+    .map((rollup) => resolveAggregatePlan(storage, entity, rollupSpec(rollup)));
+}
+
+/** A compiled get total as the spec both read paths resolve. */
+function rollupSpec(rollup: CompiledRollup): AggregateSpec {
+  return {
+    fieldId: rollup.fieldId,
+    lineEntityId: rollup.lineEntityId,
+    relationId: rollup.relationId,
+    source: rollup.source === 'link' ? 'link' : 'lines',
+    operator: rollup.operator ?? 'sum',
+    ...(rollup.aggregandFieldId !== undefined
+      ? { aggregandFieldId: rollup.aggregandFieldId }
+      : {}),
+    // ROLLUPS-S1: the inner total, one level deep.
+    ...(rollup.aggregandTotal
+      ? { aggregandTotal: rollupSpec(rollup.aggregandTotal) }
+      : {}),
+    precision: rollup.precision,
+    scale: rollup.scale,
+    ...(rollup.filter ? { filter: rollup.filter } : {}),
+    ...(rollup.window ? { window: rollup.window } : {}),
+  };
 }
 
 const COMPARISON_SQL = {
@@ -12426,12 +13189,54 @@ function rollupExpression(
   index: number,
   readScope: VerifiedLegalEntityReadScope | null | undefined,
   values: unknown[],
-  anchorSql: WindowAnchorSql = (end) =>
-    qualified(ROLLUP_RECORD_ALIAS, end.column),
+  anchorSql?: WindowAnchorSql,
 ): string {
-  const line = `rollup_line_${String(index)}`;
-  const amount =
-    plan.aggregandColumn === null
+  const guarded = rollupSubquery(
+    record,
+    plan,
+    `rollup_line_${String(index)}`,
+    ROLLUP_RECORD_ALIAS,
+    readScope,
+    values,
+    anchorSql,
+  );
+  return `(${guarded})::text AS ${quoted(`rollup_total_${String(index)}`)}`;
+}
+
+/**
+ * One total as a scalar subquery over the children of the row `recordAlias`
+ * names (ROLLUPS-S1: the record, or a child row for an inner total).
+ */
+function rollupSubquery(
+  record: StorageEntity,
+  plan: RollupReadPlan,
+  line: string,
+  recordAlias: string,
+  readScope: VerifiedLegalEntityReadScope | null | undefined,
+  values: unknown[],
+  anchorSql: WindowAnchorSql = (end) => qualified(recordAlias, end.column),
+): string {
+  // ROLLUPS-S1: a total of totals reads each child's own total, computed
+  // once per child row over that child's children (a lateral join), as text
+  // so an inner malformed child refuses the outer total too (B5).
+  const innerAlias = `${line}_total`;
+  // The inner total's record is THIS child row.
+  const innerRecordAlias = line;
+  const innerJoin = plan.aggregandTotal
+    ? `
+        CROSS JOIN LATERAL (SELECT (${rollupSubquery(
+          plan.lines,
+          plan.aggregandTotal,
+          `${line}_inner`,
+          innerRecordAlias,
+          readScope,
+          values,
+        )})::text AS value) AS ${quoted(innerAlias)}`
+    : '';
+  const innerText = qualified(innerAlias, 'value');
+  const amount = plan.aggregandTotal
+    ? `(CASE WHEN ${innerText} = '${MALFORMED_AGGREGATE_TEXT}' THEN NULL ELSE (${innerText})::numeric END)`
+    : plan.aggregandColumn === null
       ? null
       : qualified(line, plan.aggregandColumn);
   const value =
@@ -12441,15 +13246,22 @@ function rollupExpression(
         ? `CASE WHEN count(*) = count(${amount}) THEN coalesce(sum(${amount}), 0) END`
         : `CASE WHEN count(*) = count(${amount}) THEN ${plan.operator}(${amount}) END`;
   const conditions: string[] = [];
-  const malformed = plan.filter
+  const filterMalformed = plan.filter
     ? aggregateFilterMalformedSql(plan.filter, line)
     : null;
   if (plan.filter)
     conditions.push(
-      malformed
-        ? `(${aggregateFilterSql(plan.filter, line, values)} OR ${malformed})`
+      filterMalformed
+        ? `(${aggregateFilterSql(plan.filter, line, values)} OR ${filterMalformed})`
         : aggregateFilterSql(plan.filter, line, values),
     );
+  const innerMalformed = plan.aggregandTotal
+    ? `coalesce(${innerText} = '${MALFORMED_AGGREGATE_TEXT}', false)`
+    : null;
+  const malformed =
+    filterMalformed && innerMalformed
+      ? `(${filterMalformed} OR ${innerMalformed})`
+      : (filterMalformed ?? innerMalformed);
   const anchors: string[] = [];
   if (plan.window) {
     const child = qualified(line, plan.window.column);
@@ -12486,15 +13298,14 @@ function rollupExpression(
     ? `CASE WHEN bool_or(${malformed}) THEN '${MALFORMED_AGGREGATE_TEXT}' ELSE (${value})::text END`
     : value;
   const subquery = `(SELECT ${selected}
-         FROM north_star_module.${quoted(plan.lines.physicalTableName)} AS ${quoted(line)}
-        WHERE ${qualified(line, 'tenant_id')} = ${qualified(ROLLUP_RECORD_ALIAS, 'tenant_id')}
-          AND ${qualified(line, 'environment_id')} = ${qualified(ROLLUP_RECORD_ALIAS, 'environment_id')}
-          AND ${qualified(line, plan.parentColumn)} = ${qualified(ROLLUP_RECORD_ALIAS, record.recordIdentity.column)}
-          AND ${qualified(line, plan.lines.archive.archivedAtColumn)} IS NULL${sameCompanySql(line, plan.lines, ROLLUP_RECORD_ALIAS, record)}${scope}${conditions.map((condition) => `\n          AND ${condition}`).join('')})`;
-  const guarded = anchors.length
+         FROM north_star_module.${quoted(plan.lines.physicalTableName)} AS ${quoted(line)}${innerJoin}
+        WHERE ${qualified(line, 'tenant_id')} = ${qualified(recordAlias, 'tenant_id')}
+          AND ${qualified(line, 'environment_id')} = ${qualified(recordAlias, 'environment_id')}
+          AND ${qualified(line, plan.parentColumn)} = ${qualified(recordAlias, record.recordIdentity.column)}
+          AND ${qualified(line, plan.lines.archive.archivedAtColumn)} IS NULL${sameCompanySql(line, plan.lines, recordAlias, record)}${scope}${conditions.map((condition) => `\n          AND ${condition}`).join('')})`;
+  return anchors.length
     ? `CASE WHEN ${anchors.map((anchor) => `${anchor} IS NULL`).join(' OR ')} THEN NULL ELSE ${subquery} END`
     : subquery;
-  return `(${guarded})::text AS ${quoted(`rollup_total_${String(index)}`)}`;
 }
 
 function withRollupValues(
@@ -12779,10 +13590,39 @@ export async function loadPinnedStorageTarget(
       'inputContract' in op &&
       Boolean(op.inputContract?.quantityEntries?.length),
   );
-  if (
-    measured ||
-    validated.entities.some((entity) => dateTimeChecks(entity).length)
-  ) {
+  // CROSS-RECORD-RULES S1: a guard guardMove wrote names its blocking record
+  // in words, so the labels it needs are read here, as the runtime login and
+  // once per pinned release, never by the module role inside a write.
+  const guarded =
+    request.view.projections.formulaRule !== undefined &&
+    parseFormulaValidationBindings(
+      request.view.projections.formulaRule.payload,
+    ).some((binding) => linkedInGuardShape(binding.rule) !== null);
+  const dated = validated.entities.some(
+    (entity) => dateTimeChecks(entity).length,
+  );
+  let guardLabels: GuardMoveLabels | undefined;
+  if (guarded && !measured && !dated) {
+    const { rows } = await client.query<{ desired_state: Buffer }>(
+      `SELECT revision.desired_state FROM platform.tenant_releases AS release
+         JOIN platform.app_package_revisions AS revision
+           ON revision.tenant_id = release.tenant_id AND revision.revision_id = release.app_package_revision_id
+        WHERE release.tenant_id = $1 AND release.environment_id = $2 AND release.release_id = $3`,
+      [
+        request.context.tenantId,
+        request.context.environmentId,
+        request.view.release.releaseId,
+      ],
+    );
+    const bytes = rows[0]?.desired_state;
+    if (
+      bytes &&
+      hashBytes(CONTENT_HASH_DOMAIN, bytes) ===
+        manifest.normalizedDefinitionDigest
+    )
+      guardLabels = guardMoveLabels(bytes);
+  }
+  if (measured || dated) {
     const { rows } = await client.query<{ desired_state: Buffer }>(
       `SELECT revision.desired_state FROM platform.tenant_releases AS release
          JOIN platform.app_package_revisions AS revision
@@ -12816,9 +13656,40 @@ export async function loadPinnedStorageTarget(
         'Measured storage disagrees with the release',
       );
     retired = declaredDateTimeFields(bytes).retired;
+    if (guarded) guardLabels = guardMoveLabels(bytes);
   }
   observeValidation('schemaValidated');
-  return { ...validated, retiredDateTimeFields: retired };
+  return {
+    ...validated,
+    retiredDateTimeFields: retired,
+    ...(guardLabels ? { guardLabels } : {}),
+  };
+}
+
+/** CROSS-RECORD-RULES S1: the slice of the pinned definition a guard names with. */
+type GuardMoveLabels = Readonly<
+  Record<
+    'entities' | 'stateMachines' | 'operations' | 'queries' | 'surfaces',
+    readonly Record<string, unknown>[]
+  >
+>;
+function guardMoveLabels(bytes: Uint8Array): GuardMoveLabels | undefined {
+  const parsed = JSON.parse(Buffer.from(bytes).toString('utf8')) as unknown;
+  if (!isRecord(parsed)) return undefined;
+  const rows = (name: string) =>
+    Object.freeze(
+      (Array.isArray(parsed[name]) ? parsed[name] : []) as Record<
+        string,
+        unknown
+      >[],
+    );
+  return Object.freeze({
+    entities: rows('entities'),
+    stateMachines: rows('stateMachines'),
+    operations: rows('operations'),
+    queries: rows('queries'),
+    surfaces: rows('surfaces'),
+  });
 }
 
 export function assertSupportedStorageTargetArtifactVersions(versions: {

@@ -5,7 +5,7 @@
     {
       "name": "fill-c2-field-permission",
       "claim": "C2 (field-permission filter): a person who cannot save the form -- previewTaskEligibility on its operation, the only edit permission there is (E9) -- gets no staging, no fill and no model call.",
-      "file": "apps/web/src/form-fill.ts",
+      "file": "apps/web/src/surface-composition.ts",
       "original": "  if (!(await eligible(operation.operationId)))",
       "replacement": "  if (!(await eligible(operation.operationId)) && false)",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "fill-c5-no-record-write-claim",
       "claim": "C5 (nothing saves without the person): the record writers' staging entry point refuses the read kind outright, so a read stage is never created or claimed by a record write.",
-      "file": "db/migrations/0138_form_fill_read_stage.sql",
+      "file": "db/migrations/0153_form_fill_read_stage.sql",
       "original": "  IF kind IS NULL OR kind NOT IN ('attach','formCreate','formEdit')",
       "replacement": "  IF kind IS NULL OR kind NOT IN ('attach','formCreate','formEdit','read')",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "fill-c4-unscanned-refused",
       "claim": "C4: a read stage without a clean verdict for the current scanner policy is never read.",
-      "file": "db/migrations/0138_form_fill_read_stage.sql",
+      "file": "db/migrations/0153_form_fill_read_stage.sql",
       "original": "      AND x.scan_clean IS TRUE AND x.scan_policy = policy AND policy IS NOT NULL AND policy <> ''",
       "replacement": "      AND policy IS NOT NULL AND policy <> ''",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "fill-c4-own-stage-only",
       "claim": "C4: another person cannot read my read stage (the stage read binds the caller's principal).",
-      "file": "db/migrations/0138_form_fill_read_stage.sql",
+      "file": "db/migrations/0153_form_fill_read_stage.sql",
       "original": "    WHERE (x.tenant_id,x.environment_id,x.principal_id,x.upload_id) = (i.tenant_id,i.environment_id,i.principal_id,upload)",
       "replacement": "    WHERE (x.tenant_id,x.environment_id,x.upload_id) = (i.tenant_id,i.environment_id,upload)",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "fill-c1-one-field-set",
       "claim": "C1: the route offers the model exactly the set the renderer marks, from the one function fillableFieldIds -- not the form's whole field list.",
-      "file": "apps/web/src/form-fill.ts",
+      "file": "apps/web/src/surface-composition.ts",
       "original": "      fillableFieldIds(view, surface, operation, fillMode, settings),",
       "replacement": "      formFieldIds(surface),",
       "test": {
@@ -123,7 +123,7 @@
     {
       "name": "fill-never-fill-preset",
       "claim": "Review 2 (§3.2, §3.8): bank, IBAN and payment-terms fields are never offered to the AI (the Recommended neverFill preset).",
-      "file": "apps/web/src/form-fill.ts",
+      "file": "apps/web/src/surface-composition.ts",
       "original": "      !isNeverFilled(fieldId, settings) &&",
       "replacement": "      true &&",
       "test": {
@@ -140,10 +140,10 @@
     },
     {
       "name": "fill-c3-refused-value-dropped",
-      "claim": "C3: a value the field's own type refuses is dropped, never passed to the form.",
+      "claim": "C3: a value the field's own type refuses is dropped, never passed to the form (TRAIN-10, confirm ruling 1: the mutation lets admitValue admit an over-long value, so the refused value itself reaches the form).",
       "file": "packages/runtime/src/file-read.ts",
-      "original": "  if (value === null || !file)",
-      "replacement": "  if (!file)",
+      "original": "  const value = raw.trim();\n  if (!value || value.length > 4000) return null;",
+      "replacement": "  const value = raw.trim();\n  if (value.length > 4000) return value;\n  if (!value || value.length > 4000) return null;",
       "test": {
         "files": ["test/postgres/form-fill.test.ts"],
         "namePattern": "^a file fills only the fields this person may edit, into an unsaved form, and writes no record$"
@@ -152,7 +152,7 @@
         {
           "file": "test/postgres/form-fill.test.ts",
           "name": "a returned key outside the form or a value the field refuses is dropped",
-          "expected": "a value the field refuses or a key outside the form was proposed"
+          "expected": "a value the field refuses was proposed in place of the one it admits"
         }
       ]
     },
@@ -195,7 +195,7 @@
     {
       "name": "fill-claim4-edit-reads-record",
       "claim": "Claim 4 on edit: the record is read as the person (in the page's company) before anything is read or sent.",
-      "file": "apps/web/src/form-fill.ts",
+      "file": "apps/web/src/surface-composition.ts",
       "original": "  if (fillMode === 'edit') {",
       "replacement": "  if (fillMode === 'edit' && false) {",
       "test": {
@@ -213,7 +213,7 @@
     {
       "name": "fill-c8-page-company",
       "claim": "C8: the company is the page's, proved through the person's workspace entry; a company the request names is never used.",
-      "file": "apps/web/src/form-fill.ts",
+      "file": "apps/web/src/surface-composition.ts",
       "original": "  const scope = query.legalEntityScope ? company?.companyId : 'shared';",
       "replacement": "  const scope = query.legalEntityScope ? str('company') || company?.companyId : 'shared';",
       "test": {
@@ -231,9 +231,9 @@
     {
       "name": "fill-popup-only-when-offered",
       "claim": "Claim 3: a pop-up is filled only while availablePopups offers it on this record.",
-      "file": "apps/web/src/form-fill.ts",
-      "original": "    if (offered.length !== 1) throw new Refusal(404, UNAVAILABLE);",
-      "replacement": "    if (offered.length !== 1 && false) throw new Refusal(404, UNAVAILABLE);",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "    if (offered.length !== 1)\n      throw new FormFillRefusal(404, FORM_FILL_UNAVAILABLE);",
+      "replacement": "    if (offered.length !== 1 && false)\n      throw new FormFillRefusal(404, FORM_FILL_UNAVAILABLE);",
       "test": {
         "files": ["test/postgres/form-fill.test.ts"],
         "namePattern": "^a file fills only the fields this person may edit, into an unsaved form, and writes no record$"
@@ -249,7 +249,7 @@
     {
       "name": "fill-popup-user-entry-only",
       "claim": "Claim 3 (A5): a pop-up offers only inputs the person enters, never a constant or record-field input.",
-      "file": "apps/web/src/form-fill.ts",
+      "file": "apps/web/src/surface-composition.ts",
       "original": "        input.source.kind === 'userEntry' &&",
       "replacement": "        true &&",
       "test": {
@@ -261,6 +261,42 @@
           "file": "test/postgres/form-fill.test.ts",
           "name": "a pop-up offers only what the person types, and only while it is offered",
           "expected": "a pop-up offered an input the person does not type"
+        }
+      ]
+    },
+    {
+      "name": "fill-popup-never-fill",
+      "claim": "Never fill holds in pop-ups too: an input on the never-fill list is not offered from a pop-up (TRAIN-10, confirm ruling 5).",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "        !isNeverFilled(input.binding, settings) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills only the fields this person may edit, into an unsaved form, and writes no record$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a pop-up offers only what the person types, and only while it is offered",
+          "expected": "a pop-up offered a never-fill input to the AI"
+        }
+      ]
+    },
+    {
+      "name": "fill-retire-read-stages-only",
+      "claim": "A discard and every exit of a fill retire only the caller's own read stages; a form stage named there stays live (TRAIN-10, confirm ruling 7).",
+      "file": "db/migrations/0153_form_fill_read_stage.sql",
+      "original": "(i.tenant_id,i.environment_id,upload,i.principal_id)\n        AND x.stage_kind = 'read') THEN",
+      "replacement": "(i.tenant_id,i.environment_id,upload,i.principal_id)) THEN",
+      "test": {
+        "files": ["test/postgres/form-fill.test.ts"],
+        "namePattern": "^a file fills only the fields this person may edit, into an unsaved form, and writes no record$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "no attempt leaves read stages behind or locks the person out",
+          "expected": "a discard retired a form stage"
         }
       ]
     }

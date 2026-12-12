@@ -2117,10 +2117,33 @@ async function authorizeRollups(
         'a total is read under a list query of its own lines',
         rollup.lineQueryId,
       );
-    (read.decision === 'ALLOW' && read.predicateAccepted
-      ? authorized
-      : withheld
-    ).push(rollup.fieldId);
+    let allowed = read.decision === 'ALLOW' && read.predicateAccepted;
+    // ROLLUPS-S1: a total of totals also reads the inner total's own
+    // children; withheld unless that list is readable too, never partial.
+    const inner = rollup.aggregandTotal;
+    if (allowed && inner) {
+      const innerRead = await authorizeDependentRead(
+        currentPolicy,
+        view,
+        inner.lineQueryId,
+        {
+          fieldIds: rollupChildFieldIds(inner),
+          relationIds: new Set([inner.relationId]),
+          label: false,
+        },
+        scope,
+        'registeredSemanticDependentReadPolicyInput',
+        observePredicateReceipt,
+      );
+      if (innerRead.sourceEntityId !== inner.lineEntityId)
+        throw new SharedListContractError(
+          'LIST_FIELD_NOT_AUTHORIZED',
+          'a total is read under a list query of its own lines',
+          inner.lineQueryId,
+        );
+      allowed = innerRead.decision === 'ALLOW' && innerRead.predicateAccepted;
+    }
+    (allowed ? authorized : withheld).push(rollup.fieldId);
   }
   return Object.freeze({
     authorized: Object.freeze(authorized),
@@ -2780,6 +2803,9 @@ export function registeredSemanticQueryFromPinnedView(
         : []),
       ...(Object.hasOwn(payload, 'ledgerCostObjects')
         ? ['ledgerCostObjects']
+        : []),
+      ...(Object.hasOwn(payload, 'ledgerDimensions')
+        ? ['ledgerDimensions']
         : []),
       ...(Object.hasOwn(payload, 'addressBindings') ? ['addressBindings'] : []),
       ...(Object.hasOwn(payload, 'dateTimeBindings')

@@ -1,9 +1,30 @@
 import { expect, test } from '@playwright/test';
+import pg from 'pg';
 import { startComposedApplication } from '../../../api/src/composition-root.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../../../../test/helpers/postgres.js';
+
+// CI-FLAKES-1 (class B): twice in CI (runs 48556665212, 48436211047) a draft
+// POST forked its compile sandbox and never answered, and the test ran to its
+// 600 s bound with no further sign. A failed or timed-out journey now prints
+// what the database and this worker were doing, so the next one names its wait.
+// Printed once: inside the journey on a thrown step (before the container is
+// removed), or after a test timeout, when the journey is still pending.
+let diagnose: (() => Promise<unknown>) | undefined;
+async function reportStall(url: string): Promise<void> {
+  const run = diagnose;
+  diagnose = undefined;
+  if (!run) return;
+  const state = await run().catch((error: unknown) => String(error));
+  console.error('CUSTOMIZE_JOURNEY_STALLED', url, JSON.stringify(state));
+}
+test.afterEach(async ({ page }, testInfo) => {
+  if (testInfo.status !== testInfo.expectedStatus)
+    await reportStall(page.url());
+  diagnose = undefined;
+});
 
 for (const target of ['purchase_order', 'party'] as const) {
   test(`a field added to ${target} can be entered under More details and read on the saved record`, async ({
@@ -13,6 +34,31 @@ for (const target of ['purchase_order', 'party'] as const) {
     await withEphemeralPostgres(
       'customize-' + target.replaceAll('_', '-'),
       async ({ connection }) => {
+        diagnose = async () => {
+          const client = new pg.Client({
+            host: connection.host,
+            port: connection.port,
+            user: connection.user,
+            database: 'postgres',
+          });
+          await client.connect();
+          try {
+            const backends = await client.query(
+              `SELECT pid, usename, datname, state, wait_event_type, wait_event,
+                      round(extract(epoch FROM now() - state_change)) AS seconds,
+                      pg_blocking_pids(pid) AS blocked_by,
+                      left(regexp_replace(query, '\\s+', ' ', 'g'), 300) AS query
+                 FROM pg_stat_activity
+                WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()`,
+            );
+            return {
+              backends: backends.rows,
+              workerResources: process.getActiveResourcesInfo(),
+            };
+          } finally {
+            await client.end();
+          }
+        };
         const app = await startComposedApplication({
           databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
           tenantSlug: 'customize-field',
@@ -26,7 +72,9 @@ for (const target of ['purchase_order', 'party'] as const) {
             .locator('[name="entity"]')
             .selectOption('northstar.app:entity.' + target);
           await form.locator('[name="field_1_label"]').fill('Person ordering');
-          await form.getByRole('button', { name: 'Draft this field' }).click();
+          await form
+            .getByRole('button', { name: 'Draft this field' })
+            .click({ timeout: 180_000 });
           await page
             .getByRole('button', { name: 'Approve', exact: true })
             .click({ timeout: 180_000 });
@@ -125,7 +173,7 @@ for (const target of ['purchase_order', 'party'] as const) {
             }
             await arrangement
               .getByRole('button', { name: 'Draft this arrangement' })
-              .click();
+              .click({ timeout: 180_000 });
             await page
               .getByRole('button', { name: 'Approve', exact: true })
               .click({ timeout: 180_000 });
@@ -149,7 +197,7 @@ for (const target of ['purchase_order', 'party'] as const) {
             await page.goto(app.baseUrl + '/?customize');
             await page
               .getByRole('button', { name: 'Roll back the latest change' })
-              .click();
+              .click({ timeout: 180_000 });
             await expect(
               page.locator('[data-customize-result="rolledBack"]'),
             ).toBeVisible({ timeout: 180_000 });
@@ -158,6 +206,9 @@ for (const target of ['purchase_order', 'party'] as const) {
             await expect(personOrdering).toHaveCount(0);
             await expect(notes).toHaveCount(0);
           }
+        } catch (error) {
+          await reportStall(page.url());
+          throw error;
         } finally {
           await app.close();
         }

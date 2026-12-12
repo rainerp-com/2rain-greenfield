@@ -1,4 +1,4 @@
-// postgres-suite: postgres-78 (estimate 200 s)
+// postgres-suite: postgres-89 (estimate 200 s)
 // FILL-FROM-FILE slice s2a (docs/design-notes/FILL-FROM-FILE.md §4, §5; design read
 // A14, A15): a CSV or XLSX file dropped on a form is staged as a `read` stage,
 // parsed by code in the worker, shown to a scripted model (no network) as text,

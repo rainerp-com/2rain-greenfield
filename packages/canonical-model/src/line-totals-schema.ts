@@ -4,17 +4,37 @@ import type { DisplayArithmetic } from './calculated-display.js';
 import type { ValidationPredicate } from './formula-validation.js';
 
 /**
+ * FAB-GAPS-2: a derived value may divide. A quotient is exact decimal
+ * division rounded ONCE, half away from zero, to its own declared `scale`
+ * (the only shape that carries `scale` and `rounding`); a zero divisor makes
+ * the value absent, never an error or an infinity.
+ */
+export type DerivedArithmetic = DisplayArithmetic | 'divide';
+export const DERIVED_ARITHMETIC = [
+  'add',
+  'subtract',
+  'multiply',
+  'divide',
+] as const satisfies readonly DerivedArithmetic[];
+/** The finest scale a quotient may declare. */
+export const MAXIMUM_QUOTIENT_SCALE = 18;
+export const QUOTIENT_ROUNDINGS = ['halfAwayFromZero'] as const;
+
+/**
  * X12's number-only term: what a derived total reads (totals, stored
- * decimals and literals under add, subtract and multiply).
+ * decimals and literals under add, subtract, multiply and divide).
  */
 export type NumberTerm =
   | { readonly kind: 'field'; readonly fieldId: string }
   | { readonly kind: 'decimalLiteral'; readonly value: string }
   | {
       readonly kind: 'arithmetic';
-      readonly operator: DisplayArithmetic;
+      readonly operator: DerivedArithmetic;
       readonly left: NumberTerm;
       readonly right: NumberTerm;
+      /** A quotient's declared scale and rounding (divide only). */
+      readonly scale?: number | undefined;
+      readonly rounding?: (typeof QUOTIENT_ROUNDINGS)[number] | undefined;
     };
 
 /** ADR-0094 declarations (see line-totals.ts). */
@@ -23,9 +43,12 @@ export type DerivedTerm =
   | { readonly kind: 'decimalLiteral'; readonly value: string }
   | {
       readonly kind: 'arithmetic';
-      readonly operator: DisplayArithmetic;
+      readonly operator: DerivedArithmetic;
       readonly left: DerivedTerm;
       readonly right: DerivedTerm;
+      /** A quotient's declared scale and rounding (divide only). */
+      readonly scale?: number | undefined;
+      readonly rounding?: (typeof QUOTIENT_ROUNDINGS)[number] | undefined;
     }
   // X7: date-time maths. A duration from one date or date-time to another, a
   // decimal in its declared unit, rounded ONCE to its declared scale; a
@@ -43,6 +66,14 @@ export type DerivedTerm =
       readonly unit: DateMathsUnit;
       readonly from: DerivedTerm;
       readonly amount: DerivedTerm;
+    }
+  // G16-LINKED-READS-S2: a field of the line's own header, through the line
+  // table's parent relation (one hop). Stored and re-derived when the header
+  // changes; the binder admits nothing else (`headerReadRefusal`).
+  | {
+      readonly kind: 'path';
+      readonly relationIds: readonly [string];
+      readonly fieldId: string;
     };
 export type DateMathsUnit = 'days' | 'hours' | 'minutes';
 export type DurationRounding = 'halfAwayFromZero' | 'ceiling' | 'floor';
@@ -336,17 +367,31 @@ export function lineTotalsSchemas(
       to: windowBound.optional(),
     })
     .refine((value) => value.from !== undefined || value.to !== undefined);
+  // FAB-GAPS-2: a quotient (and only a quotient) declares its scale and
+  // rounding.
+  const arithmetic = <T>(operand: z.ZodType<T>) =>
+    z
+      .strictObject({
+        kind: z.literal('arithmetic'),
+        operator: z.enum(DERIVED_ARITHMETIC),
+        left: operand,
+        right: operand,
+        scale: z.int().min(0).max(MAXIMUM_QUOTIENT_SCALE).optional(),
+        rounding: z.enum(QUOTIENT_ROUNDINGS).optional(),
+      })
+      .refine(
+        (value) =>
+          (value.operator === 'divide') ===
+            (value.scale !== undefined && value.rounding !== undefined) &&
+          (value.scale === undefined) === (value.rounding === undefined),
+        'A division declares its scale and rounding; no other operator does.',
+      );
   // X12's number-only term: a derived total reads numbers only.
   const numberTerm: z.ZodType<NumberTerm> = z.lazy(() =>
     z.discriminatedUnion('kind', [
       z.strictObject({ kind: z.literal('field'), fieldId: canonicalId }),
       z.strictObject({ kind: z.literal('decimalLiteral'), value: decimal }),
-      z.strictObject({
-        kind: z.literal('arithmetic'),
-        operator: z.enum(['add', 'subtract', 'multiply']),
-        left: numberTerm,
-        right: numberTerm,
-      }),
+      arithmetic(numberTerm),
     ]),
   );
   // X7: a stored derived value's term also reads and moves dates.
@@ -354,12 +399,7 @@ export function lineTotalsSchemas(
     z.discriminatedUnion('kind', [
       z.strictObject({ kind: z.literal('field'), fieldId: canonicalId }),
       z.strictObject({ kind: z.literal('decimalLiteral'), value: decimal }),
-      z.strictObject({
-        kind: z.literal('arithmetic'),
-        operator: z.enum(['add', 'subtract', 'multiply']),
-        left: term,
-        right: term,
-      }),
+      arithmetic(term),
       z.strictObject({
         kind: z.literal('duration'),
         unit: z.enum(DATE_MATHS_UNITS),
@@ -373,6 +413,11 @@ export function lineTotalsSchemas(
         unit: z.enum(DATE_MATHS_UNITS),
         from: term,
         amount: term,
+      }),
+      z.strictObject({
+        kind: z.literal('path'),
+        relationIds: z.tuple([canonicalId]),
+        fieldId: canonicalId,
       }),
     ]),
   );
