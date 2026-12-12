@@ -353,7 +353,7 @@ const STEPS: readonly Step[] = [
     ] }) },
   { id: 'H30 callback / warranty job: a Job copy marked Warranty at no charge, free of charge on the invoice (a billing rule: no-charge work)', kind: 'none exists', drafter: false, expect: 'unsupported', text: 'This version does not support patch kind "declareBillingRule".',
     build: () => ({ kind: 'declareBillingRule', entity: ent('job'), rule: 'noCharge', when: fld('job_no_charge') }) },
-  { id: 'H31 amount due is zero when "No charge" is ticked (a conditional in a computed value)', kind: 'addDerivedValue (derived, conditional)', drafter: true, expect: 'invalid', text: "value.expression.kind: Invalid discriminator value. Expected 'field' | 'value' | 'decimalLiteral' | 'arithmetic' | 'duration' | 'shift'", keep: false,
+  { id: 'H31 amount due is zero when "No charge" is ticked (a conditional in a computed value)', kind: 'addDerivedValue (derived, conditional)', drafter: true, expect: 'invalid', text: "value.expression.kind: Invalid discriminator value. Expected 'field' | 'value' | 'decimalLiteral' | 'arithmetic' | 'duration' | 'shift' | 'path'", keep: false,
     build: () => total(ent('job'), { kind: 'derived', fieldId: fld('job_amount_due'), expression: { kind: 'conditional', when: f(fld('job_no_charge')), then: { kind: 'decimalLiteral', value: '0' }, else: f(fld('job_lines_total')) } }) },
   // ======== 7. Signature, invoice, payment ========
   { id: 'H33 customer signature on completion: signature slot on the Job (addDocumentField signature; hand-typed only)', kind: 'addDocumentField (signature)', drafter: false, registered: true, expect: 'accepted', text: '',
