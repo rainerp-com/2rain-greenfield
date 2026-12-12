@@ -42,6 +42,7 @@ import {
   DateTimeZoneSourceSchema,
   CalculatedDisplayFieldDefinitionSchema,
   FormulaValidationRuleDefinitionSchema,
+  canonicalize,
   OperationRoleKeySchema,
   type CalculatedDisplayField,
   type FormulaValidationRule,
@@ -863,27 +864,62 @@ export function preparePatchForRecording(
     T extends Exclude<CustomizationPatch, { kind: 'changeSet' }>,
   >(
     member: T,
-  ): T =>
-    member.kind === 'declareOpenItemPosting' && definition
-      ? {
-          ...member,
-          shape: postingPin(definition, member),
-        }
-      : member.kind === 'bindRatePlan'
-        ? (recordBindingIds(member) as T)
-        : member.kind === 'declareLineStock'
-          ? (recordLineStockIds(member) as T)
-          : member.kind === 'declareLineFill'
-            ? (recordLineFillIds(member) as T)
-            : member.kind === 'declareDocumentGeneration'
-              ? (recordGenerationIds(member) as T)
-              : member.kind === 'addField'
-                ? { ...member, screens: 'record' as const }
-                : member.kind === 'addRecordType' &&
-                    member.companyOwnership === 'entityOwned'
-                  ? { ...member, companyAccessIndex: COMPANY_ACCESS_INDEX }
-                  : member;
+  ): T => {
+    if (member.kind === 'declareOpenItemPosting' && definition) {
+      // A target declared earlier in the same change does not exist on the
+      // parent. Its shape must come from the successfully compiled change.
+      const shape = postingPin(definition, member);
+      return shape ? { ...member, shape } : member;
+    }
+    return member.kind === 'bindRatePlan'
+      ? (recordBindingIds(member) as T)
+      : member.kind === 'declareLineStock'
+        ? (recordLineStockIds(member) as T)
+        : member.kind === 'declareLineFill'
+          ? (recordLineFillIds(member) as T)
+          : member.kind === 'declareDocumentGeneration'
+            ? (recordGenerationIds(member) as T)
+            : member.kind === 'addField'
+              ? { ...member, screens: 'record' as const }
+              : member.kind === 'addRecordType' &&
+                  member.companyOwnership === 'entityOwned'
+                ? { ...member, companyAccessIndex: COMPANY_ACCESS_INDEX }
+                : member;
+  };
   return patch.kind === 'changeSet'
     ? { ...patch, patches: patch.patches.map(bindNewMember) }
     : bindNewMember(patch);
+}
+
+/** Resolve new posting targets on the compiled candidate before persistence.
+ * An existing target must still have exactly its parent shape. Replay consumes
+ * the recorded pins verbatim and never calls this authoring step. */
+export function pinCompiledPostings(
+  patch: CustomizationPatch,
+  candidate: Parameters<typeof targetPostingShape>[0],
+): CustomizationPatch | null {
+  const pin = (
+    member: Extract<
+      SingleCustomizationPatch,
+      { kind: 'declareOpenItemPosting' }
+    >,
+  ) => {
+    const shape = postingPin(candidate, member);
+    if (
+      !shape ||
+      (member.shape && canonicalize(member.shape) !== canonicalize(shape))
+    )
+      return null;
+    return { ...member, shape };
+  };
+  if (patch.kind !== 'changeSet')
+    return patch.kind === 'declareOpenItemPosting' ? pin(patch) : patch;
+  const patches: typeof patch.patches = [];
+  for (const member of patch.patches) {
+    const recorded =
+      member.kind === 'declareOpenItemPosting' ? pin(member) : member;
+    if (!recorded) return null;
+    patches.push(recorded);
+  }
+  return { ...patch, patches };
 }
