@@ -207,6 +207,11 @@
           "file": "test/postgres/form-fill.test.ts",
           "name": "an edit fill reads the record as this person first",
           "expected": "a record this person cannot read was filled for edit"
+        },
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a real company and a real record this person cannot fill from are refused (TRAIN-10)",
+          "expected": "a real record this person cannot edit on the form was filled"
         }
       ]
     },
@@ -225,6 +230,11 @@
           "file": "test/postgres/form-fill.test.ts",
           "name": "the company is the page’s, never one the request names",
           "expected": "the fill took the company the request named instead of the page’s"
+        },
+        {
+          "file": "test/postgres/form-fill.test.ts",
+          "name": "a real company and a real record this person cannot fill from are refused (TRAIN-10)",
+          "expected": "the fill took a real company the request named instead of the page’s"
         }
       ]
     },
