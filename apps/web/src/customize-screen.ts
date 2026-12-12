@@ -1487,7 +1487,7 @@ function recordTypeDetails(
     const n = index + 1;
     return `<div><label>Action ${n} name <input name="transition_${n}_label"></label><label>From <input name="transition_${n}_from"></label><label>To <input name="transition_${n}_to"></label></div>`;
   }).join('');
-  return `<details><summary>Line table</summary><label>Table name <input name="lines_label"></label>${fieldRows('line')}</details>${linkTargets?.length ? `<details><summary>Links</summary>${links}</details>` : ''}<details><summary>States and actions</summary><label>Initial state <input name="initial"></label>${states}${actions}</details>`;
+  return `<details><summary>Line table</summary><label>Table name <input name="lines_label"></label>${linkTargets ? '<label>Price lines from the catalog <input name="priced_quantity" placeholder="Quantity label, e.g. Hours" maxlength="80"></label><p>For a company-owned record, enter a quantity label to add customer and item pickers, currency, pricing date and automatic unit prices. Customer, currency and pricing date stay fixed after saving. Leave blank for ordinary lines.</p>' : ''}${fieldRows('line')}</details>${linkTargets?.length ? `<details><summary>Links</summary>${links}</details>` : ''}<details><summary>States and actions</summary><label>Initial state <input name="initial"></label>${states}${actions}</details>`;
 }
 
 function journalCostObjectForms(targets: CustomizationTargets): string {
@@ -2379,6 +2379,7 @@ export function patchFromForm(
     case 'addRecordType':
     case 'extendRecordType': {
       const label = (form.label ?? '').trim();
+      const quantityLabel = (form.priced_quantity ?? '').trim();
       const header =
         form.kind === 'addRecordType'
           ? {
@@ -2427,9 +2428,22 @@ export function patchFromForm(
       const tableLabel = value('lines_label');
       const initial = value('initial');
       const patches = [
-        ...(header ? [header] : []),
+        ...(header
+          ? [
+              quantityLabel
+                ? {
+                    ...header,
+                    pricedLines: {
+                      label: tableLabel,
+                      quantityLabel,
+                      fields: lines,
+                    },
+                  }
+                : header,
+            ]
+          : []),
         ...links,
-        ...(tableLabel || lines.length
+        ...(!(header && quantityLabel) && (tableLabel || lines.length)
           ? [{ kind: 'addLineTable', entity, label: tableLabel, fields: lines }]
           : []),
         ...(initial || states.length || transitions.length

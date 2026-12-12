@@ -9,6 +9,7 @@ import {
   searchKeyServesText,
   withinSearchKeyCut as columnWithinSearchKeyCut,
 } from './search-key-predicate.js';
+import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { DOCGEN_LINE_CAP } from '../../canonical-model/src/document-generation.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { pricingCivilDay } from '../../runtime/src/civil-date.js';
@@ -2203,8 +2204,10 @@ export class PostgresModuleRuntimeInterpreter
                       dated,
                       entered,
                       request.definition.effect.kind,
+                      surfacePayload,
                     ),
                     request.context.principalId,
+                    surfacePayload,
                     authorizeOverride,
                   ),
                 );
@@ -2395,6 +2398,7 @@ export class PostgresModuleRuntimeInterpreter
                         create,
                         seed,
                         request.context.principalId,
+                        surfacePayload,
                         authorizeOverride,
                       ),
                     );
@@ -3663,6 +3667,53 @@ function resolvedRelation(storage: StorageTargetPayloadV1, id: string) {
   return relation;
 }
 
+/** Require a live target and a live matching role for a generated catalog
+ * document. Hold both records through commit. Compare canonical UUID text,
+ * just as assignments do, so alternate spellings cannot trigger fallback. */
+function eligibleCustomer(
+  storage: StorageTargetPayloadV1,
+  customer: NonNullable<ReturnType<typeof pricedCustomer>>,
+  identity: string,
+  company: string | null,
+  params: unknown[],
+) {
+  const relation = resolvedRelation(storage, customer.role.relationId);
+  const target = requiredEntity(storage, relation.targetEntityId);
+  const roles = requiredEntity(storage, relation.sourceEntityId);
+  const bind = (value: unknown) => parameter(params, value);
+  const live = (e: StorageEntity, a: string) =>
+    [
+      a + '.tenant_id = north_star_internal.trusted_tenant_id()',
+      a + '.environment_id = north_star_internal.trusted_environment_id()',
+      a + '.' + quoted(e.archive.archivedAtColumn) + ' IS NULL',
+      ...(e.legalEntity
+        ? [
+            a +
+              '.' +
+              quoted(e.legalEntity.column) +
+              ' = ' +
+              bind(company) +
+              '::uuid',
+          ]
+        : []),
+    ].join(' AND ');
+  const key = 'party.' + quoted(target.recordIdentity.column);
+  return `EXISTS (SELECT 1 FROM ${resolvedTable(target)} party
+    JOIN ${resolvedTable(roles)} membership
+      ON membership.${quoted(relation.relationColumn.physicalName)} = ${key}
+    WHERE ${key}::text = ${identity} AND ${live(target, 'party')} AND ${live(roles, 'membership')}
+      ${customer.role.filters
+        .map(
+          (f) =>
+            'AND membership.' +
+            resolvedColumn(roles, f.fieldId) +
+            '::text = ' +
+            bind(f.value),
+        )
+        .join(' ')}
+    FOR SHARE OF party, membership) `;
+}
+
 async function freezeSelectionHeader(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
@@ -3670,6 +3721,7 @@ async function freezeSelectionHeader(
   rules: readonly DatedBinding[],
   input: MutationInput,
   kind: string,
+  pinnedSurface: unknown,
 ) {
   if (kind !== 'createRecordEffect' && kind !== 'updateRecordEffect')
     return input;
@@ -3737,6 +3789,24 @@ async function freezeSelectionHeader(
           'MODULE_RESOLUTION_HEADER_LOCKED',
           'This field is fixed while the document has lines.',
           changed[0],
+        );
+    }
+    const customer = pricedCustomer(rule, pinnedSurface);
+    if (customer && (!update || changed.includes(customer.fieldId))) {
+      const params: unknown[] = [patch[customer.fieldId] ?? null];
+      const predicate = eligibleCustomer(
+        storage,
+        customer,
+        '$1::text',
+        update ? input.editCompany! : (input.systemInput?.value ?? null),
+        params,
+      );
+      const valid = await client.query('SELECT 1 WHERE ' + predicate, params);
+      if (!valid.rowCount)
+        throw failure(
+          'MODULE_RESOLVED_VALUE_UNAVAILABLE',
+          'Choose an eligible customer.',
+          customer.fieldId,
         );
     }
     if (!changed.includes(p.headerDateFieldId)) continue;
@@ -3945,6 +4015,7 @@ export async function readResolvedValue(
   values: Readonly<Record<string, ImmutableJsonValue>>,
   company: string | null,
   allowUnpricedOverride = input.patch[rule.fieldId] != null,
+  pinnedSurface?: unknown,
 ) {
   const unreadable = () =>
     failure(
@@ -4069,8 +4140,21 @@ export async function readResolvedValue(
   const ordering = policy
     ? `t.${column(table, rule.tables.rankFieldId)} DESC, r.${column(rows, rule.rows.minimumFieldId)} DESC, r.${column(rows, policy.rowRange.fromFieldId)} DESC NULLS LAST FETCH FIRST 1 ROW WITH TIES`
     : `t.${column(table, rule.tables.rankFieldId)} DESC, t.${pk(table)}, r.${column(rows, rule.rows.minimumFieldId)} DESC, r.${column(rows, rule.rows.valueFieldId)}, r.${pk(rows)} LIMIT 1`;
+  // Re-check at price resolution, even for an existing header. The
+  // customer may have lost the qualifying role since the last save.
+  const customer = pricedCustomer(rule, pinnedSurface);
+  const eligible = customer
+    ? ' AND ' +
+      eligibleCustomer(
+        storage,
+        customer,
+        headerValue(customer.fieldId),
+        company,
+        params,
+      )
+    : '';
   const sql = `WITH h AS (SELECT * FROM ${from(header)} h WHERE ${live(header, 'h')}
-                           AND h.${pk(header)} = ${parentId} FOR NO KEY UPDATE)
+                           AND h.${pk(header)} = ${parentId}${eligible} FOR NO KEY UPDATE)
     SELECT candidate.value::text AS ranked, candidate.source_id, candidate.source_revision, candidate.table_id,
            ${fallback}::text AS fallback, f.${pk(ref)} AS fallback_id, f.${quoted(ref.optimisticRevision.column)}::text AS fallback_revision, ${restricted} AS restricted, ${asOf ?? 'true'} IS NOT NULL AS dated
       FROM h JOIN ${from(ref)} f ON ${live(ref, 'f')} AND f.${pk(ref)}::text = ${bind(selector)}
@@ -4154,6 +4238,7 @@ async function resolveStoredValues(
     | RegisteredTransitionOperationDefinition,
   input: MutationInput,
   actor: string,
+  pinnedSurface: unknown,
   authorizeOverride: (
     permission: string,
     company: string | null,
@@ -4222,6 +4307,7 @@ async function resolveStoredValues(
         values,
         company,
         retain || offered != null,
+        pinnedSurface,
       );
       patch[rule.tableFieldId] = winner?.table ?? null;
       patch[rule.sourceRowFieldId] = winner?.source ?? null;
