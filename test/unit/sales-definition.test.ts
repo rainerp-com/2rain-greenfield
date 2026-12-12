@@ -21,6 +21,12 @@ import {
 } from '../../packages/domain/src/sales/index.js';
 import { evaluateRegisteredOperationPrecondition } from '../../packages/runtime/src/semantic-operation-gateway.js';
 
+import { compileRental } from '../helpers/line-totals-fixture.js';
+import {
+  servicePricingFixture,
+  serviceField,
+} from '../helpers/price-source-fixture.js';
+
 interface Definition {
   entities: Array<{ entityId: string }>;
   fields: Array<{ entity: { targetId: string }; fieldId: string }>;
@@ -704,4 +710,49 @@ test('Ship reserved stock carries the selected named delivery contact into the s
     )?.value,
     { source: 'input', inputId: contact.inputId },
   );
+});
+
+test('catalog prices require complete and compatible roles on their own document', () => {
+  const { authored, permissionBindings, rule } = servicePricingFixture();
+  assert.equal(compileRental(authored, permissionBindings).status, 'compiled');
+  const refused = (
+    change: (binding: typeof rule) => void,
+    expected: RegExp,
+  ) => {
+    const changed = structuredClone(rule);
+    change(changed);
+    const result = compileRental(
+      {
+        ...authored,
+        resolvedValues: authored.resolvedValues.map((r: unknown) =>
+          r === rule ? changed : r,
+        ),
+      },
+      permissionBindings,
+    );
+    assert.equal(result.status, 'failed');
+    assert.ok(
+      result.diagnostics.some(
+        (d) =>
+          d.code === 'COMPILER_TYPE_INVALID' &&
+          d.subjectId === serviceField('rate') &&
+          d.path === '$.resolvedValues' &&
+          expected.test(d.rule),
+      ),
+      JSON.stringify(result.diagnostics),
+    );
+  };
+  refused((r) => {
+    r.referenceFieldId = serviceField('absent');
+  }, /compatible stored types/u);
+  refused((r) => {
+    r.tiers.rows.quantityFieldId = serviceField('service');
+  }, /compatible stored types/u);
+  refused((r) => {
+    r.actorFieldId = r.sourceRowFieldId;
+  }, /distinct stored outputs/u);
+  refused((r) => {
+    r.selectionPolicy.overridePermissionId =
+      'northstar.app:permission.price_override';
+  }, /declared override permission/u);
 });

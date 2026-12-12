@@ -40,6 +40,11 @@ import {
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
+import { partyStorageTarget } from '../fixtures/g2/party/compiler.js';
+import {
+  servicePricingFixture,
+  serviceField,
+} from '../helpers/price-source-fixture.js';
 import { datedProgressApplication } from '../helpers/dated-progress-fixture.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 
@@ -66,14 +71,32 @@ async function renderEditor(
     expectedDay?: string;
     expectedPrice?: string;
     removeSource?: () => Promise<void>;
+    fields?: {
+      form: string;
+      date: string;
+      party: string;
+      currency: string;
+      item: string;
+      quantity: string;
+      price: string;
+    };
   },
 ) {
   const { entry, operationGateway, queryGateway, operationMediation } =
     fixture.app.runtime;
   return entry.run({ headers: {} }, async (view) => {
+    const fields = selection?.fields ?? {
+      form: 'sales_order_form',
+      date: 'sales_order_order_date',
+      party: 'sales_order_customer_party_id',
+      currency: 'sales_order_currency',
+      item: 'sales_order_line_item_id',
+      quantity: 'sales_order_line_ordered_quantity',
+      price: 'sales_order_line_unit_price',
+    };
     const surfaces = readCompiledSurfaceManifest(view).surfaces;
     const compiledForm = surfaces.find(
-      (s) => s.surfaceId === ns + ':surface.sales_order_form',
+      (s) => s.surfaceId === ns + ':surface.' + fields.form,
     )!;
     // Exercise both valid presentations against the same operations and clock.
     const editor = compiledForm.documentEditor!;
@@ -142,17 +165,17 @@ async function renderEditor(
     const preview = await render({
       ...postedDefaults,
       ...(selection.enteredDate && {
-        [inputName('sales_order_order_date')]: selection.enteredDate,
+        [inputName(fields.date)]: selection.enteredDate,
       }),
       draftSession: hidden('draftSession'),
       draftVersion: hidden('draftVersion'),
       draftAction: 'refresh',
-      [inputName('sales_order_customer_party_id')]: fixture.customer,
-      [inputName('sales_order_currency')]: selection.currency,
-      [inputName('sales_order_line_item_id')]: fixture.item,
-      [inputName('sales_order_line_ordered_quantity')]: selection.quantity,
+      [inputName(fields.party)]: fixture.customer,
+      [inputName(fields.currency)]: selection.currency,
+      [inputName(fields.item)]: fixture.item,
+      [inputName(fields.quantity)]: selection.quantity,
     });
-    const priceName = inputName('sales_order_line_unit_price');
+    const priceName = inputName(fields.price);
     const input = [...preview.matchAll(/<input\b[^>]*>/gu)].find(([tag]) =>
       tag.includes('name="' + priceName + '"'),
     );
@@ -1780,6 +1803,210 @@ test(
       0,
       0,
       rentalApplication(authored, []),
+    );
+  },
+);
+
+test(
+  'service visit preview and writer resolve catalog prices under the service permission',
+  { timeout: 300_000 },
+  async () => {
+    const { authored, permissionBindings } = servicePricingFixture();
+    const application = rentalApplication(authored, permissionBindings);
+    const target = partyStorageTarget(
+      parseCompiledApplication(application).application.compiled,
+    );
+    const line = target.entities.find(
+      (e) => e.entityId === ns + ':entity.custom_service_visit_lines',
+    )!;
+    await withOrderEntryFixture(
+      async (f) => {
+        const schedule = await f.create(
+          'price_list',
+          {
+            code: 'FIELD',
+            name: 'On site',
+            currency: 'CAD',
+            priority: '20',
+            status: ns + ':option.price_list_status_active',
+          },
+          {},
+          false,
+        );
+        const relation = { price_list: schedule.recordId };
+        const day = '2020-04-17';
+        await f.create(
+          'price_list_assignment',
+          {
+            party_id: f.customer,
+            valid_from: day,
+            valid_to: day,
+          },
+          relation,
+          false,
+        );
+        const entry = (minimum: string, rate: string) =>
+          f.create(
+            'price_list_entry',
+            {
+              item_id: f.item,
+              minimum_quantity: minimum,
+              unit_price: rate,
+              valid_from: day,
+              valid_to: day,
+            },
+            relation,
+            false,
+          );
+        const short = await entry('1', '11');
+        const long = await entry('4', '8.75');
+        const preview = await renderEditor(f, undefined, {
+          currency: 'CAD',
+          quantity: '5',
+          enteredDate: day,
+          fields: {
+            form: 'custom_service_visit_form',
+            date: 'custom_service_visit_visit_day',
+            party: 'custom_service_visit_client',
+            currency: 'custom_service_visit_denomination',
+            item: 'custom_service_visit_lines_service',
+            quantity: 'custom_service_visit_lines_hours',
+            price: 'custom_service_visit_lines_rate',
+          },
+        });
+        assert.equal(preview, '8.75', 'service preview missed the dated break');
+        const visit = (date: string) =>
+          f.create('custom_service_visit', {
+            name: 'Repair',
+            client: f.customer,
+            denomination: 'CAD',
+            visit_day: date,
+          });
+        const job = (parent: string, fields: Record<string, string> = {}) =>
+          f.create(
+            'custom_service_visit_lines',
+            {
+              line_number: '1',
+              service: f.item,
+              hours: '5',
+              ...fields,
+            },
+            { parent },
+          );
+        const first = await visit(day);
+        // No supplied rate. The server must replace forged evidence.
+        const work = await job(first.recordId, {
+          origin: 'override',
+          entry: randomUUID(),
+          version: '700',
+          approved_by: 'forged',
+          quoted: '0.01',
+          schedule: randomUUID(),
+        });
+        const cols = [
+          'rate',
+          'quoted',
+          'origin',
+          'schedule',
+          'entry',
+          'version',
+          'approved_by',
+        ].map(
+          (name) =>
+            quote(
+              fulfillmentColumn(line, 'custom_service_visit_lines_' + name),
+            ) + '::text',
+        );
+        const stored = async (recordId: string) => {
+          const result = await f.pool.query({
+            text: `SELECT ${cols.join(',')} FROM ${fulfillmentTable(line)} WHERE record_id=$1`,
+            values: [recordId],
+            rowMode: 'array',
+          });
+          assert.equal(result.rows.length, 1);
+          const [rate, quoted, ...basis] = result.rows[0]!;
+          return [textDecimal(rate), textDecimal(quoted), ...basis];
+        };
+        assert.deepEqual(
+          await stored(work.recordId),
+          [
+            '8.75',
+            '8.75',
+            'list',
+            schedule.recordId,
+            long.recordId,
+            String(long.revision),
+            null,
+          ],
+          'service writer lost the price or winning evidence',
+        );
+        const update = (revision: number, field: string, value: string) =>
+          f.invoke('custom_service_visit_lines_update', {
+            recordId: work.recordId,
+            expectedRevision: revision,
+            patch: { [serviceField(field)]: value },
+          });
+        const less = await update(work.revision, 'hours', '2');
+        assert.deepEqual(
+          await stored(work.recordId),
+          [
+            '11',
+            '11',
+            'list',
+            schedule.recordId,
+            short.recordId,
+            String(short.revision),
+            null,
+          ],
+          'changing hours missed the original service day',
+        );
+        const after = await job((await visit('2020-04-18')).recordId);
+        assert.deepEqual(
+          (await stored(after.recordId)).slice(0, 5),
+          ['12.5', '12.5', 'item', null, f.item],
+          'outside the contract the service uses the item price',
+        );
+        const revision = less.readBack!.revision;
+        await f.measure(
+          'deny',
+          undefined,
+          undefined,
+          'custom_service_visit_override',
+        );
+        await assert.rejects(
+          update(revision, 'rate', '14'),
+          refused('MODULE_RESOLVED_OVERRIDE_DENIED'),
+          'service override accepted without its own permission',
+        );
+        await f.measure(
+          'allow',
+          undefined,
+          undefined,
+          'custom_service_visit_override',
+        );
+        await assert.rejects(
+          update(revision, 'rate', '10'),
+          refused('PRICE_BELOW_FLOOR'),
+        );
+        await update(revision, 'rate', '14');
+        assert.deepEqual(
+          await stored(work.recordId),
+          [
+            '14',
+            '11',
+            'override',
+            schedule.recordId,
+            short.recordId,
+            String(short.revision),
+            f.app.runtime.identity.principalId,
+          ],
+          'service override lost its actor or reference price',
+        );
+      },
+      'demo',
+      0,
+      0,
+      application,
     );
   },
 );
