@@ -35,6 +35,7 @@ export const reachabilityProducers = [
     'test/unit/booking-slot-tracked.test.ts',
     'test/unit/linked-step.test.ts',
     'test/unit/linked-step-return.test.ts',
+    'test/unit/customize-forms.test.ts',
     'test/unit/booking-slot-ui.test.ts',
     'test/unit/time-clock-customize.test.ts',
     'test/unit/time-clock-web.test.ts',
@@ -165,6 +166,7 @@ export const reachabilityProducers = [
     'test/unit/cca-pool.test.ts',
     'test/unit/xlsx-writer.test.ts',
     'test/unit/ai-import-corpus.test.ts',
+    'test/unit/acct-doc-baseline.test.ts',
   ]),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',

@@ -30,6 +30,7 @@ const suiteDefinitions = [
   {
     discoveryPattern: 'test/unit/**/*.test.ts',
     expectedFiles: [
+      'test/unit/acct-doc-baseline.test.ts',
       'test/unit/address-connector.test.ts',
       'test/unit/ai-coverage-reachability.test.ts',
       'test/unit/ai-import-corpus.test.ts',
@@ -72,6 +73,7 @@ const suiteDefinitions = [
       'test/unit/customization-two-stage-draft.test.ts',
       'test/unit/customization-upgrade.test.ts',
       'test/unit/customization.test.ts',
+      'test/unit/customize-forms.test.ts',
       'test/unit/customize-link-later.test.ts',
       'test/unit/customize-screen.test.ts',
       'test/unit/date-maths-member.test.ts',

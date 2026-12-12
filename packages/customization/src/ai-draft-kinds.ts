@@ -9,11 +9,19 @@ import {
   ResourceEligibilityDraft,
 } from './booking-rules.js';
 import { BookingClassDraft } from './booking-class.js';
-import { BookableResourceDraft, BookingSlotDraft } from './booking-slot.js';
+import {
+  BookableResourceDraft,
+  BookingSlotDraft,
+  BookingSlotTasksDraft,
+} from './booking-slot.js';
 import { BookingStatesDraft } from './booking-states.js';
 import { ResourceRowsDraft } from './resource-rows-revision.js';
 import { TimelineViewDraft } from './timeline-view-revision.js';
 import { BookingSetDraft } from './booking-set.js';
+import { LinkedStepDraft } from './linked-step.js';
+import { LineStockDraft } from './line-stock-draft.js';
+import { BindRatePlanDraft } from './billing-binding-draft.js';
+import { DocumentGenerationDraft } from './document-generation-draft.js';
 
 import { DISPLAY_OPERATIONS } from './calculated-display-draft.js';
 import { DERIVED_VALUE_DRAFTER_GUIDANCE } from './derived-value.js';
@@ -269,6 +277,31 @@ export const DRAFTER_KINDS = {
     guidance:
       "Say when a listed booking role may be booked: the owner record's states (by their listed labels), for example a rental books its unit only once the rental order is Reserved, never at quote. action limit lists the states in which Hold, Confirm and Change hours are allowed; action open allows booking in every state again. Cancel is always allowed. A booking made earlier is kept when the record moves to another state. Only listed roles and states.",
   },
+  declareDocumentGeneration: {
+    input: DocumentGenerationDraft,
+    guidance:
+      'Add a button on a listed record type (raiseFrom) that creates a record of another listed type (creates): a project phase raising a work order. backLink is a listed link on the new record that points back. copy lists {from, to} pairs from the listed header copies (every required one must be filled); copyLines optionally copies one listed line table into another with its listed copies. whenStates optionally limits the button to listed states. repeat once (the default) creates one record per source record; eachPress creates another on every press. label is the button name. A person presses it; it never names an amount or an ID that was not listed. Billing lines onto an invoice is not available yet.',
+  },
+  addBookingSlotTasks: {
+    input: BookingSlotTasksDraft,
+    guidance:
+      "Give a listed booking role (slotId) the Hold, Confirm and Cancel Tasks its owner's record page lacks, so a person books from the record (Hold takes effect when pressed; Confirm and Cancel are each confirmed by a person; the page also gets the 'See <Owner> bookings' read). The Tasks are offered in every state of the record until a state limit is set; limitBookingStates (BOOKING-SLOT-UI-3) is being built to limit them. Only listed roles; action is always add.",
+  },
+  bindRatePlan: {
+    input: BindRatePlanDraft,
+    guidance:
+      'Bill a listed rate plan version on a listed record type you built: name its customer (a required link, or a required text field when no invoice is drafted), its currency field and its start and end date-times from the rate plan binding targets, and a time zone by its full name (such as America/Edmonton). source agreedInterval bills the agreed start to end; bookingPossession bills each hand-over to its return on a listed tracked role (slotId; no quantity then). timing sets, per plan component, when it is billed (advance or arrears). With drafts, a person-confirmed Generate charges action drafts the charges onto a listed invoice type; the customer must then be a link to the record that invoice is addressed to, and each drafted line names a listed posting role when the invoice lists roles and a tax code when it is taxed. Never supply prices or IDs that were not listed. One plan per record type.',
+  },
+  declareLineStock: {
+    input: LineStockDraft,
+    guidance:
+      'Let the lines of a listed record type take parts from stock: lineTable (its listed lines ID), item (the listed Item link on those lines), quantity (a listed number field on the lines, how many are used), optional unit (a listed text or choice field), and location (a listed Location link, on the line or on the record, for where stock comes from). noun is what the lines hold in the business’s own word (default the lines table’s label). A person presses Take on the record and confirms every slip; quantity only, no cost. One per lines table.',
+  },
+  addLinkedStep: {
+    input: LinkedStepDraft,
+    guidance:
+      'When a person confirms a listed move (action, by its label) on a listed record type (entity), the same confirmation also does a listed step (link and operation, such as Hand over) on the record that link names. Use only the listed linked step targets. Time is when they confirm; an empty link stops the move. One step per move; a person always confirms, never a workflow or the assistant.',
+  },
   addRatePlanVersion: {
     input: member('addRatePlanVersion'),
     guidance:
@@ -521,24 +554,6 @@ export const DRAFTER_KINDS = {
 export const DRAFTER_EXCEPTIONS: Readonly<
   Partial<Record<CustomizationPatchKind, DrafterException>>
 > = Object.freeze({
-  addBookingSlotTasks: {
-    since: '2026-12-06',
-    owner: 'BOOKING-SLOT-UI slice 3',
-    reason:
-      'BOOKING-SLOT-UI slice 1 lands the member, which only gives a booking.slot/v1 role its Tasks; pre-tenant no tenant holds such a role. The drafter needs each declared role listed as a target (rule 10) so the model never names a slot ID it was not offered; slice 3 adds those targets with limitBookingStates.',
-  },
-  bindRatePlan: {
-    since: '2026-12-06',
-    owner: 'BILLING-BINDINGS slice 2',
-    reason:
-      'BILLING-BINDINGS slice 1a lands the member; slice 2, chartered with 1a, adds the shared catalog in targets.ts (listed plan versions, company-owned record types, role fields, receivable invoice types, roles and tax codes) and a choice draft, so the model never names an ID it was not offered, never ids and never a price (design §11).',
-  },
-  declareLineStock: {
-    since: '2026-12-06',
-    owner: 'PARTS-FROM-STOCK slice 5',
-    reason:
-      'PARTS-FROM-STOCK slice 1 lands the member by hand (button take, quantity only); slice 5 adds the choice draft over listed record types with lines, their Item and Location links and quantity fields, so the model never names an ID it was not offered and never ids (design §10).',
-  },
   addTimeEntries: {
     since: '2026-12-08',
     owner: 'TIME-CLOCK slice 3',
@@ -556,18 +571,6 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     owner: 'TIME-CLOCK slice 3',
     reason:
       'TIME-CLOCK slice 1 lands the member through Settings -> Time rules and with the first time block; slice 3 adds the choice draft {overlap, flagOpenAfterHours, selfCorrect} with the values the compiler admits by then (design §5.5).',
-  },
-  declareDocumentGeneration: {
-    since: '2026-12-06',
-    owner: 'X5-DOCGEN slice 4',
-    reason:
-      'X5-DOCGEN slice 1 lands the member (Raise). The drafter entry is a choice draft over a catalog in targets.ts (listed company-owned record types, their back links, copyable field pairs and line tables), so the model is offered only catalog IDs and never an amount (design D13); it ships with the bill target in slice 4 so both variants share one catalog.',
-  },
-  addLinkedStep: {
-    since: '2026-12-08',
-    owner: 'LINKED-STEP drafter (after slice 2)',
-    reason:
-      'LINKED-STEP slices 1 and 2 land the member by hand (Hand over, then Return). The drafter needs a choice draft over listed actions, their single stored links and the linkable operations of each linked type (rule 10), so the model never names a link or operation ID it was not offered.',
   },
   retireSignatureSlot: {
     since: '2026-12-06',
