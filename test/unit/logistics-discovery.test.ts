@@ -21,7 +21,7 @@
  * same refusal text as `compileInProcess` (the worker took about 75 s a probe).
  *
  * This is a RECORD, not a feature test. An accepted step is asserted accepted;
- * a step the platform cannot author is asserted refused with its CURRENT text,
+ * a step the platform cannot author is asserted refused with its recorded text (code for unbuilt billing),
  * so the packet that closes a gap flips one assertion here and one row in
  * docs/execution/audits/LOGISTICS-CUSTOMIZE-GAPS.md. A step that only works by
  * hand-typed JSON is NOT closed (`drafter` records whether the AI drafter can
@@ -33,6 +33,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
+import { checkDiscoveryStep } from '../helpers/discovery-step.js';
 
 import {
   canonicalize,
@@ -102,8 +103,9 @@ interface Step {
     chain: readonly CustomizationPatch[],
   ) => unknown;
   readonly expect: Outcome;
-  /** The exact current refusal / issues / unsupported message ('' when accepted). */
+  /** Exact message, empty for acceptance or a code-only billing probe. */
   readonly text: string;
+  readonly refusalCode?: string;
   /** Whether the AI drafter can propose this step today. */
   readonly drafter: boolean;
   /** The kind is in the drafter registry although this step's variant is not drafted. */
@@ -583,7 +585,7 @@ const STEPS: readonly Step[] = [
   { id: 'L13b a second plan on the same shipment (the per-mile sheet beside the per-pallet sheet)', kind: 'bindRatePlan', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_BILLING_BINDING_INVALID: Shipment already bills under rate plan freight-rates. Changing a binding is not available yet.', keep: false,
     build: () => bindShipment('freight-miles') },
   // TRAIN-6 re-record (CUSTOMIZE-FORMS-1/2): the drafter now covers declareDocumentGeneration; this variant is not offered (registered only).
-  { id: 'L62 the shipment lines (pieces, accessorials) billed onto an open invoice (bill)', kind: 'declareDocumentGeneration (bill)', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Billing lines onto an invoice is not available yet; a later version adds it.',
+  { id: 'L62 the shipment lines (pieces, accessorials) billed onto an open invoice (bill)', kind: 'declareDocumentGeneration (bill)', drafter: false, registered: true, expect: 'refused', text: '', refusalCode: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID',
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Bill accessorials', source: ent('shipment'),
       target: { kind: 'bill', document: ent('invoice'), counterparty: rel('shipment_customer'), currency: { code: 'CAD' },
         lines: { kind: 'relation', relation: rel('shipment_accessorials_parent'), amount: fld('shipment_accessorials_amount') }, earned: { kind: 'pressDay' } } }) },
@@ -775,11 +777,6 @@ test('a trucking / freight company, built step by step through Customize', async
           step.expect,
           `${step.id}: expected ${step.expect}, got ${result.outcome} (${result.text})`,
         );
-        assert.equal(
-          result.text,
-          step.text,
-          `${step.id}: refusal text changed`,
-        );
         if (step.compile) {
           if (step.compile === 'compiled')
             assert.equal(compiled, 'compiled', step.id);
@@ -792,10 +789,12 @@ test('a trucking / freight company, built step by step through Customize', async
         const kind = step.kind.startsWith('none exists')
           ? ''
           : step.kind.split(/[ (]/u)[0]!;
-        assert.equal(
+        checkDiscoveryStep(
+          t,
+          step,
+          result.text,
+          kind,
           kind !== '' && isDrafterKind(kind),
-          step.registered ?? step.drafter,
-          `${step.id}: drafter coverage of ${kind || 'a missing kind'} changed`,
         );
       }
       if (

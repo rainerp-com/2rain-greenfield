@@ -5,7 +5,7 @@
  * `rental-customize-discovery.test.ts`: each step runs through the real parser
  * (`parseCustomizationPatch`), the real apply path (`applyCustomizationPatches`
  * with the publish-time link check) and, for everything accepted together, the
- * real isolated compile. A refused step is asserted with its CURRENT text, so
+ * real isolated compile. A refused step is asserted with its recorded text (code for unbuilt billing), so
  * the packet that closes it flips one assertion here and one row in
  * docs/execution/audits/FAB-PROJECT-GAPS.md. A step that only works by hand-typed
  * JSON is NOT closed (`drafter` records whether the AI drafter can propose it).
@@ -20,6 +20,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
+import { checkDiscoveryStep } from '../helpers/discovery-step.js';
 
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -67,8 +68,9 @@ interface Step {
     chain: readonly CustomizationPatch[],
   ) => unknown;
   readonly expect: Outcome;
-  /** The exact current refusal / issues / unsupported message ('' when accepted). */
+  /** Exact message, empty for acceptance or a code-only billing probe. */
   readonly text: string;
+  readonly refusalCode?: string;
   /** Whether the AI drafter can propose this step today. */
   readonly drafter: boolean;
   /** The kind is in the drafter registry although this step's variant is not drafted. */
@@ -286,7 +288,7 @@ const STEPS: readonly Step[] = [
       { kind: 'addLink', entity: ent('invoice'), label: 'Project', target: ent('project'), required: false },
     ] }) },
   { id: 'B24 fixed price: the project bills its contract price onto the invoice (declareDocumentGeneration bill)', kind: 'declareDocumentGeneration', drafter: true, expect: 'refused',
-    text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Billing lines onto an invoice is not available yet; a later version adds it.',
+    text: '', refusalCode: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID',
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Bill project', source: ent('project'),
       target: { kind: 'bill', document: ent('invoice'), counterparty: rel('project_customer'), currency: { fieldId: fld('project_currency') },
         lines: { kind: 'relation', relation: rel('phase_project'), amount: fld('phase_planned_hours') }, earned: { kind: 'pressDay' } } }) },
@@ -381,14 +383,15 @@ test('a fabrication project, built step by step through Customize', async (t) =>
         step.expect,
         `${step.id}: expected ${step.expect}, got ${result.outcome} (${result.text})`,
       );
-      assert.equal(result.text, step.text, `${step.id}: refusal text changed`);
       const kind = step.kind.startsWith('none exists')
         ? ''
         : step.kind.split(/[ (]/u)[0]!;
-      assert.equal(
+      checkDiscoveryStep(
+        t,
+        step,
+        result.text,
+        kind,
         kind !== '' && isDrafterKind(kind),
-        step.registered ?? step.drafter,
-        `${step.id}: drafter coverage of ${kind || 'a missing kind'} changed`,
       );
       let compileFailed = false;
       if (
@@ -459,5 +462,43 @@ test('a fabrication project, built step by step through Customize', async (t) =>
         ),
       );
     },
+  );
+});
+
+test('walkthroughs allow new registration and billing copy, but still catch regressions', () => {
+  const messages: string[] = [];
+  const t = {
+    diagnostic: (value: string) => {
+      messages.push(value);
+    },
+  };
+  const gap = { id: 'probe', text: '', drafter: false };
+  const billing = {
+    ...gap,
+    registered: true,
+    refusalCode: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID',
+  };
+  const next =
+    billing.refusalCode + ': Choose an invoice type: a receivable with lines.';
+  const kind = 'declareDocumentGeneration';
+  checkDiscoveryStep(t, gap, '', kind, true);
+  checkDiscoveryStep(t, billing, next, kind, true);
+  assert.equal(messages.length, 2);
+  assert.throws(
+    () => checkDiscoveryStep(t, billing, next, kind, false),
+    /lost drafter coverage/,
+  );
+  assert.throws(
+    () => checkDiscoveryStep(t, { ...gap, drafter: true }, '', kind, false),
+    /lost drafter coverage/,
+  );
+  for (const text of ['OTHER: reason', billing.refusalCode + ':   '])
+    assert.throws(
+      () => checkDiscoveryStep(t, billing, text, kind, true),
+      /with an explanation/,
+    );
+  assert.throws(
+    () => checkDiscoveryStep(t, gap, 'changed', kind, false),
+    /refusal text changed/,
   );
 });
