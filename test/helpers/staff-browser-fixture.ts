@@ -131,6 +131,7 @@ export async function withStaffBrowser<T>(
       });
       installer = app.identity;
       const { tenantId, environmentId } = app.identity;
+      const seedRole = [tenantId, environmentId, randomUUID()];
       const locationId = randomUUID();
       const location = storageTarget(
         parseCompiledApplication(compiled).application.compiled,
@@ -140,6 +141,24 @@ export async function withStaffBrowser<T>(
       assert.ok(location);
       assert.match(location.physicalTableName, /^nsm_t_[a-z2-7]+$/u);
       try {
+        await pool.query(
+          "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'fixture-location-create')",
+          seedRole,
+        );
+        await pool.query(
+          'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,role_id,membership_id,principal_id) VALUES($1,$2,$3,gen_random_uuid(),$4)',
+          [...seedRole, installer.principalId],
+        );
+        const invoke = CURRENT_POLICY_RUNTIME_BINDINGS.find(
+          (b) =>
+            b.resourceId === 'northstar.runtime:gateway.semantic-operation',
+        );
+        assert.ok(invoke);
+        await pool.query(
+          `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+          VALUES($1,$2,$3,$4,$5), ($1,$2,$3,'northstar.app:permission.location_create','northstar.app:entity.location')`,
+          [...seedRole, invoke.permissionId, invoke.resourceId],
+        );
         const created = await app.entry.run({ headers: {} }, (view) =>
           app.operationGateway.invoke(
             view,
@@ -163,6 +182,11 @@ export async function withStaffBrowser<T>(
           ),
         );
         assert.equal(created.outcome, 'succeeded');
+        await pool.query(
+          'UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND role_id=$3',
+          seedRole,
+        );
+        installer = null;
       } finally {
         await app.close();
       }
