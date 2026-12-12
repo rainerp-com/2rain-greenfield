@@ -3617,6 +3617,14 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'No request asks for a timeline yet; a scored case with a timeline outcome lands with the % done slice.',
     },
+    // BOM-1: scored offline by a scripted model over a listed offer
+    // (test/unit/line-fill-member.test.ts).
+    declareLineFill: {
+      since: '2026-12-11',
+      owner: 'BOM-7b agent tasks',
+      reason:
+        'Scored offline by a scripted model over the listed Pattern -> Sheet offer; a BUILD_CASES base needs a parts list and a work order built first and a capped live run, which BOM-7b adds with the planning agent tasks (design note BOM-PLANNING §8).',
+    },
     arrangeLayout: noCase('No request orders, hides or relabels list columns.'),
     saveListView: noCase('No request saves a filtered or sorted list view.'),
     addMetricCard: noCase('No request adds a metric card to Today.'),
@@ -3695,6 +3703,41 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       owner: 'P2P-10 AI-BILL',
       reason:
         'Scored offline with a scripted model over the two match fixtures (test/unit/document-match-customize.test.ts); a BUILD_CASES base needs an installed matchable document and a capped live run, which P2P-10 adds with the bill draft.',
+    },
+    // CUSTOMIZE-FORMS-1: each scored offline with a scripted model against
+    // its fixture (test/unit/customize-forms.test.ts); BUILD_CASES has no
+    // base with a booking role, a lines table on Items or an unbound plan.
+    addLinkedStep: {
+      since: '2026-12-10',
+      owner: 'CUSTOMIZE-FORMS-1',
+      reason:
+        'Scored offline by a scripted model over the linked-step fixture; a BUILD_CASES base needs a tracked booking role first and a capped live run.',
+    },
+    declareLineStock: {
+      since: '2026-12-10',
+      owner: 'CUSTOMIZE-FORMS-1',
+      reason:
+        'Scored offline by a scripted model over the parts-from-stock fixture; a BUILD_CASES base needs lines linked to Items first and a capped live run.',
+    },
+    bindRatePlan: {
+      since: '2026-12-10',
+      owner: 'CUSTOMIZE-FORMS-1',
+      reason:
+        'Scored offline by a scripted model over the billing-drafts fixture; a BUILD_CASES base needs an unbound plan and an invoice type first and a capped live run.',
+    },
+    // CUSTOMIZE-FORMS-2: scored offline with a scripted model against the
+    // docgen and booking-slot fixtures (test/unit/customize-forms.test.ts).
+    declareDocumentGeneration: {
+      since: '2026-12-10',
+      owner: 'CUSTOMIZE-FORMS-2',
+      reason:
+        'Scored offline by a scripted model over the docgen fixtures (inspection to repair order, survey to job); a BUILD_CASES base needs two record types with a link back first and a capped live run.',
+    },
+    addBookingSlotTasks: {
+      since: '2026-12-10',
+      owner: 'CUSTOMIZE-FORMS-2',
+      reason:
+        'Scored offline by a scripted model over a booking.slot/v1 role; a BUILD_CASES base cannot hold a role without its Tasks (every drafted role has them), so a live case has nothing to offer.',
     },
     declareDocumentTax: {
       since: '2026-11-28',

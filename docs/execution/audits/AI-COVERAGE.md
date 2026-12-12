@@ -513,6 +513,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | addRatePlanVersion | yes (schema) | yes | - |
 | bindRatePlan | no | - | 2026-12-06 BILLING-BINDINGS slice 2 |
 | declareLineStock | no | - | 2026-12-06 PARTS-FROM-STOCK slice 5 |
+| declareLineFill | yes (choice) | yes | - |
 | addTimeEntries | no | - | 2026-12-08 TIME-CLOCK slice 3 |
 | setTimeClockRules | no | - | 2026-12-08 TIME-CLOCK slice 3 |
 | addWorkLog | no | - | 2026-12-08 WORK-LOG slice 4 |

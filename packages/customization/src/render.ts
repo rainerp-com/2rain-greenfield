@@ -5,6 +5,7 @@ import {
 import { guardMoveRuleSentence } from './guard-move.js';
 import { lifecycleStateField } from './booking-rules.js';
 import { postingRoleLabel } from './open-item-posting.js';
+import { relationLabels } from './relation-labels.js';
 import type { DocumentGenerationDeclaration } from '@north-star/canonical-model';
 import { canonicalize, CONTEXT_OPERAND_IDS } from '@north-star/canonical-model';
 import {
@@ -36,6 +37,7 @@ import {
 import { arrangeableLayoutFields } from './layout-revision.js';
 import { relationLinkLabel } from './signature-slot-draft.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
+import { lineFillSentences } from './line-fill.js';
 import { timeClockChangeSentences } from './time-clock.js';
 import { workLogChangeSentences } from './work-log.js';
 import { bookingStatesChangeSentences } from './booking-states.js';
@@ -166,6 +168,8 @@ export interface DiffDefinition extends LayoutDefinition {
   readonly surfaces: readonly Json[];
   readonly relations?: readonly Json[];
   readonly stateMachines?: readonly Json[];
+  /** BOM-1: fills of a record's lines from a linked record (declareLineFill). */
+  readonly lineFills?: readonly Json[];
   /** Staff roles: the preview names who can use generated actions. */
   readonly staffRoles?:
     | readonly {
@@ -518,6 +522,9 @@ export function renderReleaseDiff(input: {
   for (const sentence of workLogChangeSentences(from, to)) lines.push(sentence);
   // BOOKING-SLOT-UI slice 3: when each booking role may be booked.
   for (const sentence of bookingStatesChangeSentences(from, to))
+    lines.push(sentence);
+  // BOM-1: a fill of a record's lines from a linked record (declareLineFill).
+  for (const sentence of lineFillChangeSentences(from, to))
     lines.push(sentence);
   for (const plan of from.billingPlans ?? [])
     if (!to.billingPlans?.some((p) => sameVersion(p, plan)))
@@ -1970,6 +1977,23 @@ function billingBindingSentence(
         ? `${possession ? ', in cycles' : ''}, from the agreed “${label(to.fields, 'fieldId', interval.startFieldId)}” to “${label(to.fields, 'fieldId', interval.endFieldId)}” (${interval.zone}).`
         : '.'),
   ];
+  // CUSTOMIZE-FORMS-2 (P2): the preview names every field a role reads, so
+  // the owner sees which customer, currency and quantity are billed.
+  if (interval) {
+    const linkLabel = relationLabels(to);
+    const read = (id: string) =>
+      (to.fields as readonly Json[] | undefined)?.some((f) => f.fieldId === id)
+        ? label(to.fields, 'fieldId', id)
+        : linkLabel(id);
+    const reads = [
+      `the customer from “${read(interval.customerFieldId)}”`,
+      `the currency from “${read(interval.currencyFieldId)}”`,
+      ...(interval.quantityFieldId !== undefined
+        ? [`the quantity from “${read(interval.quantityFieldId)}”`]
+        : []),
+    ];
+    parts.push(`Reads ${reads.slice(0, -1).join(', ')} and ${reads.at(-1)!}.`);
+  }
   if (possession) {
     const rule = possession.earlyReturn;
     const term = rule?.minimumTerm
@@ -2296,12 +2320,13 @@ function documentGenerationSentence(
   const label = (rows: readonly Json[] | undefined, key: string, id: string) =>
     String(rows?.find((row) => row[key] === id)?.label ?? id);
   const entity = (id: string) => `“${label(to.entities, 'entityId', id)}”`;
+  const linkLabel = relationLabels(to);
   const named = (id: string) => {
     const field = to.fields.find((f) => f.fieldId === id);
     if (field) return `“${String(field.label)}”`;
     const relation = to.relations?.find((r) => r.relationId === id);
-    const linked = (relation?.targetEntity as Json | undefined)?.targetId;
-    return typeof linked === 'string' ? entity(linked) : `“${id}”`;
+    // A copied link is named by its own label, not its record type's.
+    return relation ? `“${linkLabel(id)}”` : `“${id}”`;
   };
   const and = (names: readonly string[]) =>
     names.length < 2
@@ -2314,6 +2339,18 @@ function documentGenerationSentence(
     return entity(id);
   };
   const copies = target.header.map((m) => named(m.from));
+  // More than one link on the new record points back at the source type:
+  // say which one the button fills.
+  const backLinkNote =
+    (to.relations ?? []).filter(
+      (r) =>
+        r.ownership === 'reference' &&
+        (r.sourceEntity as Json | undefined)?.targetId === target.entityId &&
+        (r.targetEntity as Json | undefined)?.targetId ===
+          generation.sourceEntityId,
+    ).length > 1
+      ? ` through “${linkLabel(target.backLinkRelationId)}”`
+      : '';
   const gate = generation.gateStateIds?.length
     ? ` (when it is ${and(
         generation.gateStateIds.map((stateId) => {
@@ -2325,7 +2362,7 @@ function documentGenerationSentence(
       )})`
     : '';
   return (
-    `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} linked back to it` +
+    `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} linked back to it${backLinkNote}` +
     (copies.length ? `, copying ${and(copies)}` : '') +
     (target.lines
       ? `, and up to 100 ${lineTable(target.lines.fromRelationId)} lines into ${lineTable(target.lines.toRelationId)}${target.lines.map.length ? ` (copying ${and(target.lines.map.map((m) => named(m.from)))})` : ''}, each calculated and checked as if a person added it`
@@ -2338,4 +2375,55 @@ function documentGenerationSentence(
     // record's create permission alone does not give it.
     ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
   );
+}
+
+/** BOM-1: each newly declared fill, in plain words (design §3). */
+function lineFillChangeSentences(
+  from: DiffDefinition,
+  to: DiffDefinition,
+): string[] {
+  const out: string[] = [];
+  const label = (rows: readonly Json[] | undefined, key: string, id: string) =>
+    String(rows?.find((row) => row[key] === id)?.label ?? id);
+  const named = (id: string) => {
+    if (to.fields.some((f) => f.fieldId === id))
+      return label(to.fields, 'fieldId', id);
+    const relation = to.relations?.find((r) => r.relationId === id);
+    const linked = (relation?.targetEntity as Json | undefined)?.targetId;
+    return typeof linked === 'string'
+      ? label(to.entities, 'entityId', linked)
+      : id;
+  };
+  for (const fill of to.lineFills ?? []) {
+    if ((from.lineFills ?? []).some((f) => f.id === fill.id)) continue;
+    const target = String(fill.targetEntity);
+    const link = to.relations?.find((r) => r.relationId === fill.sourceLink);
+    const source = String((link?.targetEntity as Json | undefined)?.targetId);
+    const machine = to.stateMachines?.find(
+      (m) => (m.entity as Json).targetId === target,
+    );
+    const scale = fill.scale as Json;
+    const map = fill.map as readonly Json[];
+    out.push(
+      ...lineFillSentences({
+        recordLabel: label(to.entities, 'entityId', target),
+        sourceLabel: label(to.entities, 'entityId', source),
+        quantityLabel: label(
+          to.fields,
+          'fieldId',
+          String(scale.targetQuantityField),
+        ),
+        batchLabel:
+          typeof scale.sourceBatchField === 'string'
+            ? label(to.fields, 'fieldId', scale.sourceBatchField)
+            : null,
+        multiplied: map.filter((p) => p.scaled).map((p) => named(String(p.to))),
+        copied: map.filter((p) => !p.scaled).map((p) => named(String(p.to))),
+        stateLabels: (fill.allowedStates as readonly string[]).map((s) =>
+          label(machine?.states as Json[] | undefined, 'stateId', s),
+        ),
+      }),
+    );
+  }
+  return out;
 }

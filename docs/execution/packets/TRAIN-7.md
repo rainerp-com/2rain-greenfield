@@ -1,7 +1,7 @@
 # TRAIN-7 - integration train: 12 Critical packets on TRAIN-4 (ME-2a dropped), draft PR #276
 
-Status: BUILT at full CI green (run 48844789712)
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48844789712
+Status: BUILT at full CI green (run 48923562148)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48923562148
 
 Branch `packet/TRAIN-7` cut from `origin/packet/TRAIN-4` `de3df6755` (PR #273, lands after TRAIN-5 #274). Each member a
 two-parent `git merge --no-ff` at its tip, dependency order (BILL-CLAIM-DESIGN before BC-0; ME-3a before INV-BOOKS-RECEIVE).
@@ -70,3 +70,11 @@ orchestrator ruling read on its branch; owner ruling 2026-12-11: a Fable confirm
 - C collation for the snapshot, as instructed; an en_US regeneration (`e0f74904a`) reversed TRAIN-4's order and was corrected (`b559991f0`).
 - INV item 12 and ME-3a items 7-9: each guard is backed by a second refusal, so no one-line mutation posts; claims say so, no weaker control.
 - Never enqueued; main not pushed; no force push.
+
+## Re-merge after TRAIN-4/TRAIN-6
+- `git merge origin/main` (`8ea293e1b`: TRAIN-4, -5, -6) -> `78a704303` (two parents). Hand-merged keeping both sides: `build-eval-cases.ts` (declareDocumentMatch + FORMS-1/2 exceptions), `reachability-producers.ts` (train, then main), hygiene inventory, `package.json` (`regen-shared --after-merge origin/main`).
+- Renumber map: none. Main ends at 0141 and rung 110; 0142-0148 and rung 111 already follow. No SQL function replaced on both sides (main's range has no db/ change).
+- `5ffadcd61`: `ledger-dimensions` postgres-64 -> 81 (64 was 488 s with main's acct-doc-baseline, over 480; now 398; 81 390). Limit unchanged.
+- Local: typecheck, eslint, prettier, language-coverage PASS, regen-shared --check, record-ci-tier (queue ref) 0; test:unit 1952/1952; check:schema PASS (C, 148; snapshot unchanged).
+- PostgreSQL: dated-factors 12, schedule-store 21, schedule-inbox 14, ledger-dimensions 12, stock-books-receive 23, ledger-posting-coverage 17, document-tolerances 21, acct-doc-baseline 6, line-fill-member 1, migrations 10 (C; en_US 7/10 = snapshot order).
+- Full CI [48921527992](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48921527992) at `78a704303`: red (shard budget). [48923562148](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48923562148) at `5ffadcd61`: success (99, 1 skipped).

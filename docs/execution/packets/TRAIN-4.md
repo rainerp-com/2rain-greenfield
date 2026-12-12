@@ -1,7 +1,7 @@
 # TRAIN-4 - integration train: 6 packets (1 migration, 1 rung), stacked on TRAIN-3 (#272)
 
-Status: BUILT at full CI green (run 48725981881)
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48725981881
+Status: BUILT at full CI green (run 48881381292)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48881381292
 
 Branch `packet/TRAIN-4` cut from `origin/packet/TRAIN-3` `c3910fd26` (its own full run
 [48690968127](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48690968127) was still
@@ -146,3 +146,16 @@ review file on its branch (test and audit doc only; pre-tenant, nothing waits fo
 
 ## Landing note (2026-12-11)
 The secret-scan red (run 48720161576) was the all-refs gitleaks finding on INT-1b fixtures; fixed by merging TRAIN-3 tip (24e63164d, fingerprints). Full CI at 24e63164d: run 48725981881 green. BOOKING-SLOT-UI-3 and SIGN-SLOT-S3 ride on a Fable confirm, which the owner accepted for Critical packets on 2026-12-11 ("Yes, Fable counts").
+
+## Re-merge after TRAIN-5
+- `git merge origin/main` (`c35d21aa7`, TRAIN-5 #274) into the train: `e58d25b8d` (two parents, no rebase/squash).
+- Conflicts, all hand-merged unions keeping both sides: `customize-screen.ts` (two hunks), `render.ts`
+  (booking-states sentences and BOM-1 line-fill sentences, each loop with its own `lines.push`), `targets.ts`
+  (two hunks), `customization-service.ts`, `build-eval-cases.ts` (`addTimelineViewRevision` and
+  `declareLineFill` deferrals, each closed), `reachability-producers.ts`; `package.json` by `regen-shared`.
+- No renumber owed: main adds no migration or rung (0141 and `BOOKING_STATE_LIMIT_OPERATION_READER` 110 stay;
+  `renumber-rungs --check` clean). Snapshots unchanged; `check:schema` PASS on a C-collation cluster.
+- Local at `e58d25b8d`: typecheck, eslint, prettier, `regen-shared --check`, `check-record-ci-tier` (queue ref) green;
+  `test:unit` 1773/1773; PostgreSQL `booking-slot-ui-states` 6/6, `-set` 1/1, `line-fill` 1/1, `line-fill-member` 1/1,
+  `timeline-view-tenant-shared` 1/1, `customization-world` 3/3, `customization-label-upgrade` 1/1.
+- Full CI (workflow_dispatch, tier full) at `e58d25b8d`: [48881381292](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48881381292) green.

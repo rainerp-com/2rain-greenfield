@@ -56,6 +56,7 @@ import {
 } from './open-item-role.js';
 import { BindRatePlanSchema, recordBindingIds } from './billing-binding.js';
 import { DeclareLineStockSchema, recordLineStockIds } from './line-stock.js';
+import { DeclareLineFillSchema, recordLineFillIds } from './line-fill.js';
 import { TimeClockRulesPatch, TimeEntriesPatch } from './time-clock.js';
 import { WorkLogPatch } from './work-log.js';
 import { GuardMovePatch } from './guard-move.js';
@@ -587,6 +588,8 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   // BILLING-BINDINGS 1a: usually rides with addRatePlanVersion.
   BindRatePlanSchema,
   DeclareLineStockSchema,
+  // BOM-1: fill lines from a linked record.
+  DeclareLineFillSchema,
   // TIME-CLOCK slice 1: a time block and the business's time rules.
   TimeEntriesPatch,
   TimeClockRulesPatch,
@@ -823,6 +826,7 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addRatePlanVersion',
   'bindRatePlan',
   'declareLineStock',
+  'declareLineFill',
   'addTimeEntries',
   'setTimeClockRules',
   'addWorkLog',
@@ -1003,14 +1007,16 @@ export function preparePatchForRecording(
         ? (recordBindingIds(member) as T)
         : member.kind === 'declareLineStock'
           ? (recordLineStockIds(member) as T)
-          : member.kind === 'declareDocumentGeneration'
-            ? (recordGenerationIds(member) as T)
-            : member.kind === 'addField'
-              ? { ...member, screens: 'record' as const }
-              : member.kind === 'addRecordType' &&
-                  member.companyOwnership === 'entityOwned'
-                ? { ...member, companyAccessIndex: COMPANY_ACCESS_INDEX }
-                : member;
+          : member.kind === 'declareLineFill'
+            ? (recordLineFillIds(member) as T)
+            : member.kind === 'declareDocumentGeneration'
+              ? (recordGenerationIds(member) as T)
+              : member.kind === 'addField'
+                ? { ...member, screens: 'record' as const }
+                : member.kind === 'addRecordType' &&
+                    member.companyOwnership === 'entityOwned'
+                  ? { ...member, companyAccessIndex: COMPANY_ACCESS_INDEX }
+                  : member;
   return patch.kind === 'changeSet'
     ? { ...patch, patches: patch.patches.map(bindNewMember) }
     : bindNewMember(patch);

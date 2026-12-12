@@ -6,3 +6,4 @@ export * from './location/index.js';
 export * from './party/index.js';
 export * from './platform/index.js';
 export * from './purchasing/index.js';
+export * from './schedules/spread.js';

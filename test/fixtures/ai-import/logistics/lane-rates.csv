@@ -1,0 +1,7 @@
+Origin;Destination;Equipment;Rate per km;Minimum
+Brackenford;Ostley;Dry van;2,15;450,00
+Brackenford;Tarnmouth;Dry van;2,05;1.250,00
+Ostley;Wexham;Reefer;2,60;520,00
+Wexham;Brackenford;Flatdeck;2,35;600,00
+Tarnmouth;Ostley;Flatdeck;2,40;1.100,00
+Holloway Cross;Wexham;Dry van;2,10;480,00
