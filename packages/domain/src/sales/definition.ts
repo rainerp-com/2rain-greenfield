@@ -1,3 +1,5 @@
+import { bindCatalogPricing } from '../catalog/price-source.js';
+
 const version = 'v6' as const;
 const normalizationProfileVersion = 'northstar.normalization/v6' as const;
 
@@ -214,116 +216,35 @@ type SalesIds = ReturnType<typeof ids>;
 
 export const SALES_IDS = Object.freeze(ids(SALES_NAMESPACE));
 
-/** One source declaration for both the document preview and the stored resolution. */
 export function salesPriceSources(namespace: string) {
-  const id = (kind: string, local: string) => `${namespace}:${kind}.${local}`;
-  const local = 'sales_order';
-  const priceInCurrency = {
-    headerFieldId: id('field', `${local}_currency`),
-    cases: (['cad', 'usd', 'eur'] as const).map((code) => ({
-      value: code.toUpperCase(),
-      sourceFieldId: id('field', `item_price_${code}`),
-    })),
-  };
-  // Price lists (SALES-EXTRAS): the customer's active lists in the order's
-  // currency, highest priority first; in each, the item's price for the
-  // largest quantity break at or below the line's quantity. With none, the
-  // item's own price in the order's currency applies.
-  const priceLists = (pick?: 'table', constrainStoredCodes = false) => ({
-    tables: {
-      queryId: id('query', 'price_list_list'),
-      assignment: {
-        queryId: id('query', 'price_list_assignment_list'),
-        relationId: id('relation', 'price_list_assignment_price_list'),
-        fieldId: id('field', 'price_list_assignment_party_id'),
-        headerFieldId: id('field', `${local}_customer_party_id`),
-      },
-      match: [
-        {
-          fieldId: id('field', 'price_list_currency'),
-          ...(constrainStoredCodes
-            ? { allowedValues: priceInCurrency.cases.map((c) => c.value) }
-            : {}),
-          headerFieldId: id('field', `${local}_currency`),
-        },
-        {
-          fieldId: id('field', 'price_list_status'),
-          value: id('option', 'price_list_status_active'),
-        },
-      ],
-      rankFieldId: id('field', 'price_list_priority'),
-      // A picked list is named by its code.
-      ...(pick
-        ? {
-            getQueryId: id('query', 'price_list_get'),
-            labelFieldId: id('field', 'price_list_code'),
-          }
-        : {}),
+  const {
+    entityIds,
+    fieldIds: { salesOrder: header, salesOrderLine: line },
+    relationIds,
+  } = ids(namespace);
+  return bindCatalogPricing(namespace, {
+    header: {
+      party: header.customerPartyId,
+      currency: header.currency,
+      date: header.orderDate,
+      frozenDate: header.pricingDate,
     },
-    rows: {
-      queryId: id('query', 'price_list_entry_list'),
-      relationId: id('relation', 'price_list_entry_price_list'),
-      referenceFieldId: id('field', 'price_list_entry_item_id'),
-      minimumFieldId: id('field', 'price_list_entry_minimum_quantity'),
-      quantityFieldId: id('field', `${local}_line_ordered_quantity`),
-      valueFieldId: id('field', 'price_list_entry_unit_price'),
+    line: {
+      ...line,
+      entityId: entityIds.salesOrderLine,
+      parentRelationId: relationIds.salesOrderLineOrder,
+      item: line.itemId,
+      quantity: line.orderedQuantity,
     },
-    ...(pick ? { pick } : {}),
+    overridePermissionId: `${namespace}:permission.price_override`,
   });
-  return { priceInCurrency, priceLists };
 }
 
 export function salesResolvedValues(
   namespace: string,
   company: { entityId: string; restrictFallbackFieldId: string },
 ) {
-  const { priceInCurrency, priceLists } = salesPriceSources(namespace);
-  const {
-    entityIds,
-    fieldIds: { salesOrderLine: line },
-    relationIds,
-  } = ids(namespace);
-  return [
-    {
-      schemaVersion: version,
-      entityId: entityIds.salesOrderLine,
-      fieldId: line.unitPrice,
-      parentRelationId: relationIds.salesOrderLineOrder,
-      referenceFieldId: line.itemId,
-      referenceQueryId: `${namespace}:query.item_get`,
-      sourceByHeader: priceInCurrency,
-      tiers: priceLists(undefined, true),
-      selectionPolicy: {
-        headerDateFieldId: `${namespace}:field.sales_order_order_date`,
-        sourceRevisionFieldId: line.priceSourceRevision,
-        frozenDateFieldId: `${namespace}:field.sales_order_pricing_date`,
-        rowRange: {
-          fromFieldId: `${namespace}:field.price_list_entry_valid_from`,
-          toFieldId: `${namespace}:field.price_list_entry_valid_to`,
-        },
-        assignmentRange: {
-          fromFieldId: `${namespace}:field.price_list_assignment_valid_from`,
-          toFieldId: `${namespace}:field.price_list_assignment_valid_to`,
-        },
-        companyEntityId: company.entityId,
-        restrictFallbackFieldId: company.restrictFallbackFieldId,
-        overridePermissionId: `${namespace}:permission.price_override`,
-        maximumReductionPercent: 0,
-        refusals: {
-          overlap: 'PRICE_ROW_OVERLAP',
-          ambiguous: 'PRICE_ROW_AMBIGUOUS',
-          belowFloor: 'PRICE_BELOW_FLOOR',
-          unresolved: 'PRICE_UNRESOLVED',
-        },
-      },
-      basisFieldId: line.priceBasis,
-      sourceRowFieldId: line.priceSourceRowId,
-      actorFieldId: line.priceOverrideActor,
-      referenceValueFieldId: line.listPrice,
-      tableFieldId: line.priceListId,
-      basis: { ranked: 'list', fallback: 'item', override: 'override' },
-    },
-  ];
+  return [salesPriceSources(namespace).resolvedValue(company)];
 }
 
 /** Sales order entry plus the fulfillment documents and read-model carriers. */
@@ -887,14 +808,7 @@ export function salesModuleDefinition(
       version: '1.0.0',
     },
     permissions: [
-      {
-        action: 'update',
-        kind: 'permissionDefinition',
-        label: 'Override price',
-        permissionId: `${namespace}:permission.price_override`,
-        resource: reference('entityReference', entityIds.salesOrderLine),
-        schemaVersion: version,
-      },
+      salesPriceSources(namespace).overridePermission,
       ...entities.flatMap(([local, , entityId]) =>
         permissions(definitionIds, local, entityId).filter(
           (permission) =>
