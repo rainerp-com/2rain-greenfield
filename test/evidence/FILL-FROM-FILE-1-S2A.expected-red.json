@@ -478,7 +478,7 @@
     {
       "name": "sheet-read-only-check",
       "claim": "Only a read stage may hold a CSV or XLSX file, so a spreadsheet can never be staged, claimed or published as an attachment.",
-      "file": "db/migrations/0139_form_fill_read_spreadsheets.sql",
+      "file": "db/migrations/0154_form_fill_read_spreadsheets.sql",
       "original": "    OR (stage_kind = 'read' AND content_type IN (",
       "replacement": "    OR (content_type IN (",
       "test": {
