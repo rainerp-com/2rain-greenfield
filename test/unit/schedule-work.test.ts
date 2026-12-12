@@ -411,9 +411,12 @@ test('the backlog after a claimed occurrence is every date due by the decision, 
     recurrence: rule,
     occurrenceKey: '2027-01-01',
     dueAt: new Date('2027-01-01T13:00:00Z'),
-    decidedAt: new Date('2027-01-04T13:00:00Z'),
   };
-  const answer = scheduleCatchUp(recurrence, claimed, toronto);
+  const answer = scheduleCatchUp(
+    recurrence,
+    { ...claimed, decidedAt: new Date('2027-01-04T13:00:00Z') },
+    toronto,
+  );
   assert.deepEqual(
     answer.missed?.map((o) => o.key),
     ['2027-01-02', '2027-01-03', '2027-01-04'],
@@ -421,11 +424,7 @@ test('the backlog after a claimed occurrence is every date due by the decision, 
   assert.equal(answer.notListed, 0);
   assert.equal(answer.next?.key, '2027-01-05');
   // Decided at the claimed instant itself: no backlog (SCHED-2a's behaviour).
-  const plain = scheduleCatchUp(
-    recurrence,
-    { ...claimed, decidedAt: undefined },
-    toronto,
-  );
+  const plain = scheduleCatchUp(recurrence, claimed, toronto);
   assert.deepEqual([plain.missed, plain.next?.key], [[], '2027-01-02']);
 });
 

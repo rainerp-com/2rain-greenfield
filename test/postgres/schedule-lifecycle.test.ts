@@ -391,9 +391,10 @@ test('latest only: seven missed runs fire once, the latest; the others are skipp
   const all = await w.occurrences(id);
   assert.deepEqual(
     all.map((o) => [o.occurrence_key, o.state, o.skip_reason]),
-    [7, 6, 5, 4, 3, 2]
-      .map((d) => [daysAgo(d), 'skipped', 'superseded'])
-      .concat([[latest, 'done', null]]),
+    [
+      ...[7, 6, 5, 4, 3, 2].map((d) => [daysAgo(d), 'skipped', 'superseded']),
+      [latest, 'done', null],
+    ],
   );
   assert.deepEqual(
     scheduleMissedWords(
