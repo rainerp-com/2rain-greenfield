@@ -6,12 +6,18 @@ Judge coverage by what an owner or the AI can assemble through Customize. Count 
 shipped engine, a compiled example and an owner-built workflow separately. Keep
 the current architecture. No new industry-specific screens. Messaging is parked.
 
-**In review — [PRICE-SOURCE-1](packets/PRICE-SOURCE-1.md) (gap 1).** One internal
-price declaration serves Sales and a compiled service visit example. Sales
-release bytes stayed unchanged. Three independent controls catch a wrong preview,
-misplaced price evidence and an unauthorized override.
-The next boundary is owner-visible binding of customer and item links
-without a free-text ID or a grant supplied by the drafter.
+**Pricing foundation merged at [72215e4cc](https://github.com/rainerp-com/2rain-greenfield/pull/281).**
+Sales and a compiled service example share one declaration. Sales release bytes stayed unchanged.
+[PRICE-SOURCE-2](https://github.com/rainerp-com/2rain-greenfield/tree/packet/PRICE-SOURCE-2)
+is testing two owner-built document types, active-customer enforcement and protection against
+price overrides. Signed-in field preview, Location conversion and scheduler changes remain on
+branches. A preview does not publish anything.
+
+**Active integration — [TRAIN-10](packets/TRAIN-10.md).** After TRAIN-8 and PRICE-SOURCE-1,
+resolve accounting and delegated authority before TRAIN-9. Test a Close and Reopen with
+independent grants for the person and the AI. Keep the combined issue and application screen
+pending until it presents the target in the approved review. The owner asked the orchestrator
+to arrange Astra reviews directly and continue work across independent areas.
 
 | Gap | Reuse and next dependency | What proves the gap is closed |
 |---|---|---|
@@ -24,7 +30,7 @@ without a free-text ID or a grant supplied by the drafter.
 | 7. Extend and replace supplied types | PKG-CHAIN-1 proves shared Location expansion. Follow with an enforced dependency boundary and unambiguous binding instances before copying transactional records. | An owner extends lines and relationships, copies a type, upgrades the original and can reverse a historical transaction. |
 
 **Integration order.** TRAIN-8 merged as 7e2e4c574. Next reconcile TRAIN-10,
-then TRAIN-9, in that order for migration numbering. Bring the price proof in without a new schema change. Treat work on
+then TRAIN-9, in that order for migration numbering. Treat work on
 branches as pending until tested on the integrated tree. The signed-in Builder
 preview needs permission, passkey and no-write evidence before it counts as usable.
 The November and September entries below are background for this queue.

@@ -11,9 +11,24 @@ tip, dependency order. Landing order TRAIN-5 -> TRAIN-4 -> TRAIN-6 -> TRAIN-7 ->
 
 The prior full run above covers the original six members. Follow PR #278 for the new integrated run.
 TRAIN-8 occupies 0149–0152 and reader 112. Its four migrations replace none of the functions cut below.
-Close boundaries in the reversal fixture use the audited setter. The ordinary demo role excludes
+Reversal tests use the owner fixture for setup. Production moves require an audit row. The ordinary demo role excludes
 AI employee management while the manager retains it. Release changes add the reversal date to the draft,
 four selections and the posting role. Page fixtures differ only in release hashes.
+
+### Corrections from the combined checks
+
+- Astra found permission checks that covered the employee and missed the person requesting a ledger action.
+  Migration 0157 routes journal reads and other ledger grants through the same company check.
+  Tests deny direct and delegated Close and Reopen, verify no boundary or audit change, then restore
+  the permission and check a single audited move. Reject malformed company and employee admin scopes.
+- The close test now exercises real due, held and posted reversals. The opening probe uses the
+  cutover date. The combined posting fixture sets its test date through the owner helper.
+- A composed database job ran 29m07s against its 30-minute limit. Move line rows to the existing
+  relation-install job. Both jobs must provide executed-file evidence and no timeout changed.
+- Run 49020493529 failed on a comment in the schema snapshot, a stale mutation target and the
+  earlier fixtures. Regenerated the schema, retargeted the checks and replayed all eight application
+  releases. Tests for the ledger permissions and company scope passed in runs 49023382677 and
+  49023387348. The opening probe failed in those runs before the date correction.
 
 ## Packets
 | Packet | Tip | Train merge | Integrator items done |
