@@ -449,13 +449,17 @@ test('owner line progress compiles quantity, returns and later corrections from 
     const text = preview(baseApp(), result.authored);
     assert.ok(
       text.includes(
-        'counts against ' + names.receive + ' minus ' + names.giveBack,
+        'counts against the net quantity from “' +
+          names.receive +
+          '” minus “' +
+          names.giveBack +
+          '”',
       ),
       'missing return deduction from owner preview',
     );
     assert.ok(
       preview(before.authored, result.authored).includes(
-        'gives quantity back to ' + names.bill,
+        'reduces the quantity counted by “' + names.bill + '”',
       ),
       'missing credit from owner preview',
     );
@@ -585,4 +589,56 @@ test('owner line progress names the actual actions even when two labels have the
     action.progress[direction] = '発送';
     assert.equal(configure([change]).status, 'applied');
   }
+});
+
+test('owner line progress distinguishes a stored field and a record type with the same name', () => {
+  const preview = (stored: boolean) => {
+    const members = ownerChain()[0]!.patches.slice(0, 10);
+    const source = members[1]!,
+      action = members[9]!;
+    assert.ok(
+      'fields' in source &&
+        source.fields &&
+        'progress' in action &&
+        action.progress,
+    );
+    const extra = {
+      label: 'Shipment',
+      type: 'decimal',
+      scale: 2,
+      required: true,
+    };
+    source.fields.push(extra);
+    if (stored)
+      action.progress.cap = {
+        kind: 'stored',
+        quantity: app('field', 'custom_customer_order_lines_shipment'),
+        unit: app('field', 'custom_customer_order_lines_unit'),
+      };
+    const result = configure([{ kind: 'changeSet', patches: members }]);
+    assert.ok(
+      result.status === 'applied',
+      JSON.stringify(result.status !== 'applied' && result),
+    );
+    const revision = normalizeApplicationPackage(result.authored);
+    assert.equal(bindProgress(revision).status, 'bound');
+    return renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from: normalizeApplicationPackage(baseApp()) as never,
+      to: revision as never,
+      storage: [],
+    });
+  };
+  const field = preview(true),
+    record = preview(false);
+  assert.notEqual(
+    field.renderedDigest,
+    record.renderedDigest,
+    'a stored quantity and a counted type had the same approval',
+  );
+  assert.ok(field.text.includes('the source field “Shipment”'), field.text);
+  assert.ok(
+    record.text.includes('the net quantity from “Shipment”'),
+    record.text,
+  );
 });

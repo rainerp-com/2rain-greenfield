@@ -567,17 +567,19 @@ export function renderReleaseDiff(input: {
             String(progressLinks.find((l) => l.id === id)?.targetHeaderType),
           ),
         )
+        .map((label) => '“' + label + '”')
         .join(' plus ');
     const amount =
       cap.kind === 'storedField'
-        ? fieldLabel(to, String(cap.fieldId))
-        : contributor(cap.linkIds as unknown[]) +
+        ? 'the source field “' + fieldLabel(to, String(cap.fieldId)) + '”'
+        : 'the net quantity from ' +
+          contributor(cap.linkIds as unknown[]) +
           (cap.reduceLinkIds
             ? ' minus ' + contributor(cap.reduceLinkIds as unknown[])
             : '');
     const rule =
       link.kind === 'reduce'
-        ? 'gives quantity back to ' +
+        ? 'reduces the quantity counted by ' +
           contributor(
             progressLinks
               .filter((l) => l.measureId === link.measureId && !l.kind)
