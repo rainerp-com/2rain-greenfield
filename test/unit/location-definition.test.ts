@@ -1,3 +1,14 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { canonicalize } from '../../packages/canonical-model/src/index.js';
+import {
+  applyCustomizationPatches,
+  customizationTargets,
+  parseCustomizationPatch,
+} from '../../packages/customization/src/index.js';
+import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
+import { applyFirstPartyChain } from '../../packages/domain/src/app/first-party-chain.js';
+import { firstPartyLocation } from '../../packages/domain/src/location/definition.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -409,4 +420,192 @@ test('LOCATIONS slice 2: the product mounts Location with an optional parent loc
       ],
     ],
   );
+});
+
+test('PKG-CHAIN-1 regenerates the released app byte for byte and preserves owner extensions', () => {
+  const file = readFileSync('apps/web/release/app.authored.json', 'utf8');
+  const prior = JSON.parse(file) as Parameters<typeof customizationTargets>[0];
+  const built = composedApplicationDefinition() as Parameters<
+    typeof customizationTargets
+  >[0];
+  assert.equal(
+    JSON.stringify(built) + '\n' === file,
+    true,
+    'composed authored bytes changed',
+  );
+  assert.deepEqual(customizationTargets(built), customizationTargets(prior));
+  const extend = (base: Record<string, unknown>) =>
+    applyCustomizationPatches(base, [
+      {
+        kind: 'addField',
+        entity: 'northstar.app:entity.location',
+        field: { label: 'Receiving note', type: 'text' },
+      },
+    ]);
+  const current = extend(built);
+  assert.equal(current.status, 'applied');
+  assert.deepEqual(current, extend(prior));
+
+  // The two extensions above run the same Customize code. Pin the original
+  // Location in isolation, so an unrelated application change can never move
+  // this comparison. All three values come from the old generators at 9d51dad6e.
+  const digest = (value: unknown) =>
+    createHash('sha256').update(canonicalize(value)).digest('hex');
+  assert.equal(
+    digest(locationModuleDefinition()),
+    'b5902102e8b69f8458a13e6c8c0bc9efa30bf3631feae59baa2ed040f2744034',
+  );
+  const product = locationModuleDefinition('northstar.app', {
+    hierarchy: true,
+    inventoryStatus: true,
+  });
+  assert.equal(
+    digest(product),
+    'bd6a3ae8be8622a8b00c33dbb106e2767fcf5cc0e706e5075fdd8bdd778fe2b3',
+    'the published Location definition changed',
+  );
+  const extended = extend(product);
+  assert.equal(extended.status, 'applied');
+  assert.equal(
+    digest(extended.authored),
+    '9cc8249d8b136ec94d38078c89c3e2410e5d2b43fe5d328207ba063fe627075c',
+    'the historical Location extension changed',
+  );
+});
+
+test('PKG-CHAIN-1 source members share owner syntax and cannot claim tenant ids', () => {
+  const ns = LOCATION_IDS.namespace;
+  const source = firstPartyLocation(ns, {
+    inventoryStatus: true,
+    hierarchy: true,
+  });
+  for (const step of source.members) {
+    assert.equal(parseCustomizationPatch(step).status, 'parsed');
+    for (const extra of [
+      { provenance: 'firstParty' },
+      { origin: 'firstParty' },
+      { placement: source.placement },
+    ])
+      assert.equal(
+        parseCustomizationPatch({ ...step, ...extra }).status,
+        'invalid',
+      );
+  }
+  const [record, ...rest] = source.members;
+  assert.throws(
+    () =>
+      applyFirstPartyChain(ns, {
+        ...source,
+        members: [
+          record,
+          ...rest.filter(
+            (step) =>
+              step.kind !== 'addField' || step.field.label !== 'Status reason',
+          ),
+        ],
+      }),
+    /Published field count/,
+  );
+  const placement = [...source.placement];
+  const type = placement[2]!;
+  placement[2] = {
+    ...type,
+    optionIds: [ns + ':option.custom_warehouse', ...type.optionIds!.slice(1)],
+  };
+  assert.throws(
+    () => applyFirstPartyChain(ns, { ...source, placement }),
+    /FIRST_PARTY_NAMESPACE/,
+    'a package minted a tenant option',
+  );
+  assert.throws(
+    () => applyFirstPartyChain(ns, { ...source, local: 'custom_location' }),
+    /FIRST_PARTY_NAMESPACE/,
+  );
+  for (const fieldId of [
+    ns + ':field.custom_code',
+    'another.app:field.location_code',
+    ns + ':field.location_!',
+  ]) {
+    assert.throws(
+      () =>
+        applyFirstPartyChain(ns, {
+          ...source,
+          placement: [{ fieldId }, ...source.placement.slice(1)],
+        }),
+      /FIRST_PARTY_NAMESPACE/,
+    );
+  }
+  assert.throws(
+    () =>
+      applyFirstPartyChain(ns, {
+        ...source,
+        placement: [
+          source.placement[0]!,
+          source.placement[0]!,
+          ...source.placement.slice(2),
+        ],
+      }),
+    /Duplicate package id/,
+  );
+  const changed = applyFirstPartyChain(ns, {
+    ...source,
+    members: [
+      record,
+      ...rest.map((step) =>
+        step.kind === 'addField' && step.field.label === 'Status reason'
+          ? {
+              ...step,
+              field: { ...step.field, label: 'Reason for this change' },
+            }
+          : step,
+      ),
+    ],
+  });
+  assert.equal(
+    changed.fields.find((f) => f.fieldId === LOCATION_IDS.fieldIds.statusReason)
+      ?.label,
+    'Reason for this change',
+  );
+});
+
+test('PKG-CHAIN-1 the same record member can be authored by an owner only in the custom namespace', () => {
+  const base = composedApplicationDefinition();
+  const [member] = firstPartyLocation('northstar.app', {}).members;
+  const record = { ...member, label: 'Depot' };
+  assert.equal(
+    parseCustomizationPatch({
+      ...record,
+      entityId: 'northstar.app:entity.location',
+    }).status,
+    'invalid',
+    'a record specified a reserved entity id',
+  );
+  const result = applyCustomizationPatches(base, [record]);
+  assert.equal(result.status, 'applied');
+  const entityId = 'northstar.app:entity.custom_depot';
+  const fields = (
+    result.authored.fields as Array<{
+      fieldId: string;
+      entity: { targetId: string };
+      label: string;
+    }>
+  ).filter((f) => f.entity.targetId === entityId);
+  assert.deepEqual(
+    fields.map((f) => f.label),
+    member.fields.map((f) => f.label),
+  );
+  assert.ok(
+    fields.every((f) =>
+      f.fieldId.startsWith('northstar.app:field.custom_depot_'),
+    ),
+  );
+  const unauthorized = applyCustomizationPatches(result.authored, [
+    {
+      kind: 'addLink',
+      entity: 'northstar.app:entity.location',
+      target: entityId,
+      label: 'Parent',
+    },
+  ]);
+  assert.notEqual(unauthorized.status, 'applied');
 });
