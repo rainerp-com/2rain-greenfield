@@ -1,7 +1,7 @@
 # CLOSE-1 — close and reopen the books per company, checked under the books lock and audited per move
 
 Status: AMENDED (fix round done; full CI rides a train)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48907526544
 Critical (migration `0152_ledger_books_close.sql`, provisional, renumbered at merge). Design `docs/design-notes/GL-CLOSE-FX.md`
 §6 with design-read amendments 1-6 and ACCOUNTING-STATUS amendments 5, 9, 10. Branch `packet/CLOSE-1` from
 `origin/packet/TRAIN-3` `5ea65f0fd`, `origin/main` merged at `c42d0f106`. `ledger_write_entry` is not edited. Stops: none.

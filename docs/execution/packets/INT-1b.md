@@ -1,7 +1,7 @@
 # INT-1b — connection secrets, the one connector transport, a recorded-response harness and the fetch-site test
 
 Status: AMENDED (fix round 2 done; full CI rides a train)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48907526544
 
 No migration, no rung, no AGENTS §4 pathspec touched; Critical by charter (secrets, egress). Stops: none.
 Base `origin/packet/TRAIN-3` `5ea65f0f`. Design: `docs/design-notes/INTEGRATIONS.md` §3.2, §3.7, §8 and the design read

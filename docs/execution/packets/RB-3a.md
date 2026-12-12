@@ -1,7 +1,7 @@
 # RB-3a · One report authorization for every caller, field permissions for every offered field, reports never write
 
 Status: AMENDED (fix round done; full CI rides a train)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48907526544
 Branch `packet/RB-3a` from `origin/packet/TRAIN-3` `5ea65f0fd`; main `c42d0f10` merged in at the fix round. Design: `docs/design-notes/REPORT-BUILDER.md` (on `packet/REPORT-BUILDER-DESIGN`), design read amendments 7, 8 and 22 and the orchestrator ruling. No migration, no rung, no Critical path in the §4 pathspecs; authorization code (`semantic-query-gateway.ts`, `report-authorization.ts`) and policy bindings (`serving-gateways.ts`) are permission code, so a Critical read is owed. Stops: none.
 
 ## Claims

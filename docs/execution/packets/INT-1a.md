@@ -1,7 +1,7 @@
 # INT-1a — The connection block's storage: one company's connections, links, work items, inbox, runs and subscriptions behind a tenant and company wall
 
 Status: AMENDED (fix round 2 done; full CI rides a train)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48907526544
 
 Tier Critical (`db/migrations/**`, RLS and grants). Branch `packet/INT-1a` from `origin/packet/TRAIN-3` `5ea65f0f`. Design: `docs/design-notes/INTEGRATIONS.md` §3, §5, §6 and its design read (`docs/execution/reviews/INTEGRATIONS-DESIGN-design-read.md`, amendments 1-7 and the orchestrator ruling) on `origin/packet/INTEGRATIONS-DESIGN`. Migrations **0141** (connection core) and **0142** (TRAIN-8: 0150 and 0151) (mapping storage, D2/D3, its own file so it can be withheld). PostgreSQL shard **postgres-77**, new file `test/postgres/connection-core.test.ts` (estimate 40 s; 5 s locally, two servers). No reader rung. No stop. Fix rounds: `docs/execution/reviews/INT-1a-review.md` (ten findings) and `INT-1a-confirm.md` (round 2: items 1, 6, 7; 4 and 5 filed for INT-2), orchestrator rulings 2026-12-11.
 
