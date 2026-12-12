@@ -446,13 +446,30 @@ test('PKG-CHAIN-1 regenerates the released app byte for byte and preserves owner
   assert.equal(current.status, 'applied');
   assert.deepEqual(current, extend(prior));
 
-  // Independent oracle for the standalone fixture, which the app does not mount.
-  // Measured from the original definition before extraction at 9d51dad6e.
+  // The two extensions above run the same Customize code. Pin the original
+  // Location in isolation, so an unrelated application change can never move
+  // this comparison. All three values come from the old generators at 9d51dad6e.
+  const digest = (value: unknown) =>
+    createHash('sha256').update(canonicalize(value)).digest('hex');
   assert.equal(
-    createHash('sha256')
-      .update(canonicalize(locationModuleDefinition()))
-      .digest('hex'),
+    digest(locationModuleDefinition()),
     'b5902102e8b69f8458a13e6c8c0bc9efa30bf3631feae59baa2ed040f2744034',
+  );
+  const product = locationModuleDefinition('northstar.app', {
+    hierarchy: true,
+    inventoryStatus: true,
+  });
+  assert.equal(
+    digest(product),
+    'bd6a3ae8be8622a8b00c33dbb106e2767fcf5cc0e706e5075fdd8bdd778fe2b3',
+    'the published Location definition changed',
+  );
+  const extended = extend(product);
+  assert.equal(extended.status, 'applied');
+  assert.equal(
+    digest(extended.authored),
+    '9cc8249d8b136ec94d38078c89c3e2410e5d2b43fe5d328207ba063fe627075c',
+    'the historical Location extension changed',
   );
 });
 
