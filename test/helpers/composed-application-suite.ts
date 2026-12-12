@@ -359,7 +359,11 @@ export async function assertRealProductDefinition(
     // prices and its customers (list, detail, form each), and its Counter
     // sales worklist (INTEGRATION, decision I-M8(a)); LOOP-1 the Today
     // launcher; DOCUMENT-POSTING Books' journal draft and its lines (six).
-    assert.equal(surfaces.length, 122);
+    // BUILDER-PREVIEW-1 adds one contextual preview to Location.
+    assert.equal(surfaces.length, 123);
+    assert.ok(
+      surfaces.includes('northstar.app:surface.location_detail_preview'),
+    );
     assert.ok(surfaces.includes('northstar.app:surface.counter_sale_list'));
     assert.ok(surfaces.includes('northstar.app:surface.item_alias_list'));
     assert.ok(surfaces.includes('northstar.app:surface.inventory_warehouse'));
