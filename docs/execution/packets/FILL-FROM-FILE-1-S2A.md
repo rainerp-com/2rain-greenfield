@@ -1,11 +1,11 @@
 # FILL-FROM-FILE-1-S2A — "Fill from file" reads CSV and Excel by code: one parser, one FileTable, cells copied exactly
 
 Status: BUILT (gates green locally; full CI rides a train)
-CI tier: full (pending)
+CI tier: pending full
 
 Tier Critical (`db/migrations/**`, `.github/` shard line). Base `origin/packet/FILL-FROM-FILE-1-S1` `3ca361045` (unmoved at the
 final push); branch `packet/FILL-FROM-FILE-1-S2A`. Design: `docs/design-notes/FILL-FROM-FILE.md` §4, §5, §8 (A14, A15, A19, A20).
-One migration, **0139** provisional (the train renumbers). Shard **78** (own; 77 holds form-fill at 330 s). Stops: none.
+One migration, **0154** (was 0139; after S1's 0153). Shard **89** (was 78; 78 stays reserved, S1 is 88). Stops: none.
 
 **For the owner:** the **Fill from file** button now also takes a CSV or an Excel workbook (.xlsx). The app reads the sheet
 itself (the AI never does the arithmetic or copies digits): the AI only says which cell holds which field, and the app copies
@@ -29,7 +29,7 @@ files and CSVs that are not UTF-8 are refused with a sentence that names the rea
    cells keep the top-left only; hidden sheets, rows and columns are skipped and listed.
 6. C7: with a spreadsheet the schema gains `cell`; the model names `<sheet>!<cell>`; `admitCell` copies that cell's value in the
    field's own spelling, drops anything without a readable visible cell, and flags (never rounds) excess decimals.
-7. A15: only a `read` stage may hold CSV/XLSX (0139 CHECK `document_stage_content_type`); blobs and `validateDocumentContent`
+7. A15: only a `read` stage may hold CSV/XLSX (0154 CHECK `document_stage_content_type`); blobs and `validateDocumentContent`
    stay PDF/JPEG/PNG. The model sees the tables as text (≤ 120,000 characters a fill; a cut sheet is named in a notice).
 8. Company and tenant: a stage from another company never fills this company's form (route scope check); another tenant or
    environment never reads the stage (`read_read_stage`'s binding).
@@ -55,13 +55,13 @@ No control: the tenant read (tenant, environment and fence each refuse, so no on
 
 ## Gates (local, Node 22, PostgreSQL 16 via the fake-docker recipe, C collation)
 - `pnpm typecheck`, `pnpm lint`, `pnpm format`: clean. `check:language-coverage`: PASS (4839 obligations).
-- `test/unit/form-fill-sheet.test.ts` 39/39 (~5 s); `test/unit/form-fill.test.ts` 13/13; `file-read-core` 4/4.
 - `test/postgres/form-fill-sheet.test.ts` 6/6 (5 subtests, 73 s locally; shard 78 estimate 200 s). S1's `form-fill.test.ts` rerun on this tip: 14/14 (149 s).
-- `pnpm test:unit` (unshallowed): 1467/1467 pass, 0 fail (567 s). Controls: 28/28 reproduced and restored at `75a517c59`.
-- `db/schema.snapshot.json` regenerated (one CHECK); fresh-tenant replay snapshot unchanged.
-- `node scripts/regen-shared.mjs`: not on this base (it landed on main after S1 branched); main's copy needs main's
-  live-target test helper, so it cannot run here. The derived lists were edited in their formats; the train's `--after-merge` run
-  regenerates them.
+- `test:unit` 1467/1467 (form-fill-sheet 39/39); controls 28/28 at `75a517c59`; snapshot regenerated (one CHECK), replay unchanged.
+- S1 train-drop merge (`fe72367d1`, `d4f869cd6`; no rebase): the S2A changes sit on S1's seam shape (accept list and status in
+  `renderFillButton`, `surface-composition.ts`; cells and sheet notices in the route; sheet/cell on the server-rendered mark).
+  `regen-shared --after-merge`: 0139 → 0154; snapshot regenerated under C (only 0154's CHECK). On `2609e7db8`: typecheck, eslint,
+  prettier clean; test:unit 1936/1936; seam 0; test:architecture 368/374 (S1's 6 sandbox reds); check:schema PASS (154);
+  PostgreSQL form-fill-sheet 6/6, form-fill 15/15; sheet-read-only-check, sheet-company-boundary, sheet-c7-end-to-end red.
 
 ## Test it yourself
 1. `node --import tsx --test test/unit/form-fill-sheet.test.ts` (39 tests, seconds): every refusal, every exactness rule.
