@@ -6,10 +6,11 @@ Judge coverage by what an owner or the AI can assemble through Customize. Count 
 shipped engine, a compiled example and an owner-built workflow separately. Keep
 the current architecture. No new industry-specific screens. Messaging is parked.
 
-**Active build — PRICE-SOURCE-1 (gap 1).** Use one price-source declaration for
-the current sales document and a second document with different identifiers.
-Preserve release bytes, date selection, company rules, price evidence and override
-authority. The next boundary is owner-visible binding of customer and item links
+**In review — [PRICE-SOURCE-1](packets/PRICE-SOURCE-1.md) (gap 1).** One internal
+price declaration serves Sales and a compiled service visit example. Sales
+release bytes stayed unchanged. Three independent controls catch a wrong preview,
+misplaced price evidence and an unauthorized override.
+The next boundary is owner-visible binding of customer and item links
 without a free-text ID or a grant supplied by the drafter.
 
 | Gap | Reuse and next dependency | What proves the gap is closed |

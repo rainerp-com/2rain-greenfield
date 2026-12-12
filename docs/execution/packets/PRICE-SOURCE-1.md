@@ -1,7 +1,7 @@
 # PRICE-SOURCE-1 — Reuse catalog pricing on another document
 
-Status: evidence_ready
-CI tier: pending full
+Status: BUILT at full CI green (run 48954813713)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48954813713
 
 Behavioral. No Critical path touched. No stops.
 
@@ -28,7 +28,8 @@ Behavioral. No Critical path touched. No stops.
 
 ## Gates
 
-- Local checks passed for generated authored bytes, app and demo releases, typecheck, focused lint, formatting, Sales and workspace unit tests, service PostgreSQL test and static expected-red validation. A search exclusion probe stopped the initial preview and evidence controls before their pricing assertions. The fixture now uses the existing searchable currency field type for the three-letter code. Repeat controls and integrated CI pending.
+- Local checks passed for generated authored bytes, app and demo releases, typecheck, focused lint, formatting, Sales and workspace unit tests, service PostgreSQL test and static expected-red validation. A search exclusion probe stopped the initial preview and evidence controls before their pricing assertions. The fixture now uses the existing searchable currency field type for the three-letter code. The last local permission control timed out after 300 seconds. No limit was changed.
+- [All three controls passed independently](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48957202349) on a2348d0a9. [Full CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/48954813713) passed on 61fb8bfe8, the same tree as a2348d0a9 on main 7e2e4c574. The review and merge queue remain separate.
 
 ## Test it yourself
 
