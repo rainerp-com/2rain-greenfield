@@ -191,6 +191,7 @@ interface CustomizationTargets {
   readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
   readonly workLogs?: ServiceTargets['workLogs'];
   readonly structures?: ServiceTargets['structures'];
+  readonly childLifecycles?: ServiceTargets['childLifecycles'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
   readonly timeClockRules?: ServiceTargets['timeClockRules'];
   readonly journalCostObjectTargets?: NonNullable<
@@ -594,6 +595,15 @@ export async function renderCustomizeScreen(
           'Lines can contain another list',
           structureForm(await loadTargets(), structure),
         );
+      const stageTotal = url.searchParams.get('stageTotal');
+      if (stageTotal) {
+        const offer = stageOffers(await loadTargets()).get(stageTotal);
+        return offer
+          ? page('Total by stage', stageTotalForm(offer))
+          : failure(
+              'This link is no longer available. Choose a linked record with stages.',
+            );
+      }
       const ratio = url.searchParams.get('ratio');
       if (ratio)
         return page(
@@ -898,6 +908,57 @@ export async function renderCustomizeScreen(
             ),
           );
         }
+        if (submission.kind === 'addStageTotal') {
+          const offer = stageOffers(await loadTargets()).get(
+            submission.relationId ?? '',
+          );
+          const label = (submission.label ?? '').trim();
+          const count = submission.measure === 'count';
+          const field = offer?.fields.find(
+            (f) => f.fieldId === submission.measure,
+          );
+          const stages = Object.keys(submission)
+            .filter((key) => key.startsWith('stage:'))
+            .map((key) => key.slice('stage:'.length));
+          if (
+            !offer ||
+            (!count && !field) ||
+            stages.some(
+              (stage) =>
+                !offer.stages.includes(stage) ||
+                submission['stage:' + stage] !== 'on',
+            )
+          )
+            return failure(
+              'The link, stages or field changed. Choose them again.',
+            );
+          if (!label || !stages.length || stages.length > 12)
+            return failure('Name the total and choose 1 to 12 stages.');
+          return drafted(
+            await service.draft(
+              {
+                kind: 'addDerivedValue',
+                schemaVersion: 'v6',
+                entity: offer.parent.entityId,
+                value: {
+                  kind: 'total',
+                  label,
+                  relationId: offer.relationId,
+                  stages,
+                  ...(field
+                    ? { operator: 'sum', aggregandFieldId: field.fieldId }
+                    : { operator: 'count' }),
+                },
+              },
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+            `<section class="panel" aria-label="Total preview"><p>${escapeHtml(
+              `“${label}” on ${offer.parent.label} ${field ? 'adds “' + field.label + '” from' : 'counts'} linked ${offer.child} records only in ${stages.map((stage) => '“' + stage + '”').join(' or ')}.`,
+            )}</p></section>`,
+          );
+        }
         // TIME-TOTALS-1: "Add a total" of the time clocked on a record type.
         if (submission.kind === 'addTimeTotal') {
           const offer = ((await loadTargets()).timeEntries ?? []).find(
@@ -908,6 +969,7 @@ export async function renderCustomizeScreen(
           const label = String(submission.label ?? '').trim();
           if (
             !offer ||
+            (!count && submission.measure !== 'hours') ||
             !label ||
             !Number.isInteger(places) ||
             places < 0 ||
@@ -935,6 +997,8 @@ export async function renderCustomizeScreen(
                 },
               },
               'visualBuilder',
+              undefined,
+              actor,
             ),
             `<section class="panel" aria-label="Total preview"><p>${escapeHtml(
               timeTotalSentence(offer.label, label, count, places),
@@ -1321,6 +1385,7 @@ function overviewGroups(
         extendRecordTypeForm(targets) +
         laterLinkForm(targets) +
         timeEntriesForm(targets) +
+        stageTotalPicker(targets) +
         timeTotalForm(targets) +
         workLogForm(targets) +
         guardMoveForms(targets) +
@@ -3856,6 +3921,98 @@ function timeEntriesForm(targets: CustomizationTargets): string {
   const open = (targets.timeEntries ?? []).filter((t) => t.change);
   if (!open.length) return '';
   return `<form method="post"><fieldset class="panel"><legend>Time entries</legend><p>Let people clock in and out on a record type you built: who worked, from when to when, and hours.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addTimeEntries"><label>Record type <select name="entityId">${open.map((t) => `<option value="${escapeHtml(t.entityId)}">${escapeHtml(t.label)}</option>`).join('')}</select></label><button>Add Time entries</button></fieldset></form>`;
+}
+
+interface StageOffer {
+  readonly relationId: string;
+  readonly child: string;
+  readonly parent: { readonly entityId: string; readonly label: string };
+  readonly link: string;
+  readonly stages: readonly string[];
+  readonly fields: readonly { fieldId: string; label: string }[];
+}
+
+// Current record lists provide direct, named links and their selectable
+// fields. Rebuild the same offers at submission, including the stages.
+function stageOffers(targets: CustomizationTargets): Map<string, StageOffer> {
+  const records = new Map(
+    targets.recordTypes
+      .filter((r) => r.tenantAuthored)
+      .map((r) => [r.entityId, r]),
+  );
+  const offers = new Map<string, StageOffer>();
+  for (const report of targets.reports ?? []) {
+    if (report.grain !== 'record') continue;
+    const child = records.get(report.sourceV2.entityId);
+    const stages = targets.childLifecycles?.find(
+      (l) => l.entityId === child?.entityId,
+    )?.stages;
+    if (!child || !stages?.length) continue;
+    const fields = report.fields.flatMap(({ operand, label }) =>
+      operand.type === 'decimal' && operand.presence === 'required'
+        ? [{ fieldId: operand.fieldId, label }]
+        : [],
+    );
+    for (const { link, label } of report.links) {
+      const relationId = link.via[0];
+      const parent = records.get(link.entityId);
+      if (
+        !parent ||
+        !relationId ||
+        link.via.length !== 1 ||
+        offers.has(relationId)
+      )
+        continue;
+      offers.set(relationId, {
+        relationId,
+        child: child.label,
+        parent,
+        link: label,
+        stages,
+        fields,
+      });
+    }
+  }
+  return offers;
+}
+
+function stageTotalPicker(targets: CustomizationTargets): string {
+  const options = [...stageOffers(targets).values()]
+    .map(
+      ({ relationId, child, parent, link }) =>
+        `<option value="${escapeHtml(relationId)}">${escapeHtml(child + ' → ' + parent.label + (link === parent.label ? '' : ' via ' + link))}</option>`,
+    )
+    .join('');
+  if (!options) return '';
+  return `<form method="get" data-customize-form="stageTotalPicker"><fieldset class="panel"><legend>Total by stage</legend>
+    <p>Count linked records or add up a field for selected stages.</p>
+    <input type="hidden" name="customize" value="">
+    <label>Linked records <select name="stageTotal" required>${options}</select></label>
+    <p><button class="primary-action">Set up total</button></p></fieldset></form>`;
+}
+
+function stageTotalForm(offer: StageOffer): string {
+  const options = offer.fields
+    .map(
+      ({ fieldId, label }) =>
+        `<option value="${escapeHtml(fieldId)}">Sum of ${escapeHtml(label)}</option>`,
+    )
+    .join('');
+  const boxes = offer.stages
+    .map(
+      (stage) =>
+        `<label><input type="checkbox" name="stage:${escapeHtml(stage)}"> ${escapeHtml(stage)}</label>`,
+    )
+    .join('');
+  return `${pageHeading('Total by stage')}<form method="post" data-customize-form="addStageTotal"><fieldset class="panel">
+    <legend>New total on ${escapeHtml(offer.parent.label)}</legend>
+    <input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addStageTotal">
+    <input type="hidden" name="relationId" value="${escapeHtml(offer.relationId)}">
+    <p>Include ${escapeHtml(offer.child)} records linked through ${escapeHtml(offer.link)}.</p>
+    <label>Name <input name="label" maxlength="80" required></label>
+    <label>Measure <select name="measure"><option value="count">Number of records</option>${options}</select></label>
+    <fieldset><legend>Only records in these stages</legend><p class="hint">Choose 1 to 12 stages.</p>${boxes}</fieldset>
+    <p><button class="primary-action">Draft this total</button></p></fieldset></form>${backLink()}`;
 }
 
 /**
