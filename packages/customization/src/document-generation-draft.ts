@@ -1,14 +1,17 @@
 import {
+  bindOpenItems,
+  isOpenItemIssue,
   docgenLineNumberFieldId,
   documentGenerationCopyProblem,
   documentGenerationCurrencyCopy,
   documentGenerationUnfilled,
   normalizeApplicationPackage,
+  VersionedNormalizedApplicationPackageSchema,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
 
-import { declareDocumentGeneration } from './apply/document-generation.js';
+import { generationChoiceProblem } from './apply/document-generation.js';
 import { isTenantId } from './apply/shared.js';
 import {
   DeclareDocumentGenerationSchema,
@@ -25,8 +28,7 @@ import { relationLabels } from './relation-labels.js';
  * built, the links on the new record that point back, the states the button
  * may be gated to, and for each field or link of the new record (and of a
  * line table) the fields or links it can be copied from on its own. A pair is
- * kept only when apply accepts its first choice. Billing onto an invoice
- * (`bill`) is not offered: apply refuses it in this version. The draft takes
+ * kept only when apply accepts its first choice. Billing has a separate catalog of eligible invoice mappings. The draft takes
  * only listed IDs, never `ids` and never an amount.
  */
 
@@ -98,14 +100,22 @@ export const DocumentGenerationDraft = z.strictObject({
 });
 export type DocumentGenerationChoice = z.infer<typeof DocumentGenerationDraft>;
 
+export function catalogDefinition(
+  source: unknown,
+): VersionedNormalizedApplicationPackage {
+  const parsed = VersionedNormalizedApplicationPackageSchema.safeParse(source);
+  if (parsed.success) return parsed.data;
+  return normalizeApplicationPackage(
+    source,
+  ) as VersionedNormalizedApplicationPackage;
+}
+
 export function documentGenerationTargets(
   source: unknown,
 ): DocumentGenerationTarget[] {
   let def: VersionedNormalizedApplicationPackage;
   try {
-    def = normalizeApplicationPackage(
-      source,
-    ) as VersionedNormalizedApplicationPackage;
+    def = catalogDefinition(source);
   } catch {
     return [];
   }
@@ -293,8 +303,7 @@ export function documentGenerationTargets(
           .filter((c) => c.required)
           .map((c) => ({ from: c.from[0]!.id, to: c.to })),
       });
-      if (declareDocumentGeneration({ ...(source as Row) }, trial) !== null)
-        continue;
+      if (generationChoiceProblem(def, trial) !== null) continue;
       targets.push(target);
     }
   return targets.sort((a, b) =>
@@ -447,4 +456,150 @@ export function documentGenerationSentence(
     (s) => target.states.find((x) => x.id === s)?.label ?? s,
   );
   return `“${member.label}” on a ${target.sourceLabel} creates a ${target.entityLabel} that links back${target.backLinks.length > 1 ? ` through ${target.backLinks.find((b) => b.id === t.backLink)?.label ?? 'its link'}` : ''}${parts.length ? `, copying ${parts.join(', ')}` : ''}${t.repeat === 'eachPress' ? '; every press creates another' : '; once per record'}${states ? `; only while ${states.join(' or ')}` : ''}.`;
+}
+
+// A confirmed bill button uses the source line's declared currency, never a
+// price or currency provided by the browser. Omit mappings that need tax or
+// account choices until the form can collect them.
+export interface LineBillingTarget {
+  readonly source: string;
+  readonly document: string;
+  readonly customer: string;
+  readonly lines: string;
+  readonly amount: string;
+  readonly currency: { fieldId: string } | { code: string };
+  readonly description: string;
+}
+
+function lineBillingMember(t: LineBillingTarget, label: string) {
+  return DeclareDocumentGenerationSchema.parse({
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label,
+    source: t.source,
+    target: {
+      kind: 'bill',
+      document: t.document,
+      counterparty: t.customer,
+      currency: t.currency,
+      lines: { kind: 'relation', relation: t.lines, amount: t.amount },
+      earned: { kind: 'pressDay' },
+    },
+  });
+}
+
+export function lineBillingTargets(source: unknown): LineBillingTarget[] {
+  const entities = rows(source, 'entities').filter(active);
+  const tables = entities.filter((e) => rows(e.reportSource, 'amounts').length);
+  if (!tables.length) return [];
+  const def = catalogDefinition(source);
+  if (def.languageVersion !== 'v6') return [];
+  const bound = bindOpenItems(def);
+  if (bound.status !== 'bound') return [];
+  const links = rows(source, 'relations').filter(active);
+  const fields = rows(source, 'fields').filter(active);
+  const linkLabel = relationLabels(source);
+  const result: LineBillingTarget[] = [];
+  for (const operation of bound.binding.operations.values()) {
+    if (!isOpenItemIssue(operation)) continue;
+    const invoice = operation.item;
+    if (
+      invoice.direction !== 'receivable' ||
+      invoice.side !== 'debit' ||
+      !invoice.lines ||
+      invoice.scale < 2 ||
+      invoice.posting?.counterRole.lineRoleFieldId ||
+      operation.tax?.lineTaxCodeFieldId
+    )
+      continue;
+    const doc = entities.find((e) => e.entityId === invoice.entityId);
+    const party = targetOf(
+      links.find((r) => r.relationId === invoice.counterpartyRelationId)
+        ?.targetEntity,
+    );
+    if (!doc || !party || !isTenantId(invoice.entityId)) continue;
+    for (const table of tables) {
+      const parent = links.find(
+        (r) =>
+          r.ownership === 'parentScopedChild' &&
+          targetOf(r.sourceEntity) === table.entityId,
+      );
+      if (!parent) continue;
+      const header = entities.find(
+        (e) => e.entityId === targetOf(parent.targetEntity),
+      );
+      if (
+        !header ||
+        header.companyOwnership !== 'entityOwned' ||
+        !isTenantId(String(header.entityId)) ||
+        header === doc
+      )
+        continue;
+      const customers = links.filter(
+        (r) =>
+          r.ownership === 'reference' &&
+          targetOf(r.sourceEntity) === header.entityId &&
+          targetOf(r.targetEntity) === party,
+      );
+      for (const entry of rows(table.reportSource, 'amounts')) {
+        const amount = fields.find(
+          (f) =>
+            f.fieldId === entry.fieldId &&
+            targetOf(f.entity) === table.entityId,
+        );
+        const currency = entry.currency as Row | undefined;
+        if (!amount || currency?.kind !== 'stored') continue;
+        const code = fields.find(
+          (f) =>
+            f.fieldId === currency.fieldId &&
+            targetOf(f.entity) === header.entityId,
+        );
+        if (!code) continue;
+        for (const customer of customers) {
+          const choice: LineBillingTarget = {
+            source: String(header.entityId),
+            document: invoice.entityId,
+            customer: String(customer.relationId),
+            lines: String(parent.relationId),
+            amount: String(amount.fieldId),
+            currency: { fieldId: String(code.fieldId) },
+            description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${String(amount.label)} · ${linkLabel(String(customer.relationId))} · ${String(code.label)}`,
+          };
+          if (
+            generationChoiceProblem(
+              def,
+              lineBillingMember(choice, 'Bill lines'),
+            ) === null
+          )
+            result.push(choice);
+        }
+      }
+    }
+  }
+  return result;
+}
+
+// Submit a stable reference to the entire mapping, not its position in a
+// possibly changed list. A stale or fabricated choice never drafts.
+export const lineBillingKey = (t: LineBillingTarget) =>
+  JSON.stringify([
+    t.source,
+    t.document,
+    t.customer,
+    t.lines,
+    t.amount,
+    t.currency,
+  ]);
+export function draftLineBilling(
+  targets: readonly LineBillingTarget[],
+  key: string,
+  label: string,
+) {
+  const target = targets.find((t) => lineBillingKey(t) === key);
+  if (!target)
+    throw new Error('Choose a listed source, customer and invoice mapping.');
+  return {
+    member: lineBillingMember(target, label),
+    description: target.description,
+  };
 }

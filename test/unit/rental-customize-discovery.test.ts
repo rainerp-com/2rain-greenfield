@@ -19,6 +19,11 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
+import {
+  renderCustomizeScreen,
+  type CustomizeScreenService,
+} from '../../apps/web/src/customize-screen.js';
+import { escapeHtml } from '../../apps/web/src/html.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -39,6 +44,7 @@ import {
   draftLinkedStep,
   draftRatePlanBinding,
   draftDocumentGeneration,
+  lineBillingKey,
   draftBookingSet,
   draftBookingSlot,
   draftBookingStates,
@@ -157,7 +163,8 @@ const listedBinding = (a: Authored, typed: Record<string, unknown>) => {
 const listedGeneration = (a: Authored, typed: Record<string, unknown>) => {
   const target = typed.target as Record<string, unknown>;
   const drafted = draftDocumentGeneration(
-    customizationTargets(a as never).documentGenerations ?? [],
+    customizationTargets(normalizeApplicationPackage(a) as never)
+      .documentGenerations ?? [],
     {
       kind: 'declareDocumentGeneration',
       label: typed.label,
@@ -483,7 +490,7 @@ const STEPS: readonly Step[] = [
         header: [{ from: fld('return_inspection_name'), to: fld('repair_order_name') }, { from: rel('return_inspection_rental_order'), to: rel('repair_order_rental_order') }] } }) },
   // X5-DOCGEN slice 2 flips S36b: the repair order's lines are billed onto its own invoice draft (gathering is slice 3).
   // The drafter offers create only: billing onto an invoice is not listed (CUSTOMIZE-FORMS-2).
-  { id: 'S36b repair lines billed onto the open invoice (X5 bill, slice 2)', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'accepted', text: '',
+  { id: 'S36b repair lines billed onto a separate invoice draft (X5 bill, slice 2)', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Bill repair lines', source: ent('repair_order'),
       target: { kind: 'bill', document: ent('invoice'), counterparty: rel('repair_order_customer'), currency: { fieldId: fld('repair_order_currency') },
         lines: { kind: 'relation', relation: rel('repair_order_lines_parent'), amount: fld('repair_order_lines_amount') }, earned: { kind: 'pressDay' } } }) },
@@ -560,7 +567,7 @@ test('the rental + repair walkthrough, built step by step through Customize', as
   /** Accepted probes not applied to the tenant, by step ID prefix. */
   const probes = new Map<string, CustomizationPatch>();
   for (const step of STEPS) {
-    await t.test(step.id, () => {
+    await t.test(step.id, async () => {
       const result = run(step, authored, chain);
       assert.equal(
         result.outcome,
@@ -578,6 +585,83 @@ test('the rental + repair walkthrough, built step by step through Customize', as
         step.registered ?? step.drafter,
         `${step.id}: drafter coverage of ${kind || 'a missing kind'} changed`,
       );
+      if (step.id.startsWith('S36b ')) {
+        const targets = customizationTargets(
+          normalizeApplicationPackage(authored) as never,
+        );
+        assert.deepEqual(
+          targets.lineBilling,
+          customizationTargets(authored as never).lineBilling,
+          'Live billing catalog differs from authored choices',
+        );
+        const mapping = targets.lineBilling?.find(
+          (t) =>
+            t.source === ent('repair_order') &&
+            t.document === ent('invoice') &&
+            t.customer === rel('repair_order_customer') &&
+            t.amount === fld('repair_order_lines_amount'),
+        );
+        assert.ok(mapping, 'Repair amount was not offered for billing');
+        const drafted: unknown[] = [];
+        const service = {
+          targets: () => Promise.resolve(targets),
+          status: () =>
+            Promise.resolve({
+              activeChain: [],
+              activeFence: 1,
+              upgrades: [],
+              upgradeRefusal: null,
+              activeReleaseId: 'r',
+              patches: [],
+              rollbackAvailable: false,
+            }),
+          draft: (input: unknown) => {
+            drafted.push(input);
+            return Promise.resolve({
+              status: 'drafted',
+              canonicalDiffDigest: 'c'.repeat(64),
+              patchId: '11111111-1111-4111-8111-111111111111',
+              releaseId: 'r',
+              releaseRoot: 'b'.repeat(64),
+              renderedDigest: 'd'.repeat(64),
+              renderedDiff: 'drafted',
+              revisionId: 'v',
+              reused: false,
+            });
+          },
+        } as unknown as CustomizeScreenService;
+        const url = 'http://local/?customize';
+        const overview = await renderCustomizeScreen(service, url, null);
+        assert.match(
+          overview.html,
+          /Bill lines on an invoice/u,
+          'Missing owner billing form',
+        );
+        const billMapping = lineBillingKey(mapping);
+        assert.ok(
+          overview.html.includes(escapeHtml(billMapping)),
+          'Unselectable billing rule',
+        );
+        const submit = (key: string) =>
+          renderCustomizeScreen(service, url, {
+            action: 'draft',
+            kind: 'declareDocumentGeneration',
+            billMapping: key,
+            label: 'Bill repair lines',
+          });
+        await submit(
+          lineBillingKey({ ...mapping, amount: fld('repair_order_lines_qty') }),
+        );
+        assert.equal(drafted.length, 0, 'Accepted an unlisted billing amount');
+        const page = await submit(billMapping);
+        assert.equal(page.statusCode, 200, page.html.slice(-300));
+        assert.match(page.html, /separate invoice for this record/u);
+        assert.deepEqual(
+          drafted,
+          [result.patch],
+          'Owner form must draft the exact compiled invoice rule',
+        );
+      }
       if (result.outcome === 'accepted' && step.keep !== false) {
         authored = result.next!;
         chain.push(result.patch!);

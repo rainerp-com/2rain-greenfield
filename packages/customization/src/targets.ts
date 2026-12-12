@@ -38,6 +38,8 @@ import {
   type RatePlanBindingTargets,
 } from './billing-binding-draft.js';
 import {
+  lineBillingTargets,
+  type LineBillingTarget,
   documentGenerationTargets,
   type DocumentGenerationTarget,
 } from './document-generation-draft.js';
@@ -171,6 +173,7 @@ export interface CustomizationTargets {
   /** CUSTOMIZE-FORMS-1: what a rate plan binding may name. */
   readonly ratePlanBindings?: RatePlanBindingTargets;
   /** CUSTOMIZE-FORMS-2: record types whose button may create another. */
+  readonly lineBilling?: readonly LineBillingTarget[];
   readonly documentGenerations?: readonly DocumentGenerationTarget[];
   /** CUSTOMIZE-FORMS-2: booking roles whose owner page lacks their Tasks. */
   readonly bookingSlotTasks?: readonly BookingSlotTasksTarget[];
@@ -1528,6 +1531,7 @@ function formOffers(definition: unknown): {
   linkedSteps?: readonly LinkedStepTarget[];
   lineStock?: readonly LineStockTarget[];
   ratePlanBindings?: RatePlanBindingTargets;
+  lineBilling?: readonly LineBillingTarget[];
   documentGenerations?: readonly DocumentGenerationTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
 } {
@@ -1560,6 +1564,11 @@ function formOffers(definition: unknown): {
       invoices: [],
     },
   );
+  const lineBilling = safe(
+    'line billing',
+    () => lineBillingTargets(definition),
+    [],
+  );
   const documentGenerations = safe(
     'document generation',
     () => documentGenerationTargets(definition),
@@ -1571,6 +1580,7 @@ function formOffers(definition: unknown): {
     [],
   );
   return {
+    ...(lineBilling.length ? { lineBilling } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
     ...(linkedSteps.length ? { linkedSteps } : {}),

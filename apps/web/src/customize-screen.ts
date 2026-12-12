@@ -29,6 +29,9 @@ import {
   type RatePlanBindingTargets,
 } from '../../../packages/customization/src/billing-binding-draft.js';
 import {
+  draftLineBilling,
+  lineBillingKey,
+  type LineBillingTarget,
   documentGenerationSentence,
   draftDocumentGeneration,
   type DocumentGenerationTarget,
@@ -187,6 +190,7 @@ interface CustomizationTargets {
   readonly linkedSteps?: ServiceTargets['linkedSteps'];
   readonly lineStock?: ServiceTargets['lineStock'];
   readonly ratePlanBindings?: ServiceTargets['ratePlanBindings'];
+  readonly lineBilling?: ServiceTargets['lineBilling'];
   readonly documentGenerations?: ServiceTargets['documentGenerations'];
   readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
   readonly workLogs?: ServiceTargets['workLogs'];
@@ -764,6 +768,17 @@ export async function renderCustomizeScreen(
         // CUSTOMIZE-FORMS-2: a button that creates one record from another,
         // and a booking role's missing Tasks.
         if (submission.kind === 'declareDocumentGeneration') {
+          if (submission.billMapping !== undefined) {
+            const { member, description } = draftLineBilling(
+              (await loadTargets()).lineBilling ?? [],
+              String(submission.billMapping),
+              String(submission.label ?? ''),
+            );
+            return drafted(
+              await service.draft(member, 'visualBuilder', undefined, actor),
+              `<section class="panel" aria-label="Billing button preview"><p>${escapeHtml(description)}</p><p>Confirmation drafts a separate invoice for this record. Issuing it is a separate action.</p></section>`,
+            );
+          }
           const targets = (await loadTargets()).documentGenerations ?? [];
           const member = draftDocumentGeneration(
             targets,
@@ -1349,6 +1364,7 @@ function overviewGroups(
         mapPlacementForms(targets.layouts ?? []),
         popupPicker(targets.popupActions ?? []),
         documentGenerationForms(targets.documentGenerations ?? []),
+        lineBillingForm(targets.lineBilling ?? []),
         bookingSlotTasksForms(targets.bookingSlotTasks ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
         metricPicker(targets),
@@ -3960,6 +3976,11 @@ export function lineFillEditor(offer: LineFillOffer): string {
     )
     .join(' ');
   return `<form method="post"><fieldset class="panel"><legend>${escapeHtml(`${offer.recordLabel}: fill lines from its ${offer.sourceLabel}`)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineFill"><input type="hidden" name="offer" value="${escapeHtml(offer.key)}"><label>How many to make <select name="quantity">${options(offer.quantities)}</select></label><label>How many one ${escapeHtml(offer.sourceLabel)} makes <select name="batch"><option value="">One</option>${options(offer.batches)}</select></label>${pairs}<label>When the ${escapeHtml(offer.recordLabel)} already has lines <select name="mode"><option value="emptyOnly" selected>Fill only a ${escapeHtml(offer.recordLabel)} with no filled lines</option><option value="append">Add after its lines (the same ${escapeHtml(offer.sourceLabel)} once until it changes)</option></select></label><label>Rounding <select name="round"><option value="halfUp" selected>To the nearest (half up)</option><option value="up">Up, to whole units</option></select></label><p>Offer the button while the ${escapeHtml(offer.recordLabel)} is</p>${states}<button class="primary-action">Review fill</button></fieldset></form>${backLink()}`;
+}
+
+function lineBillingForm(targets: readonly LineBillingTarget[]): string {
+  if (!targets.length) return '';
+  return `<form method="post"><fieldset class="panel"><legend>Bill lines on an invoice</legend><p>Add a button to a record you built. After confirmation, it drafts the line amounts for that customer in the record’s currency, earned on the day you press it. This creates a separate draft for this record. It does not issue an invoice or add to another record’s draft.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><label>Record, invoice, amount, customer and currency <select name="billMapping" required><option value="">Choose a billing rule</option>${options(targets.map((t) => [lineBillingKey(t), t.description] as const))}</select></label><label>Button name <input required name="label" maxlength="60" placeholder="Bill lines"></label><button type="submit">Preview change</button></fieldset></form>`;
 }
 
 /** BOM-1: the member and its preview from the answers, or a sentence. */
