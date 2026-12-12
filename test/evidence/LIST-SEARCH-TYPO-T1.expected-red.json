@@ -5,7 +5,7 @@
     {
       "name": "search-vocab-lookup-drops-company-set",
       "claim": "C2-vocab: a company outside the read-scope set is never a candidate source, in any branch (own, linked, child). Reverting the lookup function's company predicate reads every company of the tenant.",
-      "file": "db/migrations/0142_search_vocabulary.sql",
+      "file": "db/migrations/0149_search_vocabulary.sql",
       "original": "     AND v.company_id = ANY (search_vocab_candidates.companies)\n",
       "replacement": "     AND search_vocab_candidates.companies IS NOT NULL\n",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "search-vocab-lookup-drops-readable-tags",
       "claim": "C6/C7-vocab: a word only in a field outside the readable set (excluded, unselected, pending) is never a candidate. Reverting the lookup function's tag predicate reads every field's words.",
-      "file": "db/migrations/0142_search_vocabulary.sql",
+      "file": "db/migrations/0149_search_vocabulary.sql",
       "original": "     AND v.tag = ANY (search_vocab_candidates.tags)\n",
       "replacement": "     AND search_vocab_candidates.tags IS NOT NULL\n",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "search-vocab-lookup-drops-tenant",
       "claim": "C21: another tenant's word is never a candidate. Reverting the lookup function's trusted-scope predicate (tenant and environment) lets tenant A's lookup see tenant B's words of the same pooled record type (the nil company is shared).",
-      "file": "db/migrations/0142_search_vocabulary.sql",
+      "file": "db/migrations/0149_search_vocabulary.sql",
       "original": "   WHERE v.tenant_id = nullif(current_setting('north_star.tenant_id', true), '')::uuid\n     AND v.environment_id = nullif(current_setting('north_star.environment_id', true), '')::uuid\n",
       "replacement": "   WHERE true\n",
       "test": {

@@ -616,6 +616,7 @@ jobs:
         # CROSS-RECORD-RULES-S1 guard-move (200 s) joins it (73 over budget with rollups-nested).
         # BOOKING-SLOT-UI-3: booking-slot-ui-states (state limits), shard 83 (92 at its pin).
         # BOOKING-SLOT-UI-3: booking-slot-ui-states-set, shard 84 (93 at its pin).
+        # LIST-SEARCH-TYPO-T1: list-search-vocabulary (300 s), shard 97; no shard had room.
         shard:
           [
             1,
@@ -698,6 +699,7 @@ jobs:
             81,
             83,
             84,
+            97,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -964,6 +966,9 @@ jobs:
       - name: Run PostgreSQL shard 84
         if: matrix.shard == 84
         run: corepack pnpm test:postgres:84
+      - name: Run PostgreSQL shard 97
+        if: matrix.shard == 97
+        run: corepack pnpm test:postgres:97
       - name: Run non-C locale determinism probe
         if: matrix.shard == 1
         run: corepack pnpm test:locale

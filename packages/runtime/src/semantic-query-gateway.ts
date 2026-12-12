@@ -2804,6 +2804,9 @@ export function registeredSemanticQueryFromPinnedView(
       ...(Object.hasOwn(payload, 'ledgerCostObjects')
         ? ['ledgerCostObjects']
         : []),
+      ...(Object.hasOwn(payload, 'ledgerDimensions')
+        ? ['ledgerDimensions']
+        : []),
       ...(Object.hasOwn(payload, 'addressBindings') ? ['addressBindings'] : []),
       ...(Object.hasOwn(payload, 'dateTimeBindings')
         ? ['dateTimeBindings']

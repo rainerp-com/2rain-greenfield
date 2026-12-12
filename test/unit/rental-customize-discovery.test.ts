@@ -27,6 +27,7 @@ import { draftTimeEntries } from '../../packages/customization/src/time-clock.js
 import { draftWorkLog } from '../../packages/customization/src/work-log.js';
 import {
   applyCustomizationPatches,
+  CustomizationPatchSchema,
   calendarTargets,
   compileInSandbox,
   consentAmendMembers,
@@ -34,6 +35,10 @@ import {
   customizationTargets,
   draftBookableResource,
   draftBookingClass,
+  draftLineStock,
+  draftLinkedStep,
+  draftRatePlanBinding,
+  draftDocumentGeneration,
   draftBookingSet,
   draftBookingSlot,
   draftBookingStates,
@@ -137,6 +142,54 @@ const bindOrder = (extra: Record<string, unknown> = {}) => ({
   source: { kind: 'agreedInterval' },
   ...extra,
 });
+/** CUSTOMIZE-FORMS-1: the binding drafted from the listed catalog, byte-equal to the typed one. */
+const listedBinding = (a: Authored, typed: Record<string, unknown>) => {
+  const choice: Record<string, unknown> = { ...typed };
+  delete choice.schemaVersion;
+  const drafted = draftRatePlanBinding(
+    customizationTargets(a as never).ratePlanBindings!,
+    choice,
+  );
+  assert.equal(JSON.stringify(drafted), JSON.stringify(typed));
+  return drafted;
+};
+/** CUSTOMIZE-FORMS-2: the button drafted from the listed catalog, byte-equal to the typed one. */
+const listedGeneration = (a: Authored, typed: Record<string, unknown>) => {
+  const target = typed.target as Record<string, unknown>;
+  const drafted = draftDocumentGeneration(
+    customizationTargets(a as never).documentGenerations ?? [],
+    {
+      kind: 'declareDocumentGeneration',
+      label: typed.label,
+      raiseFrom: typed.source,
+      creates: target.entity,
+      backLink: target.backLink,
+      copy: target.header,
+    },
+  );
+  assert.equal(
+    JSON.stringify(drafted),
+    JSON.stringify(CustomizationPatchSchema.parse(typed)),
+  );
+  return drafted;
+};
+/** CUSTOMIZE-FORMS-1: a line-stock or linked-step member drafted from the listed catalog, byte-equal to the typed one. */
+const listed = (a: Authored, typed: Record<string, unknown>) => {
+  const targets = customizationTargets(a as never);
+  const drafted =
+    typed.kind === 'addLinkedStep'
+      ? draftLinkedStep(targets.linkedSteps ?? [], typed)
+      : draftLineStock(targets.lineStock ?? [], {
+          kind: typed.kind,
+          lineTable: typed.lines,
+          noun: typed.noun,
+          item: typed.item,
+          quantity: typed.quantity,
+          location: typed.location,
+        });
+  assert.equal(JSON.stringify(drafted), JSON.stringify(typed));
+  return drafted;
+};
 const invoiceState = (s: string) => `${NS}:state.custom_invoice_${s}`;
 const orderList = `${NS}:surface.custom_rental_order_list`;
 const orderColumn = (s: string) =>
@@ -304,13 +357,15 @@ const STEPS: readonly Step[] = [
   // BILLING-BINDINGS 1b: the plan bills the tracked Unit role S12b declared,
   // from the hand-over to its return (one booking per order). Not
   // kept: S18 and S22 bind the interval plan on the same record type (R3).
-  { id: 'S17 rate plan billed from booking possession (bindRatePlan bookingPossession on the tracked Unit role) - BILLING-BINDINGS 1b', kind: 'bindRatePlan (bookingPossession, with addRatePlanVersion)', drafter: false, expect: 'accepted', text: '', keep: false,
+  { id: 'S17 rate plan billed from booking possession (bindRatePlan bookingPossession on the tracked Unit role) - BILLING-BINDINGS 1b', kind: 'bindRatePlan (bookingPossession, with addRatePlanVersion)', drafter: true, expect: 'accepted', text: '', keep: false,
     build: () => ({ kind: 'changeSet', patches: [
       { kind: 'addRatePlanVersion', schemaVersion: 'v6', ratePlan: { ...ratePlan, id: 'unit-possession', serviceUnit: 'each' } },
       bindOrder({ plan: { id: 'unit-possession', version: '1' }, source: { kind: 'bookingPossession', slotId: `${NS}:slot.custom_rental_order_unit` } }),
     ] }) },
-  { id: 'S18 quote of the rate plan over the agreed start and end (bindRatePlan, quote only)', kind: 'bindRatePlan', drafter: false, expect: 'accepted', text: '', keep: false,
-    build: () => bindOrder() },
+  // CUSTOMIZE-FORMS-1: S18 and S22 are drafted from the shared catalog (the
+  // screen form and the AI drafter), not typed: the same bytes as bindOrder.
+  { id: 'S18 quote of the rate plan over the agreed start and end (bindRatePlan, quote only)', kind: 'bindRatePlan', drafter: true, expect: 'accepted', text: '', keep: false,
+    build: (a) => listedBinding(a, bindOrder()) },
   { id: 'S19 invoice record type, lines, customer link, lifecycle', kind: 'addRecordType + addLineTable + addLink + declareLifecycle', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'changeSet', patches: [
       record('Invoice', [
@@ -325,8 +380,8 @@ const STEPS: readonly Step[] = [
     build: () => ({ kind: 'declareOpenItem', entity: ent('invoice'), direction: 'receivable', side: 'debit', counterparty: rel('invoice_customer'), currencyField: fld('invoice_currency'), numberField: fld('invoice_number'), documentDateField: fld('invoice_document_date'), subtotalField: fld('invoice_subtotal'), totalField: fld('invoice_total'), appliedField: fld('invoice_applied'), balanceField: fld('invoice_balance'), lines: { relation: rel('invoice_lines_parent'), amountField: fld('invoice_lines_amount') }, states: { draft: invoiceState('draft'), open: invoiceState('open'), partiallySettled: invoiceState('partially_settled'), settled: invoiceState('settled'), void: invoiceState('void') }, issue: `${NS}:transition.custom_invoice_issue`, void: `${NS}:transition.custom_invoice_void`, numbering: { prefix: 'INV' } }) },
   { id: 'S21 open item posts to the ledger', kind: 'declareOpenItemPosting', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'declareOpenItemPosting', entity: ent('invoice'), defaultRoleId: 'northstar.ledger:role.revenue', allowedRoleIds: ['northstar.ledger:role.revenue'], lineChoosesAccount: false }) },
-  { id: 'S22 "Generate charges" drafting invoice lines from the rate plan (bindRatePlan with drafts)', kind: 'bindRatePlan', drafter: false, expect: 'accepted', text: '', keep: false,
-    build: () => bindOrder({ drafts: { documentType: ent('invoice') } }) },
+  { id: 'S22 "Generate charges" drafting invoice lines from the rate plan (bindRatePlan with drafts)', kind: 'bindRatePlan', drafter: true, expect: 'accepted', text: '', keep: false,
+    build: (a) => listedBinding(a, bindOrder({ drafts: { documentType: ent('invoice') } })) },
   // ---- 6. Customer links, documents, signature ----------------------------
   { id: 'S23 quote document template', kind: 'addDocumentTemplateRevision', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'addDocumentTemplateRevision', schemaVersion: 'northstar.document-template-revision/v1', templateId: linkPurpose.templateId, revisionId: linkPurpose.revisionId, previousRevisionId: null, entityId: ent('rental_order'), label: 'Rental quote', documentKind: 'quote', headerQueryId: `${NS}:query.custom_rental_order_get`, identityFieldId: fld('rental_order_name'), currencyFieldId: null, format: { locale: 'en-CA', timeZone: 'America/Edmonton', currency: 'CAD', dateStyle: 'medium', numberGrouping: true, pageSize: 'LETTER' }, layout: [{ kind: 'heading', text: 'Quote' }, { kind: 'field', label: 'Name', fieldId: fld('rental_order_name') }], pageNumbers: true }) },
@@ -418,22 +473,24 @@ const STEPS: readonly Step[] = [
       { kind: 'addLineTable', entity: ent('repair_order'), label: 'Lines', fields: [{ label: 'Part', type: 'text' }, { label: 'Qty', type: 'decimal', scale: 2 }, { label: 'Hours', type: 'decimal', scale: 2 }] },
       { kind: 'addLink', entity: ent('repair_order_lines'), label: 'Item', target: `${NS}:entity.item`, required: false },
     ] }) },
-  // X5-DOCGEN slice 1 flips S36 for create (the drafter entry is X5 slice 4).
-  { id: 'S36 inspection raises a repair order (create-from / document generation, X5)', kind: 'declareDocumentGeneration', drafter: false, expect: 'accepted', text: '',
-    build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise repair order', source: ent('return_inspection'),
+  // X5-DOCGEN slice 1 flips S36 for create; CUSTOMIZE-FORMS-2 drafts it
+  // from the shared catalog (the screen form and the AI drafter).
+  { id: 'S36 inspection raises a repair order (create-from / document generation, X5)', kind: 'declareDocumentGeneration', drafter: true, expect: 'accepted', text: '',
+    build: (a) => listedGeneration(a, { kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise repair order', source: ent('return_inspection'),
       target: { kind: 'create', entity: ent('repair_order'), backLink: rel('repair_order_return_inspection'),
         header: [{ from: fld('return_inspection_name'), to: fld('repair_order_name') }, { from: rel('return_inspection_rental_order'), to: rel('repair_order_rental_order') }] } }) },
-  { id: 'S36b repair lines billed onto the open invoice (X5 bill, slice 2)', kind: 'declareDocumentGeneration', drafter: false, expect: 'refused',
+  // The drafter offers create only: billing onto an invoice is not listed.
+  { id: 'S36b repair lines billed onto the open invoice (X5 bill, slice 2)', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'refused',
     text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Billing lines onto an invoice is not available yet; a later version adds it.',
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Bill repair lines', source: ent('repair_order'),
       target: { kind: 'bill', document: ent('rental_invoice'), counterparty: rel('rental_order_customer'), currency: { code: 'CAD' },
         lines: { kind: 'relation', relation: rel('repair_order_lines_parent'), amount: fld('repair_order_lines_hours') }, earned: { kind: 'pressDay' } } }) },
   // ---- 9. Repair shop floor (WALKTHROUGH-REAUDIT-1) -----------------------
-  // Parts off stock: PARTS-FROM-STOCK-1 (by hand-typed member; the drafter entry is its slice 5).
-  { id: 'S37 repair parts taken off stock on a person-confirmed slip (declareLineStock)', kind: 'declareLineStock', drafter: false, expect: 'accepted', text: '',
-    build: () => ({ kind: 'declareLineStock', schemaVersion: 'v6', recordType: ent('repair_order'), lines: rel('repair_order_lines_parent'), noun: 'parts',
+  // Parts off stock: PARTS-FROM-STOCK-1, drafted from the shared catalog (CUSTOMIZE-FORMS-1), byte-equal to the typed member.
+  { id: 'S37 repair parts taken off stock on a person-confirmed slip (declareLineStock)', kind: 'declareLineStock', drafter: true, expect: 'accepted', text: '',
+    build: (a) => listed(a, ({ kind: 'declareLineStock', schemaVersion: 'v6', recordType: ent('repair_order'), lines: rel('repair_order_lines_parent'), noun: 'parts',
       item: rel('repair_order_lines_item'), quantity: fld('repair_order_lines_qty'), location: { on: 'header', link: rel('repair_order_take_from') },
-      take: { when: 'button' }, costing: 'quantityOnly' }) },
+      take: { when: 'button' }, costing: 'quantityOnly' })) },
   // Technicians clock in/out: TIME-CLOCK-1, drafted exactly as the Customize screen drafts it.
   { id: 'S38 technicians clock in and out on a repair order (addTimeEntries + setTimeClockRules)', kind: 'addTimeEntries', drafter: false, expect: 'accepted', text: '',
     build: (a, chain) => ({ kind: 'changeSet', patches: [...draftTimeEntries(a as never, { entityId: ent('repair_order') }, chain)] }) },
@@ -448,10 +505,11 @@ const STEPS: readonly Step[] = [
       { kind: 'declareLifecycle', entity: ent('delivery_work_order'), initial: 'Open', states: [{ label: 'Open' }, { label: 'Completed', role: 'success' }, { label: 'Checked in', role: 'success' }], transitions: [{ from: 'Open', to: 'Completed', label: 'Complete' }, { from: 'Completed', to: 'Checked in', label: 'Check in' }] },
     ] }) },
   // LINKED-STEP-S1: completing the delivery also does Hand over on the rental order's tracked Unit booking.
-  { id: 'S41 completing the delivery hands the unit over (addLinkedStep; hand-typed, no screen form, no drafter)', kind: 'addLinkedStep', drafter: false, expect: 'accepted', text: '',
-    build: () => ({ kind: 'addLinkedStep', entity: ent('delivery_work_order'), action: 'Complete', link: rel('delivery_work_order_rental_order'), operation: `${NS}:operation.custom_rental_order_unit_start` }) },
+  // CUSTOMIZE-FORMS-1: drafted from the shared catalog (screen form and drafter), byte-equal to the typed member.
+  { id: 'S41 completing the delivery hands the unit over (addLinkedStep)', kind: 'addLinkedStep', drafter: true, expect: 'accepted', text: '',
+    build: (a) => listed(a, { kind: 'addLinkedStep', entity: ent('delivery_work_order'), action: 'Complete', link: rel('delivery_work_order_rental_order'), operation: `${NS}:operation.custom_rental_order_unit_start` }) },
   // LINKED-STEP-S2 flips S42: check-in (Return) is the second linkable operation on the same member.
-  { id: 'S42 unit checked in at the shop (return) as a linked step (addLinkedStep; LINKED-STEP-S2)', kind: 'addLinkedStep', drafter: false, expect: 'accepted', text: '', keep: false,
+  { id: 'S42 unit checked in at the shop (return) as a linked step (addLinkedStep; LINKED-STEP-S2)', kind: 'addLinkedStep', drafter: false, registered: true, expect: 'accepted', text: '', keep: false,
     build: () => ({ kind: 'addLinkedStep', entity: ent('delivery_work_order'), action: 'Check in', link: rel('delivery_work_order_rental_order'), operation: `${NS}:operation.custom_rental_order_unit_return` }) },
 ];
 

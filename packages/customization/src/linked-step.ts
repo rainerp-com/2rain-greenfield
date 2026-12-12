@@ -1,0 +1,238 @@
+import { z } from 'zod';
+
+import { linkableBooking } from '../../canonical-model/src/linked-step.js';
+import { isTenantId } from './apply/shared.js';
+import { relationLabels } from './relation-labels.js';
+
+/**
+ * CUSTOMIZE-FORMS-1: the catalog the Customize screen form and the AI
+ * drafter share for `addLinkedStep` (LINKED-STEP §2, "The block, as the
+ * owner declares it"). Every choice is listed from the release: a record
+ * type you built with a lifecycle, one of its moves a person confirms, one
+ * single stored link of it, and a linkable operation of the linked type
+ * (read through `linkableBooking`, so a later linkable operation is offered
+ * without a change here). The compiler stays the authority; the catalog
+ * applies its definition-level rules and the two storage rules it can read
+ * from the definition (company-owned on both sides, no shared ownership
+ * tree), so neither the form nor the drafter offers a step it refuses.
+ */
+
+type Row = Record<string, unknown>;
+const rows = (source: unknown, key: string): Row[] => {
+  const value = (source as Row | null)?.[key];
+  return Array.isArray(value) ? (value as Row[]) : [];
+};
+const targetOf = (value: unknown): string | undefined =>
+  value && typeof value === 'object'
+    ? ((value as Row).targetId as string | undefined)
+    : undefined;
+const active = (row: Row | undefined): row is Row =>
+  row !== undefined && row.lifecycle !== 'retired';
+
+export interface LinkedStepMove {
+  /** The move's label: what `addLinkedStep.action` names. */
+  readonly action: string;
+  readonly from: string;
+  readonly to: string;
+}
+
+export interface LinkedStepChoice {
+  /** The single stored link the step follows. */
+  readonly link: string;
+  readonly linkLabel: string;
+  readonly targetEntityId: string;
+  readonly targetLabel: string;
+  /** A linkable operation of the linked record type. */
+  readonly operation: string;
+  readonly operationLabel: string;
+}
+
+export interface LinkedStepTarget {
+  readonly entityId: string;
+  readonly label: string;
+  readonly moves: readonly LinkedStepMove[];
+  readonly steps: readonly LinkedStepChoice[];
+}
+
+/** The drafted choice: every ID is one the catalog listed. */
+export const LinkedStepDraft = z.strictObject({
+  kind: z.literal('addLinkedStep'),
+  entity: z.string().min(1).max(180).meta({ description: 'ID' }),
+  action: z.string().trim().min(1).max(80),
+  link: z.string().min(1).max(180).meta({ description: 'ID' }),
+  operation: z.string().min(1).max(180).meta({ description: 'ID' }),
+});
+
+export function linkedStepTargets(source: unknown): LinkedStepTarget[] {
+  const entities = new Map(
+    rows(source, 'entities').map((e) => [String(e.entityId), e]),
+  );
+  const label = (id: string) => String(entities.get(id)?.label ?? id);
+  const linkLabel = relationLabels(source);
+  const companyOwned = (id: string) => {
+    const entity = entities.get(id);
+    return (
+      active(entity) &&
+      isTenantId(id) &&
+      entity.companyOwnership === 'entityOwned'
+    );
+  };
+  const relations = rows(source, 'relations').filter(active);
+  const owners = new Map<string, string[]>();
+  for (const r of relations)
+    if (r.ownership === 'parentScopedChild') {
+      const child = String(targetOf(r.sourceEntity));
+      owners.set(child, [
+        ...(owners.get(child) ?? []),
+        String(targetOf(r.targetEntity)),
+      ]);
+    }
+  const tree = (id: string) => {
+    const seen = new Set<string>();
+    const walk = (next: string) => {
+      if (seen.has(next)) return;
+      seen.add(next);
+      for (const parent of owners.get(next) ?? []) walk(parent);
+    };
+    walk(id);
+    return seen;
+  };
+  const operations = rows(source, 'operations');
+  const machines = rows(source, 'stateMachines').filter(active);
+  // Rule 4: two record types never step into each other.
+  const stepsInto = new Set<string>();
+  for (const machine of machines)
+    for (const t of rows(machine, 'transitions'))
+      for (const step of rows(t, 'linkedSteps')) {
+        const relation = relations.find(
+          (r) => r.relationId === step.relationId,
+        );
+        if (relation)
+          stepsInto.add(
+            `${String(targetOf(machine.entity))}\u0000${String(targetOf(relation.targetEntity))}`,
+          );
+      }
+  const targets: LinkedStepTarget[] = [];
+  for (const machine of machines) {
+    const entityId = String(targetOf(machine.entity));
+    if (!companyOwned(entityId)) continue;
+    const states = rows(machine, 'states');
+    const stateLabel = (ref: unknown) =>
+      String(
+        states.find((s) => s.stateId === targetOf(ref))?.label ?? targetOf(ref),
+      );
+    const moves = rows(machine, 'transitions').flatMap((t) => {
+      const ops = operations.filter(
+        (op) =>
+          active(op) &&
+          (op.effect as Row | undefined)?.kind === 'transitionStateEffect' &&
+          targetOf((op.effect as Row).transition) === t.transitionId,
+      );
+      // Rules 1 (no argument may rewrite the link), 6 and 7, and a move a
+      // person confirms.
+      return t.linkedSteps === undefined &&
+        t.approval === undefined &&
+        !rows(t, 'argumentFields').length &&
+        ops.length === 1 &&
+        ops[0]!.confirmation === 'humanRequired'
+        ? [
+            {
+              action: String(t.label),
+              from: stateLabel(t.fromState),
+              to: stateLabel(t.toState),
+            },
+          ]
+        : [];
+    });
+    if (!moves.length) continue;
+    const own = tree(entityId);
+    const steps = relations.flatMap((relation) => {
+      const target = String(targetOf(relation.targetEntity));
+      if (
+        targetOf(relation.sourceEntity) !== entityId ||
+        relation.ownership !== 'reference' ||
+        relation.cardinality !== 'manyToOne' ||
+        target === entityId ||
+        !companyOwned(target) ||
+        stepsInto.has(`${target}\u0000${entityId}`)
+      )
+        return [];
+      return operations.flatMap((op) => {
+        const booking = linkableBooking(op as never);
+        if (!booking || booking.ownerEntity !== target) return [];
+        const theirs = new Set([
+          ...tree(target),
+          ...tree(booking.resourceEntity),
+        ]);
+        if ([...own].some((id) => theirs.has(id))) return [];
+        return [
+          {
+            link: String(relation.relationId),
+            linkLabel: linkLabel(String(relation.relationId)),
+            targetEntityId: target,
+            targetLabel: label(target),
+            operation: String(op.operationId),
+            operationLabel: String(op.label ?? op.operationId),
+          },
+        ];
+      });
+    });
+    if (steps.length)
+      targets.push({ entityId, label: label(entityId), moves, steps });
+  }
+  return targets.sort((a, b) => a.label.localeCompare(b.label));
+}
+
+const sameLabel = (a: string, b: string) =>
+  a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * The `addLinkedStep` member for a listed choice: the record type, one of
+ * its listed moves (by label) and one listed link and operation. Anything
+ * not listed is refused here, before apply.
+ */
+export function draftLinkedStep(
+  targets: readonly LinkedStepTarget[],
+  input: unknown,
+): {
+  readonly kind: 'addLinkedStep';
+  readonly entity: string;
+  readonly action: string;
+  readonly link: string;
+  readonly operation: string;
+} {
+  const choice = LinkedStepDraft.parse(input);
+  const target = targets.find((t) => t.entityId === choice.entity);
+  if (!target)
+    throw new Error(
+      'Choose a listed record type you built with a lifecycle and a link to a record it can do a step on.',
+    );
+  const move = target.moves.find((m) => sameLabel(m.action, choice.action));
+  if (!move)
+    throw new Error(
+      `Choose one of the moves of ${target.label} a person confirms: ${target.moves.map((m) => m.action).join(', ')}.`,
+    );
+  const step = target.steps.find(
+    (s) => s.link === choice.link && s.operation === choice.operation,
+  );
+  if (!step)
+    throw new Error(
+      `Choose one of the listed steps of ${target.label}: ${target.steps.map((s) => `${s.linkLabel}: ${s.operationLabel}`).join(', ')}.`,
+    );
+  return {
+    kind: 'addLinkedStep',
+    entity: target.entityId,
+    action: move.action,
+    link: step.link,
+    operation: step.operation,
+  };
+}
+
+/** The sentence the form and the drafter show for a choice. */
+export function linkedStepSentence(
+  target: LinkedStepTarget,
+  move: LinkedStepMove,
+  step: LinkedStepChoice,
+): string {
+  return `When a person moves a ${target.label} by ${move.action} (${move.from} to ${move.to}), the same confirmation also does ${step.operationLabel} on the ${step.targetLabel} its ${step.linkLabel} link names, recorded when they confirm. If the link is empty, the move stops.`;
+}
