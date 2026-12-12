@@ -7,6 +7,10 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import {
+  renderCustomizeScreen,
+  type CustomizeScreenService,
+} from '../../apps/web/src/customize-screen.js';
 
 import {
   CAPABILITY_INSERTS,
@@ -318,6 +322,91 @@ test('FAB-GAPS-3-S1 F1: totals beside a clock compile; a total over raised recor
 });
 
 // ---------------------------------------------------------------- F2 ----
+
+test('the stage total form uses the current link and actor, rejects stale stages and drafts only the selected records', async () => {
+  const authored = workOrderAuthored({
+    aggregates: false,
+    patches: [lifecycle],
+  });
+  const offers = customizationTargets(authored as never);
+  let current = offers;
+  const actor = Object.freeze({ principalId: 'owner' }) as Parameters<
+    typeof renderCustomizeScreen
+  >[4];
+  const drafts: unknown[] = [];
+  const service = {
+    targets: (who: unknown) => {
+      assert.equal(who, actor);
+      return Promise.resolve(current);
+    },
+    draft: (input: unknown, channel: string, signal: unknown, who: unknown) => {
+      assert.equal(who, actor);
+      assert.equal(channel, 'visualBuilder');
+      assert.equal(signal, undefined);
+      drafts.push(input);
+      return Promise.resolve({
+        status: 'drafted',
+        patchId: 'p',
+        renderedDiff: 'New total',
+      });
+    },
+  } as unknown as CustomizeScreenService;
+  const url = '/?customize&stageTotal=' + encodeURIComponent(LINK);
+  const form = await renderCustomizeScreen(service, url, null, '', actor);
+  assert.match(form.html, /Sum of Hours/u);
+  assert.doesNotMatch(form.html, /Sum of Status/u);
+  const submit = (values: Record<string, string>) =>
+    renderCustomizeScreen(
+      service,
+      url,
+      {
+        action: 'draft',
+        kind: 'addStageTotal',
+        relationId: LINK,
+        label: 'Done hours',
+        measure: v('hours'),
+        ...values,
+      },
+      '',
+      actor,
+    );
+  const selected = { 'stage:Done': 'on' };
+  const invalid: Record<string, string>[] = [
+    {},
+    { 'stage:Done': 'off' },
+    { ...selected, 'stage:Removed': 'on' },
+    { ...selected, relationId: TASK_VISIT },
+    { ...selected, measure: v('status') },
+    { ...selected, label: '  ' },
+  ];
+  for (const bad of invalid)
+    assert.equal((await submit(bad)).statusCode, 409, JSON.stringify(bad));
+  current = { ...offers, childLifecycles: [] };
+  assert.equal((await submit(selected)).statusCode, 409);
+  current = { ...offers, reports: [] };
+  assert.equal((await submit(selected)).statusCode, 409);
+  assert.equal(drafts.length, 0);
+  current = offers;
+  const result = await submit(selected);
+  assert.match(result.html, /only in “Done”/u);
+  await submit({
+    ...selected,
+    measure: 'count',
+    label: 'Visits',
+    'stage:Planned': 'on',
+  });
+  assert.deepEqual(drafts, [
+    doneHours,
+    total(ORDER, {
+      kind: 'total',
+      label: 'Visits',
+      relationId: LINK,
+      operator: 'count',
+      stages: ['Done', 'Planned'],
+    }),
+  ]);
+  assert.equal(bindLineTotals(v6(apply(authored, drafts))).status, 'bound');
+});
 
 test('FAB-GAPS-3-S1 F2: a stage total stores state IDs, binds, and its stage move takes the parent lock', () => {
   const authored = apply(shop(), [doneHours]);
