@@ -163,6 +163,24 @@
           "expected": "an undeclared action changed line progress"
         }
       ]
+    },
+    {
+      "name": "progress-choice-preview-cap",
+      "claim": "An earlier measure and a source field with the same label require distinct approvals.",
+      "file": "packages/customization/src/render.ts",
+      "original": "'the source field “'",
+      "replacement": "'the net quantity from “'",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"],
+        "namePattern": "owner line progress distinguishes"
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "owner line progress distinguishes a stored field and a record type with the same name",
+          "expected": "a stored quantity and a counted type had the same approval"
+        }
+      ]
     }
   ]
 }
