@@ -145,7 +145,23 @@ test('two catalog priced documents built in Customize share lookups and keep sep
       },
       'customer eligibility was lost',
     );
+    assert.deepEqual(
+      party?.detailFieldIds,
+      ['northstar.app:field.party_number'],
+      'the picker dropped the distinguishing party number',
+    );
     assert.equal(party?.create, undefined);
+    assert.equal(party?.details, undefined);
+    const item: SurfaceDocumentEditor['lineFields'][number]['reference'] =
+      editor?.lineFields.find(
+        (f) => f.fieldId === r.referenceFieldId,
+      )?.reference;
+    assert.deepEqual(item?.detailFieldIds, [
+      'northstar.app:field.item_sku',
+      'northstar.app:field.item_base_unit',
+    ]);
+    assert.equal(item?.create, undefined);
+    assert.equal(item?.details, undefined);
     const currency: SurfaceDocumentEditor['headerFields'][number] | undefined =
       editor?.headerFields.find(
         (f) => f.fieldId === r.sourceByHeader.headerFieldId,

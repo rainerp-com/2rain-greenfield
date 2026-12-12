@@ -27,11 +27,13 @@ type EditorField = SurfaceDocumentEditor['headerFields'][number];
 // also offer creation and navigation actions, which do not come with it.
 function picker(field?: EditorField) {
   if (!field?.reference?.getQueryId) return null;
-  const { queryId, getQueryId, labelFieldIds, eligibility } = field.reference;
+  const { queryId, getQueryId, labelFieldIds, detailFieldIds, eligibility } =
+    field.reference;
   return {
     queryId,
     getQueryId,
     labelFieldIds,
+    ...(detailFieldIds ? { detailFieldIds } : {}),
     ...(eligibility ? { eligibility } : {}),
   };
 }
