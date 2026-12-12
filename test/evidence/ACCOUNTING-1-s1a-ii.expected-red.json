@@ -316,6 +316,11 @@
           "file": "test/postgres/ledger-books-by-hand.test.ts",
           "name": "a consumed chart-setup grant never commits without its trust receipt",
           "expected": "a consumed chart-setup grant committed with no trust receipt: admitted"
+        },
+        {
+          "file": "test/postgres/ledger-books-by-hand.test.ts",
+          "name": "only the matching transaction can spend an attested attempt grant",
+          "expected": "rehearsal missed the deferred writer refusal"
         }
       ]
     },
