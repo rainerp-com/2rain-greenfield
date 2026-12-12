@@ -1,5 +1,5 @@
 /**
- * INT-3: the mapping table, a generic block (INTEGRATIONS design §3.3; reused
+ * INT-3: the mapping table model, a generic block (INTEGRATIONS design §3.3; reused
  * by AI-IMPORT's review screen, AI-IMPORT.md §5 part 2). One row per source
  * column: the field it fills (or Skip), the converter, why, how sure, and
  * "Check this". The person changes any row and presses Confirm mapping; the
@@ -22,7 +22,6 @@ import {
   type MappingSourceColumn,
   type ProposalRow,
 } from '../../../packages/runtime/src/connection-mapping.js';
-import { escapeHtml as h } from './html.js';
 
 const CONVERTER_LABELS: Readonly<Record<MappingConverter, string>> = {
   text: 'Text',
@@ -57,17 +56,8 @@ const BY_LABELS = {
 
 export const MAPPING_TABLE_ACTION = 'confirmMapping';
 
-function samplesText(column: MappingSourceColumn | undefined): string {
-  const samples = column?.samples.slice(0, 3) ?? [];
-  return samples.length
-    ? '<small class="mapping-samples">' +
-        samples.map((sample) => h(sample.slice(0, 80))).join(' · ') +
-        '</small>'
-    : '';
-}
-
-/** The table and its form; `formId` is the id the Confirm button submits. */
-export function renderMappingTable(input: {
+/** Structural markup belongs exclusively to the closed component registry. */
+export interface MappingTableInput {
   readonly formId: string;
   readonly caption: string;
   readonly rows: readonly ProposalRow[];
@@ -78,7 +68,9 @@ export function renderMappingTable(input: {
     readonly target?: string;
     readonly message: string;
   }[];
-}): string {
+}
+
+export function mappingTableRows(input: MappingTableInput) {
   const columns = new Map(input.columns.map((c) => [c.name, c]));
   const converters = MAPPING_CONVERTERS.filter(
     (converter) =>
@@ -88,104 +80,88 @@ export function renderMappingTable(input: {
         CONVERTERS_FOR_KIND[t.kind].includes(converter),
       ),
   );
-  const body = input.rows
-    .map((row, index) => {
-      const n = String(index + 1);
-      const fieldSelect =
-        `<select name="map-${n}-target" aria-label="Field for ${h(row.column)}">` +
-        `<option value="">Skip this column</option>` +
-        input.targets
-          .map(
-            (t) =>
-              `<option value="${h(t.id)}"${t.id === row.target ? ' selected' : ''}>${h(t.label)}${t.required ? ' (required)' : ''}</option>`,
-          )
-          .join('') +
-        '</select>';
-      const converterSelect =
-        `<select name="map-${n}-converter" aria-label="Read ${h(row.column)} as">` +
-        converters
-          .map(
-            (c) =>
-              `<option value="${c}"${c === row.converter ? ' selected' : ''}>${h(CONVERTER_LABELS[c])}</option>`,
-          )
-          .join('') +
-        '</select>';
-      const format = input.targets.some((t) => t.kind === 'dateFieldType')
-        ? `<select name="map-${n}-format" aria-label="Date format of ${h(row.column)}">` +
-          '<option value="">Choose the date format</option>' +
-          DATE_FORMATS.map(
-            (f) =>
-              `<option value="${f}"${row.options?.format === f ? ' selected' : ''}>${h(FORMAT_LABELS[f])}</option>`,
-          ).join('') +
-          '</select>'
-        : '';
-      // Include the relation in each selection: changing the target must
-      // never silently reuse a different relation's key.
-      const keys = input.targets
-        .filter((t) => t.kind === 'relation')
-        .flatMap((t) =>
-          (t.linkKeys ?? []).map((key) => ({
-            target: t.id,
-            label: t.label,
-            key,
+
+  const fields = [
+    { value: '', label: 'Skip this column' },
+    ...input.targets.map((t) => ({
+      value: t.id,
+      label: t.label + (t.required ? ' (required)' : ''),
+    })),
+  ];
+  const choices = converters.map((c) => ({
+    value: c,
+    label: CONVERTER_LABELS[c],
+  }));
+  const formats = input.targets.some((t) => t.kind === 'dateFieldType')
+    ? [
+        { value: '', label: 'Choose the date format' },
+        ...DATE_FORMATS.map((f) => ({ value: f, label: FORMAT_LABELS[f] })),
+      ]
+    : [];
+  // A key from a different relation must never be reused on a target change.
+  const relations = input.targets.filter((t) => t.kind === 'relation');
+  const keys = relations.length
+    ? [
+        { value: '', label: 'Choose a declared link key' },
+        ...relations.flatMap((t) =>
+          (t.linkKeys ?? []).map((k) => ({
+            value: JSON.stringify([t.id, k]),
+            label: t.label + ' / ' + k,
           })),
-        );
-      const keySelect = input.targets.some((t) => t.kind === 'relation')
-        ? '<select name="map-' +
-          n +
-          '-key" aria-label="Key for ' +
-          h(row.column) +
-          '">' +
-          '<option value="">Choose a declared link key</option>' +
-          keys
-            .map(
-              ({ target, label, key }) =>
-                '<option value="' +
-                h(JSON.stringify([target, key])) +
-                '"' +
-                (row.target === target && row.options?.keyFieldId === key
-                  ? ' selected'
-                  : '') +
-                '>' +
-                h(label + ' / ' + key) +
-                '</option>',
-            )
-            .join('') +
-          '</select>'
-        : '';
-      const check = row.check
-        ? ' <strong class="mapping-check">Check this</strong>'
-        : '';
-      const stripped = row.stripped
-        ? ' <em class="mapping-stripped">Never sent to the AI</em>'
-        : '';
-      return (
-        `<tr data-mapping-row="${n}"><th scope="row">${h(row.column)} ${row.stripped ? '' : samplesText(columns.get(row.column))}</th>` +
-        `<td>${fieldSelect}</td><td>${converterSelect} ${format} ${keySelect}</td>` +
-        `<td>${h(row.reason)}${stripped}</td>` +
-        `<td>${h(BY_LABELS[row.proposedBy])} · ${h(CONFIDENCE_LABELS[row.confidence])}${check}</td></tr>`
-      );
-    })
-    .join('');
-  const issues = input.issues?.length
-    ? '<ul class="mapping-issues" role="alert">' +
-      input.issues.map((issue) => `<li>${h(issue.message)}</li>`).join('') +
-      '</ul>'
-    : '';
-  const hidden = Object.entries({
-    mappingAction: MAPPING_TABLE_ACTION,
-    ...(input.hidden ?? {}),
-  })
-    .map(([k, v]) => `<input type="hidden" name="${h(k)}" value="${h(v)}">`)
-    .join('');
-  return (
-    `<form id="${h(input.formId)}" method="post" class="mapping-table">${hidden}${issues}` +
-    `<table><caption>${h(input.caption)}</caption><thead><tr><th scope="col">Column</th><th scope="col">Field</th>` +
-    `<th scope="col">Read as</th><th scope="col">Why</th><th scope="col">Proposed by</th></tr></thead>` +
-    `<tbody>${body}</tbody></table>` +
-    `<p>Nothing is imported until you press Confirm mapping. The AI only proposes.</p>` +
-    `<button type="submit">Confirm mapping</button></form>`
-  );
+        ),
+      ]
+    : [];
+  return input.rows.map((row, i) => {
+    const prefix = 'map-' + String(i + 1) + '-';
+    const select = (
+      field: string,
+      label: string,
+      items: readonly { value: string; label: string }[],
+      selected: unknown,
+    ) => ({ name: prefix + field, label, items, selected });
+    return {
+      column: row.column,
+      samples: row.stripped
+        ? []
+        : (columns
+            .get(row.column)
+            ?.samples.slice(0, 3)
+            .map((s) => s.slice(0, 80)) ?? []),
+      field: select(
+        'target',
+        'Field for ' + row.column,
+        fields,
+        row.target ?? '',
+      ),
+      controls: [
+        select(
+          'converter',
+          'Read ' + row.column + ' as',
+          choices,
+          row.converter,
+        ),
+        select(
+          'format',
+          'Date format of ' + row.column,
+          formats,
+          row.options?.format ?? '',
+        ),
+        select(
+          'key',
+          'Key for ' + row.column,
+          keys,
+          row.options?.keyFieldId
+            ? JSON.stringify([row.target, row.options.keyFieldId])
+            : '',
+        ),
+      ].filter((control) => control.items.length),
+      reason: row.reason,
+      stripped: row.stripped,
+      check: row.check,
+      by: BY_LABELS[row.proposedBy],
+      confidence: CONFIDENCE_LABELS[row.confidence],
+    };
+  });
 }
 
 /**

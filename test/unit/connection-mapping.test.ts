@@ -34,10 +34,8 @@ import {
   type MappingKey,
 } from '../../packages/postgres-provider/src/connection-mapping-store.js';
 import type { DraftingModel } from '../../packages/customization/src/ai-draft.js';
-import {
-  readMappingTable,
-  renderMappingTable,
-} from '../../apps/web/src/mapping-table.js';
+import { readMappingTable } from '../../apps/web/src/mapping-table.js';
+import { renderMappingTable } from '../../apps/web/src/component-registry.js';
 
 // INT-3 (INTEGRATIONS design §3.3, I3, I5; design read amendments 9-11). A
 // generic record type: no connector and no first-party name appears here.
@@ -1101,6 +1099,16 @@ async function checkImports(entry: string, web: boolean) {
     'node:v8',
     'node:buffer',
     'zod',
+    ...(web
+      ? [
+          'node:async_hooks',
+          'node:perf_hooks',
+          'node:http',
+          'node:zlib',
+          'node:module',
+          'node:fs',
+        ]
+      : []),
   ]);
   const visit = (file: string) => {
     if (seen.has(file)) return;
@@ -1147,8 +1155,23 @@ async function checkImports(entry: string, web: boolean) {
           'computed module path in ' + file,
         );
         const name = spec.text;
+        if (name.startsWith('.') && name.endsWith('.json')) return;
         if (name.startsWith('.'))
           visit(join(dirname(file), name.replace(/\.js$/u, '.ts')));
+        else if (web && name.startsWith('@north-star/runtime/'))
+          visit(
+            'packages/runtime/src/' +
+              name.slice('@north-star/runtime/'.length) +
+              '.ts',
+          );
+        else if (
+          web &&
+          (name === '@north-star/runtime' ||
+            name === '@north-star/customization')
+        )
+          visit(
+            'packages/' + name.slice('@north-star/'.length) + '/src/index.ts',
+          );
         else if (name === '@north-star/canonical-model')
           visit('packages/canonical-model/src/index.ts');
         else
@@ -1176,7 +1199,7 @@ test('INT-3: the proposer cannot store or confirm: it reaches no store and no da
 });
 
 test('INT-3: the mapping table stays outside the provider graph', () => {
-  return checkImports('apps/web/src/mapping-table.ts', true);
+  return checkImports('apps/web/src/component-registry.ts', true);
 });
 
 test('INT-3: only matching principals and record operations can authorize confirmation', async () => {

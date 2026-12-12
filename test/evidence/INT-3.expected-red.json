@@ -839,8 +839,8 @@
       "name": "web-provider",
       "claim": "The mapping table does not pull in the PostgreSQL provider.",
       "file": "apps/web/src/mapping-table.ts",
-      "original": "import { escapeHtml as h } from './html.js';",
-      "replacement": "import { escapeHtml as h } from './html.js';\nimport '../../../packages/postgres-provider/src/connection-mapping-proposer.js';",
+      "original": "export const MAPPING_TABLE_ACTION = 'confirmMapping';",
+      "replacement": "export const MAPPING_TABLE_ACTION = 'confirmMapping';\nimport '../../../packages/postgres-provider/src/connection-mapping-proposer.js';",
       "test": {
         "files": ["test/unit/connection-mapping.test.ts"],
         "namePattern": "^(?:INT\\-3:\\ the\\ mapping\\ table\\ stays\\ outside\\ the\\ provider\\ graph)$"

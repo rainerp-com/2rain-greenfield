@@ -74,6 +74,11 @@ import {
 
 import { compactCardFacts } from './compact-card.js';
 import { escapeHtml, shortIdentity } from './html.js';
+import {
+  mappingTableRows,
+  MAPPING_TABLE_ACTION,
+  type MappingTableInput,
+} from './mapping-table.js';
 import { renderFilesFields } from './files-fields.js';
 import {
   presentRow,
@@ -5003,6 +5008,60 @@ export function groupedReportHtml(
       ? '<a rel="next" href="' + href(next) + '">Next page</a>'
       : '') +
     (canExport ? ' <a download href="' + href(csv) + '">Export CSV</a>' : '')
+  );
+}
+
+/** Generic mapping decision used by import and connection hosts. */
+export function renderMappingTable(input: MappingTableInput): string {
+  const h = escapeHtml;
+  const rows = mappingTableRows(input);
+  const select = (control: (typeof rows)[number]['field']) =>
+    `<select name="${h(control.name)}" aria-label="${h(control.label)}">` +
+    control.items
+      .map(
+        ({ value, label }) =>
+          `<option value="${h(value)}"${value === control.selected ? ' selected' : ''}>${h(label)}</option>`,
+      )
+      .join('') +
+    '</select>';
+  const body = rows
+    .map((row, i) => {
+      const samples = row.samples.length
+        ? '<small class="mapping-samples">' +
+          row.samples.map(h).join(' · ') +
+          '</small>'
+        : '';
+      const check = row.check
+        ? ' <strong class="mapping-check">Check this</strong>'
+        : '';
+      const stripped = row.stripped
+        ? ' <em class="mapping-stripped">Never sent to the AI</em>'
+        : '';
+      return (
+        `<tr data-mapping-row="${String(i + 1)}"><th scope="row">${h(row.column)} ${samples}</th>` +
+        `<td>${select(row.field)}</td><td>${row.controls.map(select).join(' ')}</td>` +
+        `<td>${h(row.reason)}${stripped}</td><td>${h(row.by)} · ${h(row.confidence)}${check}</td></tr>`
+      );
+    })
+    .join('');
+  const issues = input.issues?.length
+    ? '<ul class="mapping-issues" role="alert">' +
+      input.issues.map((issue) => `<li>${h(issue.message)}</li>`).join('') +
+      '</ul>'
+    : '';
+  const hidden = Object.entries({
+    mappingAction: MAPPING_TABLE_ACTION,
+    ...(input.hidden ?? {}),
+  })
+    .map(([k, v]) => `<input type="hidden" name="${h(k)}" value="${h(v)}">`)
+    .join('');
+  return (
+    `<form id="${h(input.formId)}" method="post" class="mapping-table">${hidden}${issues}` +
+    `<table><caption>${h(input.caption)}</caption><thead><tr><th scope="col">Column</th><th scope="col">Field</th>` +
+    `<th scope="col">Read as</th><th scope="col">Why</th><th scope="col">Proposed by</th></tr></thead>` +
+    `<tbody>${body}</tbody></table>` +
+    `<p>Nothing is imported until you press Confirm mapping. The AI only proposes.</p>` +
+    `<button type="submit">Confirm mapping</button></form>`
   );
 }
 
