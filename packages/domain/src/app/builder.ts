@@ -543,11 +543,57 @@ export function composedApplicationDefinition(): Record<string, unknown> {
     ...application,
     surfaces: [
       ...application.surfaces,
+      fieldPreviewSurface(application.surfaces, 'location_detail'),
       warehouseSurface(APPLICATION_NAMESPACE),
       // The landing page (LOOP-1): the day's work in the loop.
       todaySurface(APPLICATION_NAMESPACE),
     ].map(withDestinationPresentation),
   });
+}
+
+// Mount a contextual Builder over the exact same registered read as its
+// record. Its slots use the standard content capability and carry no writes.
+function fieldPreviewSurface(
+  surfaces: readonly Record<string, unknown>[],
+  record: string,
+): Record<string, unknown> {
+  const owner = surfaces.find(
+    (surface) =>
+      surface.surfaceId === APPLICATION_NAMESPACE + ':surface.' + record,
+  );
+  if (owner?.surfaceRole !== 'record')
+    throw new TypeError('Missing preview record');
+  const name = record + '_preview';
+  return {
+    archetype: 'builder',
+    dataSource: owner.dataSource,
+    kind: 'surfaceDefinition',
+    label: 'Customize',
+    module: owner.module,
+    schemaVersion: version,
+    statusRoles: [],
+    surfaceId: APPLICATION_NAMESPACE + ':surface.' + name,
+    workspace: { membership: 'contextual' },
+    slots: [
+      'modeSwitch',
+      'selection',
+      'properties',
+      'draftBanner',
+      'publishDiff',
+    ].map((slot, index) => ({
+      kind: 'surfaceSlot',
+      schemaVersion: version,
+      slot,
+      slotId: APPLICATION_NAMESPACE + ':slot.' + name + '_' + index,
+      orderKey: (index + 1) * 10,
+      content: {
+        kind: 'opaqueSurfaceContentReference',
+        schemaVersion: version,
+        targetId:
+          APPLICATION_NAMESPACE + ':capability.standard_surface_content',
+      },
+    })),
+  };
 }
 
 /** A composed destination's declared icon, by its surface's local id (LOOK-1). */

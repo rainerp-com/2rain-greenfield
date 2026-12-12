@@ -94,6 +94,7 @@ import {
 } from '../src/surface-runtime.js';
 import {
   INTENT_RENDERED_ARITY,
+  fieldPreviewPair,
   readCompiledSurfaceManifest,
   type CompiledSurfaceDefinition,
   type CompiledSurfaceOperationBinding,
@@ -2923,7 +2924,8 @@ test('the message catalog honours the vocabulary it declares', () => {
   // WRITE-FENCE-1 adds the retryable "app updated, save again" answer.
   // Hosted collection adds the changed-debt and pending-collection refusals.
   // PARTS-FROM-STOCK adds not enough stock, a slip waiting, and no slip prepared.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 62);
+  // BUILDER-PREVIEW-1 adds stale and invalid preview refusers.
+  assert.equal(SURFACE_MESSAGE_CODES.length, 64);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];
@@ -4109,4 +4111,59 @@ test('STOCK-COUNTS: a document editor writes its declared line create values on 
   assert.deepEqual(createValuesFor(definition, line, true, save), {
     [id('field', 'tally_state')]: id('option', 'tally_state_draft'),
   });
+});
+
+test('the compiled preview requires one active record, its exact read and five registered slots', () => {
+  const release = JSON.parse(
+    readFileSync(webRoot + '/release/app.compiled.json', 'utf8'),
+  ) as {
+    applications: {
+      artifacts: {
+        artifactKind: string;
+        domainTag: string;
+        canonicalBytesBase64: string;
+      }[];
+    }[];
+  };
+  const surfaces = release.applications
+    .at(-1)!
+    .artifacts.flatMap((artifact) =>
+      artifact.artifactKind === 'projectionChunk' &&
+      artifact.domainTag.endsWith(':projection-family.surface-manifest')
+        ? (
+            JSON.parse(
+              Buffer.from(artifact.canonicalBytesBase64, 'base64').toString(
+                'utf8',
+              ),
+            ) as { surfaces: CompiledSurfaceDefinition[] }
+          ).surfaces
+        : [],
+    );
+  const record = surfaces.find(
+    (s) => s.surfaceId === 'northstar.app:surface.location_detail',
+  );
+  assert.ok(record);
+  const pair = fieldPreviewPair(surfaces, record);
+  assert.ok(pair);
+  const { builder } = pair;
+  assert.equal(fieldPreviewPair(surfaces, builder)?.record, record);
+  assert.equal(surfaceHasUnsupportedComponent(builder), false);
+  assert.equal(fieldPreviewPair([record], record), null);
+  assert.equal(fieldPreviewPair([builder], builder), null);
+  assert.equal(
+    fieldPreviewPair([record, builder, { ...record }], builder),
+    null,
+  );
+  assert.equal(
+    fieldPreviewPair([record, builder, { ...builder }], record),
+    null,
+  );
+  for (const altered of [
+    { ...builder, dataSourceQueryId: 'other' },
+    { ...builder, slots: builder.slots.slice(1) },
+    { ...builder, slots: builder.slots.toReversed() },
+    { ...builder, surfaceRole: 'form' as const },
+    { ...builder, lifecycle: 'retired' as const },
+  ])
+    assert.equal(fieldPreviewPair([record, altered], record), null);
 });

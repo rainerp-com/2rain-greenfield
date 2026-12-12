@@ -263,6 +263,51 @@ async function handleRequest(
   }
 
   const url = new URL(request.url ?? '/', 'http://surface-runtime.local');
+  // A preview is a staff page read. Once either of its controls appears
+  // never dispatch the submission as a task, operation or fragment.
+  const form = staffForms.get(request);
+  if (
+    form &&
+    (Object.hasOwn(form, 'previewBase') || Object.hasOwn(form, 'previewLabel'))
+  ) {
+    if (
+      !gateways?.fieldPreview ||
+      !readSnapshot ||
+      url.pathname !== '/' ||
+      request.headers[FRAGMENT_REQUEST_HEADER] !== undefined ||
+      !sameOriginRequest(request) ||
+      Object.keys(form).length !== 2 ||
+      !form.previewBase ||
+      !/^[a-f0-9]{64}$/u.test(form.previewBase) ||
+      form.previewLabel === undefined ||
+      form.previewLabel.length > 80 ||
+      !url.searchParams.get('surface') ||
+      [...url.searchParams.keys()].some(
+        (key) => url.searchParams.getAll(key).length !== 1,
+      )
+    ) {
+      writeHtml(
+        response,
+        renderApplicationDiagnostic(400, {
+          code: 'UNTRUSTED_CONTEXT_REJECTED',
+        }),
+      );
+      return;
+    }
+    const preview = { base: form.previewBase, label: form.previewLabel };
+    const result = await readSnapshot((finishReads) =>
+      entry.run({ headers: request.headers }, (view) =>
+        renderSurfaceRuntimeWithData(view, url.href, gateways, null, {
+          finishReads,
+          preview,
+        }),
+      ),
+    ).catch(() =>
+      renderApplicationDiagnostic(403, { code: 'OPERATION_PERMISSION_DENIED' }),
+    );
+    writeHtml(response, result);
+    return;
+  }
   if (
     gateways?.addresses &&
     demoActors &&
@@ -1010,6 +1055,15 @@ async function readFormSubmission(
     chunks.push(buffer);
   }
   const values = new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
+  if (
+    (values.has('previewBase') || values.has('previewLabel')) &&
+    [...values.keys()].some(
+      (key) =>
+        !['_csrf', 'previewBase', 'previewLabel'].includes(key) ||
+        values.getAll(key).length !== 1,
+    )
+  )
+    throw new Error('Invalid preview form.');
   return Object.freeze(
     Object.fromEntries(
       [...values.entries()].filter(([key]) => !Object.hasOwn({}, key)),

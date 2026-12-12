@@ -1,3 +1,4 @@
+import { staffFieldPreview } from '../../../packages/postgres-provider/src/staff-field-preview.js';
 import pg from 'pg';
 import { stagedScannerClient } from './staged-scanner-client.js';
 import { hostedCardGateway } from '../../../packages/postgres-provider/src/hosted-card-gateway.js';
@@ -135,6 +136,7 @@ export async function createPilotApplication(options: {
       entry,
       {
         companyCivilDays,
+        fieldPreview: staffFieldPreview(pool),
         receiptRootKids: options.receiptRootKids ?? [],
         ...(options.contactEntry
           ? { contactStaffOrigin: r.identityOrigin }

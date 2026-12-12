@@ -196,6 +196,14 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .ghost-action:hover,.command-bar>[data-form-cancel]:hover{background:var(--hover)}
 .danger-action{border-color:var(--danger);background:var(--danger);box-shadow:none;color:var(--on-danger)}
 
+/* A single selected field, beside its properties on desktop. */
+.builder-mode>.command-bar,.builder-banner>.panel{grid-column:1/-1}
+.builder-banner>.panel{order:-1;margin:0}
+.builder-properties>aside form,.builder-properties>aside label{display:grid;gap:var(--gap)}
+.builder-properties input{min-width:0;width:100%}
+.builder-selection .preview-field{border-inline-start:3px solid var(--accent);padding-inline-start:var(--pad-x)}
+@media(min-width:801px){.surface-grid .builder-selection>.panel{grid-column:1/9}.surface-grid .builder-properties>aside{grid-column:9/-1;align-self:start}.builder-properties>p{display:none}}
+@media(max-width:800px){.builder-properties>aside{display:none}}
 /* ---------- panels ---------- */
 .surface-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--gap)}
 .surface-slot{display:contents}

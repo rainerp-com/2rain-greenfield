@@ -667,7 +667,15 @@ function bindSurfaceData(
     );
   }
 
-  if (query.queryType === 'aggregate') {
+  if (
+    surface.archetype === 'builder' &&
+    fieldPreviewPair(readCompiledSurfaceManifest(view).surfaces, surface)
+      ?.builder !== surface
+  )
+    throw invalidBinding(
+      'a preview requires one active record with the same read',
+    );
+  if (query.queryType === 'aggregate' || surface.archetype === 'builder') {
     return Object.freeze({
       displayFieldId: null,
       operations: Object.freeze([]),
@@ -930,10 +938,59 @@ function displayFieldIdFromPinnedQueries(
   return keys[0]?.fieldId ?? null;
 }
 
+// Contextual Builders are paired by their exact registered get, never by
+// entity alone. Multiple records or multiple Builders leave no implicit owner.
+export function fieldPreviewPair(
+  surfaces: readonly CompiledSurfaceDefinition[],
+  surface: CompiledSurfaceDefinition,
+) {
+  const active = surfaces.filter(
+    (s) =>
+      s.lifecycle === 'active' &&
+      s.dataSourceQueryId === surface.dataSourceQueryId,
+  );
+  const records = active.filter(
+    (s) => s.archetype === 'record' && s.surfaceRole === 'record',
+  );
+  const builders = active.filter((s) => s.archetype === 'builder');
+  if (records.length !== 1 || builders.length !== 1) return null;
+  const builder = builders[0]!;
+  const record = records[0]!;
+  if (
+    (surface !== record && surface !== builder) ||
+    builder.surfaceRole !== null ||
+    builder.workspace?.membership !== 'contextual' ||
+    Object.keys(builder.workspace).length !== 1 ||
+    builder.slots.map((slot) => slot.slot).join() !==
+      slotsByArchetype.builder.join() ||
+    builder.slots.some(
+      (slot, index) =>
+        slot.contentReferenceId !==
+          builder.surfaceId.split(':')[0] +
+            ':capability.standard_surface_content' ||
+        (index > 0 && builder.slots[index - 1]!.orderKey >= slot.orderKey),
+    ) ||
+    builder.documentEditor ||
+    builder.form ||
+    builder.list ||
+    builder.layouts ||
+    builder.popupActions ||
+    builder.composition ||
+    builder.openItemAccount ||
+    builder.report ||
+    builder.recordImport ||
+    builder.launcher ||
+    builder.recordTemplateBinding
+  )
+    return null;
+  return { builder, record };
+}
+
 function surfaceAcceptsQuery(
   surface: CompiledSurfaceDefinition,
   queryType: RegisteredSemanticQueryDefinition['queryType'],
 ): boolean {
+  if (surface.archetype === 'builder') return queryType === 'get';
   if (surface.archetype === 'task' && surface.recordImport)
     return queryType === 'list';
   if (surface.archetype === 'map') return !!surface.map && queryType === 'list';

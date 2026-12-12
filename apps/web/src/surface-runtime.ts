@@ -16,7 +16,7 @@ import {
   RecordTemplateContentSchema,
   type RecordTemplateContent,
 } from '../../../packages/canonical-model/src/record-template-content.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   linkedStepRefusalReason,
   linkedStepRunLine,
@@ -187,6 +187,7 @@ import {
   type SurfaceMessageRef,
 } from './message-render.js';
 import {
+  fieldPreviewPair,
   pickerEnumerationQuery,
   formFieldIds,
   readCompiledSurfaceManifest,
@@ -291,6 +292,21 @@ export interface SurfaceRuntimeResponse {
 }
 
 export interface SurfaceRuntimeGateways {
+  readonly fieldPreview?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    target?: {
+      recordSurfaceId: string;
+      builderSurfaceId: string;
+      queryId: string;
+      entityId: string;
+      label?: string;
+    },
+  ) => Promise<
+    | null
+    | { status: 'eligible' }
+    | { status: 'ready' | 'invalid'; entityLabel: string }
+    | { status: 'preview'; entityLabel: string; label: string }
+  >;
   readonly recordApprovals?: RecordApprovalGateway;
   /** TIME-CLOCK: the viewer's own clock (indicator and own clock-out). */
   readonly timeClock?: TimeClockPageGateway;
@@ -475,7 +491,10 @@ export async function renderSurfaceRuntimeWithData(
    * SPEED-1: the page's read snapshot. Its reads are finished before the
    * page is rendered, so the snapshot is never held across rendering.
    */
-  reads: { readonly finishReads: () => Promise<void> } | null = null,
+  reads: {
+    readonly finishReads: () => Promise<void>;
+    readonly preview?: { base: string; label: string };
+  } | null = null,
 ): Promise<SurfaceRuntimeResponse> {
   return withAddressEditor(view, requestUrl, gateways.addresses, () =>
     renderSurfaceRuntimeWithDataInContext(
@@ -496,7 +515,10 @@ async function renderSurfaceRuntimeWithDataInContext(
    * SPEED-1: the page's read snapshot. Its reads are finished before the
    * page is rendered, so the snapshot is never held across rendering.
    */
-  reads: { readonly finishReads: () => Promise<void> } | null = null,
+  reads: {
+    readonly finishReads: () => Promise<void>;
+    readonly preview?: { base: string; label: string };
+  } | null = null,
 ): Promise<SurfaceRuntimeResponse> {
   assertRequestRuntimeView(view);
   const rendered = async (
@@ -568,6 +590,12 @@ async function renderSurfaceRuntimeWithDataInContext(
       ),
     };
   }
+  const building = selection.selected.archetype === 'builder';
+  if (
+    (building && (!reads || !gateways.fieldPreview)) ||
+    (reads?.preview && !building)
+  )
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
   let binding: CompiledSurfaceDataBinding;
   try {
     binding = readCompiledSurfaceDataBinding(view, selection.selected);
@@ -580,6 +608,14 @@ async function renderSurfaceRuntimeWithDataInContext(
 
   const url = new URL(requestUrl, 'http://surface-runtime.local');
   const legalEntitySelection = legalEntitySelectionForSurface(binding, url);
+  if (
+    building &&
+    (!url.searchParams.get('record') ||
+      [...url.searchParams.keys()].some(
+        (key) => url.searchParams.getAll(key).length !== 1,
+      ))
+  )
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
   // A saved report link is authorized for its one named company by the grouped
   // gateway, including active company status. Opening it needs no directory-wide grant.
   const explicitReport =
@@ -1637,6 +1673,86 @@ async function renderSurfaceRuntimeWithDataInContext(
       ),
     };
   }
+  if (
+    reads &&
+    gateways.fieldPreview &&
+    (building || selection.selected.surfaceRole === 'record')
+  ) {
+    const pair = fieldPreviewPair(selection.surfaces, selection.selected);
+    if (
+      pair &&
+      data.status === 'READY' &&
+      data.records.length === 1 &&
+      !data.records[0]!.archived &&
+      data.records[0]!.recordId === url.searchParams.get('record')
+    ) {
+      const record = data.records[0]!;
+      const destination = building ? pair.record : pair.builder;
+      const href = new URL(
+        surfaceHref(destination, record.recordId, false, {
+          view,
+          legalEntitySelection,
+        }),
+        url,
+      );
+      if (!legalEntitySelection.length && workspaceContext?.selectedRecordId)
+        href.searchParams.set(
+          workspaceContext.parameterId,
+          workspaceContext.selectedRecordId,
+        );
+      const link = href.pathname + href.search;
+      if (building) {
+        // A stale-page guard only. The current record read and the author's
+        // live grant are independently required on every request.
+        const base = createHash('sha256')
+          .update(
+            JSON.stringify([
+              view.tenantId,
+              view.environmentId,
+              view.principalId,
+              view.entryPolicyVersion,
+              view.release.releaseId,
+              view.release.contentHash,
+              view.pointer.pointerId,
+              view.pointer.fence,
+              pair.builder.surfaceId,
+              record.recordId,
+              record.revision,
+              link,
+            ]),
+          )
+          .digest('hex');
+        if (reads.preview && base !== reads.preview.base)
+          return renderApplicationDiagnostic(409, {
+            code: 'FIELD_PREVIEW_STALE',
+          });
+        const result = await gateways.fieldPreview(view, {
+          recordSurfaceId: pair.record.surfaceId,
+          builderSurfaceId: pair.builder.surfaceId,
+          queryId: binding.query.queryId,
+          entityId: record.entityId,
+          ...(reads.preview && { label: reads.preview.label }),
+        });
+        if (result && result.status !== 'eligible') {
+          data = {
+            ...data,
+            fieldPreview: {
+              back: link,
+              base,
+              entityLabel: result.entityLabel,
+              ...(result.status === 'preview' ? { label: result.label } : {}),
+              invalid: result.status === 'invalid',
+            },
+          };
+          if (result.status === 'invalid') statusCode = 422;
+        }
+      } else if ((await gateways.fieldPreview(view))?.status === 'eligible') {
+        data = { ...data, customizeHref: link };
+      }
+    }
+    if (building && (data.status !== 'READY' || !data.fieldPreview))
+      return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  }
   if (data.status === 'READY' && selection.selected.list && reportCompany) {
     const reportLinks: string[] = [];
     for (const s of selection.surfaces) {
@@ -2244,6 +2360,8 @@ async function submitSurfaceRuntimeIntentInContext(
   assertRequestRuntimeView(view);
   const selection = selectSurface(view, requestUrl);
   if ('statusCode' in selection) return selection;
+  if (selection.selected.archetype === 'builder')
+    return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
   const popup = selection.selected.popupActions?.find(
     (p) => p.task && p.revision.actionId === submission.compositionAction,
   );

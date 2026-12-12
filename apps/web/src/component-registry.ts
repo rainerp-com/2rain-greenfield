@@ -235,6 +235,14 @@ export type SurfaceDataRenderState =
     }
   | {
       readonly records: readonly SemanticRecordDto[];
+      readonly customizeHref?: string;
+      readonly fieldPreview?: {
+        readonly base: string;
+        readonly back: string;
+        readonly entityLabel: string;
+        readonly label?: string;
+        readonly invalid: boolean;
+      };
       readonly importTask?: { company: string; state: ImportTaskState };
       readonly reportHtml?: string;
       readonly reportLinks?: readonly string[];
@@ -363,6 +371,27 @@ const componentRegistry: Readonly<Record<string, SurfaceComponentRenderer>> =
 
 const surfaceSlotRegistry: Readonly<Record<string, SurfaceSlotRegistration>> =
   Object.freeze({
+    'builder:modeSwitch': {
+      className: 'builder-mode',
+      renderer: renderFieldPreview,
+    },
+    'builder:selection': {
+      className: 'builder-selection',
+      ownsDataResolution: true,
+      renderer: renderFieldPreview,
+    },
+    'builder:properties': {
+      className: 'builder-properties',
+      renderer: renderFieldPreview,
+    },
+    'builder:draftBanner': {
+      className: 'builder-banner',
+      renderer: renderFieldPreview,
+    },
+    'builder:publishDiff': {
+      className: 'builder-diff',
+      renderer: renderFieldPreview,
+    },
     'map:title': { className: 'map-title', renderer: renderMapSlot },
     'map:savedViews': { className: 'map-views', renderer: renderMapSlot },
     'map:mapCanvas': { className: 'map-canvas', renderer: renderMapSlot },
@@ -1793,6 +1822,65 @@ function listRecordTitle(
     : shortIdentity(record.recordId);
 }
 
+function renderFieldPreview(context: SurfaceComponentContext): string {
+  const data = context.data;
+  if (data?.status !== 'READY' || !data.fieldPreview || !data.records[0])
+    return '';
+  const { back, base, entityLabel, label, invalid } = data.fieldPreview;
+  const record = data.records[0];
+  const name = escapeHtml(label ?? '');
+  switch (context.slot.slot) {
+    case 'modeSwitch':
+      return (
+        '<div class="command-bar"><a class="secondary-action" href="' +
+        escapeHtml(back) +
+        '">Back to record</a></div>'
+      );
+    case 'draftBanner':
+      return '<p class="panel" role="status">Preview only. Nothing is saved or published.</p>';
+    case 'selection':
+      return (
+        '<section class="panel" data-data-state="exact"><h2>' +
+        escapeHtml(entityLabel) +
+        '</h2><dl class="record-fields">' +
+        context.surface.fieldIds
+          .map(
+            (id) =>
+              '<div><dt>' +
+              escapeHtml(fieldLabel(id, record.entityId, context.surface)) +
+              '</dt><dd>' +
+              recordFieldValue(context, record, id) +
+              '</dd></div>',
+          )
+          .join('') +
+        '<div class="preview-field"><dt>' +
+        (name || 'New field') +
+        '</dt><dd>Optional text</dd></div></dl></section>'
+      );
+    case 'properties':
+      return (
+        '<aside class="panel"><h2>New text field</h2>' +
+        (invalid ? diagnostic({ code: 'FIELD_PREVIEW_INVALID' }) : '') +
+        '<form method="post"><input type="hidden" name="previewBase" value="' +
+        escapeHtml(base) +
+        '"><label>Field name<input name="previewLabel" maxlength="80" required value="' +
+        name +
+        '"></label><button type="submit">Preview</button></form></aside>' +
+        '<p class="panel">Open Customize on a larger screen to edit the field.</p>'
+      );
+    case 'publishDiff':
+      return label
+        ? '<section class="panel"><h2>Proposed change</h2><p>Add ' +
+            name +
+            ' as optional text on ' +
+            escapeHtml(entityLabel) +
+            '. Existing records can leave it blank.</p></section>'
+        : '';
+    default:
+      return '';
+  }
+}
+
 function renderCommandBar(context: SurfaceComponentContext): string {
   if (context.data?.status === 'READY' && context.data.compositionTask)
     return slotPanel(context, '', 'command-bar-slot');
@@ -1854,13 +1942,19 @@ function renderCommandBar(context: SurfaceComponentContext): string {
   const create = form
     ? `<a class="secondary-action" href="${escapeHtml(surfaceHref(form, undefined, false, context))}">New</a>`
     : '';
+  const customize =
+    context.data?.status === 'READY' && context.data.customizeHref
+      ? '<a class="secondary-action" href="' +
+        escapeHtml(context.data.customizeHref) +
+        '">Customize</a>'
+      : '';
   const popups =
     context.data?.status === 'READY'
       ? (context.data.popupButtons ?? '') + (context.data.contactCommands ?? '')
       : '';
   if (progressiveActions) {
     const secondary: string[] = [];
-    const overflow = [popups, create];
+    const overflow = [popups, create, customize];
     for (const command of commands) {
       if (
         next &&
@@ -1901,7 +1995,7 @@ function renderCommandBar(context: SurfaceComponentContext): string {
     : '';
   return slotPanel(
     context,
-    `${compositionActions}<div class="command-bar" aria-label="Record commands">${popups}${edit}${create}${actions}${lifecycle}${menu}</div>`,
+    `${compositionActions}<div class="command-bar" aria-label="Record commands">${popups}${edit}${create}${customize}${actions}${lifecycle}${menu}</div>`,
     'command-bar-slot',
   );
 }

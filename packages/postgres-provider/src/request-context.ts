@@ -877,6 +877,11 @@ export interface StaffRequestSession {
   readonly foreground: boolean;
 }
 const staffSessions = new WeakMap<TrustedRequestContext, StaffRequestSession>();
+
+/** Report the kind of issued context without releasing its session binding. */
+export function isStaffRequest(context: TrustedRequestContext): boolean {
+  return staffSessions.has(context);
+}
 /** Keep the original verified staff credential private when the host assigns
  * a separate audit request to a row of the same signed-in person's job. */
 export function bindWriterChildSession(
