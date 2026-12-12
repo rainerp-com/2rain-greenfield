@@ -459,6 +459,39 @@ function applyRefusal(
       observed: outcome.message,
     };
   }
+  // BOM-1: the recorded fill ID replays verbatim; a retired record type, or
+  // the record type its link names (resolved on the target), is absent, and
+  // anything else the apply refused is a changed contract (its link, lines,
+  // fields or states).
+  if (patch.kind === 'declareLineFill') {
+    const link = (target.relations as Member[]).find(
+      (r) => r.relationId === patch.sourceLink,
+    );
+    const linked = (link?.targetEntity as { targetId?: unknown } | undefined)
+      ?.targetId;
+    const retired = [
+      patch.recordType,
+      ...(typeof linked === 'string' ? [linked] : []),
+    ].find(
+      (entityId) =>
+        !(target.entities as Member[]).some(
+          (e) => e.entityId === entityId && e.lifecycle !== 'retired',
+        ),
+    );
+    if (retired)
+      return {
+        code: 'RETIRED_TARGET',
+        subject: retired,
+        expected: { kind: patch.kind, entity: retired },
+        observed: outcome.message,
+      };
+    return {
+      code: 'INCOMPATIBLE_TYPE',
+      subject: patch.ids?.fillId ?? patch.sourceLink,
+      expected: { recordType: patch.recordType, sourceLink: patch.sourceLink },
+      observed: outcome.message,
+    };
+  }
   // TIME-CLOCK slice 1: the recorded IDs replay verbatim; a retired record
   // type is absent, and anything else the apply refused is a changed
   // contract (its block, or the rules this member supersedes).
@@ -547,7 +580,9 @@ function applyRefusal(
     patch.kind === 'declareBookableResource' ||
     patch.kind === 'declareBookingSlot' ||
     patch.kind === 'addBookingSlotTasks' ||
+    patch.kind === 'limitBookingStates' ||
     patch.kind === 'addCalendarResourceRowsRevision' ||
+    patch.kind === 'addTimelineViewRevision' ||
     patch.kind === 'declareBookingSet'
   ) {
     // BOOKING-SLOT: the plain sentence ends with the blocking ID.
@@ -558,9 +593,11 @@ function applyRefusal(
       expected:
         patch.kind === 'declareBookingSlot'
           ? patch.slotRevision
-          : patch.kind === 'addBookingSlotTasks'
+          : patch.kind === 'addBookingSlotTasks' ||
+              patch.kind === 'limitBookingStates'
             ? patch.revision
-            : patch.kind === 'addCalendarResourceRowsRevision'
+            : patch.kind === 'addCalendarResourceRowsRevision' ||
+                patch.kind === 'addTimelineViewRevision'
               ? patch.revisionId
               : patch.kind === 'declareBookingSet'
                 ? patch.setRevision
@@ -633,6 +670,29 @@ function applyRefusal(
       expected: { kind: patch.kind, entity: patch.entity },
       observed: outcome.message,
     };
+  // CROSS-RECORD-RULES S1: a guardMove replays by labels; a retired record
+  // type or linked type is absent, anything else is a changed contract.
+  if (patch.kind === 'guardMove') {
+    const relation = (target.relations as Member[] | undefined)?.find(
+      (r) => r.relationId === patch.requires.link,
+    );
+    const linked = relation
+      ? String((relation.targetEntity as Member).targetId)
+      : undefined;
+    const retired = [patch.entity, linked].find(
+      (entityId) =>
+        entityId !== undefined &&
+        !(target.entities as Member[]).some(
+          (e) => e.entityId === entityId && e.lifecycle !== 'retired',
+        ),
+    );
+    return {
+      code: retired || !relation ? 'RETIRED_TARGET' : 'INCOMPATIBLE_TYPE',
+      subject: retired ?? patch.requires.link,
+      expected: { action: patch.action, requires: patch.requires },
+      observed: outcome.message,
+    };
+  }
   if (patch.kind === 'narrowPermission' || patch.kind === 'unNarrowPermission')
     return {
       code:
@@ -679,6 +739,7 @@ export function replayCustomizationPatches(
   const superseded = {
     addCalendarViewRevision: supersededBoardRevisions(chain),
     addCalendarResourceRowsRevision: supersededBoardRevisions(chain),
+    addTimelineViewRevision: supersededBoardRevisions(chain),
     addBoardViewRevision: supersededBoardRevisions(chain),
     addMapViewRevision: supersededBoardRevisions(chain),
     addRecordTemplateBindingRevision: supersededBoardRevisions(
@@ -791,6 +852,7 @@ export function replayCustomizationPatches(
         const board =
           patch.kind === 'addCalendarViewRevision' ||
           patch.kind === 'addCalendarResourceRowsRevision' ||
+          patch.kind === 'addTimelineViewRevision' ||
           patch.kind === 'addBoardViewRevision' ||
           patch.kind === 'addRecordTemplateBindingRevision' ||
           patch.kind === 'addMapViewRevision'
