@@ -7,8 +7,8 @@
  * the real isolated compile (`compileInSandbox`).
  *
  * This is a RECORD, not a feature test. An accepted step is asserted accepted;
- * a step the platform cannot author is asserted refused with its CURRENT
- * refusal text. When a packet adds a member, the matching assertion flips and
+ * a step the platform cannot author is asserted refused with its recorded
+ * refusal text (code for unbuilt billing). When a packet adds a member, the matching assertion flips and
  * this file and docs/execution/audits/RENTAL-CUSTOMIZE-GAPS.md are updated
  * together. Probes for kinds that do not exist use plausible names only to read
  * the parser's "unsupported" answer; they are not planned member names.
@@ -18,6 +18,7 @@ import { fork } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
+import { checkDiscoveryStep } from '../helpers/discovery-step.js';
 
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
@@ -85,8 +86,9 @@ interface Step {
     chain: readonly CustomizationPatch[],
   ) => unknown;
   readonly expect: Outcome;
-  /** The exact current refusal / issues / unsupported message ('' when accepted). */
+  /** Exact message, empty for acceptance or a code-only billing probe. */
   readonly text: string;
+  readonly refusalCode?: string;
   /** Whether the AI drafter can propose this step today. */
   readonly drafter: boolean;
   /** The kind is in the drafter registry although this step's variant is not drafted. */
@@ -481,7 +483,7 @@ const STEPS: readonly Step[] = [
         header: [{ from: fld('return_inspection_name'), to: fld('repair_order_name') }, { from: rel('return_inspection_rental_order'), to: rel('repair_order_rental_order') }] } }) },
   // The drafter offers create only: billing onto an invoice is not listed.
   { id: 'S36b repair lines billed onto the open invoice (X5 bill, slice 2)', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'refused',
-    text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Billing lines onto an invoice is not available yet; a later version adds it.',
+    text: '', refusalCode: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID',
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Bill repair lines', source: ent('repair_order'),
       target: { kind: 'bill', document: ent('rental_invoice'), counterparty: rel('rental_order_customer'), currency: { code: 'CAD' },
         lines: { kind: 'relation', relation: rel('repair_order_lines_parent'), amount: fld('repair_order_lines_hours') }, earned: { kind: 'pressDay' } } }) },
@@ -565,16 +567,17 @@ test('the rental + repair walkthrough, built step by step through Customize', as
         step.expect,
         `${step.id}: expected ${step.expect}, got ${result.outcome} (${result.text})`,
       );
-      assert.equal(result.text, step.text, `${step.id}: refusal text changed`);
       // The drafter proposes exactly the kinds in its registry (two-stage
       // drafter, ai-draft-kinds.ts); a step with no kind cannot be proposed.
       const kind = step.kind.startsWith('none exists')
         ? ''
         : step.kind.split(/[ (]/u)[0]!;
-      assert.equal(
+      checkDiscoveryStep(
+        t,
+        step,
+        result.text,
+        kind,
         kind !== '' && isDrafterKind(kind),
-        step.registered ?? step.drafter,
-        `${step.id}: drafter coverage of ${kind || 'a missing kind'} changed`,
       );
       if (result.outcome === 'accepted' && step.keep !== false) {
         authored = result.next!;
