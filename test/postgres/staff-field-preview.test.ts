@@ -176,6 +176,16 @@ test('staff field preview requires a live environment author and a readable reco
       new Set([opened.instance, preview.instance]),
       new Set(['0', '1']),
     );
+    const escaped = await visit(builder, form('Dock <west>'));
+    assert.equal(escaped.status, 200);
+    assert.match(escaped.html, /Dock &lt;west&gt;/u);
+    assert.doesNotMatch(escaped.html, /Dock <west>/u);
+    const conflict = await visit(builder, form('Location name'));
+    assert.equal(
+      conflict.status,
+      422,
+      'the builder proposed an existing field',
+    );
     const invalid = await visit(builder, form('  '));
     assert.equal(invalid.status, 422);
     assert.match(invalid.html, /Choose a different field name/u);
@@ -195,6 +205,7 @@ test('staff field preview requires a live environment author and a readable reco
     spoofed.append('principalId', randomUUID());
     for (const response of [
       await visit(builder, noCsrf),
+      await visit(builder, form(), { origin: 'null' }),
       await visit(builder, duplicate),
       await visit(builder, mixed),
       await visit(builder, spoofed),

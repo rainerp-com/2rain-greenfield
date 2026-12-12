@@ -192,6 +192,9 @@ export function erpTransport(
       res.end();
       return null;
     }
+    // Like sign-in, a native ERP form needs its real Origin. A no-referrer
+    // page sends "null" on form POST. Never forward a staff URL off-site.
+    if (url.pathname === '/') res.setHeader('referrer-policy', 'same-origin');
     return { csrf: csrf(handle), identityOrigin: r.identityOrigin };
   };
 }

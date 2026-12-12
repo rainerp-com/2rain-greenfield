@@ -132,7 +132,12 @@ export async function previewJourney(page: Page, f: PreviewFixture) {
     (res) => res.url() === builder && res.request().method() === 'POST',
   );
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
-  const post = await budget(await posted, 'POST');
+  const response = await posted;
+  assert.equal(
+    await response.request().headerValue('origin'),
+    f.realm.erpOrigin,
+  );
+  const post = await budget(response, 'POST');
   assert.deepEqual(new Set([get, post]), new Set(['0', '1']));
   const output = page.locator('.preview-field dt');
   await output.filter({ hasText: 'Dock instructions' }).waitFor();
