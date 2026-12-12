@@ -6,6 +6,12 @@ Judge coverage by what an owner or the AI can assemble through Customize. Count 
 shipped engine, a compiled example and an owner-built workflow separately. Keep
 the current architecture. No new industry-specific screens. Messaging is parked.
 
+**Rental and repair walkthrough first.** Rehearse the [six steps](audits/RENTAL-CUSTOMIZE-GAPS.md)
+on a fresh demo company. [LINE-BILL-FORM-1](packets/LINE-BILL-FORM-1.md) adds a generic owner
+form for a separate invoice draft from repair lines. Its 39-change setup has compiled together.
+Track activation, screen authoring and the live business journey separately. Signed-in staff
+have a field preview only. Keep the broader engine work off the walkthrough's critical path.
+
 **Pricing foundation merged at [72215e4cc](https://github.com/rainerp-com/2rain-greenfield/pull/281).**
 Sales and a compiled service example share one declaration. Sales release bytes stayed unchanged.
 [PRICE-SOURCE-2](https://github.com/rainerp-com/2rain-greenfield/tree/packet/PRICE-SOURCE-2)
