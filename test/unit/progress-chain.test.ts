@@ -8,6 +8,7 @@ import {
   baseApp,
 } from '../fixtures/progress-customize.js';
 import {
+  type V6AuthoredApplicationPackage,
   bindProgress,
   canonicalize,
   normalizeApplicationPackage,
@@ -371,9 +372,10 @@ test('owner line progress compiles quantity, returns and later corrections from 
       result.status === 'applied',
       result.status === 'applied' ? '' : JSON.stringify(result),
     );
-    const revision = normalizeApplicationPackage(result.authored);
+    const revision = normalizeApplicationPackage(
+      result.authored as V6AuthoredApplicationPackage,
+    );
     assert.equal(revision.languageVersion, 'v6');
-    assert.ok(revision.languageVersion === 'v6');
     assert.equal(
       revision.progressLinks?.find(
         (l) => l.id === app('link', local(names.reverse)),
@@ -432,7 +434,7 @@ test('owner line progress compiles quantity, returns and later corrections from 
     );
     assert.ok(query && 'readModel' in query && query.readModel);
     assert.equal(
-      Object.keys((query.readModel as { queries: object }).queries).length,
+      Object.keys(query.readModel.queries).length,
       12,
       'a contributing type was missing from the remaining reader',
     );
