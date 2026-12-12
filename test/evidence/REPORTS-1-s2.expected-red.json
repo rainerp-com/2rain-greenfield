@@ -59,8 +59,8 @@
     {
       "name": "reports-s2-link-grant",
       "claim": "A report that joins a record type the reader may not read is withheld in full.",
-      "file": "packages/runtime/src/semantic-query-gateway.ts",
-      "original": "...linkLists.flatMap(({ target, dimension }) =>\n        dimension ? [] : [target.permissionId],\n      ),",
+      "file": "packages/runtime/src/report-authorization.ts",
+      "original": "    ...(report.links ?? []).flatMap((link, i) =>\n      groupOnly[i] ? [] : [link.readPermissionId],\n    ),",
       "replacement": "",
       "test": {
         "files": ["test/postgres/report-analysis.test.ts"],
@@ -347,9 +347,9 @@
     {
       "name": "reports-s2-measure-grant",
       "claim": "Narrowing an approved measure withholds every report that binds it.",
-      "file": "packages/runtime/src/semantic-query-gateway.ts",
-      "original": "        m.approved ? [reportQueryId(m.measureId)] : [],",
-      "replacement": "        [],",
+      "file": "packages/runtime/src/report-authorization.ts",
+      "original": "      m.approved ? [reportQueryId(m.measureId)] : [],",
+      "replacement": "      [],",
       "test": {
         "files": ["test/postgres/report-analysis.test.ts"],
         "namePattern": "REPORTS-1 s2"

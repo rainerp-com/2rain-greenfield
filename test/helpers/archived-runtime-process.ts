@@ -199,11 +199,9 @@ export async function withArchivedCustomizationRuntime<T>(
   try {
     await mkdir(workspace);
     const archive = join(temporary, 'reader.tar');
-    const commit = await execute('git', ['archive', '--format=tar', revision], {
-      encoding: 'buffer',
-      maxBuffer: 128 * 1024 * 1024,
-    });
-    await writeFile(archive, commit.stdout);
+    // TRAIN-8: git writes the archive itself; the tree of HEAD outgrew an
+    // in-memory stdout buffer (the release lineage grows with every train).
+    await execute('git', ['archive', '--format=tar', '-o', archive, revision]);
     await execute('tar', ['-xf', archive, '-C', workspace]);
     await prepare?.(workspace);
     const install = [

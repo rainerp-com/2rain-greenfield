@@ -1186,28 +1186,47 @@ export async function provisionLocalDemoReleaseAuthorization(
     // TAX-2: the local demo's full role holds the tax catalog permissions.
     ...TAX_CATALOG_BINDINGS,
   ];
+  const roles = localDemoRoleBindings(bindings);
   await provisionLocalDemoAuthorization(
     adminPool,
     identities.runtime,
-    withEngineGrants(
-      bindings.filter(
-        (binding) =>
-          binding !== ADDRESS_CONNECTOR_CONFIGURE_BINDING &&
-          !/:permission\.template_(?:publish|assign|disclose)_/u.test(
-            binding.permissionId,
-          ) &&
-          !/:permission\.purchase_order_approve(?:_release_order|_line_changes)?$/u.test(
-            binding.permissionId,
-          ),
-      ),
-    ),
+    withEngineGrants(roles['local-demo-full-release']),
   );
   await provisionLocalDemoAuthorization(
     adminPool,
     identities.manager,
-    withEngineGrants(bindings),
+    withEngineGrants(roles['local-demo-manager']),
     'local-demo-manager',
   );
+}
+
+/**
+ * The release bindings each local-demo role is granted (before engine grants).
+ * The full role holds every binding but the address connector, template
+ * publishing and purchase-order approval; the manager holds every binding.
+ * Exported so the grant sets can be compared without PostgreSQL (RB-3a D3).
+ */
+export function localDemoRoleBindings(
+  bindings: readonly CurrentPolicyPermissionBinding[],
+): Readonly<
+  Record<
+    'local-demo-full-release' | 'local-demo-manager',
+    readonly CurrentPolicyPermissionBinding[]
+  >
+> {
+  return Object.freeze({
+    'local-demo-full-release': bindings.filter(
+      (binding) =>
+        binding !== ADDRESS_CONNECTOR_CONFIGURE_BINDING &&
+        !/:permission\.template_(?:publish|assign|disclose)_/u.test(
+          binding.permissionId,
+        ) &&
+        !/:permission\.purchase_order_approve(?:_release_order|_line_changes)?$/u.test(
+          binding.permissionId,
+        ),
+    ),
+    'local-demo-manager': bindings,
+  });
 }
 
 export function parseCompiledApplication(
