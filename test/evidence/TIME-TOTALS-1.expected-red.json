@@ -253,6 +253,96 @@
           "expected": "an issuance read time outside its company"
         }
       ]
+    },
+    {
+      "name": "time-totals-single-snapshot",
+      "claim": "Entry count and hours agree when a clock-out commits between SQL reads.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    return clocked\n      ? withReadSnapshot",
+      "replacement": "    return false && clocked\n      ? withReadSnapshot",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^a delegated get reads hours and entry count from a single snapshot$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "a delegated get reads hours and entry count from a single snapshot",
+          "expected": "one get mixed hours and entries across a clock-out"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-workflow-direct",
+      "claim": "A workflow needs the approving person’s live and activated time grant for direct hours.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "((await mayReadTime(rollup)) ? authorized : withheld)",
+      "replacement": "(true ? authorized : withheld)",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^workflow result excludes clocked totals denied at activation or revoked later$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "workflow result excludes clocked totals denied at activation or revoked later",
+          "expected": "workflow received forbidden clocked hours"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-workflow-nested",
+      "claim": "A workflow needs the approving person’s time grant even for the parent total.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "allowed = await mayReadTime(inner);",
+      "replacement": "allowed = true;",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^workflow result excludes clocked totals denied at activation or revoked later$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "workflow result excludes clocked totals denied at activation or revoked later",
+          "expected": "workflow received forbidden child hours"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-parent-ceiling",
+      "claim": "The uncounted parent must not displace the last permitted child.",
+      "file": "db/migrations/0161_time_seconds_for_records.sql",
+      "original": "cardinality(records) > 100001 OR",
+      "replacement": "cardinality(records) > 100000 OR",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^a full time roll-up admits 100000 children plus its uncounted parent$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "a full time roll-up admits 100000 children plus its uncounted parent",
+          "expected": "the parent displaced the last allowed child"
+        }
+      ]
+    },
+    {
+      "name": "time-totals-parent-uncounted",
+      "claim": "The extra slot cannot be counted.",
+      "file": "db/migrations/0161_time_seconds_for_records.sql",
+      "original": "counted[array_upper(counted,1)] IS DISTINCT FROM false",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/time-totals.test.ts"],
+        "namePattern": "^a full time roll-up admits 100000 children plus its uncounted parent$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/time-totals.test.ts",
+          "name": "a full time roll-up admits 100000 children plus its uncounted parent",
+          "expected": "the extra slot counted an additional child"
+        }
+      ]
     }
   ]
 }
