@@ -1,7 +1,7 @@
 # DISCOVERY-FLOW - let new blocks land without rewriting unrelated industry audits
 
 Status: BUILT, awaiting CI
-CI tier: pending
+CI tier: pending full
 Test-only, no Critical paths, migrations or release changes. No stops.
 
 ## Claims
