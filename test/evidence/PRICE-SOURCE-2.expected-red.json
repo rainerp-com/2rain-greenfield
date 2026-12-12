@@ -150,8 +150,8 @@
       "name": "priced-lines-default",
       "claim": "The editor resolves currency from the selected customer.",
       "file": "packages/customization/src/apply/priced-record.ts",
-      "original": "sourceFieldId: currencyDefault.sourceFieldId,",
-      "replacement": "sourceFieldId: customer.labelFieldIds[0]!,",
+      "original": "              defaultFrom: {\n                referenceFieldId: id('Customer'),\n                sourceFieldId: currencyDefault.sourceFieldId,\n              },",
+      "replacement": "              ...{},",
       "test": {
         "files": ["test/unit/customization.test.ts"],
         "namePattern": "two catalog priced documents built in Customize share lookups and keep separate prices"
@@ -179,6 +179,24 @@
           "file": "test/unit/customization.test.ts",
           "name": "two catalog priced documents built in Customize share lookups and keep separate prices",
           "expected": "the picker dropped the distinguishing party number"
+        }
+      ]
+    },
+    {
+      "name": "priced-lines-transition",
+      "claim": "Move arguments cannot replace the captured pricing day even after approval is removed.",
+      "file": "packages/compiler/src/move-approvals.ts",
+      "original": "selectionPolicy ? [selectionPolicy.frozenDateFieldId] : [],",
+      "replacement": "selectionPolicy ? [selectionPolicy.headerDateFieldId] : [],",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "catalog pricing protects the captured day even after removing move approval"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "catalog pricing protects the captured day even after removing move approval",
+          "expected": "a lifecycle action could overwrite the captured pricing day"
         }
       ]
     }

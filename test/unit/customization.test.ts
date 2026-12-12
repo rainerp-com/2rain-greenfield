@@ -217,6 +217,59 @@ test('two catalog priced documents built in Customize share lookups and keep sep
   }
 });
 
+test('catalog pricing protects the captured day even after removing move approval', async () => {
+  const entity = 'northstar.app:entity.custom_visit';
+  const approval = { kind: 'requireApproval', entity, action: 'Reopen' };
+  const compile = (field: string, remove: boolean) =>
+    compileInSandbox(
+      sandboxRequest([
+        patch({
+          kind: 'changeSet',
+          patches: [
+            pricedVisitPatch('Visit'),
+            {
+              kind: 'declareLifecycle',
+              entity,
+              initial: 'Draft',
+              states: [{ label: 'Draft' }, { label: 'Done' }],
+              transitions: [
+                { from: 'Draft', to: 'Done', label: 'Finish' },
+                { from: 'Done', to: 'Draft', label: 'Reopen' },
+              ],
+            },
+            {
+              ...approval,
+              argumentFields: ['northstar.app:field.custom_visit_' + field],
+            },
+            ...(remove ? [{ ...approval, required: false }] : []),
+          ],
+        }),
+      ]),
+    );
+  const permitted = await compile('name', true);
+  assert.equal(
+    permitted.status,
+    'compiled',
+    JSON.stringify(permitted.status === 'compiled' ? null : permitted).slice(
+      0,
+      1000,
+    ),
+  );
+  for (const remove of [true, false]) {
+    const result = await compile('captured_day', remove);
+    const diagnostics =
+      result.status === 'compiled' ? '' : JSON.stringify(result);
+    assert.ok(
+      diagnostics.includes('custom_visit_action_reopen') &&
+        diagnostics.includes(
+          'A move argument must be writable after creation.',
+        ),
+      'a lifecycle action could overwrite the captured pricing day: ' +
+        diagnostics.slice(0, 1000),
+    );
+  }
+});
+
 test('catalog pricing refuses ambiguous sources, colliding roles and drafter-supplied grants', () => {
   const member = pricedVisitPatch();
   assert.ok(member.kind === 'addRecordType' && member.pricedLines);
