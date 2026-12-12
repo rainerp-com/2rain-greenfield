@@ -21,6 +21,7 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { Pool, PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
+import { agentDelegationOf } from '@north-star/runtime';
 
 import {
   POLICY_DECISION_EVIDENCE_VERSION,
@@ -134,6 +135,25 @@ export function withRecordCompanyPolicyClient<T>(
   return recordCompanyPolicyClient.run({ pool, client, context }, decide);
 }
 
+interface GrantRow {
+  grant_role_id: string | null;
+  role_key: string | null;
+  legal_entity_id: string | null;
+  policy_version: string;
+}
+
+/**
+ * AI-EMPLOYEE-S1: managing AI employees (create, assign a role, stop, edit
+ * settings) is checked live in SQL (0149 ai_require_owner), in a tenant-wide
+ * membership; an AI employee is refused it whatever role it holds. The local
+ * demo grants it to the manager.
+ */
+export const AI_EMPLOYEE_MANAGE_BINDING = Object.freeze({
+  action: 'manage',
+  permissionId: 'northstar.runtime:permission.ai_employee_manage',
+  resourceId: 'northstar.runtime:gateway.ai-employee',
+} as const satisfies CurrentPolicyPermissionBinding);
+
 /** Live, deny-by-default authorization over explicit evaluator bindings. */
 export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
   readonly #bindings: ReadonlyMap<string, CurrentPolicyPermissionBinding>;
@@ -243,7 +263,10 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
     // owner stays locked while those grants are evaluated; a read decision
     // made inside that write (G16: a rule's linked-record grant) is decided
     // live on the same locked client, never on a second pool connection.
-    const reusable = reusableReadDecision(request.decisionInput);
+    // An AI employee's decisions are always live (never a snapshot's memo):
+    // its off switch and the person's grants are read in each decision.
+    const agent = agentDelegationOf(context);
+    const reusable = !agent && reusableReadDecision(request.decisionInput);
     const transaction =
       reusable && !lockedClient
         ? withTrustedRequestRead
@@ -269,12 +292,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
               held.policyVersion,
             ),
           }
-        : await client.query<{
-            grant_role_id: string | null;
-            role_key: string | null;
-            legal_entity_id: string | null;
-            policy_version: string;
-          }>(
+        : await client.query<GrantRow>(
             `WITH policy_version AS (
            SELECT COALESCE(
              (SELECT policy_version
@@ -314,20 +332,78 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
             ],
           );
       const version = policyVersion(result.rows[0]?.policy_version);
-      const memberships = result.rows
-        .filter(
-          (row) =>
-            row.grant_role_id !== null &&
-            (!this.grantCeiling ||
-              this.grantCeiling(
-                binding,
-                row.grant_role_id,
-                row.legal_entity_id,
-              )) &&
-            (!excluded ||
-              (row.role_key !== null && !excluded.includes(row.role_key))),
-        )
-        .map((row) => row.legal_entity_id?.toLowerCase() ?? null);
+      const membershipsOf = (rows: readonly GrantRow[]) =>
+        rows
+          .filter(
+            (row) =>
+              row.grant_role_id !== null &&
+              (!this.grantCeiling ||
+                this.grantCeiling(
+                  binding,
+                  row.grant_role_id,
+                  row.legal_entity_id,
+                )) &&
+              (!excluded ||
+                (row.role_key !== null && !excluded.includes(row.role_key))),
+          )
+          .map((row) => row.legal_entity_id?.toLowerCase() ?? null);
+      const memberships = membershipsOf(result.rows);
+      if (agent) {
+        // AI-EMPLOYEE-S1: an AI employee acting for a person holds live
+        // role(AI) ∩ live grants(person) ∩ the issuance's company, and only
+        // while SQL says it may act (active, not stopped, issuance open).
+        const live = await client.query<{ live: boolean }>(
+          'SELECT platform.ai_employee_may_act($1, $2, $3) AS live',
+          [agent.issuanceId, agent.humanId, agent.companyId],
+        );
+        const person = membershipsOf(
+          (
+            await client.query<GrantRow>(
+              `SELECT grant_role_id, role_key, legal_entity_id, $4::text AS policy_version
+                 FROM platform.ai_employee_person_grants($1, $2, $3)`,
+              [
+                agent.issuanceId,
+                binding.permissionId,
+                binding.resourceId,
+                version,
+              ],
+            )
+          ).rows,
+        );
+        const company = agent.companyId.toLowerCase();
+        const covers = (granted: readonly (string | null)[]) =>
+          granted.includes(null) || granted.includes(company);
+        const both =
+          live.rows[0]?.live === true && covers(memberships) && covers(person);
+        const companyList =
+          binding.permissionId === COMPANY_LIST_QUERY.permissionId &&
+          binding.resourceId === COMPANY_LIST_QUERY.sourceEntityId &&
+          binding.action === 'read' &&
+          isRecord(input) &&
+          input.kind === COMPANY_LIST_QUERY.policyInputKind &&
+          input.queryId === COMPANY_LIST_QUERY.queryId;
+        if (companyList)
+          return Object.freeze({
+            decision: both ? ('ALLOW' as const) : ('DENY' as const),
+            decisionVersion: CURRENT_POLICY_DECISION_VERSION,
+            policyVersion: version,
+            companyListLegalEntityIds: Object.freeze(both ? [company] : []),
+          });
+        const allowed =
+          binding.scopeMode === 'membershipOnly'
+            ? both
+            : scope.legalEntityIds.length === 0
+              ? both && memberships.includes(null) && person.includes(null)
+              : both &&
+                scope.legalEntityIds.every(
+                  (id) => id.toLowerCase() === company,
+                );
+        return Object.freeze({
+          decision: allowed ? ('ALLOW' as const) : ('DENY' as const),
+          decisionVersion: CURRENT_POLICY_DECISION_VERSION,
+          policyVersion: version,
+        });
+      }
       const global = memberships.includes(null);
       // Only the company list can turn scoped grants into a row restriction.
       // Use the grant rows that passed all live policy checks above.
