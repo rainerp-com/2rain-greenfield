@@ -27,6 +27,7 @@ import {
   listNeedsListFilterReader,
   normalizeApplicationPackage,
   parseNormalizedApplicationPackageJson,
+  type V6NormalizedApplicationPackage,
   type SurfaceList,
   type SurfaceComposition,
   type SurfaceLayout,
@@ -112,7 +113,9 @@ test('two catalog priced documents built in Customize share lookups and keep sep
   assert.ok(custom.languageVersion === 'v6');
   assert.equal(custom.resolvedValues?.length, 3);
   for (const local of ['custom_site_visit', 'custom_callout']) {
-    const r = custom.resolvedValues?.find(
+    const r:
+      | NonNullable<V6NormalizedApplicationPackage['resolvedValues']>[number]
+      | undefined = custom.resolvedValues?.find(
       (rule) => rule.entityId === 'northstar.app:entity.' + local + '_lines',
     );
     assert.ok(r?.selectionPolicy);
@@ -146,9 +149,8 @@ test('two catalog priced documents built in Customize share lookups and keep sep
         amount.precision === 38 &&
         amount.scale === 18,
     );
-    const scoped = custom.queries.filter(
-      (q) => q.sourceEntity.targetId === r.entityId,
-    );
+    const scoped: V6NormalizedApplicationPackage['queries'] =
+      custom.queries.filter((q) => q.sourceEntity.targetId === r.entityId);
     assert.equal(scoped.length, 4);
     assert.ok(
       scoped.every(
