@@ -17,6 +17,7 @@ import {
   type InventoryScopeProvisioning,
 } from '@north-star/postgres-provider/composed-application-runtime';
 import { registerDiscussionInboxWork } from '@north-star/postgres-provider/personal-inbox';
+import { registerSearchVocabularyWork } from '@north-star/postgres-provider/search-vocabulary';
 import { registerBookingDueWork } from '@north-star/postgres-provider/booking-capability-executor';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '@north-star/postgres-provider/inventory-provider-error-mappings';
 import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
@@ -274,7 +275,11 @@ export async function startComposedApplication(
         () => {
           process.stderr.write('WORKFLOW_SCHEDULER_POLL_FAILED\n');
         },
-        [registerBookingDueWork, registerDiscussionInboxWork],
+        [
+          registerBookingDueWork,
+          registerDiscussionInboxWork,
+          (pool) => registerSearchVocabularyWork(pool),
+        ],
         INVENTORY_WRITE_INVARIANTS,
       );
     }

@@ -2,6 +2,7 @@ import {
   SEARCH_KEY_FUNCTION_NAME,
   searchKeyExpressionSql,
   searchKeyFunctionSource,
+  searchVocabularySegments,
 } from '../../canonical-model/src/search-key.js';
 import { reportIndexCeilingProblem } from './report-index-build.js';
 import { reportIndexReady } from './grouped-report.js';
@@ -1785,6 +1786,10 @@ async function createManagedTable(
     ))
   ) {
     await rebuildSearchKey(client, entity, entity.searchKey);
+  } else if (entity.searchKey) {
+    await ensureSearchVocabularyTriggers(client, entity, entity.searchKey, {
+      replace: false,
+    });
   }
   for (const check of entity.checkConstraints ?? []) {
     await ensureEnumCheckConstraint(client, entity, check);
@@ -3834,12 +3839,29 @@ async function verifyCatalogOnClient(
     if (trigger.name === 'card_funded_receipt' && trigger.enabled !== 'O')
       drift.push('funded receipt guard disabled on ' + trigger.table_name);
   }
+  // A key the approved attempt still builds (allowed missing) builds its
+  // vocabulary log triggers with it: until then they may be absent or the
+  // previous key's.
+  const pendingVocabularyTriggers = new Set(
+    [...expectedTables.values()].flatMap((entity) =>
+      entity.searchKey &&
+      allowedMissing.columns.has(
+        `${entity.physicalTableName}.${entity.searchKey.physicalName}`,
+      )
+        ? searchVocabularyTriggers(entity, entity.searchKey).map(
+            (trigger) => `${trigger.tableName}.${trigger.name}`,
+          )
+        : [],
+    ),
+  );
   compareCatalogCollection(
     drift,
     'managed trigger',
     [...buildExpectedTriggers(expectedTables), ...expectedFundingGuards],
     actualTriggers,
     (value) => `${value.tableName}.${value.name}`,
+    pendingVocabularyTriggers,
+    (key) => pendingVocabularyTriggers.has(key),
   );
 
   const rules = await client.query<{
@@ -5274,6 +5296,8 @@ function buildExpectedTriggers(
         tableName: legalEntityMaster.physicalTableName,
       });
     }
+    if (entity.searchKey)
+      triggers.push(...searchVocabularyTriggers(entity, entity.searchKey));
     return triggers.map((trigger) => ({
       definition: normalizeSqlExpressionRequired(
         trigger.definition !== undefined
@@ -6721,6 +6745,9 @@ async function rebuildSearchKey(
     built !== null &&
     normalizeSearchKeyDeparse(built) === normalizeSearchKeyDeparse(expression)
   ) {
+    await ensureSearchVocabularyTriggers(client, entity, key, {
+      replace: true,
+    });
     return;
   }
   const exceeds = await client.query<{ exceeds: boolean }>(
@@ -6738,6 +6765,83 @@ async function rebuildSearchKey(
        DROP COLUMN IF EXISTS ${quoted(key.physicalName)},
        ADD COLUMN ${quoted(key.physicalName)} text COLLATE "C"
          GENERATED ALWAYS AS (${expression}) STORED`,
+  );
+  await ensureSearchVocabularyTriggers(client, entity, key, { replace: true });
+}
+
+/**
+ * LIST-SEARCH-TYPO T1: the log triggers, generated next to the key for the
+ * same segments (the v1 vocabulary ones). Arguments: the table, the company
+ * column ('' for the nil company; the master's own id), then (column, tag)
+ * pairs. Transition tables allow one event per trigger, hence two.
+ */
+function searchVocabularyTriggers(
+  entity: StorageEntityTarget,
+  key: NonNullable<StorageEntityTarget['searchKey']>,
+): Array<{ definition: string; name: string; tableName: string }> {
+  const segments = searchVocabularySegments(key.segments);
+  if (segments.length === 0) return [];
+  const company = entity.legalEntity
+    ? entity.legalEntity.column
+    : entity.legalEntityMaster
+      ? entity.recordIdentity.column
+      : '';
+  const argumentsSql = [
+    entity.physicalTableName,
+    company,
+    ...segments.flatMap((segment) => [segment.sourceColumn, segment.tag]),
+  ]
+    .map((value) => `'${value.replaceAll("'", "''")}'`)
+    .join(', ');
+  return (['insert', 'update'] as const).map((event) => ({
+    definition: `CREATE TRIGGER ${SEARCH_VOCABULARY_TRIGGER_PREFIX}${event} AFTER ${event.toUpperCase()} ON north_star_module.${quoted(entity.physicalTableName)} REFERENCING ${event === 'update' ? 'OLD TABLE AS old_rows ' : ''}NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log(${argumentsSql})`,
+    name: `${SEARCH_VOCABULARY_TRIGGER_PREFIX}${event}`,
+    tableName: entity.physicalTableName,
+  }));
+}
+
+const SEARCH_VOCABULARY_TRIGGER_PREFIX = 'nsm_search_vocab_';
+
+async function ensureSearchVocabularyTriggers(
+  client: PoolClient,
+  entity: StorageEntityTarget,
+  key: NonNullable<StorageEntityTarget['searchKey']>,
+  options: { replace: boolean },
+): Promise<void> {
+  const table = `north_star_module.${quoted(entity.physicalTableName)}`;
+  const expected = searchVocabularyTriggers(entity, key);
+  const existing = await client.query<{ definition: string; name: string }>(
+    `SELECT tgname AS name, pg_get_triggerdef(oid, true) AS definition
+       FROM pg_trigger
+      WHERE tgrelid = $1::regclass AND starts_with(tgname, $2) AND NOT tgisinternal`,
+    [table, SEARCH_VOCABULARY_TRIGGER_PREFIX],
+  );
+  const wanted = new Map(
+    expected.map((trigger) => [
+      trigger.name,
+      normalizeSqlExpressionRequired(trigger.definition),
+    ]),
+  );
+  const stale = options.replace
+    ? existing.rows.filter(
+        (row) =>
+          wanted.get(row.name) !==
+          normalizeSqlExpressionRequired(row.definition),
+      )
+    : [];
+  const present = new Set(
+    existing.rows.filter((row) => !stale.includes(row)).map((row) => row.name),
+  );
+  const missing = expected.filter((trigger) => !present.has(trigger.name));
+  if (missing.length === 0 && stale.length === 0) return;
+  await client.query(
+    `GRANT TRIGGER ON ${table} TO north_star_module_materializer`,
+  );
+  for (const row of stale)
+    await client.query(`DROP TRIGGER ${quoted(row.name)} ON ${table}`);
+  for (const trigger of missing) await client.query(trigger.definition);
+  await client.query(
+    `REVOKE TRIGGER ON ${table} FROM north_star_module_materializer`,
   );
 }
 

@@ -182,6 +182,43 @@ test('plain gateway, inventory, and hard-delete violations fail', () => {
   }
 });
 
+test('only the search vocabulary migration and its snapshot can delete derived vocabulary rows (LIST-SEARCH-TYPO T1)', () => {
+  const derived = [
+    'DELETE FROM north_star_internal.search_vocab_pending AS p WHERE p.ctid = ANY (taken);',
+    'DELETE FROM north_star_internal.search_vocab_live AS l WHERE l.tenant_id = t;',
+    'DELETE FROM north_star_internal.search_vocab AS v USING stale AS s;',
+  ];
+  const business = [
+    'DELETE FROM north_star_internal.search_vocab_scopes AS s;',
+    'DELETE FROM north_star_module.nsm_t_party AS p;',
+  ];
+  const approved = [
+    'db/migrations/0149_search_vocabulary.sql',
+    'db/schema.snapshot.json',
+  ];
+  const other = 'db/migrations/0150_other.sql';
+  const root = createArchitectureFixture({
+    'package.json': packageManifest('fixture'),
+    ...Object.fromEntries(
+      approved.map((path) => [path, [...derived, ...business].join('\n')]),
+    ),
+    [other]: derived.join('\n'),
+  });
+  try {
+    const deletes = checkArchitecture(root).violations.filter(
+      (v) => v.ruleId === 'AUTH006_HARD_DELETE',
+    );
+    for (const path of approved)
+      assert.deepEqual(
+        deletes.filter((v) => v.file === path).map((v) => v.line),
+        [4, 5],
+      );
+    assert.equal(deletes.filter((v) => v.file === other).length, 3);
+  } finally {
+    removeArchitectureFixture(root);
+  }
+});
+
 test('only the login retention statement and its snapshot can collect browser transactions', () => {
   const retention =
     'DELETE FROM platform.staff_login_transactions WHERE binding IN (SELECT binding FROM platform.staff_login_transactions WHERE expires_at <= now());';

@@ -613,6 +613,8 @@ const RESERVED_POSTGRES_SHARDS = new Set([
   'postgres-67',
   'postgres-78',
   'postgres-82',
+  // LIST-SEARCH-TYPO-T1 holds shard 97; 85-96 are lane numbers (RUNNING-CHARGE-1 holds 96).
+  ...Array.from({ length: 12 }, (_, index) => `postgres-${String(85 + index)}`),
 ]);
 test('the general PostgreSQL shards are numbered 1..N without a gap', () => {
   assert.ok(postgresShardIds.length >= 20);

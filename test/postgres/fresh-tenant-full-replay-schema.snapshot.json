@@ -28820,6 +28820,150 @@
   "triggers": [
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
+      "name": "nsm_search_vocab_insert",
+      "definition": "CREATE TRIGGER nsm_search_vocab_insert AFTER INSERT ON north_star_module.nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra', 'legal_entity_id', 'nsm_c_6fdc73cesbpsgwbqi2jysnpvytpfl7jrknxgwapqe46buxbp3g3q', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra",
+      "name": "nsm_search_vocab_update",
+      "definition": "CREATE TRIGGER nsm_search_vocab_update AFTER UPDATE ON north_star_module.nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_3uprwg3fyzx3cwrf23b3rf7ljoec4on65voqz6drd5qfvtqzf7ra', 'legal_entity_id', 'nsm_c_6fdc73cesbpsgwbqi2jysnpvytpfl7jrknxgwapqe46buxbp3g3q', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_a4etjqzro4en5dytxkptkamgjap4rdo7xvdkqepz7urvbfblh6gq",
+      "name": "nsm_search_vocab_insert",
+      "definition": "CREATE TRIGGER nsm_search_vocab_insert AFTER INSERT ON north_star_module.nsm_t_a4etjqzro4en5dytxkptkamgjap4rdo7xvdkqepz7urvbfblh6gq REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_a4etjqzro4en5dytxkptkamgjap4rdo7xvdkqepz7urvbfblh6gq', '', 'nsm_c_5rj5ykhxhy453vc3shv5yr6jvkvdtx724cupvpbdwhlcptodof4q', '', 'nsm_c_ay5bcte7u3yyddgsurryotpicniavpzisu3dfyel6qapzutwxwaq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_a4etjqzro4en5dytxkptkamgjap4rdo7xvdkqepz7urvbfblh6gq",
+      "name": "nsm_search_vocab_update",
+      "definition": "CREATE TRIGGER nsm_search_vocab_update AFTER UPDATE ON north_star_module.nsm_t_a4etjqzro4en5dytxkptkamgjap4rdo7xvdkqepz7urvbfblh6gq REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_a4etjqzro4en5dytxkptkamgjap4rdo7xvdkqepz7urvbfblh6gq', '', 'nsm_c_5rj5ykhxhy453vc3shv5yr6jvkvdtx724cupvpbdwhlcptodof4q', '', 'nsm_c_ay5bcte7u3yyddgsurryotpicniavpzisu3dfyel6qapzutwxwaq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_abucb2xttz2hnbexibcfyz7ttzda6wbbxekizfn7t3ebtqsrfhoa",
+      "name": "nsm_search_vocab_insert",
+      "definition": "CREATE TRIGGER nsm_search_vocab_insert AFTER INSERT ON north_star_module.nsm_t_abucb2xttz2hnbexibcfyz7ttzda6wbbxekizfn7t3ebtqsrfhoa REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_abucb2xttz2hnbexibcfyz7ttzda6wbbxekizfn7t3ebtqsrfhoa', 'legal_entity_id', 'nsm_c_7vqyb2haiu6m7wvvzd3a6fapp4wpytije2x7rtj7wt4z47axzk2q', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_abucb2xttz2hnbexibcfyz7ttzda6wbbxekizfn7t3ebtqsrfhoa",
+      "name": "nsm_search_vocab_update",
+      "definition": "CREATE TRIGGER nsm_search_vocab_update AFTER UPDATE ON north_star_module.nsm_t_abucb2xttz2hnbexibcfyz7ttzda6wbbxekizfn7t3ebtqsrfhoa REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_abucb2xttz2hnbexibcfyz7ttzda6wbbxekizfn7t3ebtqsrfhoa', 'legal_entity_id', 'nsm_c_7vqyb2haiu6m7wvvzd3a6fapp4wpytije2x7rtj7wt4z47axzk2q', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_bg7jgel6vecmcvp6vneck2jiu3vkrycojcdgqeov5kg4nnyaikma",
+      "name": "nsm_search_vocab_insert",
+      "definition": "CREATE TRIGGER nsm_search_vocab_insert AFTER INSERT ON north_star_module.nsm_t_bg7jgel6vecmcvp6vneck2jiu3vkrycojcdgqeov5kg4nnyaikma REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_bg7jgel6vecmcvp6vneck2jiu3vkrycojcdgqeov5kg4nnyaikma', '', 'nsm_c_mj26e6wi3bquvfneu3jcmu2fsh4lofyhk4pmjecdlgj6rzewwoma', '', 'nsm_c_zn7rnpyvef3vx2ihlhmnhs32ajq2spsn35cduukjhwl4x3thu6nq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_bg7jgel6vecmcvp6vneck2jiu3vkrycojcdgqeov5kg4nnyaikma",
+      "name": "nsm_search_vocab_update",
+      "definition": "CREATE TRIGGER nsm_search_vocab_update AFTER UPDATE ON north_star_module.nsm_t_bg7jgel6vecmcvp6vneck2jiu3vkrycojcdgqeov5kg4nnyaikma REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_bg7jgel6vecmcvp6vneck2jiu3vkrycojcdgqeov5kg4nnyaikma', '', 'nsm_c_mj26e6wi3bquvfneu3jcmu2fsh4lofyhk4pmjecdlgj6rzewwoma', '', 'nsm_c_zn7rnpyvef3vx2ihlhmnhs32ajq2spsn35cduukjhwl4x3thu6nq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_bjmsyssx2gxgndlxt266yeeytiufxsb66hcjlkwcvk5hlscndyaa",
+      "name": "nsm_search_vocab_insert",
+      "definition": "CREATE TRIGGER nsm_search_vocab_insert AFTER INSERT ON north_star_module.nsm_t_bjmsyssx2gxgndlxt266yeeytiufxsb66hcjlkwcvk5hlscndyaa REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_bjmsyssx2gxgndlxt266yeeytiufxsb66hcjlkwcvk5hlscndyaa', 'legal_entity_id', 'nsm_c_372vvnl73inqaftde3vbhwsihlohnsqqhfqm7o3h33s5kirrkdqq', '', 'nsm_c_fklcjuv5hlnvoq6zd4ujvb6lv77li6rexpajmoujggwuzqut4sxq', '', 'nsm_c_jqznf245sylzlbpducuounibj6uhj2tlxee5aiyh3qcbusdgszha', '', 'nsm_c_rq2xhhu65qc5yqrpi4ayreocyt6l7rghajjkgh2eowoglfc5n4xq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_bjmsyssx2gxgndlxt266yeeytiufxsb66hcjlkwcvk5hlscndyaa",
+      "name": "nsm_search_vocab_update",
+      "definition": "CREATE TRIGGER nsm_search_vocab_update AFTER UPDATE ON north_star_module.nsm_t_bjmsyssx2gxgndlxt266yeeytiufxsb66hcjlkwcvk5hlscndyaa REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_bjmsyssx2gxgndlxt266yeeytiufxsb66hcjlkwcvk5hlscndyaa', 'legal_entity_id', 'nsm_c_372vvnl73inqaftde3vbhwsihlohnsqqhfqm7o3h33s5kirrkdqq', '', 'nsm_c_fklcjuv5hlnvoq6zd4ujvb6lv77li6rexpajmoujggwuzqut4sxq', '', 'nsm_c_jqznf245sylzlbpducuounibj6uhj2tlxee5aiyh3qcbusdgszha', '', 'nsm_c_rq2xhhu65qc5yqrpi4ayreocyt6l7rghajjkgh2eowoglfc5n4xq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_brja23tvcv6uaekvm5i4fph4ymws7ookhmajyqb2dqeh5hrjrboa",
+      "name": "nsm_search_vocab_insert",
+      "definition": "CREATE TRIGGER nsm_search_vocab_insert AFTER INSERT ON north_star_module.nsm_t_brja23tvcv6uaekvm5i4fph4ymws7ookhmajyqb2dqeh5hrjrboa REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_brja23tvcv6uaekvm5i4fph4ymws7ookhmajyqb2dqeh5hrjrboa', 'legal_entity_id', 'nsm_c_p6ubpb75qa2jy43vvbauwzqb4ls6zkrfirwtsrz7sllr3iiw3olq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_brja23tvcv6uaekvm5i4fph4ymws7ookhmajyqb2dqeh5hrjrboa",
+      "name": "nsm_search_vocab_update",
+      "definition": "CREATE TRIGGER nsm_search_vocab_update AFTER UPDATE ON north_star_module.nsm_t_brja23tvcv6uaekvm5i4fph4ymws7ookhmajyqb2dqeh5hrjrboa REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_brja23tvcv6uaekvm5i4fph4ymws7ookhmajyqb2dqeh5hrjrboa', 'legal_entity_id', 'nsm_c_p6ubpb75qa2jy43vvbauwzqb4ls6zkrfirwtsrz7sllr3iiw3olq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_cvziu3x3abjokqcqen6plira2ri6oodsfpawabq5465uuvqbr2ia",
+      "name": "nsm_search_vocab_insert",
+      "definition": "CREATE TRIGGER nsm_search_vocab_insert AFTER INSERT ON north_star_module.nsm_t_cvziu3x3abjokqcqen6plira2ri6oodsfpawabq5465uuvqbr2ia REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_cvziu3x3abjokqcqen6plira2ri6oodsfpawabq5465uuvqbr2ia', '', 'nsm_c_efrrw4jntcpwhoqmb35t57c75l7alofjwzrmxiagnzdvb6kfpoja', '', 'nsm_c_p73ychpfgigohpbh3lkwzqpio2ofizfkwypfb2bjnuinwd6icayq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_cvziu3x3abjokqcqen6plira2ri6oodsfpawabq5465uuvqbr2ia",
+      "name": "nsm_search_vocab_update",
+      "definition": "CREATE TRIGGER nsm_search_vocab_update AFTER UPDATE ON north_star_module.nsm_t_cvziu3x3abjokqcqen6plira2ri6oodsfpawabq5465uuvqbr2ia REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_cvziu3x3abjokqcqen6plira2ri6oodsfpawabq5465uuvqbr2ia', '', 'nsm_c_efrrw4jntcpwhoqmb35t57c75l7alofjwzrmxiagnzdvb6kfpoja', '', 'nsm_c_p73ychpfgigohpbh3lkwzqpio2ofizfkwypfb2bjnuinwd6icayq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_dizbo74gnhx3ap3ydiiqskenm5ribus47w36bsl4oqiefpcxn3ha",
+      "name": "nsm_search_vocab_insert",
+      "definition": "CREATE TRIGGER nsm_search_vocab_insert AFTER INSERT ON north_star_module.nsm_t_dizbo74gnhx3ap3ydiiqskenm5ribus47w36bsl4oqiefpcxn3ha REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_dizbo74gnhx3ap3ydiiqskenm5ribus47w36bsl4oqiefpcxn3ha', '', 'nsm_c_tli5obrh52tobn42hwqy7n6yd63zg3r42ldjdbcle5r7zap2on3q', '', 'nsm_c_y5fnoyzsc253ix6z6l6f63t446ram2dwhgnorscfpsaqqe3ptsaa', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_dizbo74gnhx3ap3ydiiqskenm5ribus47w36bsl4oqiefpcxn3ha",
+      "name": "nsm_search_vocab_update",
+      "definition": "CREATE TRIGGER nsm_search_vocab_update AFTER UPDATE ON north_star_module.nsm_t_dizbo74gnhx3ap3ydiiqskenm5ribus47w36bsl4oqiefpcxn3ha REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_dizbo74gnhx3ap3ydiiqskenm5ribus47w36bsl4oqiefpcxn3ha', '', 'nsm_c_tli5obrh52tobn42hwqy7n6yd63zg3r42ldjdbcle5r7zap2on3q', '', 'nsm_c_y5fnoyzsc253ix6z6l6f63t446ram2dwhgnorscfpsaqqe3ptsaa', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_dv3lbb2vsc7qzodxdqzih4xgwdmxj4jef6zpzr72gma7gv2ivy7a",
       "name": "nsm_g_f2c672cpziwhhkplhft3je3pwgeqrlnuuabs2a63tst3ir73x7va",
       "definition": "CREATE TRIGGER nsm_g_f2c672cpziwhhkplhft3je3pwgeqrlnuuabs2a63tst3ir73x7va AFTER INSERT ON north_star_module.nsm_t_dv3lbb2vsc7qzodxdqzih4xgwdmxj4jef6zpzr72gma7gv2ivy7a FOR EACH ROW EXECUTE FUNCTION north_star_internal.reserve_inventory_movement_effect('north_star_module.nsm_t_ipzadmibr7q4oxpzxl6mpqmgun67xezijmchzquayzoygk6hnqqq')",
@@ -28856,9 +29000,63 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_gynl6xna3ip33e37doydv6kwghu3fd33bkmk4cbal7ma7yegdzoa",
+      "name": "nsm_search_vocab_insert",
+      "definition": "CREATE TRIGGER nsm_search_vocab_insert AFTER INSERT ON north_star_module.nsm_t_gynl6xna3ip33e37doydv6kwghu3fd33bkmk4cbal7ma7yegdzoa REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_gynl6xna3ip33e37doydv6kwghu3fd33bkmk4cbal7ma7yegdzoa', 'legal_entity_id', 'nsm_c_qbscxhlneyrgpp5awxggcfqxvuwusndgjnz5epvudky3l6j75wpq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_gynl6xna3ip33e37doydv6kwghu3fd33bkmk4cbal7ma7yegdzoa",
+      "name": "nsm_search_vocab_update",
+      "definition": "CREATE TRIGGER nsm_search_vocab_update AFTER UPDATE ON north_star_module.nsm_t_gynl6xna3ip33e37doydv6kwghu3fd33bkmk4cbal7ma7yegdzoa REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_gynl6xna3ip33e37doydv6kwghu3fd33bkmk4cbal7ma7yegdzoa', 'legal_entity_id', 'nsm_c_qbscxhlneyrgpp5awxggcfqxvuwusndgjnz5epvudky3l6j75wpq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_ipzadmibr7q4oxpzxl6mpqmgun67xezijmchzquayzoygk6hnqqq",
       "name": "nsm_g_6swdzhcydfk5c37wtnyxzwffgwn5kpstemastm6qcfhumrag22za",
       "definition": "CREATE TRIGGER nsm_g_6swdzhcydfk5c37wtnyxzwffgwn5kpstemastm6qcfhumrag22za BEFORE DELETE OR UPDATE ON north_star_module.nsm_t_ipzadmibr7q4oxpzxl6mpqmgun67xezijmchzquayzoygk6hnqqq FOR EACH ROW EXECUTE FUNCTION north_star_internal.reject_inventory_fact_mutation()",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_itknqkdwhe2h4oz2mev2tfwks2i73yk7kqixriqzbfjxf7o747yq",
+      "name": "nsm_search_vocab_insert",
+      "definition": "CREATE TRIGGER nsm_search_vocab_insert AFTER INSERT ON north_star_module.nsm_t_itknqkdwhe2h4oz2mev2tfwks2i73yk7kqixriqzbfjxf7o747yq REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_itknqkdwhe2h4oz2mev2tfwks2i73yk7kqixriqzbfjxf7o747yq', 'legal_entity_id', 'nsm_c_tdrmjssoak3sx3cm7rpbtvpevlpap52wv7yde7gd6ggrrbfpbfxa', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_itknqkdwhe2h4oz2mev2tfwks2i73yk7kqixriqzbfjxf7o747yq",
+      "name": "nsm_search_vocab_update",
+      "definition": "CREATE TRIGGER nsm_search_vocab_update AFTER UPDATE ON north_star_module.nsm_t_itknqkdwhe2h4oz2mev2tfwks2i73yk7kqixriqzbfjxf7o747yq REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_itknqkdwhe2h4oz2mev2tfwks2i73yk7kqixriqzbfjxf7o747yq', 'legal_entity_id', 'nsm_c_tdrmjssoak3sx3cm7rpbtvpevlpap52wv7yde7gd6ggrrbfpbfxa', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_jl3sxjo3u67f2luipjhqtyggunkm7cg6jq3lrtmwh7dkthuue5oa",
+      "name": "nsm_search_vocab_insert",
+      "definition": "CREATE TRIGGER nsm_search_vocab_insert AFTER INSERT ON north_star_module.nsm_t_jl3sxjo3u67f2luipjhqtyggunkm7cg6jq3lrtmwh7dkthuue5oa REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_jl3sxjo3u67f2luipjhqtyggunkm7cg6jq3lrtmwh7dkthuue5oa', 'legal_entity_id', 'nsm_c_hbd37bdgtjhyjxffx2pbi2jv4w3fj6adjurqhbf3nvy7sjgweakq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_jl3sxjo3u67f2luipjhqtyggunkm7cg6jq3lrtmwh7dkthuue5oa",
+      "name": "nsm_search_vocab_update",
+      "definition": "CREATE TRIGGER nsm_search_vocab_update AFTER UPDATE ON north_star_module.nsm_t_jl3sxjo3u67f2luipjhqtyggunkm7cg6jq3lrtmwh7dkthuue5oa REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_jl3sxjo3u67f2luipjhqtyggunkm7cg6jq3lrtmwh7dkthuue5oa', 'legal_entity_id', 'nsm_c_hbd37bdgtjhyjxffx2pbi2jv4w3fj6adjurqhbf3nvy7sjgweakq', '')",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false
@@ -28973,6 +29171,42 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_lhkpxshzhwijvw7hkm45s66zsbdkfbtfxf5ury3dzyhs2aaqzmjq",
+      "name": "nsm_search_vocab_insert",
+      "definition": "CREATE TRIGGER nsm_search_vocab_insert AFTER INSERT ON north_star_module.nsm_t_lhkpxshzhwijvw7hkm45s66zsbdkfbtfxf5ury3dzyhs2aaqzmjq REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_lhkpxshzhwijvw7hkm45s66zsbdkfbtfxf5ury3dzyhs2aaqzmjq', 'legal_entity_id', 'nsm_c_g2mvmzurmyqaamaf6bz2g4tqds2egvsvz5iko2asfbgkdoohspza', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_lhkpxshzhwijvw7hkm45s66zsbdkfbtfxf5ury3dzyhs2aaqzmjq",
+      "name": "nsm_search_vocab_update",
+      "definition": "CREATE TRIGGER nsm_search_vocab_update AFTER UPDATE ON north_star_module.nsm_t_lhkpxshzhwijvw7hkm45s66zsbdkfbtfxf5ury3dzyhs2aaqzmjq REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_lhkpxshzhwijvw7hkm45s66zsbdkfbtfxf5ury3dzyhs2aaqzmjq', 'legal_entity_id', 'nsm_c_g2mvmzurmyqaamaf6bz2g4tqds2egvsvz5iko2asfbgkdoohspza', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_mvjvrvjsnsdevjtlsy62ak6pcddefosl32yaac6ogchvcniyukwq",
+      "name": "nsm_search_vocab_insert",
+      "definition": "CREATE TRIGGER nsm_search_vocab_insert AFTER INSERT ON north_star_module.nsm_t_mvjvrvjsnsdevjtlsy62ak6pcddefosl32yaac6ogchvcniyukwq REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_mvjvrvjsnsdevjtlsy62ak6pcddefosl32yaac6ogchvcniyukwq', '', 'nsm_c_bjqaw5at75bmv5rqygeortnidhb7a4hrwtviueco65j2kgzifaxq', '', 'nsm_c_ku37w7d5xpkkvhoaidp3psc6k5kow7iv62qmxjyoetsmpiosldwa', '', 'nsm_c_kxr2yhin3so7ybxtve73vcx2lc6kjnfjgfnxerltuuovjaerryvq', '', 'nsm_c_xhsdi6um6ae6nhwb3goqzfovf4y7mdilkjd5zpidqixcnl2hjgza', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_mvjvrvjsnsdevjtlsy62ak6pcddefosl32yaac6ogchvcniyukwq",
+      "name": "nsm_search_vocab_update",
+      "definition": "CREATE TRIGGER nsm_search_vocab_update AFTER UPDATE ON north_star_module.nsm_t_mvjvrvjsnsdevjtlsy62ak6pcddefosl32yaac6ogchvcniyukwq REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_mvjvrvjsnsdevjtlsy62ak6pcddefosl32yaac6ogchvcniyukwq', '', 'nsm_c_bjqaw5at75bmv5rqygeortnidhb7a4hrwtviueco65j2kgzifaxq', '', 'nsm_c_ku37w7d5xpkkvhoaidp3psc6k5kow7iv62qmxjyoetsmpiosldwa', '', 'nsm_c_kxr2yhin3so7ybxtve73vcx2lc6kjnfjgfnxerltuuovjaerryvq', '', 'nsm_c_xhsdi6um6ae6nhwb3goqzfovf4y7mdilkjd5zpidqixcnl2hjgza', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_mysjpkvgrulnwuek2hdysnuqso6omdjkgzhmb2olsab2smc6wpuq",
       "name": "nsm_g_f2c672cpziwhhkplhft3je3pwgeqrlnuuabs2a63tst3ir73x7va",
       "definition": "CREATE TRIGGER nsm_g_f2c672cpziwhhkplhft3je3pwgeqrlnuuabs2a63tst3ir73x7va AFTER INSERT ON north_star_module.nsm_t_mysjpkvgrulnwuek2hdysnuqso6omdjkgzhmb2olsab2smc6wpuq FOR EACH ROW EXECUTE FUNCTION north_star_internal.reserve_inventory_movement_effect('north_star_module.nsm_t_ipzadmibr7q4oxpzxl6mpqmgun67xezijmchzquayzoygk6hnqqq')",
@@ -29006,6 +29240,24 @@
       "enabled": "O",
       "deferrable": true,
       "initially_deferred": true
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_ndrjahv36ccrt5muupm6ccmzk7sucicwjk4pmhtmcm4bxjmlp3ba",
+      "name": "nsm_search_vocab_insert",
+      "definition": "CREATE TRIGGER nsm_search_vocab_insert AFTER INSERT ON north_star_module.nsm_t_ndrjahv36ccrt5muupm6ccmzk7sucicwjk4pmhtmcm4bxjmlp3ba REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_ndrjahv36ccrt5muupm6ccmzk7sucicwjk4pmhtmcm4bxjmlp3ba', '', 'nsm_c_flabw2h3wqtnoqohhbpmu5ls7hpn3eyqjibsqlcpuuispcmbppsa', '', 'nsm_c_y6yvv34vrj6uhrdvlx5uzhzspcsewl4nhuxls2xaxupraclv6vxq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_ndrjahv36ccrt5muupm6ccmzk7sucicwjk4pmhtmcm4bxjmlp3ba",
+      "name": "nsm_search_vocab_update",
+      "definition": "CREATE TRIGGER nsm_search_vocab_update AFTER UPDATE ON north_star_module.nsm_t_ndrjahv36ccrt5muupm6ccmzk7sucicwjk4pmhtmcm4bxjmlp3ba REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_ndrjahv36ccrt5muupm6ccmzk7sucicwjk4pmhtmcm4bxjmlp3ba', '', 'nsm_c_flabw2h3wqtnoqohhbpmu5ls7hpn3eyqjibsqlcpuuispcmbppsa', '', 'nsm_c_y6yvv34vrj6uhrdvlx5uzhzspcsewl4nhuxls2xaxupraclv6vxq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
     },
     {
       "schema": "north_star_module",
@@ -29045,6 +29297,78 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_nuis4esb74tkkxfb2pfdkhzhgznsx2xqwvvtbe3uvkppn6o5zhua",
+      "name": "nsm_search_vocab_insert",
+      "definition": "CREATE TRIGGER nsm_search_vocab_insert AFTER INSERT ON north_star_module.nsm_t_nuis4esb74tkkxfb2pfdkhzhgznsx2xqwvvtbe3uvkppn6o5zhua REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_nuis4esb74tkkxfb2pfdkhzhgznsx2xqwvvtbe3uvkppn6o5zhua', 'legal_entity_id', 'nsm_c_zy6b2jq2ciagjmpje5y6j2um5h5w4yyyxwuaq27rh5ov7swobxrq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_nuis4esb74tkkxfb2pfdkhzhgznsx2xqwvvtbe3uvkppn6o5zhua",
+      "name": "nsm_search_vocab_update",
+      "definition": "CREATE TRIGGER nsm_search_vocab_update AFTER UPDATE ON north_star_module.nsm_t_nuis4esb74tkkxfb2pfdkhzhgznsx2xqwvvtbe3uvkppn6o5zhua REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_nuis4esb74tkkxfb2pfdkhzhgznsx2xqwvvtbe3uvkppn6o5zhua', 'legal_entity_id', 'nsm_c_zy6b2jq2ciagjmpje5y6j2um5h5w4yyyxwuaq27rh5ov7swobxrq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_pqwzlzynoo7xiiytnyhhad3dlylwc7ikozdbafz76zvyvn3g4euq",
+      "name": "nsm_search_vocab_insert",
+      "definition": "CREATE TRIGGER nsm_search_vocab_insert AFTER INSERT ON north_star_module.nsm_t_pqwzlzynoo7xiiytnyhhad3dlylwc7ikozdbafz76zvyvn3g4euq REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_pqwzlzynoo7xiiytnyhhad3dlylwc7ikozdbafz76zvyvn3g4euq', 'legal_entity_id', 'nsm_c_jx76j2bv4ije3duuf5rittp4dh54czifunw7anhmz2l2ruzmj24q', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_pqwzlzynoo7xiiytnyhhad3dlylwc7ikozdbafz76zvyvn3g4euq",
+      "name": "nsm_search_vocab_update",
+      "definition": "CREATE TRIGGER nsm_search_vocab_update AFTER UPDATE ON north_star_module.nsm_t_pqwzlzynoo7xiiytnyhhad3dlylwc7ikozdbafz76zvyvn3g4euq REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_pqwzlzynoo7xiiytnyhhad3dlylwc7ikozdbafz76zvyvn3g4euq', 'legal_entity_id', 'nsm_c_jx76j2bv4ije3duuf5rittp4dh54czifunw7anhmz2l2ruzmj24q', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq",
+      "name": "nsm_search_vocab_insert",
+      "definition": "CREATE TRIGGER nsm_search_vocab_insert AFTER INSERT ON north_star_module.nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq', 'legal_entity_id', 'nsm_c_acosovbeupp6o7xaglcahhd53ms32giquf2pbmwmtumdflcmhdya', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq",
+      "name": "nsm_search_vocab_update",
+      "definition": "CREATE TRIGGER nsm_search_vocab_update AFTER UPDATE ON north_star_module.nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_qxkxaz373vwd6oqadkx7xctz3sexkwhbcqz2ns5b3svivflmapsq', 'legal_entity_id', 'nsm_c_acosovbeupp6o7xaglcahhd53ms32giquf2pbmwmtumdflcmhdya', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_rmdqgw4dsezfppapj3j2gx25lxe33qaoh3pglvfqfheeexo6b26q",
+      "name": "nsm_search_vocab_insert",
+      "definition": "CREATE TRIGGER nsm_search_vocab_insert AFTER INSERT ON north_star_module.nsm_t_rmdqgw4dsezfppapj3j2gx25lxe33qaoh3pglvfqfheeexo6b26q REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_rmdqgw4dsezfppapj3j2gx25lxe33qaoh3pglvfqfheeexo6b26q', 'legal_entity_id', 'nsm_c_geyy2cvkrga67lbw4ceb5a6crb3ujhfzigh2htmhm7pet2lguoyq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_rmdqgw4dsezfppapj3j2gx25lxe33qaoh3pglvfqfheeexo6b26q",
+      "name": "nsm_search_vocab_update",
+      "definition": "CREATE TRIGGER nsm_search_vocab_update AFTER UPDATE ON north_star_module.nsm_t_rmdqgw4dsezfppapj3j2gx25lxe33qaoh3pglvfqfheeexo6b26q REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_rmdqgw4dsezfppapj3j2gx25lxe33qaoh3pglvfqfheeexo6b26q', 'legal_entity_id', 'nsm_c_geyy2cvkrga67lbw4ceb5a6crb3ujhfzigh2htmhm7pet2lguoyq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_slxhbphakyl7qqmsbidwe5gkpjj5l4b4d52f3oho2zc6ohbvqraa",
       "name": "nsm_g_f2c672cpziwhhkplhft3je3pwgeqrlnuuabs2a63tst3ir73x7va",
       "definition": "CREATE TRIGGER nsm_g_f2c672cpziwhhkplhft3je3pwgeqrlnuuabs2a63tst3ir73x7va AFTER INSERT ON north_star_module.nsm_t_slxhbphakyl7qqmsbidwe5gkpjj5l4b4d52f3oho2zc6ohbvqraa FOR EACH ROW EXECUTE FUNCTION north_star_internal.reserve_inventory_movement_effect('north_star_module.nsm_t_ipzadmibr7q4oxpzxl6mpqmgun67xezijmchzquayzoygk6hnqqq')",
@@ -29081,9 +29405,45 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_u7mqzv2uej5ars2bdbs7a3zt46v7vvqkjop4wsu3udes7oej4jhq",
+      "name": "nsm_search_vocab_insert",
+      "definition": "CREATE TRIGGER nsm_search_vocab_insert AFTER INSERT ON north_star_module.nsm_t_u7mqzv2uej5ars2bdbs7a3zt46v7vvqkjop4wsu3udes7oej4jhq REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_u7mqzv2uej5ars2bdbs7a3zt46v7vvqkjop4wsu3udes7oej4jhq', 'legal_entity_id', 'nsm_c_7bmg2akqhuvxulk4tzuh5rdt6uuwnnltmgfwciqt6cwjvvid7jnq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_u7mqzv2uej5ars2bdbs7a3zt46v7vvqkjop4wsu3udes7oej4jhq",
+      "name": "nsm_search_vocab_update",
+      "definition": "CREATE TRIGGER nsm_search_vocab_update AFTER UPDATE ON north_star_module.nsm_t_u7mqzv2uej5ars2bdbs7a3zt46v7vvqkjop4wsu3udes7oej4jhq REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_u7mqzv2uej5ars2bdbs7a3zt46v7vvqkjop4wsu3udes7oej4jhq', 'legal_entity_id', 'nsm_c_7bmg2akqhuvxulk4tzuh5rdt6uuwnnltmgfwciqt6cwjvvid7jnq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_vhndxciphfmttclfec526yknyfuljmtmbo5mkdjkerjet4acea5a",
       "name": "nsm_g_xyhf4fbfmho76qw3jwflvjecw4ayfghqttkchtvq2e5uzvpvscqq",
       "definition": "CREATE TRIGGER nsm_g_xyhf4fbfmho76qw3jwflvjecw4ayfghqttkchtvq2e5uzvpvscqq AFTER INSERT ON north_star_module.nsm_t_vhndxciphfmttclfec526yknyfuljmtmbo5mkdjkerjet4acea5a FOR EACH ROW EXECUTE FUNCTION north_star_internal.provision_inventory_period_lock('north_star_module.nsm_t_q4zpsd3g3mgipuxyck2bky3byt2ps2shfdkkyjtzbqgbfiw7jwma')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_vhndxciphfmttclfec526yknyfuljmtmbo5mkdjkerjet4acea5a",
+      "name": "nsm_search_vocab_insert",
+      "definition": "CREATE TRIGGER nsm_search_vocab_insert AFTER INSERT ON north_star_module.nsm_t_vhndxciphfmttclfec526yknyfuljmtmbo5mkdjkerjet4acea5a REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_vhndxciphfmttclfec526yknyfuljmtmbo5mkdjkerjet4acea5a', 'record_id', 'nsm_c_5eh42wispjcrazmvfnbxvmcjd7ebmmbar7rcdq2grawxb2dimhdq', '', 'nsm_c_huvqnqpfvnnepoopxtlnuxsudl6f6eyo6gcheagij6yzfbcghceq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_vhndxciphfmttclfec526yknyfuljmtmbo5mkdjkerjet4acea5a",
+      "name": "nsm_search_vocab_update",
+      "definition": "CREATE TRIGGER nsm_search_vocab_update AFTER UPDATE ON north_star_module.nsm_t_vhndxciphfmttclfec526yknyfuljmtmbo5mkdjkerjet4acea5a REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_vhndxciphfmttclfec526yknyfuljmtmbo5mkdjkerjet4acea5a', 'record_id', 'nsm_c_5eh42wispjcrazmvfnbxvmcjd7ebmmbar7rcdq2grawxb2dimhdq', '', 'nsm_c_huvqnqpfvnnepoopxtlnuxsudl6f6eyo6gcheagij6yzfbcghceq', '')",
       "enabled": "O",
       "deferrable": false,
       "initially_deferred": false
@@ -29126,6 +29486,42 @@
     },
     {
       "schema": "north_star_module",
+      "relation": "nsm_t_xfhpvxqfrqcii2lyyt3crtvqtic33c4eo727p52vaqkd2cew3eca",
+      "name": "nsm_search_vocab_insert",
+      "definition": "CREATE TRIGGER nsm_search_vocab_insert AFTER INSERT ON north_star_module.nsm_t_xfhpvxqfrqcii2lyyt3crtvqtic33c4eo727p52vaqkd2cew3eca REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_xfhpvxqfrqcii2lyyt3crtvqtic33c4eo727p52vaqkd2cew3eca', '', 'nsm_c_cpu4z2d3x45uzhxz27krord3lkyosfu5rmmcri5oz6oofggx62za', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_xfhpvxqfrqcii2lyyt3crtvqtic33c4eo727p52vaqkd2cew3eca",
+      "name": "nsm_search_vocab_update",
+      "definition": "CREATE TRIGGER nsm_search_vocab_update AFTER UPDATE ON north_star_module.nsm_t_xfhpvxqfrqcii2lyyt3crtvqtic33c4eo727p52vaqkd2cew3eca REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_xfhpvxqfrqcii2lyyt3crtvqtic33c4eo727p52vaqkd2cew3eca', '', 'nsm_c_cpu4z2d3x45uzhxz27krord3lkyosfu5rmmcri5oz6oofggx62za', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_xhxzcjbfxk6rxrb2bc57azjcrs5ugqrlpjdz3xokhqjsixvjze2a",
+      "name": "nsm_search_vocab_insert",
+      "definition": "CREATE TRIGGER nsm_search_vocab_insert AFTER INSERT ON north_star_module.nsm_t_xhxzcjbfxk6rxrb2bc57azjcrs5ugqrlpjdz3xokhqjsixvjze2a REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_xhxzcjbfxk6rxrb2bc57azjcrs5ugqrlpjdz3xokhqjsixvjze2a', 'legal_entity_id', 'nsm_c_5hzlnwgwaznznfswd7iseobogzchosq6m3b7ktol4yfxubwm3t5a', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_xhxzcjbfxk6rxrb2bc57azjcrs5ugqrlpjdz3xokhqjsixvjze2a",
+      "name": "nsm_search_vocab_update",
+      "definition": "CREATE TRIGGER nsm_search_vocab_update AFTER UPDATE ON north_star_module.nsm_t_xhxzcjbfxk6rxrb2bc57azjcrs5ugqrlpjdz3xokhqjsixvjze2a REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_xhxzcjbfxk6rxrb2bc57azjcrs5ugqrlpjdz3xokhqjsixvjze2a', 'legal_entity_id', 'nsm_c_5hzlnwgwaznznfswd7iseobogzchosq6m3b7ktol4yfxubwm3t5a', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
       "relation": "nsm_t_ykaenmkuqgf57envdhqm3i75bznv67upf3jce3als4uuzrxt642q",
       "name": "nsm_g_f2c672cpziwhhkplhft3je3pwgeqrlnuuabs2a63tst3ir73x7va",
       "definition": "CREATE TRIGGER nsm_g_f2c672cpziwhhkplhft3je3pwgeqrlnuuabs2a63tst3ir73x7va AFTER INSERT ON north_star_module.nsm_t_ykaenmkuqgf57envdhqm3i75bznv67upf3jce3als4uuzrxt642q FOR EACH ROW EXECUTE FUNCTION north_star_internal.reserve_inventory_movement_effect('north_star_module.nsm_t_ipzadmibr7q4oxpzxl6mpqmgun67xezijmchzquayzoygk6hnqqq')",
@@ -29159,6 +29555,24 @@
       "enabled": "O",
       "deferrable": true,
       "initially_deferred": true
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_zkeffb66r55zhaljulbj4aeoe5fupgbnhwn6qbqj5tuwzea6vs3a",
+      "name": "nsm_search_vocab_insert",
+      "definition": "CREATE TRIGGER nsm_search_vocab_insert AFTER INSERT ON north_star_module.nsm_t_zkeffb66r55zhaljulbj4aeoe5fupgbnhwn6qbqj5tuwzea6vs3a REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_zkeffb66r55zhaljulbj4aeoe5fupgbnhwn6qbqj5tuwzea6vs3a', 'legal_entity_id', 'nsm_c_afwfsvkpgsvf6oiz7hibnp2jejtloefdloynvjaemnjhibinvprq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "north_star_module",
+      "relation": "nsm_t_zkeffb66r55zhaljulbj4aeoe5fupgbnhwn6qbqj5tuwzea6vs3a",
+      "name": "nsm_search_vocab_update",
+      "definition": "CREATE TRIGGER nsm_search_vocab_update AFTER UPDATE ON north_star_module.nsm_t_zkeffb66r55zhaljulbj4aeoe5fupgbnhwn6qbqj5tuwzea6vs3a REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log('nsm_t_zkeffb66r55zhaljulbj4aeoe5fupgbnhwn6qbqj5tuwzea6vs3a', 'legal_entity_id', 'nsm_c_afwfsvkpgsvf6oiz7hibnp2jejtloefdloynvjaemnjhibinvprq', '')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
     }
   ],
   "types": [],

@@ -283,6 +283,8 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-83', 'postgres', 'test:postgres:83'),
   // BOOKING-SLOT-UI-3 (exact-set journey): shard 84.
   postgresSuiteProducer('postgres-84', 'postgres', 'test:postgres:84'),
+  // LIST-SEARCH-TYPO-T1: shard 97 (85-96 reserved).
+  postgresSuiteProducer('postgres-97', 'postgres', 'test:postgres:97'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',
