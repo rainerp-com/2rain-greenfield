@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer, request, type Server } from 'node:https';
 import { tmpdir } from 'node:os';
@@ -22,6 +23,7 @@ import {
 } from '../../apps/api/src/staff-protocol.js';
 import {
   createComposedApplicationRuntime,
+  type ComposedApplicationRuntime,
   parseCompiledApplication,
 } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
@@ -31,6 +33,8 @@ import {
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { parseNormalizedApplicationPackageJson } from '../../packages/canonical-model/src/index.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { storageTarget } from './composed-application-suite.js';
 import { withEphemeralPostgres, LINEAGE_INSTALL_VOLUME } from './postgres.js';
 
 async function listen(server: Server) {
@@ -93,6 +97,8 @@ export interface BrowserStaffFixture {
   spki: string;
   ca: Buffer;
   company: string;
+  locationId: string;
+  locationTable: string;
 }
 export async function withStaffBrowser<T>(
   run: (fixture: BrowserStaffFixture) => Promise<T>,
@@ -109,7 +115,11 @@ export async function withStaffBrowser<T>(
       const compiled: unknown = JSON.parse(
         await readFile('apps/web/release/app.compiled.json', 'utf8'),
       );
+      // The one-time installer seeds a record through the real operation gateway.
+      // Both HTTP listeners below use only the staff entry adapter.
+      let installer: ComposedApplicationRuntime['identity'] | null = null;
       const app = await createComposedApplicationRuntime({
+        authenticateRequest: async () => installer,
         compiledApplication: compiled,
         databaseUrl: db('postgres'),
         tenantSlug: 'staff-browser',
@@ -119,8 +129,43 @@ export async function withStaffBrowser<T>(
         inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
         capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
       });
+      installer = app.identity;
       const { tenantId, environmentId } = app.identity;
-      await app.close();
+      const locationId = randomUUID();
+      const location = storageTarget(
+        parseCompiledApplication(compiled).application.compiled,
+      ).entities.find(
+        (entity) => entity.entityId === 'northstar.app:entity.location',
+      );
+      assert.ok(location);
+      assert.match(location.physicalTableName, /^nsm_t_[a-z2-7]+$/u);
+      try {
+        const created = await app.entry.run({ headers: {} }, (view) =>
+          app.operationGateway.invoke(
+            view,
+            {
+              confirmationGrant: null,
+              idempotencyKey: randomUUID(),
+              input: {
+                recordId: locationId,
+                relations: {},
+                values: {
+                  'northstar.app:field.location_code': 'NORTH',
+                  'northstar.app:field.location_name': 'North depot',
+                  'northstar.app:field.location_type':
+                    'northstar.app:option.warehouse',
+                },
+              },
+              operationId: 'northstar.app:operation.location_create',
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            },
+            app.operationMediation.issueInvocation(view, 'UI'),
+          ),
+        );
+        assert.equal(created.outcome, 'succeeded');
+      } finally {
+        await app.close();
+      }
       const dir = await mkdtemp(join(tmpdir(), 'staff-tls-'));
       const services: Server[] = [];
       const cleanup: Array<() => Promise<unknown>> = [];
@@ -220,6 +265,8 @@ export async function withStaffBrowser<T>(
           spki,
           ca: tls.cert,
           company: COMPOSED_APPLICATION_INVENTORY_SCOPE.legalEntityId,
+          locationId,
+          locationTable: location.physicalTableName,
         });
       } finally {
         for (const server of services) {
