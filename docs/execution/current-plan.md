@@ -13,6 +13,9 @@ A separate account approved with a test passkey. [Pending changes](packets/BUILD
 exclude competing submissions. [Recovery](packets/BUILDER-RESUME-1.md) reused the approved storage work
 after an interruption before the live switch. The [field selector](packets/BUILDER-FIELD-TYPES-1.md)
 now previews text, whole numbers, dates and yes-or-no fields on the signed-in test host.
+The [hosted runs](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49109061270/job/151064511685)
+confirmed text publication and recovered an approved whole-number field after an interruption.
+Next, prove that an owner can create a record with typed lines and a required link.
 The restricted pilot writer, signed rollback and creating linked record types remain open.
 
 **[Owner dashboard](owner-dashboard.md) · December 13.** A fresh local demo activated six
