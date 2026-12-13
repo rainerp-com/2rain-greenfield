@@ -1,4 +1,4 @@
-// postgres-suite: postgres-commercial
+// postgres-suite: postgres-88 (estimate 400 s)
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
