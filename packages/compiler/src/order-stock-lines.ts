@@ -101,6 +101,15 @@ export function orderStockLinksMatch(target: StorageTargetPayloadV1) {
       edges.length === 1 &&
       edge?.sourceEntityId === id &&
       edge.ownership === 'parentScopedChild' &&
+      edge.relationColumn.physicalName ===
+        physicalNameFor('column', edge.relationId + '/target-record-id') &&
+      !target.relations.some(
+        (other) =>
+          other !== edge &&
+          other.sourceEntityId === id &&
+          other.relationColumn.physicalName ===
+            edge.relationColumn.physicalName,
+      ) &&
       edge.targetEntityId === ns + ':entity.' + post.entity
     );
   });

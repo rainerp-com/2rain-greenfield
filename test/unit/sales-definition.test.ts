@@ -1922,6 +1922,9 @@ test('released stock fields select six columns without caller roles and refuse d
     'post',
   );
 
+  const missing = { ...storage };
+  delete missing.orderStockLines;
+  assert.ok(problem(missing), 'admission accepted missing stock fields');
   // Keep both endpoints and ownership, but disconnect the actual writer.
   for (const name of ['goods_receipt_line_receipt', 'shipment_line_shipment']) {
     const detached = structuredClone(storage);
@@ -1940,9 +1943,40 @@ test('released stock fields select six columns without caller roles and refuse d
       'binding ignored a detached stock graph',
     );
   }
-  const missing = { ...storage };
-  delete missing.orderStockLines;
-  assert.ok(problem(missing), 'admission accepted missing stock fields');
+
+  const switched = structuredClone(storage);
+  const parent = switched.relations.find(
+    (r) => r.relationId === 'northstar.app:relation.shipment_line_shipment',
+  )!;
+  const reservation = switched.relations.find(
+    (r) => r.relationId === 'northstar.app:relation.shipment_line_reservation',
+  )!;
+  [
+    parent.relationColumn.physicalName,
+    reservation.relationColumn.physicalName,
+  ] = [
+    reservation.relationColumn.physicalName,
+    parent.relationColumn.physicalName,
+  ];
+  assert.ok(
+    problem(switched),
+    'admission selected a reservation as the shipment parent',
+  );
+  assert.throws(
+    () => fulfillmentBinding(switched),
+    { code: 'INVENTORY_POSTING_STORAGE_INVALID' },
+    'binding selected a reservation as the shipment parent',
+  );
+  parent.relationColumn.physicalName = physicalNameFor(
+    'column',
+    parent.relationId + '/target-record-id',
+  );
+  reservation.relationColumn.physicalName = parent.relationColumn.physicalName;
+  assert.ok(
+    problem(switched),
+    'two relationships share the shipment parent column',
+  );
+
   assert.ok(
     problem({
       ...storage,
