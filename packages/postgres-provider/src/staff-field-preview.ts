@@ -1,3 +1,8 @@
+import {
+  isStaffFieldType,
+  type StaffFieldType,
+  type StaffLineColumn,
+} from '../../canonical-model/src/record-members.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { PostgresCustomizationService } from './customization-service.js';
 import type { Pool } from 'pg';
@@ -8,6 +13,7 @@ import {
 import {
   applyCustomizationPatches,
   customizationTargets,
+  draftLinkedDocument,
   parseCustomizationPatch,
 } from '@north-star/customization';
 import {
@@ -37,6 +43,12 @@ export function staffFieldPreview(
       readonly entityId: string;
       readonly label?: string;
       readonly previewBase?: string;
+      readonly fieldType?: StaffFieldType;
+      readonly document?: {
+        readonly columns?: readonly StaffLineColumn[];
+        readonly linesLabel: string;
+        readonly valueLabel: string;
+      };
     },
   ) => {
     const context = trustedContextForRequestRuntimeView(view);
@@ -116,33 +128,51 @@ export function staffFieldPreview(
       const entityLabel = entity.label;
       if (target.label === undefined)
         return { status: 'ready' as const, entityLabel };
-      const parsed = parseCustomizationPatch({
-        kind: 'addField',
-        entity: entity.entityId,
-        field: { type: 'text', label: target.label.trim() },
-        screens: 'record',
-      });
+      const fieldType =
+        target.fieldType === undefined ? 'text' : target.fieldType;
+      if (!isStaffFieldType(fieldType))
+        return { status: 'invalid' as const, entityLabel };
+      const authored = canonicalAuthoredProjection(
+        definition,
+      ) as unknown as Record<string, unknown>;
+      const parsed = parseCustomizationPatch(
+        target.document
+          ? draftLinkedDocument(
+              authored,
+              entity.entityId,
+              target.label.trim(),
+              fieldType,
+              {
+                ...(target.document.columns && {
+                  columns: target.document.columns,
+                }),
+                linesLabel: target.document.linesLabel.trim(),
+                valueLabel: target.document.valueLabel.trim(),
+              },
+            )
+          : {
+              kind: 'addField',
+              entity: entity.entityId,
+              field: { type: fieldType, label: target.label.trim() },
+              screens: 'record',
+            },
+      );
       if (
         parsed.status !== 'parsed' ||
-        applyCustomizationPatches(
-          canonicalAuthoredProjection(definition) as unknown as Record<
-            string,
-            unknown
-          >,
-          [parsed.patch],
-          undefined,
-          true,
-        ).status !== 'applied'
+        applyCustomizationPatches(authored, [parsed.patch], undefined, true)
+          .status !== 'applied'
       )
         return { status: 'invalid' as const, entityLabel };
       const preview = {
         status: 'preview' as const,
+        ...(target.document && { document: target.document }),
+        fieldType,
         entityLabel,
         label: target.label.trim(),
       };
       if (!drafts || !target.previewBase) return preview;
 
-      // A separate form submits the reviewed label. Authenticate the exact
+      // A separate form submits the reviewed label and type. Authenticate the exact
       // server-built change and the record/read generation across replicas.
       // The token grants no permission. Every POST repeats the authorized read
       // and the proposal service checks the live staff session and grant.

@@ -1,5 +1,6 @@
 // postgres-suite: postgres-composed-advancement
 import assert from 'node:assert/strict';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { request } from 'node:https';
 import test from 'node:test';
@@ -8,6 +9,7 @@ import {
   recordStaffCustomizationProposal,
   withTrustedRequestTransaction,
 } from '../../packages/postgres-provider/src/request-context.js';
+import { currentPolicyBindingsFromPermissions } from '../../packages/postgres-provider/src/current-policy.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { csrf, digest, secret } from '../../apps/api/src/staff-protocol.js';
 import {
@@ -225,6 +227,23 @@ test('staff field preview requires a live environment author and a readable reco
       new Set([opened.instance, preview.instance]),
       new Set(['0', '1']),
     );
+    for (const [type, description] of [
+      ['text', 'text'],
+      ['number', 'whole number'],
+      ['date', 'date'],
+      ['yesNo', 'yes or no'],
+    ] as const) {
+      const typed = form();
+      typed.set('previewType', type);
+      const result = await visit(builder, typed);
+      assert.equal(result.status, 200, 'staff preview refused ' + type);
+      assert.ok(
+        result.html.includes(
+          'Add Dock instructions as optional ' + description + ' on ',
+        ),
+        'preview lost the selected type ' + type,
+      );
+    }
     const escaped = await visit(builder, form('Dock <west>'));
     assert.equal(escaped.status, 200);
     assert.match(escaped.html, /Dock &lt;west&gt;/u);
@@ -248,13 +267,27 @@ test('staff field preview requires a live environment author and a readable reco
     noCsrf.delete('_csrf');
     const duplicate = form();
     duplicate.append('previewLabel', 'Other');
+    const duplicateType = form();
+    duplicateType.append('previewType', 'date');
+    duplicateType.append('previewType', 'number');
+    const unsupported = form();
+    unsupported.set('previewType', 'currency');
+    const unknown = form();
+    unknown.set('previewType', 'other');
     const mixed = form();
     mixed.append('intent', 'archive');
+    const mixedType = form();
+    mixedType.set('previewType', 'yesNo');
+    mixedType.set('intent', 'archive');
     const spoofed = form();
     spoofed.append('principalId', randomUUID());
     for (const response of [
       await visit(builder, noCsrf),
       await visit(builder, form(), { origin: 'null' }),
+      await visit(builder, duplicateType),
+      await visit(builder, unsupported),
+      await visit(builder, unknown),
+      await visit(builder, mixedType),
       await visit(builder, duplicate),
       await visit(builder, mixed),
       await visit(builder, spoofed),
@@ -391,6 +424,13 @@ test('staff save records exactly the reviewed field once across hosts without pu
         (await visit(builder, altered)).status,
         409,
         'changed field accepted with the original save token',
+      );
+      const changedType = new URLSearchParams(first.form);
+      changedType.set('previewType', 'date');
+      assert.equal(
+        (await visit(builder, changedType)).status,
+        409,
+        'save accepted a changed field type',
       );
       const noCsrf = new URLSearchParams(first.form);
       noCsrf.delete('_csrf');
@@ -787,6 +827,28 @@ test('a cut after staging cannot leave a staff decision or duplicate a generatio
       })).enter({});
       const base = await readVerifiedServing(review.runtime, actor);
       assert.ok(base);
+      // The proposal writer also serves other tools. A valid change set
+      // owned by this author is insufficient to use the Builder review path.
+      const unrelated = await review.draft(
+        {
+          kind: 'changeSet',
+          patches: [locationText('Contact note'), locationText('Pickup note')],
+        },
+        actor,
+        base,
+      );
+      assert.equal(unrelated.status, 'drafted');
+      const beforeUnrelated = await snapshot(f);
+      await assert.rejects(
+        review.prepare(unrelated.patchId, actor, base),
+        { code: 'CUSTOMIZE_CHANGE_NOT_FOUND' },
+        'unrelated change set reached review',
+      );
+      assert.deepEqual(
+        await snapshot(f),
+        beforeUnrelated,
+        'unrelated draft staged storage',
+      );
       // Force a real interruption after committed storage preparation. The
       // final transaction rolls back its receipt and preparation together.
       const next = await review.draft(
@@ -862,6 +924,478 @@ test('a separate passkey reviewer approves one pending field and activation chan
 test('the approved field resumes after storage commits and before the verifier swaps releases', () =>
   publishStaffField('interrupted'));
 
+const field = (html: string, key: string) => {
+  const value = html.match(
+    new RegExp('name="' + key + '" value="([^"]+)"', 'u'),
+  )?.[1];
+  assert.ok(value, 'missing Builder field ' + key);
+  return value;
+};
+
+async function publishLinkedDocument(
+  f: BrowserStaffFixture,
+  handle: string,
+  author: string,
+) {
+  const { pool, realm, review } = f;
+  assert.ok(review);
+  const { builder, record } = previewPaths(f);
+  const visit = transport(f, handle);
+  const opened = await visit(builder);
+  assert.equal(opened.status, 200);
+  const form = new URLSearchParams({
+    _csrf: csrf(handle),
+    previewBase: field(opened.html, 'previewBase'),
+    previewLabel: 'Work log',
+    previewLines: 'Entries',
+    previewValue: 'Units',
+    previewColumn1: 'Resource',
+    previewFormat1: 'code',
+    previewColumn2: 'Measure',
+    previewFormat2: 'shortCode',
+    previewColumn3: 'Amount',
+    previewFormat3: 'exactDecimal',
+    previewType: 'number',
+  });
+  const before = await snapshot(f);
+  // An unsupported value reaches form validation. Unknown keys fail
+  // earlier, when the signed-in transport checks the form allowlist.
+  for (const [key, value, status] of [
+    ['previewFormat1', 'number', 400],
+    ['previewColumn4', 'Extra', 403],
+  ] as const) {
+    const invalid = new URLSearchParams(form);
+    invalid.set(key, value);
+    assert.equal(
+      (await visit(builder, invalid)).status,
+      status,
+      'unoffered line option reached the Builder: ' + key,
+    );
+  }
+  const incomplete = new URLSearchParams(form);
+  incomplete.delete('previewFormat2');
+  assert.equal(
+    (await visit(builder, incomplete)).status,
+    400,
+    'accepted an unpaired column',
+  );
+  const preview = await visit(builder, form);
+  assert.equal(preview.status, 200, 'linked document preview failed');
+  form.set('previewSave', field(preview.html, 'previewSave'));
+  const renamed = new URLSearchParams(form);
+  renamed.set('previewLines', 'Details');
+  assert.equal(
+    (await visit(builder, renamed)).status,
+    409,
+    'save accepted a different line table',
+  );
+  assert.deepEqual(await snapshot(f), before, 'preview changed stored data');
+
+  const reformatted = new URLSearchParams(form);
+  reformatted.set('previewFormat1', 'shortCode');
+  assert.equal(
+    (await visit(builder, reformatted)).status,
+    409,
+    'save accepted a changed line format',
+  );
+  const saved = await visit(builder, form);
+  assert.equal(saved.status, 200, 'linked document save failed');
+  const token = field(saved.html, 'previewReview');
+  const patchId = token.split('.')[0];
+  assert.ok(patchId);
+  const ids = [realm.tenantId, realm.environmentId, patchId];
+  const header = 'northstar.app:entity.custom_work_log';
+  const expected = {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Work log',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+        companyOwnership: 'entityOwned',
+        companyAccessIndex: 'scopeRecordId/v1',
+      },
+      {
+        kind: 'addLink',
+        entity: header,
+        label: 'Location',
+        target: 'northstar.app:entity.location',
+        required: true,
+      },
+      {
+        kind: 'addLineTable',
+        entity: header,
+        label: 'Entries',
+        fields: [
+          { label: 'Description', type: 'text', required: true },
+          { label: 'Units', type: 'number' },
+          {
+            label: 'Resource',
+            type: 'code',
+            maximumLength: 80,
+            required: true,
+          },
+          { label: 'Measure', type: 'code', maximumLength: 32, required: true },
+          {
+            label: 'Amount',
+            type: 'exactDecimal',
+            precision: 38,
+            scale: 18,
+            required: true,
+          },
+        ],
+      },
+    ],
+  };
+  const draft = await pool.query(
+    `SELECT convert_from(p.payload,'UTF8')::jsonb AS change, p.resulting_release_id AS candidate
+       FROM platform.customization_patches p
+       JOIN platform.active_release_pointers a USING (tenant_id,environment_id)
+       JOIN platform.tenant_releases r ON (r.tenant_id,r.environment_id,r.release_id) =
+         (a.tenant_id,a.environment_id,a.release_id)
+      WHERE p.tenant_id=$1 AND p.environment_id=$2 AND p.patch_id=$3
+        AND p.channel='visualBuilder' AND p.parent_revision_id=r.app_package_revision_id
+        AND p.resulting_release_id<>r.release_id`,
+    ids,
+  );
+  assert.equal(draft.rowCount, 1);
+  assert.deepEqual(
+    draft.rows[0].change,
+    expected,
+    'wrong linked document saved',
+  );
+  const savedOnly = await snapshot(f);
+  const preparations = 'platform.release_activation_preparations';
+  assert.deepEqual(savedOnly[preparations], before[preparations]);
+  form.delete('previewSave');
+  form.set('previewReview', token);
+  const changed = new URLSearchParams(form);
+  changed.set('previewValue', 'Count');
+  assert.equal(
+    (await visit(builder, changed)).status,
+    409,
+    'review accepted a different line field',
+  );
+  assert.deepEqual(await snapshot(f), savedOnly, 'refused review wrote rows');
+
+  const reordered = new URLSearchParams(form);
+  reordered.set('previewColumn1', 'Measure');
+  reordered.set('previewColumn2', 'Resource');
+  assert.equal(
+    (await visit(builder, reordered)).status,
+    409,
+    'review accepted different line labels',
+  );
+  const sent = await visit(builder, form);
+  assert.equal(sent.status, 200, 'linked document submission failed');
+  assert.match(sent.html, /Sent for review/u);
+  const pending = await pool.query(
+    `SELECT north_star_internal.staff_release_terms(tenant_id,environment_id,preparation_id,'customize') AS terms
+       FROM platform.release_activation_preparations
+      WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
+    ids,
+  );
+  assert.equal(pending.rowCount, 1, 'expected one linked document review');
+  const terms = pending.rows[0].terms;
+  assert.ok(terms);
+  assert.equal(terms.candidate, draft.rows[0].candidate);
+  assert.equal(terms.patches.length, 1);
+  assert.equal(terms.patches[0].patch, patchId);
+  assert.deepEqual(terms.patches[0].change, expected);
+  const after = await snapshot(f);
+  for (const table of [
+    'platform.active_release_pointers',
+    'platform.release_approvals',
+    'platform.release_activation_attempts',
+    'platform.release_activation_history',
+  ])
+    assert.deepEqual(
+      after[table],
+      before[table],
+      'submission changed ' + table,
+    );
+  const live = await visit(record);
+  assert.equal(live.status, 200);
+  assert.match(live.html, /Delivery reference/u);
+  assert.doesNotMatch(live.html, /Work log/u);
+
+  // Approve the actual submitted proposal with a different staff account.
+  assert.equal(terms.patches[0].author, author);
+  await assert.rejects(review.activate(patchId), {
+    code: 'CUSTOMIZE_NOT_APPROVED',
+  });
+  const decision = await review.approve(terms.preparation, author);
+  assert.notEqual(decision.approver, author);
+  const activation = await review.activate(patchId);
+  assert.equal(activation.status, 'activated');
+  const actor = await staffRequestEntry(review.runtime, () => ({
+    tenantId: realm.tenantId,
+    environmentId: realm.environmentId,
+    digest: digest(handle),
+    foreground: false,
+  })).enter({});
+  const serving = await readVerifiedServing(review.runtime, actor);
+  assert.ok(serving);
+  assert.equal(serving.releaseId, terms.candidate);
+  assert.equal(serving.fence, Number(terms.fence) + 1);
+  const released = await pool.query(
+    `SELECT convert_from(v.desired_state,'UTF8')::jsonb AS definition
+       FROM platform.release_activation_verification_receipts a
+       JOIN platform.tenant_releases r ON (r.tenant_id,r.environment_id,r.release_id) =
+         (a.tenant_id,a.environment_id,a.activated_release_id)
+       JOIN platform.app_package_revisions v
+         ON (v.tenant_id,v.revision_id) = (r.tenant_id,r.app_package_revision_id)
+      WHERE a.tenant_id=$1 AND a.environment_id=$2 AND a.activation_attempt_id=$3
+        AND a.activated_release_id=$4 AND a.pointer_id=$5 AND a.fence=$6 AND a.status='SWAPPED_VERIFIED'`,
+    [
+      realm.tenantId,
+      realm.environmentId,
+      decision.attempt,
+      serving.releaseId,
+      serving.pointerId,
+      serving.fence,
+    ],
+  );
+  assert.equal(released.rowCount, 1);
+  const model = released.rows[0].definition as {
+    permissions: Parameters<typeof currentPolicyBindingsFromPermissions>[0];
+    relations: {
+      sourceEntity: { targetId: string };
+      targetEntity: { targetId: string };
+      ownership: string;
+      required: boolean;
+    }[];
+    fields: {
+      entity: { targetId: string };
+      label: string;
+      presence: string;
+      fieldType: { kind: string };
+    }[];
+  };
+  const lines = header + '_lines';
+  for (const [source, target, ownership] of [
+    [header, 'northstar.app:entity.location', 'reference'],
+    [lines, header, 'parentScopedChild'],
+  ]) {
+    assert.equal(
+      model.relations.filter(
+        (r) =>
+          r.sourceEntity.targetId === source &&
+          r.targetEntity.targetId === target &&
+          r.required &&
+          r.ownership === ownership,
+      ).length,
+      1,
+      'required relation missing from live document',
+    );
+  }
+  for (const [label, format] of [
+    ['Resource', { kind: 'textFieldType', maximumLength: 80 }],
+    ['Measure', { kind: 'textFieldType', maximumLength: 32 }],
+    [
+      'Amount',
+      {
+        kind: 'exactDecimalFieldType',
+        precision: 38,
+        scale: 18,
+        representation: 'canonicalString',
+      },
+    ],
+  ] as const) {
+    const fields = model.fields.filter(
+      (field) => field.entity.targetId === lines && field.label === label,
+    );
+    assert.equal(fields.length, 1, 'missing live line column ' + label);
+    assert.equal(fields[0]?.presence, 'required');
+    assert.deepEqual(
+      fields[0]?.fieldType,
+      { ...format, schemaVersion: 'v6' },
+      'wrong live format for ' + label,
+    );
+  }
+  const units = model.fields.filter(
+    (f) => f.entity.targetId === lines && f.label === 'Units',
+  );
+  assert.equal(units.length, 1);
+  assert.equal(units[0]?.presence, 'optional');
+  assert.equal(
+    units[0]?.fieldType.kind,
+    'integerFieldType',
+    'published line field lost its type',
+  );
+  await review.activate(patchId);
+  assert.deepEqual(
+    await readVerifiedServing(review.runtime, actor),
+    serving,
+    'a retry published the linked document twice',
+  );
+
+  // The approval publishes definitions. An administrator still has to grant
+  // access to the new records. Give the test owner only the read, create and edit
+  // grants explicitly, never enable demo-wide grants on the staff host.
+  const permissions = currentPolicyBindingsFromPermissions(model.permissions);
+  for (const local of ['custom_work_log', 'custom_work_log_lines']) {
+    for (const action of ['read', 'create', 'update']) {
+      const permission = permissions.find(
+        (p) =>
+          p.permissionId === 'northstar.app:permission.' + local + '_' + action,
+      );
+      assert.ok(permission);
+      const inserted = await pool.query(
+        `INSERT INTO platform.current_policy_permission_grants
+           (tenant_id,environment_id,role_id,permission_id,resource_id)
+         SELECT tenant_id,environment_id,role_id,$3,$4 FROM platform.current_policy_roles
+         WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' AND revoked_at IS NULL`,
+        [
+          realm.tenantId,
+          realm.environmentId,
+          permission.permissionId,
+          permission.resourceId,
+        ],
+      );
+      assert.equal(inserted.rowCount, 1);
+    }
+  }
+  await enterLinkedDocument(f, handle);
+}
+
+async function enterLinkedDocument(f: BrowserStaffFixture, handle: string) {
+  const visit = transport(f, handle);
+  const formPath =
+    '/?' +
+    new URLSearchParams({
+      surface: 'northstar.app:surface.custom_work_log_form',
+      'northstar.app:parameter.custom_work_log_get_legal_entity_scope':
+        f.company,
+    });
+  const opened = await visit(formPath);
+  assert.equal(opened.status, 200, 'linked document editor did not open');
+  const input = (id: string) => {
+    const name = [...opened.html.matchAll(/name="(draft:[^"]+)"/gu)]
+      .map((m) => m[1]!)
+      .find((n) => n.endsWith(':northstar.app:' + id));
+    assert.ok(name, 'missing linked record input ' + id);
+    return name;
+  };
+  const title = input('field.custom_work_log_name');
+  const location = input('relation.custom_work_log_location');
+  const description = input('field.custom_work_log_lines_description');
+  const units = input('field.custom_work_log_lines_units');
+  // The parent is a lookup. Use the rendered search and selection actions
+  // before submitting the form, exactly as the full-page editor does.
+  const key = location.slice('draft:'.length);
+  const search = 'search:' + key;
+  assert.ok(
+    opened.html.includes('value="' + search + '"'),
+    'location search missing',
+  );
+  const form = new URLSearchParams({
+    _csrf: csrf(handle),
+    draftSession: field(opened.html, 'draftSession'),
+    draftVersion: field(opened.html, 'draftVersion'),
+    draftAction: search,
+    ['draftSearch:' + key]: 'North depot',
+    [title]: 'Inspection log',
+    [location]: '',
+    [description]: 'Checked boxes',
+    [units]: '17',
+    [input('field.custom_work_log_lines_resource')]: 'Part-AX19',
+    [input('field.custom_work_log_lines_measure')]: 'Box',
+    [input('field.custom_work_log_lines_amount')]: '7.125',
+  });
+  const results = await visit(formPath, form);
+  assert.equal(results.status, 200, 'linked record lookup failed');
+  const choice = 'select:' + key + ':' + f.locationId;
+  assert.ok(
+    results.html.includes('value="' + choice + '"'),
+    'missing location choice',
+  );
+  form.set('draftVersion', field(results.html, 'draftVersion'));
+  form.set('draftAction', choice);
+  const chosen = await visit(formPath, form);
+  assert.equal(chosen.status, 200, 'linked record selection failed');
+  assert.equal(
+    field(chosen.html, location),
+    f.locationId,
+    'the editor lost the selected location',
+  );
+  form.set('draftVersion', field(chosen.html, 'draftVersion'));
+  form.set('draftAction', 'save');
+  form.set(location, f.locationId);
+  form.delete('draftSearch:' + key);
+  const saved = await visit(formPath, form);
+  assert.equal(
+    saved.status,
+    303,
+    'linked document save returned ' +
+      saved.status +
+      ' ' +
+      saved.html
+        .replace(/<[^>]+>/gu, ' ')
+        .replace(/\s+/gu, ' ')
+        .slice(-480),
+  );
+  const record = title.split(':')[1];
+  assert.ok(record);
+  const reopened = await visit(
+    formPath + '&record=' + encodeURIComponent(record),
+  );
+  assert.equal(reopened.status, 200, 'saved linked document did not reopen');
+  for (const value of [
+    'Inspection log',
+    'Checked boxes',
+    '17',
+    'Part-AX19',
+    'Box',
+  ])
+    assert.ok(
+      reopened.html.includes('value="' + value + '"'),
+      'lost linked record value ' + value,
+    );
+  // Header links are create-only. Check the saved relation and the exact
+  // child of the header in storage, independent of the editor buffer.
+  assert.ok(
+    !reopened.html.includes('name="' + location + '"'),
+    'saved link became editable',
+  );
+  const table = (local: string) =>
+    'north_star_module.' +
+    physicalNameFor('table', 'northstar.app:entity.custom_work_log' + local);
+  const link = (local: string) =>
+    physicalNameFor(
+      'column',
+      'northstar.app:relation.custom_work_log' + local + '/target-record-id',
+    );
+  const column = (local: string) =>
+    physicalNameFor('column', 'northstar.app:field.custom_work_log' + local);
+  const rows = await f.pool.query(
+    `SELECT h.${link('_location')} AS location, h.${column('_name')} AS title,
+            l.${column('_lines_description')} AS description,l.${column('_lines_units')}::text AS units,
+            l.${column('_lines_resource')} AS resource, l.${column('_lines_measure')} AS measure,
+            l.${column('_lines_amount')}=7.125::numeric AS exact_amount
+       FROM ${table('')} h
+       JOIN ${table('_lines')} l ON (l.tenant_id,l.environment_id,l.legal_entity_id,l.${link('_lines_parent')}) =
+         (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
+      WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.legal_entity_id=$3 AND h.record_id=$4`,
+    [f.realm.tenantId, f.realm.environmentId, f.company, record],
+  );
+  assert.deepEqual(
+    rows.rows,
+    [
+      {
+        location: f.locationId,
+        title: 'Inspection log',
+        description: 'Checked boxes',
+        units: '17',
+        resource: 'Part-AX19',
+        measure: 'Box',
+        exact_amount: true,
+      },
+    ],
+    'expected one persisted line and its selected parent',
+  );
+}
+
 async function publishStaffField(mode: 'uninterrupted' | 'interrupted') {
   let interrupt = false;
   await withStaffBrowser(
@@ -880,26 +1414,34 @@ async function publishStaffField(mode: 'uninterrupted' | 'interrupted') {
       assert.ok(base);
       const { record, builder } = previewPaths(f);
       const visit = transport(f, handle);
-      const field = (html: string, key: string) => {
-        const value = html.match(
-          new RegExp('name="' + key + '" value="([^"]+)"', 'u'),
-        )?.[1];
-        assert.ok(value, 'missing Builder field ' + key);
-        return value;
-      };
+      // Keep the original text case. The interrupted release also has to
+      // preserve a different scalar through publication and recovery.
+      const fieldType = mode === 'interrupted' ? 'number' : 'text';
       const opened = await visit(builder);
       const form = new URLSearchParams({
         _csrf: csrf(handle),
         previewBase: field(opened.html, 'previewBase'),
         previewLabel: 'Delivery reference',
+        previewType: fieldType,
       });
       const preview = await visit(builder, form);
+      assert.equal(preview.status, 200);
+      assert.equal(
+        field(preview.html, 'previewType'),
+        fieldType,
+        'save offer lost the selected type',
+      );
       const saveToken = field(preview.html, 'previewSave');
       form.set('previewSave', saveToken);
       const saved = await visit(builder, form);
       assert.equal(saved.status, 200);
       const draft = review.saved();
       assert.ok(draft);
+      assert.equal(
+        field(saved.html, 'previewType'),
+        fieldType,
+        'review offer lost the selected type',
+      );
       const token = field(saved.html, 'previewReview');
       form.delete('previewSave');
       form.set('previewReview', token);
@@ -920,6 +1462,13 @@ async function publishStaffField(mode: 'uninterrupted' | 'interrupted') {
         (await visit(builder, altered)).status,
         409,
         'review accepted a changed field',
+      );
+      const changedType = new URLSearchParams(form);
+      changedType.set('previewType', 'yesNo');
+      assert.equal(
+        (await visit(builder, changedType)).status,
+        409,
+        'review accepted a changed field type',
       );
       const mixed = new URLSearchParams(form);
       mixed.set('previewSave', saveToken);
@@ -1127,6 +1676,34 @@ async function publishStaffField(mode: 'uninterrupted' | 'interrupted') {
         ],
       );
       assert.deepEqual(verified.rows, [{ status: 'SWAPPED_VERIFIED' }]);
+      // A field label renders identically for every type. Read the saved
+      // patch and the actual live release to distinguish numbers from text.
+      const released = await pool.query(
+        `SELECT convert_from(p.payload,'UTF8')::jsonb->'field'->>'type' AS requested,
+                field->>'presence' AS presence, field->'fieldType'->>'kind' AS kind
+           FROM platform.customization_patches p
+           JOIN platform.tenant_releases r
+             ON (r.tenant_id,r.environment_id,r.release_id) =
+                (p.tenant_id,p.environment_id,p.resulting_release_id)
+           JOIN platform.app_package_revisions v
+             ON (v.tenant_id,v.revision_id) = (r.tenant_id,r.app_package_revision_id)
+           CROSS JOIN LATERAL jsonb_array_elements(convert_from(v.desired_state,'UTF8')::jsonb->'fields') field
+          WHERE p.tenant_id=$1 AND p.environment_id=$2 AND p.patch_id=$3 AND r.release_id=$4
+            AND field->>'label'='Delivery reference'
+            AND field->'entity'->>'targetId'='northstar.app:entity.location'`,
+        [realm.tenantId, realm.environmentId, draft.patchId, live?.releaseId],
+      );
+      assert.deepEqual(
+        released.rows,
+        [
+          {
+            requested: fieldType,
+            presence: 'optional',
+            kind: fieldType === 'number' ? 'integerFieldType' : 'textFieldType',
+          },
+        ],
+        'the saved and published field must retain its selected type',
+      );
       const after = await visit(record);
       assert.equal(after.status, 200);
       assert.match(after.html, /North depot/u);
@@ -1154,6 +1731,10 @@ async function publishStaffField(mode: 'uninterrupted' | 'interrupted') {
           ready,
           'retry replaced the completed storage receipt',
         );
+      // Reopen Customize against the new live base. Reusing this fixture
+      // keeps the complete signed-in journey on a single installation.
+      if (mode === 'uninterrupted')
+        await publishLinkedDocument(f, handle, actor.principalId);
     },
     {
       drafts: true,

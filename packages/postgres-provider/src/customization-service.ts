@@ -44,6 +44,7 @@ import {
   type UpgradeCode,
   CUSTOMIZATION_PATCH_VERSION,
   parseCustomizationPatch,
+  matchesLinkedDocument,
   preparePatchForRecording,
   pinCompiledPostings,
   authoredBindingIdsProblem,
@@ -2624,7 +2625,7 @@ export class PostgresCustomizationService {
       const owned = await client.query(
         `SELECT 1 FROM platform.customization_patches AS owned
           WHERE tenant_id=$1 AND environment_id=$2 AND patch_id=$3
-            AND authored_by=$4 AND channel='visualBuilder' AND patch_kind='addField'
+            AND authored_by=$4 AND channel='visualBuilder' AND patch_kind IN ('addField','changeSet')
             AND NOT EXISTS (SELECT FROM platform.customization_patches other
               WHERE other.tenant_id=$1 AND other.environment_id=$2
                 AND other.resulting_release_id=owned.resulting_release_id AND other.patch_id<>$3)
@@ -2649,6 +2650,15 @@ export class PostgresCustomizationService {
         active,
         record,
       );
+      if (record.kind === 'changeSet') {
+        const [patch] = await this.#readPatches(context, [record]);
+        const authored = canonicalAuthoredProjection(
+          parseNormalizedApplicationPackageJson(
+            parent.normalizedDefinitionBytes,
+          ),
+        );
+        if (!matchesLinkedDocument(authored, patch)) throw unavailable();
+      }
       if (storageElements(candidate.compiled).length === 0) throw unavailable();
       const identity = await this.#identity(context, record.resultingReleaseId);
       const binding = releaseDiffBinding(parent, candidate);

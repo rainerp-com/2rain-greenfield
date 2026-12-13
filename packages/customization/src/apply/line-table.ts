@@ -120,8 +120,15 @@ export function addLineTable(
     (surface) =>
       surface.surfaceId === `${namespace}:surface.${parentLocal}_detail`,
   )!;
+  // Preserve the original positions when declaring logical fields beside
+  // codes and exact decimals. Neither plain scalar has a logical binding.
+  const ordinary = patch.fields.flatMap((field, index) =>
+    field.type === 'code' || field.type === 'exactDecimal'
+      ? []
+      : [{ field, index }],
+  );
   const problem = uniqueFieldProblem(
-    patch.fields,
+    ordinary.map(({ field }) => field),
     parent.companyOwnership,
     true,
   );
@@ -204,8 +211,8 @@ export function addLineTable(
   const declared = declareLogicalFields(
     authored,
     entityId,
-    patch.fields
-      .map((field, index) => ({
+    ordinary
+      .map(({ field, index }) => ({
         fieldId: String(lineFields[index + 1]!.fieldId),
         field,
       }))
