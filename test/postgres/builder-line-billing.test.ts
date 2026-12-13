@@ -36,6 +36,17 @@ import {
   migrationsDirectory,
 } from '../helpers/customization-fixture.js';
 import { DOCGEN_BILL, docgenBillTypes } from '../helpers/docgen-fixture.js';
+import {
+  APPLICATION,
+  APPLICATION_SOURCE,
+  NOTE,
+  RECEIPT,
+  RECEIPT_ACCOUNT,
+  declareApplication,
+  declareItem,
+  patches as receiptDefinitions,
+  receipt,
+} from '../helpers/open-item-fixture.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -43,6 +54,8 @@ import {
 } from '../helpers/postgres.js';
 
 const ns = 'northstar.app:';
+const funds = 'northstar.ledger:role.undeposited_funds';
+const applicationInvoice = ns + 'relation.custom_receipt_application_invoice';
 const revenue = 'northstar.ledger:role.revenue';
 const receivable = 'northstar.ledger:role.receivable';
 const party = ns + 'entity.party';
@@ -117,11 +130,44 @@ function application() {
     lineBillingKey(charge),
     'Bill charges',
   );
+  // A second owner-defined credit-side item and an application linking
+  // that receipt to the invoice. Do not introduce a combined Issue + Apply.
+  const receiptConfig = preparePatchForRecording(
+    CustomizationPatchSchema.parse({
+      kind: 'changeSet',
+      patches: [
+        ...receiptDefinitions.slice(5, 11).map((member) => {
+          if (member.kind !== 'addLink') return member;
+          if (member.entity === RECEIPT) return { ...member, target: party };
+          if ('target' in member && member.target === NOTE)
+            return { ...member, target: b.invoice, label: 'Invoice' };
+          return member;
+        }),
+        {
+          ...declareItem('receipt', 'credit', {
+            amountField: receipt('amount'),
+          }),
+          documentDateField: receipt('document_date'),
+        },
+        {
+          kind: 'declareOpenItemPosting',
+          entity: RECEIPT,
+          defaultRoleId: funds,
+          allowedRoleIds: [funds],
+        },
+        {
+          ...declareApplication('receipt_application', 'receipt'),
+          target: applicationInvoice,
+        },
+      ],
+    }),
+  );
   const configured = applyCustomizationPatches(
     firstPartyAuthored,
     [
       request,
       invoice,
+      receiptConfig,
       preparePatchForRecording(CustomizationPatchSchema.parse(member)),
     ],
     undefined,
@@ -138,7 +184,7 @@ function application() {
 }
 
 test(
-  'a Builder demand document bills its chosen charge once and posts the issued invoice',
+  'a Builder demand document bills its chosen charge once and settles the invoice against a posted receipt',
   { timeout: 900_000 },
   async () => {
     const compiledApplication = application();
@@ -173,6 +219,7 @@ test(
           );
           for (const [code, role] of [
             ['1100', receivable],
+            ['1050', funds],
             ['4000', revenue],
           ])
             await pool.query(
@@ -286,14 +333,14 @@ test(
             '33.06',
             'billing lost the selected charge',
           );
-          const journals = async () =>
+          const journals = async (document = invoice) =>
             (
               await pool.query(
-                `SELECT l.role_id AS role, l.side, l.amount::text AS amount
+                `SELECT x.currency_code AS currency, l.role_id AS role, l.side, l.amount::text AS amount
           FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
           WHERE x.tenant_id=$1 AND x.environment_id=$2 AND x.company_id=$3 AND x.record_id=$4
             AND x.reason_code='openItem.issue' AND x.entry_kind='posting' ORDER BY l.role_id`,
-                [...scope, invoice],
+                [...scope, document],
               )
             ).rows;
           assert.deepEqual(await journals(), [], 'draft posted a journal');
@@ -302,7 +349,7 @@ test(
               await pool.query(
                 `SELECT record_id AS id, revision::int, ${link(b.invoiceClient)} AS customer,
           ${field('invoice_currency')} AS currency, trim_scale(${field('invoice_total')})::text AS total,
-          trim_scale(${field('invoice_balance')})::text AS balance
+          trim_scale(${field('invoice_applied')})::text AS applied, trim_scale(${field('invoice_balance')})::text AS balance
          FROM ${table(b.invoice)}
          WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND archived_at IS NULL`,
                 scope,
@@ -343,8 +390,8 @@ test(
           assert.deepEqual(
             await journals(),
             [
-              { role: receivable, side: 'D', amount: '3306' },
-              { role: revenue, side: 'C', amount: '3306' },
+              { currency: 'CAD', role: receivable, side: 'D', amount: '3306' },
+              { currency: 'CAD', role: revenue, side: 'C', amount: '3306' },
             ],
             'invoice and journal disagree or were repeated',
           );
@@ -353,6 +400,147 @@ test(
           assert.equal(issued[0].total, '33.06');
           assert.equal(issued[0].balance, '33.06');
           assert.deepEqual(await billLines(), rows);
+          const collect = async (account: string) => {
+            const payment = await world.create(
+              'custom_receipt',
+              {
+                name: 'Transfer',
+                currency: 'CAD',
+                amount: '33.06',
+                document_date: today.day,
+              },
+              { account },
+            );
+            const operation = 'custom_receipt_action_issue';
+            const posting = await previewPosting(
+              pool,
+              world,
+              operation,
+              payment.recordId,
+            );
+            const input = {
+              recordId: payment.recordId,
+              expectedRevision: payment.revision,
+              arguments: {
+                total: '33.06',
+                postingDigest: posting.postingDigest,
+              },
+            };
+            const key = { idempotencyKey: randomUUID() };
+            await invoke(operation, input, key);
+            await invoke(operation, input, key);
+            assert.deepEqual(await journals(payment.recordId), [
+              { role: receivable, side: 'C', amount: '3306', currency: 'CAD' },
+              { role: funds, side: 'D', amount: '3306', currency: 'CAD' },
+            ]);
+            return payment.recordId;
+          };
+          const apply = 'custom_receipt_application_create';
+          const allocation = (from: string, amount: string) => ({
+            recordId: from,
+            expectedRevision: 2,
+            arguments: {
+              lines: [{ applicationId: randomUUID(), target: invoice, amount }],
+            },
+          });
+          const allocations = async () =>
+            (
+              await pool.query(
+                `SELECT record_id AS id, ${link(APPLICATION_SOURCE)} AS source, ${link(applicationInvoice)} AS target,
+              trim_scale(${field('receipt_application_amount')})::text AS amount
+            FROM ${table(APPLICATION)}
+            WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND archived_at IS NULL`,
+                scope,
+              )
+            ).rows;
+          const wrongParty = randomUUID();
+          await invoke('party_create', {
+            recordId: wrongParty,
+            values: {
+              [ns + 'field.party_number']: 'C-02',
+              [ns + 'field.party_name']: 'Account B',
+              [ns + 'field.party_contact_summary']: 'Different customer',
+            },
+          });
+          const other = await collect(wrongParty);
+          await assert.rejects(
+            () => invoke(apply, allocation(other, '33.06')),
+            /openItem\.counterpartyMismatch/u,
+          );
+          await invoke('custom_receipt_action_void', {
+            recordId: other,
+            expectedRevision: 2,
+            arguments: {},
+          });
+          const payment = await collect(customer);
+          await assert.rejects(
+            () => invoke(apply, allocation(payment, '33.07')),
+            /openItem\.exceedsBalance/u,
+          );
+          assert.deepEqual(
+            await allocations(),
+            [],
+            'refused applications were stored',
+          );
+          assert.deepEqual(
+            await headers(),
+            issued,
+            'refused application changed the invoice',
+          );
+          const pay = allocation(payment, '33.06');
+          const applyKey = { idempotencyKey: randomUUID() };
+          await invoke(apply, pay, applyKey);
+          await invoke(apply, pay, applyKey);
+          assert.deepEqual(
+            await allocations(),
+            [
+              {
+                id: pay.arguments.lines[0]!.applicationId,
+                source: payment,
+                target: invoice,
+                amount: '33.06',
+              },
+            ],
+            'expected one live application against the selected invoice',
+          );
+          const settled = await headers();
+          assert.equal(settled.length, 1);
+          assert.equal(settled[0].balance, '0');
+          assert.equal(settled[0].applied, '33.06');
+          const credits = (
+            await pool.query(
+              `SELECT ${link(RECEIPT_ACCOUNT)} AS customer, ${field('receipt_currency')} AS currency,
+             trim_scale(${field('receipt_applied')})::text AS applied,
+             trim_scale(${field('receipt_balance')})::text AS balance
+             FROM ${table(RECEIPT)}
+             WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND record_id=$4 AND archived_at IS NULL`,
+              [...scope, payment],
+            )
+          ).rows;
+          assert.deepEqual(credits, [
+            { customer, currency: 'CAD', applied: '33.06', balance: '0' },
+          ]);
+          // Reconcile the entire company in minor units, including the
+          // mistaken receipt and its void. Applying a receipt posts no money.
+          const balances = (
+            await pool.query(
+              `SELECT role_id AS role,currency_code AS currency,
+             sum(CASE side WHEN 'D' THEN amount ELSE -amount END)::text AS net
+             FROM platform.ledger_lines
+             WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3
+             GROUP BY role_id,currency_code ORDER BY role_id`,
+              scope,
+            )
+          ).rows;
+          assert.deepEqual(
+            balances,
+            [
+              { role: receivable, currency: 'CAD', net: '0' },
+              { role: revenue, currency: 'CAD', net: '-3306' },
+              { role: funds, currency: 'CAD', net: '3306' },
+            ],
+            'customer balance and company books did not reconcile',
+          );
         } finally {
           await runtime.close();
         }
