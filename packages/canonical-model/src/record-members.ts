@@ -165,6 +165,31 @@ export const CustomFieldSchema = z
   });
 export type CustomField = z.infer<typeof CustomFieldSchema>;
 
+// Plain line scalars can match an exact external data format. Keep the
+// existing text, decimal, quantity and money semantics for other choices.
+export const CustomLineFieldSchema = z.discriminatedUnion('type', [
+  CustomFieldSchema,
+  z.strictObject({
+    type: z.literal('code'),
+    label,
+    required: z.boolean().optional(),
+    maximumLength: z.int().min(1).max(4000),
+  }),
+  z
+    .strictObject({
+      type: z.literal('exactDecimal'),
+      label,
+      required: z.boolean().optional(),
+      precision: z.int().min(1).max(38),
+      scale: z.int().min(0).max(18),
+    })
+    .refine((field) => field.scale <= field.precision, {
+      path: ['scale'],
+      message: 'Decimal places cannot exceed the total number of digits.',
+    }),
+]);
+export type CustomLineField = z.infer<typeof CustomLineFieldSchema>;
+
 export const addRecordType = z
   .strictObject({
     kind: z.literal('addRecordType'),

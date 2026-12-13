@@ -4,7 +4,7 @@ import {
   addRecordType,
   addField,
   addLink,
-  CustomFieldSchema,
+  CustomLineFieldSchema,
 } from '../../canonical-model/src/record-members.js';
 export {
   CUSTOM_FIELD_TYPES,
@@ -260,7 +260,7 @@ const addLineTable = z.strictObject({
   kind: z.literal('addLineTable'),
   entity: canonicalId,
   label,
-  fields: z.array(CustomFieldSchema).min(1).max(15),
+  fields: z.array(CustomLineFieldSchema).min(1).max(15),
 });
 
 const arrangeLayout = z

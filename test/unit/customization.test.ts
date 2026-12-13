@@ -35,6 +35,8 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import {
   compileApplicationRelease,
+  lowerStorageTargetV1,
+  resolveStockLineColumns,
   expectedActiveReleaseFrom,
   DEFAULT_COMPILER_LIMITS,
   MODULE_COMPILER_PROFILE,
@@ -1002,6 +1004,186 @@ function surfaceCompatibilityRequest(chain: readonly CustomizationPatch[]) {
     tip: release.application,
   };
 }
+
+test('line formats preserve selected codes and precision through stock column binding', () => {
+  const entity = 'northstar.app:entity.custom_ticket';
+  const change = patch({
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Ticket',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
+      {
+        kind: 'addLineTable',
+        entity,
+        label: 'Entries',
+        fields: [
+          { type: 'text', label: 'Description', required: true },
+          {
+            type: 'code',
+            label: 'Resource',
+            maximumLength: 80,
+            required: true,
+          },
+          { type: 'code', label: 'Measure', maximumLength: 32, required: true },
+          {
+            type: 'exactDecimal',
+            label: 'Amount',
+            precision: 38,
+            scale: 18,
+            required: true,
+          },
+          { type: 'decimal', label: 'Cost', scale: 2 },
+          { type: 'code', label: 'Category', maximumLength: 13 },
+          { type: 'exactDecimal', label: 'Factor', precision: 16, scale: 4 },
+        ],
+      },
+    ],
+  });
+  const applied = applyCustomizationPatches(
+    authored,
+    [change],
+    undefined,
+    true,
+  );
+  assert.equal(applied.status, 'applied');
+  const normalized = normalizeApplicationPackage(applied.authored);
+  const target = lowerStorageTargetV1(normalized);
+  const line = target.entities.find((e) => e.entityId === entity + '_lines');
+  assert.ok(line);
+  const prefix = 'northstar.app:field.custom_ticket_lines_';
+  const fields = {
+    item_id: prefix + 'resource',
+    unit_id: prefix + 'measure',
+    quantity: prefix + 'amount',
+  };
+  const resolved = resolveStockLineColumns(target, line, fields);
+  assert.ok(
+    resolved,
+    'the configured codes and decimal must bind to the selected stock roles',
+  );
+  for (const key of ['item_id', 'unit_id', 'quantity'] as const)
+    assert.equal(
+      line.columns.find((c) => c.physicalName === resolved[key])
+        ?.canonicalFieldId,
+      fields[key],
+    );
+  assert.equal(
+    resolveStockLineColumns(target, line, {
+      ...fields,
+      unit_id: fields.item_id,
+    }),
+    null,
+  );
+  const column = (name: string) => {
+    const c = line.columns.find(
+      (candidate) => candidate.canonicalFieldId === prefix + name,
+    );
+    assert.ok(c);
+    return [c.postgresqlType, c.collation, c.nullable];
+  };
+  assert.deepEqual(
+    column('category'),
+    ['varchar(13)', 'binary', true],
+    'owner supplied code length',
+  );
+  assert.deepEqual(
+    column('factor'),
+    ['numeric(16,4)', 'binary', true],
+    'owner supplied precision and scale',
+  );
+  assert.deepEqual(column('description'), [
+    'varchar(240)',
+    'unicodeCaseInsensitive',
+    false,
+  ]);
+  assert.deepEqual(column('cost'), ['numeric(18,2)', 'binary', true]);
+  const model = normalized as unknown as V6NormalizedApplicationPackage;
+  assert.deepEqual(
+    model.logicalFields
+      ?.filter((f) => f.entityId === line.entityId)
+      .map((f) => [f.fieldId, f.logicalType]),
+    [[prefix + 'cost', 'decimal']],
+    'logical field attached to the wrong column',
+  );
+});
+
+test('line formats reject invalid bounds and keep existing line constraints', () => {
+  const entity = 'northstar.app:entity.custom_ticket';
+  const table = { kind: 'addLineTable', entity, label: 'Entries' };
+  const description = { label: 'Description', type: 'text' };
+  const code = { label: 'Reference', type: 'code', maximumLength: 80 };
+  const amount = {
+    label: 'Amount',
+    type: 'exactDecimal',
+    precision: 38,
+    scale: 18,
+  };
+  const parse = (field: object) =>
+    parseCustomizationPatch({ ...table, fields: [description, field] }).status;
+  for (const maximumLength of [0, 4001, 1.5, undefined])
+    assert.equal(
+      parse({ ...code, maximumLength }),
+      'invalid',
+      'invalid code length',
+    );
+  for (const extra of [
+    { precision: 0, scale: 0 },
+    { precision: 39 },
+    { precision: 20.1 },
+    { precision: undefined },
+    { scale: -1 },
+    { scale: 19 },
+    { scale: 1.5 },
+    { scale: undefined },
+    { maximumLength: 80 },
+    { currency: { kind: 'fixed', code: 'USD' } },
+  ])
+    assert.equal(
+      parse({ ...amount, ...extra }),
+      'invalid',
+      'invalid exact decimal format',
+    );
+  assert.equal(
+    parse({ ...amount, precision: 3, scale: 4 }),
+    'invalid',
+    'scale exceeds precision',
+  );
+  assert.equal(parse({ ...code, scale: 1 }), 'invalid');
+  assert.equal(parse({ ...code, unique: 'parent' }), 'invalid');
+  assert.equal(parse({ ...amount, type: 'decimal' }), 'invalid');
+  assert.equal(parse({ label: 'Cost', type: 'decimal', scale: 10 }), 'invalid');
+  assert.equal(parse({ ...code, maximumLength: 4000 }), 'parsed');
+  assert.equal(parse({ ...amount, precision: 1, scale: 0 }), 'parsed');
+  assert.equal(
+    parseCustomizationPatch({
+      ...table,
+      fields: [description, ...Array(15).fill(code)],
+    }).status,
+    'invalid',
+  );
+  const apply = (fields: object[]) =>
+    applyCustomizationPatches(authored, [
+      patch({
+        kind: 'changeSet',
+        patches: [
+          {
+            kind: 'addRecordType',
+            label: 'Ticket',
+            fields: [{ label: 'Name', type: 'text' }],
+          },
+          { ...table, fields },
+        ],
+      }),
+    ]);
+  assert.equal(apply([code, amount]).status, 'unsupported');
+  const duplicate = apply([description, { ...code, label: 'Description' }]);
+  assert.equal(duplicate.status, 'refused');
+  assert.equal(duplicate.code, 'CUSTOMIZE_DUPLICATE_LABEL');
+});
 
 test('a linked document uses a required parent link and typed editable lines', () => {
   const target = 'northstar.app:entity.location';
