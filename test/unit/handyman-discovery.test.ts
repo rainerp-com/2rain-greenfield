@@ -294,7 +294,7 @@ const STEPS: readonly Step[] = [
   { id: 'H19 the technician takes the photos from a phone, and "Before" must exist before the job can be Finished (a required category per move)', kind: 'none exists', drafter: false, expect: 'unsupported', text: 'This version does not support patch kind "requireFilesForMove".',
     build: () => ({ kind: 'requireFilesForMove', entity: ent('job'), move: 'Finish', category: 'after' }) },
   // ======== 4. Estimate and approval ========
-  { id: 'H20 the estimate is a line total (qty x unit price) and a Job total of the parts lines', kind: 'addDerivedValue (derived + total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'A total cannot count records the server writes itself',
+  { id: 'H20 the estimate is a line total (qty x unit price) and a Job total of the parts lines', kind: 'addDerivedValue (derived + total)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => ({ kind: 'changeSet', patches: [
       total(ent('job_lines'), { kind: 'derived', fieldId: fld('job_lines_line_total'), expression: op('multiply', f(fld('job_lines_qty')), f(fld('job_lines_unit_price'))) }),
       total(ent('job'), { kind: 'total', label: 'Parts total', relationId: rel('job_lines_parent'), operator: 'sum', aggregandFieldId: fld('job_lines_line_total') }),
@@ -416,7 +416,7 @@ const STEPS: readonly Step[] = [
   // ======== 9. Totals, lists, reading across ========
   { id: 'H45 actual hours on the Job from the clock-in time entries', kind: 'none exists', drafter: false, expect: 'unsupported', text: 'This version does not support patch kind "addActualHoursTotal".',
     build: () => ({ kind: 'addActualHoursTotal', entity: ent('job') }) },
-  { id: 'H46 the customer\'s open jobs and unpaid invoice total shown on the customer (a total on the built-in party over the Jobs that link to it)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'A total cannot count records the server writes itself',
+  { id: 'H46 the customer\'s open jobs and unpaid invoice total shown on the customer (a total on the built-in party over the Jobs that link to it)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'A record and the lines it totals have the same company ownership.',
     build: () => total(PARTY, { kind: 'total', label: 'Job count', relationId: rel('job_customer'), operator: 'count' }) },
 ];
 
