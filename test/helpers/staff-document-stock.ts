@@ -26,16 +26,9 @@ import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provi
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 
-// Exercise the activated release through the same staff entry and gateways as
-// the two TLS hosts. The test submits the review grant on behalf of the user.
-// Only reads of stored effects below use the fixture's inspection connection.
-export async function issueFromStaffDocument(
+export async function staffDocumentGateway(
   f: BrowserStaffFixture,
   handle: string,
-  recordId: string,
-  item: string,
-  stock: ReturnType<typeof deriveLineStockIds>,
-  withCost: boolean,
 ) {
   assert.ok(f.review);
   const pool = f.review.runtime;
@@ -72,6 +65,22 @@ export async function issueFromStaffDocument(
     new PostgresRequestRuntimeViewService(pool),
     policy,
   );
+  return { entry, operationMediation, operationGateway };
+}
+// Exercise the activated release through the same staff entry and gateways as
+// the two TLS hosts. The test submits the review grant on behalf of the user.
+// Only reads of stored effects below use the fixture's inspection connection.
+export async function issueFromStaffDocument(
+  f: BrowserStaffFixture,
+  handle: string,
+  recordId: string,
+  item: string,
+  stock: ReturnType<typeof deriveLineStockIds>,
+  withCost: boolean,
+) {
+  const { tenantId, environmentId } = f.realm;
+  const { entry, operationMediation, operationGateway } =
+    await staffDocumentGateway(f, handle);
   const invoke = async (
     operationId: string,
     input: ImmutableJsonValue,
