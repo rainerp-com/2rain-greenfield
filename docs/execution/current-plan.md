@@ -11,13 +11,19 @@ The released receipt and shipment definitions select their own item, unit and qu
 The test reconciled seven received and three shipped to four on hand. The supplied document graph
 still needs to be replaced by records and relationships an owner can create through Customize.
 
+**[Shipment accounting](packets/ORDER-SHIPMENT-BOOKS-1.md).** A release with renamed actions
+received seven units at CAD 3.25 and shipped three. The focused checks verified CAD 9.75
+of cost, CAD 13 of inventory and unchanged receipt clearing. Full reversal restored the
+original balances. The next step is to choose the actions and accounts through Customize.
+The full run now places fulfillment on shard 81 after repeated inventory posting timeouts.
+
 **Signed-in authoring.** [Saving a draft](packets/BUILDER-DRAFT-2.md) merged in #285 after
 the [unit suite split](packets/UNIT-THROUGHPUT-1.md) merged in #287. A proposal leaves the live record unchanged.
 [Review](packets/BUILDER-REVIEW-1.md) and [submission](packets/BUILDER-SUBMIT-1.md) passed locally.
 A separate account approved with a test passkey. [Pending changes](packets/BUILDER-PENDING-1.md)
 exclude competing submissions. [Recovery](packets/BUILDER-RESUME-1.md) reused the approved storage work
 after an interruption before the live switch. The [field selector](packets/BUILDER-FIELD-TYPES-1.md)
-now previews text, whole numbers, dates and yes-or-no fields on the signed-in test host.
+merged via [PR #290](https://github.com/rainerp-com/2rain-greenfield/pull/290). It previews text, whole numbers, dates and yes-or-no fields on the signed-in test host.
 The [hosted runs](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49109061270/job/151064511685)
 confirmed text publication and recovered an approved whole-number field after an interruption.
 In the [linked record test](packets/BUILDER-DOCUMENT-1.md), a second person approved publication.
