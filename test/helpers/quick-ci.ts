@@ -9,6 +9,7 @@ export function quickSelection() {
   const { files, browserFiles } = quickFiles();
   const producers: ReachabilityProducer[] = [
     'unit',
+    'unit-walkthroughs',
     'compiler',
     'architecture',
   ].map(getReachabilityProducer);
