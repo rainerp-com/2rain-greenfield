@@ -671,6 +671,97 @@ test(
           );
 
           await t.test(
+            'a whole return follows the original slip, serializes with the host and restores outstanding quantities',
+            async () => {
+              const order = await w.order('RP-11', [
+                { description: 'First', qty: '1', item: w.item },
+                { description: 'Second', qty: '2', item: w.item },
+              ]);
+              const before = await w.onHand();
+              w.succeeded(await w.take(order.recordId));
+              const [slip] = await w.slips(order.recordId);
+              assert.ok(slip);
+              const draft = 'custom_repair_order_lines_stock_draft_put_back';
+              const confirm =
+                'northstar.app:operation.custom_repair_order_lines_stock_return_put_back';
+              const prepare = () =>
+                w.world.invoke(draft, { recordId: slip.id });
+              assert.match(
+                await rejected(prepare()),
+                /Unavailable/u,
+                'an unconfirmed slip is not a return source',
+              );
+              w.succeeded(await w.post(await w.review(slip.id)));
+              assert.equal(await w.onHand(), before - 3);
+              assert.match(
+                await rejected(
+                  w.world.invoke(draft, { recordId: slip.id, quantity: '1' }),
+                ),
+                /needs the record/u,
+                'the requester supplied a partial return',
+              );
+              const results = await Promise.allSettled([prepare(), prepare()]);
+              const accepted = results.flatMap((result) =>
+                result.status === 'fulfilled' &&
+                result.value.outcome === 'succeeded'
+                  ? [result.value]
+                  : [],
+              );
+              assert.equal(
+                accepted.length,
+                1,
+                'two simultaneous drafts must make one return',
+              );
+              const back = w.succeeded(accepted[0]!);
+              assert.ok(back, 'the return must have a read-back');
+              assert.match(
+                await rejected(prepare()),
+                /stock slip is waiting/u,
+                'a second draft bypassed a Ready return',
+              );
+              assert.match(
+                await rejected(w.take(order.recordId)),
+                /is waiting/u,
+                'a waiting return did not block Take',
+              );
+              assert.equal(
+                await w.onHand(),
+                before - 3,
+                'a draft restored stock before review',
+              );
+              const review = await w.review(back.recordId, confirm);
+              assert.deepEqual(
+                review.review.rows.map((row) => row[2]).sort(),
+                ['1', '2'],
+                'review lost an issued line',
+              );
+              w.succeeded(await w.post(review, confirm));
+              assert.equal(
+                await w.onHand(),
+                before,
+                'the full return did not reconcile stock',
+              );
+              assert.match(
+                await rejected(prepare()),
+                /already been put back/u,
+                'a returned slip remained available',
+              );
+              w.succeeded(await w.take(order.recordId));
+              const next = (await w.slips(order.recordId)).find(
+                (s) => s.state === STATE.ready,
+              );
+              assert.ok(
+                next,
+                'the returned issue still reduced outstanding quantity',
+              );
+              assert.deepEqual(
+                (await w.slipLines(next.id)).map((l) => l.quantity).sort(),
+                ['1', '2'],
+              );
+            },
+          );
+
+          await t.test(
             'F1: more simultaneous first Takes than the runtime pool holds all finish (one connection per Take)',
             { timeout: 150_000 },
             async () => {
