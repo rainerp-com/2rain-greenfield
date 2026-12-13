@@ -576,6 +576,26 @@ async function checkShipmentRounding(
         [...args, receipt, quantities],
       );
       assert.equal(rowCount, quantities.length);
+      if (quantities[0] === '0.02' && quantities.length === 1) {
+        // Tied instants. Inserting this shipment after the receipt is legal.
+        // Inserting the receipt behind that shipment would change its cost.
+        await db.query(
+          'SELECT north_star_internal.stock_require_append($1,$2,$3,$4)',
+          args,
+        );
+        await db.query('SAVEPOINT order_probe');
+        await assert.rejects(
+          db.query(
+            `SELECT north_star_internal.stock_require_append($1,$2,$3,transaction_id)
+           FROM platform.inventory_movement_facts
+           WHERE (tenant_id,environment_id,company_id,source_record_id,effect)=($1,$2,$3,$4,'receipt')`,
+            [tenant, environment, COMPANY, receipt],
+          ),
+          /stockAccounting\.costOrder/u,
+          'accepted receipt behind shipment with identical timestamps',
+        );
+        await db.query('ROLLBACK TO SAVEPOINT order_probe');
+      }
       await db.query(
         'SELECT north_star_internal.stock_ship_relief($1,$2,$3,$4)',
         args,
@@ -820,7 +840,42 @@ async function bookAndReverseShipment(
     return { ...booked, shipment: shipment.recordId };
   };
   const issued = await post();
+  const receiptGuard = () =>
+    db.query(
+      `SELECT north_star_internal.stock_require_receipt_returnable($1,$2,$3,transaction_id)
+     FROM platform.inventory_movement_facts
+     WHERE (tenant_id,environment_id,company_id,effect)=($1,$2,$3,'receipt')`,
+      [tenantId, environmentId, COMPANY],
+    );
+  await assert.rejects(
+    receiptGuard(),
+    /stockAccounting\.receiptInUse/u,
+    'outstanding shipment permitted removing a consumed receipt',
+  );
   const restored = await post(issued);
+  // A stock restoration held outside the ledger cannot fund a receipt
+  // reversal. Simulate that missing release in a rollback-only fixture.
+  await db.query('BEGIN');
+  try {
+    await db.query(
+      'ALTER TABLE platform.stock_accounting_outcomes DISABLE TRIGGER immutable',
+    );
+    const held = await db.query(
+      `UPDATE platform.stock_accounting_outcomes
+       SET disposition='held',hold_reason='missingMap',entry_id=NULL
+       WHERE (tenant_id,environment_id,company_id,transaction_id)=($1,$2,$3,$4)`,
+      [tenantId, environmentId, COMPANY, restored.transaction_id],
+    );
+    assert.equal(held.rowCount, 1);
+    await assert.rejects(
+      receiptGuard(),
+      /stockAccounting\.receiptInUse/u,
+      'unreleased shipment restoration funded a receipt reversal',
+    );
+  } finally {
+    await db.query('ROLLBACK');
+  }
+  assert.equal((await receiptGuard()).rowCount, 1);
   assert.notEqual(restored.entry_id, issued.entry_id);
   // Reversing a shipment reopens its reservation. Release that commitment
   // before the purchase reversal removes all seven units.

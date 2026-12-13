@@ -103,6 +103,57 @@
           "expected": "missing shipment cost mirror"
         }
       ]
+    },
+    {
+      "name": "ship-books-pool",
+      "claim": "Refuse removing a receipt while a later shipment remains outstanding.",
+      "file": "db/migrations/0164_stock_books_ship.sql",
+      "original": "OR (m.effect='shipment' AND m.reversal_of_movement_id IS NULL",
+      "replacement": "OR (false AND m.effect='shipment' AND m.reversal_of_movement_id IS NULL",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "outstanding shipment permitted removing a consumed receipt"
+        }
+      ]
+    },
+    {
+      "name": "ship-books-held",
+      "claim": "Require booked funding even after a shipment reversal restores quantity.",
+      "file": "db/migrations/0164_stock_books_ship.sql",
+      "original": "AND ((o.disposition='held' AND NOT EXISTS",
+      "replacement": "AND ((false AND o.disposition='held' AND NOT EXISTS",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "unreleased shipment restoration funded a receipt reversal"
+        }
+      ]
+    },
+    {
+      "name": "ship-books-tied",
+      "claim": "Use the source order when both valued timestamps tie.",
+      "file": "db/migrations/0164_stock_books_ship.sql",
+      "original": "AND m.basis_digest IS NOT NULL AND m.transaction_id<>tx",
+      "replacement": "AND m.basis_digest IS NOT NULL AND m.transaction_id<>tx AND (m.effective_at,m.recorded_at)<>(x.effective_at,x.recorded_at)",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "accepted receipt behind shipment with identical timestamps"
+        }
+      ]
     }
   ]
 }

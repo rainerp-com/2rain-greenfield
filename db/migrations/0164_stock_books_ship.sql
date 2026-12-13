@@ -80,7 +80,9 @@ DECLARE quantum constant numeric:=1000000000000000000; pools jsonb; cur text; mi
     LEFT JOIN platform.stock_accounting_releases r USING (tenant_id,environment_id,company_id,transaction_id)
     LEFT JOIN platform.ledger_currencies lc ON lc.currency_code=k.currency
     WHERE (m.tenant_id,m.environment_id,m.company_id)=(t,e,c) AND m.transaction_id<>tx
-    WINDOW book_order AS (PARTITION BY m.item_id ORDER BY m.effective_at,m.recorded_at)
+    WINDOW book_order AS (PARTITION BY m.item_id ORDER BY m.effective_at,m.recorded_at,
+          (CASE WHEN m.effect='receipt' THEN 'goodsReceipt' ELSE m.effect END) COLLATE "C",
+          m.source_record_id,m.source_line_id,m.effect COLLATE "C",m.movement_id)
   ), balances AS (
     SELECT item_id,min(currency) AS currency,min(minor_scale) AS digits,
       sum(quantity_delta) AS available,sum(minor_delta) AS capacity,
@@ -185,6 +187,54 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
         ORDER BY m.source_line_id; END IF;
   RETURN entry; END $$;
 
+-- In this adapter source types are goodsReceipt and shipment. The IDs are
+-- the document and line UUIDs. Match compareInventoryMovementOrderEntries
+-- even when the two instants tie, independently of database locale.
+CREATE FUNCTION north_star_internal.stock_require_append(t uuid,e uuid,c uuid,tx uuid) RETURNS void
+LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+  -- Valued facts append in the frozen seven-key order (X9 rule, INVENTORY_DOCUMENT_COST_ORDER).
+  IF EXISTS (SELECT FROM platform.inventory_movement_facts x JOIN platform.inventory_movement_facts m
+      ON (m.tenant_id,m.environment_id,m.company_id,m.item_id)=(x.tenant_id,x.environment_id,x.company_id,x.item_id)
+      AND m.basis_digest IS NOT NULL AND m.transaction_id<>tx
+    WHERE (x.tenant_id,x.environment_id,x.company_id,x.transaction_id)=(t,e,c,tx)
+      AND (m.effective_at,m.recorded_at,
+          (CASE WHEN m.effect='receipt' THEN 'goodsReceipt' ELSE m.effect END) COLLATE "C",
+          m.source_record_id,m.source_line_id,m.effect COLLATE "C",m.movement_id)>
+        (x.effective_at,x.recorded_at,
+          (CASE WHEN x.effect='receipt' THEN 'goodsReceipt' ELSE x.effect END) COLLATE "C",
+          x.source_record_id,x.source_line_id,x.effect COLLATE "C",x.movement_id))
+    THEN RAISE EXCEPTION 'stockAccounting.costOrder'; END IF; END $$;
+
+-- A moving average consumes a share of every funded receipt, even if that
+-- share rounds to zero. A positive aggregate alone cannot authorize removing
+-- the receipt. Require the exact return of every later shipment in its pool.
+CREATE FUNCTION north_star_internal.stock_require_receipt_returnable(t uuid,e uuid,c uuid,src uuid) RETURNS void
+LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+  IF EXISTS (
+    SELECT FROM platform.inventory_movement_facts x
+    JOIN platform.inventory_cost_components k USING(tenant_id,environment_id,company_id,movement_id)
+    JOIN platform.inventory_movement_facts m USING(tenant_id,environment_id,company_id,item_id)
+    JOIN platform.inventory_cost_components v
+      ON (v.tenant_id,v.environment_id,v.company_id,v.movement_id,v.currency)=(t,e,c,m.movement_id,k.currency)
+    JOIN platform.stock_accounting_outcomes o
+      ON (o.tenant_id,o.environment_id,o.company_id,o.transaction_id)=(t,e,c,m.transaction_id)
+    WHERE (x.tenant_id,x.environment_id,x.company_id,x.transaction_id)=(t,e,c,src)
+      AND ((o.disposition='held' AND NOT EXISTS (SELECT FROM platform.stock_accounting_releases r
+             WHERE (r.tenant_id,r.environment_id,r.company_id,r.transaction_id)=(t,e,c,m.transaction_id)))
+        OR (m.effect='shipment' AND m.reversal_of_movement_id IS NULL
+          AND (m.effective_at,m.recorded_at,
+          (CASE WHEN m.effect='receipt' THEN 'goodsReceipt' ELSE m.effect END) COLLATE "C",
+          m.source_record_id,m.source_line_id,m.effect COLLATE "C",m.movement_id)>
+          (x.effective_at,x.recorded_at,
+          (CASE WHEN x.effect='receipt' THEN 'goodsReceipt' ELSE x.effect END) COLLATE "C",
+          x.source_record_id,x.source_line_id,x.effect COLLATE "C",x.movement_id)
+          AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts back
+            WHERE (back.tenant_id,back.environment_id,back.company_id,back.reversal_of_movement_id)=(t,e,c,m.movement_id)))))
+    THEN RAISE EXCEPTION 'stockAccounting.receiptInUse'; END IF; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.stock_require_append(uuid,uuid,uuid,uuid),
+  north_star_internal.stock_require_receipt_returnable(uuid,uuid,uuid,uuid)
+  FROM PUBLIC,north_star_runtime,north_star_module_runtime;
+
 CREATE OR REPLACE FUNCTION north_star_internal.stock_books_receive(a platform.inventory_legacy_grants,tx uuid,costs jsonb) RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; image jsonb:=a.reviewed;
@@ -197,13 +247,7 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; ima
     SELECT cost_account INTO STRICT counter_account FROM platform.stock_cost_of_sales_accounts
       WHERE (tenant_id,environment_id,company_id)=(t,e,c);
   ELSE counter_account:=b.clearing_account; END IF;
-  -- Valued facts append in the frozen seven-key order (X9 rule, INVENTORY_DOCUMENT_COST_ORDER).
-  IF EXISTS (SELECT FROM platform.inventory_movement_facts x JOIN platform.inventory_movement_facts m
-      ON (m.tenant_id,m.environment_id,m.company_id,m.item_id)=(x.tenant_id,x.environment_id,x.company_id,x.item_id)
-      AND m.basis_digest IS NOT NULL AND m.transaction_id<>tx
-    WHERE (x.tenant_id,x.environment_id,x.company_id,x.transaction_id)=(t,e,c,tx)
-      AND (m.effective_at,m.recorded_at)>(x.effective_at,x.recorded_at))
-    THEN RAISE EXCEPTION 'stockAccounting.costOrder'; END IF;
+  PERFORM north_star_internal.stock_require_append(t,e,c,tx);
   IF NOT EXISTS (SELECT FROM platform.inventory_movement_facts WHERE (tenant_id,environment_id,company_id,transaction_id)=(t,e,c,tx)
       AND reversal_of_movement_id IS NOT NULL) THEN
     IF shipping THEN
@@ -241,6 +285,8 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; ima
           OR o.disposition<>'complete' OR o.reversal_of_movement_id IS NOT NULL OR m.copies<>1
           OR (o.effect,o.item_id,o.location_id,o.base_unit_id) IS DISTINCT FROM (m.effect,m.item_id,m.location_id,m.base_unit_id))
       THEN RAISE EXCEPTION 'stockAccounting.partialReversal'; END IF;
+    IF NOT shipping THEN
+      PERFORM north_star_internal.stock_require_receipt_returnable(t,e,c,original); END IF;
     cur:=source.currency_code;
     INSERT INTO platform.inventory_cost_components(tenant_id,environment_id,company_id,movement_id,currency,minor_scale,
       minor_delta,covered_quantity_delta,unit_cost,value_delta)
