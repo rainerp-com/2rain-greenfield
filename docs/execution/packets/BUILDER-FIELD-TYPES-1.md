@@ -1,7 +1,7 @@
 # BUILDER-FIELD-TYPES-1 — Keep the field type from preview through submission
 
-Status: Local checks passed. Hosted checks pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49105053557
+Status: Preview and save checks passed. Whole-number recovery and full integration pending.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49109061270
 
 ## Claims
 
@@ -21,7 +21,7 @@ The focused rendering tests exercised all four choices and both submission forms
 
 ## Gates
 
-Astra accepted `57f922674`. Astra accepted the source at 33f34610f and the integrated changes. Both trees contain identical authoring changes. The linked full run includes the database and browser suites.
+Astra accepted `57f922674`. Astra accepted the source at 33f34610f and the integrated changes. Both trees contain identical authoring changes. The [first hosted run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49105053557/job/151051753062) passed staff preview, draft, staging and text activation before the job timed out. Astra accepted the [balanced suites](ADVANCEMENT-BALANCE-1.md) integration at `860870754`. The linked full run includes the database and browser suites.
 
 ## Test it yourself
 
