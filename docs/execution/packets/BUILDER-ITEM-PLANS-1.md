@@ -1,7 +1,7 @@
 # BUILDER-ITEM-PLANS-1 — Plan supply and demand on owner-defined documents
 
 Status: Focused checks passed. Hosted checks pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49151974901
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49155630213
 
 ## Claims
 
@@ -20,6 +20,8 @@ The initial test could not compile both proposals. The compiler now reports two 
 The [five controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49150417229) change the direction, lifecycle state, quantity, signed choice or approval measure independently. Substitution at save or submission is refused.
 
 ## Gates
+
+The [planning runner](BUILDER-PLAN-RUNNER-1.md) isolates the staff test under the original timeout. The integrated run above includes both changes.
 
 Astra accepted `030d553ba`. TypeScript, web and compiler tests passed. The integrated run includes PostgreSQL, the signed-in forms and the existing stock confirmation path.
 

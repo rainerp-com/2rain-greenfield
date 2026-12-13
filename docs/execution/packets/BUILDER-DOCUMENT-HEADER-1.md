@@ -1,7 +1,7 @@
 # BUILDER-DOCUMENT-HEADER-1 — Choose a separate required link on a document
 
 Status: Focused checks passed. Hosted checks pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49154679967
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49155630213
 
 ## Claims
 
@@ -20,6 +20,8 @@ The first unit test found a missing partner. A second red observed a Warehouse l
 The [five controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49153856297) cover required placement, replay, signed labels, unreadable targets and stale access. The [sixth](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49154686292) substitutes the extra link for the reviewed stock location. Switching a valid header link to a valid line link invalidated both signed decisions.
 
 ## Gates
+
+The [planning runner](BUILDER-PLAN-RUNNER-1.md) isolates the staff test under the original timeout. The integrated run above includes both changes.
 
 Astra accepted `d38bd5ce0`. Four focused compiler and six web checks passed. The full run includes the signed-in publishing and stock tests.
 

@@ -44,6 +44,8 @@ also work with an [independent header link](packets/BUILDER-DOCUMENT-HEADER-1.md
 The signed-in test saved a supplier or customer, location, item, quantity and exact unit rate
 on each side. Next, receive or ship against those same lines and reduce the open quantities.
 A manually entered rate does not yet drive posting.
+[Shard 88](packets/BUILDER-PLAN-RUNNER-1.md) runs the staff plans separately after the commercial
+suite hit its time limit. The combined matrix is pending.
 The restricted pilot writer, signed rollback and both commercial cycles remain open.
 
 **[Owner dashboard](owner-dashboard.md) · December 13.** A fresh local demo activated six
