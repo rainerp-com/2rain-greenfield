@@ -2607,7 +2607,7 @@ export class PostgresCustomizationService {
         'CUSTOMIZE_DRAFT_STALE',
         'Reopen the Builder and review this change again.',
       );
-    if (!isStaffRequest(actor) || !preview) throw unavailable();
+    if (!preview || !isStaffRequest(actor)) throw unavailable();
     const base = {
       pointerId: preview.pointerId,
       releaseId: preview.releaseId,

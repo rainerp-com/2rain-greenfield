@@ -37,6 +37,24 @@
           "expected": "Missing expected rejection: a stale release reached review"
         }
       ]
+    },
+    {
+      "name": "builder-review-alias",
+      "claim": "An equivalent field payload cannot add another author to a submitted decision.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "if (submitted.rowCount) return null;",
+      "replacement": "if (false) return null;",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "staff save records exactly the reviewed field once across hosts without publishing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "staff save records exactly the reviewed field once across hosts without publishing",
+          "expected": "a second author joined a submitted release"
+        }
+      ]
     }
   ]
 }
