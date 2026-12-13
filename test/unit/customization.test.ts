@@ -4321,10 +4321,6 @@ test('signed-in line plans compile together and count only open supply and deman
     assert.ok(draft, 'no proposal for ' + direction);
     const saved = preparePatchForRecording(patch(draft));
     assert.ok(saved.kind === 'changeSet');
-    assert.ok(
-      matchesLinkedDocument(base, saved),
-      'a stock plan could not be replayed',
-    );
     const [header, link, lines, ref, lifecycle, flow] = saved.patches;
     assert.ok(
       lifecycle?.kind === 'declareLifecycle' &&
@@ -4332,6 +4328,10 @@ test('signed-in line plans compile together and count only open supply and deman
     );
     assert.equal(saved.patches.length, 6, 'a stock plan must not take stock');
     assert.equal(flow.direction, direction, 'supply and demand were swapped');
+    assert.ok(
+      matchesLinkedDocument(base, saved),
+      'a stock plan could not be replayed',
+    );
     const local =
       direction === 'supply'
         ? 'custom_inbound_requests'
