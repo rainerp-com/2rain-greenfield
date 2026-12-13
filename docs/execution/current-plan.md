@@ -39,7 +39,11 @@ passed signed-in publication and confirmed an issue after recovering the previou
 The [planning candidate](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49150062668)
 published two independent open-line plans. The [staff stock list](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49151057783)
 showed 10 on order and 6 committed, projecting 4 units. Cancelling demand and closing supply
-returned the projection to zero. Next, connect owner-defined supply and demand to commercial actions.
+returned the projection to zero. The [plan definitions](packets/BUILDER-ITEM-PLANS-1.md)
+also work with an [independent header link](packets/BUILDER-DOCUMENT-HEADER-1.md).
+The signed-in test saved a supplier or customer, location, item, quantity and exact unit rate
+on each side. Next, receive or ship against those same lines and reduce the open quantities.
+A manually entered rate does not yet drive posting.
 The restricted pilot writer, signed rollback and both commercial cycles remain open.
 
 **[Owner dashboard](owner-dashboard.md) · December 13.** A fresh local demo activated six
