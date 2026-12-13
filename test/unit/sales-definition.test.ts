@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { outboundActions } from '../../packages/postgres-provider/src/fulfillment-capability-executor.js';
 
 import {
   ADOPTED_LANGUAGE_VERSION,
@@ -114,6 +115,48 @@ test('sales fulfillment metadata is a complete order, reservation and shipment d
         );
     }
   }
+});
+
+test('fulfillment binds each released action to one target and rejects a foreign operation with the same local name', () => {
+  for (const ns of ['northstar.sales', 'northstar.app']) {
+    const shipment = ns + ':entity.shipment';
+    const reservation = ns + ':entity.reservation';
+    const order = ns + ':entity.dispatch';
+    const binding = {
+      shipment: { entityId: shipment },
+      reservation: { entityId: reservation },
+      order: { entityId: order },
+    };
+    const routes = outboundActions(binding);
+    assert.ok(routes);
+    for (const [name, entity, action] of [
+      ['shipment_post', shipment, 'post'],
+      ['reservation_reserve', reservation, 'reserve'],
+      ['reservation_release', reservation, 'release'],
+      ['sales_order_close', order, 'close'],
+      ['sales_order_cancel', order, 'cancel'],
+    ] as const) {
+      const id = ns + ':operation.' + name;
+      assert.equal(routes(id, entity)?.action, action);
+      assert.equal(routes(id, entity === order ? reservation : order), null);
+      assert.equal(routes('other:operation.' + name, entity), null);
+    }
+    assert.equal(
+      outboundActions({
+        ...binding,
+        order: { entityId: 'other:entity.dispatch' },
+      }),
+      null,
+    );
+  }
+  assert.equal(
+    outboundActions({
+      shipment: { entityId: 'other:entity.shipment' },
+      reservation: { entityId: 'other:entity.reservation' },
+      order: { entityId: 'other:entity.sales_order' },
+    }),
+    null,
+  );
 });
 
 test('the state machine releases and cancels only through compiled targets', () => {
