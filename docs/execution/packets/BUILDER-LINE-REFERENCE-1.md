@@ -1,7 +1,7 @@
 # BUILDER-LINE-REFERENCE-1 — Pick a readable record type and require its link on each new line
 
-Status: Focused checks passed. Full integration checks pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49136932105
+Status: Full checks passed on the stock selection branch. Awaiting integration.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49136254820
 
 ## Claims
 
@@ -21,7 +21,7 @@ The [line controls](https://github.com/rainerp-com/2rain-greenfield/actions/runs
 
 ## Gates
 
-Astra accepted `0804242e7`. The integrated run above includes the stock choice. The author must be able to read both targets.
+Astra accepted `0804242e7`. The linked full run includes the stock choice. The author must be able to read both targets.
 
 ## Test it yourself
 

@@ -32,8 +32,11 @@ a required parent and [typed lines](packets/BUILDER-LINE-FORMATS-1.md). The test
 to the new type explicitly. The signed-in author also chose a required
 [line link](packets/BUILDER-LINE-REFERENCE-1.md) and selected [Take from stock](packets/BUILDER-STOCK-CHOICE-1.md).
 The focused test verified the stored Item and Location and the approved confirmation rules.
-Next check a real stock issue from the saved entry. Commercial order bindings and journals,
-the restricted pilot writer and signed rollback remain open.
+The [confirmed issue](packets/BUILDER-DOCUMENT-ISSUE-1.md) reduced 20 to 3 and matched the
+two posted movements in the staff test. The [cost choice](packets/BUILDER-STOCK-VALUATION-1.md)
+passed signed-in preview and rejected changed methods at both decisions. Next prove the
+valued publication, then connect owner-defined supply and demand to commercial actions.
+The restricted pilot writer, signed rollback and both commercial cycles remain open.
 
 **[Owner dashboard](owner-dashboard.md) · December 13.** A fresh local demo activated six
 change sets through the Customize service. The [rehearsal](audits/RENTAL-CUSTOMIZE-GAPS.md)

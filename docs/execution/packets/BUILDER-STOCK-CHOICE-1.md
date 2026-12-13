@@ -1,7 +1,7 @@
 # BUILDER-STOCK-CHOICE-1 — Choose a stock action while designing a linked document
 
-Status: Focused checks passed. Full integration checks pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49136932105
+Status: Full checks passed on the stock selection branch. Awaiting integration.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49136254820
 
 ## Claims
 
@@ -21,7 +21,7 @@ The [staff run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/491
 
 ## Gates
 
-Astra accepted `32299fc88`. The integrated candidate is `170ec5ca4` on top of the shipment accounting changes. The linked full run is required for acceptance.
+Astra accepted `32299fc88`. The linked full run passed on `32299fc88`. The first combined run stopped on a PostgreSQL deadlock. The new [combined run](BUILDER-DOCUMENT-ISSUE-1.md) includes the shipment and valuation changes.
 
 ## Test it yourself
 
@@ -29,7 +29,7 @@ Run `node --import tsx --test test/unit/customization.test.ts apps/web/test/surf
 
 ## Filed
 
-Actual stock movement through this document is the next proof. The return definition is generated, but preparing a return is outside this choice. The action does not post journals or implement a commercial order.
+The [staff issue test](BUILDER-DOCUMENT-ISSUE-1.md) checks the later movement. The return definition is generated, but preparing a return is outside this choice. The action does not post journals or implement a commercial order.
 
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"BUILDER-STOCK-CHOICE-1","base":"0804242e7e1ae59cae0f80524a1c9164ca935447","head":"32299fc883d135b642d4ae60d544f17cd064e48f","changedPaths":["apps/web/src/app-server.ts","apps/web/src/component-registry.ts","apps/web/src/surface-runtime.ts","apps/web/test/surface-runtime-contract.test.ts","packages/customization/src/linked-document-draft.ts","packages/postgres-provider/src/staff-field-preview.ts","test/evidence/BUILDER-STOCK-CHOICE-1.expected-red.json","test/postgres/staff-field-preview.test.ts","test/unit/customization.test.ts"],"symbols":[{"path":"packages/customization/src/linked-document-draft.ts","name":"linkedDocumentStock"},{"path":"packages/customization/src/linked-document-draft.ts","name":"matchesLinkedDocument"}]}
