@@ -145,6 +145,7 @@ export function draftLinkedDocument(
     readonly linesLabel: string;
     readonly valueLabel: string;
     readonly columns?: readonly StaffLineColumn[];
+    readonly headerReference?: StaffLineReference;
     readonly reference?: StaffLineReference;
     readonly stock?: true | 'withCost' | 'supply' | 'demand';
   },
@@ -171,20 +172,22 @@ export function draftLinkedDocument(
   const parent = base.entities.find((entity) => entity?.entityId === target);
   if (!parent?.label || (parent.lifecycle ?? 'active') !== 'active')
     return null;
-  const reference = document.reference;
-  if (
-    reference !== undefined &&
-    (!reference ||
-      typeof reference.label !== 'string' ||
-      !reference.label.trim() ||
-      Object.keys(reference).some(
-        (key) => key !== 'target' && key !== 'label',
-      ) ||
-      !staffLineReferenceTargets(base).some(
-        (choice) => choice.target === reference.target,
-      ))
-  )
-    return null;
+  const { reference, headerReference } = document;
+  for (const reference of [document.reference, headerReference]) {
+    if (
+      reference !== undefined &&
+      (!reference ||
+        typeof reference.label !== 'string' ||
+        !reference.label.trim() ||
+        Object.keys(reference).some(
+          (key) => key !== 'target' && key !== 'label',
+        ) ||
+        !staffLineReferenceTargets(base).some(
+          (choice) => choice.target === reference.target,
+        ))
+    )
+      return null;
+  }
   const entity = recordTypeEntityId(base.package.namespace, label.trim());
   const change = {
     kind: 'changeSet',
@@ -213,6 +216,17 @@ export function draftLinkedDocument(
           ...columns.map(requiredColumn),
         ],
       },
+      ...(headerReference
+        ? [
+            {
+              kind: 'addLink',
+              entity,
+              label: headerReference.label.trim(),
+              target: headerReference.target,
+              required: true,
+            },
+          ]
+        : []),
       ...(reference
         ? [
             {
@@ -293,13 +307,22 @@ export function linkedDocumentStock(
   change: CustomizationPatch,
   costing: true | 'withCost' = true,
 ) {
-  if (change.kind !== 'changeSet' || change.patches.length !== 4) return null;
-  const [header, link, lines, reference] = change.patches;
+  if (change.kind !== 'changeSet') return null;
+  const [header, link, lines, ...links] = change.patches;
+  const reference = links.at(-1);
+  const extra = links[0];
   if (
     header?.kind !== 'addRecordType' ||
     link?.kind !== 'addLink' ||
     lines?.kind !== 'addLineTable' ||
     lines.fields[1]?.type !== 'number' ||
+    (links.length !== 1 &&
+      !(
+        links.length === 2 &&
+        extra?.kind === 'addLink' &&
+        extra.entity === link.entity &&
+        extra.required
+      )) ||
     reference?.kind !== 'addLink' ||
     link.entity !== lines.entity ||
     reference.entity !== lineTableEntityId(link.entity)
@@ -343,7 +366,17 @@ export function matchesLinkedDocument(
   const parsed = parseCustomizationPatch(patch);
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return false;
-  const [header, link, lines, reference, stock, flow] = parsed.patch.patches;
+  const [header, link, lines, ...rest] = parsed.patch.patches;
+  // Older proposals go directly to the line link. An additional header
+  // reference has the new record as its source, never its lines.
+  const first = rest[0];
+  const headerReference =
+    first?.kind === 'addLink' &&
+    link?.kind === 'addLink' &&
+    first.entity === link.entity
+      ? first
+      : undefined;
+  const [reference, stock, flow] = headerReference ? rest.slice(1) : rest;
   if (
     header?.kind !== 'addRecordType' ||
     link?.kind !== 'addLink' ||
@@ -373,6 +406,12 @@ export function matchesLinkedDocument(
       linesLabel: lines.label,
       valueLabel: value.label,
       columns,
+      ...(headerReference && {
+        headerReference: {
+          label: headerReference.label,
+          target: headerReference.target,
+        },
+      }),
       ...(stock && {
         stock:
           stock.kind === 'declareLifecycle' && flow?.kind === 'declareItemFlow'

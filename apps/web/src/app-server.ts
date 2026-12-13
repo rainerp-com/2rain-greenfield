@@ -2,6 +2,7 @@ import {
   isStaffFieldType,
   isStaffLineFormat,
   type StaffLineColumn,
+  type StaffLineReference,
 } from '../../../packages/canonical-model/src/record-members.js';
 import { CanonicalIdSchema, mapCentre } from '@north-star/canonical-model';
 import {
@@ -416,6 +417,9 @@ async function handleRequest(
             linesLabel: form.previewLines,
             valueLabel: form.previewValue,
             ...(extra?.columns.length && { columns: extra.columns }),
+            ...(extra?.headerReference && {
+              headerReference: extra.headerReference,
+            }),
             ...(extra?.reference && { reference: extra.reference }),
             ...(stock === 'take' && { stock: true as const }),
             ...(stock === 'valued' && { stock: 'withCost' as const }),
@@ -1293,6 +1297,8 @@ function sameOriginRequest(request: IncomingMessage): boolean {
 const lineColumnSlots = [1, 2, 3] as const;
 const lineControlNames = [
   ...lineColumnSlots.flatMap((i) => ['previewColumn' + i, 'previewFormat' + i]),
+  'previewHeaderLink',
+  'previewHeaderLinkLabel',
   'previewLink',
   'previewLinkLabel',
   'previewStock',
@@ -1309,20 +1315,30 @@ function previewColumns(form: Readonly<Record<string, string>>) {
     pairs++;
     if (label.trim()) columns.push({ label: label.trim(), format });
   }
-  const target = form.previewLink;
-  const label = form.previewLinkLabel;
-  if (target === undefined && label === undefined) return { columns, pairs };
-  if (target === undefined || label === undefined || label.length > 80)
-    return null;
-  pairs++;
-  if (target === '' && !label.trim()) return { columns, pairs };
-  if (
-    !label.trim() ||
-    !CanonicalIdSchema.safeParse(target).success ||
-    !target.includes(':entity.')
-  )
-    return null;
-  return { columns, pairs, reference: { target, label: label.trim() } };
+  const links: {
+    headerReference?: StaffLineReference;
+    reference?: StaffLineReference;
+  } = {};
+  for (const [key, control] of [
+    ['headerReference', 'previewHeaderLink'],
+    ['reference', 'previewLink'],
+  ] as const) {
+    const target = form[control];
+    const label = form[control + 'Label'];
+    if (target === undefined && label === undefined) continue;
+    if (target === undefined || label === undefined || label.length > 80)
+      return null;
+    pairs++;
+    if (target === '' && !label.trim()) continue;
+    if (
+      !label.trim() ||
+      !CanonicalIdSchema.safeParse(target).success ||
+      !target.includes(':entity.')
+    )
+      return null;
+    links[key] = { target, label: label.trim() };
+  }
+  return { columns, pairs, ...links };
 }
 
 const staffForms = new WeakMap<

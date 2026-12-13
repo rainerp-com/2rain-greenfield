@@ -4405,3 +4405,100 @@ test('signed-in line plans compile together and count only open supply and deman
     ),
   );
 });
+
+test('a signed-in document keeps a second required header link apart from its stock lines', async () => {
+  const target = 'northstar.app:entity.location';
+  const headerReference = {
+    target: 'northstar.app:entity.party',
+    label: 'Partner',
+  };
+  const reference = { target: 'northstar.app:entity.item', label: 'Material' };
+  const details = {
+    linesLabel: 'Entries',
+    valueLabel: 'Units',
+    headerReference,
+  };
+  const entity = 'northstar.app:entity.custom_request';
+  const make = (options: Parameters<typeof draftLinkedDocument>[4]) =>
+    draftLinkedDocument(authored, target, 'Request', 'number', options);
+  const first = patch(make(details));
+  assert.ok(first.kind === 'changeSet');
+  const expected = {
+    kind: 'addLink',
+    entity,
+    required: true,
+    ...headerReference,
+  };
+  assert.deepEqual(
+    first.patches[3],
+    expected,
+    'missing required partner on the document',
+  );
+  assert.ok(
+    matchesLinkedDocument(authored, preparePatchForRecording(first)),
+    'cannot replay a header link without a line link',
+  );
+  for (const stock of [true, 'withCost', 'supply', 'demand'] as const) {
+    const saved = preparePatchForRecording(
+      patch(make({ ...details, reference, stock })),
+    );
+    assert.ok(saved.kind === 'changeSet');
+    assert.deepEqual(saved.patches[3], expected);
+    assert.deepEqual(saved.patches[4], {
+      kind: 'addLink',
+      entity: entity + '_lines',
+      required: true,
+      ...reference,
+    });
+    assert.ok(
+      matchesLinkedDocument(authored, saved),
+      'cannot replay the header and line links together',
+    );
+    for (const change of [
+      { required: false },
+      { entity: entity + '_lines' },
+      { target: entity },
+    ]) {
+      const patches = [...saved.patches];
+      assert.equal(
+        matchesLinkedDocument(authored, {
+          ...saved,
+          patches: patches.map((p, i) => (i === 3 ? { ...p, ...change } : p)),
+        }),
+        false,
+        'changed header link reached review',
+      );
+    }
+    if (stock === 'supply') {
+      const built = await compileInSandbox(sandboxRequest([saved]));
+      assert.equal(
+        built.status,
+        'compiled',
+        JSON.stringify(built.status === 'compiled' ? null : built).slice(
+          0,
+          1300,
+        ),
+      );
+    }
+  }
+  for (const invalid of [
+    { target: entity, label: 'Other' },
+    { ...headerReference, label: ' ' },
+    { ...headerReference, required: false },
+  ])
+    assert.equal(
+      make({ ...details, headerReference: invalid }),
+      null,
+      'accepted an invalid second header link',
+    );
+  assert.equal(
+    make({
+      ...details,
+      reference,
+      stock: true,
+      headerReference: { target, label: 'Second depot' },
+    }),
+    null,
+    'ambiguous stock location reached review',
+  );
+});

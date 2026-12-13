@@ -1,4 +1,5 @@
 // postgres-suite: postgres-commercial
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
@@ -78,17 +79,30 @@ test('an owner publishes independent supply and demand plans through signed-in d
         ],
       ] as const) {
         const before = await active();
+        const partner = direction === 'supply' ? 'Supplier' : 'Customer';
         const opened = await visit(builder);
         const form = new URLSearchParams({
           _csrf: csrf(handle),
           previewBase: field(opened.html, 'previewBase'),
           previewLabel: label,
+          previewHeaderLink: 'northstar.app:entity.party',
+          previewHeaderLinkLabel: partner,
+          previewColumn1: 'Unit rate',
+          previewFormat1: 'exactDecimal',
           previewLink: 'northstar.app:entity.item',
           previewLinkLabel: item,
           previewLines: 'Entries',
           previewValue: quantity,
           previewType: 'number',
         });
+        assert.ok(
+          opened.html
+            .match(
+              /<select name="previewHeaderLink">([\s\S]*?)<\/select>/u,
+            )?.[1]
+            ?.includes('value="northstar.app:entity.party"'),
+          'Party missing from header choices',
+        );
         const available = await visit(builder, form);
         assert.equal(available.status, 200);
         assert.ok(
@@ -105,6 +119,13 @@ test('an owner publishes independent supply and demand plans through signed-in d
         assert.ok(proposal.html.includes('while this record is Open'));
         form.set('previewSave', field(proposal.html, 'previewSave'));
         const switched = async (step: string) => {
+          const renamed = new URLSearchParams(form);
+          renamed.set('previewHeaderLinkLabel', 'Different partner');
+          assert.equal(
+            (await visit(builder, renamed)).status,
+            409,
+            step + ' ignored a changed header link',
+          );
           const changed = new URLSearchParams(form);
           changed.set(
             'previewStock',
@@ -141,6 +162,17 @@ test('an owner publishes independent supply and demand plans through signed-in d
         assert.equal(pending.rowCount, 1);
         const terms = pending.rows[0].terms;
         assert.equal(terms.patches.length, 1);
+        assert.deepEqual(
+          terms.patches[0].change.patches[3],
+          {
+            kind: 'addLink',
+            entity: 'northstar.app:entity.' + local,
+            target: 'northstar.app:entity.party',
+            label: partner,
+            required: true,
+          },
+          'review did not bind the header party',
+        );
         assert.equal(
           terms.patches[0].change.patches.at(-1).direction,
           direction,
@@ -249,11 +281,25 @@ test('an owner publishes independent supply and demand plans through signed-in d
         material: string,
       ) => {
         const recordId = randomUUID();
+        const partner = randomUUID();
+        const role = local === incoming ? 'supplier' : 'customer';
+        const rate = local === incoming ? '3.25' : '5.5';
+        await invoke('party_create', {
+          recordId: partner,
+          values: {
+            [ns + 'field.party_number']: 'P-' + role,
+            [ns + 'field.party_name']: description + ' partner',
+            [ns + 'field.party_contact_summary']: 'Terms confirmed',
+          },
+        });
         await invoke(local + '_create', {
           recordId,
           legalEntityId: f.company,
           values: { [ns + 'field.' + local + '_name']: description },
-          relations: { [ns + 'relation.' + local + '_location']: f.locationId },
+          relations: {
+            [ns + 'relation.' + local + '_location']: f.locationId,
+            [ns + 'relation.' + local + '_' + role]: partner,
+          },
         });
         const line = local + '_lines';
         await invoke(line + '_create', {
@@ -262,6 +308,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
           values: {
             [ns + 'field.' + line + '_description']: description,
             [ns + 'field.' + line + '_line_number']: '1',
+            [ns + 'field.' + line + '_unit_rate']: rate,
             [ns + 'field.' + line + '_' + quantity]: units,
           },
           relations: {
@@ -269,6 +316,31 @@ test('an owner publishes independent supply and demand plans through signed-in d
             [ns + 'relation.' + line + '_' + material]: item,
           },
         });
+        const table = (id: string) =>
+          'north_star_module.' + physicalNameFor('table', ns + 'entity.' + id);
+        const relation = (id: string) =>
+          physicalNameFor(
+            'column',
+            ns + 'relation.' + id + '/target-record-id',
+          );
+        const price = physicalNameFor(
+          'column',
+          ns + 'field.' + line + '_unit_rate',
+        );
+        const stored = await pool.query(
+          `SELECT h.${relation(local + '_' + role)} AS partner,h.${relation(local + '_location')} AS location,
+                  l.${relation(line + '_' + material)} AS item, l.${price}=$5::numeric AS exact_rate
+           FROM ${table(local)} h JOIN ${table(line)} l
+           ON (l.tenant_id,l.environment_id,l.legal_entity_id,l.${relation(line + '_parent')}) =
+              (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
+           WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.legal_entity_id=$3 AND h.record_id=$4`,
+          [tenantId, environmentId, f.company, recordId, rate],
+        );
+        assert.deepEqual(
+          stored.rows,
+          [{ partner, location: f.locationId, item, exact_rate: true }],
+          'stored plan lost a header, line or rate',
+        );
         return recordId;
       };
       const supply = await add(

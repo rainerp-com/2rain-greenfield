@@ -4637,6 +4637,121 @@ test('the Builder carries a required line link through save and review', async (
   });
 });
 
+test('the Builder keeps a required header link distinct from each line through both decisions', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const forms = (html: string) =>
+      html.match(/<form method="post">.*?<\/form>/gu)!;
+    const target = 'northstar.app:entity.custom_contact';
+    const item = 'northstar.app:entity.item';
+    const initial = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+    };
+    const referenceChoices = [
+      { target: item, label: 'Item' },
+      { target, label: 'Contact & team' },
+    ];
+    assert.doesNotMatch(render('properties', initial), /previewHeaderLink/u);
+    const [field, blank] = forms(
+      render('properties', { ...initial, referenceChoices }),
+    );
+    assert.doesNotMatch(field!, /previewHeaderLink/u);
+    assert.match(
+      blank!,
+      /<select name="previewHeaderLink"><option value="">No link<\/option>/u,
+    );
+    const offer = { label: 'Request', token: 'd'.repeat(64) };
+    const base = {
+      ...initial,
+      referenceChoices,
+      label: offer.label,
+      document: { linesLabel: 'Entries', valueLabel: 'Count' },
+    };
+    const [, none] = forms(render('properties', { ...base, offer }));
+    assert.doesNotMatch(none!, /previewHeaderLink/u);
+    const escaped = 'Owner &quot;A&quot; &lt;B&gt;';
+    for (const reference of [undefined, { target: item, label: 'Material' }]) {
+      const change = {
+        ...base,
+        document: {
+          ...base.document,
+          headerReference: { target, label: 'Owner "A" <B>' },
+          ...(reference && { reference }),
+        },
+      };
+      const selection = render('selection', change);
+      const [header, lines] = selection.split('<h3>Entries</h3>');
+      assert.ok(
+        header!.includes(
+          `<dt>${escaped}</dt><dd>Required link to Contact &amp; team</dd>`,
+        ),
+      );
+      assert.ok(!lines!.includes(escaped));
+      const diff = render('publishDiff', change);
+      assert.ok(
+        diff.includes(
+          `Each record also requires a <strong>${escaped}</strong> link to Contact &amp; team.`,
+        ),
+      );
+      assert.doesNotMatch(selection + diff, /northstar\.app:entity/u);
+      for (const action of ['previewSave', 'previewReview']) {
+        const [edit, submit] = forms(
+          render(
+            'properties',
+            action === 'previewSave'
+              ? { ...change, offer }
+              : { ...change, reviewOffer: offer, outcome: 'saved' },
+          ),
+        );
+        assert.doesNotMatch(
+          selection + diff + edit! + submit!,
+          /Owner "A"|<B>|Contact & team/u,
+        );
+        const choices = edit!
+          .split('name="previewHeaderLink">')[1]!
+          .split('</select>')[0]!;
+        assert.ok(
+          choices.includes(
+            `value="${target}" selected>Contact &amp; team</option>`,
+          ),
+        );
+        assert.ok(
+          edit!.includes(
+            `name="previewHeaderLinkLabel" maxlength="80" value="${escaped}"`,
+          ),
+        );
+        assert.ok(submit!.includes(`name="${action}"`));
+        assert.ok(
+          submit!.includes(
+            `required ${escaped} link to Contact &amp; team on each record`,
+          ),
+        );
+        assert.ok(
+          submit!.includes(
+            `type="hidden" name="previewHeaderLink" value="${target}"`,
+          ),
+          'wrong header target on ' + action,
+        );
+        assert.ok(
+          submit!.includes(
+            `type="hidden" name="previewHeaderLinkLabel" value="${escaped}"`,
+          ),
+          'wrong header link name on ' + action,
+        );
+        if (reference) {
+          assert.ok(submit!.includes(`name="previewLink" value="${item}"`));
+          assert.ok(
+            submit!.includes('name="previewLinkLabel" value="Material"'),
+          );
+        } else assert.doesNotMatch(submit!, /previewLink/u);
+      }
+    }
+  });
+});
+
 test('the Builder offers stock only on eligible previews and preserves the explicit choice', async () => {
   await demoEntry().run({}, (view) => {
     const render = previewRenderer(view);

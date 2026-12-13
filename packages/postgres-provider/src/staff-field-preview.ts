@@ -52,6 +52,7 @@ export function staffFieldPreview(
       readonly fieldType?: StaffFieldType;
       readonly document?: {
         readonly columns?: readonly StaffLineColumn[];
+        readonly headerReference?: StaffLineReference;
         readonly reference?: StaffLineReference;
         readonly stock?: true | 'withCost' | 'supply' | 'demand';
         readonly linesLabel: string;
@@ -170,8 +171,13 @@ export function staffFieldPreview(
       const fieldType =
         target.fieldType === undefined ? 'text' : target.fieldType;
       const reference = target.document?.reference;
+      const headerReference = target.document?.headerReference;
       if (
         !isStaffFieldType(fieldType) ||
+        (headerReference !== undefined &&
+          !referenceChoices.some(
+            (choice) => choice.target === headerReference.target,
+          )) ||
         (reference !== undefined &&
           !referenceChoices.some(
             (choice) => choice.target === reference.target,
@@ -189,6 +195,7 @@ export function staffFieldPreview(
                 ...(target.document.columns && {
                   columns: target.document.columns,
                 }),
+                ...(headerReference && { headerReference }),
                 ...(reference && { reference }),
                 ...(target.document.stock !== undefined && {
                   stock: target.document.stock,
@@ -246,6 +253,7 @@ export function staffFieldPreview(
           : [];
       const preview = {
         status: 'preview' as const,
+        ...(headerReference && { headerReferenceAvailable: true as const }),
         ...(plans.length > 0 && { plans }),
         ...(stockAvailable && {
           stockAvailable: true as const,
@@ -266,7 +274,9 @@ export function staffFieldPreview(
       // The token grants no permission. Every POST repeats the authorized read
       // and the proposal service checks the live staff session and grant.
       const generation = {
-        ...(reference && { policyEpoch: source.policyEpoch }),
+        ...((headerReference || reference) && {
+          policyEpoch: source.policyEpoch,
+        }),
         pointerId: view.pointer.pointerId,
         releaseId: view.release.releaseId,
         fence: view.pointer.fence,
