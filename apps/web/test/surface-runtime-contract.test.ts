@@ -2927,7 +2927,8 @@ test('the message catalog honours the vocabulary it declares', () => {
   // PARTS-FROM-STOCK adds not enough stock, a slip waiting, and no slip prepared.
   // BUILDER-PREVIEW-1 adds stale and invalid preview refusers.
   // Staff draft saving distinguishes the first save from reuse.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 66);
+  // Sending a saved field to a separate reviewer has its own receipt.
+  assert.equal(SURFACE_MESSAGE_CODES.length, 67);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];
@@ -4115,7 +4116,7 @@ test('STOCK-COUNTS: a document editor writes its declared line create values on 
   });
 });
 
-test('the compiled preview requires one active record, its exact read and five registered slots', () => {
+function compiledPreviewSurfaces() {
   const release = JSON.parse(
     readFileSync(webRoot + '/release/app.compiled.json', 'utf8'),
   ) as {
@@ -4127,7 +4128,7 @@ test('the compiled preview requires one active record, its exact read and five r
       }[];
     }[];
   };
-  const surfaces = release.applications
+  return release.applications
     .at(-1)!
     .artifacts.flatMap((artifact) =>
       artifact.artifactKind === 'projectionChunk' &&
@@ -4141,6 +4142,10 @@ test('the compiled preview requires one active record, its exact read and five r
           ).surfaces
         : [],
     );
+}
+
+test('the compiled preview requires one active record, its exact read and five registered slots', () => {
+  const surfaces = compiledPreviewSurfaces();
   const record = surfaces.find(
     (s) => s.surfaceId === 'northstar.app:surface.location_detail',
   );
@@ -4168,4 +4173,76 @@ test('the compiled preview requires one active record, its exact read and five r
     { ...builder, lifecycle: 'retired' as const },
   ])
     assert.equal(fieldPreviewPair([record, altered], record), null);
+});
+
+test('a saved or reused field offers a separate review form only when a token is available', async () => {
+  const surfaces = compiledPreviewSurfaces();
+  const record = surfaces.find(
+    (s) => s.surfaceId === 'northstar.app:surface.location_detail',
+  )!;
+  const { builder } = fieldPreviewPair(surfaces, record)!;
+  const label = 'Reference & note';
+  const base = 'a'.repeat(64);
+  const token = '4642f787-4d38-4a38-bb75-bb2325d7128d.' + 'b'.repeat(64);
+  await demoEntry().run({}, (view) => {
+    function render(
+      slot: string,
+      outcome: 'saved' | 'reused' | 'submitted',
+      withToken = true,
+    ) {
+      return renderRegisteredSurfaceComponent({
+        view,
+        surface: builder,
+        slot: builder.slots.find((s) => s.slot === slot)!,
+        data: {
+          status: 'READY',
+          records: [
+            {
+              archived: false,
+              recordId: '4642f787-4d38-4a38-bb75-bb2325d7128d',
+              entityId: 'northstar.app:entity.location',
+              revision: 1,
+              values: {},
+            },
+          ],
+          fieldPreview: {
+            base,
+            back: '/',
+            entityLabel: 'Record',
+            label,
+            invalid: false,
+            outcome,
+            ...(withToken && { reviewOffer: { label, token } }),
+          },
+        },
+      }).html;
+    }
+    for (const outcome of ['saved', 'reused'] as const) {
+      const html = render('properties', outcome);
+      const forms = html.match(/<form method="post">.*?<\/form>/gu)!;
+      assert.equal(forms.length, 2);
+      assert.doesNotMatch(forms[0]!, /previewReview/u);
+      assert.ok(forms[1]!.includes('name="previewBase" value="' + base + '"'));
+      assert.match(
+        forms[1]!,
+        /name="previewLabel" value="Reference &amp; note"/u,
+      );
+      assert.ok(
+        forms[1]!.includes('name="previewReview" value="' + token + '"'),
+      );
+      assert.match(forms[1]!, />Send for review<\/button>/u);
+      assert.doesNotMatch(html, /previewSave/u);
+      assert.doesNotMatch(
+        render('properties', outcome, false),
+        /previewReview/u,
+      );
+    }
+    assert.doesNotMatch(
+      render('properties', 'submitted'),
+      /previewSave|previewReview/u,
+    );
+    const banner = render('draftBanner', 'submitted');
+    assert.match(banner, /Sent for review/u);
+    assert.ok(banner.includes('Nothing has been published.'));
+  });
 });

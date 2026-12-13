@@ -385,23 +385,30 @@ async function handleRequest(
   }
 
   const url = new URL(request.url ?? '/', 'http://surface-runtime.local');
-  // Preview and Save draft share the staff Builder route. Never dispatch
-  // either submission as a task, operation or fragment.
+  // Preview, Save draft and Send for review share the staff Builder route.
+  // Never dispatch these submissions as a task, operation or fragment.
   const form = staffForms.get(request);
   if (
     form &&
     (Object.hasOwn(form, 'previewBase') ||
       Object.hasOwn(form, 'previewLabel') ||
-      Object.hasOwn(form, 'previewSave'))
+      Object.hasOwn(form, 'previewSave') ||
+      Object.hasOwn(form, 'previewReview'))
   ) {
     const save = form.previewSave;
+    const review = form.previewReview;
+    const previewOnly = save === undefined && review === undefined;
     if (
       !gateways?.fieldPreview ||
       !readSnapshot ||
       url.pathname !== '/' ||
       request.headers[FRAGMENT_REQUEST_HEADER] !== undefined ||
       !sameOriginRequest(request) ||
-      Object.keys(form).length !== (save === undefined ? 2 : 3) ||
+      Object.keys(form).length !== (previewOnly ? 2 : 3) ||
+      (review !== undefined &&
+        !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.[a-f0-9]{64}$/u.test(
+          review,
+        )) ||
       (save !== undefined && !/^[a-f0-9]{64}$/u.test(save)) ||
       !form.previewBase ||
       !/^[a-f0-9]{64}$/u.test(form.previewBase) ||
@@ -424,6 +431,7 @@ async function handleRequest(
       base: form.previewBase,
       label: form.previewLabel,
       ...(save !== undefined && { save }),
+      ...(review !== undefined && { review }),
     };
     const result = await readSnapshot(
       (finishReads) =>
@@ -433,7 +441,7 @@ async function handleRequest(
             preview,
           }),
         ),
-      { retry: save === undefined },
+      { retry: previewOnly },
     ).catch(() =>
       renderApplicationDiagnostic(403, { code: 'OPERATION_PERMISSION_DENIED' }),
     );
@@ -1320,12 +1328,17 @@ async function readFormSubmission(
   if (
     (values.has('previewBase') ||
       values.has('previewLabel') ||
-      values.has('previewSave')) &&
+      values.has('previewSave') ||
+      values.has('previewReview')) &&
     [...values.keys()].some(
       (key) =>
-        !['_csrf', 'previewBase', 'previewLabel', 'previewSave'].includes(
-          key,
-        ) || values.getAll(key).length !== 1,
+        ![
+          '_csrf',
+          'previewBase',
+          'previewLabel',
+          'previewSave',
+          'previewReview',
+        ].includes(key) || values.getAll(key).length !== 1,
     )
   )
     throw new Error('Invalid preview form.');

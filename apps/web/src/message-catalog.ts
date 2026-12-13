@@ -248,6 +248,14 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     sentence: 'Draft already saved',
     subject: null,
   },
+  FIELD_DRAFT_SUBMITTED: {
+    consequence: 'advisory',
+    detail: 'Nothing has been published.',
+    nextAction: 'Wait for a separate reviewer to approve the change.',
+    placements: ['slot'],
+    sentence: 'Sent for review',
+    subject: null,
+  },
   FIELD_PREVIEW_STALE: {
     consequence: 'blocking',
     detail: 'This record or its setup changed while you were working.',

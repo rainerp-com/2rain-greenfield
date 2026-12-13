@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "BUILDER-SUBMIT-1",
+  "entries": [
+    {
+      "name": "builder-submit-signature",
+      "claim": "The review action refuses a well-formed but altered submission token.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "!timingSafeEqual(\n                  Buffer.from(parts[2]!, 'hex'),\n                  signature(patchId),\n                )",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "a separate passkey reviewer approves one pending field and activation changes the signed-in record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "a separate passkey reviewer approves one pending field and activation changes the signed-in record",
+          "expected": "review accepted a changed signature"
+        }
+      ]
+    },
+    {
+      "name": "builder-submit-preview",
+      "claim": "A valid token only applies to the reviewed field in its original record and generation.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": ".update(digest)\n          .update(patchId)",
+      "replacement": ".update(patchId)",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "a separate passkey reviewer approves one pending field and activation changes the signed-in record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "a separate passkey reviewer approves one pending field and activation changes the signed-in record",
+          "expected": "review accepted a changed field"
+        }
+      ]
+    }
+  ]
+}

@@ -193,7 +193,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button class="secondary-action bulk-ready" type="reset">': 1,
     '<button type="submit" form="${escapeHtml(taskLookupFormId(context.surfac': 1,
     anchored: 3,
-    '<button type="submit">': 6, // Includes signed-in field preview and Save draft.
+    '<button type="submit">': 7, // Includes signed-in preview, Save draft and Send for review.
     '<button class="secondary-action" type="submit">': 1,
     '<button type="button" data-documents-more hidden>': 1,
     '<button type="button">': 1,

@@ -244,7 +244,11 @@ export type SurfaceDataRenderState =
         readonly label?: string;
         readonly invalid: boolean;
         readonly offer?: { readonly token: string; readonly label: string };
-        readonly outcome?: 'saved' | 'reused';
+        readonly reviewOffer?: {
+          readonly token: string;
+          readonly label: string;
+        };
+        readonly outcome?: 'saved' | 'reused' | 'submitted';
       };
       readonly importTask?: { company: string; state: ImportTaskState };
       readonly reportHtml?: string;
@@ -1829,8 +1833,16 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const data = context.data;
   if (data?.status !== 'READY' || !data.fieldPreview || !data.records[0])
     return '';
-  const { back, base, entityLabel, label, invalid, offer, outcome } =
-    data.fieldPreview;
+  const {
+    back,
+    base,
+    entityLabel,
+    label,
+    invalid,
+    offer,
+    reviewOffer,
+    outcome,
+  } = data.fieldPreview;
   const record = data.records[0];
   const name = escapeHtml(label ?? '');
   switch (context.slot.slot) {
@@ -1845,7 +1857,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         const ref: SurfaceMessageRef =
           outcome === 'saved'
             ? { code: 'FIELD_DRAFT_SAVED' }
-            : { code: 'FIELD_DRAFT_REUSED' };
+            : outcome === 'submitted'
+              ? { code: 'FIELD_DRAFT_SUBMITTED' }
+              : { code: 'FIELD_DRAFT_REUSED' };
         return `<section class="panel" role="status" ${messageAttributes(ref)}>${messageBody(ref, '', 'h2')}</section>`;
       }
       return '<p class="panel" role="status">Preview only. Nothing is saved or published.</p>';
@@ -1879,6 +1893,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         '"></label><button type="submit">Preview</button></form>' +
         (offer
           ? `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}"><input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for <strong>${name}</strong>.</p><button type="submit">Save draft</button></form>`
+          : '') +
+        (reviewOffer && (outcome === 'saved' || outcome === 'reused')
+          ? `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}"><input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review <strong>${name}</strong>.</p><button type="submit">Send for review</button></form>`
           : '') +
         '</aside>' +
         '<p class="panel">Open Customize on a larger screen to edit the field.</p>'

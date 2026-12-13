@@ -1,3 +1,6 @@
+import { PostgresReleaseActivationService } from '../../packages/postgres-provider/src/release-activation-service.js';
+import { withActivationVerifierTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { approveSubmittedField } from './staff-decision-checks.js';
 import {
   openCustomizationService,
   type DraftOutcome,
@@ -110,6 +113,11 @@ export interface BrowserStaffFixture {
     saved: () => Extract<DraftOutcome, { status: 'drafted' }> | undefined;
     draft: PostgresCustomizationService['draftStaffPreview'];
     prepare: PostgresCustomizationService['prepareStaffReview'];
+    approve: (
+      target: Parameters<typeof approveSubmittedField>[3],
+      author: string,
+    ) => ReturnType<typeof approveSubmittedField>;
+    activate: PostgresCustomizationService['activate'];
   };
 }
 export async function withStaffBrowser<T>(
@@ -283,7 +291,16 @@ export async function withStaffBrowser<T>(
         if (options.drafts) {
           const authoredPath = 'apps/web/release/app.authored.json';
           const authored = JSON.parse(await readFile(authoredPath, 'utf8'));
+          const verifier = new pg.Pool({
+            ...connection,
+            user: 'north_star_activation_verifier',
+          });
+          cleanup.push(() => verifier.end());
           const writer = await openCustomizationService({
+            activationKernel: () =>
+              new PostgresReleaseActivationService(verifier, {
+                transaction: withActivationVerifierTransaction,
+              }),
             acknowledgement: readUnboundPermissionAcknowledgementFor(
               authoredPath,
               authored.package.packageId,
@@ -316,6 +333,9 @@ export async function withStaffBrowser<T>(
             saved: () => saved,
             draft: writer.service.draftStaffPreview.bind(writer.service),
             prepare: writer.service.prepareStaffReview.bind(writer.service),
+            approve: (target, author) =>
+              approveSubmittedField(pool, connection, r, target, author),
+            activate: writer.service.activate.bind(writer.service),
           };
         }
         const instances = [];
@@ -326,6 +346,7 @@ export async function withStaffBrowser<T>(
             rateKey,
             identityCa: tls.cert,
             ...(draftStaffPreview ? { draftStaffPreview } : {}),
+            ...(review && { prepareStaffReview: review.prepare }),
           });
           cleanup.push(pilot.close);
           instances.push(pilot.server);

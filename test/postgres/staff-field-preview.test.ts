@@ -803,3 +803,154 @@ test('a cut after staging cannot leave a staff decision or duplicate a generatio
     { drafts: true },
   );
 });
+
+test('a separate passkey reviewer approves one pending field and activation changes the signed-in record', async () => {
+  await withStaffBrowser(
+    async (f) => {
+      const { pool, realm, review } = f;
+      assert.ok(review);
+      const handle = await ownerSession(f);
+      await grantPreview(f);
+      const actor = await staffRequestEntry(review.runtime, () => ({
+        tenantId: realm.tenantId,
+        environmentId: realm.environmentId,
+        digest: digest(handle),
+        foreground: false,
+      })).enter({});
+      const base = await readVerifiedServing(review.runtime, actor);
+      assert.ok(base);
+      const { record, builder } = previewPaths(f);
+      const visit = transport(f, handle);
+      const field = (html: string, key: string) => {
+        const value = html.match(
+          new RegExp('name="' + key + '" value="([^"]+)"', 'u'),
+        )?.[1];
+        assert.ok(value, 'missing Builder field ' + key);
+        return value;
+      };
+      const opened = await visit(builder);
+      const form = new URLSearchParams({
+        _csrf: csrf(handle),
+        previewBase: field(opened.html, 'previewBase'),
+        previewLabel: 'Delivery reference',
+      });
+      const preview = await visit(builder, form);
+      const saveToken = field(preview.html, 'previewSave');
+      form.set('previewSave', saveToken);
+      const saved = await visit(builder, form);
+      assert.equal(saved.status, 200);
+      const draft = review.saved();
+      assert.ok(draft);
+      const token = field(saved.html, 'previewReview');
+      form.delete('previewSave');
+      form.set('previewReview', token);
+      const savedOnly = await snapshot(f);
+      const forged = new URLSearchParams(form);
+      forged.set(
+        'previewReview',
+        token.slice(0, -1) + (token.endsWith('0') ? '1' : '0'),
+      );
+      assert.equal(
+        (await visit(builder, forged)).status,
+        409,
+        'review accepted a changed signature',
+      );
+      const altered = new URLSearchParams(form);
+      altered.set('previewLabel', 'Unreviewed change');
+      assert.equal(
+        (await visit(builder, altered)).status,
+        409,
+        'review accepted a changed field',
+      );
+      const mixed = new URLSearchParams(form);
+      mixed.set('previewSave', saveToken);
+      const anonymous = new URLSearchParams(form);
+      anonymous.delete('_csrf');
+      for (const denied of [mixed, anonymous])
+        assert.ok(
+          [400, 403, 404, 409].includes((await visit(builder, denied)).status),
+          'invalid review reached submission',
+        );
+      assert.deepEqual(
+        await snapshot(f),
+        savedOnly,
+        'refused form changed stored data',
+      );
+      const sent = await visit(builder, form);
+      assert.equal(sent.status, 200, 'signed-in submission failed');
+      assert.match(sent.html, /Sent for review/u);
+      assert.match(sent.html, /Nothing has been published/u);
+      assert.doesNotMatch(sent.html, /name="previewReview"/u);
+      const once = await snapshot(f);
+      const again = await visit(builder, form);
+      assert.equal(again.status, 200);
+      assert.match(again.html, /Sent for review/u);
+      assert.notEqual(sent.instance, again.instance);
+      assert.deepEqual(
+        await snapshot(f),
+        once,
+        'submission retry changed stored data',
+      );
+      const pending = await pool.query(
+        `SELECT preparation_id AS "preparationId" FROM platform.release_activation_preparations
+            WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
+        [realm.tenantId, realm.environmentId, draft.patchId],
+      );
+      assert.equal(
+        pending.rowCount,
+        1,
+        'submission did not create exactly one review',
+      );
+      const prepared = pending.rows[0]!;
+      await assert.rejects(review.activate(draft.patchId), {
+        code: 'CUSTOMIZE_NOT_APPROVED',
+      });
+      const result = await review.approve(
+        prepared.preparationId,
+        actor.principalId,
+      );
+      assert.notEqual(result.approver, actor.principalId);
+      const approvals = await pool.query(
+        `SELECT approving_human_id,staff_proof_id,activation_attempt_id,staff_review_target
+       FROM platform.release_approvals WHERE tenant_id=$1 AND environment_id=$2 AND preparation_id=$3`,
+        [realm.tenantId, realm.environmentId, prepared.preparationId],
+      );
+      assert.deepEqual(approvals.rows, [
+        {
+          approving_human_id: result.approver,
+          staff_proof_id: result.proof,
+          activation_attempt_id: result.attempt,
+          staff_review_target: prepared.preparationId,
+        },
+      ]);
+      assert.equal(
+        (await readVerifiedServing(review.runtime, actor))?.releaseId,
+        base.releaseId,
+      );
+      const before = await visit(record);
+      assert.equal(before.status, 200);
+      assert.match(before.html, /North depot/u);
+      assert.doesNotMatch(before.html, /Delivery reference/u);
+      const changed = await review.activate(draft.patchId);
+      assert.equal(changed.status, 'activated');
+      const live = await readVerifiedServing(review.runtime, actor);
+      assert.equal(live?.releaseId, draft.releaseId);
+      assert.equal(live?.fence, base.fence + 1);
+      const after = await visit(record);
+      assert.equal(after.status, 200);
+      assert.match(after.html, /North depot/u);
+      assert.match(
+        after.html,
+        /Delivery reference/u,
+        'approved field did not render',
+      );
+      await review.activate(draft.patchId);
+      assert.deepEqual(
+        await readVerifiedServing(review.runtime, actor),
+        live,
+        'activation replay changed the live release',
+      );
+    },
+    { drafts: true },
+  );
+});
