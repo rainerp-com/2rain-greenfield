@@ -1,6 +1,6 @@
 # BUILDER-DOCUMENT-ISSUE-1 — Confirm stock against an owner-designed document
 
-Status: Full checks passed. Awaiting integration.
+Status: Merged in [PR #292](https://github.com/rainerp-com/2rain-greenfield/pull/292) at `99370c0f7`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49155591585).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49148476954
 
 ## Claims
