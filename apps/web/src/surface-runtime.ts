@@ -305,6 +305,8 @@ export interface SurfaceRuntimeResponse {
   };
 }
 
+type FieldDraftOutcome = 'saved' | 'reused' | 'stale' | 'refused';
+
 export interface SurfaceRuntimeGateways {
   readonly fieldPreview?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -314,12 +316,21 @@ export interface SurfaceRuntimeGateways {
       queryId: string;
       entityId: string;
       label?: string;
+      previewBase?: string;
     },
   ) => Promise<
     | null
     | { status: 'eligible' }
     | { status: 'ready' | 'invalid'; entityLabel: string }
-    | { status: 'preview'; entityLabel: string; label: string }
+    | {
+        status: 'preview';
+        entityLabel: string;
+        label: string;
+        draft?: {
+          token: string;
+          save: (token: string) => Promise<FieldDraftOutcome>;
+        };
+      }
   >;
   readonly recordApprovals?: RecordApprovalGateway;
   /** TIME-CLOCK: the viewer's own clock (indicator and own clock-out). */
@@ -507,7 +518,7 @@ export async function renderSurfaceRuntimeWithData(
    */
   reads: {
     readonly finishReads: () => Promise<void>;
-    readonly preview?: { base: string; label: string };
+    readonly preview?: { base: string; label: string; save?: string };
   } | null = null,
 ): Promise<SurfaceRuntimeResponse> {
   return withAddressEditor(view, requestUrl, gateways.addresses, () =>
@@ -531,7 +542,7 @@ async function renderSurfaceRuntimeWithDataInContext(
    */
   reads: {
     readonly finishReads: () => Promise<void>;
-    readonly preview?: { base: string; label: string };
+    readonly preview?: { base: string; label: string; save?: string };
   } | null = null,
 ): Promise<SurfaceRuntimeResponse> {
   assertRequestRuntimeView(view);
@@ -1687,6 +1698,7 @@ async function renderSurfaceRuntimeWithDataInContext(
       ),
     };
   }
+  let saveDraft: (() => Promise<FieldDraftOutcome>) | undefined;
   if (
     reads &&
     gateways.fieldPreview &&
@@ -1745,9 +1757,21 @@ async function renderSurfaceRuntimeWithDataInContext(
           builderSurfaceId: pair.builder.surfaceId,
           queryId: binding.query.queryId,
           entityId: record.entityId,
-          ...(reads.preview && { label: reads.preview.label }),
+          ...(reads.preview && {
+            label: reads.preview.label,
+            previewBase: base,
+          }),
         });
         if (result && result.status !== 'eligible') {
+          const draft = result.status === 'preview' ? result.draft : undefined;
+          const save = reads.preview?.save;
+          if (save !== undefined) {
+            if (!draft)
+              return renderApplicationDiagnostic(403, {
+                code: 'OPERATION_PERMISSION_DENIED',
+              });
+            saveDraft = () => draft.save(save);
+          }
           data = {
             ...data,
             fieldPreview: {
@@ -1755,6 +1779,11 @@ async function renderSurfaceRuntimeWithDataInContext(
               base,
               entityLabel: result.entityLabel,
               ...(result.status === 'preview' ? { label: result.label } : {}),
+              ...(draft &&
+                reads.preview &&
+                save === undefined && {
+                  offer: { token: draft.token, label: reads.preview.label },
+                }),
               invalid: result.status === 'invalid',
             },
           };
@@ -1783,21 +1812,32 @@ async function renderSurfaceRuntimeWithDataInContext(
     }
     if (reportLinks.length) data = { ...data, reportLinks, reportCompany };
   }
-  return rendered(() =>
-    renderSelectedSurface(
-      view,
-      selection,
-      data,
-      feedback,
-      offeredOperations,
-      statusCode,
-      legalEntitySelection,
-      workspaceContext,
-      queryParameterValues,
-      binding.relationInputs,
-      relationPickers,
-      formReferences,
-    ),
+  // Finish every page read and check the policy epoch before the writer
+  // rechecks the live release and author grant in its own transaction.
+  await reads?.finishReads();
+  if (saveDraft && data.status === 'READY' && data.fieldPreview) {
+    const outcome = await saveDraft();
+    if (outcome === 'stale')
+      return renderApplicationDiagnostic(409, { code: 'FIELD_PREVIEW_STALE' });
+    if (outcome !== 'saved' && outcome !== 'reused')
+      return renderApplicationDiagnostic(403, {
+        code: 'OPERATION_PERMISSION_DENIED',
+      });
+    data = { ...data, fieldPreview: { ...data.fieldPreview, outcome } };
+  }
+  return renderSelectedSurface(
+    view,
+    selection,
+    data,
+    feedback,
+    offeredOperations,
+    statusCode,
+    legalEntitySelection,
+    workspaceContext,
+    queryParameterValues,
+    binding.relationInputs,
+    relationPickers,
+    formReferences,
   );
 }
 

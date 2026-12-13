@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "BUILDER-SAVE-1",
+  "entries": [
+    {
+      "name": "builder-save-token",
+      "claim": "A staff save refuses a well-formed but altered review token.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "if (!timingSafeEqual(Buffer.from(supplied, 'hex'), digest))",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "staff save records exactly the reviewed field once across hosts without publishing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "staff save records exactly the reviewed field once across hosts without publishing",
+          "expected": "tampered save token accepted"
+        }
+      ]
+    },
+    {
+      "name": "builder-save-reviewed-field",
+      "claim": "Changing the field label requires a fresh preview, even for the same signed-in author on the same record.",
+      "file": "packages/postgres-provider/src/staff-field-preview.ts",
+      "original": "            target.previewBase,\n            parsed.patch,",
+      "replacement": "            target.previewBase,",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "staff save records exactly the reviewed field once across hosts without publishing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "staff save records exactly the reviewed field once across hosts without publishing",
+          "expected": "changed field accepted with the original save token"
+        }
+      ]
+    }
+  ]
+}

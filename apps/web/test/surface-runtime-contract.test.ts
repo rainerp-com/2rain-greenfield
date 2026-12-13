@@ -2926,7 +2926,8 @@ test('the message catalog honours the vocabulary it declares', () => {
   // Hosted collection adds the changed-debt and pending-collection refusals.
   // PARTS-FROM-STOCK adds not enough stock, a slip waiting, and no slip prepared.
   // BUILDER-PREVIEW-1 adds stale and invalid preview refusers.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 64);
+  // Staff draft saving distinguishes the first save from reuse.
+  assert.equal(SURFACE_MESSAGE_CODES.length, 66);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];

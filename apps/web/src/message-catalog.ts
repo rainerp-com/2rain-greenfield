@@ -232,6 +232,22 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     sentence: 'This page cannot be shown',
     subject: null,
   },
+  FIELD_DRAFT_SAVED: {
+    consequence: 'advisory',
+    detail: 'Nothing has been published.',
+    nextAction: 'Return to the record or preview another change.',
+    placements: ['slot'],
+    sentence: 'Draft saved for review',
+    subject: null,
+  },
+  FIELD_DRAFT_REUSED: {
+    consequence: 'advisory',
+    detail: 'Nothing has been published.',
+    nextAction: 'Return to the record or preview another change.',
+    placements: ['slot'],
+    sentence: 'Draft already saved',
+    subject: null,
+  },
   FIELD_PREVIEW_STALE: {
     consequence: 'blocking',
     detail: 'This record or its setup changed while you were working.',
