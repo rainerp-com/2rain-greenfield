@@ -4420,6 +4420,59 @@ test('the Builder shows the linked record and carries its line fields through sa
   });
 });
 
+test('the Builder discloses a shared currency and keeps money through both decisions', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const base = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+      label: 'Estimate',
+    };
+    const offer = { label: base.label, token: 'b'.repeat(64) };
+    const document = {
+      linesLabel: 'Entries',
+      valueLabel: 'Units',
+      columns: [{ label: 'Charge', format: 'money' as const }],
+    };
+    const choice = { ...base, document };
+    assert.match(
+      render('selection', choice),
+      /<dt>Currency<\/dt><dd>Required for all money fields/u,
+      'required currency absent from the record preview',
+    );
+    assert.match(
+      render('publishDiff', choice),
+      /All money amounts on its lines use that currency/u,
+      'money terms absent from the published difference',
+    );
+    assert.doesNotMatch(
+      render('selection', { ...base, document: { ...document, columns: [] } }),
+      /<dt>Currency/u,
+    );
+    for (const options of [
+      { offer },
+      { reviewOffer: offer, outcome: 'saved' as const },
+    ]) {
+      const html = render('properties', { ...choice, ...options });
+      assert.ok(
+        html.includes('value="money" selected>Money in the record’s currency'),
+        'money could not be selected',
+      );
+      assert.ok(
+        html.includes('name="previewFormat1" value="money"'),
+        'lost the signed money format',
+      );
+      assert.match(
+        html,
+        /required Currency field for all money amounts/u,
+        'signed decision omitted the currency',
+      );
+    }
+  });
+});
+
 test('the Builder preserves required line field names and formats through review', async () => {
   await demoEntry().run({}, (view) => {
     const render = previewRenderer(view);

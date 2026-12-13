@@ -4561,3 +4561,100 @@ test('an additional header link cannot silently become the stock location', () =
       'an extra Location replaced the reviewed parent',
     );
 });
+
+test('signed-in money columns share one required document currency and preserve the exact amount roles', async () => {
+  const document = {
+    linesLabel: 'Entries',
+    valueLabel: 'Units',
+    columns: [
+      { label: 'Charge', format: 'money' },
+      { label: 'Discount', format: 'money' },
+      { label: 'Factor', format: 'exactDecimal' },
+    ],
+    headerReference: { label: 'Account', target: 'northstar.app:entity.party' },
+    reference: { label: 'Material', target: 'northstar.app:entity.item' },
+    stock: 'demand',
+  } as const;
+  const draft = draftLinkedDocument(
+    authored,
+    'northstar.app:entity.location',
+    'Estimate',
+    'number',
+    document,
+  );
+  assert.ok(draft, 'missing the signed-in money choice');
+  const saved = preparePatchForRecording(patch(draft));
+  assert.ok(saved.kind === 'changeSet');
+  const [header, link, lines, ...rest] = saved.patches;
+  assert.ok(header?.kind === 'addRecordType' && lines?.kind === 'addLineTable');
+  assert.deepEqual(
+    header.fields.filter((field) => field.type === 'currency'),
+    [{ label: 'Currency', type: 'currency', required: true }],
+    'every amount needs the same required header currency',
+  );
+  assert.ok(
+    matchesLinkedDocument(authored, saved),
+    'amount proposal did not replay',
+  );
+  const fields = lines.fields.map((field) =>
+    field.type === 'money'
+      ? { ...field, currency: { kind: 'fixed', code: 'CAD' } }
+      : field,
+  );
+  assert.equal(
+    matchesLinkedDocument(authored, {
+      ...saved,
+      patches: [header, link, { ...lines, fields }, ...rest],
+    }),
+    false,
+    'accepted a fixed currency substitution',
+  );
+  assert.equal(
+    matchesLinkedDocument(authored, {
+      ...saved,
+      patches: [
+        { ...header, fields: header.fields.slice(0, 1) },
+        link,
+        lines,
+        ...rest,
+      ],
+    }),
+    false,
+    'accepted a missing currency',
+  );
+  const applied = applyCustomizationPatches(authored, [saved], undefined, true);
+  assert.equal(
+    applied.status,
+    'applied',
+    JSON.stringify(applied.status === 'applied' ? null : applied).slice(0, 650),
+  );
+  const entities = applied.authored.entities as Array<{
+    entityId: string;
+    reportSource?: { amounts: unknown[] };
+  }>;
+  const amounts = entities.find(
+    (e) => e.entityId === 'northstar.app:entity.custom_estimate_lines',
+  )?.reportSource?.amounts;
+  assert.deepEqual(
+    amounts,
+    ['charge', 'discount'].map((role) => ({
+      fieldId: 'northstar.app:field.custom_estimate_lines_' + role,
+      currency: {
+        kind: 'stored',
+        fieldId: 'northstar.app:field.custom_estimate_currency',
+        via: ['northstar.app:relation.custom_estimate_lines_parent'],
+        codes: ['CAD', 'USD', 'EUR'],
+      },
+    })),
+    'the amount roles did not bind the shared currency',
+  );
+  const compiled = await compileInSandbox(sandboxRequest([saved]));
+  assert.equal(
+    compiled.status,
+    'compiled',
+    JSON.stringify(compiled.status === 'compiled' ? null : compiled).slice(
+      0,
+      1200,
+    ),
+  );
+});

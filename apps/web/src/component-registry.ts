@@ -1860,12 +1860,13 @@ const lineFormatLabels: Record<StaffLineColumn['format'], string> = {
   shortCode: 'Case-sensitive code (up to 32 characters)',
   code: 'Case-sensitive code (up to 80 characters)',
   exactDecimal: 'Exact decimal (38 digits, 18 decimal places)',
+  money: 'Money in the record’s currency',
 };
 
 function lineColumnControls(columns: readonly StaffLineColumn[]): string {
   return (
     `<details class="draft-more"${columns.length ? ' open' : ''}><summary>Required fields on each line</summary>` +
-    '<p>Name up to three fields. Leave a name blank to skip that field.</p>' +
+    '<p>Name up to three fields. Leave a name blank to skip that field. Choosing Money adds one required Currency field to the record.</p>' +
     [1, 2, 3]
       .map((slot) => {
         const column = columns[slot - 1];
@@ -1975,6 +1976,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       format,
       description: lineFormatLabels[format],
     }));
+  const money = requiredFields.some((column) => column.format === 'money');
   switch (context.slot.slot) {
     case 'modeSwitch':
       return (
@@ -1998,6 +2000,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         return (
           `<section class="panel"><h2>${name}</h2><dl class="record-fields">` +
           '<div><dt>Name</dt><dd>Required text</dd></div>' +
+          (money
+            ? '<div><dt>Currency</dt><dd>Required for all money fields</dd></div>'
+            : '') +
           `<div><dt>${target}</dt><dd>Required link</dd></div>` +
           (headerReference
             ? `<div><dt>${headerName}</dt><dd>Required link to ${headerType}</dd></div>`
@@ -2110,6 +2115,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           (headerReference
             ? ` and a required ${headerName} link to ${headerType} on each record`
             : '') +
+          (money
+            ? ' and a required Currency field for all money amounts'
+            : '') +
           ` with ${lines} and ${value} (${typeName})` +
           (requiredFields.length
             ? ' plus required fields ' +
@@ -2147,6 +2155,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       if (document)
         return label && !invalid
           ? `<section class="panel"><h2>Proposed change</h2><p>Create ${name} with a required name and a required link to ${target}. Add the ${lines} table with a line number, required description and optional ${value} (${typeName}) on each line.</p>` +
+              (money
+                ? '<p>Each record requires one Currency. All money amounts on its lines use that currency.</p>'
+                : '') +
               (headerReference
                 ? `<p>Each record also requires a <strong>${headerName}</strong> link to ${headerType}.</p>`
                 : '') +

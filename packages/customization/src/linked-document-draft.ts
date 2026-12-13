@@ -69,12 +69,16 @@ function hasBuilder(
   });
 }
 
-// Only these three scalar formats are exposed by the signed-in editor.
-// The saved definition uses the ordinary line-field schema.
+// Store money against the header's currency so billing and reporting
+// can read the same declared amount. Plain decimal fields stay unitless.
 const lineFormats = {
   shortCode: { type: 'code', maximumLength: 32 },
   code: { type: 'code', maximumLength: 80 },
   exactDecimal: { type: 'exactDecimal', precision: 38, scale: 18 },
+  money: {
+    type: 'money',
+    currency: { kind: 'stored', fieldLabel: 'Currency' },
+  },
 } as const satisfies Record<StaffLineColumn['format'], object>;
 
 function requiredColumn({ label, format }: StaffLineColumn) {
@@ -201,7 +205,12 @@ export function draftLinkedDocument(
         label: label.trim(),
         companyOwnership: 'entityOwned',
         companyAccessIndex: COMPANY_ACCESS_INDEX,
-        fields: [{ label: 'Name', type: 'text', required: true }],
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          ...(columns.some((column) => column.format === 'money')
+            ? [{ label: 'Currency', type: 'currency', required: true }]
+            : []),
+        ],
       },
       {
         kind: 'addLink',
