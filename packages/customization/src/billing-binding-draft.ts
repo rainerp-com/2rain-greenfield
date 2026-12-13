@@ -1,9 +1,5 @@
-import {
-  bindOpenItems,
-  isOpenItemIssue,
-  normalizeApplicationPackage,
-  type VersionedNormalizedApplicationPackage,
-} from '@north-star/canonical-model';
+import { catalogDefinition } from './document-generation-draft.js';
+import { bindOpenItems, isOpenItemIssue } from '@north-star/canonical-model';
 import type { z } from 'zod';
 
 import { canonicalZone } from '../../canonical-model/src/date-time-field.js';
@@ -194,11 +190,7 @@ export function ratePlanBindingTargets(
     .sort((a, b) => a.label.localeCompare(b.label));
   let invoices: RatePlanBindingTargets['invoices'] = [];
   try {
-    const bound = bindOpenItems(
-      normalizeApplicationPackage(
-        source,
-      ) as VersionedNormalizedApplicationPackage,
-    );
+    const bound = bindOpenItems(catalogDefinition(source));
     if (bound.status === 'bound')
       invoices = [...bound.binding.operations.values()]
         .flatMap((binding) => {

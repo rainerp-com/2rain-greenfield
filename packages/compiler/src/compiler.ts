@@ -148,6 +148,7 @@ import {
   FILTERED_AGGREGATE_OPERATION_READER,
   FILTERED_AGGREGATE_QUERY_READER,
   NESTED_AGGREGATE_QUERY_READER,
+  TIME_TOTAL_QUERY_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
   LINE_TOTALS_OPERATION_READER,
@@ -2086,8 +2087,13 @@ function decorateV3ProjectionPlans(
       };
       // ADR-0094: each active get of a totalled record carries its on-read
       // totals; emitted only when declared.
-      const { rollups, derivedTotals, filteredAggregates, nestedAggregates } =
-        lineTotalsOf(packageRevision);
+      const {
+        rollups,
+        derivedTotals,
+        filteredAggregates,
+        nestedAggregates,
+        timeAggregates,
+      } = lineTotalsOf(packageRevision);
       const rollupsOf = (query: (typeof packageRevision.queries)[number]) => {
         const declared = readsRollups(query)
           ? rollups.get(query.sourceEntity.targetId)
@@ -2140,6 +2146,7 @@ function decorateV3ProjectionPlans(
                   derivedTotals.size > 0 ? DERIVED_TOTAL_QUERY_READER : 0,
                   filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
                   nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
+                  timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
                 ),
               },
             }
@@ -2852,6 +2859,7 @@ function verifyCompleteness(
     lineTotalsOf(packageRevision).nestedAggregates
       ? NESTED_AGGREGATE_QUERY_READER
       : 0,
+    lineTotalsOf(packageRevision).timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
     lineTotalsOf(packageRevision).derivedTotals.size > 0
       ? DERIVED_TOTAL_QUERY_READER
       : 0,

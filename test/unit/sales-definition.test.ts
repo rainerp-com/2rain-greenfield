@@ -22,6 +22,26 @@ import {
 } from '../../packages/domain/src/sales/index.js';
 import { evaluateRegisteredOperationPrecondition } from '../../packages/runtime/src/semantic-operation-gateway.js';
 
+import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import {
+  compileApplicationRelease,
+  MODULE_COMPILER_PROFILE,
+  PROJECTION_FAMILY_IDS,
+  physicalNameFor,
+  type StorageTargetPayloadV1,
+} from '../../packages/compiler/src/index.js';
+import {
+  compilerInput,
+  normalizedBytes,
+  projectionPayload,
+} from '../compiler/helpers.js';
+import {
+  fulfillmentBinding,
+  fulfillmentTable,
+  fulfillmentColumn,
+  fulfillmentRelation,
+} from '../../packages/postgres-provider/src/fulfillment.js';
+import { governedStorageTarget } from '../helpers/governed-storage-target.js';
 import { compileRental } from '../helpers/line-totals-fixture.js';
 import {
   servicePricingFixture,
@@ -799,4 +819,290 @@ test('catalog prices require complete and compatible roles on their own document
     r.selectionPolicy.overridePermissionId =
       'northstar.app:permission.price_override';
   }, /declared override permission/u);
+});
+
+function compiledSalesStorage(
+  app: ReturnType<typeof composedApplicationDefinition>,
+  rename: <T>(definition: T) => T,
+) {
+  const policy = rename(
+    readUnboundPermissionAcknowledgementFor(
+      'apps/web/release/app.authored.json',
+      'northstar.app:package.application',
+    ),
+  );
+  const input = compilerInput(normalizedBytes(app));
+  const release = compileApplicationRelease(
+    {
+      ...input,
+      profile: {
+        ...MODULE_COMPILER_PROFILE,
+        languageVersion: input.profile.languageVersion,
+        normalizationProfileVersion: input.profile.normalizationProfileVersion,
+      },
+    },
+    policy,
+  );
+  assert.ok(release.status === 'compiled', JSON.stringify(release.diagnostics));
+  return projectionPayload<StorageTargetPayloadV1>(
+    release,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  );
+}
+
+test('SHIPPING: only an absent shipment family can skip reconciliation', () => {
+  const rename = <T>(definition: T): T =>
+    JSON.parse(
+      JSON.stringify(definition).replaceAll('northstar.app', 'elsewhere.app'),
+    ) as T;
+  const storage = compiledSalesStorage(
+    rename(composedApplicationDefinition()),
+    rename,
+  );
+  for (const local of ['shipment', 'reservation'])
+    assert.ok(
+      storage.entities.some(
+        (entity) => entity.entityId === `elsewhere.app:entity.${local}`,
+      ),
+    );
+  assert.throws(
+    () => fulfillmentBinding(storage),
+    { code: 'INVENTORY_POSTING_STORAGE_INVALID' },
+    'an unsupported shipment family was mistaken for an absent one',
+  );
+  assert.equal(
+    fulfillmentBinding({ ...storage, entities: [], relations: [] }),
+    null,
+  );
+});
+
+// Compile from no active release. The first-party declaration and the
+// acknowledgement still name the same permissions on the same resources,
+// with the two entity IDs changed together. No compiled bytes are patched.
+test('SHIPPING: the compiler binds renamed company-owned order tables with no supplied order', () => {
+  const header = 'northstar.app:entity.custom_dispatch';
+  const lines = 'northstar.app:entity.custom_dispatch_lines';
+  const references = new Map([
+    ['northstar.app:entity.sales_order', header],
+    ['northstar.app:entity.sales_order_line', lines],
+  ]);
+  const rename = <T>(definition: T): T =>
+    JSON.parse(
+      JSON.stringify(definition, (_key, value: unknown) =>
+        typeof value === 'string' ? (references.get(value) ?? value) : value,
+      ),
+    ) as T;
+  const app = rename(composedApplicationDefinition());
+  for (const entity of app.entities as {
+    entityId: string;
+    companyOwnership?: string;
+  }[]) {
+    if (entity.entityId === header || entity.entityId === lines)
+      entity.companyOwnership = 'entityOwned';
+  }
+  const storage = compiledSalesStorage(app, rename);
+  assert.equal(
+    storage.entities.some((e) => references.has(e.entityId)),
+    false,
+  );
+  const binding = fulfillmentBinding(storage);
+  assert.ok(binding);
+  assert.equal(binding.order.entityId, header);
+  assert.equal(binding.orderLine.entityId, lines);
+  for (const table of [binding.order, binding.orderLine])
+    assert.equal(
+      table.physicalTableName,
+      physicalNameFor('table', table.entityId),
+    );
+  const link = storage.relations.find(
+    (r) => r.sourceEntityId === lines && r.targetEntityId === header,
+  )!;
+  assert.equal(
+    fulfillmentRelation(binding, binding.orderLine, 'sales_order_line_order'),
+    link.relationColumn.physicalName,
+  );
+  assert.equal(
+    fulfillmentColumn(binding.orderLine, 'sales_order_line_ordered_quantity'),
+    physicalNameFor(
+      'column',
+      'northstar.app:field.sales_order_line_ordered_quantity',
+    ),
+  );
+});
+
+// Supply a second order and line with different entity/table IDs while keeping
+// the released field and relation contracts. This is a storage-reader fixture,
+// not a claim that Customize can author those new contracts yet.
+async function redirectedOrder() {
+  const target = await governedStorageTarget();
+  const supplied = fulfillmentBinding(target)!;
+  const copy = (source: typeof supplied.order, local: string) => {
+    const entityId = 'northstar.app:entity.' + local;
+    const entity = {
+      ...structuredClone(source),
+      entityId,
+      physicalTableName: physicalNameFor('table', entityId),
+    };
+    target.entities.push(entity);
+    return entity;
+  };
+  const header = copy(supplied.order, 'custom_dispatch');
+  const detail = copy(supplied.orderLine, 'custom_dispatch_lines');
+  const edge = (key: string) =>
+    target.relations.find(
+      (r) => r.relationId === 'northstar.app:relation.' + key,
+    )!;
+  edge('shipment_order').targetEntityId = header.entityId;
+  const parent = edge('sales_order_line_order');
+  parent.sourceEntityId = detail.entityId;
+  parent.targetEntityId = header.entityId;
+  for (const key of [
+    'shipment_line_order_line',
+    'reservation_order_line',
+    'sales_order_shipped_order_line',
+  ])
+    edge(key).targetEntityId = detail.entityId;
+  return { target, supplied, header, detail, edge };
+}
+
+test('SHIPPING: the pinned order links choose both new tables beside the supplied order', async () => {
+  const { target, supplied, header, detail, edge } = await redirectedOrder();
+  const binding = fulfillmentBinding(target)!;
+  assert.equal(
+    binding.order.entityId,
+    header.entityId,
+    'the supplied header shadowed the bound header',
+  );
+  assert.equal(
+    binding.orderLine.entityId,
+    detail.entityId,
+    'the supplied line shadowed the bound line',
+  );
+  assert.equal(
+    fulfillmentTable(binding.order),
+    `north_star_module."${header.physicalTableName}"`,
+  );
+  assert.equal(
+    fulfillmentTable(binding.orderLine),
+    `north_star_module."${detail.physicalTableName}"`,
+  );
+  assert.equal(binding.shipment, supplied.shipment);
+  assert.equal(binding.reservation, supplied.reservation);
+  assert.equal(binding.shipped, supplied.shipped);
+  const parent = edge('sales_order_line_order');
+  target.relations.unshift({
+    ...parent,
+    relationId: 'elsewhere.app:relation.sales_order_line_order',
+    relationColumn: { ...parent.relationColumn, physicalName: 'wrong_order' },
+  });
+  assert.equal(
+    fulfillmentRelation(binding, binding.orderLine, 'sales_order_line_order'),
+    parent.relationColumn.physicalName,
+    'a lookalike relation supplied the physical column',
+  );
+  const unit = detail.columns.find(
+    (c) =>
+      c.canonicalFieldId === 'northstar.app:field.sales_order_line_unit_id',
+  )!;
+  assert.equal(
+    fulfillmentColumn(detail, 'sales_order_line_unit_id'),
+    unit.physicalName,
+  );
+});
+
+test('SHIPPING: a crossed reservation, line parent or shipped quantity is refused', async () => {
+  const { target, supplied, edge } = await redirectedOrder();
+  for (const [key, wrong, reason] of [
+    [
+      'reservation_order_line',
+      supplied.orderLine,
+      'reservation from another order line was admitted',
+    ],
+    [
+      'sales_order_line_order',
+      supplied.order,
+      'line parent from another header was admitted',
+    ],
+    [
+      'sales_order_shipped_order_line',
+      supplied.orderLine,
+      'shipped quantity from another order line was admitted',
+    ],
+  ] as const) {
+    const ref = edge(key);
+    const original = ref.targetEntityId;
+    ref.targetEntityId = wrong.entityId;
+    assert.throws(
+      () => fulfillmentBinding(target),
+      { code: 'INVENTORY_POSTING_STORAGE_INVALID' },
+      reason,
+    );
+    ref.targetEntityId = original;
+  }
+});
+
+test('SHIPPING: roles require unique exact references, scope and independent storage', async () => {
+  const { target, supplied, detail, header, edge } = await redirectedOrder();
+  const reject = (reason: string) =>
+    assert.throws(
+      () => fulfillmentBinding(target),
+      { code: 'INVENTORY_POSTING_STORAGE_INVALID' },
+      reason,
+    );
+  target.entities.push({
+    ...supplied.shipment,
+    entityId: 'elsewhere.app:entity.shipment',
+    physicalTableName: physicalNameFor(
+      'table',
+      'elsewhere.app:entity.shipment',
+    ),
+  });
+  reject('a second shipment family was ignored');
+  target.entities.pop();
+  const parent = edge('sales_order_line_order');
+  target.relations.push({ ...parent });
+  reject('a second exact relation was admitted');
+  target.relations.pop();
+  parent.ownership = 'reference';
+  reject('an optional ownership boundary was admitted');
+  parent.ownership = 'parentScopedChild';
+  target.entities.push({ ...detail });
+  reject('a second exact line entity was admitted');
+  target.entities.pop();
+  const table = detail.physicalTableName;
+  detail.physicalTableName = header.physicalTableName;
+  reject('two roles used the same table');
+  detail.physicalTableName = supplied.orderLine.physicalTableName;
+  reject('a different entity owns the requested physical table');
+  detail.physicalTableName = table;
+  const company = detail.legalEntity!;
+  delete detail.legalEntity;
+  reject('a shared line was admitted');
+  detail.legalEntity = company;
+  const unit = detail.columns.find(
+    (c) =>
+      c.canonicalFieldId === 'northstar.app:field.sales_order_line_unit_id',
+  )!;
+  unit.canonicalFieldId = 'elsewhere.app:field.sales_order_line_unit_id';
+  assert.throws(
+    () => fulfillmentColumn(detail, 'sales_order_line_unit_id'),
+    { code: 'INVENTORY_POSTING_STORAGE_INVALID' },
+    'a foreign field supplied the unit',
+  );
+  target.entities.splice(target.entities.indexOf(header), 1);
+  target.entities.push({
+    ...header,
+    entityId: 'elsewhere.app:entity.custom_dispatch',
+  });
+  reject(
+    'a foreign header or the supplied order silently replaced a missing role',
+  );
+  assert.equal(
+    fulfillmentBinding({
+      ...target,
+      entities: [supplied.order],
+      relations: [],
+    }),
+    null,
+  );
 });

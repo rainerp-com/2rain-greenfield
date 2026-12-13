@@ -40,6 +40,7 @@ import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
+import { CustomizationPatchSchema } from '../../packages/customization/src/index.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { previewPosting } from '../helpers/billing-drafts-world.js';
@@ -97,16 +98,42 @@ test(
             await opened.service.approve(drafted.patchId);
             const activated = await opened.service.activate(drafted.patchId);
             assert.equal(activated.status, 'activated');
+            return drafted.patchId;
           };
           // Tax on a published invoice type would backfill its lines' tax
           // code, so the invoice is created taxed, in one change.
-          // The posting pins the invoice's live shape, so it follows.
+          // The posting target belongs to this change. Check the stored
+          // payload independently of the later reads and actual posting.
           const [posting, tax] = docgenBillPosting();
-          await ship({
+          const patchId = await ship({
             kind: 'changeSet',
-            patches: [...docgenBillTypes().patches, tax],
+            patches: [...docgenBillTypes().patches, tax, posting],
           });
-          await ship(posting);
+          const {
+            rows: [recorded],
+          } = await pool.query<{ payload: Buffer }>(
+            'SELECT payload FROM platform.customization_patches WHERE patch_id = $1',
+            [patchId],
+          );
+          assert.ok(recorded);
+          const stored = CustomizationPatchSchema.parse(
+            JSON.parse(recorded.payload.toString('utf8')),
+          );
+          assert.equal(stored.kind, 'changeSet');
+          const pinned = stored.patches.find(
+            (m) => m.kind === 'declareOpenItemPosting',
+          );
+          assert.ok(pinned?.shape, 'Stored posting has no server pin');
+          assert.equal(pinned.shape.lineEntityId, b.invoiceLines);
+          assert.equal(
+            pinned.shape.lineRoleFieldId,
+            f('invoice_lines_posting_role'),
+          );
+          assert.equal(pinned.shape.side, 'debit');
+          assert.equal(pinned.shape.direction, 'receivable');
+          const forged = await opened.service.draft(stored, 'visualBuilder');
+          assert.equal(forged.status, 'invalid');
+          assert.equal(forged.message, 'The server binds the posting target.');
           // Fix round 1: the tax code comes from the work order's header.
           const declared = billWorkOrder();
           const target = declared.target as Record<string, unknown>;

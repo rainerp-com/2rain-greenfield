@@ -1,0 +1,5 @@
+{
+  "payables": "northstar.purchasing:capability.payables",
+  "commercial": "northstar.sales:capability.commercial",
+  "valuation": "northstar.inventory:capability.valuation"
+}

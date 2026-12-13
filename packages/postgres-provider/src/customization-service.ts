@@ -45,6 +45,7 @@ import {
   CUSTOMIZATION_PATCH_VERSION,
   parseCustomizationPatch,
   preparePatchForRecording,
+  pinCompiledPostings,
   authoredBindingIdsProblem,
   authoredLineStockIdsProblem,
   authoredLineFillIdsProblem,
@@ -2158,14 +2159,14 @@ export class PostgresCustomizationService {
     }
     await this.#assertCurrentBase(context, active);
     const reproduced = await this.#reproduce(context, active);
-    const patch = preparePatchForRecording(
+    const provisional = preparePatchForRecording(
       parsed.patch,
       parseNormalizedApplicationPackageJson(
         reproduced.candidate.normalizedDefinitionBytes,
       ),
     );
     const compiled = await this.#compile(
-      [...(await this.#readPatches(context, active.chain)), patch],
+      [...(await this.#readPatches(context, active.chain)), provisional],
       await this.#loadRelease(context, active.baseReleaseId),
       reproduced.candidate,
       active.chain.length,
@@ -2182,6 +2183,17 @@ export class PostgresCustomizationService {
     const { steps } = compiled;
     const step = steps.at(-1)!;
     const candidate = parseSerializedRelease(step.release);
+    const normalized = parseNormalizedApplicationPackageJson(
+      candidate.normalizedDefinitionBytes,
+    );
+    const patch = pinCompiledPostings(provisional, normalized);
+    if (!patch)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_POSTING_CONFLICT',
+        message:
+          'The posting target is missing or changed. Review the document and its posting together.',
+      };
     const reports = publishedReports(candidate, patch);
     if (reports.length) {
       const transition = projectionBinding(
@@ -2207,9 +2219,6 @@ export class PostgresCustomizationService {
     }
     const payload = new TextEncoder().encode(canonicalize(patch));
     const payloadDigest = createHash('sha256').update(payload).digest('hex');
-    const normalized = parseNormalizedApplicationPackageJson(
-      candidate.normalizedDefinitionBytes,
-    );
     const firstParty = parseNormalizedApplicationPackageJson(
       this.#tip.normalizedDefinitionBytes,
     );

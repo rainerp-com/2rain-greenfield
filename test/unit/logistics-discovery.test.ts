@@ -16,9 +16,9 @@
  * only in this test and no product path takes it.
  *
  * `LOGI_DUMP=<file>` appends each step's outcome and compile text to a file
- * and skips the assertions (for isolating a step); unset in CI. Cross-check
- * done once by hand: L40b and L40c compiled in the isolated worker gave the
- * same refusal text as `compileInProcess` (the worker took about 75 s a probe).
+ * and skips the assertions (for isolating a step); unset in CI. The original
+ * isolated-worker refusal at L40b and L40c predates FAB-GAPS-3-S1. These
+ * totals now compile in process at this point in the scenario, before L13.
  *
  * This is a RECORD, not a feature test. An accepted step is asserted accepted;
  * a step the platform cannot author is asserted refused with its CURRENT text,
@@ -436,7 +436,7 @@ const STEPS: readonly Step[] = [
       return { kind: 'changeSet', patches: [resource, slot] };
     } },
 
-  { id: 'L25b control, right after the trip books its truck, trailer and driver: the same total of shipment weights', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'A total cannot count records the server writes itself (postings, receipts, settlements, open items): it could not hold their line maximum.',
+  { id: 'L25b control, right after the trip books its truck, trailer and driver: the same total of shipment weights', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'compiled',
     build: () => total('trip', { kind: 'total', label: 'Shipments weight', relationId: rel('shipment_trip'), operator: 'sum', aggregandFieldId: fld('shipment_weight_kg') }) },
   { id: 'L27 truck marked Down / In shop cannot be booked (declareResourceBlock on a scheduled role)', kind: 'declareResourceBlock', drafter: true, expect: 'accepted', text: '',
     build: (a) => draftResourceBlock(customizationTargets(a as never).bookingRules!, { kind: 'declareResourceBlock', resourceBlock: { action: 'declare', resourceEntity: ent('truck'), fieldId: fld('truck_status'), values: [`${NS}:option.custom_truck_status_down`, `${NS}:option.custom_truck_status_in_shop`] } }) },
@@ -493,11 +493,13 @@ const STEPS: readonly Step[] = [
     text: 'This version does not support patch kind "proposeRoute".',
     build: () => ({ kind: 'proposeRoute', entity: ent('trip') }) },
   // ---- 5. Load, capacity, totals ------------------------------------------
-  { id: 'L40 trip total weight = sum of its shipments weight (total over the shipments that link to the trip)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'A total cannot count records the server writes itself (postings, receipts, settlements, open items): it could not hold their line maximum.',
+  // Probe totals before binding rates. Keeping the shipment weight or Pieces total
+  // blocks L13 with the server-written restriction when it drafts invoice charges.
+  { id: 'L40 trip total weight = sum of its shipments weight (total over the shipments that link to the trip)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'compiled',
     build: () => total('trip', { kind: 'total', label: 'Shipments weight', relationId: rel('shipment_trip'), operator: 'sum', aggregandFieldId: fld('shipment_weight_kg') }) },
-  { id: 'L40b pieces weight total = sum of the first line table (Pieces)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false,
+  { id: 'L40b pieces weight total = sum of the first line table (Pieces)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'compiled',
     build: () => total('shipment', { kind: 'total', label: 'Pieces weight', relationId: rel('shipment_lines_parent'), operator: 'sum', aggregandFieldId: fld('shipment_lines_weight_kg') }) },
-  { id: 'L40c stops count on the trip (count of the records that link to the trip)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'A total cannot count records the server writes itself (postings, receipts, settlements, open items): it could not hold their line maximum.',
+  { id: 'L40c stops count on the trip (count of the records that link to the trip)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'compiled',
     build: () => total('trip', { kind: 'total', label: 'Stops', relationId: rel('stop_trip'), operator: 'count' }) },
   { id: 'L41 load must not exceed the truck capacity (trip load compared with the truck max through the truck link)', kind: 'addValidation', drafter: false, registered: true, expect: 'accepted', text: '',
     build: () => guard('trip_load_limit', 'trip', ['custom_trip_create', 'custom_trip_update'], [fld('trip_load_kg')], 'Over the truck capacity.', { schemaVersion: V, kind: 'comparison', operator: 'lessThanOrEqual', left: fieldOperand(fld('trip_load_kg')), right: { schemaVersion: V, kind: 'path', relationIds: [rel('trip_truck')], fieldId: fld('truck_max_load_kg') } }) },
@@ -505,7 +507,7 @@ const STEPS: readonly Step[] = [
     build: () => total('shipment', { kind: 'derived', fieldId: fld('shipment_linehaul'), expression: op('multiply', f(fld('shipment_miles')), f(fld('shipment_rate_per_mile'))) }) },
   { id: 'L42b fuel surcharge = linehaul x fuel percent (derived over a derived value)', kind: 'addDerivedValue (derived)', drafter: true, expect: 'accepted', text: '',
     build: () => total('shipment', { kind: 'derived', fieldId: fld('shipment_fuel_charge'), expression: op('multiply', f(fld('shipment_linehaul')), f(fld('shipment_fuel_percent'))) }) },
-  { id: 'L42c accessorials total = sum of the Accessorials lines amounts (a total over the second line table)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'A total cannot count records the server writes itself (postings, receipts, settlements, open items): it could not hold their line maximum.',
+  { id: 'L42c accessorials total = sum of the Accessorials lines amounts (a total over the second line table)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'The currency field this value reads must be declared create-only and required.',
     build: () => total('shipment', { kind: 'total', label: 'Accessorials total', relationId: rel('shipment_accessorials_parent'), operator: 'sum', aggregandFieldId: fld('shipment_accessorials_amount') }) },
   { id: 'L42d shipment total = linehaul + fuel charge (a derived total over two derived values)', kind: 'addDerivedValue (derivedTotal)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'A derived total reads a total or another derived total; a value of stored fields alone is a derived value.',
     build: () => total('shipment', { kind: 'derivedTotal', label: 'Shipment total', scale: 2, expression: op('add', f(fld('shipment_linehaul')), f(fld('shipment_fuel_charge'))) }) },
@@ -552,7 +554,7 @@ const STEPS: readonly Step[] = [
   { id: 'L52 hours of service: a driver total of drive hours over the trips of the last 7 days (total on the built-in party, windowed on the trip start date-time)', kind: 'addDerivedValue (total with window)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'CANON_DATE_TIME_CONSUMER_UNSUPPORTED',
     build: () => total('party', { kind: 'total', label: 'Drive hours 7 days', relationId: rel('trip_driver'), operator: 'sum', aggregandFieldId: fld('trip_drive_hours'), window: { fieldId: fld('trip_start'), from: { fieldId: fld('trip_start'), shift: { unit: 'days', amount: -7 } } } }) },
   // ---- 8. Truck maintenance -------------------------------------------------
-  { id: 'L52b control: the same driver total with no window (all trips of the driver)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'A total cannot count records the server writes itself (postings, receipts, settlements, open items): it could not hold their line maximum.',
+  { id: 'L52b control: the same driver total with no window (all trips of the driver)', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', keep: false, compile: 'A record and the lines it totals have the same company ownership.',
     build: () => total('party', { kind: 'total', label: 'Drive hours all trips', relationId: rel('trip_driver'), operator: 'sum', aggregandFieldId: fld('trip_drive_hours') }) },
   { id: 'L53 maintenance plan and shop order record types linked to the truck', kind: 'addRecordType + addLink + addLineTable', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'changeSet', patches: [

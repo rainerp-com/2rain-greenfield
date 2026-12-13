@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import type { Page, Response } from '@playwright/test';
+import type { BrowserStaffFixture } from './staff-browser-fixture.js';
+import { parseServerTiming } from '../../packages/postgres-provider/src/request-work-meter.js';
+
+type PreviewFixture = Pick<
+  BrowserStaffFixture,
+  'realm' | 'pool' | 'locationId'
+>;
+
+export function previewPaths(f: PreviewFixture) {
+  const location = (surface: string) =>
+    '/?' +
+    new URLSearchParams({
+      surface: 'northstar.app:surface.' + surface,
+      record: f.locationId,
+    });
+  return {
+    record: location('location_detail'),
+    builder: location('location_detail_preview'),
+  };
+}
+
+// An author grant is distinct from having an owner account or a readable record.
+export async function grantPreview(
+  f: PreviewFixture,
+  company: string | null = null,
+) {
+  const { pool, realm: r } = f;
+  const ids = [r.tenantId, r.environmentId, randomUUID()];
+  await pool.query(
+    "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'preview-author')",
+    ids,
+  );
+  const membership = await pool.query(
+    `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,role_id,membership_id,principal_id,legal_entity_id)
+      SELECT tenant_id,environment_id,$3,gen_random_uuid(),principal_id,$4
+      FROM platform.staff_accounts WHERE tenant_id=$1 AND environment_id=$2 AND display_name='Pilot owner'`,
+    [...ids, company],
+  );
+  assert.equal(membership.rowCount, 1);
+  await pool.query(
+    `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+      VALUES($1,$2,$3,'northstar.runtime:permission.customize_author','northstar.runtime:customization.application')`,
+    ids,
+  );
+  return {
+    widen: () =>
+      pool.query(
+        'UPDATE platform.current_policy_memberships SET legal_entity_id=NULL WHERE tenant_id=$1 AND environment_id=$2 AND role_id=$3',
+        ids,
+      ),
+    retireMembership: () =>
+      pool.query(
+        'UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND role_id=$3',
+        ids,
+      ),
+    revoke: () =>
+      pool.query(
+        'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE tenant_id=$1 AND environment_id=$2 AND role_id=$3',
+        ids,
+      ),
+  };
+}
+
+export async function previewJourney(page: Page, f: PreviewFixture) {
+  const { record } = previewPaths(f);
+  const open = () => page.goto(f.realm.erpOrigin + record);
+  const customize = page.getByRole('link', { name: 'Customize', exact: true });
+  const due = async () => {
+    await f.pool.query(
+      "UPDATE platform.staff_sessions SET authenticated_at=now()-interval '3 minutes',last_activity=now()-interval '2 minutes',absolute_deadline=now()+interval '1 hour'",
+    );
+  };
+  const budget = async (res: Response | null, method: string) => {
+    assert.equal(res?.status(), 200, method + ' staff preview response');
+    assert.equal(res!.request().method(), method);
+    assert.equal(
+      (
+        await f.pool.query(
+          "SELECT FROM platform.staff_sessions WHERE last_activity>now()-interval '1 minute' AND application_digest IS NOT NULL",
+        )
+      ).rowCount,
+      1,
+      'due activity refresh was skipped',
+    );
+    const timing = parseServerTiming(res!.headers()['server-timing'] ?? null);
+    assert.ok(
+      timing && timing.transactions <= 3 && timing.statements <= 40,
+      method + ' ' + JSON.stringify(timing),
+    );
+    process.stdout.write(
+      'Staff preview ' + method + ' ' + JSON.stringify(timing) + '\n',
+    );
+    return res!.headers()['x-test-instance'];
+  };
+
+  assert.equal((await open())?.status(), 200);
+  assert.equal(
+    await page.locator('a[href*="location_detail_preview"]').count(),
+    0,
+  );
+  const grant = await grantPreview(f);
+  await open();
+  await page.locator('summary[aria-label="More record actions"]').click();
+  await due();
+  const opening = page.waitForResponse(
+    (res) =>
+      res.request().isNavigationRequest() &&
+      res.url().includes('location_detail_preview'),
+  );
+  await customize.click();
+  const get = await budget(await opening, 'GET');
+  const builder = page.url();
+  assert.ok(builder.includes('location_detail_preview'));
+  assert.ok(
+    await page
+      .getByText('Preview only. Nothing is saved or published.')
+      .isVisible(),
+  );
+  assert.ok(
+    await page
+      .locator('.builder-selection')
+      .getByText('North depot')
+      .isVisible(),
+  );
+  const field = page.getByLabel('Field name', { exact: true });
+  await field.fill('Dock instructions');
+  await due();
+  const posted = page.waitForResponse(
+    (res) => res.url() === builder && res.request().method() === 'POST',
+  );
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  const response = await posted;
+  assert.equal(
+    await response.request().headerValue('origin'),
+    f.realm.erpOrigin,
+  );
+  const post = await budget(response, 'POST');
+  assert.deepEqual(new Set([get, post]), new Set(['0', '1']));
+  const output = page.locator('.preview-field dt');
+  await output.filter({ hasText: 'Dock instructions' }).waitFor();
+  assert.match(
+    await page.locator('.builder-diff').innerText(),
+    /Add Dock instructions as optional text/u,
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await output.isVisible());
+  assert.ok(await field.isHidden());
+  assert.ok(
+    await page
+      .getByText('Open Customize on a larger screen to edit the field.')
+      .isVisible(),
+  );
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole('link', { name: 'Back to record' }).click();
+  await page.waitForURL(
+    (url) =>
+      url.searchParams.get('surface') ===
+        'northstar.app:surface.location_detail' &&
+      url.searchParams.get('record') === f.locationId,
+  );
+  assert.equal(await page.getByText('Dock instructions').count(), 0);
+  await grant.revoke();
+  assert.equal((await page.goto(builder))?.status(), 404);
+  assert.equal(await field.count(), 0);
+  await grant.retireMembership();
+}

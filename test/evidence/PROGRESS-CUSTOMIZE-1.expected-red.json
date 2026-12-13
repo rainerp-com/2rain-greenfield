@@ -1,0 +1,204 @@
+{
+  "version": 1,
+  "packet": "PROGRESS-CUSTOMIZE-1",
+  "entries": [
+    {
+      "name": "progress-choice-returns",
+      "claim": "The cap subtracts the return measure.",
+      "file": "packages/customization/src/apply/progress.ts",
+      "original": "...(minus && { reduceLinkIds: [minus.id] }),",
+      "replacement": "...{},",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"],
+        "namePattern": "owner line progress compiles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "owner line progress compiles quantity, returns and later corrections from two change sets",
+          "expected": "returned units would still be billable"
+        }
+      ]
+    },
+    {
+      "name": "progress-choice-reduce",
+      "claim": "A correction gives quantity back to its measure.",
+      "file": "packages/customization/src/apply/progress.ts",
+      "original": "...(cap.kind === 'reduce' && { kind: 'reduce' }),",
+      "replacement": "...{},",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"],
+        "namePattern": "owner line progress compiles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "owner line progress compiles quantity, returns and later corrections from two change sets",
+          "expected": "a correction consumed more units"
+        }
+      ]
+    },
+    {
+      "name": "progress-choice-read",
+      "claim": "The reader needs the later correction types.",
+      "file": "packages/customization/src/apply/progress.ts",
+      "original": "[header]: queryRef(header),",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"],
+        "namePattern": "owner line progress compiles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "owner line progress compiles quantity, returns and later corrections from two change sets",
+          "expected": "a contributing type was missing from the remaining reader"
+        }
+      ]
+    },
+    {
+      "name": "progress-choice-guard",
+      "claim": "Archiving is guarded by the initial state.",
+      "file": "packages/customization/src/apply/progress.ts",
+      "original": "'archiveRecordEffect',",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"],
+        "namePattern": "owner line progress compiles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "owner line progress compiles quantity, returns and later corrections from two change sets",
+          "expected": "an issued record could be archived"
+        }
+      ]
+    },
+    {
+      "name": "progress-choice-preview",
+      "claim": "The approver sees the subtraction.",
+      "file": "packages/customization/src/render.ts",
+      "original": "' minus ' + contributor(cap.reduceLinkIds as unknown[])",
+      "replacement": "''",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"],
+        "namePattern": "owner line progress compiles"
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "owner line progress compiles quantity, returns and later corrections from two change sets",
+          "expected": "missing return deduction from owner preview"
+        }
+      ]
+    },
+    {
+      "name": "progress-choice-preview-source",
+      "claim": "The owner approves the precise source relation.",
+      "file": "packages/customization/src/render.ts",
+      "original": "progressLabel(String(link.sourceRelation))",
+      "replacement": "'a linked line'",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"],
+        "namePattern": "owner line progress approval"
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "owner line progress approval identifies the source link, both line tables and the source unit",
+          "expected": "a different progress link had the same approval"
+        }
+      ]
+    },
+    {
+      "name": "progress-choice-preview-unit",
+      "claim": "The approval states which source unit must match.",
+      "file": "packages/customization/src/render.ts",
+      "original": "fieldLabel(to, String(measure.unitField))",
+      "replacement": "'Unit'",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"],
+        "namePattern": "owner line progress approval"
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "owner line progress approval identifies the source link, both line tables and the source unit",
+          "expected": "a different source unit had the same approval"
+        }
+      ]
+    },
+    {
+      "name": "progress-choice-preview-tables",
+      "claim": "The approval names the counted and source line tables.",
+      "file": "packages/customization/src/render.ts",
+      "original": "entityLabel(to, String(link.targetLineType))",
+      "replacement": "'Rows'",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"],
+        "namePattern": "owner line progress approval"
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "owner line progress approval identifies the source link, both line tables and the source unit",
+          "expected": "approval omitted a line table"
+        }
+      ]
+    },
+    {
+      "name": "progress-choice-action",
+      "claim": "An undeclared action with the same generated slug cannot change line progress.",
+      "file": "packages/customization/src/apply/progress.ts",
+      "original": "label.normalize('NFC').trim().replace(/\\s+/gu, ' ')",
+      "replacement": "label.replace(/[^a-z]/gu, '')",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"],
+        "namePattern": "owner line progress names"
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "owner line progress names the actual actions even when two labels have the same slug",
+          "expected": "an undeclared action changed line progress"
+        }
+      ]
+    },
+    {
+      "name": "progress-choice-preview-cap",
+      "claim": "An earlier measure and a source field with the same label require distinct approvals.",
+      "file": "packages/customization/src/render.ts",
+      "original": "'the source field ' +",
+      "replacement": "'the net quantity from ' +",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"],
+        "namePattern": "owner line progress distinguishes"
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "owner line progress distinguishes a stored field and a record type with the same name",
+          "expected": "a stored quantity and a counted type had the same approval"
+        }
+      ]
+    },
+    {
+      "name": "progress-choice-preview-quotes",
+      "claim": "One contributor name containing embedded quotes is distinct from a subtraction.",
+      "file": "packages/customization/src/render.ts",
+      "original": "label.replace(/[“”]/gu, '$&$&')",
+      "replacement": "label",
+      "test": {
+        "files": ["test/unit/progress-chain.test.ts"],
+        "namePattern": "owner line progress keeps quoted"
+      },
+      "kills": [
+        {
+          "file": "test/unit/progress-chain.test.ts",
+          "name": "owner line progress keeps quoted contributor names distinct from subtraction",
+          "expected": "one contributor had the same approval as a subtraction"
+        }
+      ]
+    }
+  ]
+}
