@@ -1,23 +1,23 @@
 # Can an owner build the ERP from reusable blocks?
 
-**12 December 2026 · Engineering snapshot** · [Main at a1197d507](https://github.com/rainerp-com/2rain-greenfield/tree/a1197d50723299e833efb131ae537148397f2ec0) · [Candidate 3fdb554e1](https://github.com/rainerp-com/2rain-greenfield/tree/3fdb554e11b3b619ca35293d5f838886bcd65336) · [Full test run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49055672147)
+**12 December 2026 · Engineering snapshot** · [Main at 554f37e60](https://github.com/rainerp-com/2rain-greenfield/tree/554f37e60b3df57eb391c331b9f66d48cde1fb27) · [Merged changes](https://github.com/rainerp-com/2rain-greenfield/pull/282) · [Queue checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49061762902)
 
 **Next milestone — a signed-in owner builds an order and moves stock from it.** Both supplied order types work. Neither has been recreated end to end through Customize.
 
 | Where it stands | What changed | What still needs engineering |
 |---|---|---|
 | **Merged** | [Accounting reversals and delegated permissions](https://github.com/rainerp-com/2rain-greenfield/pull/278), then [document generation, material planning and reporting](https://github.com/rainerp-com/2rain-greenfield/pull/277). A custom request can generate a standard purchase order. | Let the owner define the order that receives goods. |
-| **Purchase candidate** | The receiving engine finds the order, lines and received totals through declared relationships. | Let each receiving action select its own fields, states, permissions and posting rules. Preserve the selection on retry. |
-| **Sales candidate** | Tests resolve renamed orders and lines through shipment links, even alongside the supplied records. | Configure a second shipping action, reserve and ship from it and reconcile its postings. |
-| **Signed-in builder candidate** | Authorized staff can preview a field on Location without changing stored data. | Create, approve, publish and roll back a linked order from an empty workspace. |
+| **Purchase links on main** | The receiving engine finds the order, lines and received totals through declared relationships. | Let each receiving action select its own fields, states, permissions and posting rules. Preserve the selection on retry. |
+| **Sales links on main** | Tests resolve renamed orders and lines through shipment links, even alongside the supplied records. | Configure a second shipping action, reserve and ship from it and reconcile its postings. |
+| **Signed-in preview on main** | Authorized staff can preview a field on Location without changing stored data. | Create, approve, publish and roll back a linked order from an empty workspace. |
 
 **What passed since the last update**
 
-- **Integration.** [TRAIN-11](https://github.com/rainerp-com/2rain-greenfield/pull/282) passed its [pull request checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49059023051) and entered the [merge queue](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49061762902). The pricing browser test and the approval test both passed.
-- **Buying and selling.** [One shared action lookup](https://github.com/rainerp-com/2rain-greenfield/blob/codex/order-actions-1-evidence/docs/execution/packets/ORDER-ACTIONS-1.md) now carries the authorized action through execution for six purchase actions and five sales actions. All 82 focused tests passed, including tests with two sets of names. The [replay check](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49062056911) passed. The installed engines still get their action list from code. The next step is to read it from each published configuration.
+- **Merged.** [TRAIN-11](https://github.com/rainerp-com/2rain-greenfield/pull/282) added reusable pricing, line billing, quantity limits, time totals and schedule recovery. The signed-in Builder can preview an optional text field on Location.
+- **Buying and selling in testing.** [One shared action lookup](packets/ORDER-ACTIONS-1.md) carries the authorized action through execution for six purchase actions and five sales actions. [Branch tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49062053365) passed. On the combined version, 93 definition and coverage checks and four database checks passed. Two simultaneous reservations produced one winner, and shipment reconciliation detected an incorrect quantity. The installed engines still get their action list from code. The next step is to read it from each published configuration.
 - **Signed-in drafts.** [Author access on retry](https://github.com/rainerp-com/2rain-greenfield/pull/283) passed [full branch tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49059749588). The [preview handoff](https://github.com/rainerp-com/2rain-greenfield/blob/codex/builder-draft-2-evidence/docs/execution/packets/BUILDER-DRAFT-2.md) rejects an old release even after a rollback to the same version. All 19 database checks passed locally with both changes together. Saving from the staff screen still needs to be connected to this service.
 
-These are test results on candidate branches. The count below changes when a signed-in owner can complete the workflow from a blank workspace.
+The count below changes when a signed-in owner can complete the workflow from a blank workspace.
 
 | Connected demonstration | Owner-built buy and sell cycles | Shared engineering priorities |
 |---|---|---|

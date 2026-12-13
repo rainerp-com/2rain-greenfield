@@ -1,6 +1,6 @@
 # ORDER-ACTIONS-1 — Carry the exact authorized action through purchase and sales execution
 
-Status: Focused tests complete. Full integration pending.
+Status: Branch CI passed at 527ed883e. PR and queue checks pending.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49062053365
 
 ## Claims
@@ -24,7 +24,7 @@ CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49062
 
 ## Gates
 
-- 62 order definition tests and 20 reachability tests passed. Type checks, lint and control validation passed. Astra confirmed the eleven action mappings and replay behavior at 527ed883e. The combined release still needs queue checks.
+- 62 order definition tests and 20 reachability tests passed. Type checks, lint and control validation passed. Astra confirmed the eleven action mappings and replay behavior at 527ed883e. After joining TRAIN-11, [16036d5f9](https://github.com/rainerp-com/2rain-greenfield/tree/16036d5f92bcb834371f636538b290076fabad57) passed all 93 definition and reachability tests plus four PostgreSQL fulfillment and reconciliation checks. The PR and merge queue must still pass.
 
 ## Test it yourself
 
