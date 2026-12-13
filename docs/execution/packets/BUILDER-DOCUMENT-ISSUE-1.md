@@ -1,6 +1,6 @@
 # BUILDER-DOCUMENT-ISSUE-1 — Confirm stock against an owner-designed document
 
-Status: Focused checks passed. Integrated checks pending.
+Status: Full checks passed. Awaiting integration.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49148476954
 
 ## Claims

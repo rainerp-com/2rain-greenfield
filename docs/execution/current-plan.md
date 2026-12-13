@@ -37,8 +37,9 @@ The [confirmed issue](packets/BUILDER-DOCUMENT-ISSUE-1.md) reduced 20 to 3 and m
 two posted movements in the staff test. The [cost choice](packets/BUILDER-STOCK-VALUATION-1.md)
 passed signed-in publication and confirmed an issue after recovering the previous release.
 The [planning candidate](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49150062668)
-published two independent open-line plans. Check their quantities in the signed-in stock list,
-then connect owner-defined supply and demand to commercial actions.
+published two independent open-line plans. The [staff stock list](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49151057783)
+showed 10 on order and 6 committed, projecting 4 units. Cancelling demand and closing supply
+returned the projection to zero. Next, connect owner-defined supply and demand to commercial actions.
 The restricted pilot writer, signed rollback and both commercial cycles remain open.
 
 **[Owner dashboard](owner-dashboard.md) · December 13.** A fresh local demo activated six

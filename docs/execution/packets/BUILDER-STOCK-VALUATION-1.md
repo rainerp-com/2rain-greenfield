@@ -1,6 +1,6 @@
 # BUILDER-STOCK-VALUATION-1 — Choose moving average cost on a stock action
 
-Status: Focused checks passed. Integrated checks pending.
+Status: Full checks passed. Awaiting integration.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49148476954
 
 ## Claims
