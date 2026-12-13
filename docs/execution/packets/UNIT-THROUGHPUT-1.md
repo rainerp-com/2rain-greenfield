@@ -1,7 +1,7 @@
 # UNIT-THROUGHPUT-1 — Run the two long walkthroughs alongside the core unit suite
 
 Status: Both hosted jobs passed their first timed run. Full integration checks pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49080168948
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49081819937
 
 ## Claims
 
@@ -26,6 +26,8 @@ Astra accepted b2fab1458. The focused architecture checks passed across runs. On
 ## Test it yourself
 
 Run `pnpm test:unit` for the local aggregate. In hosted CI inspect Unit tests, Unit walkthroughs and the executed-file gate.
+
+The original all-refs scan reported one historical synthetic UUID. The rerun includes the same exact fingerprint from c150bb57e that passed on the two related integration branches.
 
 ## Filed
 
