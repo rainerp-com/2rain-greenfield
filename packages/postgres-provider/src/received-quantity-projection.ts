@@ -4,6 +4,7 @@ import type { TrustedRequestContext } from '@north-star/runtime';
 import {
   receiptBinding,
   receiptColumn,
+  receiptLineColumn,
   receiptDecimal,
   receiptError,
   receiptOption,
@@ -66,9 +67,9 @@ export async function receivedFacts(
     o = binding.orderLine;
   const rows = await client.query(
     `SELECT m.record_id AS movement_id,m.${q(m.legalEntity!.column)} AS legal_entity_id,
-    l.record_id AS receipt_line_id,l.${q(receiptColumn(l, 'goods_receipt_line_quantity'))}::text AS line_quantity,
-    l.${q(receiptColumn(l, 'goods_receipt_line_unit_id'))} AS line_unit,
-    l.${q(receiptColumn(l, 'goods_receipt_line_item_id'))} AS line_item,
+    l.record_id AS receipt_line_id,l.${q(receiptLineColumn(binding, 'quantity'))}::text AS line_quantity,
+    l.${q(receiptLineColumn(binding, 'unit_id'))} AS line_unit,
+    l.${q(receiptLineColumn(binding, 'item_id'))} AS line_item,
     m.${q(receiptColumn(m, 'inventory_movement_item_id'))} AS movement_item,
     m.${q(receiptColumn(m, 'inventory_movement_posting_role'))} AS posting_role,
     r.${q(receiptColumn(r, 'goods_receipt_kind'))} AS receipt_kind,
@@ -196,9 +197,9 @@ async function reconstructedReceivedFacts(
         AND m.archived_at IS NULL
         AND r.${q(receiptColumn(r, 'goods_receipt_state'))}=$4
         AND r.${q(receiptRelation(binding, r, 'goods_receipt_order'))}=o.${q(receiptRelation(binding, o, 'purchase_order_line_order'))}
-        AND l.${q(receiptColumn(l, 'goods_receipt_line_item_id'))}::text=m.${q(receiptColumn(m, 'inventory_movement_item_id'))}::text
-        AND l.${q(receiptColumn(l, 'goods_receipt_line_unit_id'))}=m.${q(receiptColumn(m, 'inventory_movement_unit_id'))}
-        AND l.${q(receiptColumn(l, 'goods_receipt_line_quantity'))}=m.${q(receiptColumn(m, 'inventory_movement_quantity_delta'))}
+        AND l.${q(receiptLineColumn(binding, 'item_id'))}::text=m.${q(receiptColumn(m, 'inventory_movement_item_id'))}::text
+        AND l.${q(receiptLineColumn(binding, 'unit_id'))}=m.${q(receiptColumn(m, 'inventory_movement_unit_id'))}
+        AND l.${q(receiptLineColumn(binding, 'quantity'))}=m.${q(receiptColumn(m, 'inventory_movement_quantity_delta'))}
         AND m.${q(receiptColumn(m, 'inventory_movement_posting_role'))}=$5
       GROUP BY 1,2
       ORDER BY 1,2`,
