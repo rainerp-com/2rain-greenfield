@@ -91,6 +91,24 @@
           "expected": "saved a header link after its read grant changed"
         }
       ]
+    },
+    {
+      "name": "header-link-location",
+      "claim": "The reviewed parent is the only eligible stock location.",
+      "file": "packages/customization/src/linked-document-draft.ts",
+      "original": "location[0]?.id !== parentLink ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/customization.test.ts"],
+        "namePattern": "an additional header link cannot silently become the stock location"
+      },
+      "kills": [
+        {
+          "file": "test/unit/customization.test.ts",
+          "name": "an additional header link cannot silently become the stock location",
+          "expected": "an extra Location replaced the reviewed parent"
+        }
+      ]
     }
   ]
 }

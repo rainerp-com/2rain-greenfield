@@ -4503,3 +4503,54 @@ test('a signed-in document keeps a second required header link apart from its st
     'ambiguous stock location reached review',
   );
 });
+
+test('an additional header link cannot silently become the stock location', () => {
+  const surfaces = authored.surfaces as Record<string, unknown>[];
+  const partyBuilder = {
+    ...authored,
+    surfaces: [
+      ...surfaces,
+      ...['location_detail', 'location_detail_preview'].map((id) => {
+        const original = surfaces.find(
+          (s) => s.surfaceId === 'northstar.app:surface.' + id,
+        )!;
+        return {
+          ...original,
+          surfaceId: 'northstar.app:surface.partner_' + id,
+          dataSource: {
+            ...(original.dataSource as object),
+            targetId: 'northstar.app:query.party_get',
+          },
+          module: {
+            ...(original.module as object),
+            targetId: 'northstar.app:module.party',
+          },
+        };
+      }),
+    ],
+  };
+  const make = (stock?: true | 'withCost') =>
+    draftLinkedDocument(
+      partyBuilder,
+      'northstar.app:entity.party',
+      'Request',
+      'number',
+      {
+        linesLabel: 'Entries',
+        valueLabel: 'Units',
+        headerReference: {
+          target: 'northstar.app:entity.location',
+          label: 'Warehouse',
+        },
+        reference: { target: 'northstar.app:entity.item', label: 'Material' },
+        ...(stock && { stock }),
+      },
+    );
+  assert.ok(make(), 'expected a linked document for this parent');
+  for (const method of [true, 'withCost'] as const)
+    assert.equal(
+      make(method),
+      null,
+      'an extra Location replaced the reviewed parent',
+    );
+});

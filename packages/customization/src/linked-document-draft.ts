@@ -334,6 +334,10 @@ export function linkedDocumentStock(
   );
   const selected = candidates[0];
   const location = selected?.locations.filter((l) => l.on === 'header');
+  // Both signed forms name the contextual parent as the stock location.
+  // A second header reference must never silently supply that role.
+  const parentLink =
+    link.entity.replace(':entity.', ':relation.') + '_' + slug(link.label);
   const fieldId =
     reference.entity.replace(':entity.', ':field.') +
     '_' +
@@ -343,6 +347,7 @@ export function linkedDocumentStock(
     candidates.length !== 1 ||
     selected.items.length !== 1 ||
     location?.length !== 1 ||
+    location[0]?.id !== parentLink ||
     !selected.quantities.some((q) => q.id === fieldId)
   )
     return null;
