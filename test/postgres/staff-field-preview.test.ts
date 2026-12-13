@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { request } from 'node:https';
 import test from 'node:test';
-import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
+import {
+  staffRequestEntry,
+  recordStaffCustomizationProposal,
+  withTrustedRequestTransaction,
+} from '../../packages/postgres-provider/src/request-context.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { csrf, digest, secret } from '../../apps/api/src/staff-protocol.js';
 import {
@@ -644,6 +648,92 @@ test('staff save records exactly the reviewed field once across hosts without pu
         pending,
         'an alias changed the submitted decision',
       );
+      // Force a real interruption after committed storage preparation. The
+      // final transaction rolls back its receipt and preparation together.
+      const next = await review.draft(
+        {
+          ...savedPatch.rows[0]!.payload,
+          field: { type: 'text', label: 'Second delivery note' },
+        },
+        actor,
+        base,
+      );
+      assert.equal(next.status, 'drafted');
+      const submitNext = () => review.prepare(next.patchId, actor, base);
+      const beforeCut = await snapshot(f);
+      await pool.query(`
+        CREATE FUNCTION north_star_internal.stop_test_review() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN RAISE EXCEPTION 'test cut after storage'; END $$;
+        CREATE TRIGGER stop_test_review BEFORE INSERT ON platform.release_activation_preparations
+          FOR EACH ROW EXECUTE FUNCTION north_star_internal.stop_test_review()`);
+      try {
+        await assert.rejects(submitNext(), /test cut after storage/);
+      } finally {
+        await pool.query(
+          'DROP TRIGGER stop_test_review ON platform.release_activation_preparations',
+        );
+      }
+      const cut = await snapshot(f);
+      const generations = 'north_star_internal.module_storage_generations';
+      assert.equal(
+        cut[generations]!.length,
+        beforeCut[generations]!.length + 1,
+      );
+      for (const table of [
+        'platform.transition_preparation_receipts',
+        'platform.release_activation_preparations',
+        'platform.release_approvals',
+        'platform.release_activation_attempts',
+        'platform.active_release_pointers',
+      ])
+        assert.deepEqual(
+          cut[table],
+          beforeCut[table],
+          table + ' changed across a failed submission',
+        );
+      await assert.rejects(
+        submitNext(),
+        /interrupted review needs recovery/,
+        'interrupted staging was repeated',
+      );
+      assert.deepEqual(
+        await snapshot(f),
+        cut,
+        'retry wrote over an interrupted generation',
+      );
+
+      // A caller of the database proposal function can still insert an
+      // equivalent payload without passing the serialized service writer.
+      const proposal = (
+        await pool.query(
+          `SELECT to_jsonb(p) || jsonb_build_object('payload',alternate.bytes,
+               'payload_digest',encode(sha256(alternate.bytes),'hex')) AS raw
+           FROM platform.customization_patches p
+           CROSS JOIN LATERAL (SELECT convert_to(jsonb_set(convert_from(p.payload,'UTF8')::jsonb,
+             '{field,required}', 'false')::text,'UTF8') AS bytes) alternate
+          WHERE tenant_id=$1 AND environment_id=$2 AND patch_id=$3`,
+          [tenantId, environmentId, draft.patchId],
+        )
+      ).rows[0]!.raw;
+      const alternateId = await withTrustedRequestTransaction(
+        review.runtime,
+        otherActor,
+        (client) =>
+          recordStaffCustomizationProposal(client, otherActor, proposal),
+      );
+      assert.ok(alternateId && alternateId !== draft.patchId);
+      const ambiguous = await pool.query(
+        `SELECT north_star_internal.staff_release_terms($1,$2,$3,'customize') AS review,
+                north_star_internal.staff_release_terms($1,$2,$3,'release') AS ordinary`,
+        [tenantId, environmentId, prepared.preparationId],
+      );
+      assert.equal(
+        ambiguous.rows[0]!.review,
+        null,
+        'a direct SQL alias joined the decision',
+      );
+      assert.equal(ambiguous.rows[0]!.ordinary, null);
+      await assert.rejects(prepare(), { code: 'CUSTOMIZE_CHANGE_NOT_FOUND' });
       assert.equal((await grant.revoke()).rowCount, 1);
       const afterRevoke = await snapshot(f);
       await assert.rejects(prepare(), /customization author grant required/);
