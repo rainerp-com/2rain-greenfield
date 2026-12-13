@@ -18,7 +18,7 @@ export const members = [
 export const operation = (name: string) => 'northstar.app:operation.' + name;
 export const configured = (index: number) => operation('custom_step_' + index);
 
-export function configuredOrderSource() {
+export function configuredOrderSource(withReceiptBooks = false) {
   let authored = JSON.stringify(composedApplicationDefinition());
   for (const [i, [name]] of members.entries())
     authored = authored.replaceAll(
@@ -28,6 +28,7 @@ export function configuredOrderSource() {
   const app = JSON.parse(authored) as {
     operations: {
       operationId: string;
+      stockBinding?: Record<string, string>;
       orderAction?: { bindingVersion: string; action: string };
     }[];
   };
@@ -35,5 +36,16 @@ export function configuredOrderSource() {
     app.operations.find((op) => op.operationId === configured(i))!.orderAction =
       { bindingVersion: 'orderAction/v1', action };
 
+  if (withReceiptBooks) {
+    app.operations.find(
+      (op) => op.operationId === configured(0),
+    )!.stockBinding = {
+      bindingVersion: 'stockAccounting/v1',
+      familyId: 'northstar.app:entity.goods_receipt',
+      effect: 'receipt',
+      assetRole: 'northstar.ledger:role.inventory_asset',
+      counterRole: 'northstar.ledger:role.accrued_liability',
+    };
+  }
   return app;
 }

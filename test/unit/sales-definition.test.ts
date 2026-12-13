@@ -1555,3 +1555,114 @@ test('released order actions select eleven renamed operations and refuse incompl
   });
   assert.equal(outboundActions(ship, malformed), null);
 });
+
+import { stockAccountingProblem } from '../../packages/canonical-model/src/stock-accounting.js';
+
+test('configured stock posting preserves the original engine, document, action and confirmation', () => {
+  const action = { bindingVersion: 'orderAction/v1', action: 'post' };
+  const receipt = {
+    operationId: configured(0),
+    orderAction: action,
+    tier: 'o1',
+    confirmation: 'humanRequired',
+    effect: {
+      kind: 'registeredCapabilityEffect',
+      capability: { targetId: 'northstar.purchasing:capability.receiving' },
+    },
+    stockBinding: {
+      bindingVersion: 'stockAccounting/v1',
+      familyId: 'northstar.app:entity.goods_receipt',
+      effect: 'receipt',
+      assetRole: 'northstar.ledger:role.inventory_asset',
+      counterRole: 'northstar.ledger:role.accrued_liability',
+    },
+  };
+  const problem = (op: Parameters<typeof stockAccountingProblem>[0]) =>
+    stockAccountingProblem(op, receipt.stockBinding.familyId);
+  assert.equal(
+    problem(receipt),
+    undefined,
+    'declared receipt refused its configured operation',
+  );
+  const invalid = 'stockAccountingBinding';
+  assert.equal(
+    problem({ ...receipt, orderAction: undefined }),
+    invalid,
+    'a renamed post ran without an order action',
+  );
+  assert.equal(
+    problem({ ...receipt, orderAction: { ...action, action: 'close' } }),
+    invalid,
+    'a non-post action could book a receipt',
+  );
+  assert.equal(
+    problem({
+      ...receipt,
+      orderAction: { ...action, bindingVersion: 'orderAction/v2' },
+    }),
+    invalid,
+  );
+  assert.equal(problem({ ...receipt, confirmation: 'none' }), invalid);
+  assert.equal(
+    problem({
+      ...receipt,
+      stockBinding: {
+        ...receipt.stockBinding,
+        counterRole: 'northstar.ledger:role.cost_of_sales',
+      },
+    }),
+    invalid,
+  );
+  assert.equal(
+    stockAccountingProblem(receipt, 'northstar.app:entity.shipment'),
+    invalid,
+  );
+  const shipment = {
+    ...receipt,
+    operationId: configured(6),
+    effect: {
+      ...receipt.effect,
+      capability: { targetId: 'northstar.sales:capability.fulfillment' },
+    },
+    stockBinding: {
+      ...receipt.stockBinding,
+      familyId: 'northstar.app:entity.shipment',
+      effect: 'shipment',
+      counterRole: 'northstar.ledger:role.cost_of_sales',
+    },
+  };
+  assert.equal(
+    stockAccountingProblem(shipment, shipment.stockBinding.familyId),
+    undefined,
+  );
+  assert.equal(problem({ ...receipt, effect: shipment.effect }), invalid);
+  const transfer = {
+    ...receipt,
+    effect: {
+      ...receipt.effect,
+      capability: { targetId: 'northstar.inventory:capability.posting' },
+    },
+    stockBinding: {
+      ...receipt.stockBinding,
+      familyId: 'northstar.app:entity.inventory_transaction',
+      effect: 'transfer',
+      counterRole: 'northstar.ledger:role.inventory_asset',
+    },
+  };
+  assert.equal(
+    stockAccountingProblem(transfer, transfer.stockBinding.familyId),
+    invalid,
+    'order action admitted an unrelated posting engine',
+  );
+  assert.equal(
+    stockAccountingProblem(
+      {
+        ...transfer,
+        operationId: operation('inventory_transaction_post'),
+        orderAction: undefined,
+      },
+      transfer.stockBinding.familyId,
+    ),
+    undefined,
+  );
+});

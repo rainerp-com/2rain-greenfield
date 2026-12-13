@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "ORDER-STOCK-BOOKS-1",
+  "entries": [
+    {
+      "name": "order-books-explicit",
+      "claim": "A declared post can use its configured operation ID.",
+      "file": "packages/canonical-model/src/stock-accounting.ts",
+      "original": "op.orderAction === undefined",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "configured stock posting preserves the original engine, document, action and confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "configured stock posting preserves the original engine, document, action and confirmation",
+          "expected": "declared receipt refused its configured operation"
+        }
+      ]
+    },
+    {
+      "name": "order-books-legacy",
+      "claim": "Legacy operation IDs still require an exact match.",
+      "file": "packages/canonical-model/src/stock-accounting.ts",
+      "original": "op.operationId !== ns + ':operation.' + route.operation",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "configured stock posting preserves the original engine, document, action and confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "configured stock posting preserves the original engine, document, action and confirmation",
+          "expected": "a renamed post ran without an order action"
+        }
+      ]
+    },
+    {
+      "name": "order-books-action",
+      "claim": "Only post can book a receipt.",
+      "file": "packages/canonical-model/src/order-action.ts",
+      "original": "parsed.data.action === 'post' &&",
+      "replacement": "true &&",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "configured stock posting preserves the original engine, document, action and confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "configured stock posting preserves the original engine, document, action and confirmation",
+          "expected": "a non-post action could book a receipt"
+        }
+      ]
+    },
+    {
+      "name": "order-books-engine",
+      "claim": "An order marker cannot turn a transfer into an order action.",
+      "file": "packages/canonical-model/src/order-action.ts",
+      "original": "Object.values(routes).some(\n      (contract) =>\n        contract.capability === route.capability &&\n        contract.members.post.legacyOperation === route.operation &&\n        contract.members.post.entity === route.family,\n    )",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "configured stock posting preserves the original engine, document, action and confirmation"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "configured stock posting preserves the original engine, document, action and confirmation",
+          "expected": "order action admitted an unrelated posting engine"
+        }
+      ]
+    }
+  ]
+}

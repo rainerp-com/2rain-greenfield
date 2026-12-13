@@ -53,6 +53,30 @@ export function legacyOrderActions<F extends Flow>(
   ) as ActionIds<F>;
 }
 
+/** A stock role may follow a renamed post only on its own capability and
+ * family. Both admission paths separately require the complete action set,
+ * its original permission and human confirmation. */
+export function matchesOrderPosting(
+  binding: unknown,
+  route: {
+    readonly operation: string;
+    readonly capability: string;
+    readonly family: string;
+  },
+): boolean {
+  const parsed = OrderActionBinding.safeParse(binding);
+  return (
+    parsed.success &&
+    parsed.data.action === 'post' &&
+    Object.values(routes).some(
+      (contract) =>
+        contract.capability === route.capability &&
+        contract.members.post.legacyOperation === route.operation &&
+        contract.members.post.entity === route.family,
+    )
+  );
+}
+
 /** Read the entire set, or refuse it. An absent set alone permits legacy
  * lookup. Never infer missing members in a partially bound catalog.
  * v1 keeps the single stock graph and the existing grants for each engine. */

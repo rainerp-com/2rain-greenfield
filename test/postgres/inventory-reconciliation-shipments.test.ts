@@ -57,9 +57,8 @@ interface Report {
   readonly integrity: { consistentSubjectIds: readonly string[] };
 }
 
-/** Receive 7 into the location, then reserve and ship 3 of them. */
-async function receiveThenShip(world: AgentWorld): Promise<void> {
-  const { notebook: item, calgary: location, cascade, lethbridge } = ids();
+async function draftSeven(world: AgentWorld) {
+  const { notebook: item, calgary: location, cascade } = ids();
   const instant = new Date().toISOString();
   const po = await purchaseOrder(
     world,
@@ -94,10 +93,16 @@ async function receiveThenShip(world: AgentWorld): Promise<void> {
     { receipt: receipt.recordId, order_line: po.lines[0]! },
   );
   const current = await world.read('goods_receipt', receipt.recordId);
-  const posted = await world.invoke('goods_receipt_post', {
-    recordId: receipt.recordId,
-    expectedRevision: current.revision,
-  });
+  return { recordId: receipt.recordId, expectedRevision: current.revision };
+}
+
+/** Receive 7 into the location, then reserve and ship 3 of them. */
+async function receiveThenShip(world: AgentWorld): Promise<void> {
+  const { notebook: item, calgary: location, lethbridge } = ids();
+  const posted = await world.invoke(
+    'goods_receipt_post',
+    await draftSeven(world),
+  );
   assert.equal(posted.outcome, 'succeeded', JSON.stringify(posted));
   const so = await salesOrder(world, lethbridge, [
     { item, quantity: '3', price: '12.5' },
@@ -464,6 +469,125 @@ test(
             );
             assert.ok(report.balances.consistentSubjectIds.includes(row.line));
             assert.ok(report.integrity.consistentSubjectIds.includes(row.line));
+          }
+        } finally {
+          await app.close();
+        }
+      },
+      { dataSizeMegabytes: 2048 },
+    );
+  },
+);
+
+test(
+  'released order actions book a renamed receipt once and reconcile stock to clearing',
+  { timeout: 900_000 },
+  async () => {
+    const compiledApplication = singleTransitionApplication(
+      configuredOrderSource(true),
+    ).release;
+    await withEphemeralPostgres(
+      'order-receipt-books',
+      async ({ connection, pool }) => {
+        const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
+        const app = await startComposedApplication({
+          compiledApplication,
+          databaseUrl,
+          port: 0,
+          seedProfile: 'distributor',
+          tenantSlug: 'receipt-books',
+        });
+        try {
+          const world = worldOver(
+            app.runtime,
+            String(connection.database),
+            databaseUrl,
+            'receipt-books',
+          );
+          const { tenantId, environmentId } = world.runtime.identity;
+          const db = await pool.connect();
+          try {
+            await db.query(
+              "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false)",
+              [tenantId, environmentId],
+            );
+            await db.query(
+              'SELECT north_star_internal.ledger_provision_company($1)',
+              [COMPANY],
+            );
+            await db.query(
+              "SELECT north_star_internal.ledger_set_books_start($1,'2020-01-01')",
+              [COMPANY],
+            );
+            const asset = randomUUID(),
+              clearing = randomUUID();
+            for (const [account, role] of [
+              [asset, 'inventory_asset'],
+              [clearing, 'accrued_liability'],
+            ] as const)
+              await db.query(
+                'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$3,true)',
+                [
+                  COMPANY,
+                  account,
+                  role + account.slice(0, 4),
+                  'northstar.ledger:role.' + role,
+                ],
+              );
+            await db.query(
+              'SELECT north_star_internal.stock_enrol_company($1,$2,$3)',
+              [COMPANY, asset, clearing],
+            );
+            const input = await draftSeven(world);
+            const key = randomUUID();
+            const submit = () =>
+              world.invoke('custom_step_0', input, { idempotencyKey: key });
+            const first = await submit();
+            assert.equal(first.operationId, NS + ':operation.custom_step_0');
+            assert.equal(first.outcome, 'succeeded');
+            assert.ok(first.trust);
+            const retry = await submit();
+            assert.equal(retry.outcome, 'succeeded');
+            assert.deepEqual(retry.trust, first.trust);
+            const receipts = await db.query(
+              `SELECT idempotency_key,invocation_id FROM platform.semantic_operation_receipts
+                WHERE tenant_id=$1 AND environment_id=$2 AND (invocation_id=$3 OR idempotency_key=$4)`,
+              [tenantId, environmentId, first.trust.invocationId, key],
+            );
+            assert.deepEqual(receipts.rows, [
+              { idempotency_key: key, invocation_id: first.trust.invocationId },
+            ]);
+            const stored = await db.query(
+              `SELECT l.account_id, l.side, l.amount::text AS amount
+          FROM platform.inventory_movement_facts m
+          JOIN platform.ledger_entries x ON (x.tenant_id,x.environment_id,x.company_id,x.record_id)=(m.tenant_id,m.environment_id,m.company_id,m.transaction_id)
+          JOIN platform.ledger_lines l ON (l.tenant_id,l.environment_id,l.entry_id)=(x.tenant_id,x.environment_id,x.entry_id)
+          WHERE m.tenant_id=$1 AND m.environment_id=$2 AND m.company_id=$3 AND m.source_record_id=$4
+          ORDER BY l.line_number`,
+              [tenantId, environmentId, COMPANY, input.recordId],
+            );
+            assert.deepEqual(stored.rows, [
+              { account_id: asset, side: 'D', amount: '2275' },
+              { account_id: clearing, side: 'C', amount: '2275' },
+            ]);
+            const result = await db.query(
+              'SELECT * FROM north_star_internal.stock_books_reconcile($1)',
+              [COMPANY],
+            );
+            assert.deepEqual(result.rows, [
+              {
+                currency_code: 'CAD',
+                fact_minor: '2275',
+                asset_minor: '2275',
+                held_minor: '0',
+                entitlement_minor: '2275',
+                clearing_minor: '2275',
+                first_movement: null,
+                difference: '0',
+              },
+            ]);
+          } finally {
+            db.release(true);
           }
         } finally {
           await app.close();
