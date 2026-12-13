@@ -958,16 +958,18 @@ async function publishLinkedDocument(
     previewType: 'number',
   });
   const before = await snapshot(f);
-  for (const [key, value] of [
-    ['previewFormat1', 'number'],
-    ['previewColumn4', 'Extra'],
+  // An unsupported value reaches form validation. Unknown keys fail
+  // earlier, when the signed-in transport checks the form allowlist.
+  for (const [key, value, status] of [
+    ['previewFormat1', 'number', 400],
+    ['previewColumn4', 'Extra', 403],
   ] as const) {
     const invalid = new URLSearchParams(form);
     invalid.set(key, value);
     assert.equal(
       (await visit(builder, invalid)).status,
-      400,
-      'unoffered line option reached the Builder',
+      status,
+      'unoffered line option reached the Builder: ' + key,
     );
   }
   const incomplete = new URLSearchParams(form);
