@@ -7,6 +7,8 @@ export interface CustomizationLineageStep {
   readonly revision_id: MintedUuid;
   readonly content_hash: string;
   readonly provenance: string;
+  /** Exact patch selected by the signed staff decision for this release. */
+  readonly staff_review_patch_id: MintedUuid | null;
   /** The upgrade crossed to reach this step, if any. */
   readonly via_upgrade: MintedUuid | null;
   readonly fence_limit: string | null;
@@ -37,22 +39,25 @@ export async function readCustomizationLineage(
   },
 ): Promise<readonly CustomizationLineageStep[]> {
   const result = await client.query<CustomizationLineageStep>(
-    `WITH RECURSIVE chain(release_id, via_upgrade, fence_limit, depth, ambiguous) AS (
-       SELECT $3::uuid, NULL::uuid, $4::bigint, 0, false
+    `WITH RECURSIVE chain(release_id, via_upgrade, via_staff_patch, fence_limit, depth, ambiguous) AS (
+       SELECT $3::uuid, NULL::uuid, NULL::uuid, $4::bigint, 0, false
        UNION ALL
        SELECT COALESCE(u.base_release_id, forward.previous_release_id),
-              forward.customization_upgrade_id, forward.fence, chain.depth + 1, forward.customization_reconciliation_required
+              forward.customization_upgrade_id, forward.staff_review_patch_id, forward.fence, chain.depth + 1, forward.customization_reconciliation_required
          FROM chain
          JOIN platform.tenant_releases AS r
            ON r.tenant_id = $1 AND r.environment_id = $2 AND r.release_id = chain.release_id
          JOIN platform.app_package_revisions AS revision
            ON revision.tenant_id = r.tenant_id AND revision.revision_id = r.app_package_revision_id
          JOIN LATERAL (
-           SELECT swap.previous_release_id, approval.customization_upgrade_id, approval.customization_reconciliation_required, swap.fence
+           SELECT swap.previous_release_id, approval.customization_upgrade_id, approval.customization_reconciliation_required, prep.staff_review_patch_id, swap.fence
              FROM ${verifiedGenerationsSql} AS swap
              JOIN platform.release_approvals AS approval
                ON approval.tenant_id = swap.tenant_id AND approval.environment_id = swap.environment_id
               AND approval.approval_id = swap.approval_id
+             LEFT JOIN platform.release_activation_preparations AS prep
+               ON (prep.tenant_id,prep.environment_id,prep.preparation_id)
+                = (approval.tenant_id,approval.environment_id,approval.preparation_id)
              JOIN platform.tenant_releases AS source
                ON source.tenant_id = swap.tenant_id AND source.environment_id = swap.environment_id
               AND source.release_id = swap.previous_release_id
@@ -68,6 +73,7 @@ export async function readCustomizationLineage(
         WHERE revision.provenance = 'tenantAuthored' AND NOT chain.ambiguous
      ) CYCLE release_id SET cycle USING path
      SELECT chain.release_id, chain.via_upgrade, chain.fence_limit, chain.cycle, chain.ambiguous,
+            LEAD(chain.via_staff_patch) OVER (ORDER BY chain.depth) AS staff_review_patch_id,
             r.app_package_revision_id AS revision_id, r.content_hash, revision.provenance
        FROM chain JOIN platform.tenant_releases AS r
          ON r.tenant_id = $1 AND r.environment_id = $2 AND r.release_id = chain.release_id

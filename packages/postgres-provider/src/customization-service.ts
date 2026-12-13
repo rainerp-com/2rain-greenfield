@@ -1498,15 +1498,17 @@ export class PostgresCustomizationService {
         const result = await client.query<{
           target_release_id: string;
           customization_upgrade_id: string | null;
+          staff_review_patch_id: string | null;
         }>(
-          `SELECT DISTINCT target_release_id, customization_upgrade_id
-             FROM platform.release_approvals
+          `SELECT DISTINCT a.target_release_id, a.customization_upgrade_id, prep.staff_review_patch_id
+             FROM platform.release_approvals a
+             LEFT JOIN platform.release_activation_preparations prep USING (tenant_id, environment_id, preparation_id)
             WHERE tenant_id = $1 AND environment_id = $2
-              AND expected_pointer_id = $3
-              AND expected_release_id IS NOT DISTINCT FROM $4
-              AND expected_fence = $5
-              AND NOT customization_reconciliation_required
-              AND expires_at > clock_timestamp()`,
+              AND a.expected_pointer_id = $3
+              AND a.expected_release_id IS NOT DISTINCT FROM $4
+              AND a.expected_fence = $5
+              AND NOT a.customization_reconciliation_required
+              AND a.expires_at > clock_timestamp()`,
           [
             context.tenantId,
             context.environmentId,
@@ -1543,6 +1545,8 @@ export class PostgresCustomizationService {
           : approved.some(
                 (a) =>
                   !a.customization_upgrade_id &&
+                  (!a.staff_review_patch_id ||
+                    a.staff_review_patch_id === record.patchId) &&
                   a.target_release_id === record.resultingReleaseId,
               )
             ? 'approved'
@@ -2930,8 +2934,9 @@ export class PostgresCustomizationService {
           }
         : await this.#patch(context, patchId);
       if (
-        (active.releaseId === record.resultingReleaseId &&
-          (!upgrade || active.upgrade?.upgradeId === upgrade.upgradeId)) ||
+        (upgrade &&
+          active.releaseId === record.resultingReleaseId &&
+          active.upgrade?.upgradeId === upgrade.upgradeId) ||
         (!upgrade &&
           active.chain.some((applied) => applied.patchId === patchId))
       ) {
@@ -2955,17 +2960,19 @@ export class PostgresCustomizationService {
             preparation_id: MintedUuid;
             transition_plan_digest: Uint8Array | null;
           }>(
-            `SELECT activation_attempt_id, preparation_id, transition_plan_digest
-             FROM platform.release_approvals
+            `SELECT a.activation_attempt_id, a.preparation_id, a.transition_plan_digest
+             FROM platform.release_approvals a
+             LEFT JOIN platform.release_activation_preparations prep USING (tenant_id, environment_id, preparation_id)
             WHERE tenant_id = $1 AND environment_id = $2
-              AND target_release_id = $3
-              AND expected_pointer_id = $4
-              AND expected_release_id IS NOT DISTINCT FROM $5
-              AND expected_fence = $6
-              AND customization_upgrade_id IS NOT DISTINCT FROM $7::uuid
-              AND NOT customization_reconciliation_required
-              AND expires_at > clock_timestamp()
-            ORDER BY decided_at DESC
+              AND a.target_release_id = $3
+              AND a.expected_pointer_id = $4
+              AND a.expected_release_id IS NOT DISTINCT FROM $5
+              AND a.expected_fence = $6
+              AND a.customization_upgrade_id IS NOT DISTINCT FROM $7::uuid
+              AND (prep.staff_review_patch_id IS NULL OR prep.staff_review_patch_id = $8::uuid)
+              AND NOT a.customization_reconciliation_required
+              AND a.expires_at > clock_timestamp()
+            ORDER BY a.decided_at DESC
             LIMIT 1`,
             [
               context.tenantId,
@@ -2975,6 +2982,7 @@ export class PostgresCustomizationService {
               active.pointer.releaseId,
               active.pointer.fence,
               upgrade?.upgradeId ?? null,
+              patchId,
             ],
           ),
       );
@@ -3976,6 +3984,8 @@ export class PostgresCustomizationService {
           ...patchReleases.map((step) =>
             records.rows.find(
               (p) =>
+                (!step.staff_review_patch_id ||
+                  p.patch_id === step.staff_review_patch_id) &&
                 p.resulting_release_id === step.release_id &&
                 p.resulting_revision_id === step.revision_id,
             ),

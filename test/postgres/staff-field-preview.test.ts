@@ -54,6 +54,39 @@ async function sessionFor(
   return handle;
 }
 
+async function insertEquivalentPatch(
+  f: BrowserStaffFixture,
+  actor: Parameters<typeof recordStaffCustomizationProposal>[1],
+  patchId: string,
+) {
+  const {
+    pool,
+    review,
+    realm: { tenantId, environmentId },
+  } = f;
+  assert.ok(review);
+  // A caller of the database proposal function can still insert an
+  // equivalent payload without passing the serialized service writer.
+  const proposal = (
+    await pool.query(
+      `SELECT to_jsonb(p) || jsonb_build_object('payload',alternate.bytes,
+               'payload_digest',encode(sha256(alternate.bytes),'hex')) AS raw
+           FROM platform.customization_patches p
+           CROSS JOIN LATERAL (SELECT convert_to(jsonb_set(convert_from(p.payload,'UTF8')::jsonb,
+             '{field,required}', 'false')::text,'UTF8') AS bytes) alternate
+          WHERE tenant_id=$1 AND environment_id=$2 AND patch_id=$3`,
+      [tenantId, environmentId, patchId],
+    )
+  ).rows[0]!.raw;
+  const alternateId = await withTrustedRequestTransaction(
+    review.runtime,
+    actor,
+    (client) => recordStaffCustomizationProposal(client, actor, proposal),
+  );
+  assert.ok(alternateId && alternateId !== patchId);
+  return alternateId;
+}
+
 function transport({ realm, ca }: BrowserStaffFixture, handle: string) {
   const url = new URL(realm.erpOrigin);
   return (
@@ -686,26 +719,7 @@ test('staff save records exactly the reviewed field once across hosts without pu
         (await pool.query(readTerms, termsFor)).rows[0]!.review,
         persisted,
       );
-      // A caller of the database proposal function can still insert an
-      // equivalent payload without passing the serialized service writer.
-      const proposal = (
-        await pool.query(
-          `SELECT to_jsonb(p) || jsonb_build_object('payload',alternate.bytes,
-               'payload_digest',encode(sha256(alternate.bytes),'hex')) AS raw
-           FROM platform.customization_patches p
-           CROSS JOIN LATERAL (SELECT convert_to(jsonb_set(convert_from(p.payload,'UTF8')::jsonb,
-             '{field,required}', 'false')::text,'UTF8') AS bytes) alternate
-          WHERE tenant_id=$1 AND environment_id=$2 AND patch_id=$3`,
-          [tenantId, environmentId, draft.patchId],
-        )
-      ).rows[0]!.raw;
-      const alternateId = await withTrustedRequestTransaction(
-        review.runtime,
-        otherActor,
-        (client) =>
-          recordStaffCustomizationProposal(client, otherActor, proposal),
-      );
-      assert.ok(alternateId && alternateId !== draft.patchId);
+      await insertEquivalentPatch(f, otherActor, draft.patchId);
       const ambiguous = await pool.query(readTerms, termsFor);
       assert.equal(
         ambiguous.rows[0]!.review,
@@ -931,6 +945,12 @@ test('a separate passkey reviewer approves one pending field and activation chan
       assert.equal(before.status, 200);
       assert.match(before.html, /North depot/u);
       assert.doesNotMatch(before.html, /Delivery reference/u);
+      const alternate = await insertEquivalentPatch(f, actor, draft.patchId);
+      await assert.rejects(
+        review.activate(alternate),
+        { code: 'CUSTOMIZE_NOT_APPROVED' },
+        'a different patch used a signed decision',
+      );
       const changed = await review.activate(draft.patchId);
       assert.equal(changed.status, 'activated');
       const live = await readVerifiedServing(review.runtime, actor);
@@ -943,6 +963,11 @@ test('a separate passkey reviewer approves one pending field and activation chan
         after.html,
         /Delivery reference/u,
         'approved field did not render',
+      );
+      await assert.rejects(
+        review.activate(alternate),
+        { code: 'CUSTOMIZE_NOT_APPROVED' },
+        'a different patch claimed the live decision',
       );
       await review.activate(draft.patchId);
       assert.deepEqual(
