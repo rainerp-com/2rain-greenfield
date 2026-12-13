@@ -1,3 +1,4 @@
+import { alternateStockColumns } from '../helpers/alternate-stock-columns.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -40,6 +41,7 @@ import {
 } from '../compiler/helpers.js';
 import {
   fulfillmentBinding,
+  fulfillmentLineColumn,
   fulfillmentTable,
   fulfillmentColumn,
   fulfillmentRelation,
@@ -1146,7 +1148,10 @@ async function secondOutboundGraph() {
     reservationOrderLine: 'reservation_order_line',
     shippedOrderLine: 'sales_order_shipped_order_line',
     balanceReservation: 'reservation_balance_reservation',
-  } satisfies Record<Exclude<keyof FulfillmentRoleIds, 'movement'>, string>;
+  } satisfies Record<
+    Exclude<keyof FulfillmentRoleIds, 'movement' | 'stockLineFields'>,
+    string
+  >;
   const copy = (key: keyof typeof links) => {
     const original = target.relations.find(
       (r) => r.relationId === 'northstar.app:relation.' + links[key],
@@ -1665,4 +1670,49 @@ test('configured stock posting preserves the original engine, document, action a
     ),
     undefined,
   );
+});
+
+test('configured stock line uses selected outbound fields beside the original three', async () => {
+  const { target, supplied, roles } = await secondOutboundGraph();
+  const line = fulfillmentBinding(target, roles)!.shipmentLine;
+  const { item, quantity, unit, fields } = alternateStockColumns(
+    line,
+    'shipment_line',
+    'dispatch',
+  );
+  const select = () =>
+    fulfillmentBinding(target, { ...roles, stockLineFields: fields })!;
+  const selected = select();
+  assert.deepEqual(
+    ['item_id', 'quantity', 'unit_id'].map((name) =>
+      fulfillmentLineColumn(selected, name),
+    ),
+    [item.physicalName, quantity.physicalName, unit.physicalName],
+    'shipment ignored chosen fields',
+  );
+  assert.notEqual(
+    fulfillmentLineColumn(supplied, 'unit_id'),
+    unit.physicalName,
+  );
+  const invalid = { code: 'INVENTORY_POSTING_STORAGE_INVALID' };
+  assert.throws(
+    () =>
+      fulfillmentBinding(target, {
+        ...roles,
+        stockLineFields: { ...fields, unit_id: fields.item_id },
+      }),
+    invalid,
+    'shipment accepted item as unit',
+  );
+  quantity.fieldContract.bounds.scale = 2;
+  assert.throws(select, invalid, 'shipment accepted a narrower quantity');
+  quantity.fieldContract.bounds.scale = 18;
+  unit.fieldContract.fieldId = item.canonicalFieldId;
+  assert.throws(select, invalid, 'shipment accepted another field contract');
+  unit.fieldContract.fieldId = fields.unit_id;
+  const edge = target.relations.find(
+    (r) => r.sourceEntityId === line.entityId,
+  )!;
+  edge.relationColumn.physicalName = unit.physicalName;
+  assert.throws(select, invalid, 'shipment accepted a relation as its unit');
 });

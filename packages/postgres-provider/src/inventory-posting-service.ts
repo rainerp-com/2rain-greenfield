@@ -88,6 +88,7 @@ import {
   FULFILLMENT_CAPABILITY_VERSION,
   fulfillmentBinding,
   fulfillmentColumn,
+  fulfillmentLineColumn,
   fulfillmentDecimal,
   fulfillmentOption,
   fulfillmentProjectionIdentity,
@@ -5661,11 +5662,7 @@ async function assertShipmentBounds(
         'Shipment attribution is missing',
       );
     const storedQuantity = fulfillmentQuantity(
-      String(
-        stored[
-          fulfillmentColumn(binding.shipmentLine, 'shipment_line_quantity')
-        ],
-      ),
+      String(stored[fulfillmentLineColumn(binding, 'quantity')]),
     );
     const requested = -fulfillmentQuantity(line.quantityDelta);
     if (
@@ -5701,12 +5698,8 @@ async function assertShipmentBounds(
           'reservation_order_line',
         )
       ] !== line.orderLineId ||
-      stored[
-        fulfillmentColumn(binding.shipmentLine, 'shipment_line_item_id')
-      ] !== line.itemId ||
-      stored[
-        fulfillmentColumn(binding.shipmentLine, 'shipment_line_unit_id')
-      ] !== line.unitId ||
+      stored[fulfillmentLineColumn(binding, 'item_id')] !== line.itemId ||
+      stored[fulfillmentLineColumn(binding, 'unit_id')] !== line.unitId ||
       stored[
         fulfillmentColumn(
           binding.shipmentLine,

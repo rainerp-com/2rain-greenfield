@@ -25,6 +25,7 @@ import {
   RECEIVING_CAPABILITY_VERSION,
   receiptBinding,
   receiptColumn,
+  receiptLineColumn,
   receiptError,
   receiptOption,
   receiptRelation,
@@ -394,9 +395,7 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
               },
               lines: rows.rows.map((row: Record<string, unknown>) => {
                 const value = (name: string) =>
-                  row[
-                    receiptColumn(binding.line, `goods_receipt_line_${name}`)
-                  ];
+                  row[receiptLineColumn(binding, name)];
                 const costStatus = (['known', 'absent'] as const).find(
                   (candidate) =>
                     value('cost_status') ===

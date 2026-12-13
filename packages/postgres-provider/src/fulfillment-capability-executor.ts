@@ -24,6 +24,7 @@ import {
   FULFILLMENT_CAPABILITY_VERSION,
   fulfillmentBinding,
   fulfillmentColumn,
+  fulfillmentLineColumn,
   fulfillmentError,
   fulfillmentOption,
   fulfillmentRelation,
@@ -430,12 +431,7 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
             },
             lines: rows.rows.map((row) => {
               const value = (name: string) =>
-                row[
-                  fulfillmentColumn(
-                    binding.shipmentLine,
-                    `shipment_line_${name}`,
-                  )
-                ];
+                row[fulfillmentLineColumn(binding, name)];
               const quantity = String(value('quantity'));
               return {
                 shipmentLineId: String(row.record_id),

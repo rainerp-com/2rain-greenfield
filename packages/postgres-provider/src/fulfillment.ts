@@ -1,3 +1,9 @@
+import {
+  bindStockLineFields,
+  stockLineColumn,
+  type StockLineRoles,
+  type StockLineColumns,
+} from './stock-line-fields.js';
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
@@ -56,9 +62,10 @@ type OutboundLinks = Readonly<{
   shippedOrderLine: string;
   balanceReservation: string;
 }>;
-export type FulfillmentRoleIds = OutboundLinks & { readonly movement: string };
+export type FulfillmentRoleIds = StockLineRoles &
+  OutboundLinks & { readonly movement: string };
 
-export interface FulfillmentBinding {
+export interface FulfillmentBinding extends StockLineColumns {
   readonly relations?: ReadonlyMap<string, Relation>;
   readonly target: StorageTargetPayloadV1;
   readonly reservation: Entity;
@@ -250,13 +257,15 @@ export function fulfillmentBinding(
       invalidBinding('A mutable record cannot be a stock projection');
     return entity;
   };
+  const selectedLine = resolve(line.sourceEntityId);
   return {
+    ...bindStockLineFields(target, selectedLine, roles),
     target,
     ...(roles ? { relations } : {}),
     reservation: resolve(reserved.sourceEntityId),
     reservationBalance: projection(coverage.sourceEntityId),
     shipment: resolve(header.sourceEntityId),
-    shipmentLine: resolve(line.sourceEntityId),
+    shipmentLine: selectedLine,
     order: resolve(header.targetEntityId),
     orderLine: resolve(line.targetEntityId),
     shipped: projection(counted.sourceEntityId),
@@ -276,6 +285,16 @@ export function quoteFulfillmentIdentifier(value: string): string {
   if (!/^[a-z][a-z0-9_]{0,62}$/u.test(value))
     throw new Error('Invalid storage identifier');
   return `"${value}"`;
+}
+
+export function fulfillmentLineColumn(
+  binding: FulfillmentBinding,
+  name: string,
+): string {
+  return (
+    stockLineColumn(binding, name) ??
+    fulfillmentColumn(binding.shipmentLine, 'shipment_line_' + name)
+  );
 }
 
 export function fulfillmentColumn(entity: Entity, suffix: string): string {
