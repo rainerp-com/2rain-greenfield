@@ -1,8 +1,17 @@
 # Can an owner build the ERP from reusable blocks?
 
-**12 December 2026 · Engineering snapshot** · [Main at 72215e4cc](https://github.com/rainerp-com/2rain-greenfield/tree/72215e4ccce67146f5546a614e9e354413c41460) · [Combined candidate](https://github.com/rainerp-com/2rain-greenfield/tree/f58a8d0bb7be9cb7445de51f06b0c4dea69608e5) · [Integration checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49038135037)
+**12 December 2026 · Engineering snapshot** · [Main at a1197d507](https://github.com/rainerp-com/2rain-greenfield/tree/a1197d50723299e833efb131ae537148397f2ec0) · [Candidate 3fdb554e1](https://github.com/rainerp-com/2rain-greenfield/tree/3fdb554e11b3b619ca35293d5f838886bcd65336) · [Full test run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49055672147)
 
-**Next milestone — a signed-in owner builds an order and moves stock from it.** The supplied purchase and sales orders work. Neither has been recreated end to end through Customize. The work on pricing, line limits and posting is shared between them.
+**Next milestone — a signed-in owner builds an order and moves stock from it.** Both supplied order types work. Neither has been recreated end to end through Customize.
+
+| Where it stands | What changed | What still needs engineering |
+|---|---|---|
+| **Merged** | [Accounting reversals and delegated permissions](https://github.com/rainerp-com/2rain-greenfield/pull/278), then [document generation, material planning and reporting](https://github.com/rainerp-com/2rain-greenfield/pull/277). A custom request can generate a standard purchase order. | Let the owner define the order that receives goods. |
+| **Purchase candidate** | The receiving engine finds the order, lines and received totals through declared relationships. | Let each receiving action select its own fields, states, permissions and posting rules. Preserve the selection on retry. |
+| **Sales candidate** | Tests resolve renamed orders and lines through shipment links, even alongside the supplied records. | Configure a second shipping action, reserve and ship from it and reconcile its postings. |
+| **Signed-in builder candidate** | Authorized staff can preview a field on Location without changing stored data. | Create, approve, publish and roll back a linked order from an empty workspace. |
+
+The candidate incorporates the two merged releases. [Earlier integration tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49044852747) exposed a pricing fixture loading error and a database timeout. The new run checks the corrected browser fixture and a separate approval test with the same five-minute limit. Candidate rows are pending acceptance.
 
 | Connected demonstration | Owner-built buy and sell cycles | Shared engineering priorities |
 |---|---|---|
