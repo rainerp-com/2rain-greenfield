@@ -980,6 +980,7 @@ async function publishLinkedDocument(
   f: BrowserStaffFixture,
   handle: string,
   author: string,
+  withCost: boolean,
 ) {
   const { pool, realm, review } = f;
   assert.ok(review);
@@ -1100,10 +1101,14 @@ async function publishLinkedDocument(
     linkOnly,
     'stock choice did not change the reviewed proposal',
   );
-  form.set('previewSave', stockSave);
+  if (withCost) form.set('previewStock', 'valued');
+  form.set(
+    'previewSave',
+    withCost ? field(valuedPreview.html, 'previewSave') : stockSave,
+  );
   const withoutStock = async (step: 'save' | 'review') => {
     const changed = new URLSearchParams(form);
-    changed.set('previewStock', 'valued');
+    changed.set('previewStock', withCost ? 'take' : 'valued');
     assert.equal(
       (await visit(builder, changed)).status,
       409,
@@ -1247,7 +1252,7 @@ async function publishLinkedDocument(
           link: 'northstar.app:relation.custom_work_log_location',
         },
         take: { when: 'button' },
-        costing: 'quantityOnly',
+        costing: withCost ? 'withCost' : 'quantityOnly',
         putBackOn: [],
         ids: stock,
       },
@@ -1434,7 +1439,11 @@ async function publishLinkedDocument(
     const block = operation?.documentPosting;
     assert.equal(block?.header.entity, entity);
     assert.equal(block?.effect, effect);
-    assert.equal(block?.costing, 'quantityOnly');
+    assert.equal(
+      block?.costing,
+      withCost ? 'movingAverage' : 'quantityOnly',
+      'published action lost the chosen cost method',
+    );
     if (effect === 'return')
       assert.equal(block?.issueOperation, stock.issueOperationId);
   }
@@ -1529,7 +1538,7 @@ async function publishLinkedDocument(
     assert.equal(inserted.rowCount, 1);
   }
   const recordId = await enterLinkedDocument(f, handle, itemId);
-  await issueFromStaffDocument(f, handle, recordId, itemId, stock);
+  await issueFromStaffDocument(f, handle, recordId, itemId, stock, withCost);
 }
 
 async function enterLinkedDocument(
@@ -2029,8 +2038,14 @@ async function publishStaffField(mode: 'uninterrupted' | 'interrupted') {
         );
       // Reopen Customize against the new live base. Reusing this fixture
       // keeps the complete signed-in journey on a single installation.
-      if (mode === 'uninterrupted')
-        await publishLinkedDocument(f, handle, actor.principalId);
+      // Both journeys start with a separately approved scalar. The recovered
+      // release then exercises the same document path with valuation enabled.
+      await publishLinkedDocument(
+        f,
+        handle,
+        actor.principalId,
+        mode === 'interrupted',
+      );
     },
     {
       drafts: true,

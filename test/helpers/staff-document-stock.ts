@@ -35,6 +35,7 @@ export async function issueFromStaffDocument(
   recordId: string,
   item: string,
   stock: ReturnType<typeof deriveLineStockIds>,
+  withCost: boolean,
 ) {
   assert.ok(f.review);
   const pool = f.review.runtime;
@@ -87,6 +88,24 @@ export async function issueFromStaffDocument(
             ),
           )
         : null;
+    if (operationId === stock.issueOperationId) {
+      assert.ok(reviewed);
+      assert.equal(
+        reviewed.review.columns.includes('Frozen value'),
+        withCost,
+        'review columns did not match stock costing',
+      );
+      if (withCost) {
+        assert.equal(reviewed.review.rows.length, 1);
+        // The setup adjustment carries no purchase price. Show the uncovered
+        // portion to the reviewer instead of fabricating an amount.
+        assert.ok(reviewed.review.columns.includes('Uncovered quantity'));
+        assert.ok(
+          reviewed.review.rows[0]?.includes('Unstated'),
+          'unfunded opening balance was assigned a price',
+        );
+      }
+    }
     const result = await entry.run({}, (view) =>
       operationGateway.invoke(
         view,
