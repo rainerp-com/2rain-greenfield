@@ -4648,7 +4648,61 @@ test('signed-in money columns share one required document currency and preserve 
     })),
     'the amount roles did not bind the shared currency',
   );
-  const compiled = await compileInSandbox(sandboxRequest([saved]));
+  // Feed the signed-in source to the same chooser used to wire a billing action.
+  const { docgenBillTypes } = await import('../helpers/docgen-fixture.js');
+  const { draftLineBilling, lineBillingKey } =
+    await import('../../packages/customization/src/document-generation-draft.js');
+  const invoice = patch({
+    kind: 'changeSet',
+    patches: docgenBillTypes()
+      .patches.slice(1, 6)
+      .map((member) =>
+        member.kind === 'addLink'
+          ? { ...member, target: document.headerReference.target }
+          : member,
+      ),
+  });
+  const ready = applyCustomizationPatches(
+    authored,
+    [saved, invoice],
+    undefined,
+    true,
+  );
+  assert.equal(
+    ready.status,
+    'applied',
+    JSON.stringify(ready.status === 'applied' ? null : ready).slice(0, 850),
+  );
+  const choices = (
+    customizationTargets(normalizeApplicationPackage(ready.authored) as never)
+      .lineBilling ?? []
+  ).filter(
+    (choice) => choice.source === 'northstar.app:entity.custom_estimate',
+  );
+  assert.deepEqual(
+    choices.map((choice) => choice.amount).sort(),
+    [
+      'northstar.app:field.custom_estimate_lines_charge',
+      'northstar.app:field.custom_estimate_lines_discount',
+    ],
+    'billing must offer only the declared money columns',
+  );
+  const charge = choices.find((choice) => choice.amount.endsWith('_charge'))!;
+  assert.equal(
+    charge.customer,
+    'northstar.app:relation.custom_estimate_account',
+  );
+  assert.deepEqual(charge.currency, {
+    fieldId: 'northstar.app:field.custom_estimate_currency',
+  });
+  const { member } = draftLineBilling(
+    choices,
+    lineBillingKey(charge),
+    'Bill charges',
+  );
+  const compiled = await compileInSandbox(
+    sandboxRequest([saved, invoice, preparePatchForRecording(patch(member))]),
+  );
   assert.equal(
     compiled.status,
     'compiled',
