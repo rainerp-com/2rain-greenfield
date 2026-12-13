@@ -5027,7 +5027,7 @@ test('the Builder carries a progress record through both decisions with its unit
       label: 'Plan',
       fieldType: 'exactDecimal' as const,
       plans: ['supply' as const],
-      stockAvailable: true,
+      stockAvailable: true as const,
       referenceChoices: [{ target, label: 'Item' }],
       document: {
         linesLabel: 'Entries',
