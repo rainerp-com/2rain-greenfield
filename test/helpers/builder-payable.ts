@@ -7,11 +7,7 @@ import {
   draftLinkedDocument,
   preparePatchForRecording,
 } from '../../packages/customization/src/index.js';
-import {
-  draftLineBilling,
-  lineBillingKey,
-  lineBillingTargets,
-} from '../../packages/customization/src/document-generation-draft.js';
+import { lineBillingTargets } from '../../packages/customization/src/document-generation-draft.js';
 import { firstPartyAuthored } from './customization-fixture.js';
 import { declareItem } from './open-item-fixture.js';
 import { rentalApplication } from './line-totals-fixture.js';
@@ -186,25 +182,41 @@ export function payableApplication() {
     );
     return result.authored;
   };
+  const authored = prepare(setup);
   const choices = lineBillingTargets(
-    normalizeApplicationPackage(prepare(setup)),
+    normalizeApplicationPackage(authored),
   ).filter((t) => t.source === entity('incoming_requests'));
-  assert.deepEqual(
-    choices.map((t) => [t.document, t.amount]).sort(),
-    [
-      [entity('supplier_bill'), field('incoming_requests_lines_amount')],
-      [entity('supplier_bill'), field('incoming_requests_lines_discount')],
-    ],
-    'a supply document must be able to draft its amounts onto a payable bill',
+  assert.deepEqual(choices, [], 'v1 currently excludes supplier bills');
+  // Check the compiler-side refusal independently of the picker. No
+  // generated bill or compensating source conversion is installed here.
+  const attempted = change({
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Draft supplier bill',
+    source: entity('incoming_requests'),
+    target: {
+      kind: 'bill',
+      document: entity('supplier_bill'),
+      counterparty: relation('incoming_requests_supplier'),
+      currency: { fieldId: field('incoming_requests_currency') },
+      lines: {
+        kind: 'relation',
+        relation: relation('incoming_requests_lines_parent'),
+        amount: field('incoming_requests_lines_amount'),
+      },
+      earned: { kind: 'pressDay' },
+    },
+  });
+  const result = applyCustomizationPatches(
+    firstPartyAuthored,
+    [...setup, attempted],
+    undefined,
+    true,
   );
-  const bill = choices.find(
-    (t) => t.amount === field('incoming_requests_lines_amount'),
-  )!;
-  const { member } = draftLineBilling(
-    choices,
-    lineBillingKey(bill),
-    'Draft supplier bill',
+  assert.equal(result.status, 'refused');
+  assert.equal(
+    result.message,
+    'Choose an invoice type: a receivable with lines.',
   );
-  const authored = prepare([...setup, change(member)]);
   return rentalApplication(authored, customPermissionBindings(authored));
 }
