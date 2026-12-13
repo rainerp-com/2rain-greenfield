@@ -20,6 +20,7 @@ import {
 } from '../../apps/api/src/staff-protocol.js';
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
 import { renderedDiffDigest } from '../../packages/customization/src/render.js';
+import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import type { PostgresCustomizationService } from '../../packages/postgres-provider/src/customization-service.js';
 import type { ReleaseDiffBinding } from '../../packages/postgres-provider/src/release-diff-binding.js';
 import { PostgresReleaseApprovalService } from '../../packages/postgres-provider/src/release-approval-service.js';
@@ -957,8 +958,9 @@ async function checkStaffCustomizationWriter(
         digest: digest(account.erpHandle),
         foreground: false,
       })).enter({});
-      const draft = () =>
-        service.draft(patch, 'visualBuilder', undefined, context);
+      const base = await readVerifiedServing(runtime, context);
+      assert.ok(base);
+      const draft = () => service.draftStaffPreview(patch, context, base);
       await assert.rejects(draft(), /customization author grant required/);
       await admin.query(
         `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
@@ -966,6 +968,30 @@ async function checkStaffCustomizationWriter(
            FROM platform.current_policy_memberships WHERE membership_id=$1`,
         [account.membership],
       );
+      // An old preview may name the same release after a rollback. Each
+      // component is independent and must match before recording or reuse.
+      const stale = async () => {
+        for (const [part, preview] of [
+          ['missing', undefined],
+          ['fence', { ...base, fence: base.fence - 1 }],
+          ['pointer', { ...base, pointerId: randomUUID() }],
+          ['release', { ...base, releaseId: randomUUID() }],
+        ] as const) {
+          const outcome = await service.draftStaffPreview(
+            patch,
+            context,
+            preview,
+          );
+          assert.equal(
+            outcome.status,
+            'refused',
+            'stale staff preview: ' + part,
+          );
+          if (outcome.status === 'refused')
+            assert.equal(outcome.code, 'CUSTOMIZE_DRAFT_STALE');
+        }
+      };
+      await stale();
       const result = await draft();
       assert.equal(result.status, 'drafted');
       if (result.status !== 'drafted') return;
@@ -979,6 +1005,18 @@ async function checkStaffCustomizationWriter(
         authored_by: context.principalId,
         resulting_release_id: result.releaseId,
       });
+      assert.equal(result.reused, false);
+      const unsigned = await new AuthenticatedRequestEntryAdapter(async () => ({
+        tenantId: context.tenantId,
+        environmentId: context.environmentId,
+        principalId: context.principalId,
+      })).enter({});
+      assert.equal(
+        (await service.draftStaffPreview(patch, unsigned, base)).status,
+        'refused',
+        'unsigned preview accepted',
+      );
+      await stale();
       assert.deepEqual(await draft(), { ...result, reused: true });
       // An exact retry must lose access when the author grant is revoked,
       // even though the staff session and the original proposal remain live.

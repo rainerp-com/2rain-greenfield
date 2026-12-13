@@ -226,7 +226,7 @@ jobs:
     name: Clean install, quality, and build
     runs-on: ubuntu-24.04
     # CI-QUALITY-SPLIT: the node suites (unit, compiler, integration, agent,
-    # contracts, the quick selection) run in the parallel `unit` and
+    # contracts, the quick selection) run in the parallel `unit`, `unit-walkthroughs` and
     # `node-suites` jobs below, each with its own clean install, so no job
     # carries all of them. This job keeps the static checks, the build, the
     # release-freshness checks and the cleanliness gate; no timeout was raised.
@@ -311,7 +311,7 @@ jobs:
       - name: Begin executed-file evidence run
         run: node --import tsx test/helpers/begin-reachability-run.ts
       - name: Run unit tests
-        run: corepack pnpm test:unit
+        run: corepack pnpm test:unit:core
       - name: Retain unit executed-file evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -324,6 +324,54 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: language-coverage-receipts-unit-${{ github.sha }}
+          path: test-results/language-coverage/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Check repository cleanliness after the tests
+        run: |
+          git diff --exit-code
+          test -z "$(git status --porcelain --untracked-files=all)"
+
+  # The fabrication walkthrough alone took 842s in job 150949014920.
+  # Start both long walkthroughs together on a clean runner on both tiers.
+  unit-walkthroughs:
+    needs: select
+    if: needs.select.outputs.promote == 'false'
+    name: Unit walkthroughs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+          fetch-depth: 0
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: bash scripts/ci-install.sh
+      - name: Build
+        run: corepack pnpm build
+      - name: Begin executed-file evidence run
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Run unit walkthroughs
+        run: corepack pnpm test:unit:walkthroughs
+      - name: Retain walkthrough executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-unit-walkthroughs-${{ github.sha }}
+          path: |
+            test-results/reachability/unit-walkthroughs.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain language coverage receipts (unit-walkthroughs)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: language-coverage-receipts-unit-walkthroughs-${{ github.sha }}
           path: test-results/language-coverage/
           if-no-files-found: ignore
           retention-days: 7
@@ -407,10 +455,10 @@ jobs:
 
   # CI-QUALITY-SPLIT: the language coverage gate reads the executed-file
   # evidence of the unit, compiler, integration and agent producers, which now
-  # run in two jobs. It runs after both, on the downloaded evidence, in the
+  # run in three jobs. It runs after all three, on the downloaded evidence, in the
   # same run token the roll-up uses.
   language-coverage:
-    needs: [select, unit, node-suites]
+    needs: [select, unit, unit-walkthroughs, node-suites]
     if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
     name: Language coverage obligations
     runs-on: ubuntu-24.04
@@ -434,6 +482,11 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: reachability-unit-${{ github.sha }}
+          path: test-results/reachability
+      - name: Download walkthrough executed-file evidence
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: reachability-unit-walkthroughs-${{ github.sha }}
           path: test-results/reachability
       - name: Download compiler, integration and agent executed-file evidence
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -496,16 +549,24 @@ jobs:
           git diff --exit-code
           test -z "$(git status --porcelain --untracked-files=all)"
 
-  # SPEED-2: a red quality, unit, node-suites, language-coverage or
+  # SPEED-2: a red quality, unit, unit-walkthroughs, node-suites, language-coverage or
   # architecture job cancels every other job in this run, so a red costs
   # minutes, not 30. A separate job does it so the failing job itself finishes
   # as failed (red) and is not cancelled mid-step. Nothing is weakened: no check is skipped or
   # relaxed, and a cancelled run never counts as a pass (promote and the
   # reachability roll-up both require success).
   fail-fast:
-    needs: [quality, unit, node-suites, language-coverage, architecture]
-    if: always() && (needs.quality.result == 'failure' || needs.unit.result == 'failure' || needs['node-suites'].result == 'failure' || needs.language-coverage.result == 'failure' || needs.architecture.result == 'failure')
-    name: Cancel the run after a quality, unit, node-suites, language-coverage or architecture failure
+    needs:
+      [
+        quality,
+        unit,
+        unit-walkthroughs,
+        node-suites,
+        language-coverage,
+        architecture,
+      ]
+    if: always() && (needs.quality.result == 'failure' || needs.unit.result == 'failure' || needs['unit-walkthroughs'].result == 'failure' || needs['node-suites'].result == 'failure' || needs.language-coverage.result == 'failure' || needs.architecture.result == 'failure')
+    name: Cancel the run after a quality, unit, unit-walkthroughs, node-suites, language-coverage or architecture failure
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -1621,6 +1682,7 @@ jobs:
       - security
       - quality
       - unit
+      - unit-walkthroughs
       - node-suites
       - language-coverage
       - architecture

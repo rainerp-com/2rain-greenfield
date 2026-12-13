@@ -29,6 +29,10 @@ const testLockDowngradePath = 'scripts/downgrade-test-lock.sh';
 const suiteDefinitions = [
   {
     discoveryPattern: 'test/unit/**/*.test.ts',
+    excludedFiles: [
+      'test/unit/fab-project-discovery.test.ts',
+      'test/unit/rental-customize-discovery.test.ts',
+    ],
     expectedFiles: [
       'test/unit/acct-doc-baseline.test.ts',
       'test/unit/address-connector.test.ts',
@@ -99,7 +103,6 @@ const suiteDefinitions = [
       'test/unit/document-tolerance.test.ts',
       'test/unit/fab-gaps-2.test.ts',
       'test/unit/fab-gaps-3-s1.test.ts',
-      'test/unit/fab-project-discovery.test.ts',
       'test/unit/field-validation.test.ts',
       'test/unit/files-fields.test.ts',
       'test/unit/filtered-aggregates-member.test.ts',
@@ -161,7 +164,6 @@ const suiteDefinitions = [
       'test/unit/regen-shared.test.ts',
       'test/unit/remerge-packet.test.ts',
       'test/unit/reminder-deadline.test.ts',
-      'test/unit/rental-customize-discovery.test.ts',
       'test/unit/report-authorization.test.ts',
       'test/unit/report-field-bindings.test.ts',
       'test/unit/report-pivot.test.ts',
@@ -202,7 +204,16 @@ const suiteDefinitions = [
       'test/unit/x30-capability-moves.test.ts',
       'test/unit/xlsx-writer.test.ts',
     ],
-    script: 'test:unit',
+    script: 'test:unit:core',
+  },
+  {
+    discoveryPattern:
+      'test/unit/{fab-project,rental-customize}-discovery.test.ts',
+    expectedFiles: [
+      'test/unit/fab-project-discovery.test.ts',
+      'test/unit/rental-customize-discovery.test.ts',
+    ],
+    script: 'test:unit:walkthroughs',
   },
   {
     discoveryPattern: 'test/compiler/**/*.test.ts',
@@ -887,7 +898,8 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm lint',
     'corepack pnpm typecheck',
     'corepack pnpm build',
-    'corepack pnpm test:unit',
+    'corepack pnpm test:unit:core',
+    'corepack pnpm test:unit:walkthroughs',
     'corepack pnpm test:compiler',
     'corepack pnpm test:performance',
     'corepack pnpm test:integration',
@@ -1005,6 +1017,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
   assert.match(workflow, /^permissions:\n {2}contents: read$/mu);
   assert.match(workflow, /^ {2}quality:$/mu);
   assert.match(workflow, /^ {2}unit:$/mu);
+  assert.match(workflow, /^ {2}unit-walkthroughs:$/mu);
   assert.match(workflow, /^ {2}node-suites:$/mu);
   assert.match(workflow, /^ {2}language-coverage:$/mu);
   assert.match(workflow, /^ {2}architecture:$/mu);

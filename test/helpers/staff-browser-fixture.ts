@@ -1,3 +1,5 @@
+import { openCustomizationService } from '../../packages/postgres-provider/src/customization-service.js';
+import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { execFile } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -102,6 +104,7 @@ export interface BrowserStaffFixture {
 }
 export async function withStaffBrowser<T>(
   run: (fixture: BrowserStaffFixture) => Promise<T>,
+  options: { drafts?: boolean } = {},
 ) {
   return withEphemeralPostgres(
     'staff-browser',
@@ -262,6 +265,31 @@ export async function withStaffBrowser<T>(
         const identity = new StaffIdentity(idPool, r, randomBytes(32));
         id.on('request', identityHandler(identity));
         const rateKey = randomBytes(32);
+        // The installer owns the service. Each ERP listener receives only
+        // the draft method and still authenticates with the runtime role.
+        let draftStaffPreview;
+        if (options.drafts) {
+          const authoredPath = 'apps/web/release/app.authored.json';
+          const authored = JSON.parse(await readFile(authoredPath, 'utf8'));
+          const writer = await openCustomizationService({
+            acknowledgement: readUnboundPermissionAcknowledgementFor(
+              authoredPath,
+              authored.package.packageId,
+            ),
+            firstPartyAuthored: authored,
+            compiledApplication: compiled,
+            databaseUrl: db('postgres'),
+            tenantSlug: 'staff-browser',
+            migrationsDirectory: 'db/migrations',
+            capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
+            providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
+            writeInvariants: INVENTORY_WRITE_INVARIANTS,
+          });
+          cleanup.push(() => writer.close());
+          draftStaffPreview = writer.service.draftStaffPreview.bind(
+            writer.service,
+          );
+        }
         const instances = [];
         for (let i = 0; i < 2; i++) {
           const pilot = await createPilotApplication({
@@ -269,6 +297,7 @@ export async function withStaffBrowser<T>(
             realm: r,
             rateKey,
             identityCa: tls.cert,
+            ...(draftStaffPreview ? { draftStaffPreview } : {}),
           });
           cleanup.push(pilot.close);
           instances.push(pilot.server);

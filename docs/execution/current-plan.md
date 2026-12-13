@@ -6,6 +6,12 @@ Judge coverage by what an owner or the AI can assemble through Customize. Count 
 shipped engine, a compiled example and an owner-built workflow separately. Keep
 the current architecture. No new industry-specific screens. Messaging is parked.
 
+**Signed-in authoring.** [Staff grant checks on retry](https://github.com/rainerp-com/2rain-greenfield/pull/283)
+merged at 8cda0c94d. [Generation checks](packets/BUILDER-DRAFT-2.md) and [Save draft](packets/BUILDER-SAVE-1.md)
+are testing together. The hosted browser saved one previewed field and left the live record unchanged.
+The pilot launcher still needs a restricted writer. Prepare the saved change for a separate staff
+decision before activating it. Check review retries and reject ambiguous authorship.
+
 **[Owner dashboard](owner-dashboard.md) · December 12.** A fresh local demo activated six
 change sets through the Customize service. The [rehearsal](audits/RENTAL-CUSTOMIZE-GAPS.md)
 verified delivery, check-in, inspection, a repair, two draft invoices and a confirmed parts withdrawal.

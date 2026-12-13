@@ -63,6 +63,7 @@ const rootScriptCiAllowlist = {
     'transitively enforced by test/architecture/dependency-boundaries.test.ts',
   'test:postgres': 'developer aggregate for the general CI PostgreSQL shards',
   'test:postgres:inventory': 'developer aggregate for all inventory shards',
+  'test:unit': 'developer aggregate for both CI unit suites',
   test: 'developer aggregate for running the CI test commands locally',
 } as const;
 const nodeSelectionArguments =
@@ -1004,6 +1005,7 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
     ['security', 'cancelled', 'success', false],
     ['quality', 'skipped', 'success', false],
     ['unit', 'skipped', 'success', false],
+    ['unit-walkthroughs', 'skipped', 'success', false],
     ['node-suites', 'skipped', 'success', false],
     ['language-coverage', 'skipped', 'success', false],
     ['postgres-composed', 'failure', 'success', false],
@@ -1021,6 +1023,7 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
       promote: { result: 'skipped' },
       quality: { result: 'success' },
       unit: { result: 'success' },
+      'unit-walkthroughs': { result: 'success' },
       'node-suites': { result: 'success' },
       'language-coverage': { result: 'success' },
       security: { result: 'success' },
@@ -1048,6 +1051,39 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
       accepted,
       `${jobName}=${result}, replay=${replay}`,
     );
+  }
+});
+
+test('quick CI requires both unit suites and their combined inventory covers every unit file once', () => {
+  const unitJobs = ['unit', 'unit-walkthroughs'];
+  assert.deepEqual(
+    unitJobs.flatMap((id) => getReachabilityProducer(id).argv).sort(),
+    globSync('test/unit/**/*.test.ts').sort(),
+  );
+  for (const result of ['success', 'skipped', 'failure']) {
+    const jobs = {
+      ...Object.fromEntries(
+        reachabilityProducers.map((p) => [p.ciJob, { result: 'skipped' }]),
+      ),
+      select: {
+        result: 'success',
+        outputs: { tier: 'quick', promote: 'false' },
+      },
+      promote: { result: 'skipped' },
+      security: { result: 'success' },
+      quality: { result: 'success' },
+      unit: { result: 'success' },
+      'unit-walkthroughs': { result },
+      'node-suites': { result: 'success' },
+      'language-coverage': { result: 'skipped' },
+      architecture: { result: 'success' },
+    };
+    const run = spawnSync(
+      process.execPath,
+      ['--import', 'tsx', '.github/scripts/check-ci-results.mjs'],
+      { env: { ...process.env, CI_JOB_RESULTS: JSON.stringify(jobs) } },
+    );
+    assert.equal(run.status === 0, result === 'success', run.stderr.toString());
   }
 });
 
@@ -1103,6 +1139,13 @@ test('root test aggregate includes every CI-invoked test command and reachabilit
   assert.ok(aggregate, 'package.json is missing the root test aggregate');
 
   assert.deepEqual(parseAggregateScripts(aggregate), requiredAggregateScripts);
+  const unitCommands = requiredAggregateScripts
+    .filter((script) => script.startsWith('test:unit:'))
+    .map((script) => `corepack pnpm ${script}`);
+  assert.equal(
+    scripts['test:unit'],
+    `node scripts/run-with-test-lock.mjs shared -- bash -c '${unitCommands.join(' && ')}'`,
+  );
   assert.deepEqual(
     parseAggregateScripts(
       'echo corepack pnpm test:compiler && corepack pnpm test:unit',

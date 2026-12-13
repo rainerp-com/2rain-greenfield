@@ -385,20 +385,24 @@ async function handleRequest(
   }
 
   const url = new URL(request.url ?? '/', 'http://surface-runtime.local');
-  // A preview is a staff page read. Once either of its controls appears
-  // never dispatch the submission as a task, operation or fragment.
+  // Preview and Save draft share the staff Builder route. Never dispatch
+  // either submission as a task, operation or fragment.
   const form = staffForms.get(request);
   if (
     form &&
-    (Object.hasOwn(form, 'previewBase') || Object.hasOwn(form, 'previewLabel'))
+    (Object.hasOwn(form, 'previewBase') ||
+      Object.hasOwn(form, 'previewLabel') ||
+      Object.hasOwn(form, 'previewSave'))
   ) {
+    const save = form.previewSave;
     if (
       !gateways?.fieldPreview ||
       !readSnapshot ||
       url.pathname !== '/' ||
       request.headers[FRAGMENT_REQUEST_HEADER] !== undefined ||
       !sameOriginRequest(request) ||
-      Object.keys(form).length !== 2 ||
+      Object.keys(form).length !== (save === undefined ? 2 : 3) ||
+      (save !== undefined && !/^[a-f0-9]{64}$/u.test(save)) ||
       !form.previewBase ||
       !/^[a-f0-9]{64}$/u.test(form.previewBase) ||
       form.previewLabel === undefined ||
@@ -416,14 +420,20 @@ async function handleRequest(
       );
       return;
     }
-    const preview = { base: form.previewBase, label: form.previewLabel };
-    const result = await readSnapshot((finishReads) =>
-      entry.run({ headers: request.headers }, (view) =>
-        renderSurfaceRuntimeWithData(view, url.href, gateways, null, {
-          finishReads,
-          preview,
-        }),
-      ),
+    const preview = {
+      base: form.previewBase,
+      label: form.previewLabel,
+      ...(save !== undefined && { save }),
+    };
+    const result = await readSnapshot(
+      (finishReads) =>
+        entry.run({ headers: request.headers }, (view) =>
+          renderSurfaceRuntimeWithData(view, url.href, gateways, null, {
+            finishReads,
+            preview,
+          }),
+        ),
+      { retry: save === undefined },
     ).catch(() =>
       renderApplicationDiagnostic(403, { code: 'OPERATION_PERMISSION_DENIED' }),
     );
@@ -1308,11 +1318,14 @@ async function readFormSubmission(
   }
   const values = new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
   if (
-    (values.has('previewBase') || values.has('previewLabel')) &&
+    (values.has('previewBase') ||
+      values.has('previewLabel') ||
+      values.has('previewSave')) &&
     [...values.keys()].some(
       (key) =>
-        !['_csrf', 'previewBase', 'previewLabel'].includes(key) ||
-        values.getAll(key).length !== 1,
+        !['_csrf', 'previewBase', 'previewLabel', 'previewSave'].includes(
+          key,
+        ) || values.getAll(key).length !== 1,
     )
   )
     throw new Error('Invalid preview form.');
