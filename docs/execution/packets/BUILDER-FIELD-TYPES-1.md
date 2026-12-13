@@ -1,6 +1,6 @@
 # BUILDER-FIELD-TYPES-1 — Keep the field type from preview through submission
 
-Status: Full hosted matrix passed at 860870754. Queue integration pending.
+Status: Full hosted matrix passed at 860870754. Merged via [PR #290](https://github.com/rainerp-com/2rain-greenfield/pull/290) at `86fc04042`.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49109061270
 
 ## Claims
