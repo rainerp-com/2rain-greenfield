@@ -1018,6 +1018,25 @@ async function checkStaffCustomizationWriter(
       );
       await stale();
       assert.deepEqual(await draft(), { ...result, reused: true });
+      // An exact retry must lose access when the author grant is revoked,
+      // even though the staff session and the original proposal remain live.
+      const revoked = await admin.query(
+        `UPDATE platform.current_policy_permission_grants
+            SET revoked_at = clock_timestamp()
+          WHERE tenant_id = $1 AND environment_id = $2
+            AND role_id = (SELECT role_id FROM platform.current_policy_memberships
+                            WHERE membership_id = $3)
+            AND permission_id = 'northstar.runtime:permission.customize_author'
+            AND resource_id = 'northstar.runtime:customization.application'
+            AND revoked_at IS NULL`,
+        [scope.tenantId, scope.environmentId, account.membership],
+      );
+      assert.equal(revoked.rowCount, 1);
+      await assert.rejects(
+        draft(),
+        /customization author grant required/,
+        'revoked staff author reused a matching proposal',
+      );
     } finally {
       await runtime.end();
     }
