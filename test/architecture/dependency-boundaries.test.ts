@@ -193,10 +193,10 @@ test('only the search vocabulary migration and its snapshot can delete derived v
     'DELETE FROM north_star_module.nsm_t_party AS p;',
   ];
   const approved = [
-    'db/migrations/0153_search_vocabulary.sql',
+    'db/migrations/0158_search_vocabulary.sql',
     'db/schema.snapshot.json',
   ];
-  const other = 'db/migrations/0154_other.sql';
+  const other = 'db/migrations/0159_other.sql';
   const root = createArchitectureFixture({
     'package.json': packageManifest('fixture'),
     ...Object.fromEntries(

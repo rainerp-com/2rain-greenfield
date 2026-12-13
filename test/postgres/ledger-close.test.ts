@@ -1094,53 +1094,96 @@ test(
               const id = await company('2025-01-01');
               await coverage(id, '2025-01-01', '2025-01-31');
               await coverage(id, '2025-01-01', '2025-02-28');
-              // REVERSE-1's obligation table by its name and the columns Close
-              // reads; the real one replaces it when both packets are merged.
+              // Use the installed REVERSE-1 table. Every obligation points
+              // at a real journal entry, including the other company's.
+              const schedule = async (
+                target: string,
+                dates: readonly string[],
+              ) => {
+                const [debit, credit] = await accounts(target, [
+                  'cash',
+                  'revenue',
+                ]);
+                const entries: string[] = [];
+                for (const day of dates) {
+                  const original = await post(target, '2025-01-02', [
+                    [debit!, 'D', 10],
+                    [credit!, 'C', 10],
+                  ]);
+                  await pool.query(
+                    `INSERT INTO platform.ledger_scheduled_reversals
+                       (tenant_id,environment_id,company_id,original_entry_id,currency_code,reverse_on,state)
+                     VALUES ($1,$2,$3,$4,'CAD',$5,'due')`,
+                    [tenant, environment, target, original, day],
+                  );
+                  entries.push(original);
+                }
+                return entries;
+              };
+              const [, held, posted] = await schedule(id, [
+                '2025-02-01',
+                '2025-02-10',
+                '2025-02-15',
+                '2025-03-01',
+              ]);
+              await schedule(await company('2025-01-01'), ['2025-01-10']);
               await pool.query(
-                `CREATE TABLE platform.ledger_scheduled_reversals (tenant_id uuid, environment_id uuid,
-                 company_id uuid, original_entry_id uuid, reverse_on date, state text)`,
+                `UPDATE platform.ledger_scheduled_reversals SET state='held', held_reason='Review'
+                 WHERE (tenant_id,environment_id,company_id,original_entry_id)=($1,$2,$3,$4)`,
+                [tenant, environment, id, held],
               );
-              try {
-                await pool.query(
-                  `INSERT INTO platform.ledger_scheduled_reversals VALUES
-                   ($1,$2,$3,gen_random_uuid(),'2025-02-01','due'),
-                   ($1,$2,$3,gen_random_uuid(),'2025-02-10','held'),
-                   ($1,$2,$3,gen_random_uuid(),'2025-02-15','posted'),
-                   ($1,$2,$3,gen_random_uuid(),'2025-03-01','due'),
-                   ($1,$2,$4,gen_random_uuid(),'2025-01-10','due')`,
-                  [tenant, environment, id, b],
+              await trusted(async (client) => {
+                await client.query('BEGIN');
+                const reversal = await client.query<{ entry: string }>(
+                  `SELECT north_star_internal.ledger_write_entry(gen_random_uuid(),$1,'reversal',$2,'CAD',NULL,$3,$4) AS entry`,
+                  [
+                    id,
+                    { civil: '2025-02-15' },
+                    { reversesEntryId: posted },
+                    posted,
+                  ],
                 );
-                const refused = await close(
-                  { date: '2025-02-28', expectedPrior: '' },
+                await client.query(
+                  `UPDATE platform.ledger_scheduled_reversals SET state='posted', reversal_entry_id=$5
+                   WHERE (tenant_id,environment_id,company_id,original_entry_id)=($1,$2,$3,$4)`,
+                  [tenant, environment, id, posted, reversal.rows[0]!.entry],
+                );
+                await client.query('COMMIT');
+              });
+              const refused = await close(
+                { date: '2025-02-28', expectedPrior: '' },
+                closer,
+                id,
+              );
+              assert.match(
+                refused,
+                /ledger\.closeReversalDue: 2$/u,
+                `close admitted a reversal due on or before the close date: ${refused}`,
+              );
+              assert.equal(
+                (
+                  (await review(closer, id, '2025-02-28'))?.findings as Record<
+                    string,
+                    unknown
+                  >
+                ).reversalsDue,
+                2,
+                'the close review does not show the reversals due',
+              );
+              assert.equal(
+                await close(
+                  { date: '2025-01-31', expectedPrior: '' },
                   closer,
                   id,
-                );
-                assert.match(
-                  refused,
-                  /ledger\.closeReversalDue: 2$/u,
-                  `close admitted a reversal due on or before the close date: ${refused}`,
-                );
-                assert.equal(
-                  (
-                    (await review(closer, id, '2025-02-28'))
-                      ?.findings as Record<string, unknown>
-                  ).reversalsDue,
-                  2,
-                  'the close review does not show the reversals due',
-                );
-                assert.equal(
-                  await close(
-                    { date: '2025-01-31', expectedPrior: '' },
-                    closer,
-                    id,
-                  ),
-                  'admitted',
-                  'a reversal due after the close date refused close',
-                );
-                // Present but not readable as named: Close fails, never "none".
-                await pool.query(
-                  'ALTER TABLE platform.ledger_scheduled_reversals RENAME COLUMN reverse_on TO reverse_day',
-                );
+                ),
+                'admitted',
+                'a reversal due after the close date refused close',
+              );
+              // Present but not readable as named: Close fails, never "none".
+              await pool.query(
+                'ALTER TABLE platform.ledger_scheduled_reversals RENAME COLUMN reverse_on TO reverse_day',
+              );
+              try {
                 assert.match(
                   await close(
                     { date: '2025-01-31', expectedPrior: '' },
@@ -1152,7 +1195,7 @@ test(
                 );
               } finally {
                 await pool.query(
-                  'DROP TABLE platform.ledger_scheduled_reversals',
+                  'ALTER TABLE platform.ledger_scheduled_reversals RENAME COLUMN reverse_day TO reverse_on',
                 );
               }
             },
@@ -1768,7 +1811,12 @@ test(
                   );
                 });
               for (const route of routes) {
-                const atClose = await attempt(route, '2025-01-31');
+                // Opening is valid only on the day before books start. Probe
+                // that day so the date-shape check cannot mask a missing close.
+                const atClose = await attempt(
+                  route,
+                  route[1] === 'opening' ? '2024-12-31' : '2025-01-31',
+                );
                 assert.match(
                   atClose,
                   /ledger\.closedBooks: 2025-01-31/u,

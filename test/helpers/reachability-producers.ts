@@ -172,6 +172,10 @@ export const reachabilityProducers = [
     'test/unit/document-match-customize.test.ts',
     'test/unit/match-variance.test.ts',
     'test/unit/clearing-relief.test.ts',
+    'test/unit/open-item-issue-apply.test.ts',
+    'test/unit/reverse-on-surface.test.ts',
+    'test/unit/g16-linked-reads-s2.test.ts',
+    'test/unit/open-item-carry-in.test.ts',
     'test/unit/progress-chain.test.ts',
     'test/unit/connector-secrets.test.ts',
     'test/unit/connector-transport.test.ts',
@@ -288,8 +292,11 @@ export const reachabilityProducers = [
   postgresSuiteProducer('postgres-83', 'postgres', 'test:postgres:83'),
   // BOOKING-SLOT-UI-3 (exact-set journey): shard 84.
   postgresSuiteProducer('postgres-84', 'postgres', 'test:postgres:84'),
-  // LIST-SEARCH-TYPO-T1: shard 97 (85-96 reserved).
-  postgresSuiteProducer('postgres-97', 'postgres', 'test:postgres:97'),
+  // TRAIN-10: postgres-64 and postgres-57 split under the 480 s budget (85 is TRAIN-9's).
+  postgresSuiteProducer('postgres-86', 'postgres', 'test:postgres:86'),
+  postgresSuiteProducer('postgres-87', 'postgres', 'test:postgres:87'),
+  // LIST-SEARCH-TYPO-T1: shard 88.
+  postgresSuiteProducer('postgres-88', 'postgres', 'test:postgres:88'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',

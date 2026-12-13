@@ -51,6 +51,9 @@ export interface DocumentPostingRole {
   readonly decimal?: { readonly precision: number; readonly scale: number };
   readonly valueClass: DocumentPostingValueClass;
   readonly required: boolean;
+  /** An optional role a binding may leave out; an earlier binding stays valid
+   * when the engine adds it (REVERSE-1 `reverseOn`). Never with `required`. */
+  readonly omittable?: true;
   /** For a choice: the option role keys every binding must bind. */
   readonly options?: readonly string[];
 }
@@ -395,10 +398,12 @@ export function documentPostingDeclarationProblem(
           return refuse('dimensions');
       }
     }
-    // 2. Roles: exactly the engine's set, each an active field of its value
-    // class, required where the role is; every option bound, distinct, and
-    // an option of its own field.
-    const declared = Object.keys(roles).sort();
+    // 2. Roles: exactly the engine's set (less omittable roles left out),
+    // each an active field of its value class, required where the role is;
+    // every option bound, distinct, and an option of its own field.
+    const declared = Object.keys(roles)
+      .filter((key) => Object.hasOwn(b.roles, key) || !roles[key]!.omittable)
+      .sort();
     const bound = Object.keys(b.roles).sort();
     if (JSON.stringify(declared) !== JSON.stringify(bound))
       return refuse('roles');

@@ -8,6 +8,7 @@ import type { SingleCustomizationPatch } from '../patch.js';
 import {
   applyDeclareOpenItem,
   applyDeclareOpenItemApplication,
+  applyDeclareOpenItemCarryIn,
 } from '../open-item-role.js';
 import { type Json, type Outcome, refusal } from './shared.js';
 
@@ -27,5 +28,13 @@ export function declareOpenItemApplication(
   >,
 ): Outcome | null {
   const problem = applyDeclareOpenItemApplication(authored, patch);
+  return problem ? refusal('CUSTOMIZE_OPEN_ITEM_CONFLICT', problem) : null;
+}
+
+export function declareOpenItemCarryIn(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'declareOpenItemCarryIn' }>,
+): Outcome | null {
+  const problem = applyDeclareOpenItemCarryIn(authored, patch);
   return problem ? refusal('CUSTOMIZE_OPEN_ITEM_CONFLICT', problem) : null;
 }

@@ -202,8 +202,11 @@ test('X22 stock-to-ledger admission', async (t) => {
               lines,
               [leg(cash, 'cash', 'D'), leg(clearing, 'accrued_liability', 'C')],
             ]) {
+              // OO-1: an opening entry is dated the cut-over day, books start - 1.
+              const basis =
+                kind === 'opening' ? { civil: '2026-02-09' } : { instant };
               await assert.rejects(
-                attempt(() => write(kind, { instant }, legs, provenance)),
+                attempt(() => write(kind, basis, legs, provenance)),
                 /ledger\.originClaimRequired/u,
                 'unclaimed ' + kind + ' reached a designated account',
               );

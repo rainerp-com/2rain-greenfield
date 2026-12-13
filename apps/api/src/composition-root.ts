@@ -17,6 +17,7 @@ import {
   type InventoryScopeProvisioning,
 } from '@north-star/postgres-provider/composed-application-runtime';
 import { registerDiscussionInboxWork } from '@north-star/postgres-provider/personal-inbox';
+import { registerScheduledReversalWork } from '@north-star/postgres-provider/ledger-scheduled-reversals';
 import { registerSearchVocabularyWork } from '@north-star/postgres-provider/search-vocabulary';
 import { registerBookingDueWork } from '@north-star/postgres-provider/booking-capability-executor';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '@north-star/postgres-provider/inventory-provider-error-mappings';
@@ -234,6 +235,7 @@ export async function startComposedApplication(
         ? createAssistantEndpoint({
             immediateEdits: firstPartyImmediateEdits(),
             runtime,
+            aiEmployees: runtime.aiEmployees,
             // The page's company, proved through the person's workspace
             // entry as the page proves it (end review X9).
             company: ({ cookie, surfaceId, search }) =>
@@ -278,6 +280,7 @@ export async function startComposedApplication(
         [
           registerBookingDueWork,
           registerDiscussionInboxWork,
+          registerScheduledReversalWork,
           (pool) => registerSearchVocabularyWork(pool),
         ],
         INVENTORY_WRITE_INVARIANTS,

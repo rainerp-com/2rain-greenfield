@@ -108,6 +108,7 @@ import type {
   RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
 import { LineFillRefusal } from '../../../packages/canonical-model/src/line-fill.js';
+import { ledgerRefusalSentence } from './ledger-refusals.js';
 import {
   moveDeclaresLinkedStep,
   parsePinnedOperationCatalog,
@@ -2907,7 +2908,7 @@ async function submitSurfaceRuntimeIntentInContext(
       )
         return {
           statusCode: 422,
-          html: `<main role="alert"><h1>Issue unavailable</h1><p>${escapeHtml(error.message)}</p></main>`,
+          html: `<main role="alert"><h1>Issue unavailable</h1><p>${escapeHtml(ledgerRefusalSentence(error) ?? error.message)}</p></main>`,
         };
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
     }
@@ -3256,6 +3257,14 @@ async function submitSurfaceRuntimeIntentInContext(
       ).catch(() => null);
       if (page && page.statusCode === 200) return { ...page, statusCode: 422 };
     }
+    // REVERSE-1 fix round 3: a ledger refusal a person can act on is said in
+    // plain words, never by its name.
+    const ledgerSentence = ledgerRefusalSentence(error);
+    if (ledgerSentence)
+      return {
+        statusCode: 422,
+        html: `<main role="alert"><h1>Not posted</h1><p>${escapeHtml(ledgerSentence)}</p></main>`,
+      };
     const ref = operationMessageRef(error);
     if (boardOperation && ref.code !== 'OPERATION_PERMISSION_DENIED') {
       const url = new URL(requestUrl, 'http://surface-runtime.local');

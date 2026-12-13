@@ -30,6 +30,7 @@
     "./inventory-provider-error-mappings": "./src/inventory-provider-error-mappings.ts",
     "./inventory-write-invariants": "./src/inventory-write-invariants.ts",
     "./personal-inbox": "./src/personal-inbox.ts",
+    "./ledger-scheduled-reversals": "./src/ledger-scheduled-reversals.ts",
     "./search-vocabulary": "./src/search-vocabulary.ts",
     "./active-release-root": "./src/active-release-root.ts",
     "./readiness": "./src/readiness.ts",
