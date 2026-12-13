@@ -11,6 +11,10 @@ import type { RecordInquiry } from '../../../packages/runtime/src/record-inquiry
 import { calendarRecordDates } from '../../../packages/runtime/src/calendar-window.js';
 import type { ImportTaskState } from '../../../packages/runtime/src/record-import.js';
 import type { ReleasedRecordImport } from '../../../packages/canonical-model/src/schemas.js';
+import {
+  STAFF_FIELD_TYPES,
+  type StaffFieldType,
+} from '../../../packages/canonical-model/src/record-members.js';
 import { LONG_TEXT_MAXIMUM_LENGTH } from '../../../packages/canonical-model/src/logical-field.js';
 import {
   effectiveMeasures,
@@ -238,6 +242,7 @@ export type SurfaceDataRenderState =
       readonly records: readonly SemanticRecordDto[];
       readonly customizeHref?: string;
       readonly fieldPreview?: {
+        readonly fieldType?: StaffFieldType;
         readonly base: string;
         readonly back: string;
         readonly entityLabel: string;
@@ -1829,6 +1834,13 @@ function listRecordTitle(
     : shortIdentity(record.recordId);
 }
 
+const previewTypeLabels: Record<StaffFieldType, string> = {
+  text: 'Text',
+  number: 'Whole number',
+  date: 'Date',
+  yesNo: 'Yes or no',
+};
+
 function renderFieldPreview(context: SurfaceComponentContext): string {
   const data = context.data;
   if (data?.status !== 'READY' || !data.fieldPreview || !data.records[0])
@@ -1838,6 +1850,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     base,
     entityLabel,
     label,
+    fieldType = 'text',
     invalid,
     offer,
     reviewOffer,
@@ -1845,6 +1858,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   } = data.fieldPreview;
   const record = data.records[0];
   const name = escapeHtml(label ?? '');
+  const typeName = previewTypeLabels[fieldType].toLowerCase();
   switch (context.slot.slot) {
     case 'modeSwitch':
       return (
@@ -1880,31 +1894,43 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           .join('') +
         '<div class="preview-field"><dt>' +
         (name || 'New field') +
-        '</dt><dd>Optional text</dd></div></dl></section>'
+        '</dt><dd>Optional ' +
+        typeName +
+        '</dd></div></dl></section>'
       );
-    case 'properties':
+    case 'properties': {
+      const options = STAFF_FIELD_TYPES.map(
+        (type) =>
+          `<option value="${type}"${type === fieldType ? ' selected' : ''}>${previewTypeLabels[type]}</option>`,
+      ).join('');
+      const reviewedType = `<input type="hidden" name="previewType" value="${escapeHtml(fieldType)}">`;
       return (
-        '<aside class="panel"><h2>New text field</h2>' +
+        '<aside class="panel"><h2>New field</h2>' +
         (invalid ? diagnostic({ code: 'FIELD_PREVIEW_INVALID' }) : '') +
         '<form method="post"><input type="hidden" name="previewBase" value="' +
         escapeHtml(base) +
         '"><label>Field name<input name="previewLabel" maxlength="80" required value="' +
         name +
-        '"></label><button type="submit">Preview</button></form>' +
+        '"></label><label>Field type<select name="previewType">' +
+        options +
+        '</select></label><button type="submit">Preview</button></form>' +
         (offer
-          ? `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}"><input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for <strong>${name}</strong>.</p><button type="submit">Save draft</button></form>`
+          ? `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for <strong>${name}</strong> (${typeName}).</p><button type="submit">Save draft</button></form>`
           : '') +
         (reviewOffer && (outcome === 'saved' || outcome === 'reused')
-          ? `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}"><input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review <strong>${name}</strong>.</p><button type="submit">Send for review</button></form>`
+          ? `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review <strong>${name}</strong> (${typeName}).</p><button type="submit">Send for review</button></form>`
           : '') +
         '</aside>' +
         '<p class="panel">Open Customize on a larger screen to edit the field.</p>'
       );
+    }
     case 'publishDiff':
       return label
         ? '<section class="panel"><h2>Proposed change</h2><p>Add ' +
             name +
-            ' as optional text on ' +
+            ' as optional ' +
+            typeName +
+            ' on ' +
             escapeHtml(entityLabel) +
             '. Existing records can leave it blank.</p></section>'
         : '';

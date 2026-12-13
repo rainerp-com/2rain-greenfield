@@ -1,3 +1,4 @@
+import { isStaffFieldType } from '../../../packages/canonical-model/src/record-members.js';
 import { mapCentre } from '@north-star/canonical-model';
 import {
   type MapFrameDocument,
@@ -392,19 +393,23 @@ async function handleRequest(
     form &&
     (Object.hasOwn(form, 'previewBase') ||
       Object.hasOwn(form, 'previewLabel') ||
+      Object.hasOwn(form, 'previewType') ||
       Object.hasOwn(form, 'previewSave') ||
       Object.hasOwn(form, 'previewReview'))
   ) {
     const save = form.previewSave;
     const review = form.previewReview;
     const previewOnly = save === undefined && review === undefined;
+    const fieldType = form.previewType ?? 'text';
     if (
       !gateways?.fieldPreview ||
       !readSnapshot ||
       url.pathname !== '/' ||
       request.headers[FRAGMENT_REQUEST_HEADER] !== undefined ||
       !sameOriginRequest(request) ||
-      Object.keys(form).length !== (previewOnly ? 2 : 3) ||
+      !isStaffFieldType(fieldType) ||
+      Object.keys(form).length !==
+        (previewOnly ? 2 : 3) + (form.previewType === undefined ? 0 : 1) ||
       (review !== undefined &&
         !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.[a-f0-9]{64}$/u.test(
           review,
@@ -430,6 +435,7 @@ async function handleRequest(
     const preview = {
       base: form.previewBase,
       label: form.previewLabel,
+      fieldType,
       ...(save !== undefined && { save }),
       ...(review !== undefined && { review }),
     };
@@ -1328,6 +1334,7 @@ async function readFormSubmission(
   if (
     (values.has('previewBase') ||
       values.has('previewLabel') ||
+      values.has('previewType') ||
       values.has('previewSave') ||
       values.has('previewReview')) &&
     [...values.keys()].some(
@@ -1336,6 +1343,7 @@ async function readFormSubmission(
           '_csrf',
           'previewBase',
           'previewLabel',
+          'previewType',
           'previewSave',
           'previewReview',
         ].includes(key) || values.getAll(key).length !== 1,
