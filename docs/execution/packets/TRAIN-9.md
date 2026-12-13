@@ -1,7 +1,20 @@
-# TRAIN-9 - integration train: 12 AMENDED packets (3 migrations, 4 rungs moved, shard 85), stacked on TRAIN-6 (#275)
+# TRAIN-9 — Document generation, planning and reports
 
-Status: BUILT at full CI green (run 48889496391)
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48889496391
+Status: Evidence ready on c3100c018, PR integration pending
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49037923512
+
+## Integration after TRAIN-10
+
+PR #277 now targets main. Full CI passed at c3100c018. Joining main at
+9bf8aedd5 added the accounting evidence manifest and packet records only.
+The PR and merge queue must pass on the combined tree before acceptance.
+
+- Verified the schema and replay of 160 migrations. Preserved header-read and report permissions across the combined release.
+- Corrected the tests for a shipment billing rule with a stored currency and for the two additional accounting actions.
+- Allowed the two-tenant install its full lineage volume. Preserved the 114 browser cases across the two rebalanced jobs.
+- Custom documents can raise a supplied purchase order. Replacing the supplied order with an owner-built receiving workflow remains open.
+
+## Original integration history
 
 Branch `packet/TRAIN-9` cut from `origin/packet/TRAIN-6` `2b57ee4fd` (#275, open, so stacked; landing TRAIN-5 -> TRAIN-4 ->
 TRAIN-6 -> TRAIN-7 -> TRAIN-8/TRAIN-9). PR #277 (draft, base packet/TRAIN-6). Each member a two-parent `git merge --no-ff` at
