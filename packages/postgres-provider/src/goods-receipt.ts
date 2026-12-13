@@ -169,7 +169,12 @@ export function receiptBinding(
       !found?.legalEntity ||
       matches.length !== 1 ||
       !id.startsWith(ns + ':entity.') ||
-      tables.has(found.physicalTableName)
+      tables.has(found.physicalTableName) ||
+      target.entities.some(
+        (other) =>
+          other !== found &&
+          other.physicalTableName === found.physicalTableName,
+      )
     )
       invalidReceiptRoles();
     tables.add(found.physicalTableName);

@@ -609,6 +609,8 @@ test('a newly selected unit or compiler file outside the fixed argv is scheduled
     'test/unit/new.test.ts',
     'test/architecture/new.test.ts',
     'test/unit/request-work-meter.test.ts',
+    'test/unit/fab-project-discovery.test.ts',
+    'test/unit/rental-customize-discovery.test.ts',
   ];
   const old = process.env.CI_FILES;
   try {

@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {
+  inboundActions,
+  inboundActionSets,
+} from '../../packages/postgres-provider/src/receiving-capability-executor.js';
+import { bindOrderActions } from '../../packages/postgres-provider/src/order-action-routes.js';
 
 import { emptyApplicationDefinition } from '../../apps/web/scripts/empty-application-definition.js';
 import {
@@ -316,6 +321,94 @@ test('the pilot release declares two distinct staff permission sets', () => {
 // X30 merge with #188 (port ruling 2b): the two purchase-order approve
 // permissions are retired in the base release and become active only when
 // Customize requires approval, so a staff Admin ('all') holds them only then.
+test('receiving resolves actions against the exact released order roles', () => {
+  for (const ns of ['northstar.purchasing', 'northstar.app']) {
+    const receipt = ns + ':entity.goods_receipt';
+    const order = ns + ':entity.material_request';
+    const orderLine = ns + ':entity.request_item';
+    const routes = inboundActions({
+      receipt: { entityId: receipt },
+      order: { entityId: order },
+      orderLine: { entityId: orderLine },
+    });
+    assert.ok(routes);
+    for (const [name, entity, action] of [
+      ['goods_receipt_post', receipt, 'post'],
+      ['purchase_order_close', order, 'close'],
+      ['purchase_order_cancel', order, 'cancel'],
+      ['purchase_order_reopen', order, 'reopen'],
+      ['purchase_order_line_amend', orderLine, 'amend'],
+      ['purchase_order_line_apply_amendment', orderLine, 'quantity'],
+    ] as const) {
+      const id = ns + ':operation.' + name;
+      assert.equal(routes(id, entity)?.action, action);
+      assert.equal(routes(id, entity === order ? orderLine : order), null);
+      assert.equal(routes('other:operation.' + name, entity), null);
+    }
+  }
+});
+
+test('order actions keep distinct operation sets separate and refuse ambiguous mappings', () => {
+  const roles = { post: 'document', close: 'order' } as const;
+  const ids = {
+    post: 'work:operation.finish',
+    close: 'work:operation.complete',
+  };
+  const targets = {
+    document: { entityId: 'work:entity.check_in' },
+    order: { entityId: 'work:entity.request' },
+  };
+  const first = bindOrderActions('work', roles, ids, targets);
+  const second = bindOrderActions(
+    'work',
+    roles,
+    {
+      post: 'work:operation.file',
+      close: 'work:operation.seal',
+    },
+    { ...targets, document: { entityId: 'work:entity.entry' } },
+  );
+  assert.ok(first && second);
+  assert.equal(
+    second('work:operation.file', 'work:entity.entry')?.action,
+    'post',
+  );
+  assert.equal(first('work:operation.file', 'work:entity.entry'), null);
+  assert.equal(second(ids.post, targets.document.entityId), null);
+  assert.equal(first(ids.post, targets.order.entityId), null);
+  assert.equal(first(ids.post, targets.document.entityId)?.action, 'post');
+  assert.equal(first(ids.close, targets.order.entityId)?.action, 'close');
+  for (const post of [
+    ids.close,
+    '',
+    'other:operation.finish',
+    'work:operation.a:operation.finish',
+  ]) {
+    assert.equal(
+      bindOrderActions('work', roles, { ...ids, post }, targets),
+      null,
+    );
+  }
+  assert.equal(
+    bindOrderActions('work', roles, { post: ids.post } as typeof ids, targets),
+    null,
+  );
+  assert.equal(
+    bindOrderActions('work', roles, ids, {
+      ...targets,
+      order: targets.document,
+    }),
+    null,
+  );
+  assert.equal(
+    bindOrderActions('work', roles, ids, {
+      ...targets,
+      order: { entityId: 'other:entity.request' },
+    }),
+    null,
+  );
+});
+
 test('both purchase-order approve permissions are active only when approval is required', () => {
   const base = composedApplicationDefinition() as Record<string, unknown>;
   const approve = [
@@ -3065,5 +3158,84 @@ test('PAYABLES: twenty-four permissions, entity-owned queries, a bill List expor
       surface.surfaceId.includes(':surface.vendor_'),
     ).length,
     12,
+  );
+});
+
+test('inbound: one index keeps two complete action sets on their own storage graphs', async () => {
+  const target = await governedStorageTarget();
+  const { first, roles } = secondReceiptGraph(target);
+  const second = receiptBinding(target, roles)!;
+  const operations = (suffix: string) => ({
+    post: 'northstar.app:operation.route_' + suffix + '_0',
+    amend: 'northstar.app:operation.route_' + suffix + '_1',
+    quantity: 'northstar.app:operation.route_' + suffix + '_2',
+    close: 'northstar.app:operation.route_' + suffix + '_3',
+    reopen: 'northstar.app:operation.route_' + suffix + '_4',
+    cancel: 'northstar.app:operation.route_' + suffix + '_5',
+  });
+  const a = operations('a'),
+    b = operations('b');
+  const sets = [
+    { binding: first, operations: a },
+    { binding: second, operations: b },
+  ];
+  const resolve = inboundActionSets(sets);
+  assert.ok(resolve);
+  for (const [action, role] of [
+    ['post', 'receipt'],
+    ['amend', 'orderLine'],
+    ['quantity', 'orderLine'],
+    ['close', 'order'],
+    ['reopen', 'order'],
+    ['cancel', 'order'],
+  ] as const) {
+    const one = resolve(a[action], first[role].entityId);
+    const two = resolve(b[action], second[role].entityId);
+    assert.equal(one?.binding, first);
+    assert.equal(two?.binding, second, 'selected the wrong order graph');
+    assert.equal(two?.action, action);
+    assert.equal(two?.role, role);
+    assert.equal(resolve(a[action], second[role].entityId), null);
+    assert.equal(resolve(b[action], first[role].entityId), null);
+  }
+  assert.equal(inboundActionSets([]), null);
+  assert.equal(
+    inboundActionSets([
+      sets[0]!,
+      { binding: second, operations: { ...b, post: a.close } },
+    ]),
+    null,
+    'operation reused by another graph',
+  );
+  assert.equal(
+    inboundActionSets([sets[0]!, { binding: first, operations: b }]),
+    null,
+    'two action sets claimed one target',
+  );
+  assert.equal(
+    inboundActionSets([
+      sets[0]!,
+      {
+        binding: second,
+        operations: { ...b, post: 'foreign:operation.route_b_0' },
+      },
+    ]),
+    null,
+  );
+  const original = b.post;
+  b.post = a.post;
+  assert.equal(resolve(original, second.receipt.entityId)?.binding, second);
+});
+
+test('inbound: a second receipt cannot use a table from the supplied graph', async () => {
+  const target = await governedStorageTarget();
+  const { first, roles } = secondReceiptGraph(target);
+  const second = receiptBinding(target, roles)!;
+  assert.notEqual(second.receipt.entityId, first.receipt.entityId);
+  second.receipt.physicalTableName = first.receipt.physicalTableName;
+  assert.throws(
+    () => receiptBinding(target, roles),
+    /Receiving roles/u,
+    'accepted a table from the supplied graph',
   );
 });

@@ -1,17 +1,27 @@
 # Can an owner build the ERP from reusable blocks?
 
-**12 December 2026 · Engineering snapshot** · [Main at a1197d507](https://github.com/rainerp-com/2rain-greenfield/tree/a1197d50723299e833efb131ae537148397f2ec0) · [Candidate 3fdb554e1](https://github.com/rainerp-com/2rain-greenfield/tree/3fdb554e11b3b619ca35293d5f838886bcd65336) · [Full test run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49055672147)
+**12 December 2026 · Engineering snapshot** · [Main at df33533f1](https://github.com/rainerp-com/2rain-greenfield/tree/df33533f1c77f9231b61930893b6bb88a8d6dfce) · [Merged changes](https://github.com/rainerp-com/2rain-greenfield/pull/284) · [Queue checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49067585512)
 
 **Next milestone — a signed-in owner builds an order and moves stock from it.** Both supplied order types work. Neither has been recreated end to end through Customize.
 
 | Where it stands | What changed | What still needs engineering |
 |---|---|---|
 | **Merged** | [Accounting reversals and delegated permissions](https://github.com/rainerp-com/2rain-greenfield/pull/278), then [document generation, material planning and reporting](https://github.com/rainerp-com/2rain-greenfield/pull/277). A custom request can generate a standard purchase order. | Let the owner define the order that receives goods. |
-| **Purchase candidate** | The receiving engine finds the order, lines and received totals through declared relationships. | Let each receiving action select its own fields, states, permissions and posting rules. Preserve the selection on retry. |
-| **Sales candidate** | Tests resolve renamed orders and lines through shipment links, even alongside the supplied records. | Configure a second shipping action, reserve and ship from it and reconcile its postings. |
-| **Signed-in builder candidate** | Authorized staff can preview a field on Location without changing stored data. | Create, approve, publish and roll back a linked order from an empty workspace. |
+| **Purchase links on main** | The receiving engine finds the order, lines and received totals through declared relationships. | Let each receiving action select its own fields, states, permissions and posting rules. Preserve the selection on retry. |
+| **Sales links on main** | Tests resolve renamed orders and lines through shipment links, even alongside the supplied records. | Configure a second shipping action, reserve and ship from it and reconcile its postings. |
+| **Signed-in preview on main** | Authorized staff can preview a field on Location without changing stored data. | Create, approve, publish and roll back a linked order from an empty workspace. |
 
-The candidate incorporates the two merged releases. [Earlier integration tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49044852747) exposed a pricing fixture loading error and a database timeout. The full candidate run passed with the corrected browser fixture and a separate approval test under the same five-minute limit. Pull request and merge queue checks still have to pass before these changes reach main.
+**What passed since the last update**
+
+- **Staff access merged.** [PR #283](https://github.com/rainerp-com/2rain-greenfield/pull/283) closes a gap on retry. If an author loses permission, even a request for an existing draft now fails. The [full queue checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49065716559) passed.
+- **Merged.** [TRAIN-11](https://github.com/rainerp-com/2rain-greenfield/pull/282) added reusable pricing, line billing, quantity limits, time totals and schedule recovery. The signed-in Builder can preview an optional text field on Location.
+- **[Buying and selling merged](https://github.com/rainerp-com/2rain-greenfield/pull/284).** All six purchase and five sales actions now use [the same lookup](packets/ORDER-ACTIONS-1.md) to keep the authorized operation and its target together. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49067585512). The action lists are still supplied in code.
+- **[Two order setups in tests](https://github.com/rainerp-com/2rain-greenfield/commit/9028348f3545a700fd70293a45980f148145a917).** In separate purchase and sale tests, two sets of actions chose their own documents and links in the same storage definition. The checks rejected a shared operation ID and a crossed link. [Four controls passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49070873621). Next, read these choices from a published configuration and move real stock through each setup.
+- **[Signed-in drafts in testing](https://github.com/rainerp-com/2rain-greenfield/pull/285).** A staff member signed in with a passkey in Chromium, previewed an optional “Dock instructions” field on Location and saved it for review. The live record stayed unchanged. A separate database test repeated the request on another host and found exactly one proposal. Both hosts used the same writer. [Browser and database evidence](https://github.com/rainerp-com/2rain-greenfield/blob/packet/BUILDER-DRAFT-2/docs/execution/packets/BUILDER-SAVE-1.md) · [Changed label and token checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49064935796) · [Hosted passkey test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49065890638)
+- **[Preparing a draft for review](https://github.com/rainerp-com/2rain-greenfield/commit/e1d914c5c773152062afc33ee2451ad935db25b0) passed locally.** A signed-in author submitted the saved field through the service. PostgreSQL stored the exact change for a separate reviewer. A retry returned the same review. A second author could neither submit it nor change its authorship. All existing Location rows were unchanged, and verification archived its test records. No approval or publication occurred.
+- **Next for publishing.** Connect the restricted writer and submission action to the pilot. Demonstrate separate approval, activation and rollback. Interrupted submissions currently require recovery. The service test covers one optional field on a supplied record.
+
+The count below changes when a signed-in owner can complete the workflow from a blank workspace.
 
 | Connected demonstration | Owner-built buy and sell cycles | Shared engineering priorities |
 |---|---|---|
@@ -41,7 +51,7 @@ These are the current cross-cutting priorities in the [engineering plan](current
 
 | Capability | Working evidence | Next proof | Evidence |
 |---|---|---|---|
-| **Connect records to engines** | Dated catalog prices work on two custom documents. Receiving and shipping can find renamed order links. | Let a custom order choose its own receiving or shipping action. Run two differently named orders side by side. | [PRICE-SOURCE-2](packets/PRICE-SOURCE-2.md) · [RECEIVE-ROLES-1](packets/RECEIVE-ROLES-1.md) · [SHIP-ROLES-1](packets/SHIP-ROLES-1.md) |
+| **Connect records to engines** | Dated catalog prices work on two custom documents. Receiving and shipping can find renamed order links. | Publish a custom order with its own receiving or shipping actions. Run two differently named orders side by side. | [PRICE-SOURCE-2](packets/PRICE-SOURCE-2.md) · [RECEIVE-ROLES-1](packets/RECEIVE-ROLES-1.md) · [SHIP-ROLES-1](packets/SHIP-ROLES-1.md) |
 | **Track open quantities** | Custom rules count linked quantities, subtract returns and cap later actions. | Receive 10, return 2 and bill 5. Show 3 available and reject 4, even on simultaneous requests. | [PROGRESS-CUSTOMIZE-1](packets/PROGRESS-CUSTOMIZE-1.md) · [P2P-2](packets/P2P-2.md) |
 | **Turn records into documents** | An inspection created a repair. Line amounts created a separate invoice. A request can create a supplied PO. | Bill two jobs together, split a line and retry without duplicating a charge. | [LINE-BILL-FORM-1](packets/LINE-BILL-FORM-1.md) · [X5-DOCGEN-2](packets/X5-DOCGEN-2.md) · [X5-DOCGEN-3](packets/X5-DOCGEN-3.md) |
 | **Move stock and post costs** | A confirmed slip reduced stock from 10 to 9. Custom invoices support accounting roles. | Receive, reserve and ship on custom orders. Reverse each move and reconcile inventory and ledger once. | [PARTS-FROM-STOCK-1](packets/PARTS-FROM-STOCK-1.md) · [POSTING-BATCH-1](packets/POSTING-BATCH-1.md) |

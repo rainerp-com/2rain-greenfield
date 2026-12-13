@@ -45,7 +45,61 @@ import {
 import { withTrustedRequestTransaction } from './request-context.js';
 import { executeReceivingOrderState } from './receiving-order-capability.js';
 
+import { bindOrderActionSets } from './order-action-routes.js';
+
+// Compatibility IDs for releases predating per-operation bindings. Keep
+// operation naming separate from the target entities resolved by storage.
+const actionRoles = {
+  post: 'receipt',
+  amend: 'orderLine',
+  quantity: 'orderLine',
+  close: 'order',
+  reopen: 'order',
+  cancel: 'order',
+} as const;
+type TargetRole = (typeof actionRoles)[keyof typeof actionRoles];
+
+type Targets = Readonly<Record<TargetRole, { readonly entityId: string }>>;
+type ActionIds = Readonly<Record<keyof typeof actionRoles, string>>;
+export function inboundActions<B extends Targets>(binding: B) {
+  const namespace = binding.order.entityId.split(':')[0];
+  if (!namespace) return null;
+  const prefix = namespace + ':operation.';
+  return inboundActionSets([
+    { binding, operations: suppliedOperations(prefix) },
+  ]);
+}
+
+export function inboundActionSets<B extends Targets>(
+  sets: readonly { readonly binding: B; readonly operations: ActionIds }[],
+) {
+  const namespace = sets[0]?.binding.order.entityId.split(':')[0];
+  if (
+    !namespace ||
+    (namespace !== 'northstar.app' &&
+      namespace !== RECEIVING_CAPABILITY_ID.split(':')[0])
+  )
+    return null;
+  return bindOrderActionSets(namespace, actionRoles, sets);
+}
+
+function suppliedOperations(prefix: string): ActionIds {
+  return {
+    post: prefix + 'goods_receipt_post',
+    amend: prefix + 'purchase_order_line_amend',
+    quantity: prefix + 'purchase_order_line_apply_amendment',
+    close: prefix + 'purchase_order_close',
+    reopen: prefix + 'purchase_order_reopen',
+    cancel: prefix + 'purchase_order_cancel',
+  };
+}
+
+type ActionLookup = NonNullable<
+  ReturnType<typeof inboundActions<ReceiptBinding>>
+>;
+
 interface PreparedReceiving {
+  readonly route: NonNullable<ReturnType<ActionLookup>>;
   readonly request: RegisteredCapabilityOperationAuthorizationRequest;
   readonly legalEntityId: string;
   readonly currentRevision: number;
@@ -55,7 +109,7 @@ interface PreparedReceiving {
 
 class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId = RECEIVING_CAPABILITY_ID;
-  readonly #binding: ReceiptBinding;
+  readonly #actions: ActionLookup;
   readonly #posting: PostgresInventoryPostingService;
   readonly #prepared = new WeakMap<object, PreparedReceiving>();
   constructor(
@@ -69,7 +123,13 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
         'INVENTORY_POSTING_STORAGE_INVALID',
         'Receiving storage is absent',
       );
-    this.#binding = binding;
+    const actions = inboundActions(binding);
+    if (!actions)
+      throw receiptError(
+        'INVENTORY_POSTING_STORAGE_INVALID',
+        'Expected one complete set of operation and target identities',
+      );
+    this.#actions = actions;
     this.#posting = new PostgresInventoryPostingService(
       context.pool,
       {
@@ -87,31 +147,15 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
   async prepareAuthorization(
     request: RegisteredCapabilityOperationAuthorizationRequest,
   ): Promise<RegisteredCapabilityOperationAuthorization> {
-    const binding = this.#binding;
-    const lineAmendment = ['amend', 'apply_amendment'].some(
-      (action) =>
-        request.definition.operationId ===
-        `${binding.orderLine.entityId.split(':')[0]}:operation.purchase_order_line_${action}`,
+    const route = this.#actions(
+      request.definition.operationId,
+      request.readBackDefinition.sourceEntityId,
     );
-    const entity =
-      request.definition.operationId ===
-      `${binding.receipt.entityId.split(':')[0]}:operation.goods_receipt_post`
-        ? binding.receipt
-        : lineAmendment
-          ? binding.orderLine
-          : ['close', 'reopen', 'cancel'].some(
-                (action) =>
-                  request.definition.operationId ===
-                  `${binding.order.entityId.split(':')[0]}:operation.purchase_order_${action}`,
-              )
-            ? binding.order
-            : null;
     const input = request.input;
     const scope = request.readBackDefinition.legalEntityScope;
     if (
-      !entity ||
+      !route ||
       request.definition.effect.capability.targetId !== this.capabilityId ||
-      request.readBackDefinition.sourceEntityId !== entity.entityId ||
       !scope ||
       scope.cardinality !== 'exactlyOne' ||
       !input ||
@@ -126,7 +170,7 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
       Object.keys(input).some(
         (key) =>
           !['recordId', 'expectedRevision'].includes(key) &&
-          !(lineAmendment && key === 'arguments'),
+          !(route.role === 'orderLine' && key === 'arguments'),
       )
     ) {
       throw receiptError(
@@ -134,6 +178,8 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
         'Receiving requires its registered target, exact scope and record revision',
       );
     }
+    const binding = route.binding;
+    const entity = binding[route.role];
     const { recordId, expectedRevision } = input;
     // Trusted SELECT-only preparation resolves scope from persisted facts, never
     // from a caller assertion. The mutation transaction still owns all locks,
@@ -181,6 +227,7 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
     this.#prepared.set(
       authorization,
       Object.freeze({
+        route,
         request,
         legalEntityId: target.legal_entity_id,
         currentRevision,
@@ -198,6 +245,8 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
     this.#prepared.delete(request.authorization);
     if (
       !prepared ||
+      prepared.route.operationId !== request.definition.operationId ||
+      prepared.route.entityId !== request.readBackDefinition.sourceEntityId ||
       prepared.request.definition !== request.definition ||
       prepared.request.inputDigest !== request.inputDigest ||
       prepared.request.input !== request.input ||
@@ -210,72 +259,18 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
         'Receiving authorization is not bound to this execution',
       );
     }
-    if (
-      request.definition.operationId.endsWith(
-        ':operation.purchase_order_line_apply_amendment',
-      )
-    )
+    // A released order is cancelled here so its receipts can refuse the cancel.
+    if (prepared.route.action !== 'post')
       return executeReceivingOrderState(
         this.context,
-        this.#binding,
+        prepared.route.binding,
         request,
-        'quantity',
+        prepared.route.action,
         prepared.legalEntityId,
       );
     if (
-      request.definition.operationId.endsWith(
-        ':operation.purchase_order_line_amend',
-      )
-    )
-      return executeReceivingOrderState(
-        this.context,
-        this.#binding,
-        request,
-        'amend',
-        prepared.legalEntityId,
-      );
-    if (
-      request.definition.operationId.endsWith(':operation.purchase_order_close')
-    )
-      return executeReceivingOrderState(
-        this.context,
-        this.#binding,
-        request,
-        'close',
-        prepared.legalEntityId,
-      );
-    if (
-      request.definition.operationId.endsWith(
-        ':operation.purchase_order_reopen',
-      )
-    )
-      return executeReceivingOrderState(
-        this.context,
-        this.#binding,
-        request,
-        'reopen',
-        prepared.legalEntityId,
-      );
-    // A released order is cancelled here rather than by a generic transition,
-    // so its receipts can refuse the cancel (PURCHASING-PARITY).
-    if (
-      request.definition.operationId.endsWith(
-        ':operation.purchase_order_cancel',
-      )
-    )
-      return executeReceivingOrderState(
-        this.context,
-        this.#binding,
-        request,
-        'cancel',
-        prepared.legalEntityId,
-      );
-    if (
-      !request.definition.operationId.endsWith(
-        ':operation.goods_receipt_post',
-      ) ||
       request.readBackDefinition.sourceEntityId !==
-        this.#binding.receipt.entityId
+      prepared.route.binding[actionRoles.post].entityId
     ) {
       throw receiptError(
         'INVENTORY_POSTING_INPUT_INVALID',
@@ -299,7 +294,7 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
     }
     const recordId = input.recordId,
       revision = input.expectedRevision;
-    const binding = this.#binding;
+    const binding = prepared.route.binding;
     const command = await withTrustedRequestTransaction(
       this.context.pool,
       request.context,

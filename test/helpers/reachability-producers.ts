@@ -28,7 +28,7 @@ export const observabilityTestFiles = [
 ] as const;
 
 export const reachabilityProducers = [
-  nodeProducer('unit', 'unit', 'test:unit', [
+  nodeProducer('unit', 'unit', 'test:unit:core', [
     'test/unit/apply-split-digests.test.ts',
     'test/unit/billing-binding-customize.test.ts',
     'test/unit/line-stock-customize.test.ts',
@@ -123,9 +123,7 @@ export const reachabilityProducers = [
     'test/unit/record-import-task.test.ts',
     'test/unit/record-writer-request-key.test.ts',
     'test/unit/remerge-packet.test.ts',
-    'test/unit/rental-customize-discovery.test.ts',
     'test/unit/dist-discovery.test.ts',
-    'test/unit/fab-project-discovery.test.ts',
     'test/unit/fab-gaps-2.test.ts',
     'test/unit/handyman-discovery.test.ts',
     'test/unit/request-work-meter.test.ts',
@@ -201,6 +199,15 @@ export const reachabilityProducers = [
     'test/unit/fab-gaps-3-s1.test.ts',
     'test/unit/time-totals.test.ts',
   ]),
+  nodeProducer(
+    'unit-walkthroughs',
+    'unit-walkthroughs',
+    'test:unit:walkthroughs',
+    [
+      'test/unit/fab-project-discovery.test.ts',
+      'test/unit/rental-customize-discovery.test.ts',
+    ],
+  ),
   nodeProducer('compiler', 'node-suites', 'test:compiler', [
     'test/compiler/adopted-language-shape.test.ts',
     'test/compiler/billing-supply-seam.test.ts',
