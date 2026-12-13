@@ -24,8 +24,10 @@ All eleven actions use one lookup for the exact authorized operation and target.
 merged first. The [signed-in draft form](https://github.com/rainerp-com/2rain-greenfield/pull/285) keeps approval and activation separate.
 
 **Active — [ORDER-BINDINGS-2](packets/ORDER-BINDINGS-2.md).** Two action sets per engine select independent
-records in storage tests. The supplied action lists still live in code. Next read actions, fields,
-state and posting rules from each published configuration. Preserve the selected binding on replay.
+records in storage tests. [Released order actions](packets/ORDER-RELEASE-1.md) compiled and
+selected eleven renamed operations locally. The next work is to bind fields, state and posting
+rules to the selected record graph, then preserve it on replay. The stock and permission
+contracts still use the supplied records.
 Continue the owner-built purchase and sales cycles in parallel with signed-in publishing.
 Keep the combined issue and application screen pending until it presents the target in
 the approved review. Ask Astra directly for bounded reviews.
