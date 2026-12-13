@@ -69,12 +69,16 @@ function hasBuilder(
   });
 }
 
-// Only these three scalar formats are exposed by the signed-in editor.
-// The saved definition uses the ordinary line-field schema.
+// Store money against the header's currency so billing and reporting
+// can read the same declared amount. Plain decimal fields stay unitless.
 const lineFormats = {
   shortCode: { type: 'code', maximumLength: 32 },
   code: { type: 'code', maximumLength: 80 },
   exactDecimal: { type: 'exactDecimal', precision: 38, scale: 18 },
+  money: {
+    type: 'money',
+    currency: { kind: 'stored', fieldLabel: 'Currency' },
+  },
 } as const satisfies Record<StaffLineColumn['format'], object>;
 
 function requiredColumn({ label, format }: StaffLineColumn) {
@@ -149,6 +153,9 @@ export function draftLinkedDocument(
     readonly reference?: StaffLineReference;
     readonly stock?: true | 'withCost' | 'supply' | 'demand';
   },
+  // Existing proposals predate the return panel. Replaying them must not
+  // add a surface the original approval never showed.
+  showReturns = true,
 ): unknown {
   const base = authored as V6AuthoredApplicationPackage | null;
   if (
@@ -198,7 +205,12 @@ export function draftLinkedDocument(
         label: label.trim(),
         companyOwnership: 'entityOwned',
         companyAccessIndex: COMPANY_ACCESS_INDEX,
-        fields: [{ label: 'Name', type: 'text', required: true }],
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          ...(columns.some((column) => column.format === 'money')
+            ? [{ label: 'Currency', type: 'currency', required: true }]
+            : []),
+        ],
       },
       {
         kind: 'addLink',
@@ -258,12 +270,15 @@ export function draftLinkedDocument(
     true,
   );
   if (applied.status !== 'applied') return null;
-  const stock = linkedDocumentStock(
+  const action = linkedDocumentStock(
     applied.authored,
     parsed.patch,
     document.stock === 'withCost' ? 'withCost' : true,
   );
-  if (!stock) return null;
+  if (!action) return null;
+  const stock = showReturns
+    ? { ...action, returnPanel: true as const }
+    : action;
   if (document.stock === 'supply' || document.stock === 'demand') {
     // The same verified Item and quantity roles can feed planning without
     // granting a posting action. Count only commitments the owner opens.
@@ -430,6 +445,7 @@ export function matchesLinkedDocument(
         reference: { label: reference.label, target: reference.target },
       }),
     },
+    stock?.kind === 'declareLineStock' && stock.returnPanel === true,
   );
   // The saved stock operation and permission IDs are deterministic. Never
   // trust supplied IDs, a substituted quantity or different posting options.

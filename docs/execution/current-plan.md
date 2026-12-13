@@ -36,14 +36,19 @@ The focused test verified the stored Item and Location and the approved confirma
 The [confirmed issue](packets/BUILDER-DOCUMENT-ISSUE-1.md) and both cost choices are on main.
 The staff test reduced 20 to 3 and matched the two posted movements. The [cost choice](packets/BUILDER-STOCK-VALUATION-1.md)
 passed signed-in publication and confirmed an issue after recovering the previous release.
-The [planning candidate](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49150062668)
-published two independent open-line plans. The [staff stock list](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49151057783)
+The signed-in authoring of separate incoming and outgoing plans merged in [PR #293](https://github.com/rainerp-com/2rain-greenfield/pull/293). The [staff stock list](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49151057783)
 showed 10 on order and 6 committed, projecting 4 units. Cancelling demand and closing supply
 returned the projection to zero. The [plan definitions](packets/BUILDER-ITEM-PLANS-1.md)
 also work with an [independent header link](packets/BUILDER-DOCUMENT-HEADER-1.md).
 The signed-in test saved a supplier or customer, location, item, quantity and exact unit rate
 on each side. Next, receive or ship against those same lines and reduce the open quantities.
-A manually entered rate does not yet drive posting.
+The [money field](packets/BUILDER-LINE-MONEY-1.md) stores entered amounts and their shared currency.
+The compiler can select one of those fields for invoicing. A [separate billing test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49165778158)
+settled the selected amount with matching journals in a preconfigured test company.
+The signed-in author still needs to configure invoicing and collection.
+The [whole return](packets/BUILDER-STOCK-RETURN-1.md) restored 17 units against the original issue.
+A stock slip alone does not settle a commercial order. Keep the next receiving and shipping
+work tied to the owner-selected lines, remaining quantities and posting roles.
 [Shard 88](packets/BUILDER-PLAN-RUNNER-1.md) runs the staff plans separately after the commercial
 suite hit its time limit. The [combined matrix passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49155630213).
 The restricted pilot writer, signed rollback and both commercial cycles remain open.

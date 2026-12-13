@@ -57,6 +57,7 @@ export const STAFF_LINE_FORMATS = [
   'shortCode',
   'code',
   'exactDecimal',
+  'money',
 ] as const;
 export interface StaffLineReference {
   readonly target: string;

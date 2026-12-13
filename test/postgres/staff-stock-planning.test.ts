@@ -191,6 +191,8 @@ test('an owner publishes independent supply and demand plans through signed-in d
           previewHeaderLinkLabel: partner,
           previewColumn1: 'Unit rate',
           previewFormat1: 'exactDecimal',
+          previewColumn2: 'Amount',
+          previewFormat2: 'money',
           previewLink: 'northstar.app:entity.item',
           previewLinkLabel: item,
           previewLines: 'Entries',
@@ -221,6 +223,13 @@ test('an owner publishes independent supply and demand plans through signed-in d
         assert.ok(proposal.html.includes('while this record is Open'));
         form.set('previewSave', field(proposal.html, 'previewSave'));
         const switched = async (step: string) => {
+          const untyped = new URLSearchParams(form);
+          untyped.set('previewFormat2', 'exactDecimal');
+          assert.equal(
+            (await visit(builder, untyped)).status,
+            409,
+            step + ' accepted a currency-free amount',
+          );
           const renamed = new URLSearchParams(form);
           renamed.set('previewHeaderLinkLabel', 'Different partner');
           assert.equal(
@@ -386,6 +395,10 @@ test('an owner publishes independent supply and demand plans through signed-in d
         const partner = randomUUID();
         const role = local === incoming ? 'supplier' : 'customer';
         const rate = local === incoming ? '3.25' : '5.5';
+        const currency = local === incoming ? 'CAD' : 'USD';
+        // Deliberately differ from quantity times rate. The entered amount
+        // must survive even if the author also chose a numeric rate.
+        const amount = local === incoming ? '32.47' : '33.06';
         await invoke('party_create', {
           recordId: partner,
           values: {
@@ -397,7 +410,10 @@ test('an owner publishes independent supply and demand plans through signed-in d
         await invoke(local + '_create', {
           recordId,
           legalEntityId: f.company,
-          values: { [ns + 'field.' + local + '_name']: description },
+          values: {
+            [ns + 'field.' + local + '_name']: description,
+            [ns + 'field.' + local + '_currency']: currency,
+          },
           relations: {
             [ns + 'relation.' + local + '_location']: f.locationId,
             [ns + 'relation.' + local + '_' + role]: partner,
@@ -411,6 +427,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
             [ns + 'field.' + line + '_description']: description,
             [ns + 'field.' + line + '_line_number']: '1',
             [ns + 'field.' + line + '_unit_rate']: rate,
+            [ns + 'field.' + line + '_amount']: amount,
             [ns + 'field.' + line + '_' + quantity]: units,
           },
           relations: {
@@ -429,18 +446,36 @@ test('an owner publishes independent supply and demand plans through signed-in d
           'column',
           ns + 'field.' + line + '_unit_rate',
         );
+        const amountColumn = physicalNameFor(
+          'column',
+          ns + 'field.' + line + '_amount',
+        );
+        const currencyColumn = physicalNameFor(
+          'column',
+          ns + 'field.' + local + '_currency',
+        );
         const stored = await pool.query(
           `SELECT h.${relation(local + '_' + role)} AS partner,h.${relation(local + '_location')} AS location,
-                  l.${relation(line + '_' + material)} AS item, l.${price}=$5::numeric AS exact_rate
+                  l.${relation(line + '_' + material)} AS item, l.${price}=$5::numeric AS exact_rate,
+                  h.${currencyColumn} AS currency, l.${amountColumn}=$6::numeric AS exact_amount
            FROM ${table(local)} h JOIN ${table(line)} l
            ON (l.tenant_id,l.environment_id,l.legal_entity_id,l.${relation(line + '_parent')}) =
               (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
            WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.legal_entity_id=$3 AND h.record_id=$4`,
-          [tenantId, environmentId, f.company, recordId, rate],
+          [tenantId, environmentId, f.company, recordId, rate, amount],
         );
         assert.deepEqual(
           stored.rows,
-          [{ partner, location: f.locationId, item, exact_rate: true }],
+          [
+            {
+              partner,
+              location: f.locationId,
+              item,
+              exact_rate: true,
+              currency,
+              exact_amount: true,
+            },
+          ],
           'stored plan lost a header, line or rate',
         );
         return recordId;

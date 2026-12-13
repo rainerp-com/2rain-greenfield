@@ -694,8 +694,7 @@ function mint(
       return: { returnOperation: ids.returnOperationId, host: returnHost },
     },
   });
-  // Put back drafts a return from slice 2; slice 1 mints it so the return
-  // has its own writer and refuses it at run time.
+  // The return draft has its own writer and reads back the resulting return.
   push(work, 'operations', {
     confirmation: 'none',
     effect: {
@@ -725,6 +724,13 @@ function mint(
   const actions = composition.actions as Json[];
   if (actions.length + 2 > RECORD_ACTION_DISPLAY_LIMIT)
     return invalid(LINE_STOCK_SENTENCES.tooManyActions(recordLabel));
+  const draftStep = (operationId: string) => ({
+    stepId: operationId.replace(':operation.', ':step.'),
+    operation: ref('operationReference', operationId),
+    bindings: [
+      { path: ['recordId'], value: { source: 'record', field: 'recordId' } },
+    ],
+  });
   actions.push({
     actionId: ids.takeOperationId.replace(':operation.', ':action.'),
     label: sentenceCase(`take ${noun} from stock`),
@@ -732,67 +738,102 @@ function mint(
     orderKey: nextOrder(actions),
     conditions: [],
     inputs: [],
-    steps: [
-      {
-        stepId: ids.takeOperationId.replace(':operation.', ':step.'),
-        operation: ref('operationReference', ids.takeOperationId),
-        bindings: [
-          {
-            path: ['recordId'],
-            value: { source: 'record', field: 'recordId' },
-          },
-        ],
+    steps: [draftStep(ids.takeOperationId)],
+  });
+  // Both panels list the documents that point to the current record. A
+  // row opens the selected document for review, never the parent record.
+  const addPanel = (parent: Json, kind: 'slip' | 'return') => {
+    const isReturn = kind === 'return';
+    const local = isReturn ? returnLocal : slipLocal;
+    const actions = parent.actions as Json[];
+    const children = (parent.children ??= []) as Json[];
+    const datasetId = id('dataset', `${local}_panel`);
+    actions.push({
+      actionId: id('action', `${local}_open`),
+      presentation: { placement: 'row' },
+      label: isReturn ? 'Open return' : sentenceCase(`open ${noun} slip`),
+      description: isReturn
+        ? 'Open the return to review, confirm or discard it.'
+        : 'Open the slip to take it from stock or discard it.',
+      orderKey: nextOrder(actions),
+      datasetId,
+      conditions: [],
+      inputs: [],
+      steps: [],
+      navigate: {
+        surface: ref('surfaceReference', id('surface', `${local}_detail`)),
+        query: ref('queryReference', id('query', `${local}_get`)),
+        record: { source: 'selected', field: 'recordId' },
       },
-    ],
-  });
-  // Each slip row opens the slip's page, where a person confirms it.
-  actions.push({
-    actionId: id('action', `${slipLocal}_open`),
-    presentation: { placement: 'row' },
-    label: sentenceCase(`open ${noun} slip`),
-    description: `Open the slip to take it from stock or discard it.`,
-    orderKey: nextOrder(actions),
-    datasetId: id('dataset', `${slipLocal}_panel`),
-    conditions: [],
-    inputs: [],
-    steps: [],
-    navigate: {
-      surface: ref('surfaceReference', id('surface', `${slipLocal}_detail`)),
-      query: ref('queryReference', id('query', `${slipLocal}_get`)),
-      record: { source: 'selected', field: 'recordId' },
-    },
-  });
-  const children = (composition.children ??= []) as Json[];
-  const column = (
-    suffix: string,
-    label: string,
-    field: string,
-    role: string,
-    priority: number,
-  ) => ({
-    columnId: id('column', `${slipLocal}_panel_${suffix}`),
-    label,
-    orderKey: priority,
-    field,
-    presentation: { role, priority },
-  });
-  children.push({
-    datasetId: id('dataset', `${slipLocal}_panel`),
-    label: sentenceCase(`${noun} from stock`),
-    orderKey: nextOrder(children),
-    query: ref('queryReference', id('query', `${slipLocal}_list`)),
-    parent: {
-      relationId: slipHost,
-      value: { source: 'record', field: 'recordId' },
-      ownership: 'reference',
-    },
-    presentation: { selection: 'none', compact: 'scrollTable' },
-    columns: [
-      column('name', 'Slip', id('field', `${slipLocal}_name`), 'primary', 10),
-      column('state', 'State', stateField(slipLocal), 'secondary', 20),
-      column('taken_at', 'Prepared', takenAt, 'detail', 30),
-    ],
-  });
+    });
+    const column = (
+      suffix: string,
+      label: string,
+      field: string,
+      role: string,
+      priority: number,
+    ) => ({
+      columnId: id('column', `${local}_panel_${suffix}`),
+      label,
+      orderKey: priority,
+      field,
+      presentation: { role, priority },
+    });
+    children.push({
+      datasetId,
+      label: isReturn ? 'Returns' : sentenceCase(`${noun} from stock`),
+      orderKey: nextOrder(children),
+      query: ref('queryReference', id('query', `${local}_list`)),
+      parent: {
+        relationId: isReturn ? returnSlip : slipHost,
+        value: { source: 'record', field: 'recordId' },
+        ownership: 'reference',
+      },
+      presentation: { selection: 'none', compact: 'scrollTable' },
+      columns: [
+        column(
+          'name',
+          isReturn ? 'Return' : 'Slip',
+          id('field', `${local}_name`),
+          'primary',
+          10,
+        ),
+        column('state', 'State', stateField(local), 'secondary', 20),
+        isReturn
+          ? column('returned_at', 'Prepared', returnedAt, 'detail', 30)
+          : column('taken_at', 'Prepared', takenAt, 'detail', 30),
+      ],
+    });
+  };
+  addPanel(composition, 'slip');
+  if (patch.returnPanel) {
+    const slipDetail = list(work, 'surfaces').find(
+      (s) => s.surfaceId === id('surface', `${slipLocal}_detail`),
+    );
+    if (!slipDetail || slipDetail.surfaceRole !== 'record')
+      return invalid(LINE_STOCK_SENTENCES.catalog);
+    const slip = recordComposition(work, slipDetail, ids.slipEntityId);
+    const slipActions = slip.actions as Json[];
+    if (slipActions.length + 2 > RECORD_ACTION_DISPLAY_LIMIT)
+      return invalid(LINE_STOCK_SENTENCES.tooManyActions(slipLabel));
+    slipActions.push({
+      actionId: ids.putBackOperationId.replace(':operation.', ':action.'),
+      label: 'Prepare return',
+      description:
+        'Prepare a return for every item on this slip. Stock changes only after you confirm the return.',
+      orderKey: nextOrder(slipActions),
+      conditions: [
+        {
+          value: { source: 'record', field: stateField(slipLocal) },
+          operator: 'equals',
+          compare: state(slipLocal, 'taken'),
+        },
+      ],
+      inputs: [],
+      steps: [draftStep(ids.putBackOperationId)],
+    });
+    addPanel(slip, 'return');
+  }
   const requirements = list(work, 'capabilityRequirements');
   if (!requirements.some((r) => r.capabilityId === LINE_STOCK_DRAFT_CAPABILITY))
     push(work, 'capabilityRequirements', {

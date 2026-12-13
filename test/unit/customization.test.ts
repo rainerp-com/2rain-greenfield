@@ -1,3 +1,4 @@
+import type { DocumentGenerationDeclaration } from '../../packages/canonical-model/src/document-generation.js';
 import type { LineStockBinding } from '../../packages/canonical-model/src/line-stock.js';
 import type { CompiledPopup } from '../../packages/canonical-model/src/popup-actions.js';
 import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
@@ -1354,12 +1355,19 @@ test('a linked document with an Item reference compiles its own stock issue and 
   assert.ok(persisted.kind === 'changeSet');
   assert.deepEqual(
     persisted.patches,
-    [...linked.patches, stock],
+    [...linked.patches, { ...stock, returnPanel: true }],
     'one reviewed change must pin the chosen stock roles',
   );
   assert.ok(
     matchesLinkedDocument(authored, persisted),
     'stock proposal did not replay',
+  );
+  assert.ok(
+    matchesLinkedDocument(authored, {
+      ...persisted,
+      patches: [...linked.patches, stock],
+    }),
+    'older stock proposals must replay without adding a panel',
   );
   for (const changed of [
     { quantity: 'northstar.app:field.custom_request_lines_line_number' },
@@ -1390,7 +1398,7 @@ test('a linked document with an Item reference compiles its own stock issue and 
   assert.ok(valued.kind === 'changeSet');
   assert.deepEqual(
     valued.patches,
-    [...linked.patches, { ...stock, costing: 'withCost' }],
+    [...linked.patches, { ...stock, costing: 'withCost', returnPanel: true }],
     'the explicit valuation must preserve the declared roles',
   );
   assert.ok(
@@ -4553,4 +4561,175 @@ test('an additional header link cannot silently become the stock location', () =
       null,
       'an extra Location replaced the reviewed parent',
     );
+});
+
+test('signed-in money columns share one required document currency and preserve the exact amount roles', async () => {
+  const document = {
+    linesLabel: 'Entries',
+    valueLabel: 'Units',
+    columns: [
+      { label: 'Charge', format: 'money' },
+      { label: 'Discount', format: 'money' },
+      { label: 'Factor', format: 'exactDecimal' },
+    ],
+    headerReference: { label: 'Account', target: 'northstar.app:entity.party' },
+    reference: { label: 'Material', target: 'northstar.app:entity.item' },
+    stock: 'demand',
+  } as const;
+  const draft = draftLinkedDocument(
+    authored,
+    'northstar.app:entity.location',
+    'Estimate',
+    'number',
+    document,
+  );
+  assert.ok(draft, 'missing the signed-in money choice');
+  const saved = preparePatchForRecording(patch(draft));
+  assert.ok(saved.kind === 'changeSet');
+  const [header, link, lines, ...rest] = saved.patches;
+  assert.ok(header?.kind === 'addRecordType' && lines?.kind === 'addLineTable');
+  assert.deepEqual(
+    header.fields.filter((field) => field.type === 'currency'),
+    [{ label: 'Currency', type: 'currency', required: true }],
+    'every amount needs the same required header currency',
+  );
+  assert.ok(
+    matchesLinkedDocument(authored, saved),
+    'amount proposal did not replay',
+  );
+  const fields = lines.fields.map((field) =>
+    field.type === 'money'
+      ? { ...field, currency: { kind: 'fixed', code: 'CAD' } }
+      : field,
+  );
+  assert.equal(
+    matchesLinkedDocument(authored, {
+      ...saved,
+      patches: [header, link, { ...lines, fields }, ...rest],
+    }),
+    false,
+    'accepted a fixed currency substitution',
+  );
+  assert.equal(
+    matchesLinkedDocument(authored, {
+      ...saved,
+      patches: [
+        { ...header, fields: header.fields.slice(0, 1) },
+        link,
+        lines,
+        ...rest,
+      ],
+    }),
+    false,
+    'accepted a missing currency',
+  );
+  const applied = applyCustomizationPatches(authored, [saved], undefined, true);
+  assert.equal(
+    applied.status,
+    'applied',
+    JSON.stringify(applied.status === 'applied' ? null : applied).slice(0, 650),
+  );
+  const entities = applied.authored.entities as Array<{
+    entityId: string;
+    reportSource?: { amounts: unknown[] };
+  }>;
+  const amounts = entities.find(
+    (e) => e.entityId === 'northstar.app:entity.custom_estimate_lines',
+  )?.reportSource?.amounts;
+  assert.deepEqual(
+    amounts,
+    ['charge', 'discount'].map((role) => ({
+      fieldId: 'northstar.app:field.custom_estimate_lines_' + role,
+      currency: {
+        kind: 'stored',
+        fieldId: 'northstar.app:field.custom_estimate_currency',
+        via: ['northstar.app:relation.custom_estimate_lines_parent'],
+        codes: ['CAD', 'USD', 'EUR'],
+      },
+    })),
+    'the amount roles did not bind the shared currency',
+  );
+  // Feed the signed-in source to the same chooser used to wire a billing action.
+  const { docgenBillTypes } = await import('../helpers/docgen-fixture.js');
+  const { draftLineBilling, lineBillingKey } =
+    await import('../../packages/customization/src/document-generation-draft.js');
+  const invoice = patch({
+    kind: 'changeSet',
+    patches: docgenBillTypes()
+      .patches.slice(1, 6)
+      .map((member) =>
+        member.kind === 'addLink'
+          ? { ...member, target: document.headerReference.target }
+          : member,
+      ),
+  });
+  const ready = applyCustomizationPatches(
+    authored,
+    [saved, invoice],
+    undefined,
+    true,
+  );
+  assert.equal(
+    ready.status,
+    'applied',
+    JSON.stringify(ready.status === 'applied' ? null : ready).slice(0, 850),
+  );
+  const choices = (
+    customizationTargets(normalizeApplicationPackage(ready.authored) as never)
+      .lineBilling ?? []
+  ).filter(
+    (choice) => choice.source === 'northstar.app:entity.custom_estimate',
+  );
+  assert.deepEqual(
+    choices.map((choice) => choice.amount).sort(),
+    [
+      'northstar.app:field.custom_estimate_lines_charge',
+      'northstar.app:field.custom_estimate_lines_discount',
+    ],
+    'billing must offer only the declared money columns',
+  );
+  const charge = choices.find((choice) => choice.amount.endsWith('_charge'))!;
+  assert.equal(
+    charge.customer,
+    'northstar.app:relation.custom_estimate_account',
+  );
+  assert.deepEqual(charge.currency, {
+    fieldId: 'northstar.app:field.custom_estimate_currency',
+  });
+  const { member } = draftLineBilling(
+    choices,
+    lineBillingKey(charge),
+    'Bill charges',
+  );
+  const compiled = await compileInSandbox(
+    sandboxRequest([saved, invoice, preparePatchForRecording(patch(member))]),
+  );
+  assert.equal(
+    compiled.status,
+    'compiled',
+    JSON.stringify(compiled.status === 'compiled' ? null : compiled).slice(
+      0,
+      1200,
+    ),
+  );
+  const { projectionPayload } = await import('../compiler/helpers.js');
+  const final = parseSerializedRelease(compiled.steps.at(-1)!.release);
+  const manifest = projectionPayload<{
+    documentGenerations: readonly DocumentGenerationDeclaration[];
+  }>(final.compiled, PROJECTION_FAMILY_IDS.surfaceManifest);
+  const bills = manifest.documentGenerations.filter(
+    (entry) =>
+      entry.target.kind === 'bill' &&
+      entry.target.documentEntityId === 'northstar.app:entity.custom_invoice',
+  );
+  assert.equal(bills.length, 1, 'expected one compiled billing action');
+  const action = bills[0]!.target;
+  assert.ok(action.kind === 'bill');
+  assert.equal(action.counterpartyRelationId, charge.customer);
+  assert.deepEqual(action.currency, charge.currency);
+  assert.equal(
+    action.lines.amountFieldId,
+    charge.amount,
+    'charge was replaced in the compiled billing action',
+  );
 });

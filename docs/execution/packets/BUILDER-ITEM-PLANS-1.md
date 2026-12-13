@@ -1,6 +1,6 @@
 # BUILDER-ITEM-PLANS-1 — Plan supply and demand on owner-defined documents
 
-Status: Full checks passed. Awaiting integration.
+Status: Merged in [PR #293](https://github.com/rainerp-com/2rain-greenfield/pull/293) at `a58286dd2`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49162875132).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49155630213
 
 ## Claims

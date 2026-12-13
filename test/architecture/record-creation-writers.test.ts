@@ -88,10 +88,9 @@ export const RECORD_CREATION_WRITERS: Readonly<Record<string, Writer>> =
       records: 3,
     },
     'packages/postgres-provider/src/line-stock-draft.ts': {
-      // PARTS-FROM-STOCK: the draft step's slip header and its lines; each
-      // records its creations.
-      inserts: 2,
-      records: 2,
+      // The issue, its lines and the full return each record their creations.
+      inserts: 3,
+      records: 3,
     },
     'packages/postgres-provider/src/goods-receipt.ts': {
       inserts: 1,
