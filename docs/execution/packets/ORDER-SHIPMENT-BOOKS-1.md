@@ -1,7 +1,7 @@
 # ORDER-SHIPMENT-BOOKS-1 — Book the cost of a shipment against funded inventory and restore its exact journal
 
 Status: Confirmed buy and sell posting in focused tests. Integrated checks pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49131453024
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49135067151
 
 ## Claims
 
@@ -21,7 +21,7 @@ See [the controls](../../../test/evidence/ORDER-SHIPMENT-BOOKS-1.expected-red.js
 
 ## Gates
 
-Astra accepted `7c76d1214`. The final review covered funding dates after concurrent releases and attribution to a specific damaged movement. Schema generation applied all 164 migrations. The full run is linked above.
+Astra accepted `9c624c1a2`. The final review covered funding dates after concurrent releases and attribution to a specific damaged movement. Schema generation applied all 164 migrations. Two full runs exhausted the 30-minute inventory job after the first 23 checks. Moving the unchanged fulfillment file to general shard 81 puts its estimated load at 450 of 480 seconds. The local reachability suite passed all 21 checks. The new run keeps the complete matrix and the same time limits.
 
 ## Test it yourself
 
@@ -32,5 +32,5 @@ Run `node --import tsx --test test/postgres/inventory-reconciliation-shipments.t
 The signed-in owner still needs to create these relationships and choose the actions from blank. The exercise uses supplied record types and a separate setup call. It confirms shipment identity and revision and prices the locked pool during posting. A reviewed amount and a reviewed decision to post or hold remain open. Mixed currencies, partial returns and revaluation are outside this step.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"ORDER-SHIPMENT-BOOKS-1","base":"a1cf6d3180afcd1b1420058c9c96c350ed51ed57","head":"7c76d1214d2cd75c3416514886dfda3f53da863d","changedPaths":["db/migrations/0164_stock_books_ship.sql","db/schema.snapshot.json","docs/execution/packets/ORDER-SHIPMENT-BOOKS-1.md","packages/postgres-provider/src/inventory-posting-service.ts","test/architecture/expected-red-live-target.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/INV-BOOKS-RECEIVE.expected-red.json","test/evidence/ORDER-SHIPMENT-BOOKS-1.expected-red.json","test/evidence/X22-S1B-RAILS.expected-red.json","test/postgres/inventory-reconciliation-shipments.test.ts"],"symbols":[{"path":"test/postgres/inventory-reconciliation-shipments.test.ts","name":"bookAndReverseShipment"},{"path":"test/postgres/inventory-reconciliation-shipments.test.ts","name":"checkShipmentRounding"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"ORDER-SHIPMENT-BOOKS-1","base":"2f90cee39f0aa8b4f71742443eae4697dbf47a3c","head":"9c624c1a2795db34371eb6686978fb68408031bf","changedPaths":["db/migrations/0164_stock_books_ship.sql","db/schema.snapshot.json","docs/execution/packets/ORDER-SHIPMENT-BOOKS-1.md","packages/postgres-provider/src/inventory-posting-service.ts","test/architecture/expected-red-live-target.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/INV-BOOKS-RECEIVE.expected-red.json","test/evidence/ORDER-SHIPMENT-BOOKS-1.expected-red.json","test/evidence/X22-S1B-RAILS.expected-red.json","test/postgres/fulfillment.test.ts","test/postgres/inventory-reconciliation-shipments.test.ts"],"symbols":[{"path":"test/postgres/inventory-reconciliation-shipments.test.ts","name":"bookAndReverseShipment"},{"path":"test/postgres/inventory-reconciliation-shipments.test.ts","name":"checkShipmentRounding"}]}
 ```

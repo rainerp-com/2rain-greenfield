@@ -11,6 +11,12 @@ The released receipt and shipment definitions select their own item, unit and qu
 The test reconciled seven received and three shipped to four on hand. The supplied document graph
 still needs to be replaced by records and relationships an owner can create through Customize.
 
+**[Shipment accounting](packets/ORDER-SHIPMENT-BOOKS-1.md).** A release with renamed actions
+received seven units at CAD 3.25 and shipped three. The focused checks verified CAD 9.75
+of cost, CAD 13 of inventory and unchanged receipt clearing. Full reversal restored the
+original balances. The next step is to choose the actions and accounts through Customize.
+The full run now places fulfillment on shard 81 after repeated inventory posting timeouts.
+
 **Signed-in authoring.** [Saving a draft](packets/BUILDER-DRAFT-2.md) merged in #285 after
 the [unit suite split](packets/UNIT-THROUGHPUT-1.md) merged in #287. A proposal leaves the live record unchanged.
 [Review](packets/BUILDER-REVIEW-1.md) and [submission](packets/BUILDER-SUBMIT-1.md) passed locally.
