@@ -1,4 +1,9 @@
-import { mapCentre } from '@north-star/canonical-model';
+import {
+  isStaffFieldType,
+  isStaffLineFormat,
+  type StaffLineColumn,
+} from '../../../packages/canonical-model/src/record-members.js';
+import { CanonicalIdSchema, mapCentre } from '@north-star/canonical-model';
 import {
   type MapFrameDocument,
   type mapDisplayOrigins,
@@ -392,19 +397,55 @@ async function handleRequest(
     form &&
     (Object.hasOwn(form, 'previewBase') ||
       Object.hasOwn(form, 'previewLabel') ||
+      Object.hasOwn(form, 'previewType') ||
+      lineControlNames.some((name) => Object.hasOwn(form, name)) ||
+      Object.hasOwn(form, 'previewLines') ||
+      Object.hasOwn(form, 'previewValue') ||
       Object.hasOwn(form, 'previewSave') ||
       Object.hasOwn(form, 'previewReview'))
   ) {
     const save = form.previewSave;
     const review = form.previewReview;
     const previewOnly = save === undefined && review === undefined;
+    const fieldType = form.previewType ?? 'text';
+    const extra = previewColumns(form);
+    const stock = form.previewStock;
+    const document =
+      form.previewLines !== undefined && form.previewValue !== undefined
+        ? {
+            linesLabel: form.previewLines,
+            valueLabel: form.previewValue,
+            ...(extra?.columns.length && { columns: extra.columns }),
+            ...(extra?.reference && { reference: extra.reference }),
+            ...(stock === 'take' && { stock: true as const }),
+            ...(stock === 'valued' && { stock: 'withCost' as const }),
+          }
+        : undefined;
     if (
       !gateways?.fieldPreview ||
       !readSnapshot ||
       url.pathname !== '/' ||
       request.headers[FRAGMENT_REQUEST_HEADER] !== undefined ||
       !sameOriginRequest(request) ||
-      Object.keys(form).length !== (previewOnly ? 2 : 3) ||
+      !isStaffFieldType(fieldType) ||
+      !extra ||
+      (extra.pairs > 0 && !document) ||
+      (stock !== undefined &&
+        ((stock !== 'take' &&
+          stock !== 'valued' &&
+          !(stock === 'off' && previewOnly)) ||
+          !document?.reference ||
+          fieldType !== 'number')) ||
+      Object.keys(form).length !==
+        (previewOnly ? 2 : 3) +
+          (form.previewType === undefined ? 0 : 1) +
+          (document ? 2 : 0) +
+          (stock === undefined ? 0 : 1) +
+          2 * extra.pairs ||
+      (document &&
+        (form.previewType === undefined ||
+          document.linesLabel.length > 80 ||
+          document.valueLabel.length > 80)) ||
       (review !== undefined &&
         !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.[a-f0-9]{64}$/u.test(
           review,
@@ -430,6 +471,8 @@ async function handleRequest(
     const preview = {
       base: form.previewBase,
       label: form.previewLabel,
+      ...(document && { document }),
+      fieldType,
       ...(save !== undefined && { save }),
       ...(review !== undefined && { review }),
     };
@@ -1243,6 +1286,41 @@ function sameOriginRequest(request: IncomingMessage): boolean {
   }
 }
 
+const lineColumnSlots = [1, 2, 3] as const;
+const lineControlNames = [
+  ...lineColumnSlots.flatMap((i) => ['previewColumn' + i, 'previewFormat' + i]),
+  'previewLink',
+  'previewLinkLabel',
+  'previewStock',
+];
+function previewColumns(form: Readonly<Record<string, string>>) {
+  const columns: StaffLineColumn[] = [];
+  let pairs = 0;
+  for (const slot of lineColumnSlots) {
+    const label = form['previewColumn' + slot];
+    const format = form['previewFormat' + slot];
+    if (label === undefined && format === undefined) continue;
+    if (label === undefined || label.length > 80 || !isStaffLineFormat(format))
+      return null;
+    pairs++;
+    if (label.trim()) columns.push({ label: label.trim(), format });
+  }
+  const target = form.previewLink;
+  const label = form.previewLinkLabel;
+  if (target === undefined && label === undefined) return { columns, pairs };
+  if (target === undefined || label === undefined || label.length > 80)
+    return null;
+  pairs++;
+  if (target === '' && !label.trim()) return { columns, pairs };
+  if (
+    !label.trim() ||
+    !CanonicalIdSchema.safeParse(target).success ||
+    !target.includes(':entity.')
+  )
+    return null;
+  return { columns, pairs, reference: { target, label: label.trim() } };
+}
+
 const staffForms = new WeakMap<
   IncomingMessage,
   Readonly<Record<string, string>>
@@ -1328,6 +1406,10 @@ async function readFormSubmission(
   if (
     (values.has('previewBase') ||
       values.has('previewLabel') ||
+      values.has('previewType') ||
+      lineControlNames.some((name) => values.has(name)) ||
+      values.has('previewLines') ||
+      values.has('previewValue') ||
       values.has('previewSave') ||
       values.has('previewReview')) &&
     [...values.keys()].some(
@@ -1336,6 +1418,10 @@ async function readFormSubmission(
           '_csrf',
           'previewBase',
           'previewLabel',
+          'previewType',
+          ...lineControlNames,
+          'previewLines',
+          'previewValue',
           'previewSave',
           'previewReview',
         ].includes(key) || values.getAll(key).length !== 1,

@@ -177,6 +177,51 @@ export async function previewJourney(page: Page, f: PreviewFixture) {
       url.searchParams.get('record') === f.locationId,
   );
   assert.equal(await page.getByText('Dock instructions').count(), 0);
+  // Preview a new linked document with the same signed-in account. Returning
+  // to the record must not implicitly save it or publish the earlier draft.
+  await page.locator('summary[aria-label="More record actions"]').click();
+  await customize.click();
+  await page.getByText('New record with lines', { exact: true }).click();
+  const recordName = page.getByLabel('Record type name', { exact: true });
+  await recordName.fill('Work log');
+  await page.getByLabel('Line table name', { exact: true }).fill('Entries');
+  await page.getByLabel('Optional line field', { exact: true }).fill('Units');
+  await page
+    .getByRole('combobox', { name: 'Line field type', exact: true })
+    .selectOption('number');
+  await page
+    .getByRole('button', { name: 'Preview record', exact: true })
+    .click();
+  const selection = page.locator('.builder-selection');
+  await selection
+    .getByRole('heading', { name: 'Work log', exact: true })
+    .waitFor();
+  assert.ok(await selection.getByText('Entries', { exact: true }).isVisible());
+  assert.match(await selection.innerText(), /Optional whole number/u);
+  assert.match(
+    await page.locator('.builder-diff').innerText(),
+    /required link to Location/u,
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await recordName.isHidden());
+  assert.ok(
+    await page
+      .getByText('Open Customize on a larger screen to edit the record type.')
+      .isVisible(),
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole('link', { name: 'Back to record' }).click();
+  await page.waitForURL(
+    (url) =>
+      url.searchParams.get('surface') ===
+        'northstar.app:surface.location_detail' &&
+      url.searchParams.get('record') === f.locationId,
+  );
+  assert.equal(
+    (await f.pool.query('SELECT FROM platform.customization_patches')).rowCount,
+    1,
+    'document preview saved another draft',
+  );
   await grant.revoke();
   assert.equal((await page.goto(builder))?.status(), 404);
   assert.equal(await field.count(), 0);

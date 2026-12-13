@@ -1,3 +1,10 @@
+import {
+  isStaffFieldType,
+  type StaffFieldType,
+  type StaffLineColumn,
+  type StaffLineReference,
+} from '../../canonical-model/src/record-members.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { PostgresCustomizationService } from './customization-service.js';
 import type { Pool } from 'pg';
@@ -8,6 +15,10 @@ import {
 import {
   applyCustomizationPatches,
   customizationTargets,
+  draftLinkedDocument,
+  linkedDocumentStock,
+  hasStockCostInputs,
+  staffLineReferenceTargets,
   parseCustomizationPatch,
 } from '@north-star/customization';
 import {
@@ -22,6 +33,7 @@ import { servingPointersSql } from './verified-release-generation.js';
 // in the same snapshot as the record, never a revision supplied by the page.
 export function staffFieldPreview(
   pool: Pool,
+  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
   drafts?: {
     readonly key: Buffer;
     readonly write: PostgresCustomizationService['draftStaffPreview'];
@@ -37,20 +49,31 @@ export function staffFieldPreview(
       readonly entityId: string;
       readonly label?: string;
       readonly previewBase?: string;
+      readonly fieldType?: StaffFieldType;
+      readonly document?: {
+        readonly columns?: readonly StaffLineColumn[];
+        readonly reference?: StaffLineReference;
+        readonly stock?: true | 'withCost';
+        readonly linesLabel: string;
+        readonly valueLabel: string;
+      };
     },
   ) => {
     const context = trustedContextForRequestRuntimeView(view);
     if (!isStaffRequest(context)) return null;
-    return withTrustedRequestRead(pool, context, async (client, snapshot) => {
-      if (!snapshot) return null;
-      if (!target) {
-        const result = await client.query(
-          'SELECT 1 WHERE EXISTS (SELECT FROM platform.customization_permission_roles())',
-        );
-        return result.rowCount === 1 ? { status: 'eligible' as const } : null;
-      }
-      const { rows } = await client.query<{ desired_state: Buffer }>(
-        `SELECT revision.desired_state
+    const source = await withTrustedRequestRead(
+      pool,
+      context,
+      async (client, snapshot) => {
+        if (!snapshot) return null;
+        if (!target) {
+          const result = await client.query(
+            'SELECT 1 WHERE EXISTS (SELECT FROM platform.customization_permission_roles())',
+          );
+          return result.rowCount === 1 ? { status: 'eligible' as const } : null;
+        }
+        const { rows } = await client.query<{ desired_state: Buffer }>(
+          `SELECT revision.desired_state
            FROM ${servingPointersSql} AS pointer
            JOIN platform.tenant_releases AS release
              ON release.tenant_id = pointer.tenant_id
@@ -70,18 +93,26 @@ export function staffFieldPreview(
             AND pointer.physical_release_id = pointer.release_id
             AND pointer.physical_fence = pointer.fence
             AND EXISTS (SELECT FROM platform.customization_permission_roles())`,
-        [
-          context.tenantId,
-          context.environmentId,
-          view.pointer.pointerId,
-          view.pointer.fence,
-          view.release.releaseId,
-          view.release.contentHash,
-        ],
-      );
-      if (rows.length !== 1) return null;
+          [
+            context.tenantId,
+            context.environmentId,
+            view.pointer.pointerId,
+            view.pointer.fence,
+            view.release.releaseId,
+            view.release.contentHash,
+          ],
+        );
+        if (rows.length !== 1) return null;
+        return {
+          definition: rows[0]!.desired_state,
+          policyEpoch: snapshot.policyVersion,
+        };
+      },
+    );
+    if (!source || source.status === 'eligible') return source;
+    if (target) {
       const definition = parseNormalizedApplicationPackageJson(
-        rows[0]!.desired_state,
+        source.definition,
       );
       const paired = definition.surfaces.filter(
         (surface) =>
@@ -114,39 +145,101 @@ export function staffFieldPreview(
       ).recordTypes.find((candidate) => candidate.entityId === target.entityId);
       if (!entity) return null;
       const entityLabel = entity.label;
+      const authored = canonicalAuthoredProjection(
+        definition,
+      ) as unknown as Record<string, unknown>;
+      // Complete the joined SQL read before invoking the query gateway.
+      // It joins this same page snapshot separately for each live grant.
+      // A new type is environment-wide; a company-only grant is insufficient.
+      const referenceChoices: StaffLineReference[] = [];
+      for (const choice of staffLineReferenceTargets(authored)) {
+        let eligible = true;
+        for (const id of choice.queries) {
+          if (
+            (await queries.previewEligibility(view, id, null)) !== 'eligible'
+          ) {
+            eligible = false;
+            break;
+          }
+        }
+        if (eligible)
+          referenceChoices.push({ target: choice.target, label: choice.label });
+      }
       if (target.label === undefined)
-        return { status: 'ready' as const, entityLabel };
-      const parsed = parseCustomizationPatch({
-        kind: 'addField',
-        entity: entity.entityId,
-        field: { type: 'text', label: target.label.trim() },
-        screens: 'record',
-      });
+        return { status: 'ready' as const, entityLabel, referenceChoices };
+      const fieldType =
+        target.fieldType === undefined ? 'text' : target.fieldType;
+      const reference = target.document?.reference;
       if (
-        parsed.status !== 'parsed' ||
-        applyCustomizationPatches(
-          canonicalAuthoredProjection(definition) as unknown as Record<
-            string,
-            unknown
-          >,
-          [parsed.patch],
-          undefined,
-          true,
-        ).status !== 'applied'
+        !isStaffFieldType(fieldType) ||
+        (reference !== undefined &&
+          !referenceChoices.some(
+            (choice) => choice.target === reference.target,
+          ))
       )
-        return { status: 'invalid' as const, entityLabel };
+        return { status: 'invalid' as const, entityLabel, referenceChoices };
+      const parsed = parseCustomizationPatch(
+        target.document
+          ? draftLinkedDocument(
+              authored,
+              entity.entityId,
+              target.label.trim(),
+              fieldType,
+              {
+                ...(target.document.columns && {
+                  columns: target.document.columns,
+                }),
+                ...(reference && { reference }),
+                ...(target.document.stock !== undefined && {
+                  stock: target.document.stock,
+                }),
+                linesLabel: target.document.linesLabel.trim(),
+                valueLabel: target.document.valueLabel.trim(),
+              },
+            )
+          : {
+              kind: 'addField',
+              entity: entity.entityId,
+              field: { type: fieldType, label: target.label.trim() },
+              screens: 'record',
+            },
+      );
+      if (parsed.status !== 'parsed')
+        return { status: 'invalid' as const, entityLabel, referenceChoices };
+      const applied = applyCustomizationPatches(
+        authored,
+        [parsed.patch],
+        undefined,
+        true,
+      );
+      if (applied.status !== 'applied')
+        return { status: 'invalid' as const, entityLabel, referenceChoices };
+      const stockAvailable =
+        reference &&
+        (target.document?.stock ||
+          linkedDocumentStock(applied.authored, parsed.patch));
       const preview = {
         status: 'preview' as const,
+        ...(stockAvailable && {
+          stockAvailable: true as const,
+          ...(hasStockCostInputs(authored) && {
+            stockCostAvailable: true as const,
+          }),
+        }),
+        referenceChoices,
+        ...(target.document && { document: target.document }),
+        fieldType,
         entityLabel,
         label: target.label.trim(),
       };
       if (!drafts || !target.previewBase) return preview;
 
-      // A separate form submits the reviewed label. Authenticate the exact
+      // A separate form submits the reviewed label and type. Authenticate the exact
       // server-built change and the record/read generation across replicas.
       // The token grants no permission. Every POST repeats the authorized read
       // and the proposal service checks the live staff session and grant.
       const generation = {
+        ...(reference && { policyEpoch: source.policyEpoch }),
         pointerId: view.pointer.pointerId,
         releaseId: view.release.releaseId,
         fence: view.pointer.fence,
@@ -235,6 +328,7 @@ export function staffFieldPreview(
           }),
         },
       };
-    });
+    }
+    return null;
   };
 }

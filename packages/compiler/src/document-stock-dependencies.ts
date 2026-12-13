@@ -56,7 +56,7 @@ export const DOCUMENT_VALUED_DEPENDENCY_ROOT = canonicalizeAndHash({
   inputs,
 }).contentHash;
 
-function costReads(revision: VersionedNormalizedApplicationPackage) {
+export function costReads(revision: VersionedNormalizedApplicationPackage) {
   const model = revision.queries.find(
     (q) =>
       q.lifecycle === 'active' &&

@@ -6,8 +6,8 @@
       "name": "builder-review-author",
       "claim": "A second authorized staff member cannot submit the original author's saved field.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "AND authored_by=$4 AND channel='visualBuilder' AND patch_kind='addField'",
-      "replacement": "AND $4::uuid IS NOT NULL AND channel='visualBuilder' AND patch_kind='addField'",
+      "original": "AND authored_by=$4 AND channel='visualBuilder' AND patch_kind IN ('addField','changeSet')",
+      "replacement": "AND $4::uuid IS NOT NULL AND channel='visualBuilder' AND patch_kind IN ('addField','changeSet')",
       "test": {
         "files": ["test/postgres/staff-field-preview.test.ts"],
         "namePattern": "staff save records exactly the reviewed field once across hosts without publishing"

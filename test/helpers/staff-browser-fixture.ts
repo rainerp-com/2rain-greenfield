@@ -109,7 +109,9 @@ export interface BrowserStaffFixture {
   locationId: string;
   locationTable: string;
   review?: {
+    beforeWriter?: (action: 'save' | 'submit') => Promise<void>;
     runtime: pg.Pool;
+    approvals: pg.Pool;
     saved: () => Extract<DraftOutcome, { status: 'drafted' }> | undefined;
     draft: PostgresCustomizationService['draftStaffPreview'];
     prepare: PostgresCustomizationService['prepareStaffReview'];
@@ -321,6 +323,7 @@ export async function withStaffBrowser<T>(
           // re-drafting it later to compute the expected review.
           let saved: Extract<DraftOutcome, { status: 'drafted' }> | undefined;
           draftStaffPreview = async (...args) => {
+            await review?.beforeWriter?.('save');
             const result = await writer.service.draftStaffPreview(...args);
             if (result.status === 'drafted') saved ??= result;
             return result;
@@ -330,11 +333,21 @@ export async function withStaffBrowser<T>(
             user: 'north_star_runtime',
           });
           cleanup.push(() => runtime.end());
+          const approvals = new pg.Pool({
+            ...connection,
+            user: 'north_star_approval_issuer',
+            max: 2,
+          });
+          cleanup.push(() => approvals.end());
           review = {
             runtime,
+            approvals,
             saved: () => saved,
             draft: writer.service.draftStaffPreview.bind(writer.service),
-            prepare: writer.service.prepareStaffReview.bind(writer.service),
+            prepare: async (...args) => {
+              await review?.beforeWriter?.('submit');
+              return writer.service.prepareStaffReview(...args);
+            },
             approve: (target, author) =>
               approveSubmittedField(pool, connection, r, target, author),
             activate: writer.service.activate.bind(writer.service),
@@ -344,6 +357,9 @@ export async function withStaffBrowser<T>(
         for (let i = 0; i < 2; i++) {
           const pilot = await createPilotApplication({
             runtimeDatabaseUrl: db('north_star_runtime'),
+            ...(review && {
+              approvalDatabaseUrl: db('north_star_approval_issuer'),
+            }),
             realm: r,
             rateKey,
             identityCa: tls.cert,

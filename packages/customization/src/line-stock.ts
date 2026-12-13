@@ -1,4 +1,10 @@
-import { CanonicalIdSchema } from '@north-star/canonical-model';
+import { costReads } from '../../compiler/src/document-stock-dependencies.js';
+import {
+  normalizeApplicationPackage,
+  type VersionedNormalizedApplicationPackage,
+  CanonicalIdSchema,
+  CanonicalModelError,
+} from '@north-star/canonical-model';
 import { z } from 'zod';
 
 /**
@@ -12,14 +18,45 @@ import { z } from 'zod';
  * X9 A7).
  *
  * The shape is the design's whole shape (door D1), so later slices add no
- * key. Slice 1 builds the button take, quantity only; apply refuses the
- * other choices in a sentence until their slice lands.
+ * key. The button uses either quantity alone or moving average cost.
  *
  * The member names no slip, operation, permission or rule ID: those are
  * derived from the line table and recorded once, before the change is saved
  * (`ids`, door D5), as `bindRatePlan` does.
  */
 const id = CanonicalIdSchema;
+
+/** Use the compiler's operand and scope checks before offering valuation.
+ * The posting review still checks the operator's live read grants. */
+export function hasStockCostInputs(authored: unknown): boolean {
+  let revision: VersionedNormalizedApplicationPackage;
+  try {
+    revision = normalizeApplicationPackage(
+      authored,
+    ) as VersionedNormalizedApplicationPackage;
+  } catch (error) {
+    // A partial change set can still have unresolved dependencies. Do not
+    // offer valuation until a complete cost model can be checked.
+    if (error instanceof CanonicalModelError) return false;
+    throw error;
+  }
+  const reads = costReads(revision);
+  return (
+    reads.length > 0 &&
+    reads.every(
+      (r) =>
+        r.queryId &&
+        r.permissionId &&
+        revision.permissions.some(
+          (p) =>
+            p.permissionId === r.permissionId &&
+            p.lifecycle === 'active' &&
+            p.action === 'read' &&
+            p.resource.targetId === r.entityId,
+        ),
+    )
+  );
+}
 
 export const RecordedLineStockIdsSchema = z.strictObject({
   /** `<line table local without custom_>_stock`, plus `_<n>` for a later block on the same line table. */

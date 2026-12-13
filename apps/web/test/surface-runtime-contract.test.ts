@@ -65,6 +65,7 @@ import {
 import {
   REGISTERED_SURFACE_COMPONENT_IDS,
   SURFACE_SLOT_RESOLUTION_STATES,
+  type SurfaceDataRenderState,
   renderRegisteredSurfaceComponent,
   surfaceHasUnsupportedComponent,
   surfaceSupportsRuntimeIntent,
@@ -4175,48 +4176,128 @@ test('the compiled preview requires one active record, its exact read and five r
     assert.equal(fieldPreviewPair([record, altered], record), null);
 });
 
-test('a saved or reused field offers a separate review form only when a token is available', async () => {
+function previewRenderer(view: IssuedRequestRuntimeView) {
   const surfaces = compiledPreviewSurfaces();
   const record = surfaces.find(
     (s) => s.surfaceId === 'northstar.app:surface.location_detail',
   )!;
   const { builder } = fieldPreviewPair(surfaces, record)!;
+  type Preview = NonNullable<
+    Extract<SurfaceDataRenderState, { status: 'READY' }>['fieldPreview']
+  >;
+  return (slot: string, fieldPreview: Preview) => {
+    return renderRegisteredSurfaceComponent({
+      view,
+      surface: builder,
+      slot: builder.slots.find((s) => s.slot === slot)!,
+      data: {
+        status: 'READY',
+        records: [
+          {
+            archived: false,
+            recordId: '4642f787-4d38-4a38-bb75-bb2325d7128d',
+            entityId: 'northstar.app:entity.location',
+            revision: 1,
+            values: {},
+          },
+        ],
+        fieldPreview,
+      },
+    }).html;
+  };
+}
+
+test('the Builder keeps the selected field type in the preview, draft and review', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const field = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Record',
+      label: 'Example',
+      invalid: false,
+    };
+    assert.match(
+      render('properties', field),
+      /<option value="text" selected>Text<\/option>/u,
+    );
+    const offer = { label: field.label, token: 'b'.repeat(64) };
+    for (const [fieldType, caption] of [
+      ['text', 'Text'],
+      ['number', 'Whole number'],
+      ['date', 'Date'],
+      ['yesNo', 'Yes or no'],
+    ] as const) {
+      const change = { ...field, fieldType };
+      const description = caption.toLowerCase();
+      assert.ok(
+        render('selection', change).includes(
+          '<dt>Example</dt><dd>Optional ' + description + '</dd>',
+        ),
+        'record preview lost the field type',
+      );
+      assert.ok(
+        render('publishDiff', change).includes(
+          'Add Example as optional ' + description + ' on Record',
+        ),
+        'proposed change lost the field type',
+      );
+      for (const action of ['previewSave', 'previewReview']) {
+        const html = render(
+          'properties',
+          action === 'previewSave'
+            ? { ...change, offer }
+            : { ...change, outcome: 'saved', reviewOffer: offer },
+        );
+        const forms = html.match(/<form method="post">.*?<\/form>/gu)!;
+        assert.equal(forms.length, 2);
+        const [edit, submit] = forms;
+        assert.match(edit!, /<label>Field type<select name="previewType">/u);
+        assert.equal(edit!.match(/ selected>/gu)?.length, 1);
+        assert.ok(
+          edit!.includes(
+            `<option value="${fieldType}" selected>${caption}</option>`,
+          ),
+          'field selector lost the reviewed choice',
+        );
+        assert.ok(submit!.includes(`name="${action}"`));
+        assert.equal(
+          submit!.match(/name="previewType"/gu)?.length,
+          1,
+          'missing or repeated type on ' + action,
+        );
+        assert.ok(
+          submit!.includes(
+            `type="hidden" name="previewType" value="${fieldType}"`,
+          ),
+          'wrong field type on ' + action,
+        );
+      }
+    }
+  });
+});
+
+test('a saved or reused field offers a separate review form only when a token is available', async () => {
   const label = 'Reference & note';
   const base = 'a'.repeat(64);
   const patchId = '00000000-0000-4000-8000-000000000001';
   const token = patchId + '.' + 'b'.repeat(64);
   await demoEntry().run({}, (view) => {
+    const component = previewRenderer(view);
     function render(
       slot: string,
       outcome: 'saved' | 'reused' | 'submitted',
       withToken = true,
     ) {
-      return renderRegisteredSurfaceComponent({
-        view,
-        surface: builder,
-        slot: builder.slots.find((s) => s.slot === slot)!,
-        data: {
-          status: 'READY',
-          records: [
-            {
-              archived: false,
-              recordId: '4642f787-4d38-4a38-bb75-bb2325d7128d',
-              entityId: 'northstar.app:entity.location',
-              revision: 1,
-              values: {},
-            },
-          ],
-          fieldPreview: {
-            base,
-            back: '/',
-            entityLabel: 'Record',
-            label,
-            invalid: false,
-            outcome,
-            ...(withToken && { reviewOffer: { label, token } }),
-          },
-        },
-      }).html;
+      return component(slot, {
+        base,
+        back: '/',
+        entityLabel: 'Record',
+        label,
+        invalid: false,
+        outcome,
+        ...(withToken && { reviewOffer: { label, token } }),
+      });
     }
     for (const outcome of ['saved', 'reused'] as const) {
       const html = render('properties', outcome);
@@ -4245,5 +4326,435 @@ test('a saved or reused field offers a separate review form only when a token is
     const banner = render('draftBanner', 'submitted');
     assert.match(banner, /Sent for review/u);
     assert.ok(banner.includes('Nothing has been published.'));
+  });
+});
+
+test('the Builder shows the linked record and carries its line fields through save and review', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const initial = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Site & area',
+      invalid: false,
+    };
+    const entry = render('properties', initial);
+    assert.match(entry, /<summary>New record with lines<\/summary>/u);
+    const forms = (html: string) =>
+      html.match(/<form method="post">.*?<\/form>/gu)!;
+    const start = forms(entry);
+    assert.equal(start.length, 2);
+    assert.doesNotMatch(start[0]!, /previewLines|previewValue/u);
+    assert.match(start[1]!, /name="previewLines" maxlength="80" required/u);
+    assert.match(start[1]!, /name="previewValue" maxlength="80" required/u);
+    assert.match(start[1]!, />Preview record<\/button>/u);
+    const change = {
+      ...initial,
+      label: 'Work <plan>',
+      fieldType: 'number' as const,
+      document: { linesLabel: 'Parts & time', valueLabel: 'Count "A"' },
+    };
+    const selection = render('selection', change);
+    assert.match(selection, /<h2>Work &lt;plan&gt;<\/h2>/u);
+    assert.match(selection, /<dt>Name<\/dt><dd>Required text/u);
+    assert.match(selection, /<dt>Site &amp; area<\/dt><dd>Required link/u);
+    assert.match(selection, /<h3>Parts &amp; time<\/h3>/u);
+    assert.match(selection, /<dt>Description<\/dt><dd>Required text/u);
+    assert.match(
+      selection,
+      /<dt>Count &quot;A&quot;<\/dt><dd>Optional whole number/u,
+    );
+    const diff = render('publishDiff', change);
+    assert.match(
+      diff,
+      /Create Work &lt;plan&gt; with a required name and a required link to Site &amp; area/u,
+    );
+    assert.match(
+      diff,
+      /Parts &amp; time table.*optional Count &quot;A&quot; \(whole number\)/u,
+    );
+    const offer = { label: change.label, token: 'b'.repeat(64) };
+    for (const action of ['previewSave', 'previewReview']) {
+      const html = render(
+        'properties',
+        action === 'previewSave'
+          ? { ...change, offer }
+          : { ...change, outcome: 'saved', reviewOffer: offer },
+      );
+      const post = forms(html);
+      assert.equal(post.length, 2);
+      const [edit, submit] = post;
+      assert.doesNotMatch(html, /Work <plan>|Parts & time|Count "A"/u);
+      assert.match(edit!, /<option value="number" selected>Whole number/u);
+      assert.doesNotMatch(edit!, /previewSave|previewReview/u);
+      for (const [key, content] of [
+        ['previewBase', initial.base],
+        ['previewLabel', 'Work &lt;plan&gt;'],
+        ['previewLines', 'Parts &amp; time'],
+        ['previewValue', 'Count &quot;A&quot;'],
+        ['previewType', 'number'],
+        [action, offer.token],
+      ] as const) {
+        assert.equal(
+          submit!.split('name="' + key + '"').length,
+          2,
+          'missing or repeated ' + key + ' on ' + action,
+        );
+        assert.ok(
+          submit!.includes(`type="hidden" name="${key}" value="${content}"`),
+          'wrong ' + key + ' on ' + action,
+        );
+      }
+    }
+    const invalid = { ...change, invalid: true };
+    assert.doesNotMatch(
+      render('publishDiff', invalid),
+      /Proposed change|Work &lt;plan&gt;/u,
+    );
+    const retry = render('properties', invalid);
+    assert.match(
+      retry,
+      /name="previewLines" maxlength="80" required value="Parts &amp; time"/u,
+    );
+    assert.doesNotMatch(retry, /previewSave|previewReview/u);
+  });
+});
+
+test('the Builder preserves required line field names and formats through review', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const initial = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+    };
+    const forms = (html: string) =>
+      html.match(/<form method="post">.*?<\/form>/gu)!;
+    const [field, document] = forms(render('properties', initial));
+    assert.doesNotMatch(field!, /previewColumn|previewFormat/u);
+    assert.match(
+      document!,
+      /<details class="draft-more"><summary>Required fields on each line<\/summary>/u,
+    );
+    for (const slot of [1, 2, 3]) {
+      assert.ok(
+        document!.includes(
+          `name="previewColumn${slot}" maxlength="80" value=""`,
+        ),
+      );
+      assert.ok(document!.includes(`<select name="previewFormat${slot}">`));
+    }
+    assert.doesNotMatch(document!, /previewColumn4|previewFormat4/u);
+    const columns = [
+      { label: 'Part "A"', format: 'code' },
+      { label: 'Unit & type', format: 'shortCode' },
+      { label: 'Total <net>', format: 'exactDecimal' },
+    ] as const;
+    const change = {
+      ...initial,
+      label: 'Order',
+      document: { linesLabel: 'Items', valueLabel: 'Note', columns },
+    };
+    const offer = { label: change.label, token: 'b'.repeat(64) };
+    const selection = render('selection', change);
+    const diff = render('publishDiff', change);
+    const names = [
+      'Part &quot;A&quot;',
+      'Unit &amp; type',
+      'Total &lt;net&gt;',
+    ];
+    const descriptions = [
+      'Case-sensitive code (up to 80 characters)',
+      'Case-sensitive code (up to 32 characters)',
+      'Exact decimal (38 digits, 18 decimal places)',
+    ];
+    for (const [index, name] of names.entries()) {
+      const description = descriptions[index]!;
+      assert.ok(
+        selection.includes(
+          `<dt>${name}</dt><dd>Required ${description.toLowerCase()}</dd>`,
+        ),
+        'wrong required field in selection',
+      );
+      assert.ok(
+        diff.includes(`<strong>${name}</strong> — ${description}`),
+        'wrong required field in diff',
+      );
+    }
+    for (const action of ['previewSave', 'previewReview']) {
+      const [edit, submit] = forms(
+        render(
+          'properties',
+          action === 'previewSave'
+            ? { ...change, offer }
+            : { ...change, reviewOffer: offer, outcome: 'saved' },
+        ),
+      );
+      assert.ok(submit!.includes(`name="${action}"`));
+      assert.match(edit!, /<details class="draft-more" open>/u);
+      assert.doesNotMatch(
+        edit! + submit! + selection + diff,
+        /Part "A"|Unit & type|Total <net>/u,
+      );
+      for (const [index, column] of columns.entries()) {
+        const slot = index + 1;
+        assert.ok(
+          edit!.includes(
+            `name="previewColumn${slot}" maxlength="80" value="${names[index]}"`,
+          ),
+        );
+        const options = edit!
+          .split(`name="previewFormat${slot}">`)[1]!
+          .split('</select>')[0]!;
+        assert.ok(
+          options.includes(`value="${column.format}" selected`),
+          'lost selected line format',
+        );
+        for (const [key, value] of [
+          [`previewColumn${slot}`, names[index]],
+          [`previewFormat${slot}`, column.format],
+        ]) {
+          assert.equal(
+            submit!.split(`name="${key}"`).length,
+            2,
+            'missing or repeated ' + key,
+          );
+          assert.ok(
+            submit!.includes(`type="hidden" name="${key}" value="${value}"`),
+            'wrong ' + key + ' on ' + action,
+          );
+        }
+      }
+    }
+    const [, single] = forms(
+      render('properties', {
+        ...change,
+        offer,
+        document: { ...change.document, columns: [columns[2]] },
+      }),
+    );
+    assert.match(single!, /name="previewFormat1" value="exactDecimal"/u);
+    assert.doesNotMatch(single!, /preview(Column|Format)[23]/u);
+  });
+});
+
+test('the Builder carries a required line link through save and review', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const initial = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+    };
+    const forms = (html: string) =>
+      html.match(/<form method="post">.*?<\/form>/gu)!;
+    const target = 'northstar.app:entity.custom_material';
+    const referenceChoices = [
+      { target: 'northstar.app:entity.custom_tool', label: 'Tool' },
+      { target, label: 'Material & supply' },
+    ];
+    assert.doesNotMatch(render('properties', initial), /previewLink/u);
+    const [field, document] = forms(
+      render('properties', { ...initial, referenceChoices }),
+    );
+    assert.doesNotMatch(field!, /previewLink/u);
+    assert.match(
+      document!,
+      /<select name="previewLink"><option value="">No link<\/option>/u,
+    );
+    assert.match(document!, /name="previewLinkLabel" maxlength="80" value=""/u);
+    const change = {
+      ...initial,
+      referenceChoices,
+      label: 'Request',
+      document: {
+        linesLabel: 'Entries',
+        valueLabel: 'Count',
+        reference: { target, label: 'Part "A" <B>' },
+      },
+    };
+    const offer = { label: change.label, token: 'c'.repeat(64) };
+    const escaped = 'Part &quot;A&quot; &lt;B&gt;';
+    const selection = render('selection', change);
+    const diff = render('publishDiff', change);
+    assert.ok(
+      selection.includes(
+        `<dt>${escaped}</dt><dd>Required link to Material &amp; supply</dd>`,
+      ),
+    );
+    assert.ok(
+      diff.includes(
+        `<strong>${escaped}</strong> link to Material &amp; supply`,
+      ),
+    );
+    assert.doesNotMatch(
+      selection + diff,
+      /northstar\.app:entity|Part "A"|Material & supply/u,
+    );
+    for (const action of ['previewSave', 'previewReview']) {
+      const [edit, submit] = forms(
+        render(
+          'properties',
+          action === 'previewSave'
+            ? { ...change, offer }
+            : { ...change, reviewOffer: offer, outcome: 'saved' },
+        ),
+      );
+      assert.ok(
+        edit!.includes(
+          `<option value="${target}" selected>Material &amp; supply</option>`,
+        ),
+      );
+      assert.ok(
+        edit!.includes(
+          `name="previewLinkLabel" maxlength="80" value="${escaped}"`,
+        ),
+      );
+      assert.doesNotMatch(edit! + submit!, /Part "A"|Material & supply/u);
+      assert.ok(submit!.includes(`name="${action}"`));
+      assert.ok(
+        submit!.includes(
+          `required ${escaped} link to Material &amp; supply on each line`,
+        ),
+      );
+      for (const [key, value] of [
+        ['previewLink', target],
+        ['previewLinkLabel', escaped],
+      ]) {
+        assert.equal(
+          submit!.split(`name="${key}"`).length,
+          2,
+          'lost or duplicated line link on ' + action,
+        );
+        assert.ok(
+          submit!.includes(`type="hidden" name="${key}" value="${value}"`),
+          'wrong reviewed link on ' + action,
+        );
+      }
+    }
+  });
+});
+
+test('the Builder offers stock only on eligible previews and preserves the explicit choice', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const forms = (html: string) =>
+      html.match(/<form method="post">.*?<\/form>/gu)!;
+    const target = 'northstar.app:entity.item';
+    const document = {
+      linesLabel: 'Entries',
+      valueLabel: 'Count <net>',
+      reference: { target, label: 'Part & kit' },
+    };
+    const initial = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Place "A"',
+      invalid: false,
+      referenceChoices: [{ target, label: 'Item' }],
+    };
+    const start = render('properties', initial);
+    assert.match(
+      start,
+      /Preview the record to see whether its lines can take from stock/u,
+    );
+    assert.doesNotMatch(start, /previewStock/u);
+    const preview = {
+      ...initial,
+      label: 'Request',
+      fieldType: 'number' as const,
+      document,
+    };
+    const offer = { label: preview.label, token: 'b'.repeat(64) };
+    assert.doesNotMatch(render('properties', preview), /previewStock/u);
+    const eligible = { ...preview, stockAvailable: true as const };
+    const [optional, unselected] = forms(
+      render('properties', { ...eligible, offer }),
+    );
+    assert.match(
+      optional!,
+      /type="checkbox" name="previewStock" value="take">/u,
+    );
+    assert.doesNotMatch(
+      unselected! + render('publishDiff', eligible),
+      /previewStock|Confirm each slip/u,
+    );
+    const selected = {
+      ...eligible,
+      document: { ...document, stock: true as const },
+    };
+    const check = (html: string) => {
+      assert.match(html, /Take from stock/u);
+      assert.match(html, /Part &amp; kit<\/strong> as the item/u);
+      assert.match(
+        html,
+        /Count &lt;net&gt;<\/strong> as the quantity in base units/u,
+      );
+      assert.match(html, /at the record’s <strong>Place &quot;A&quot;/u);
+      assert.match(html, /Confirm each slip to take from stock/u);
+      assert.match(html, /quantities only/u);
+      assert.match(html, /never moves stock automatically/u);
+      assert.match(html, /No journal entry is created/u);
+    };
+    const selection = render('selection', selected);
+    assert.match(selection, /Optional whole number/u);
+    check(selection);
+    check(render('publishDiff', selected));
+    const withCost = {
+      ...eligible,
+      stockCostAvailable: true as const,
+      document: { ...document, stock: 'withCost' as const },
+    };
+    const costReview = (html: string) => {
+      assert.ok(
+        html.includes('moving average cost') &&
+          !html.includes('quantities only'),
+        'the cost decision was described as quantity only',
+      );
+      assert.match(html, /any uncovered quantity/u);
+    };
+    costReview(render('publishDiff', withCost));
+    for (const action of ['previewSave', 'previewReview']) {
+      const [edit, submit] = forms(
+        render(
+          'properties',
+          action === 'previewSave'
+            ? { ...withCost, offer }
+            : { ...withCost, reviewOffer: offer, outcome: 'saved' },
+        ),
+      );
+      assert.match(edit!, /<option value="valued" selected>/u);
+      assert.ok(submit!.includes('name="' + action + '"'));
+      assert.ok(
+        submit!.includes('type="hidden" name="previewStock" value="valued"'),
+        'the reviewed cost choice was lost',
+      );
+      costReview(submit!);
+    }
+    for (const action of ['previewSave', 'previewReview']) {
+      const [edit, submit] = forms(
+        render(
+          'properties',
+          action === 'previewSave'
+            ? { ...selected, offer }
+            : { ...selected, reviewOffer: offer, outcome: 'saved' },
+        ),
+      );
+      assert.match(
+        edit!,
+        /type="checkbox" name="previewStock" value="take" checked>/u,
+      );
+      assert.match(edit!, /Preview again after changing this choice/u);
+      assert.ok(submit!.includes(`name="${action}"`));
+      assert.equal(
+        submit!.split('name="previewStock"').length,
+        2,
+        'lost or repeated stock choice on ' + action,
+      );
+      assert.match(submit!, /type="hidden" name="previewStock" value="take"/u);
+      check(submit!);
+    }
   });
 });

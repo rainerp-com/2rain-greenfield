@@ -1,3 +1,8 @@
+import type {
+  StaffFieldType,
+  StaffLineColumn,
+  StaffLineReference,
+} from '../../../packages/canonical-model/src/record-members.js';
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
 import type { TimeClockPageGateway } from './time-clock.js';
 import type { ViewerPageGateway } from './work-log.js';
@@ -312,7 +317,16 @@ type FieldDraftOutcome =
   | 'refused'
   | { readonly status: 'saved' | 'reused'; readonly reviewToken: string };
 type FieldReviewOutcome = 'submitted' | 'stale' | 'refused';
+type DocumentLabels = {
+  readonly stock?: true | 'withCost';
+  readonly reference?: StaffLineReference;
+  readonly columns?: readonly StaffLineColumn[];
+  readonly linesLabel: string;
+  readonly valueLabel: string;
+};
 type FieldPreviewRequest = {
+  fieldType?: StaffFieldType;
+  document?: DocumentLabels;
   base: string;
   label: string;
   save?: string;
@@ -329,14 +343,25 @@ export interface SurfaceRuntimeGateways {
       entityId: string;
       label?: string;
       previewBase?: string;
+      fieldType?: StaffFieldType;
+      document?: DocumentLabels;
     },
   ) => Promise<
     | null
     | { status: 'eligible' }
-    | { status: 'ready' | 'invalid'; entityLabel: string }
+    | {
+        status: 'ready' | 'invalid';
+        entityLabel: string;
+        referenceChoices?: readonly StaffLineReference[];
+      }
     | {
         status: 'preview';
+        stockAvailable?: true;
+        stockCostAvailable?: true;
         entityLabel: string;
+        referenceChoices?: readonly StaffLineReference[];
+        fieldType?: StaffFieldType;
+        document?: DocumentLabels;
         label: string;
         draft?: {
           token: string;
@@ -1773,10 +1798,45 @@ async function renderSurfaceRuntimeWithDataInContext(
           entityId: record.entityId,
           ...(reads.preview && {
             label: reads.preview.label,
+            ...(reads.preview.document && { document: reads.preview.document }),
             previewBase: base,
+            fieldType: reads.preview.fieldType ?? 'text',
           }),
         });
         if (result && result.status !== 'eligible') {
+          const fieldType = reads.preview?.fieldType ?? 'text';
+          const columns = reads.preview?.document?.columns ?? [];
+          const reference = reads.preview?.document?.reference;
+          const stock = reads.preview?.document?.stock;
+          // A gateway must both offer and preview the selected reference.
+          // An older gateway may just echo the submitted document.
+          if (
+            result.status === 'preview' &&
+            ((result.fieldType ?? 'text') !== fieldType ||
+              result.document?.stock !== stock ||
+              (stock && result.stockAvailable !== true) ||
+              (stock === 'withCost' && result.stockCostAvailable !== true) ||
+              result.document?.reference?.label !== reference?.label ||
+              result.document?.reference?.target !== reference?.target ||
+              (reference &&
+                result.referenceChoices?.filter(
+                  (choice) => choice.target === reference.target,
+                ).length !== 1) ||
+              (result.document?.columns?.length ?? 0) !== columns.length ||
+              columns.some(
+                (column, index) =>
+                  column.label !== result.document?.columns?.[index]?.label ||
+                  column.format !== result.document?.columns?.[index]?.format,
+              ) ||
+              result.document?.linesLabel !==
+                reads.preview?.document?.linesLabel ||
+              result.document?.valueLabel !==
+                reads.preview?.document?.valueLabel ||
+              (result.document && result.label !== reads.preview?.label.trim()))
+          )
+            return renderApplicationDiagnostic(409, {
+              code: 'FIELD_PREVIEW_STALE',
+            });
           const draft = result.status === 'preview' ? result.draft : undefined;
           const save = reads.preview?.save;
           const review = reads.preview?.review;
@@ -1800,6 +1860,21 @@ async function renderSurfaceRuntimeWithDataInContext(
               back: link,
               base,
               entityLabel: result.entityLabel,
+              ...(result.status === 'preview' &&
+                result.stockAvailable === true && {
+                  stockAvailable: true as const,
+                  ...(result.stockCostAvailable === true && {
+                    stockCostAvailable: true as const,
+                  }),
+                }),
+              ...(result.referenceChoices && {
+                referenceChoices: result.referenceChoices,
+              }),
+              fieldType,
+              ...(reads.preview?.document && {
+                document: reads.preview.document,
+                label: reads.preview.label,
+              }),
               ...(result.status === 'preview' ? { label: result.label } : {}),
               ...(draft &&
                 reads.preview &&

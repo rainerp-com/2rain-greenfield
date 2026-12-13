@@ -1,3 +1,4 @@
+import type { LineStockBinding } from '../../packages/canonical-model/src/line-stock.js';
 import type { CompiledPopup } from '../../packages/canonical-model/src/popup-actions.js';
 import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import assert from 'node:assert/strict';
@@ -35,6 +36,8 @@ import {
 } from '../../packages/canonical-model/src/index.js';
 import {
   compileApplicationRelease,
+  lowerStorageTargetV1,
+  resolveStockLineColumns,
   expectedActiveReleaseFrom,
   DEFAULT_COMPILER_LIMITS,
   MODULE_COMPILER_PROFILE,
@@ -45,6 +48,11 @@ import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/
 import {
   applyCustomizationPatches,
   draftLayoutRevision,
+  draftLinkedDocument,
+  draftLineStock,
+  lineStockTargets,
+  matchesLinkedDocument,
+  preparePatchForRecording,
   layoutCommand,
   compileCustomizationCandidate,
   customizationTargets,
@@ -999,6 +1007,662 @@ function surfaceCompatibilityRequest(chain: readonly CustomizationPatch[]) {
     tip: release.application,
   };
 }
+
+test('line formats preserve selected codes and precision through stock column binding', () => {
+  const entity = 'northstar.app:entity.custom_ticket';
+  const change = patch({
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Ticket',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
+      {
+        kind: 'addLineTable',
+        entity,
+        label: 'Entries',
+        fields: [
+          { type: 'text', label: 'Description', required: true },
+          {
+            type: 'code',
+            label: 'Resource',
+            maximumLength: 80,
+            required: true,
+          },
+          { type: 'code', label: 'Measure', maximumLength: 32, required: true },
+          {
+            type: 'exactDecimal',
+            label: 'Amount',
+            precision: 38,
+            scale: 18,
+            required: true,
+          },
+          { type: 'decimal', label: 'Cost', scale: 2 },
+          { type: 'code', label: 'Category', maximumLength: 13 },
+          { type: 'exactDecimal', label: 'Factor', precision: 16, scale: 4 },
+        ],
+      },
+    ],
+  });
+  const applied = applyCustomizationPatches(
+    authored,
+    [change],
+    undefined,
+    true,
+  );
+  assert.equal(applied.status, 'applied');
+  const normalized = normalizeApplicationPackage(applied.authored);
+  const target = lowerStorageTargetV1(normalized);
+  const line = target.entities.find((e) => e.entityId === entity + '_lines');
+  assert.ok(line);
+  const prefix = 'northstar.app:field.custom_ticket_lines_';
+  const fields = {
+    item_id: prefix + 'resource',
+    unit_id: prefix + 'measure',
+    quantity: prefix + 'amount',
+  };
+  const resolved = resolveStockLineColumns(target, line, fields);
+  assert.ok(
+    resolved,
+    'the configured codes and decimal must bind to the selected stock roles',
+  );
+  for (const key of ['item_id', 'unit_id', 'quantity'] as const)
+    assert.equal(
+      line.columns.find((c) => c.physicalName === resolved[key])
+        ?.canonicalFieldId,
+      fields[key],
+    );
+  assert.equal(
+    resolveStockLineColumns(target, line, {
+      ...fields,
+      unit_id: fields.item_id,
+    }),
+    null,
+  );
+  const column = (name: string) => {
+    const c = line.columns.find(
+      (candidate) => candidate.canonicalFieldId === prefix + name,
+    );
+    assert.ok(c);
+    return [c.postgresqlType, c.collation, c.nullable];
+  };
+  assert.deepEqual(
+    column('category'),
+    ['varchar(13)', 'binary', true],
+    'owner supplied code length',
+  );
+  assert.deepEqual(
+    column('factor'),
+    ['numeric(16,4)', 'binary', true],
+    'owner supplied precision and scale',
+  );
+  assert.deepEqual(column('description'), [
+    'varchar(240)',
+    'unicodeCaseInsensitive',
+    false,
+  ]);
+  assert.deepEqual(column('cost'), ['numeric(18,2)', 'binary', true]);
+  const model = normalized as unknown as V6NormalizedApplicationPackage;
+  assert.deepEqual(
+    model.logicalFields
+      ?.filter((f) => f.entityId === line.entityId)
+      .map((f) => [f.fieldId, f.logicalType]),
+    [[prefix + 'cost', 'decimal']],
+    'logical field attached to the wrong column',
+  );
+});
+
+test('line formats reject invalid bounds and keep existing line constraints', () => {
+  const entity = 'northstar.app:entity.custom_ticket';
+  const table = { kind: 'addLineTable', entity, label: 'Entries' };
+  const description = { label: 'Description', type: 'text' };
+  const code = { label: 'Reference', type: 'code', maximumLength: 80 };
+  const amount = {
+    label: 'Amount',
+    type: 'exactDecimal',
+    precision: 38,
+    scale: 18,
+  };
+  const parse = (field: object) =>
+    parseCustomizationPatch({ ...table, fields: [description, field] }).status;
+  for (const maximumLength of [0, 4001, 1.5, undefined])
+    assert.equal(
+      parse({ ...code, maximumLength }),
+      'invalid',
+      'invalid code length',
+    );
+  for (const extra of [
+    { precision: 0, scale: 0 },
+    { precision: 39 },
+    { precision: 20.1 },
+    { precision: undefined },
+    { scale: -1 },
+    { scale: 19 },
+    { scale: 1.5 },
+    { scale: undefined },
+    { maximumLength: 80 },
+    { currency: { kind: 'fixed', code: 'USD' } },
+  ])
+    assert.equal(
+      parse({ ...amount, ...extra }),
+      'invalid',
+      'invalid exact decimal format',
+    );
+  assert.equal(
+    parse({ ...amount, precision: 3, scale: 4 }),
+    'invalid',
+    'scale exceeds precision',
+  );
+  assert.equal(parse({ ...code, scale: 1 }), 'invalid');
+  assert.equal(parse({ ...code, unique: 'parent' }), 'invalid');
+  assert.equal(parse({ ...amount, type: 'decimal' }), 'invalid');
+  assert.equal(parse({ label: 'Cost', type: 'decimal', scale: 10 }), 'invalid');
+  assert.equal(parse({ ...code, maximumLength: 4000 }), 'parsed');
+  assert.equal(parse({ ...amount, precision: 1, scale: 0 }), 'parsed');
+  assert.equal(
+    parseCustomizationPatch({
+      ...table,
+      fields: [description, ...Array(15).fill(code)],
+    }).status,
+    'invalid',
+  );
+  const apply = (fields: object[]) =>
+    applyCustomizationPatches(authored, [
+      patch({
+        kind: 'changeSet',
+        patches: [
+          {
+            kind: 'addRecordType',
+            label: 'Ticket',
+            fields: [{ label: 'Name', type: 'text' }],
+          },
+          { ...table, fields },
+        ],
+      }),
+    ]);
+  assert.equal(apply([code, amount]).status, 'unsupported');
+  const duplicate = apply([description, { ...code, label: 'Description' }]);
+  assert.equal(duplicate.status, 'refused');
+  assert.equal(duplicate.code, 'CUSTOMIZE_DUPLICATE_LABEL');
+});
+
+test('a linked document uses a required parent link and typed editable lines', () => {
+  const target = 'northstar.app:entity.location';
+  const change = patch(
+    draftLinkedDocument(authored, target, 'Request', 'number', {
+      linesLabel: 'Entries',
+      valueLabel: 'Count',
+    }),
+  );
+  assert.ok(matchesLinkedDocument(authored, preparePatchForRecording(change)));
+  const applied = applyCustomizationPatches(
+    authored,
+    [change],
+    undefined,
+    true,
+  );
+  assert.equal(applied.status, 'applied');
+  const model = normalizeApplicationPackage(
+    applied.authored,
+  ) as unknown as V6NormalizedApplicationPackage;
+  assert.equal(model.languageVersion, 'v6');
+  const header = 'northstar.app:entity.custom_request';
+  const child = 'northstar.app:entity.custom_request_lines';
+  assert.ok(
+    model.relations.some(
+      (relation) =>
+        relation.sourceEntity.targetId === header &&
+        relation.targetEntity.targetId === target &&
+        relation.ownership === 'reference' &&
+        relation.required,
+    ),
+  );
+  assert.ok(
+    model.relations.some(
+      (relation) =>
+        relation.sourceEntity.targetId === child &&
+        relation.targetEntity.targetId === header &&
+        relation.ownership === 'parentScopedChild' &&
+        relation.required,
+    ),
+  );
+  const count = model.fields.find(
+    (field) => field.entity.targetId === child && field.label === 'Count',
+  );
+  assert.equal(count?.fieldType.kind, 'integerFieldType');
+  assert.equal(count?.presence, 'optional');
+});
+
+test('a linked document with an Item reference compiles its own stock issue and return', async () => {
+  const header = 'northstar.app:entity.custom_request';
+  const line = 'northstar.app:entity.custom_request_lines';
+  const location = 'northstar.app:entity.location';
+  const document = patch(
+    draftLinkedDocument(authored, location, 'Request', 'number', {
+      linesLabel: 'Entries',
+      valueLabel: 'Count',
+    }),
+  );
+  assert.ok(document.kind === 'changeSet');
+  const targets = (change: CustomizationPatch) => {
+    const result = applyCustomizationPatches(
+      authored,
+      [change],
+      undefined,
+      true,
+    );
+    assert.equal(
+      result.status,
+      'applied',
+      JSON.stringify(result.status === 'applied' ? null : result),
+    );
+    return lineStockTargets(result.authored).filter(
+      (t) => t.recordType === header,
+    );
+  };
+  assert.deepEqual(
+    targets(document),
+    [],
+    'lines without an Item link must not offer stock actions',
+  );
+  const reference = { target: 'northstar.app:entity.item', label: 'Material' };
+  const draft = (link: typeof reference) =>
+    draftLinkedDocument(authored, location, 'Request', 'number', {
+      linesLabel: 'Entries',
+      valueLabel: 'Count',
+      reference: link,
+    });
+  const linked = patch(draft(reference));
+  assert.ok(linked.kind === 'changeSet');
+  assert.deepEqual(
+    linked.patches[3],
+    {
+      kind: 'addLink',
+      entity: line,
+      required: true,
+      ...reference,
+    },
+    'the required reference did not belong to the new line',
+  );
+  assert.ok(matchesLinkedDocument(authored, preparePatchForRecording(linked)));
+  for (const changed of [
+    { required: false },
+    { entity: header },
+    { target: line },
+  ]) {
+    assert.equal(
+      matchesLinkedDocument(authored, {
+        ...linked,
+        patches: [
+          ...linked.patches.slice(0, 3),
+          { ...linked.patches[3], ...changed },
+        ],
+      }),
+      false,
+      'a changed line link reached staff review',
+    );
+  }
+  assert.equal(
+    draft({ ...reference, target: line }),
+    null,
+    'unavailable line target accepted',
+  );
+  const offered = targets(linked);
+  assert.equal(offered.length, 1);
+  const choice = {
+    kind: 'declareLineStock',
+    lineTable: 'northstar.app:relation.custom_request_lines_parent',
+    item: 'northstar.app:relation.custom_request_lines_material',
+    quantity: 'northstar.app:field.custom_request_lines_count',
+    location: {
+      on: 'header',
+      link: 'northstar.app:relation.custom_request_location',
+    },
+  };
+  const stock = preparePatchForRecording(
+    patch(draftLineStock(offered, choice)),
+  );
+  assert.ok(stock.kind === 'declareLineStock' && stock.ids);
+  const inputs = {
+    linesLabel: 'Entries',
+    valueLabel: 'Count',
+    reference,
+    stock: true as const,
+  };
+  for (const invalid of [
+    draftLinkedDocument(authored, location, 'Request', 'text', inputs),
+    draftLinkedDocument(authored, location, 'Request', 'number', {
+      ...inputs,
+      reference: { ...reference, target: location },
+    }),
+    draftLinkedDocument(
+      authored,
+      reference.target,
+      'Request',
+      'number',
+      inputs,
+    ),
+  ])
+    assert.equal(invalid, null, 'offered stock for incompatible roles');
+  const bundle = patch(
+    draftLinkedDocument(authored, location, 'Request', 'number', inputs),
+  );
+  assert.ok(bundle.kind === 'changeSet');
+  const persisted = preparePatchForRecording(bundle);
+  assert.ok(persisted.kind === 'changeSet');
+  assert.deepEqual(
+    persisted.patches,
+    [...linked.patches, stock],
+    'one reviewed change must pin the chosen stock roles',
+  );
+  assert.ok(
+    matchesLinkedDocument(authored, persisted),
+    'stock proposal did not replay',
+  );
+  for (const changed of [
+    { quantity: 'northstar.app:field.custom_request_lines_line_number' },
+    { ids: { ...stock.ids, issuePermissionId: stock.ids.returnPermissionId } },
+    { costing: 'unsupported' },
+    {
+      costing: 'withCost',
+      unit: 'northstar.app:field.custom_request_lines_description',
+    },
+  ]) {
+    assert.equal(
+      matchesLinkedDocument(authored, {
+        ...persisted,
+        patches: [...linked.patches, { ...stock, ...changed }],
+      }),
+      false,
+      'a changed stock binding reached staff review',
+    );
+  }
+  const valued = preparePatchForRecording(
+    patch(
+      draftLinkedDocument(authored, location, 'Request', 'number', {
+        ...inputs,
+        stock: 'withCost',
+      }),
+    ),
+  );
+  assert.ok(valued.kind === 'changeSet');
+  assert.deepEqual(
+    valued.patches,
+    [...linked.patches, { ...stock, costing: 'withCost' }],
+    'the explicit valuation must preserve the declared roles',
+  );
+  assert.ok(
+    matchesLinkedDocument(authored, valued),
+    'a valued stock proposal did not replay',
+  );
+  const valuedRelease = await compileInSandbox(sandboxRequest([valued]));
+  assert.equal(
+    valuedRelease.status,
+    'compiled',
+    JSON.stringify(
+      valuedRelease.status === 'compiled' ? null : valuedRelease,
+    ).slice(0, 1400),
+  );
+  const compiled = await compileInSandbox(sandboxRequest([persisted]));
+  assert.ok(
+    compiled.status === 'compiled',
+    JSON.stringify(compiled.status === 'compiled' ? null : compiled).slice(
+      0,
+      2000,
+    ),
+  );
+  const release = parseSerializedRelease(compiled.steps.at(-1)!.release);
+  const { projectionPayload } = await import('../compiler/helpers.js');
+  const { operations } = projectionPayload<{
+    operations: {
+      operationId: string;
+      lineStock?: LineStockBinding;
+      documentPosting?: {
+        bindingVersion: string;
+        effect: string;
+        costing: string;
+        header: { entity: string };
+        issueOperation?: string;
+      };
+    }[];
+  }>(release.compiled, PROJECTION_FAMILY_IDS.operationCatalog);
+  const operation = (id: string) =>
+    operations.find((op) => op.operationId === id);
+  const { ids } = stock;
+  const take = operation(ids.takeOperationId)?.lineStock;
+  assert.ok(take);
+  assert.equal(take.bindingVersion, 'lineStock/v1');
+  assert.equal(take.slip.issueOperation, ids.issueOperationId);
+  assert.equal(take.return.returnOperation, ids.returnOperationId);
+  assert.deepEqual(take.host, {
+    entity: header,
+    lineEntity: line,
+    lines: choice.lineTable,
+    item: choice.item,
+    quantity: choice.quantity,
+    location: { on: 'header', relation: choice.location.link },
+    reopenMoves: [],
+  });
+  const issue = operation(take.slip.issueOperation)?.documentPosting;
+  const restore = operation(take.return.returnOperation)?.documentPosting;
+  assert.equal(issue?.bindingVersion, 'documentStock/v3');
+  assert.equal(issue?.effect, 'issue');
+  assert.equal(issue?.costing, 'quantityOnly');
+  assert.equal(issue?.header.entity, ids.slipEntityId);
+  assert.equal(restore?.bindingVersion, 'documentStock/v3');
+  assert.equal(restore?.effect, 'return');
+  assert.equal(restore?.costing, 'quantityOnly');
+  assert.equal(restore?.header.entity, ids.returnEntityId);
+  assert.equal(restore?.issueOperation, ids.issueOperationId);
+});
+
+test('a linked document binds its chosen required columns after storage lowering', () => {
+  const change = patch(
+    draftLinkedDocument(
+      authored,
+      'northstar.app:entity.location',
+      'Request',
+      'date',
+      {
+        linesLabel: 'Entries',
+        valueLabel: 'Due',
+        columns: [
+          { label: ' Units ', format: 'exactDecimal' },
+          { label: 'Measure', format: 'shortCode' },
+          { label: 'Resource', format: 'code' },
+        ],
+      },
+    ),
+  );
+  assert.ok(matchesLinkedDocument(authored, preparePatchForRecording(change)));
+  assert.ok(change.kind === 'changeSet');
+  const lines = change.patches[2];
+  assert.ok(lines?.kind === 'addLineTable');
+  assert.deepEqual(
+    lines.fields.map((f) => f.label),
+    ['Description', 'Due', 'Units', 'Measure', 'Resource'],
+    'required columns lost their order or label',
+  );
+  const applied = applyCustomizationPatches(
+    authored,
+    [change],
+    undefined,
+    true,
+  );
+  assert.equal(applied.status, 'applied');
+  const storage = lowerStorageTargetV1(
+    normalizeApplicationPackage(applied.authored),
+  );
+  const line = storage.entities.find(
+    (e) => e.entityId === 'northstar.app:entity.custom_request_lines',
+  );
+  assert.ok(line);
+  const prefix = 'northstar.app:field.custom_request_lines_';
+  const roles = {
+    item_id: prefix + 'resource',
+    unit_id: prefix + 'measure',
+    quantity: prefix + 'units',
+  };
+  assert.ok(
+    resolveStockLineColumns(storage, line, roles),
+    'Builder columns must bind to all three stock roles',
+  );
+  assert.equal(
+    resolveStockLineColumns(storage, line, {
+      ...roles,
+      quantity: prefix + 'due',
+    }),
+    null,
+  );
+});
+
+test('a linked document refuses required columns outside the offered formats', () => {
+  const columns = [
+    { label: 'Measure', format: 'shortCode' },
+    { label: 'Amount', format: 'exactDecimal' },
+  ] as const;
+  const draft = (
+    choices: NonNullable<Parameters<typeof draftLinkedDocument>[4]['columns']>,
+  ) =>
+    draftLinkedDocument(
+      authored,
+      'northstar.app:entity.location',
+      'Request',
+      'date',
+      {
+        linesLabel: 'Entries',
+        valueLabel: 'Due',
+        columns: choices,
+      },
+    );
+  const change = patch(draft(columns));
+  assert.ok(change.kind === 'changeSet');
+  assert.ok(matchesLinkedDocument(authored, change));
+  const [header, link, lines] = change.patches;
+  assert.ok(lines?.kind === 'addLineTable');
+  const [description, value, code, amount] = lines.fields;
+  assert.ok(code?.type === 'code' && amount?.type === 'exactDecimal');
+  const accepts = (...extra: object[]) =>
+    matchesLinkedDocument(
+      authored,
+      patch({
+        ...change,
+        patches: [
+          header,
+          link,
+          { ...lines, fields: [description, value, ...extra] },
+        ],
+      }),
+    );
+  for (const field of [
+    { ...code, maximumLength: 33 },
+    { ...code, required: false },
+    { ...amount, precision: 37 },
+    { ...amount, scale: 17 },
+    { ...amount, required: false },
+    { type: 'number', label: 'Amount', required: true },
+    { type: 'code', label: 'Measure', maximumLength: 32 },
+  ]) {
+    assert.equal(
+      accepts(field),
+      false,
+      'unsupported required field admitted ' + JSON.stringify(field),
+    );
+  }
+  const extra = { label: 'Tag', format: 'code' } as const;
+  const fourth = { label: 'Account', format: 'code' } as const;
+  assert.equal(
+    draft([...columns, extra, fourth]),
+    null,
+    'Builder accepted a fourth required column',
+  );
+  assert.equal(
+    accepts(
+      code,
+      amount,
+      { ...code, label: extra.label },
+      { ...code, label: fourth.label },
+    ),
+    false,
+    'review accepted a fourth required column',
+  );
+  const altered = { ...extra, maximumLength: 40 };
+  assert.equal(draft([altered]), null, 'Builder accepted a raw field setting');
+});
+
+test('a linked document accepts only the complete change offered by the Builder', () => {
+  const change = patch(
+    draftLinkedDocument(
+      authored,
+      'northstar.app:entity.location',
+      'Request',
+      'date',
+      {
+        linesLabel: 'Entries',
+        valueLabel: 'Due',
+      },
+    ),
+  );
+  assert.ok(change.kind === 'changeSet');
+  const [header, link, lines] = change.patches;
+  assert.ok(
+    header?.kind === 'addRecordType' &&
+      link?.kind === 'addLink' &&
+      lines?.kind === 'addLineTable',
+  );
+  assert.ok(matchesLinkedDocument(authored, change));
+  for (const patches of [
+    [header, link],
+    [header, lines, link],
+    [header, link, lines, equipment],
+    [header, { ...link, required: false }, lines],
+    [header, { ...link, label: 'Other' }, lines],
+    [header, link, { ...lines, entity: link.target }],
+    [
+      header,
+      link,
+      {
+        ...lines,
+        fields: [lines.fields[0], { label: 'Due', type: 'longText' }],
+      },
+    ],
+    [{ ...header, fields: [{ label: 'Title', type: 'text' }] }, link, lines],
+  ]) {
+    const other = patch({ ...change, patches });
+    assert.equal(
+      matchesLinkedDocument(authored, other),
+      false,
+      'wrong document admitted ' + JSON.stringify(other),
+    );
+  }
+  assert.equal(
+    matchesLinkedDocument(authored, { ...change, extra: true }),
+    false,
+  );
+  assert.equal(
+    matchesLinkedDocument({ ...authored, entities: [] }, change),
+    false,
+  );
+  const surfaces = authored.surfaces as Record<string, unknown>[];
+  const builder = surfaces.find((surface) => surface.archetype === 'builder')!;
+  const others = surfaces.filter((surface) => surface !== builder);
+  for (const unavailable of [
+    others,
+    [...others, { ...builder, lifecycle: 'retired' }],
+    [
+      ...others,
+      { ...builder, module: { targetId: 'northstar.app:module.other' } },
+    ],
+    [...surfaces, builder],
+  ])
+    assert.equal(
+      matchesLinkedDocument({ ...authored, surfaces: unavailable }, change),
+      false,
+      'missing or ambiguous builder accepted',
+    );
+});
 
 test('a change set compiles only its final definition and refuses a broken dependency order', async () => {
   const addSerial = patch({

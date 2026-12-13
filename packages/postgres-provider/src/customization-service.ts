@@ -44,6 +44,7 @@ import {
   type UpgradeCode,
   CUSTOMIZATION_PATCH_VERSION,
   parseCustomizationPatch,
+  matchesLinkedDocument,
   preparePatchForRecording,
   pinCompiledPostings,
   authoredBindingIdsProblem,
@@ -388,9 +389,28 @@ export interface ActivationOutcome {
 }
 
 export interface StaffPreviewBase {
+  /** The server snapshot that authorized a required line reference. */
+  readonly policyEpoch?: string;
   readonly pointerId: string;
   readonly releaseId: string;
   readonly fence: number;
+}
+
+// A reference choice depends on live query grants. The signed-in page
+// finishes its read snapshot before compilation. Recheck the observed epoch
+// under the grant lock in the transaction that reuses or records the draft
+// and in the transaction that makes the review visible.
+async function checkStaffAuthor(
+  client: pg.PoolClient,
+  actor: TrustedRequestContext,
+  epoch: string | undefined,
+) {
+  const live = await assertStaffCustomizationAuthor(client, actor);
+  if (epoch !== undefined && live !== epoch)
+    throw new CustomizationServiceRefusal(
+      'CUSTOMIZE_DRAFT_STALE',
+      'Access changed. Preview the change again.',
+    );
 }
 
 export type DraftOutcome =
@@ -2080,12 +2100,22 @@ export class PostgresCustomizationService {
         code: 'CUSTOMIZE_DRAFT_STALE',
         message: 'Reopen the Builder and preview this change again.',
       };
-    const { pointerId, releaseId, fence } = preview;
-    return this.#draft(input, 'visualBuilder', signal, actor, {
-      pointerId,
-      releaseId,
-      fence,
-    });
+    const { pointerId, releaseId, fence, policyEpoch } = preview;
+    try {
+      return await this.#draft(input, 'visualBuilder', signal, actor, {
+        pointerId,
+        releaseId,
+        fence,
+        ...(policyEpoch !== undefined && { policyEpoch }),
+      });
+    } catch (error) {
+      if (
+        error instanceof CustomizationServiceRefusal &&
+        error.code === 'CUSTOMIZE_DRAFT_STALE'
+      )
+        return { status: 'refused', code: error.code, message: error.message };
+      throw error;
+    }
   }
 
   async #draft(
@@ -2306,7 +2336,7 @@ export class PostgresCustomizationService {
         this.connection.runtimePool,
         context,
         async (client) => {
-          await assertStaffCustomizationAuthor(client, context);
+          await checkStaffAuthor(client, context, preview?.policyEpoch);
           return client.query<{
             patch_id: MintedUuid;
             resulting_release_id: MintedUuid;
@@ -2394,6 +2424,8 @@ export class PostgresCustomizationService {
             display_label: patchDisplayLabel(patch),
             compiler_acknowledgement: this.options.acknowledgement,
           };
+          if (preview?.policyEpoch !== undefined)
+            await checkStaffAuthor(client, context, preview.policyEpoch);
           const staffPatch = await recordStaffCustomizationProposal(
             client,
             context,
@@ -2612,6 +2644,7 @@ export class PostgresCustomizationService {
         'Reopen the Builder and review this change again.',
       );
     if (!preview || !isStaffRequest(actor)) throw unavailable();
+    const epoch = preview.policyEpoch;
     const base = {
       pointerId: preview.pointerId,
       releaseId: preview.releaseId,
@@ -2620,11 +2653,11 @@ export class PostgresCustomizationService {
     await this.#context(actor);
     const pool = this.connection.runtimePool;
     const authorize = async (client: pg.PoolClient) => {
-      await assertStaffCustomizationAuthor(client, actor);
+      await checkStaffAuthor(client, actor, epoch);
       const owned = await client.query(
         `SELECT 1 FROM platform.customization_patches AS owned
           WHERE tenant_id=$1 AND environment_id=$2 AND patch_id=$3
-            AND authored_by=$4 AND channel='visualBuilder' AND patch_kind='addField'
+            AND authored_by=$4 AND channel='visualBuilder' AND patch_kind IN ('addField','changeSet')
             AND NOT EXISTS (SELECT FROM platform.customization_patches other
               WHERE other.tenant_id=$1 AND other.environment_id=$2
                 AND other.resulting_release_id=owned.resulting_release_id AND other.patch_id<>$3)
@@ -2649,6 +2682,15 @@ export class PostgresCustomizationService {
         active,
         record,
       );
+      if (record.kind === 'changeSet') {
+        const [patch] = await this.#readPatches(context, [record]);
+        const authored = canonicalAuthoredProjection(
+          parseNormalizedApplicationPackageJson(
+            parent.normalizedDefinitionBytes,
+          ),
+        );
+        if (!matchesLinkedDocument(authored, patch)) throw unavailable();
+      }
       if (storageElements(candidate.compiled).length === 0) throw unavailable();
       const identity = await this.#identity(context, record.resultingReleaseId);
       const binding = releaseDiffBinding(parent, candidate);

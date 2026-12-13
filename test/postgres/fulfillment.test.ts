@@ -1,4 +1,4 @@
-// postgres-suite: postgres-inventory-posting
+// postgres-suite: postgres-81 (estimate 150 s)
 import { liveAdmission } from '../helpers/posting-admission.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

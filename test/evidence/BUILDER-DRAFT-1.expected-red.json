@@ -6,7 +6,7 @@
       "name": "staff-draft-reuse-revoked",
       "claim": "A signed-in staff member cannot retrieve the existing draft on retry after losing the Customize author grant.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "          await assertStaffCustomizationAuthor(client, context);",
+      "original": "          await checkStaffAuthor(client, context, preview?.policyEpoch);",
       "replacement": "          // Omit the author check on the existing proposal lookup.",
       "test": {
         "files": ["test/postgres/release-approval.test.ts"],

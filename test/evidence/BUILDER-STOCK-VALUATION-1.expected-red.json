@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "packet": "BUILDER-STOCK-VALUATION-1",
+  "entries": [
+    {
+      "name": "valuation-issue",
+      "claim": "Use the selected cost method on the action taking stock.",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "original": "effect: 'issue',\n        costing,",
+      "replacement": "effect: 'issue',\n        costing: 'quantityOnly',",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "a stock block can freeze moving average cost for its issue and matching return"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "a stock block can freeze moving average cost for its issue and matching return",
+          "expected": "the issue lost its selected cost method"
+        }
+      ]
+    },
+    {
+      "name": "valuation-return",
+      "claim": "Use the selected cost method on the matching return.",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "original": "effect: 'return',\n        costing,",
+      "replacement": "effect: 'return',\n        costing: 'quantityOnly',",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "a stock block can freeze moving average cost for its issue and matching return"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "a stock block can freeze moving average cost for its issue and matching return",
+          "expected": "the return lost its selected cost method"
+        }
+      ]
+    },
+    {
+      "name": "valuation-inputs",
+      "claim": "Require the active operational cost inputs before accepting a valued action.",
+      "file": "packages/customization/src/apply/line-stock.ts",
+      "original": "patch.costing === 'withCost' && !hasStockCostInputs(authored)",
+      "replacement": "false && patch.costing === 'withCost' && !hasStockCostInputs(authored)",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "a stock block can freeze moving average cost for its issue and matching return"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "a stock block can freeze moving average cost for its issue and matching return",
+          "expected": "the stock block accepted missing cost reads"
+        }
+      ]
+    },
+    {
+      "name": "valuation-summary",
+      "claim": "Show the selected method on the change for approval.",
+      "file": "packages/customization/src/render.ts",
+      "original": "block.costing === 'movingAverage'",
+      "replacement": "false && block.costing === 'movingAverage'",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "a stock block can freeze moving average cost for its issue and matching return"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "a stock block can freeze moving average cost for its issue and matching return",
+          "expected": "approval did not describe the cost method"
+        }
+      ]
+    },
+    {
+      "name": "valuation-confirm",
+      "claim": "Carry the cost method on both signed-in decisions.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "type=\"hidden\" name=\"previewStock\" value=\"valued\"",
+      "replacement": "type=\"hidden\" name=\"previewStock\" value=\"take\"",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder offers stock only on eligible previews and preserves the explicit choice"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder offers stock only on eligible previews and preserves the explicit choice",
+          "expected": "the reviewed cost choice was lost"
+        }
+      ]
+    },
+    {
+      "name": "valuation-terms",
+      "claim": "Display the cost choice in the preview.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "Review moving average cost and any uncovered quantity before confirming.",
+      "replacement": "Check quantities only.",
+      "test": {
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
+        "namePattern": "the Builder offers stock only on eligible previews and preserves the explicit choice"
+      },
+      "kills": [
+        {
+          "file": "apps/web/test/surface-runtime-contract.test.ts",
+          "name": "the Builder offers stock only on eligible previews and preserves the explicit choice",
+          "expected": "the cost decision was described as quantity only"
+        }
+      ]
+    },
+    {
+      "name": "valuation-active",
+      "claim": "A retired permission cannot support a new valued action.",
+      "file": "packages/customization/src/line-stock.ts",
+      "original": "p.lifecycle === 'active' &&",
+      "replacement": "true &&",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "a stock block can freeze moving average cost for its issue and matching return"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "a stock block can freeze moving average cost for its issue and matching return",
+          "expected": "accepted a retired cost permission"
+        }
+      ]
+    },
+    {
+      "name": "valuation-read",
+      "claim": "The permission must cover reading.",
+      "file": "packages/customization/src/line-stock.ts",
+      "original": "p.action === 'read' &&",
+      "replacement": "true &&",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "a stock block can freeze moving average cost for its issue and matching return"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "a stock block can freeze moving average cost for its issue and matching return",
+          "expected": "accepted a write-only cost permission"
+        }
+      ]
+    },
+    {
+      "name": "valuation-resource",
+      "claim": "Read authority must be for the selected cost source.",
+      "file": "packages/customization/src/line-stock.ts",
+      "original": "p.resource.targetId === r.entityId,",
+      "replacement": "true,",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "a stock block can freeze moving average cost for its issue and matching return"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "a stock block can freeze moving average cost for its issue and matching return",
+          "expected": "accepted a different resource cost permission"
+        }
+      ]
+    }
+  ]
+}
