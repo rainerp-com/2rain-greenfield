@@ -16,6 +16,7 @@ import {
   STAFF_LINE_FORMATS,
   type StaffFieldType,
   type StaffLineColumn,
+  type StaffLineReference,
 } from '../../../packages/canonical-model/src/record-members.js';
 import { LONG_TEXT_MAXIMUM_LENGTH } from '../../../packages/canonical-model/src/logical-field.js';
 import {
@@ -244,7 +245,12 @@ export type SurfaceDataRenderState =
       readonly records: readonly SemanticRecordDto[];
       readonly customizeHref?: string;
       readonly fieldPreview?: {
+        readonly stockAvailable?: true;
+        readonly stockCostAvailable?: true;
+        readonly referenceChoices?: readonly StaffLineReference[];
         readonly document?: {
+          readonly stock?: true | 'withCost';
+          readonly reference?: StaffLineReference;
           readonly linesLabel: string;
           readonly valueLabel: string;
           readonly columns?: readonly StaffLineColumn[];
@@ -1875,6 +1881,26 @@ function lineColumnControls(columns: readonly StaffLineColumn[]): string {
   );
 }
 
+function lineReferenceControls(
+  choices: readonly StaffLineReference[],
+  reference?: StaffLineReference,
+): string {
+  if (!choices.length) return '';
+  const options = choices
+    .map(
+      ({ target, label }) =>
+        `<option value="${escapeHtml(target)}"${target === reference?.target ? ' selected' : ''}>${escapeHtml(label)}</option>`,
+    )
+    .join('');
+  return (
+    `<details class="draft-more"${reference ? ' open' : ''}><summary>Link each line to a record</summary>` +
+    '<p>Choose a record type and name the link to require it on every line.</p>' +
+    `<label>Linked record type<select name="previewLink"><option value="">No link</option>${options}</select></label>` +
+    `<label>Link name<input name="previewLinkLabel" maxlength="80" value="${escapeHtml(reference?.label ?? '')}"></label>` +
+    '</details>'
+  );
+}
+
 function renderFieldPreview(context: SurfaceComponentContext): string {
   const data = context.data;
   if (data?.status !== 'READY' || !data.fieldPreview || !data.records[0])
@@ -1885,6 +1911,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     entityLabel,
     label,
     document,
+    referenceChoices = [],
+    stockAvailable,
+    stockCostAvailable,
     fieldType = 'text',
     invalid,
     offer,
@@ -1898,6 +1927,22 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const lines = escapeHtml(document?.linesLabel ?? '');
   const value = escapeHtml(document?.valueLabel ?? '');
   const columns = document?.columns ?? [];
+  const reference = document?.reference;
+  const referenceName = escapeHtml(reference?.label ?? '');
+  const referenceType = escapeHtml(
+    referenceChoices.find((choice) => choice.target === reference?.target)
+      ?.label ?? '',
+  );
+  const stock = document?.stock;
+  const stockTerms =
+    `Each line uses <strong>${referenceName}</strong> as the item and <strong>${value}</strong> as the quantity in base units at the record’s <strong>${target}</strong>. ` +
+    'Confirm each slip to take from stock. Saving the record never moves stock automatically. ' +
+    (stock === 'withCost'
+      ? 'Review moving average cost and any uncovered quantity before confirming. The cost method is fixed after publication.'
+      : 'This changes quantities only. No journal entry is created.');
+  const stockSummary = stock
+    ? `<p><strong>Take from stock.</strong> ${stockTerms}</p>`
+    : '';
   const requiredFields = columns
     .filter((column) => column.label.trim())
     .map(({ label, format }) => ({
@@ -1933,13 +1978,18 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           '<div><dt>Line number</dt><dd>Whole number</dd></div>' +
           '<div><dt>Description</dt><dd>Required text</dd></div>' +
           `<div><dt>${value}</dt><dd>Optional ${typeName}</dd></div>` +
+          (reference
+            ? `<div><dt>${referenceName}</dt><dd>Required link to ${referenceType}</dd></div>`
+            : '') +
           requiredFields
             .map(
               (column) =>
                 `<div><dt>${column.name}</dt><dd>Required ${column.description.toLowerCase()}</dd></div>`,
             )
             .join('') +
-          '</dl></section>'
+          '</dl>' +
+          (stock ? `<h3>Take from stock</h3><p>${stockTerms}</p>` : '') +
+          '</section>'
         );
       return (
         '<section class="panel" data-data-state="exact"><h2>' +
@@ -1980,10 +2030,28 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         `<label>Optional line field<input name="previewValue" maxlength="80" required value="${value}"></label>` +
         `<label>Line field type<select name="previewType">${options}</select></label>` +
         lineColumnControls(columns) +
+        lineReferenceControls(referenceChoices, reference) +
+        (stockAvailable && reference && !invalid
+          ? (stockCostAvailable
+              ? `<label>Take from stock <select name="previewStock"><option value="off"${!stock ? ' selected' : ''}>No stock action</option><option value="take"${stock === true ? ' selected' : ''}>Quantity only</option><option value="valued"${stock === 'withCost' ? ' selected' : ''}>Moving average cost</option></select></label>`
+              : `<label><input type="checkbox" name="previewStock" value="take"${stock ? ' checked' : ''}> Take from stock</label>`) +
+            (stock ? `<p>${stockTerms}</p>` : '') +
+            '<p>Preview again after changing this choice.</p>'
+          : referenceChoices.length
+            ? '<p>Preview the record to see whether its lines can take from stock.</p>'
+            : '') +
         '<button type="submit">Preview record</button></form>';
       const reviewedType =
+        (stock === 'withCost'
+          ? '<input type="hidden" name="previewStock" value="valued">'
+          : stock
+            ? '<input type="hidden" name="previewStock" value="take">'
+            : '') +
         (document
           ? `<input type="hidden" name="previewLines" value="${lines}"><input type="hidden" name="previewValue" value="${value}">`
+          : '') +
+        (reference
+          ? `<input type="hidden" name="previewLink" value="${escapeHtml(reference.target)}"><input type="hidden" name="previewLinkLabel" value="${referenceName}">`
           : '') +
         requiredFields
           .map(
@@ -1997,6 +2065,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           (requiredFields.length
             ? ' plus required fields ' +
               requiredFields.map((column) => column.name).join(', ')
+            : '') +
+          (reference
+            ? ` and a required ${referenceName} link to ${referenceType} on each line`
             : '')
         : `<strong>${name}</strong> (${typeName})`;
       return (
@@ -2012,10 +2083,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           ? `<details class="draft-more"><summary>New record with lines</summary>${documentForm}</details>`
           : '') +
         (offer
-          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for ${summary}.</p><button type="submit">Save draft</button></form>`
+          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for ${summary}.</p>${stockSummary}<button type="submit">Save draft</button></form>`
           : '') +
         (reviewOffer && (outcome === 'saved' || outcome === 'reused')
-          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review ${summary}.</p><button type="submit">Send for review</button></form>`
+          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review ${summary}.</p>${stockSummary}<button type="submit">Send for review</button></form>`
           : '') +
         '</aside>' +
         (document
@@ -2027,6 +2098,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       if (document)
         return label && !invalid
           ? `<section class="panel"><h2>Proposed change</h2><p>Create ${name} with a required name and a required link to ${target}. Add the ${lines} table with a line number, required description and optional ${value} (${typeName}) on each line.</p>` +
+              (reference
+                ? `<p>Each line requires a <strong>${referenceName}</strong> link to ${referenceType}.</p>`
+                : '') +
+              stockSummary +
               (requiredFields.length
                 ? '<p>Each line also requires these fields.</p><ul>' +
                   requiredFields

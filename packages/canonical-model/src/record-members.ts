@@ -58,6 +58,10 @@ export const STAFF_LINE_FORMATS = [
   'code',
   'exactDecimal',
 ] as const;
+export interface StaffLineReference {
+  readonly target: string;
+  readonly label: string;
+}
 export interface StaffLineColumn {
   readonly label: string;
   readonly format: (typeof STAFF_LINE_FORMATS)[number];

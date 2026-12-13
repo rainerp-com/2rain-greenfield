@@ -9,9 +9,22 @@ import {
   isStaffLineFormat,
   STAFF_LINE_FORMATS,
   type StaffLineColumn,
+  type StaffLineReference,
 } from '../../canonical-model/src/record-members.js';
-import { recordTypeEntityId, tierBoundary } from './apply/shared.js';
-import { parseCustomizationPatch } from './patch.js';
+import { isLineEntity, linkTarget } from './apply/editor.js';
+import {
+  lineTableEntityId,
+  slug,
+  recordTypeEntityId,
+  tierBoundary,
+} from './apply/shared.js';
+import { applyCustomizationPatches } from './apply.js';
+import { lineStockTargets, draftLineStock } from './line-stock-draft.js';
+import {
+  parseCustomizationPatch,
+  preparePatchForRecording,
+  type CustomizationPatch,
+} from './patch.js';
 
 // Authored definitions can omit the default active lifecycle. Require a unique
 // record and contextual Builder on the same get query and in the same module.
@@ -68,7 +81,61 @@ function requiredColumn({ label, format }: StaffLineColumn) {
   return { label: label.trim(), ...lineFormats[format], required: true };
 }
 
-/** Build the entire change from owner-facing choices. No ids come from form fields. */
+// Use the editor's actual picker and page. Only a live, independent record
+// type may be the target. The staff gateway checks each read permission too.
+export function staffLineReferenceTargets(authored: unknown) {
+  const base = authored as V6AuthoredApplicationPackage | null;
+  if (
+    !base?.package?.namespace ||
+    !Array.isArray(base.entities) ||
+    !Array.isArray(base.queries) ||
+    !Array.isArray(base.surfaces) ||
+    !Array.isArray(base.relations) ||
+    !Array.isArray(base.fields)
+  )
+    return [];
+  const source = base as unknown as Parameters<typeof linkTarget>[0];
+  return base.entities
+    .flatMap((entity) => {
+      const target = entity.entityId;
+      if (
+        !entity.label ||
+        (entity.lifecycle ?? 'active') !== 'active' ||
+        tierBoundary(target) ||
+        isLineEntity(source, target)
+      )
+        return [];
+      const picker = linkTarget(source, target);
+      if (!picker) return [];
+      const queries = [
+        ...new Set([picker.queryId, picker.getQueryId, picker.pageQueryId]),
+      ];
+      if (
+        !queries.every((id) =>
+          base.queries.some(
+            (q) =>
+              q.queryId === id &&
+              (q.lifecycle ?? 'active') === 'active' &&
+              q.sourceEntity.targetId === target &&
+              q.queryType === (id === picker.queryId ? 'list' : 'get'),
+          ),
+        ) ||
+        !base.surfaces.some(
+          (page) =>
+            page.surfaceId === picker.surfaceId &&
+            (page.lifecycle ?? 'active') === 'active',
+        )
+      )
+        return [];
+      return [{ label: entity.label, target, queries }];
+    })
+    .sort(
+      (a, b) =>
+        a.label.localeCompare(b.label) || a.target.localeCompare(b.target),
+    );
+}
+
+/** Build the entire change from owner-facing choices. Derive new IDs here. */
 export function draftLinkedDocument(
   authored: unknown,
   target: string,
@@ -78,6 +145,8 @@ export function draftLinkedDocument(
     readonly linesLabel: string;
     readonly valueLabel: string;
     readonly columns?: readonly StaffLineColumn[];
+    readonly reference?: StaffLineReference;
+    readonly stock?: true | 'withCost';
   },
 ): unknown {
   const base = authored as V6AuthoredApplicationPackage | null;
@@ -102,8 +171,22 @@ export function draftLinkedDocument(
   const parent = base.entities.find((entity) => entity?.entityId === target);
   if (!parent?.label || (parent.lifecycle ?? 'active') !== 'active')
     return null;
+  const reference = document.reference;
+  if (
+    reference !== undefined &&
+    (!reference ||
+      typeof reference.label !== 'string' ||
+      !reference.label.trim() ||
+      Object.keys(reference).some(
+        (key) => key !== 'target' && key !== 'label',
+      ) ||
+      !staffLineReferenceTargets(base).some(
+        (choice) => choice.target === reference.target,
+      ))
+  )
+    return null;
   const entity = recordTypeEntityId(base.package.namespace, label.trim());
-  return {
+  const change = {
     kind: 'changeSet',
     patches: [
       {
@@ -130,8 +213,91 @@ export function draftLinkedDocument(
           ...columns.map(requiredColumn),
         ],
       },
+      ...(reference
+        ? [
+            {
+              kind: 'addLink',
+              entity: lineTableEntityId(entity),
+              label: reference.label.trim(),
+              target: reference.target,
+              required: true,
+            },
+          ]
+        : []),
     ],
   };
+  if (document.stock === undefined) return change;
+  if (
+    (document.stock !== true && document.stock !== 'withCost') ||
+    !reference ||
+    fieldType !== 'number'
+  )
+    return null;
+  const parsed = parseCustomizationPatch(change);
+  if (parsed.status !== 'parsed') return null;
+  const applied = applyCustomizationPatches(
+    base as unknown as Record<string, unknown>,
+    [parsed.patch],
+    undefined,
+    true,
+  );
+  if (applied.status !== 'applied') return null;
+  const stock = linkedDocumentStock(
+    applied.authored,
+    parsed.patch,
+    document.stock,
+  );
+  if (!stock) return null;
+  return { ...change, patches: [...change.patches, stock] };
+}
+
+// Derive all roles from the newly applied document, using the existing
+// catalog. The only quantity allowed here is the author's named number
+// field. A generated line number is also an integer but never a quantity.
+export function linkedDocumentStock(
+  applied: unknown,
+  change: CustomizationPatch,
+  costing: true | 'withCost' = true,
+) {
+  if (change.kind !== 'changeSet' || change.patches.length !== 4) return null;
+  const [header, link, lines, reference] = change.patches;
+  if (
+    header?.kind !== 'addRecordType' ||
+    link?.kind !== 'addLink' ||
+    lines?.kind !== 'addLineTable' ||
+    lines.fields[1]?.type !== 'number' ||
+    reference?.kind !== 'addLink' ||
+    link.entity !== lines.entity ||
+    reference.entity !== lineTableEntityId(link.entity)
+  )
+    return null;
+  const candidates = lineStockTargets(applied).filter(
+    (t) => t.recordType === link.entity,
+  );
+  const selected = candidates[0];
+  const location = selected?.locations.filter((l) => l.on === 'header');
+  const fieldId =
+    reference.entity.replace(':entity.', ':field.') +
+    '_' +
+    slug(lines.fields[1].label);
+  if (
+    !selected ||
+    candidates.length !== 1 ||
+    selected.items.length !== 1 ||
+    location?.length !== 1 ||
+    !selected.quantities.some((q) => q.id === fieldId)
+  )
+    return null;
+  const draft = draftLineStock(candidates, {
+    kind: 'declareLineStock',
+    lineTable: selected.lines,
+    item: selected.items[0]!.id,
+    quantity: fieldId,
+    location: { on: 'header', link: location[0]!.id },
+  });
+  return costing === 'withCost'
+    ? { ...draft, costing: 'withCost' as const }
+    : draft;
 }
 
 /** Reconstruct from the few choices the signed-in Builder allows and compare
@@ -143,11 +309,12 @@ export function matchesLinkedDocument(
   const parsed = parseCustomizationPatch(patch);
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return false;
-  const [header, link, lines] = parsed.patch.patches;
+  const [header, link, lines, reference, stock] = parsed.patch.patches;
   if (
     header?.kind !== 'addRecordType' ||
     link?.kind !== 'addLink' ||
-    lines?.kind !== 'addLineTable'
+    lines?.kind !== 'addLineTable' ||
+    (reference !== undefined && reference.kind !== 'addLink')
   )
     return false;
   const value = lines.fields[1];
@@ -163,7 +330,7 @@ export function matchesLinkedDocument(
     if (!format) return false;
     columns.push({ label: field.label, format });
   }
-  const expected = draftLinkedDocument(
+  const draft = draftLinkedDocument(
     authored,
     link.target,
     header.label,
@@ -172,7 +339,23 @@ export function matchesLinkedDocument(
       linesLabel: lines.label,
       valueLabel: value.label,
       columns,
+      ...(stock && {
+        stock:
+          stock.kind === 'declareLineStock' && stock.costing === 'withCost'
+            ? ('withCost' as const)
+            : (true as const),
+      }),
+      ...(reference && {
+        reference: { label: reference.label, target: reference.target },
+      }),
     },
   );
+  // The saved stock operation and permission IDs are deterministic. Never
+  // trust supplied IDs, a substituted quantity or different posting options.
+  const rebuilt = parseCustomizationPatch(draft);
+  const expected =
+    rebuilt.status === 'parsed'
+      ? preparePatchForRecording(rebuilt.patch)
+      : null;
   return expected !== null && isDeepStrictEqual(expected, patch);
 }

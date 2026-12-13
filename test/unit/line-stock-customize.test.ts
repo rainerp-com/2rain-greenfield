@@ -370,7 +370,6 @@ test('§7.1: each cause refuses in a plain sentence', () => {
       S.takeLater,
     ],
     [{ take: { when: 'line' } }, S.takeLater],
-    [{ costing: 'withCost' }, S.costLater],
     [
       { settledOn: [id('operation', 'repair_order_action_invoice')] },
       S.movesLater,
@@ -809,5 +808,110 @@ test('C29: a release declaring its first stock document names the movement quant
     () => mergeExpectedTables([target(movement()), target(otherShape)]),
     /conflicting live roots/u,
     'any other change of the fact storage still conflicts',
+  );
+});
+test('a stock block can freeze moving average cost for its issue and matching return', async () => {
+  const member = lineStockMember(PARTS, { costing: 'withCost' });
+  const chain = [hostChange(), member];
+  const partial = structuredClone(base());
+  const costQuery = rows(partial, 'queries').find(
+    (q) =>
+      (q.readModel as Row | undefined)?.binding ===
+      'northstar.inventory:read_model.item_cost',
+  );
+  assert.ok(costQuery);
+  costQuery.lifecycle = 'retired';
+  const refused = applyChain(chain, partial);
+  assert.ok(
+    refused.status === 'refused' &&
+      refused.message === LINE_STOCK_SENTENCES.costReads,
+    'the stock block accepted missing cost reads',
+  );
+  assert.equal(
+    applyChain([hostChange(), lineStockMember(PARTS)], partial).status,
+    'applied',
+  );
+  for (const [label, changed] of [
+    ['retired', { lifecycle: 'retired' }],
+    ['write-only', { action: 'create' }],
+    [
+      'different resource',
+      {
+        resource: {
+          kind: 'entityReference',
+          targetId: 'northstar.app:entity.location',
+        },
+      },
+    ],
+  ] as const) {
+    const restricted = structuredClone(base());
+    const permission = rows(restricted, 'permissions').find(
+      (p) =>
+        p.permissionId === 'northstar.app:permission.inventory_movement_read',
+    );
+    assert.ok(permission);
+    if ('resource' in changed)
+      Object.assign(permission.resource as Row, {
+        targetId: changed.resource.targetId,
+      });
+    else Object.assign(permission, changed);
+    const result = applyChain(chain, restricted);
+    assert.ok(
+      result.status === 'refused' &&
+        result.message === LINE_STOCK_SENTENCES.costReads,
+      'accepted a ' + label + ' cost permission',
+    );
+    assert.equal(
+      applyChain([hostChange(), lineStockMember(PARTS)], restricted).status,
+      'applied',
+    );
+  }
+  const from = applied([chain[0]]);
+  const to = applied(chain);
+  const ids = deriveLineStockIds(ent('repair_order_lines'));
+  const block = (id: string) => operation(to, id)?.documentPosting as Row;
+  assert.equal(
+    block(ids.issueOperationId).costing,
+    'movingAverage',
+    'the issue lost its selected cost method',
+  );
+  assert.equal(
+    block(ids.returnOperationId).costing,
+    'movingAverage',
+    'the return lost its selected cost method',
+  );
+  assert.equal(
+    block(ids.returnOperationId).issueOperation,
+    ids.issueOperationId,
+  );
+  const text = renderReleaseDiff({
+    diff: { changes: diffOf(from, to) } as never,
+    from: from as never,
+    to: to as never,
+    storage: [],
+  }).lines.join('\n');
+  assert.ok(
+    text.includes('moving average cost') &&
+      !text.includes('Quantity only, without cost.'),
+    'approval did not describe the cost method',
+  );
+  assert.match(
+    refusal([...chain, lineStockMember(PARTS)]),
+    /already take stock/u,
+  );
+  assert.match(
+    refusal([hostChange(), lineStockMember(PARTS), member]),
+    /already take stock/u,
+  );
+  const result = await compileInSandbox({
+    acknowledgement: acknowledgement(),
+    base: base(),
+    chain: chain.map(parse).map((patch) => preparePatchForRecording(patch)),
+    tip: serializeRelease(tip()),
+  });
+  assert.equal(
+    result.status,
+    'compiled',
+    JSON.stringify(result.status === 'compiled' ? '' : result).slice(0, 1500),
   );
 });
