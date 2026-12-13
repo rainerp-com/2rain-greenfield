@@ -1,6 +1,6 @@
 # ORDER-SHIPMENT-BOOKS-1 — Book the cost of a shipment against funded inventory and restore its exact journal
 
-Status: Confirmed buy and sell posting in focused tests. Integrated checks pending.
+Status: Full checks passed. Awaiting integration.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49135067151
 
 ## Claims
@@ -21,7 +21,7 @@ See [the controls](../../../test/evidence/ORDER-SHIPMENT-BOOKS-1.expected-red.js
 
 ## Gates
 
-Astra accepted `9c624c1a2`. The final review covered funding dates after concurrent releases and attribution to a specific damaged movement. Schema generation applied all 164 migrations. Two full runs exhausted the 30-minute inventory job after the first 23 checks. Moving the unchanged fulfillment file to general shard 81 puts its estimated load at 450 of 480 seconds. The local reachability suite passed all 21 checks. The new run keeps the complete matrix and the same time limits.
+Astra accepted `9c624c1a2`. The final review covered funding dates after concurrent releases and attribution to a specific damaged movement. Schema generation applied all 164 migrations. Two full runs exhausted the 30-minute inventory job after the first 23 checks. Moving the unchanged fulfillment file to general shard 81 puts its estimated load at 450 of 480 seconds. The local reachability suite passed all 21 checks. The complete matrix passed under the same time limits. [Inventory posting](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49135067151/job/151147001960) took 24 minutes and 14 seconds. [Shard 81](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49135067151/job/151147006418) ran the fulfillment case and passed all nine tests.
 
 ## Test it yourself
 
