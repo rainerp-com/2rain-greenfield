@@ -16,6 +16,7 @@ import {
   applyCustomizationPatches,
   customizationTargets,
   draftLinkedDocument,
+  linkedDocumentStock,
   staffLineReferenceTargets,
   parseCustomizationPatch,
 } from '@north-star/customization';
@@ -51,6 +52,7 @@ export function staffFieldPreview(
       readonly document?: {
         readonly columns?: readonly StaffLineColumn[];
         readonly reference?: StaffLineReference;
+        readonly stock?: true;
         readonly linesLabel: string;
         readonly valueLabel: string;
       };
@@ -187,6 +189,9 @@ export function staffFieldPreview(
                   columns: target.document.columns,
                 }),
                 ...(reference && { reference }),
+                ...(target.document.stock !== undefined && {
+                  stock: target.document.stock,
+                }),
                 linesLabel: target.document.linesLabel.trim(),
                 valueLabel: target.document.valueLabel.trim(),
               },
@@ -198,14 +203,23 @@ export function staffFieldPreview(
               screens: 'record',
             },
       );
-      if (
-        parsed.status !== 'parsed' ||
-        applyCustomizationPatches(authored, [parsed.patch], undefined, true)
-          .status !== 'applied'
-      )
+      if (parsed.status !== 'parsed')
         return { status: 'invalid' as const, entityLabel, referenceChoices };
+      const applied = applyCustomizationPatches(
+        authored,
+        [parsed.patch],
+        undefined,
+        true,
+      );
+      if (applied.status !== 'applied')
+        return { status: 'invalid' as const, entityLabel, referenceChoices };
+      const stockAvailable =
+        reference &&
+        (target.document?.stock ||
+          linkedDocumentStock(applied.authored, parsed.patch));
       const preview = {
         status: 'preview' as const,
+        ...(stockAvailable && { stockAvailable: true as const }),
         referenceChoices,
         ...(target.document && { document: target.document }),
         fieldType,

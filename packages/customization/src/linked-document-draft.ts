@@ -14,10 +14,17 @@ import {
 import { isLineEntity, linkTarget } from './apply/editor.js';
 import {
   lineTableEntityId,
+  slug,
   recordTypeEntityId,
   tierBoundary,
 } from './apply/shared.js';
-import { parseCustomizationPatch } from './patch.js';
+import { applyCustomizationPatches } from './apply.js';
+import { lineStockTargets, draftLineStock } from './line-stock-draft.js';
+import {
+  parseCustomizationPatch,
+  preparePatchForRecording,
+  type CustomizationPatch,
+} from './patch.js';
 
 // Authored definitions can omit the default active lifecycle. Require a unique
 // record and contextual Builder on the same get query and in the same module.
@@ -139,6 +146,7 @@ export function draftLinkedDocument(
     readonly valueLabel: string;
     readonly columns?: readonly StaffLineColumn[];
     readonly reference?: StaffLineReference;
+    readonly stock?: true;
   },
 ): unknown {
   const base = authored as V6AuthoredApplicationPackage | null;
@@ -178,7 +186,7 @@ export function draftLinkedDocument(
   )
     return null;
   const entity = recordTypeEntityId(base.package.namespace, label.trim());
-  return {
+  const change = {
     kind: 'changeSet',
     patches: [
       {
@@ -218,6 +226,66 @@ export function draftLinkedDocument(
         : []),
     ],
   };
+  if (document.stock === undefined) return change;
+  if (document.stock !== true || !reference || fieldType !== 'number')
+    return null;
+  const parsed = parseCustomizationPatch(change);
+  if (parsed.status !== 'parsed') return null;
+  const applied = applyCustomizationPatches(
+    base as unknown as Record<string, unknown>,
+    [parsed.patch],
+    undefined,
+    true,
+  );
+  if (applied.status !== 'applied') return null;
+  const stock = linkedDocumentStock(applied.authored, parsed.patch);
+  if (!stock) return null;
+  return { ...change, patches: [...change.patches, stock] };
+}
+
+// Derive all roles from the newly applied document, using the existing
+// catalog. The only quantity allowed here is the author's named number
+// field. A generated line number is also an integer but never a quantity.
+export function linkedDocumentStock(
+  applied: unknown,
+  change: CustomizationPatch,
+) {
+  if (change.kind !== 'changeSet' || change.patches.length !== 4) return null;
+  const [header, link, lines, reference] = change.patches;
+  if (
+    header?.kind !== 'addRecordType' ||
+    link?.kind !== 'addLink' ||
+    lines?.kind !== 'addLineTable' ||
+    lines.fields[1]?.type !== 'number' ||
+    reference?.kind !== 'addLink' ||
+    link.entity !== lines.entity ||
+    reference.entity !== lineTableEntityId(link.entity)
+  )
+    return null;
+  const candidates = lineStockTargets(applied).filter(
+    (t) => t.recordType === link.entity,
+  );
+  const selected = candidates[0];
+  const location = selected?.locations.filter((l) => l.on === 'header');
+  const fieldId =
+    reference.entity.replace(':entity.', ':field.') +
+    '_' +
+    slug(lines.fields[1].label);
+  if (
+    !selected ||
+    candidates.length !== 1 ||
+    selected.items.length !== 1 ||
+    location?.length !== 1 ||
+    !selected.quantities.some((q) => q.id === fieldId)
+  )
+    return null;
+  return draftLineStock(candidates, {
+    kind: 'declareLineStock',
+    lineTable: selected.lines,
+    item: selected.items[0]!.id,
+    quantity: fieldId,
+    location: { on: 'header', link: location[0]!.id },
+  });
 }
 
 /** Reconstruct from the few choices the signed-in Builder allows and compare
@@ -229,7 +297,7 @@ export function matchesLinkedDocument(
   const parsed = parseCustomizationPatch(patch);
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return false;
-  const [header, link, lines, reference] = parsed.patch.patches;
+  const [header, link, lines, reference, stock] = parsed.patch.patches;
   if (
     header?.kind !== 'addRecordType' ||
     link?.kind !== 'addLink' ||
@@ -250,7 +318,7 @@ export function matchesLinkedDocument(
     if (!format) return false;
     columns.push({ label: field.label, format });
   }
-  const expected = draftLinkedDocument(
+  const draft = draftLinkedDocument(
     authored,
     link.target,
     header.label,
@@ -259,10 +327,18 @@ export function matchesLinkedDocument(
       linesLabel: lines.label,
       valueLabel: value.label,
       columns,
+      ...(stock && { stock: true as const }),
       ...(reference && {
         reference: { label: reference.label, target: reference.target },
       }),
     },
   );
+  // The saved stock operation and permission IDs are deterministic. Never
+  // trust supplied IDs, a substituted quantity or different posting options.
+  const rebuilt = parseCustomizationPatch(draft);
+  const expected =
+    rebuilt.status === 'parsed'
+      ? preparePatchForRecording(rebuilt.patch)
+      : null;
   return expected !== null && isDeepStrictEqual(expected, patch);
 }

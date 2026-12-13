@@ -409,6 +409,7 @@ async function handleRequest(
     const previewOnly = save === undefined && review === undefined;
     const fieldType = form.previewType ?? 'text';
     const extra = previewColumns(form);
+    const stock = form.previewStock;
     const document =
       form.previewLines !== undefined && form.previewValue !== undefined
         ? {
@@ -416,6 +417,7 @@ async function handleRequest(
             valueLabel: form.previewValue,
             ...(extra?.columns.length && { columns: extra.columns }),
             ...(extra?.reference && { reference: extra.reference }),
+            ...(stock === 'take' && { stock: true as const }),
           }
         : undefined;
     if (
@@ -427,10 +429,13 @@ async function handleRequest(
       !isStaffFieldType(fieldType) ||
       !extra ||
       (extra.pairs > 0 && !document) ||
+      (stock !== undefined &&
+        (stock !== 'take' || !document?.reference || fieldType !== 'number')) ||
       Object.keys(form).length !==
         (previewOnly ? 2 : 3) +
           (form.previewType === undefined ? 0 : 1) +
           (document ? 2 : 0) +
+          (stock === undefined ? 0 : 1) +
           2 * extra.pairs ||
       (document &&
         (form.previewType === undefined ||
@@ -1281,6 +1286,7 @@ const lineControlNames = [
   ...lineColumnSlots.flatMap((i) => ['previewColumn' + i, 'previewFormat' + i]),
   'previewLink',
   'previewLinkLabel',
+  'previewStock',
 ];
 function previewColumns(form: Readonly<Record<string, string>>) {
   const columns: StaffLineColumn[] = [];

@@ -318,6 +318,7 @@ type FieldDraftOutcome =
   | { readonly status: 'saved' | 'reused'; readonly reviewToken: string };
 type FieldReviewOutcome = 'submitted' | 'stale' | 'refused';
 type DocumentLabels = {
+  readonly stock?: true;
   readonly reference?: StaffLineReference;
   readonly columns?: readonly StaffLineColumn[];
   readonly linesLabel: string;
@@ -355,6 +356,7 @@ export interface SurfaceRuntimeGateways {
       }
     | {
         status: 'preview';
+        stockAvailable?: true;
         entityLabel: string;
         referenceChoices?: readonly StaffLineReference[];
         fieldType?: StaffFieldType;
@@ -1804,11 +1806,14 @@ async function renderSurfaceRuntimeWithDataInContext(
           const fieldType = reads.preview?.fieldType ?? 'text';
           const columns = reads.preview?.document?.columns ?? [];
           const reference = reads.preview?.document?.reference;
+          const stock = reads.preview?.document?.stock;
           // A gateway must both offer and preview the selected reference.
           // An older gateway may just echo the submitted document.
           if (
             result.status === 'preview' &&
             ((result.fieldType ?? 'text') !== fieldType ||
+              result.document?.stock !== stock ||
+              (stock && result.stockAvailable !== true) ||
               result.document?.reference?.label !== reference?.label ||
               result.document?.reference?.target !== reference?.target ||
               (reference &&
@@ -1853,6 +1858,10 @@ async function renderSurfaceRuntimeWithDataInContext(
               back: link,
               base,
               entityLabel: result.entityLabel,
+              ...(result.status === 'preview' &&
+                result.stockAvailable === true && {
+                  stockAvailable: true as const,
+                }),
               ...(result.referenceChoices && {
                 referenceChoices: result.referenceChoices,
               }),

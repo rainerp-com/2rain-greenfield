@@ -1325,7 +1325,57 @@ test('a linked document with an Item reference compiles its own stock issue and 
     patch(draftLineStock(offered, choice)),
   );
   assert.ok(stock.kind === 'declareLineStock' && stock.ids);
-  const compiled = await compileInSandbox(sandboxRequest([linked, stock]));
+  const inputs = {
+    linesLabel: 'Entries',
+    valueLabel: 'Count',
+    reference,
+    stock: true as const,
+  };
+  for (const invalid of [
+    draftLinkedDocument(authored, location, 'Request', 'text', inputs),
+    draftLinkedDocument(authored, location, 'Request', 'number', {
+      ...inputs,
+      reference: { ...reference, target: location },
+    }),
+    draftLinkedDocument(
+      authored,
+      reference.target,
+      'Request',
+      'number',
+      inputs,
+    ),
+  ])
+    assert.equal(invalid, null, 'offered stock for incompatible roles');
+  const bundle = patch(
+    draftLinkedDocument(authored, location, 'Request', 'number', inputs),
+  );
+  assert.ok(bundle.kind === 'changeSet');
+  const persisted = preparePatchForRecording(bundle);
+  assert.ok(persisted.kind === 'changeSet');
+  assert.deepEqual(
+    persisted.patches,
+    [...linked.patches, stock],
+    'one reviewed change must pin the chosen stock roles',
+  );
+  assert.ok(
+    matchesLinkedDocument(authored, persisted),
+    'stock proposal did not replay',
+  );
+  for (const changed of [
+    { quantity: 'northstar.app:field.custom_request_lines_line_number' },
+    { ids: { ...stock.ids, issuePermissionId: stock.ids.returnPermissionId } },
+    { costing: 'withCost' },
+  ]) {
+    assert.equal(
+      matchesLinkedDocument(authored, {
+        ...persisted,
+        patches: [...linked.patches, { ...stock, ...changed }],
+      }),
+      false,
+      'a changed stock binding reached staff review',
+    );
+  }
+  const compiled = await compileInSandbox(sandboxRequest([persisted]));
   assert.ok(
     compiled.status === 'compiled',
     JSON.stringify(compiled.status === 'compiled' ? null : compiled).slice(

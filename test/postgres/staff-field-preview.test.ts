@@ -1,6 +1,7 @@
 // postgres-suite: postgres-composed-advancement
 import assert from 'node:assert/strict';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { request } from 'node:https';
 import test from 'node:test';
@@ -1055,7 +1056,38 @@ async function publishLinkedDocument(
   assert.equal(preview.status, 200, 'linked document preview failed');
   assert.equal(field(preview.html, 'previewLink'), item);
   assert.equal(field(preview.html, 'previewLinkLabel'), 'Material');
-  form.set('previewSave', field(preview.html, 'previewSave'));
+  // A link alone does not opt into stock. A new preview binds the owner's
+  // explicit choice before either save or submission accepts it.
+  assert.match(
+    preview.html,
+    /type="checkbox" name="previewStock" value="take">/u,
+  );
+  assert.doesNotMatch(preview.html, /type="hidden" name="previewStock"/u);
+  const linkOnly = field(preview.html, 'previewSave');
+  form.set('previewStock', 'take');
+  const stockPreview = await visit(builder, form);
+  assert.equal(stockPreview.status, 200, 'stock-enabled line preview failed');
+  assert.match(
+    stockPreview.html,
+    /type="hidden" name="previewStock" value="take"/u,
+  );
+  const stockSave = field(stockPreview.html, 'previewSave');
+  assert.notEqual(
+    stockSave,
+    linkOnly,
+    'stock choice did not change the reviewed proposal',
+  );
+  form.set('previewSave', stockSave);
+  const withoutStock = async (step: 'save' | 'review') => {
+    const changed = new URLSearchParams(form);
+    changed.delete('previewStock');
+    assert.equal(
+      (await visit(builder, changed)).status,
+      409,
+      step + ' accepted the removal of stock from the reviewed change',
+    );
+  };
+  await withoutStock('save');
   const forged = new URLSearchParams(form);
   forged.set('previewLink', 'northstar.app:entity.unknown');
   assert.equal(
@@ -1125,6 +1157,8 @@ async function publishLinkedDocument(
   assert.ok(patchId);
   const ids = [realm.tenantId, realm.environmentId, patchId];
   const header = 'northstar.app:entity.custom_work_log';
+  const lines = header + '_lines';
+  const stock = deriveLineStockIds(lines);
   const expected = {
     kind: 'changeSet',
     patches: [
@@ -1167,10 +1201,26 @@ async function publishLinkedDocument(
       },
       {
         kind: 'addLink',
-        entity: header + '_lines',
+        entity: lines,
         target: item,
         label: 'Material',
         required: true,
+      },
+      {
+        kind: 'declareLineStock',
+        schemaVersion: 'v6',
+        recordType: header,
+        lines: 'northstar.app:relation.custom_work_log_lines_parent',
+        item: 'northstar.app:relation.custom_work_log_lines_material',
+        quantity: 'northstar.app:field.custom_work_log_lines_units',
+        location: {
+          on: 'header',
+          link: 'northstar.app:relation.custom_work_log_location',
+        },
+        take: { when: 'button' },
+        costing: 'quantityOnly',
+        putBackOn: [],
+        ids: stock,
       },
     ],
   };
@@ -1196,6 +1246,7 @@ async function publishLinkedDocument(
   assert.deepEqual(savedOnly[preparations], before[preparations]);
   form.delete('previewSave');
   form.set('previewReview', token);
+  await withoutStock('review');
   const changed = new URLSearchParams(form);
   changed.set('previewValue', 'Count');
   assert.equal(
@@ -1303,6 +1354,17 @@ async function publishLinkedDocument(
   );
   assert.equal(released.rowCount, 1);
   const model = released.rows[0].definition as {
+    entities: { entityId: string; lifecycle: string }[];
+    operations: {
+      operationId: string;
+      confirmation: string;
+      documentPosting?: {
+        effect: string;
+        header: { entity: string };
+        costing: string;
+        issueOperation?: string;
+      };
+    }[];
     permissions: Parameters<typeof currentPolicyBindingsFromPermissions>[0];
     relations: {
       sourceEntity: { targetId: string };
@@ -1317,7 +1379,36 @@ async function publishLinkedDocument(
       fieldType: { kind: string };
     }[];
   };
-  const lines = header + '_lines';
+  // Observe the live release independently of the recorded change. These
+  // checks cover the generated documents and their confirmation contracts.
+  for (const entityId of [
+    stock.slipEntityId,
+    stock.slipLineEntityId,
+    stock.returnEntityId,
+  ]) {
+    assert.equal(
+      model.entities.filter(
+        (e) => e.entityId === entityId && e.lifecycle === 'active',
+      ).length,
+      1,
+      'missing live stock document ' + entityId,
+    );
+  }
+  for (const [operationId, effect, entity] of [
+    [stock.issueOperationId, 'issue', stock.slipEntityId],
+    [stock.returnOperationId, 'return', stock.returnEntityId],
+  ] as const) {
+    const operation = model.operations.find(
+      (o) => o.operationId === operationId,
+    );
+    assert.equal(operation?.confirmation, 'humanRequired');
+    const block = operation?.documentPosting;
+    assert.equal(block?.header.entity, entity);
+    assert.equal(block?.effect, effect);
+    assert.equal(block?.costing, 'quantityOnly');
+    if (effect === 'return')
+      assert.equal(block?.issueOperation, stock.issueOperationId);
+  }
   for (const [source, target, ownership] of [
     [header, 'northstar.app:entity.location', 'reference'],
     [lines, header, 'parentScopedChild'],

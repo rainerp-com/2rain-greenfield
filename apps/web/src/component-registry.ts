@@ -245,8 +245,10 @@ export type SurfaceDataRenderState =
       readonly records: readonly SemanticRecordDto[];
       readonly customizeHref?: string;
       readonly fieldPreview?: {
+        readonly stockAvailable?: true;
         readonly referenceChoices?: readonly StaffLineReference[];
         readonly document?: {
+          readonly stock?: true;
           readonly reference?: StaffLineReference;
           readonly linesLabel: string;
           readonly valueLabel: string;
@@ -1909,6 +1911,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     label,
     document,
     referenceChoices = [],
+    stockAvailable,
     fieldType = 'text',
     invalid,
     offer,
@@ -1928,6 +1931,13 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     referenceChoices.find((choice) => choice.target === reference?.target)
       ?.label ?? '',
   );
+  const stock = document?.stock;
+  const stockTerms =
+    `Each line uses <strong>${referenceName}</strong> as the item and <strong>${value}</strong> as the quantity in base units at the record’s <strong>${target}</strong>. ` +
+    'Confirm each slip to take from stock. This changes quantities only. Saving the record never moves stock automatically. No journal entry is created.';
+  const stockSummary = stock
+    ? `<p><strong>Take from stock.</strong> ${stockTerms}</p>`
+    : '';
   const requiredFields = columns
     .filter((column) => column.label.trim())
     .map(({ label, format }) => ({
@@ -1972,7 +1982,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                 `<div><dt>${column.name}</dt><dd>Required ${column.description.toLowerCase()}</dd></div>`,
             )
             .join('') +
-          '</dl></section>'
+          '</dl>' +
+          (stock ? `<h3>Take from stock</h3><p>${stockTerms}</p>` : '') +
+          '</section>'
         );
       return (
         '<section class="panel" data-data-state="exact"><h2>' +
@@ -2014,8 +2026,16 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         `<label>Line field type<select name="previewType">${options}</select></label>` +
         lineColumnControls(columns) +
         lineReferenceControls(referenceChoices, reference) +
+        (stockAvailable && reference && !invalid
+          ? `<label><input type="checkbox" name="previewStock" value="take"${stock ? ' checked' : ''}> Take from stock</label><p>${stockTerms}</p><p>Preview again after changing this choice.</p>`
+          : referenceChoices.length
+            ? '<p>Preview the record to see whether its lines can take from stock.</p>'
+            : '') +
         '<button type="submit">Preview record</button></form>';
       const reviewedType =
+        (stock
+          ? '<input type="hidden" name="previewStock" value="take">'
+          : '') +
         (document
           ? `<input type="hidden" name="previewLines" value="${lines}"><input type="hidden" name="previewValue" value="${value}">`
           : '') +
@@ -2052,10 +2072,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           ? `<details class="draft-more"><summary>New record with lines</summary>${documentForm}</details>`
           : '') +
         (offer
-          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for ${summary}.</p><button type="submit">Save draft</button></form>`
+          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for ${summary}.</p>${stockSummary}<button type="submit">Save draft</button></form>`
           : '') +
         (reviewOffer && (outcome === 'saved' || outcome === 'reused')
-          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review ${summary}.</p><button type="submit">Send for review</button></form>`
+          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review ${summary}.</p>${stockSummary}<button type="submit">Send for review</button></form>`
           : '') +
         '</aside>' +
         (document
@@ -2070,6 +2090,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               (reference
                 ? `<p>Each line requires a <strong>${referenceName}</strong> link to ${referenceType}.</p>`
                 : '') +
+              stockSummary +
               (requiredFields.length
                 ? '<p>Each line also requires these fields.</p><ul>' +
                   requiredFields
