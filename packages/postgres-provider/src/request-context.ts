@@ -956,17 +956,18 @@ export function staffRequestEntry(
 export async function assertStaffCustomizationAuthor(
   client: PoolClient,
   context: TrustedRequestContext,
-): Promise<void> {
+): Promise<string | undefined> {
   if (!staffSessions.has(context)) return;
-  await client.query('SELECT platform.lock_current_policy_epoch($1,$2)', [
-    context.tenantId,
-    context.environmentId,
-  ]);
+  const epoch = await client.query<{ version: string }>(
+    'SELECT platform.lock_current_policy_epoch($1,$2) AS version',
+    [context.tenantId, context.environmentId],
+  );
   const roles = await client.query(
     'SELECT 1 FROM platform.customization_permission_roles() LIMIT 1',
   );
   if (roles.rows.length !== 1)
     throw new Error('customization author grant required');
+  return epoch.rows[0]!.version;
 }
 
 /**

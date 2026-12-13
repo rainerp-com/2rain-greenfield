@@ -1,3 +1,4 @@
+import type { LineStockBinding } from '../../packages/canonical-model/src/line-stock.js';
 import type { CompiledPopup } from '../../packages/canonical-model/src/popup-actions.js';
 import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import assert from 'node:assert/strict';
@@ -48,6 +49,8 @@ import {
   applyCustomizationPatches,
   draftLayoutRevision,
   draftLinkedDocument,
+  draftLineStock,
+  lineStockTargets,
   matchesLinkedDocument,
   preparePatchForRecording,
   layoutCommand,
@@ -1230,6 +1233,229 @@ test('a linked document uses a required parent link and typed editable lines', (
   );
   assert.equal(count?.fieldType.kind, 'integerFieldType');
   assert.equal(count?.presence, 'optional');
+});
+
+test('a linked document with an Item reference compiles its own stock issue and return', async () => {
+  const header = 'northstar.app:entity.custom_request';
+  const line = 'northstar.app:entity.custom_request_lines';
+  const location = 'northstar.app:entity.location';
+  const document = patch(
+    draftLinkedDocument(authored, location, 'Request', 'number', {
+      linesLabel: 'Entries',
+      valueLabel: 'Count',
+    }),
+  );
+  assert.ok(document.kind === 'changeSet');
+  const targets = (change: CustomizationPatch) => {
+    const result = applyCustomizationPatches(
+      authored,
+      [change],
+      undefined,
+      true,
+    );
+    assert.equal(
+      result.status,
+      'applied',
+      JSON.stringify(result.status === 'applied' ? null : result),
+    );
+    return lineStockTargets(result.authored).filter(
+      (t) => t.recordType === header,
+    );
+  };
+  assert.deepEqual(
+    targets(document),
+    [],
+    'lines without an Item link must not offer stock actions',
+  );
+  const reference = { target: 'northstar.app:entity.item', label: 'Material' };
+  const draft = (link: typeof reference) =>
+    draftLinkedDocument(authored, location, 'Request', 'number', {
+      linesLabel: 'Entries',
+      valueLabel: 'Count',
+      reference: link,
+    });
+  const linked = patch(draft(reference));
+  assert.ok(linked.kind === 'changeSet');
+  assert.deepEqual(
+    linked.patches[3],
+    {
+      kind: 'addLink',
+      entity: line,
+      required: true,
+      ...reference,
+    },
+    'the required reference did not belong to the new line',
+  );
+  assert.ok(matchesLinkedDocument(authored, preparePatchForRecording(linked)));
+  for (const changed of [
+    { required: false },
+    { entity: header },
+    { target: line },
+  ]) {
+    assert.equal(
+      matchesLinkedDocument(authored, {
+        ...linked,
+        patches: [
+          ...linked.patches.slice(0, 3),
+          { ...linked.patches[3], ...changed },
+        ],
+      }),
+      false,
+      'a changed line link reached staff review',
+    );
+  }
+  assert.equal(
+    draft({ ...reference, target: line }),
+    null,
+    'unavailable line target accepted',
+  );
+  const offered = targets(linked);
+  assert.equal(offered.length, 1);
+  const choice = {
+    kind: 'declareLineStock',
+    lineTable: 'northstar.app:relation.custom_request_lines_parent',
+    item: 'northstar.app:relation.custom_request_lines_material',
+    quantity: 'northstar.app:field.custom_request_lines_count',
+    location: {
+      on: 'header',
+      link: 'northstar.app:relation.custom_request_location',
+    },
+  };
+  const stock = preparePatchForRecording(
+    patch(draftLineStock(offered, choice)),
+  );
+  assert.ok(stock.kind === 'declareLineStock' && stock.ids);
+  const inputs = {
+    linesLabel: 'Entries',
+    valueLabel: 'Count',
+    reference,
+    stock: true as const,
+  };
+  for (const invalid of [
+    draftLinkedDocument(authored, location, 'Request', 'text', inputs),
+    draftLinkedDocument(authored, location, 'Request', 'number', {
+      ...inputs,
+      reference: { ...reference, target: location },
+    }),
+    draftLinkedDocument(
+      authored,
+      reference.target,
+      'Request',
+      'number',
+      inputs,
+    ),
+  ])
+    assert.equal(invalid, null, 'offered stock for incompatible roles');
+  const bundle = patch(
+    draftLinkedDocument(authored, location, 'Request', 'number', inputs),
+  );
+  assert.ok(bundle.kind === 'changeSet');
+  const persisted = preparePatchForRecording(bundle);
+  assert.ok(persisted.kind === 'changeSet');
+  assert.deepEqual(
+    persisted.patches,
+    [...linked.patches, stock],
+    'one reviewed change must pin the chosen stock roles',
+  );
+  assert.ok(
+    matchesLinkedDocument(authored, persisted),
+    'stock proposal did not replay',
+  );
+  for (const changed of [
+    { quantity: 'northstar.app:field.custom_request_lines_line_number' },
+    { ids: { ...stock.ids, issuePermissionId: stock.ids.returnPermissionId } },
+    { costing: 'unsupported' },
+    {
+      costing: 'withCost',
+      unit: 'northstar.app:field.custom_request_lines_description',
+    },
+  ]) {
+    assert.equal(
+      matchesLinkedDocument(authored, {
+        ...persisted,
+        patches: [...linked.patches, { ...stock, ...changed }],
+      }),
+      false,
+      'a changed stock binding reached staff review',
+    );
+  }
+  const valued = preparePatchForRecording(
+    patch(
+      draftLinkedDocument(authored, location, 'Request', 'number', {
+        ...inputs,
+        stock: 'withCost',
+      }),
+    ),
+  );
+  assert.ok(valued.kind === 'changeSet');
+  assert.deepEqual(
+    valued.patches,
+    [...linked.patches, { ...stock, costing: 'withCost' }],
+    'the explicit valuation must preserve the declared roles',
+  );
+  assert.ok(
+    matchesLinkedDocument(authored, valued),
+    'a valued stock proposal did not replay',
+  );
+  const valuedRelease = await compileInSandbox(sandboxRequest([valued]));
+  assert.equal(
+    valuedRelease.status,
+    'compiled',
+    JSON.stringify(
+      valuedRelease.status === 'compiled' ? null : valuedRelease,
+    ).slice(0, 1400),
+  );
+  const compiled = await compileInSandbox(sandboxRequest([persisted]));
+  assert.ok(
+    compiled.status === 'compiled',
+    JSON.stringify(compiled.status === 'compiled' ? null : compiled).slice(
+      0,
+      2000,
+    ),
+  );
+  const release = parseSerializedRelease(compiled.steps.at(-1)!.release);
+  const { projectionPayload } = await import('../compiler/helpers.js');
+  const { operations } = projectionPayload<{
+    operations: {
+      operationId: string;
+      lineStock?: LineStockBinding;
+      documentPosting?: {
+        bindingVersion: string;
+        effect: string;
+        costing: string;
+        header: { entity: string };
+        issueOperation?: string;
+      };
+    }[];
+  }>(release.compiled, PROJECTION_FAMILY_IDS.operationCatalog);
+  const operation = (id: string) =>
+    operations.find((op) => op.operationId === id);
+  const { ids } = stock;
+  const take = operation(ids.takeOperationId)?.lineStock;
+  assert.ok(take);
+  assert.equal(take.bindingVersion, 'lineStock/v1');
+  assert.equal(take.slip.issueOperation, ids.issueOperationId);
+  assert.equal(take.return.returnOperation, ids.returnOperationId);
+  assert.deepEqual(take.host, {
+    entity: header,
+    lineEntity: line,
+    lines: choice.lineTable,
+    item: choice.item,
+    quantity: choice.quantity,
+    location: { on: 'header', relation: choice.location.link },
+    reopenMoves: [],
+  });
+  const issue = operation(take.slip.issueOperation)?.documentPosting;
+  const restore = operation(take.return.returnOperation)?.documentPosting;
+  assert.equal(issue?.bindingVersion, 'documentStock/v3');
+  assert.equal(issue?.effect, 'issue');
+  assert.equal(issue?.costing, 'quantityOnly');
+  assert.equal(issue?.header.entity, ids.slipEntityId);
+  assert.equal(restore?.bindingVersion, 'documentStock/v3');
+  assert.equal(restore?.effect, 'return');
+  assert.equal(restore?.costing, 'quantityOnly');
+  assert.equal(restore?.header.entity, ids.returnEntityId);
+  assert.equal(restore?.issueOperation, ids.issueOperationId);
 });
 
 test('a linked document binds its chosen required columns after storage lowering', () => {

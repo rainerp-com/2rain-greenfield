@@ -252,7 +252,7 @@ const STEPS: readonly Step[] = [
     build: () => total(ent('phase'), { kind: 'total', label: 'Material cost', relationId: rel('phase_lines_parent'), operator: 'sum', aggregandFieldId: fld('phase_lines_line_cost') }) },
   { id: 'B14c Project earned hours over the linked Phases, with time entries and a work log on the Phase', kind: 'addDerivedValue (total)', drafter: true, expect: 'accepted', text: '', compile: 'compiled',
     build: () => total(ent('project'), { kind: 'total', label: 'Earned hours', relationId: rel('phase_project'), operator: 'sum', aggregandFieldId: fld('phase_earned_hours') }) },
-  { id: 'B15 phase materials issued from stock on a person-confirmed slip (declareLineStock)', kind: 'declareLineStock', drafter: true, expect: 'refused', text: 'CUSTOMIZE_LINE_STOCK_INVALID: Stock with cost is coming soon; choose quantity only for now.',
+  { id: 'B15 phase materials issued from stock on a person-confirmed slip (declareLineStock)', kind: 'declareLineStock', drafter: false, registered: true, expect: 'accepted', text: '', compile: 'compiled', keep: false,
     build: () => ({ kind: 'declareLineStock', schemaVersion: 'v6', recordType: ent('phase'), lines: rel('phase_lines_parent'), noun: 'parts',
       item: rel('phase_lines_item'), quantity: fld('phase_lines_qty'), location: { on: 'header', link: rel('phase_take_from') },
       take: { when: 'button' }, costing: 'withCost' }) },

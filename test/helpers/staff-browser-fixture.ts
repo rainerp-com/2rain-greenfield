@@ -109,6 +109,7 @@ export interface BrowserStaffFixture {
   locationId: string;
   locationTable: string;
   review?: {
+    beforeWriter?: (action: 'save' | 'submit') => Promise<void>;
     runtime: pg.Pool;
     saved: () => Extract<DraftOutcome, { status: 'drafted' }> | undefined;
     draft: PostgresCustomizationService['draftStaffPreview'];
@@ -321,6 +322,7 @@ export async function withStaffBrowser<T>(
           // re-drafting it later to compute the expected review.
           let saved: Extract<DraftOutcome, { status: 'drafted' }> | undefined;
           draftStaffPreview = async (...args) => {
+            await review?.beforeWriter?.('save');
             const result = await writer.service.draftStaffPreview(...args);
             if (result.status === 'drafted') saved ??= result;
             return result;
@@ -334,7 +336,10 @@ export async function withStaffBrowser<T>(
             runtime,
             saved: () => saved,
             draft: writer.service.draftStaffPreview.bind(writer.service),
-            prepare: writer.service.prepareStaffReview.bind(writer.service),
+            prepare: async (...args) => {
+              await review?.beforeWriter?.('submit');
+              return writer.service.prepareStaffReview(...args);
+            },
             approve: (target, author) =>
               approveSubmittedField(pool, connection, r, target, author),
             activate: writer.service.activate.bind(writer.service),

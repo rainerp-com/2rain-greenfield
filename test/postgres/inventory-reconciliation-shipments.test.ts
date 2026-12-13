@@ -36,6 +36,7 @@ import {
   purchaseOrder,
   q,
   salesOrder,
+  SHIP_TO,
   ship,
 } from '../agent/arrange.js';
 import { governedStorageTarget } from '../helpers/governed-storage-target.js';
@@ -547,13 +548,460 @@ function configuredStockCycle(lineFields: 'supplied' | 'renamed') {
   };
 }
 
+// Exercise the allocator separately on the real, booked receipt. These
+// temporary shipment facts never leave this transaction. The actual order
+// below must still go through approval, reservation, posting and reversal.
+async function checkShipmentRounding(
+  db: pg.PoolClient,
+  tenant: string,
+  environment: string,
+  receipt: string,
+) {
+  const probe = async (quantities: string[]) => {
+    const tx = randomUUID();
+    const args = [tenant, environment, COMPANY, tx];
+    await db.query('BEGIN');
+    try {
+      const { rowCount } = await db.query(
+        `INSERT INTO platform.inventory_movement_facts
+           (tenant_id,environment_id,company_id,movement_id,transaction_id,operation_id,
+            source_entity_id,source_record_id,source_line_entity_id,source_line_id,source_revision,
+            effect,disposition,item_id,location_id,base_unit_id,quantity_delta,effective_at,
+            recorded_at,business_day,basis_digest,unvalued_quantity_delta)
+         SELECT $1,$2,$3,gen_random_uuid(),$4,operation_id,source_entity_id,$4,source_line_entity_id,
+           gen_random_uuid(),source_revision,'shipment','complete',item_id,location_id,base_unit_id,
+           -amount,effective_at,recorded_at,business_day,basis_digest,unvalued_quantity_delta
+         FROM platform.inventory_movement_facts CROSS JOIN unnest($6::numeric[]) q(amount)
+         WHERE (tenant_id,environment_id,company_id,source_record_id,effect)=($1,$2,$3,$5,'receipt')`,
+        [...args, receipt, quantities],
+      );
+      assert.equal(rowCount, quantities.length);
+      if (quantities[0] === '0.02' && quantities.length === 1) {
+        // Tied instants. Inserting this shipment after the receipt is legal.
+        // Inserting the receipt behind that shipment would change its cost.
+        await db.query(
+          'SELECT north_star_internal.stock_require_append($1,$2,$3,$4)',
+          args,
+        );
+        await db.query('SAVEPOINT order_probe');
+        await assert.rejects(
+          db.query(
+            `SELECT north_star_internal.stock_require_append($1,$2,$3,transaction_id)
+           FROM platform.inventory_movement_facts
+           WHERE (tenant_id,environment_id,company_id,source_record_id,effect)=($1,$2,$3,$4,'receipt')`,
+            [tenant, environment, COMPANY, receipt],
+          ),
+          /stockAccounting\.costOrder/u,
+          'accepted receipt behind shipment with identical timestamps',
+        );
+        await db.query('ROLLBACK TO SAVEPOINT order_probe');
+        // Model a receipt released in a later accounting month. For this
+        // admission check only the release date and the tied movements matter.
+        const delayed = await db.query(
+          `INSERT INTO platform.stock_accounting_releases
+             (tenant_id,environment_id,company_id,transaction_id,currency_code,entry_id,accounting_instant)
+           SELECT m.tenant_id,m.environment_id,m.company_id,m.transaction_id,o.currency_code,o.entry_id,
+             m.effective_at+interval '1 month'
+           FROM platform.inventory_movement_facts m JOIN platform.stock_accounting_outcomes o
+             USING(tenant_id,environment_id,company_id,transaction_id)
+           WHERE (m.tenant_id,m.environment_id,m.company_id,m.source_record_id,m.effect)=($1,$2,$3,$4,'receipt')`,
+          [tenant, environment, COMPANY, receipt],
+        );
+        assert.equal(delayed.rowCount, 1);
+        await assert.rejects(
+          db.query(
+            'SELECT north_star_internal.stock_require_append($1,$2,$3,$4)',
+            args,
+          ),
+          /stockAccounting\.beforeFunding/u,
+          'shipment posted before receipt release day',
+        );
+        await db.query('ROLLBACK TO SAVEPOINT order_probe');
+      }
+      await db.query(
+        'SELECT north_star_internal.stock_ship_relief($1,$2,$3,$4)',
+        args,
+      );
+      return (
+        await db.query(
+          `SELECT k.minor_delta::text AS minor,k.unit_cost,k.value_delta
+         FROM platform.inventory_movement_facts m JOIN platform.inventory_cost_components k
+         USING(tenant_id,environment_id,company_id,movement_id)
+         WHERE (tenant_id,environment_id,company_id,transaction_id)=($1,$2,$3,$4)
+         ORDER BY m.source_line_id`,
+          args,
+        )
+      ).rows;
+    } finally {
+      await db.query('ROLLBACK');
+    }
+  };
+  const exact = {
+    unit_cost: { n: '13', d: '4' },
+    value_delta: { n: '-13', d: '200' },
+  };
+  assert.deepEqual(
+    await probe(['0.02', '0.02']),
+    [
+      { minor: '-7', ...exact },
+      { minor: '-6', ...exact },
+    ],
+    'shipment split did not assign the single residual cent in line order',
+  );
+  assert.deepEqual(
+    await probe(['0.02']),
+    [{ minor: '-7', ...exact }],
+    'shipment half cent did not round up',
+  );
+  assert.deepEqual(
+    (await probe(['3.5', '3.5'])).map((row) => row.minor),
+    ['-1138', '-1137'],
+    'last shipment did not take exactly the remaining cents',
+  );
+  await assert.rejects(
+    probe(['7.000000000000000001']),
+    /stockAccounting.costHoldRefused/,
+    'shipment consumed beyond the funded quantity',
+  );
+}
+
+// Exercise both sides against the same pool. The sale price is deliberately
+// different from the cost carried by the original receipt.
+async function bookAndReverseShipment(
+  world: AgentWorld,
+  db: pg.PoolClient,
+  asset: string,
+  costOfSales: string,
+  postOnce: (
+    input: { recordId: string; expectedRevision: number },
+    operation: 'custom_step_6' | 'custom_step_7' | 'custom_step_8',
+  ) => Promise<void>,
+) {
+  const { tenantId, environmentId } = world.runtime.identity;
+  const { notebook: item, calgary: location, lethbridge } = ids();
+  const order = await salesOrder(world, lethbridge, [
+    { item, quantity: '3', price: '12.5' },
+  ]);
+  const orderLine = order.lines[0]!;
+  const reservation = await world.create(
+    'reservation',
+    {
+      item_id: item,
+      location_id: location,
+      number: 'RSV-' + randomUUID().slice(0, 8),
+      quantity: '3',
+      reason: 'Reserved for shipment',
+      state: NS + ':option.reservation_state_draft',
+      unit_id: 'EA',
+    },
+    { order_line: orderLine },
+  );
+  await postOnce(
+    { recordId: reservation.recordId, expectedRevision: reservation.revision },
+    'custom_step_7',
+  );
+
+  type Booked = {
+    movement_id: string;
+    transaction_id: string;
+    entry_id: string;
+    shipment: string;
+  };
+  const post = async (prior?: Booked): Promise<Booked> => {
+    const shipment = await world.create(
+      'shipment',
+      {
+        state: NS + ':option.shipment_state_draft',
+        kind: NS + ':option.shipment_kind_' + (prior ? 'reversal' : 'initial'),
+        effective_at: new Date().toISOString(),
+        location_id: location,
+        external_reference: randomUUID(),
+        reason_code: prior ? 'REVERSE' : 'SHIP',
+        reason_narrative: prior
+          ? 'Restore the full shipment'
+          : 'Fill the order',
+        carrier: 'Northline Freight',
+        shipping_reference_kind:
+          NS + ':option.shipment_shipping_reference_kind_tracking',
+        shipping_reference: 'TRK-' + randomUUID().slice(0, 8),
+        ...SHIP_TO,
+      },
+      { order: order.recordId, ...(prior && { supersedes: prior.shipment }) },
+    );
+    const line = await world.create(
+      'shipment_line',
+      {
+        line_number: '1',
+        item_id: item,
+        quantity: '3',
+        unit_id: 'EA',
+        reversal_of_movement_id: prior?.movement_id ?? null,
+      },
+      {
+        shipment: shipment.recordId,
+        order_line: orderLine,
+        reservation: reservation.recordId,
+      },
+    );
+    const current = await world.read('shipment', shipment.recordId);
+    await postOnce(
+      { recordId: shipment.recordId, expectedRevision: current.revision },
+      'custom_step_6',
+    );
+    await checkOnHand(world, prior ? '7' : '4');
+
+    // Follow the actual shipment line to its frozen cost, decision and journal.
+    // The reversal must mirror the exact movement, transaction and entry.
+    const { rows } = await db.query<Omit<Booked, 'shipment'>>(
+      `SELECT m.movement_id,m.transaction_id,o.entry_id
+         FROM platform.inventory_movement_facts m
+         JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
+         JOIN platform.stock_accounting_outcomes o USING (tenant_id,environment_id,company_id,transaction_id)
+         JOIN platform.stock_books_claims b USING (tenant_id,environment_id,company_id,transaction_id)
+        WHERE m.tenant_id=$1 AND m.environment_id=$2 AND m.company_id=$3
+          AND m.source_record_id=$4 AND m.source_line_id=$5 AND m.operation_id=$6
+          AND m.effect='shipment' AND m.disposition='complete' AND m.quantity_delta=$7
+          AND k.currency='CAD' AND k.minor_scale=2 AND k.minor_delta=$8
+          AND o.currency_code='CAD' AND o.disposition='posted' AND o.known_minor=k.minor_delta
+          AND o.movement_ids=ARRAY[m.movement_id]
+          AND m.reversal_of_movement_id IS NOT DISTINCT FROM $9::uuid
+          AND o.mirror_of IS NOT DISTINCT FROM $10::uuid
+          AND b.original_entry_id IS NOT DISTINCT FROM $11::uuid`,
+      [
+        tenantId,
+        environmentId,
+        COMPANY,
+        shipment.recordId,
+        line.recordId,
+        NS + ':operation.custom_step_6',
+        prior ? 3 : -3,
+        prior ? 975 : -975,
+        prior?.movement_id ?? null,
+        prior?.transaction_id ?? null,
+        prior?.entry_id ?? null,
+      ],
+    );
+    assert.equal(
+      rows.length,
+      1,
+      prior ? 'missing shipment cost mirror' : 'missing frozen shipment cost',
+    );
+    const booked = rows[0]!;
+    const journal = await db.query(
+      `SELECT x.entry_id,l.account_id,l.side,l.amount::text AS amount
+         FROM platform.ledger_entries x JOIN platform.ledger_lines l USING(tenant_id,environment_id,company_id,entry_id,currency_code)
+        WHERE x.tenant_id=$1 AND x.environment_id=$2 AND x.company_id=$3 AND x.record_id=$4
+          AND x.source_type_id='northstar.stock:transaction' AND x.currency_code='CAD'
+        ORDER BY l.side`,
+      [tenantId, environmentId, COMPANY, booked.transaction_id],
+    );
+    assert.deepEqual(
+      journal.rows,
+      [
+        {
+          entry_id: booked.entry_id,
+          account_id: prior ? costOfSales : asset,
+          side: 'C',
+          amount: '975',
+        },
+        {
+          entry_id: booked.entry_id,
+          account_id: prior ? asset : costOfSales,
+          side: 'D',
+          amount: '975',
+        },
+      ],
+      'shipment did not post exactly one balanced cost journal',
+    );
+    const reconciled = await db.query(
+      'SELECT * FROM north_star_internal.stock_books_reconcile($1)',
+      [COMPANY],
+    );
+    const remaining = prior ? '2275' : '1300';
+    assert.deepEqual(
+      reconciled.rows,
+      [
+        {
+          currency_code: 'CAD',
+          fact_minor: remaining,
+          asset_minor: remaining,
+          held_minor: '0',
+          entitlement_minor: '2275',
+          clearing_minor: '2275',
+          first_movement: null,
+          difference: '0',
+        },
+      ],
+      'shipment changed receipt clearing or left stock and books out of balance',
+    );
+    // Simulate a damaged component in the disposable database. Roll back
+    // both the discrepancy and the temporary change to the fixture guard.
+    await db.query('BEGIN');
+    try {
+      await db.query(
+        'ALTER TABLE platform.inventory_cost_components DISABLE TRIGGER inventory_component_immutable',
+      );
+      const changed = await db.query(
+        `UPDATE platform.inventory_cost_components SET minor_delta=minor_delta+1
+         WHERE (tenant_id,environment_id,company_id,movement_id)=($1,$2,$3,$4)`,
+        [tenantId, environmentId, COMPANY, booked.movement_id],
+      );
+      assert.equal(changed.rowCount, 1);
+      const broken = await db.query(
+        'SELECT * FROM north_star_internal.stock_books_reconcile($1)',
+        [COMPANY],
+      );
+      assert.equal(
+        broken.rows[0]?.first_movement,
+        booked.movement_id,
+        'reconciliation did not name the damaged shipment movement',
+      );
+      if (!prior) {
+        // Add a zero-cent line sorting first in the disposable transaction.
+        // The mismatched pair still identifies only the other movement.
+        const earlier = '00000000-0000-4000-8000-000000000001';
+        const scope = [
+          tenantId,
+          environmentId,
+          COMPANY,
+          booked.movement_id,
+          earlier,
+        ];
+        await db.query(
+          `INSERT INTO platform.inventory_movement_facts
+           (tenant_id,environment_id,company_id,movement_id,transaction_id,operation_id,
+            source_entity_id,source_record_id,source_line_entity_id,source_line_id,source_revision,
+            effect,disposition,item_id,location_id,base_unit_id,quantity_delta,effective_at,
+            recorded_at,business_day,basis_digest,unvalued_quantity_delta)
+           SELECT tenant_id,environment_id,company_id,$5,transaction_id,operation_id,
+             source_entity_id,source_record_id,source_line_entity_id,$5,source_revision,
+             effect,disposition,item_id,location_id,base_unit_id,-0.0001,effective_at,
+             recorded_at-interval '1 microsecond',business_day,basis_digest,unvalued_quantity_delta
+           FROM platform.inventory_movement_facts m
+           WHERE (tenant_id,environment_id,company_id,movement_id)=($1,$2,$3,$4)`,
+          scope,
+        );
+        await db.query(
+          `INSERT INTO platform.inventory_cost_components
+           SELECT tenant_id,environment_id,company_id,$5,currency,minor_scale,0,
+             north_star_internal.stock_rational_of(-0.0001),unit_cost,north_star_internal.stock_rational_of(-0.000325)
+           FROM platform.inventory_cost_components
+           WHERE (tenant_id,environment_id,company_id,movement_id)=($1,$2,$3,$4)`,
+          scope,
+        );
+        await db.query(
+          'ALTER TABLE platform.stock_accounting_outcomes DISABLE TRIGGER immutable',
+        );
+        await db.query(
+          `UPDATE platform.stock_accounting_outcomes SET movement_ids=array_prepend($5::uuid,movement_ids)
+            WHERE (tenant_id,environment_id,company_id,transaction_id)=($1,$2,$3,$4)`,
+          [tenantId, environmentId, COMPANY, booked.transaction_id, earlier],
+        );
+        const precise = await db.query(
+          'SELECT * FROM north_star_internal.stock_books_reconcile($1)',
+          [COMPANY],
+        );
+        assert.equal(
+          precise.rows[0]?.first_movement,
+          booked.movement_id,
+          'reconciliation blamed the intact line before a specific broken pair',
+        );
+      }
+      if (prior) {
+        const lost = await db.query(
+          `UPDATE platform.inventory_cost_components SET minor_delta=0
+           WHERE (tenant_id,environment_id,company_id)=($1,$2,$3) AND movement_id IN ($4,$5)`,
+          [
+            tenantId,
+            environmentId,
+            COMPANY,
+            prior.movement_id,
+            booked.movement_id,
+          ],
+        );
+        assert.equal(lost.rowCount, 2);
+        const net = await db.query(
+          'SELECT * FROM north_star_internal.stock_books_reconcile($1)',
+          [COMPANY],
+        );
+        assert.equal(net.rows[0]?.difference, '0');
+        assert.equal(
+          net.rows[0]?.first_movement,
+          prior.movement_id,
+          'offsetting zeroed components hid both posted journals',
+        );
+      }
+    } finally {
+      await db.query('ROLLBACK');
+    }
+    return { ...booked, shipment: shipment.recordId };
+  };
+  const issued = await post();
+  const receiptGuard = () =>
+    db.query(
+      `SELECT north_star_internal.stock_require_receipt_returnable($1,$2,$3,transaction_id)
+     FROM platform.inventory_movement_facts
+     WHERE (tenant_id,environment_id,company_id,effect)=($1,$2,$3,'receipt')`,
+      [tenantId, environmentId, COMPANY],
+    );
+  await assert.rejects(
+    receiptGuard(),
+    /stockAccounting\.receiptInUse/u,
+    'outstanding shipment permitted removing a consumed receipt',
+  );
+  const restored = await post(issued);
+  // A stock restoration held outside the ledger cannot fund a receipt
+  // reversal. Simulate that missing release in a rollback-only fixture.
+  await db.query('BEGIN');
+  try {
+    await db.query(
+      'ALTER TABLE platform.stock_accounting_outcomes DISABLE TRIGGER immutable',
+    );
+    const held = await db.query(
+      `UPDATE platform.stock_accounting_outcomes
+       SET disposition='held',hold_reason='missingMap',entry_id=NULL
+       WHERE (tenant_id,environment_id,company_id,transaction_id)=($1,$2,$3,$4)`,
+      [tenantId, environmentId, COMPANY, restored.transaction_id],
+    );
+    assert.equal(held.rowCount, 1);
+    await assert.rejects(
+      receiptGuard(),
+      /stockAccounting\.receiptInUse/u,
+      'unreleased shipment restoration funded a receipt reversal',
+    );
+  } finally {
+    await db.query('ROLLBACK');
+  }
+  assert.equal((await receiptGuard()).rowCount, 1);
+  assert.notEqual(restored.entry_id, issued.entry_id);
+  // Reversing a shipment reopens its reservation. Release that commitment
+  // before the purchase reversal removes all seven units.
+  const active = await world.read('reservation', reservation.recordId);
+  assert.equal(
+    active.values[NS + ':field.reservation_state'],
+    NS + ':option.reservation_state_active',
+  );
+  await postOnce(
+    { recordId: active.recordId, expectedRevision: active.revision },
+    'custom_step_8',
+  );
+}
+
 test(
   'released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing',
   { timeout: 900_000 },
   async () => {
-    const compiledApplication = singleTransitionApplication(
-      configuredOrderSource(true),
-    ).release;
+    const source = configuredOrderSource(true);
+    source.operations.find(
+      (op) => op.operationId === NS + ':operation.custom_step_6',
+    )!.stockBinding = {
+      bindingVersion: 'stockAccounting/v1',
+      familyId: NS + ':entity.shipment',
+      effect: 'shipment',
+      assetRole: 'northstar.ledger:role.inventory_asset',
+      counterRole: 'northstar.ledger:role.cost_of_sales',
+    };
+    const compiledApplication = singleTransitionApplication(source).release;
     await withEphemeralPostgres(
       'order-receipt-books',
       async ({ connection, pool }) => {
@@ -588,10 +1036,12 @@ test(
               [COMPANY],
             );
             const asset = randomUUID(),
-              clearing = randomUUID();
+              clearing = randomUUID(),
+              costOfSales = randomUUID();
             for (const [account, role] of [
               [asset, 'inventory_asset'],
               [clearing, 'accrued_liability'],
+              [costOfSales, 'cost_of_sales'],
             ] as const)
               await db.query(
                 'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$3,true)',
@@ -606,13 +1056,28 @@ test(
               'SELECT north_star_internal.stock_enrol_company($1,$2,$3)',
               [COMPANY, asset, clearing],
             );
+            const designate = (account: string) =>
+              db.query(
+                'SELECT north_star_internal.stock_designate_cost_of_sales($1,$2)',
+                [COMPANY, account],
+              );
+            await assert.rejects(
+              designate(asset),
+              /stockAccounting.unavailable/,
+              'accepted the inventory asset as a cost of sales account',
+            );
+            await designate(costOfSales);
+            await designate(costOfSales);
             const { input, order, orderLine } = await draftSeven(world);
-            const postOnce = async (command: typeof input) => {
+            const postOnce = async (
+              command: typeof input,
+              operation = 'custom_step_0',
+            ) => {
               const key = randomUUID();
               const submit = () =>
-                world.invoke('custom_step_0', command, { idempotencyKey: key });
+                world.invoke(operation, command, { idempotencyKey: key });
               const first = await submit();
-              assert.equal(first.operationId, NS + ':operation.custom_step_0');
+              assert.equal(first.operationId, NS + ':operation.' + operation);
               assert.equal(first.outcome, 'succeeded');
               assert.ok(first.trust?.invocationId);
               const retry = await submit();
@@ -661,6 +1126,19 @@ test(
                 difference: '0',
               },
             ]);
+            await checkShipmentRounding(
+              db,
+              tenantId,
+              environmentId,
+              input.recordId,
+            );
+            await bookAndReverseShipment(
+              world,
+              db,
+              asset,
+              costOfSales,
+              postOnce,
+            );
             const original = await db.query<{
               movement_id: string;
               transaction_id: string;

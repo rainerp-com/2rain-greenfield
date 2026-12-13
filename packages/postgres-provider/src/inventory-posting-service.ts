@@ -10802,6 +10802,10 @@ function baseUnitImmutableDetails(
 
 /** INV-BOOKS-RECEIVE refusals: nothing commits, and the person reads why. */
 const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
+  'stockAccounting.beforeFunding':
+    'Choose a stock posting date on or after the release of the earlier stock journal.',
+  'stockAccounting.receiptInUse':
+    'Return outstanding shipments and release held postings for these items before reversing the receipt.',
   'stockAccounting.costHoldRefused':
     'Enter the actual unit cost and one known currency for every line before receiving into the books.',
   'stockAccounting.partialReversal':

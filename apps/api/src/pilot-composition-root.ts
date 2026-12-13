@@ -142,6 +142,7 @@ export async function createPilotApplication(options: {
         companyCivilDays,
         fieldPreview: staffFieldPreview(
           pool,
+          queryGateway,
           options.draftStaffPreview
             ? {
                 key: options.rateKey,

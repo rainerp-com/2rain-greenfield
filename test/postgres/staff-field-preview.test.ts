@@ -1,6 +1,7 @@
 // postgres-suite: postgres-composed-advancement
 import assert from 'node:assert/strict';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { request } from 'node:https';
 import test from 'node:test';
@@ -932,6 +933,39 @@ const field = (html: string, key: string) => {
   return value;
 };
 
+// This fixture starts with a Location but no catalog rows. Create the Item
+// using the owner's normal form, including all rendered optional controls.
+async function createMaterial(f: BrowserStaffFixture, handle: string) {
+  const visit = transport(f, handle);
+  const path =
+    '/?' + new URLSearchParams({ surface: 'northstar.app:surface.item_form' });
+  const opened = await visit(path);
+  assert.equal(opened.status, 200, 'Item form unavailable');
+  const html = opened.html.match(
+    /<form id="surface-record-form"[^>]*>([\s\S]*?)<\/form>/u,
+  )?.[1];
+  assert.ok(html, 'missing Item creation form');
+  const recordId = field(html, 'recordId');
+  const form = new URLSearchParams({
+    _csrf: csrf(handle),
+    operationId: field(html, 'operationId'),
+    idempotencyKey: field(html, 'idempotencyKey'),
+    recordId,
+    'value:northstar.app:field.item_sku': 'PART-AX19',
+    'value:northstar.app:field.item_name': 'Seal kit',
+    'value:northstar.app:field.item_base_unit': 'EA',
+  });
+  for (const match of html.matchAll(/name="empty:([^"]+)" value="nothing"/gu)) {
+    const id = match[1]!;
+    form.set('empty:' + id, 'nothing');
+    form.set('value:' + id, '');
+  }
+  const saved = await visit(path, form);
+  assert.equal(saved.status, 200, 'staff owner could not create the Item');
+  assert.match(saved.html, /Seal kit/u, 'missing Item read-back');
+  return recordId;
+}
+
 async function publishLinkedDocument(
   f: BrowserStaffFixture,
   handle: string,
@@ -941,12 +975,36 @@ async function publishLinkedDocument(
   assert.ok(review);
   const { builder, record } = previewPaths(f);
   const visit = transport(f, handle);
-  const opened = await visit(builder);
-  assert.equal(opened.status, 200);
+  const itemId = await createMaterial(f, handle);
+  const item = 'northstar.app:entity.item';
+  const offersItem = (html: string) =>
+    html
+      .match(/<select name="previewLink">([\s\S]*?)<\/select>/u)?.[1]
+      ?.includes('value="' + item + '"') ?? false;
+  const itemRead = async (enabled: boolean) => {
+    const result = await pool.query(
+      `UPDATE platform.current_policy_permission_grants AS g
+         SET revoked_at=CASE WHEN $3::boolean THEN NULL ELSE now() END
+         FROM platform.current_policy_roles AS r
+        WHERE (r.tenant_id,r.environment_id,r.role_id)=(g.tenant_id,g.environment_id,g.role_id)
+          AND r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+          AND g.permission_id='northstar.app:permission.item_read'`,
+      [realm.tenantId, realm.environmentId, enabled],
+    );
+    assert.equal(result.rowCount, 1);
+  };
+  // Read a new preview base after each permission change. A stale base would
+  // hide whether the Builder checked the target at all.
+  await itemRead(false);
+  const denied = await visit(builder);
+  assert.equal(denied.status, 200);
+  assert.ok(!offersItem(denied.html), 'unreadable Item was offered');
   const form = new URLSearchParams({
     _csrf: csrf(handle),
-    previewBase: field(opened.html, 'previewBase'),
+    previewBase: field(denied.html, 'previewBase'),
     previewLabel: 'Work log',
+    previewLink: item,
+    previewLinkLabel: 'Material',
     previewLines: 'Entries',
     previewValue: 'Units',
     previewColumn1: 'Resource',
@@ -957,6 +1015,21 @@ async function publishLinkedDocument(
     previewFormat3: 'exactDecimal',
     previewType: 'number',
   });
+  const unavailable = await visit(builder, form);
+  assert.equal(
+    unavailable.status,
+    422,
+    'accepted a link to an unreadable record type',
+  );
+  assert.doesNotMatch(unavailable.html, /name="previewSave"/u);
+  await itemRead(true);
+  const opened = await visit(builder);
+  assert.equal(opened.status, 200);
+  assert.ok(
+    offersItem(opened.html),
+    'readable Item not offered as a line reference',
+  );
+  form.set('previewBase', field(opened.html, 'previewBase'));
   const before = await snapshot(f);
   // An unsupported value reaches form validation. Unknown keys fail
   // earlier, when the signed-in transport checks the form allowlist.
@@ -981,7 +1054,66 @@ async function publishLinkedDocument(
   );
   const preview = await visit(builder, form);
   assert.equal(preview.status, 200, 'linked document preview failed');
-  form.set('previewSave', field(preview.html, 'previewSave'));
+  assert.equal(field(preview.html, 'previewLink'), item);
+  assert.equal(field(preview.html, 'previewLinkLabel'), 'Material');
+  // A link alone does not opt into stock. A new preview binds the owner's
+  // explicit choice before either save or submission accepts it.
+  assert.match(
+    preview.html,
+    /<select name="previewStock"><option value="off" selected>.*value="take".*value="valued"/u,
+  );
+  assert.doesNotMatch(preview.html, /type="hidden" name="previewStock"/u);
+  const linkOnly = field(preview.html, 'previewSave');
+  form.set('previewStock', 'take');
+  const stockPreview = await visit(builder, form);
+  assert.equal(stockPreview.status, 200, 'stock-enabled line preview failed');
+  assert.match(
+    stockPreview.html,
+    /type="hidden" name="previewStock" value="take"/u,
+  );
+  const stockSave = field(stockPreview.html, 'previewSave');
+  const valued = new URLSearchParams(form);
+  valued.set('previewStock', 'valued');
+  const valuedPreview = await visit(builder, valued);
+  assert.equal(valuedPreview.status, 200, 'valued line preview refused');
+  assert.match(
+    valuedPreview.html,
+    /type="hidden" name="previewStock" value="valued"/u,
+  );
+  assert.notEqual(
+    field(valuedPreview.html, 'previewSave'),
+    stockSave,
+    'cost method was absent from the signed proposal',
+  );
+  assert.notEqual(
+    stockSave,
+    linkOnly,
+    'stock choice did not change the reviewed proposal',
+  );
+  form.set('previewSave', stockSave);
+  const withoutStock = async (step: 'save' | 'review') => {
+    const changed = new URLSearchParams(form);
+    changed.set('previewStock', 'valued');
+    assert.equal(
+      (await visit(builder, changed)).status,
+      409,
+      step + ' accepted a different cost method',
+    );
+    changed.delete('previewStock');
+    assert.equal(
+      (await visit(builder, changed)).status,
+      409,
+      step + ' accepted the removal of stock from the reviewed change',
+    );
+  };
+  await withoutStock('save');
+  const forged = new URLSearchParams(form);
+  forged.set('previewLink', 'northstar.app:entity.unknown');
+  assert.equal(
+    (await visit(builder, forged)).status,
+    403,
+    'saved a line reference to an unoffered target',
+  );
   const renamed = new URLSearchParams(form);
   renamed.set('previewLines', 'Details');
   assert.equal(
@@ -998,6 +1130,45 @@ async function publishLinkedDocument(
     409,
     'save accepted a changed line format',
   );
+  // Revoke only the linked record read after the host's last form check.
+  // The proposal and review writers must both see that the choice is stale.
+  const interrupt = async (action: 'save' | 'submit') => {
+    const table =
+      action === 'save'
+        ? 'platform.customization_patches'
+        : 'platform.release_activation_preparations';
+    const original = (await snapshot(f))[table];
+    let called = false;
+    review.beforeWriter = async (actual) => {
+      assert.equal(actual, action);
+      called = true;
+      await itemRead(false);
+    };
+    try {
+      const result = await visit(builder, form);
+      assert.ok(called, 'the permission change never reached the writer');
+      assert.equal(
+        result.status,
+        409,
+        'writer accepted stale line access at ' + action,
+      );
+      assert.deepEqual(
+        (await snapshot(f))[table],
+        original,
+        'stale line access wrote ' + table,
+      );
+    } finally {
+      delete review.beforeWriter;
+      await itemRead(true);
+    }
+    form.delete('previewReview');
+    form.delete('previewSave');
+    form.set('previewBase', field((await visit(builder)).html, 'previewBase'));
+    const fresh = await visit(builder, form);
+    assert.equal(fresh.status, 200);
+    form.set('previewSave', field(fresh.html, 'previewSave'));
+  };
+  await interrupt('save');
   const saved = await visit(builder, form);
   assert.equal(saved.status, 200, 'linked document save failed');
   const token = field(saved.html, 'previewReview');
@@ -1005,6 +1176,8 @@ async function publishLinkedDocument(
   assert.ok(patchId);
   const ids = [realm.tenantId, realm.environmentId, patchId];
   const header = 'northstar.app:entity.custom_work_log';
+  const lines = header + '_lines';
+  const stock = deriveLineStockIds(lines);
   const expected = {
     kind: 'changeSet',
     patches: [
@@ -1045,6 +1218,29 @@ async function publishLinkedDocument(
           },
         ],
       },
+      {
+        kind: 'addLink',
+        entity: lines,
+        target: item,
+        label: 'Material',
+        required: true,
+      },
+      {
+        kind: 'declareLineStock',
+        schemaVersion: 'v6',
+        recordType: header,
+        lines: 'northstar.app:relation.custom_work_log_lines_parent',
+        item: 'northstar.app:relation.custom_work_log_lines_material',
+        quantity: 'northstar.app:field.custom_work_log_lines_units',
+        location: {
+          on: 'header',
+          link: 'northstar.app:relation.custom_work_log_location',
+        },
+        take: { when: 'button' },
+        costing: 'quantityOnly',
+        putBackOn: [],
+        ids: stock,
+      },
     ],
   };
   const draft = await pool.query(
@@ -1069,6 +1265,7 @@ async function publishLinkedDocument(
   assert.deepEqual(savedOnly[preparations], before[preparations]);
   form.delete('previewSave');
   form.set('previewReview', token);
+  await withoutStock('review');
   const changed = new URLSearchParams(form);
   changed.set('previewValue', 'Count');
   assert.equal(
@@ -1078,6 +1275,13 @@ async function publishLinkedDocument(
   );
   assert.deepEqual(await snapshot(f), savedOnly, 'refused review wrote rows');
 
+  const relabeled = new URLSearchParams(form);
+  relabeled.set('previewLinkLabel', 'Supplies');
+  assert.equal(
+    (await visit(builder, relabeled)).status,
+    409,
+    'review accepted a different line reference',
+  );
   const reordered = new URLSearchParams(form);
   reordered.set('previewColumn1', 'Measure');
   reordered.set('previewColumn2', 'Resource');
@@ -1086,6 +1290,17 @@ async function publishLinkedDocument(
     409,
     'review accepted different line labels',
   );
+  await interrupt('submit');
+  const again = await visit(builder, form);
+  assert.equal(again.status, 200);
+  const newToken = field(again.html, 'previewReview');
+  assert.equal(
+    newToken.split('.')[0],
+    patchId,
+    'a fresh permission check created a second draft',
+  );
+  form.delete('previewSave');
+  form.set('previewReview', newToken);
   const sent = await visit(builder, form);
   assert.equal(sent.status, 200, 'linked document submission failed');
   assert.match(sent.html, /Sent for review/u);
@@ -1158,6 +1373,17 @@ async function publishLinkedDocument(
   );
   assert.equal(released.rowCount, 1);
   const model = released.rows[0].definition as {
+    entities: { entityId: string; lifecycle: string }[];
+    operations: {
+      operationId: string;
+      confirmation: string;
+      documentPosting?: {
+        effect: string;
+        header: { entity: string };
+        costing: string;
+        issueOperation?: string;
+      };
+    }[];
     permissions: Parameters<typeof currentPolicyBindingsFromPermissions>[0];
     relations: {
       sourceEntity: { targetId: string };
@@ -1172,10 +1398,40 @@ async function publishLinkedDocument(
       fieldType: { kind: string };
     }[];
   };
-  const lines = header + '_lines';
+  // Observe the live release independently of the recorded change. These
+  // checks cover the generated documents and their confirmation contracts.
+  for (const entityId of [
+    stock.slipEntityId,
+    stock.slipLineEntityId,
+    stock.returnEntityId,
+  ]) {
+    assert.equal(
+      model.entities.filter(
+        (e) => e.entityId === entityId && e.lifecycle === 'active',
+      ).length,
+      1,
+      'missing live stock document ' + entityId,
+    );
+  }
+  for (const [operationId, effect, entity] of [
+    [stock.issueOperationId, 'issue', stock.slipEntityId],
+    [stock.returnOperationId, 'return', stock.returnEntityId],
+  ] as const) {
+    const operation = model.operations.find(
+      (o) => o.operationId === operationId,
+    );
+    assert.equal(operation?.confirmation, 'humanRequired');
+    const block = operation?.documentPosting;
+    assert.equal(block?.header.entity, entity);
+    assert.equal(block?.effect, effect);
+    assert.equal(block?.costing, 'quantityOnly');
+    if (effect === 'return')
+      assert.equal(block?.issueOperation, stock.issueOperationId);
+  }
   for (const [source, target, ownership] of [
     [header, 'northstar.app:entity.location', 'reference'],
     [lines, header, 'parentScopedChild'],
+    [lines, item, 'reference'],
   ]) {
     assert.equal(
       model.relations.filter(
@@ -1256,10 +1512,14 @@ async function publishLinkedDocument(
       assert.equal(inserted.rowCount, 1);
     }
   }
-  await enterLinkedDocument(f, handle);
+  await enterLinkedDocument(f, handle, itemId);
 }
 
-async function enterLinkedDocument(f: BrowserStaffFixture, handle: string) {
+async function enterLinkedDocument(
+  f: BrowserStaffFixture,
+  handle: string,
+  itemId: string,
+) {
   const visit = transport(f, handle);
   const formPath =
     '/?' +
@@ -1281,20 +1541,12 @@ async function enterLinkedDocument(f: BrowserStaffFixture, handle: string) {
   const location = input('relation.custom_work_log_location');
   const description = input('field.custom_work_log_lines_description');
   const units = input('field.custom_work_log_lines_units');
-  // The parent is a lookup. Use the rendered search and selection actions
-  // before submitting the form, exactly as the full-page editor does.
-  const key = location.slice('draft:'.length);
-  const search = 'search:' + key;
-  assert.ok(
-    opened.html.includes('value="' + search + '"'),
-    'location search missing',
-  );
+  const material = input('relation.custom_work_log_lines_material');
   const form = new URLSearchParams({
     _csrf: csrf(handle),
     draftSession: field(opened.html, 'draftSession'),
     draftVersion: field(opened.html, 'draftVersion'),
-    draftAction: search,
-    ['draftSearch:' + key]: 'North depot',
+    [material]: '',
     [title]: 'Inspection log',
     [location]: '',
     [description]: 'Checked boxes',
@@ -1303,26 +1555,46 @@ async function enterLinkedDocument(f: BrowserStaffFixture, handle: string) {
     [input('field.custom_work_log_lines_measure')]: 'Box',
     [input('field.custom_work_log_lines_amount')]: '7.125',
   });
-  const results = await visit(formPath, form);
-  assert.equal(results.status, 200, 'linked record lookup failed');
-  const choice = 'select:' + key + ':' + f.locationId;
-  assert.ok(
-    results.html.includes('value="' + choice + '"'),
-    'missing location choice',
-  );
-  form.set('draftVersion', field(results.html, 'draftVersion'));
-  form.set('draftAction', choice);
-  const chosen = await visit(formPath, form);
-  assert.equal(chosen.status, 200, 'linked record selection failed');
-  assert.equal(
-    field(chosen.html, location),
-    f.locationId,
-    'the editor lost the selected location',
-  );
-  form.set('draftVersion', field(chosen.html, 'draftVersion'));
+  // Search and select through both rendered pickers. Each round trip
+  // advances the same draft and must preserve the earlier selection.
+  for (const [control, term, selected] of [
+    [location, 'North depot', f.locationId],
+    [material, 'Seal kit', itemId],
+  ] as const) {
+    const key = control.slice('draft:'.length);
+    const search = 'search:' + key;
+    assert.ok(
+      opened.html.includes('value="' + search + '"'),
+      term + ' search missing',
+    );
+    form.set('draftAction', search);
+    form.set('draftSearch:' + key, term);
+    const results = await visit(formPath, form);
+    assert.equal(results.status, 200, term + ' lookup failed');
+    const choice = 'select:' + key + ':' + selected;
+    assert.ok(
+      results.html.includes('value="' + choice + '"'),
+      'missing choice for ' + term,
+    );
+    form.set('draftVersion', field(results.html, 'draftVersion'));
+    form.set('draftAction', choice);
+    const chosen = await visit(formPath, form);
+    assert.equal(chosen.status, 200, term + ' selection failed');
+    assert.equal(
+      field(chosen.html, control),
+      selected,
+      'the editor lost the selection for ' + term,
+    );
+    assert.equal(
+      field(chosen.html, location),
+      f.locationId,
+      'the editor lost the selected location',
+    );
+    form.set('draftVersion', field(chosen.html, 'draftVersion'));
+    form.set(control, selected);
+    form.delete('draftSearch:' + key);
+  }
   form.set('draftAction', 'save');
-  form.set(location, f.locationId);
-  form.delete('draftSearch:' + key);
   const saved = await visit(formPath, form);
   assert.equal(
     saved.status,
@@ -1358,6 +1630,10 @@ async function enterLinkedDocument(f: BrowserStaffFixture, handle: string) {
     !reopened.html.includes('name="' + location + '"'),
     'saved link became editable',
   );
+  assert.ok(
+    !reopened.html.includes('name="' + material + '"'),
+    'saved line reference became editable',
+  );
   const table = (local: string) =>
     'north_star_module.' +
     physicalNameFor('table', 'northstar.app:entity.custom_work_log' + local);
@@ -1372,7 +1648,8 @@ async function enterLinkedDocument(f: BrowserStaffFixture, handle: string) {
     `SELECT h.${link('_location')} AS location, h.${column('_name')} AS title,
             l.${column('_lines_description')} AS description,l.${column('_lines_units')}::text AS units,
             l.${column('_lines_resource')} AS resource, l.${column('_lines_measure')} AS measure,
-            l.${column('_lines_amount')}=7.125::numeric AS exact_amount
+            l.${column('_lines_amount')}=7.125::numeric AS exact_amount,
+            l.${link('_lines_material')} AS material
        FROM ${table('')} h
        JOIN ${table('_lines')} l ON (l.tenant_id,l.environment_id,l.legal_entity_id,l.${link('_lines_parent')}) =
          (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
@@ -1390,6 +1667,7 @@ async function enterLinkedDocument(f: BrowserStaffFixture, handle: string) {
         resource: 'Part-AX19',
         measure: 'Box',
         exact_amount: true,
+        material: itemId,
       },
     ],
     'expected one persisted line and its selected parent',
