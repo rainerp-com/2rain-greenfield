@@ -39,6 +39,20 @@ export const CUSTOM_FIELD_TYPES = [
   'currency',
 ] as const;
 export type CustomFieldType = (typeof CUSTOM_FIELD_TYPES)[number];
+
+// These optional fields are specified completely by a label and type.
+// Choices, measured quantities and money require additional settings.
+export const STAFF_FIELD_TYPES = [
+  'text',
+  'number',
+  'date',
+  'yesNo',
+] as const satisfies readonly CustomFieldType[];
+export type StaffFieldType = (typeof STAFF_FIELD_TYPES)[number];
+export function isStaffFieldType(value: unknown): value is StaffFieldType {
+  return STAFF_FIELD_TYPES.some((type) => type === value);
+}
+
 /** The currencies a stored money field accepts (the REPORTS-1 binding). */
 export const STORED_MONEY_CURRENCIES = STORED_CURRENCY_CODES;
 /** A fixed currency has a registered minor unit, which is the field's scale. */

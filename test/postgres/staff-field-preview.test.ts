@@ -225,6 +225,23 @@ test('staff field preview requires a live environment author and a readable reco
       new Set([opened.instance, preview.instance]),
       new Set(['0', '1']),
     );
+    for (const [type, description] of [
+      ['text', 'text'],
+      ['number', 'whole number'],
+      ['date', 'date'],
+      ['yesNo', 'yes or no'],
+    ] as const) {
+      const typed = form();
+      typed.set('previewType', type);
+      const result = await visit(builder, typed);
+      assert.equal(result.status, 200, 'staff preview refused ' + type);
+      assert.ok(
+        result.html.includes(
+          'Add Dock instructions as optional ' + description + ' on ',
+        ),
+        'preview lost the selected type ' + type,
+      );
+    }
     const escaped = await visit(builder, form('Dock <west>'));
     assert.equal(escaped.status, 200);
     assert.match(escaped.html, /Dock &lt;west&gt;/u);
@@ -248,13 +265,27 @@ test('staff field preview requires a live environment author and a readable reco
     noCsrf.delete('_csrf');
     const duplicate = form();
     duplicate.append('previewLabel', 'Other');
+    const duplicateType = form();
+    duplicateType.append('previewType', 'date');
+    duplicateType.append('previewType', 'number');
+    const unsupported = form();
+    unsupported.set('previewType', 'currency');
+    const unknown = form();
+    unknown.set('previewType', 'other');
     const mixed = form();
     mixed.append('intent', 'archive');
+    const mixedType = form();
+    mixedType.set('previewType', 'yesNo');
+    mixedType.set('intent', 'archive');
     const spoofed = form();
     spoofed.append('principalId', randomUUID());
     for (const response of [
       await visit(builder, noCsrf),
       await visit(builder, form(), { origin: 'null' }),
+      await visit(builder, duplicateType),
+      await visit(builder, unsupported),
+      await visit(builder, unknown),
+      await visit(builder, mixedType),
       await visit(builder, duplicate),
       await visit(builder, mixed),
       await visit(builder, spoofed),
@@ -391,6 +422,13 @@ test('staff save records exactly the reviewed field once across hosts without pu
         (await visit(builder, altered)).status,
         409,
         'changed field accepted with the original save token',
+      );
+      const changedType = new URLSearchParams(first.form);
+      changedType.set('previewType', 'date');
+      assert.equal(
+        (await visit(builder, changedType)).status,
+        409,
+        'save accepted a changed field type',
       );
       const noCsrf = new URLSearchParams(first.form);
       noCsrf.delete('_csrf');
@@ -887,19 +925,34 @@ async function publishStaffField(mode: 'uninterrupted' | 'interrupted') {
         assert.ok(value, 'missing Builder field ' + key);
         return value;
       };
+      // Keep the original text case. The interrupted release also has to
+      // preserve a different scalar through publication and recovery.
+      const fieldType = mode === 'interrupted' ? 'number' : 'text';
       const opened = await visit(builder);
       const form = new URLSearchParams({
         _csrf: csrf(handle),
         previewBase: field(opened.html, 'previewBase'),
         previewLabel: 'Delivery reference',
+        previewType: fieldType,
       });
       const preview = await visit(builder, form);
+      assert.equal(preview.status, 200);
+      assert.equal(
+        field(preview.html, 'previewType'),
+        fieldType,
+        'save offer lost the selected type',
+      );
       const saveToken = field(preview.html, 'previewSave');
       form.set('previewSave', saveToken);
       const saved = await visit(builder, form);
       assert.equal(saved.status, 200);
       const draft = review.saved();
       assert.ok(draft);
+      assert.equal(
+        field(saved.html, 'previewType'),
+        fieldType,
+        'review offer lost the selected type',
+      );
       const token = field(saved.html, 'previewReview');
       form.delete('previewSave');
       form.set('previewReview', token);
@@ -920,6 +973,13 @@ async function publishStaffField(mode: 'uninterrupted' | 'interrupted') {
         (await visit(builder, altered)).status,
         409,
         'review accepted a changed field',
+      );
+      const changedType = new URLSearchParams(form);
+      changedType.set('previewType', 'yesNo');
+      assert.equal(
+        (await visit(builder, changedType)).status,
+        409,
+        'review accepted a changed field type',
       );
       const mixed = new URLSearchParams(form);
       mixed.set('previewSave', saveToken);
@@ -1127,6 +1187,34 @@ async function publishStaffField(mode: 'uninterrupted' | 'interrupted') {
         ],
       );
       assert.deepEqual(verified.rows, [{ status: 'SWAPPED_VERIFIED' }]);
+      // A field label renders identically for every type. Read the saved
+      // patch and the actual live release to distinguish numbers from text.
+      const released = await pool.query(
+        `SELECT convert_from(p.payload,'UTF8')::jsonb->'field'->>'type' AS requested,
+                field->>'presence' AS presence, field->'fieldType'->>'kind' AS kind
+           FROM platform.customization_patches p
+           JOIN platform.tenant_releases r
+             ON (r.tenant_id,r.environment_id,r.release_id) =
+                (p.tenant_id,p.environment_id,p.resulting_release_id)
+           JOIN platform.app_package_revisions v
+             ON (v.tenant_id,v.revision_id) = (r.tenant_id,r.app_package_revision_id)
+           CROSS JOIN LATERAL jsonb_array_elements(convert_from(v.desired_state,'UTF8')::jsonb->'fields') field
+          WHERE p.tenant_id=$1 AND p.environment_id=$2 AND p.patch_id=$3 AND r.release_id=$4
+            AND field->>'label'='Delivery reference'
+            AND field->'entity'->>'targetId'='northstar.app:entity.location'`,
+        [realm.tenantId, realm.environmentId, draft.patchId, live?.releaseId],
+      );
+      assert.deepEqual(
+        released.rows,
+        [
+          {
+            requested: fieldType,
+            presence: 'optional',
+            kind: fieldType === 'number' ? 'integerFieldType' : 'textFieldType',
+          },
+        ],
+        'the saved and published field must retain its selected type',
+      );
       const after = await visit(record);
       assert.equal(after.status, 200);
       assert.match(after.html, /North depot/u);
