@@ -43,7 +43,7 @@ import {
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
-import { bindOrderActions } from './order-action-routes.js';
+import { bindOrderActionSets } from './order-action-routes.js';
 
 // Compatibility IDs for releases predating per-operation bindings. Keep
 // operation naming separate from the target entities resolved by storage.
@@ -56,32 +56,43 @@ const actionRoles = {
 } as const;
 type TargetRole = (typeof actionRoles)[keyof typeof actionRoles];
 
-export function outboundActions(
-  binding: Readonly<Record<TargetRole, { readonly entityId: string }>>,
-) {
+type Targets = Readonly<Record<TargetRole, { readonly entityId: string }>>;
+type ActionIds = Readonly<Record<keyof typeof actionRoles, string>>;
+export function outboundActions<B extends Targets>(binding: B) {
   const namespace = binding.order.entityId.split(':')[0];
+  if (!namespace) return null;
+  const prefix = namespace + ':operation.';
+  return outboundActionSets([
+    { binding, operations: suppliedOperations(prefix) },
+  ]);
+}
+
+export function outboundActionSets<B extends Targets>(
+  sets: readonly { readonly binding: B; readonly operations: ActionIds }[],
+) {
+  const namespace = sets[0]?.binding.order.entityId.split(':')[0];
   if (
     !namespace ||
     (namespace !== 'northstar.app' &&
       namespace !== FULFILLMENT_CAPABILITY_ID.split(':')[0])
   )
     return null;
-  const prefix = namespace + ':operation.';
-  return bindOrderActions(
-    namespace,
-    actionRoles,
-    {
-      post: prefix + 'shipment_post',
-      reserve: prefix + 'reservation_reserve',
-      release: prefix + 'reservation_release',
-      close: prefix + 'sales_order_close',
-      cancel: prefix + 'sales_order_cancel',
-    },
-    binding,
-  );
+  return bindOrderActionSets(namespace, actionRoles, sets);
 }
 
-type ActionLookup = NonNullable<ReturnType<typeof outboundActions>>;
+function suppliedOperations(prefix: string): ActionIds {
+  return {
+    post: prefix + 'shipment_post',
+    reserve: prefix + 'reservation_reserve',
+    release: prefix + 'reservation_release',
+    close: prefix + 'sales_order_close',
+    cancel: prefix + 'sales_order_cancel',
+  };
+}
+
+type ActionLookup = NonNullable<
+  ReturnType<typeof outboundActions<FulfillmentBinding>>
+>;
 
 interface PreparedFulfillment extends PreparedFulfillmentTarget {
   readonly route: NonNullable<ReturnType<ActionLookup>>;
@@ -90,7 +101,6 @@ interface PreparedFulfillment extends PreparedFulfillmentTarget {
 
 class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId = FULFILLMENT_CAPABILITY_ID;
-  readonly #binding: FulfillmentBinding;
   readonly #actions: ActionLookup;
   readonly #posting: PostgresInventoryPostingService;
   readonly #prepared = new WeakMap<object, PreparedFulfillment>();
@@ -113,7 +123,6 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
         'Expected one complete set of operation and target identities',
       );
     this.#actions = actions;
-    this.#binding = binding;
     this.#posting = new PostgresInventoryPostingService(
       context.pool,
       {
@@ -132,7 +141,6 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
   async prepareAuthorization(
     request: RegisteredCapabilityOperationAuthorizationRequest,
   ): Promise<RegisteredCapabilityOperationAuthorization> {
-    const binding = this.#binding;
     const route = this.#actions(
       request.definition.operationId,
       request.readBackDefinition.sourceEntityId,
@@ -161,6 +169,7 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
         'INVENTORY_POSTING_INPUT_INVALID',
         'Fulfillment requires its registered target, exact scope and record revision',
       );
+    const binding = route.binding;
     const entity = binding[route.role];
     const inputRecord = input as Record<string, unknown>;
     const recordId = inputRecord.recordId as string;
@@ -267,14 +276,14 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
     if (prepared.route.action !== 'post')
       return executeFulfillmentLifecycle(
         this.context,
-        this.#binding,
+        prepared.route.binding,
         request,
         prepared,
         prepared.route.action,
       );
     if (
       request.readBackDefinition.sourceEntityId !==
-      this.#binding[actionRoles.post].entityId
+      prepared.route.binding[actionRoles.post].entityId
     )
       throw fulfillmentError(
         'INVENTORY_POSTING_INPUT_INVALID',
@@ -322,7 +331,7 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
     request: RegisteredCapabilityOperationExecutionRequest,
     prepared: PreparedFulfillment,
   ): Promise<ShipmentCommand> {
-    const binding = this.#binding;
+    const binding = prepared.route.binding;
     return withTrustedRequestTransaction(
       this.context.pool,
       request.context,

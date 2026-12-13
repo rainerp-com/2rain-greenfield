@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { outboundActions } from '../../packages/postgres-provider/src/fulfillment-capability-executor.js';
+import {
+  outboundActions,
+  outboundActionSets,
+} from '../../packages/postgres-provider/src/fulfillment-capability-executor.js';
 
 import {
   ADOPTED_LANGUAGE_VERSION,
@@ -40,6 +43,7 @@ import {
   fulfillmentTable,
   fulfillmentColumn,
   fulfillmentRelation,
+  type FulfillmentRoleIds,
 } from '../../packages/postgres-provider/src/fulfillment.js';
 import { governedStorageTarget } from '../helpers/governed-storage-target.js';
 import { compileRental } from '../helpers/line-totals-fixture.js';
@@ -1105,4 +1109,234 @@ test('SHIPPING: roles require unique exact references, scope and independent sto
     }),
     null,
   );
+});
+
+// One storage target holds two graphs. Only the shared stock movement,
+// on-hand balance and masters keep their identities.
+async function secondOutboundGraph() {
+  const target = await governedStorageTarget();
+  const supplied = fulfillmentBinding(target)!;
+  const ids = new Map<string, string>();
+  const entities = [
+    'order',
+    'orderLine',
+    'shipment',
+    'shipmentLine',
+    'reservation',
+    'reservationBalance',
+    'shipped',
+  ] as const;
+  for (const role of entities) {
+    const original = supplied[role];
+    const entityId = 'northstar.app:entity.dispatch_' + String(ids.size);
+    ids.set(original.entityId, entityId);
+    target.entities.unshift({
+      ...structuredClone(original),
+      entityId,
+      physicalTableName: physicalNameFor('table', entityId),
+    });
+  }
+  const links = {
+    documentOrder: 'shipment_order',
+    documentSupersedes: 'shipment_supersedes',
+    lineDocument: 'shipment_line_shipment',
+    lineOrderLine: 'shipment_line_order_line',
+    lineReservation: 'shipment_line_reservation',
+    orderLineOrder: 'sales_order_line_order',
+    reservationOrderLine: 'reservation_order_line',
+    shippedOrderLine: 'sales_order_shipped_order_line',
+    balanceReservation: 'reservation_balance_reservation',
+  } satisfies Record<Exclude<keyof FulfillmentRoleIds, 'movement'>, string>;
+  const copy = (key: keyof typeof links) => {
+    const original = target.relations.find(
+      (r) => r.relationId === 'northstar.app:relation.' + links[key],
+    )!;
+    const relationId =
+      'northstar.app:relation.route_' + String(target.relations.length);
+    target.relations.unshift({
+      ...original,
+      relationId,
+      sourceEntityId: ids.get(original.sourceEntityId)!,
+      targetEntityId: ids.get(original.targetEntityId)!,
+      relationColumn: {
+        ...original.relationColumn,
+        physicalName: physicalNameFor('column', relationId),
+      },
+    });
+    return relationId;
+  };
+  const roles: FulfillmentRoleIds = {
+    documentOrder: copy('documentOrder'),
+    documentSupersedes: copy('documentSupersedes'),
+    lineDocument: copy('lineDocument'),
+    lineOrderLine: copy('lineOrderLine'),
+    lineReservation: copy('lineReservation'),
+    orderLineOrder: copy('orderLineOrder'),
+    reservationOrderLine: copy('reservationOrderLine'),
+    shippedOrderLine: copy('shippedOrderLine'),
+    balanceReservation: copy('balanceReservation'),
+    movement: supplied.movement.entityId,
+  };
+  const edge = (key: keyof typeof links) =>
+    target.relations.find((r) => r.relationId === roles[key])!;
+  return { target, supplied, ids, entities, links, roles, edge };
+}
+
+test('SHIPPING: explicit links select the entire second graph and its columns independently of ordering', async () => {
+  const { target, supplied, ids, entities, links, roles, edge } =
+    await secondOutboundGraph();
+  for (let pass = 0; pass < 2; pass++) {
+    const chosen = fulfillmentBinding(target, roles)!;
+    const legacy = fulfillmentBinding(target)!;
+    for (const key of entities) {
+      assert.equal(
+        chosen[key].entityId,
+        ids.get(supplied[key].entityId),
+        'the supplied graph shadowed a selected role',
+      );
+      assert.equal(legacy[key], supplied[key]);
+    }
+    for (const key of [
+      'movement',
+      'balance',
+      'item',
+      'location',
+      'party',
+      'partyRole',
+    ] as const)
+      assert.equal(chosen[key], supplied[key]);
+    for (const key of Object.keys(links) as (keyof typeof links)[]) {
+      const resolved = edge(key);
+      const source = target.entities.find(
+        (e) => e.entityId === resolved.sourceEntityId,
+      )!;
+      assert.equal(
+        fulfillmentRelation(chosen, source, links[key]),
+        resolved.relationColumn.physicalName,
+        'a supplied link shadowed the selected column',
+      );
+    }
+    assert.equal(
+      fulfillmentRelation(chosen, chosen.partyRole, 'party_role_party'),
+      fulfillmentRelation(legacy, legacy.partyRole, 'party_role_party'),
+    );
+    assert.throws(
+      () => fulfillmentRelation(chosen, supplied.shipment, 'shipment_order'),
+      { code: 'INVENTORY_POSTING_STORAGE_INVALID' },
+    );
+    target.relations.reverse();
+    target.entities.reverse();
+  }
+});
+
+test('SHIPPING: an explicit graph refuses missing, crossed and aliased links even with all supplied links present', async () => {
+  const { target, supplied, roles, links, edge } = await secondOutboundGraph();
+  const invalid = { code: 'INVENTORY_POSTING_STORAGE_INVALID' };
+  const reject = (reason: string) =>
+    assert.throws(() => fulfillmentBinding(target, roles), invalid, reason);
+  for (const key of Object.keys(links) as (keyof typeof links)[]) {
+    assert.throws(
+      () =>
+        fulfillmentBinding(target, {
+          ...roles,
+          [key]: 'northstar.app:relation.absent',
+        }),
+      invalid,
+      'a supplied relation filled a missing role',
+    );
+    assert.throws(
+      () =>
+        fulfillmentBinding(target, {
+          ...roles,
+          [key]: 'northstar.app:relation.' + links[key],
+        }),
+      invalid,
+      'a supplied relation crossed the selected graph',
+    );
+  }
+  assert.throws(
+    () =>
+      fulfillmentBinding(target, {
+        ...roles,
+        movement: supplied.balance.entityId,
+      }),
+    invalid,
+  );
+  const previous = edge('documentSupersedes');
+  previous.targetEntityId = supplied.shipment.entityId;
+  reject('a correction referred to the supplied document');
+  previous.targetEntityId = previous.sourceEntityId;
+  previous.relationColumn.nullable = false;
+  reject('the correction link was mandatory');
+  previous.relationColumn.nullable = true;
+  const child = edge('lineDocument');
+  child.sourceEntityId = supplied.shipmentLine.entityId;
+  reject('the ownership edge came from another document line');
+  child.sourceEntityId = edge('lineOrderLine').sourceEntityId;
+  child.relationColumn.physicalName =
+    edge('lineReservation').relationColumn.physicalName;
+  reject('the ownership and reservation edges shared a physical column');
+});
+
+test('outbound: one index keeps two complete action sets on their own storage graphs', async () => {
+  const { target, supplied: first, roles } = await secondOutboundGraph();
+  const second = fulfillmentBinding(target, roles)!;
+  const operations = (suffix: string) => ({
+    post: 'northstar.app:operation.route_' + suffix + '_0',
+    reserve: 'northstar.app:operation.route_' + suffix + '_1',
+    release: 'northstar.app:operation.route_' + suffix + '_2',
+    close: 'northstar.app:operation.route_' + suffix + '_3',
+    cancel: 'northstar.app:operation.route_' + suffix + '_4',
+  });
+  const a = operations('a'),
+    b = operations('b');
+  const sets = [
+    { binding: first, operations: a },
+    { binding: second, operations: b },
+  ];
+  const resolve = outboundActionSets(sets);
+  assert.ok(resolve);
+  for (const [action, role] of [
+    ['post', 'shipment'],
+    ['reserve', 'reservation'],
+    ['release', 'reservation'],
+    ['close', 'order'],
+    ['cancel', 'order'],
+  ] as const) {
+    const one = resolve(a[action], first[role].entityId);
+    const two = resolve(b[action], second[role].entityId);
+    assert.equal(one?.binding, first);
+    assert.equal(two?.binding, second, 'selected the wrong order graph');
+    assert.equal(two?.action, action);
+    assert.equal(two?.role, role);
+    assert.equal(resolve(a[action], second[role].entityId), null);
+    assert.equal(resolve(b[action], first[role].entityId), null);
+  }
+  assert.equal(outboundActionSets([]), null);
+  assert.equal(
+    outboundActionSets([
+      sets[0]!,
+      { binding: second, operations: { ...b, post: a.close } },
+    ]),
+    null,
+    'operation reused by another graph',
+  );
+  assert.equal(
+    outboundActionSets([sets[0]!, { binding: first, operations: b }]),
+    null,
+    'two action sets claimed one target',
+  );
+  assert.equal(
+    outboundActionSets([
+      sets[0]!,
+      {
+        binding: second,
+        operations: { ...b, post: 'foreign:operation.route_b_0' },
+      },
+    ]),
+    null,
+  );
+  const original = b.post;
+  b.post = a.post;
+  assert.equal(resolve(original, second.shipment.entityId)?.binding, second);
 });
