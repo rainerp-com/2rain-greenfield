@@ -17,6 +17,8 @@ The full candidate run passed after [a failed run](https://github.com/rainerp-co
 
 Migrations 0161 and 0162 follow TRAIN-9. Astra confirmed the scheduler fixes at 3fdb554e1 for run-out, catch-up creation, waiting order and stale retry. The foreign-company and tenant cases do not isolate every scope predicate independently.
 
+Astra also checked migration 0161 and release verification at 3fdb554e1. The gateway pins the Time permission before reading seconds. The SQL function trusts the permission supplied by that runtime. Direct SQL with another held permission on that resource is outside the gateway proof. Neither static read reran the suites.
+
 ## Test it yourself
 
 Use the [rehearsal guide](../audits/RENTAL-CUSTOMIZE-GAPS.md) to follow the linked inspection, repair, part withdrawal and two separate draft invoices in the prepared demo. Check the [owner dashboard](../owner-dashboard.md) for the boundaries of that proof. Signed-in publishing and a complete custom purchase or sale from blank remain unverified.
