@@ -65,6 +65,7 @@ import {
 import {
   REGISTERED_SURFACE_COMPONENT_IDS,
   SURFACE_SLOT_RESOLUTION_STATES,
+  type SurfaceDataRenderState,
   renderRegisteredSurfaceComponent,
   surfaceHasUnsupportedComponent,
   surfaceSupportsRuntimeIntent,
@@ -4175,48 +4176,128 @@ test('the compiled preview requires one active record, its exact read and five r
     assert.equal(fieldPreviewPair([record, altered], record), null);
 });
 
-test('a saved or reused field offers a separate review form only when a token is available', async () => {
+function previewRenderer(view: IssuedRequestRuntimeView) {
   const surfaces = compiledPreviewSurfaces();
   const record = surfaces.find(
     (s) => s.surfaceId === 'northstar.app:surface.location_detail',
   )!;
   const { builder } = fieldPreviewPair(surfaces, record)!;
+  type Preview = NonNullable<
+    Extract<SurfaceDataRenderState, { status: 'READY' }>['fieldPreview']
+  >;
+  return (slot: string, fieldPreview: Preview) => {
+    return renderRegisteredSurfaceComponent({
+      view,
+      surface: builder,
+      slot: builder.slots.find((s) => s.slot === slot)!,
+      data: {
+        status: 'READY',
+        records: [
+          {
+            archived: false,
+            recordId: '4642f787-4d38-4a38-bb75-bb2325d7128d',
+            entityId: 'northstar.app:entity.location',
+            revision: 1,
+            values: {},
+          },
+        ],
+        fieldPreview,
+      },
+    }).html;
+  };
+}
+
+test('the Builder keeps the selected field type in the preview, draft and review', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const field = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Record',
+      label: 'Example',
+      invalid: false,
+    };
+    assert.match(
+      render('properties', field),
+      /<option value="text" selected>Text<\/option>/u,
+    );
+    const offer = { label: field.label, token: 'b'.repeat(64) };
+    for (const [fieldType, caption] of [
+      ['text', 'Text'],
+      ['number', 'Whole number'],
+      ['date', 'Date'],
+      ['yesNo', 'Yes or no'],
+    ] as const) {
+      const change = { ...field, fieldType };
+      const description = caption.toLowerCase();
+      assert.ok(
+        render('selection', change).includes(
+          '<dt>Example</dt><dd>Optional ' + description + '</dd>',
+        ),
+        'record preview lost the field type',
+      );
+      assert.ok(
+        render('publishDiff', change).includes(
+          'Add Example as optional ' + description + ' on Record',
+        ),
+        'proposed change lost the field type',
+      );
+      for (const action of ['previewSave', 'previewReview']) {
+        const html = render(
+          'properties',
+          action === 'previewSave'
+            ? { ...change, offer }
+            : { ...change, outcome: 'saved', reviewOffer: offer },
+        );
+        const forms = html.match(/<form method="post">.*?<\/form>/gu)!;
+        assert.equal(forms.length, 2);
+        const [edit, submit] = forms;
+        assert.match(edit!, /<label>Field type<select name="previewType">/u);
+        assert.equal(edit!.match(/ selected>/gu)?.length, 1);
+        assert.ok(
+          edit!.includes(
+            `<option value="${fieldType}" selected>${caption}</option>`,
+          ),
+          'field selector lost the reviewed choice',
+        );
+        assert.ok(submit!.includes(`name="${action}"`));
+        assert.equal(
+          submit!.match(/name="previewType"/gu)?.length,
+          1,
+          'missing or repeated type on ' + action,
+        );
+        assert.ok(
+          submit!.includes(
+            `type="hidden" name="previewType" value="${fieldType}"`,
+          ),
+          'wrong field type on ' + action,
+        );
+      }
+    }
+  });
+});
+
+test('a saved or reused field offers a separate review form only when a token is available', async () => {
   const label = 'Reference & note';
   const base = 'a'.repeat(64);
   const patchId = '00000000-0000-4000-8000-000000000001';
   const token = patchId + '.' + 'b'.repeat(64);
   await demoEntry().run({}, (view) => {
+    const component = previewRenderer(view);
     function render(
       slot: string,
       outcome: 'saved' | 'reused' | 'submitted',
       withToken = true,
     ) {
-      return renderRegisteredSurfaceComponent({
-        view,
-        surface: builder,
-        slot: builder.slots.find((s) => s.slot === slot)!,
-        data: {
-          status: 'READY',
-          records: [
-            {
-              archived: false,
-              recordId: '4642f787-4d38-4a38-bb75-bb2325d7128d',
-              entityId: 'northstar.app:entity.location',
-              revision: 1,
-              values: {},
-            },
-          ],
-          fieldPreview: {
-            base,
-            back: '/',
-            entityLabel: 'Record',
-            label,
-            invalid: false,
-            outcome,
-            ...(withToken && { reviewOffer: { label, token } }),
-          },
-        },
-      }).html;
+      return component(slot, {
+        base,
+        back: '/',
+        entityLabel: 'Record',
+        label,
+        invalid: false,
+        outcome,
+        ...(withToken && { reviewOffer: { label, token } }),
+      });
     }
     for (const outcome of ['saved', 'reused'] as const) {
       const html = render('properties', outcome);

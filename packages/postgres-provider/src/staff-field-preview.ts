@@ -1,3 +1,7 @@
+import {
+  isStaffFieldType,
+  type StaffFieldType,
+} from '../../canonical-model/src/record-members.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { PostgresCustomizationService } from './customization-service.js';
 import type { Pool } from 'pg';
@@ -37,6 +41,7 @@ export function staffFieldPreview(
       readonly entityId: string;
       readonly label?: string;
       readonly previewBase?: string;
+      readonly fieldType?: StaffFieldType;
     },
   ) => {
     const context = trustedContextForRequestRuntimeView(view);
@@ -116,10 +121,14 @@ export function staffFieldPreview(
       const entityLabel = entity.label;
       if (target.label === undefined)
         return { status: 'ready' as const, entityLabel };
+      const fieldType =
+        target.fieldType === undefined ? 'text' : target.fieldType;
+      if (!isStaffFieldType(fieldType))
+        return { status: 'invalid' as const, entityLabel };
       const parsed = parseCustomizationPatch({
         kind: 'addField',
         entity: entity.entityId,
-        field: { type: 'text', label: target.label.trim() },
+        field: { type: fieldType, label: target.label.trim() },
         screens: 'record',
       });
       if (
@@ -137,12 +146,13 @@ export function staffFieldPreview(
         return { status: 'invalid' as const, entityLabel };
       const preview = {
         status: 'preview' as const,
+        fieldType,
         entityLabel,
         label: target.label.trim(),
       };
       if (!drafts || !target.previewBase) return preview;
 
-      // A separate form submits the reviewed label. Authenticate the exact
+      // A separate form submits the reviewed label and type. Authenticate the exact
       // server-built change and the record/read generation across replicas.
       // The token grants no permission. Every POST repeats the authorized read
       // and the proposal service checks the live staff session and grant.

@@ -1,3 +1,4 @@
+import type { StaffFieldType } from '../../../packages/canonical-model/src/record-members.js';
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
 import type { TimeClockPageGateway } from './time-clock.js';
 import type { ViewerPageGateway } from './work-log.js';
@@ -313,6 +314,7 @@ type FieldDraftOutcome =
   | { readonly status: 'saved' | 'reused'; readonly reviewToken: string };
 type FieldReviewOutcome = 'submitted' | 'stale' | 'refused';
 type FieldPreviewRequest = {
+  fieldType?: StaffFieldType;
   base: string;
   label: string;
   save?: string;
@@ -329,6 +331,7 @@ export interface SurfaceRuntimeGateways {
       entityId: string;
       label?: string;
       previewBase?: string;
+      fieldType?: StaffFieldType;
     },
   ) => Promise<
     | null
@@ -337,6 +340,7 @@ export interface SurfaceRuntimeGateways {
     | {
         status: 'preview';
         entityLabel: string;
+        fieldType?: StaffFieldType;
         label: string;
         draft?: {
           token: string;
@@ -1774,9 +1778,20 @@ async function renderSurfaceRuntimeWithDataInContext(
           ...(reads.preview && {
             label: reads.preview.label,
             previewBase: base,
+            fieldType: reads.preview.fieldType ?? 'text',
           }),
         });
         if (result && result.status !== 'eligible') {
+          const fieldType = reads.preview?.fieldType ?? 'text';
+          // An older preview gateway only understands text. Never offer to
+          // save a different type from the one it actually previewed.
+          if (
+            result.status === 'preview' &&
+            (result.fieldType ?? 'text') !== fieldType
+          )
+            return renderApplicationDiagnostic(409, {
+              code: 'FIELD_PREVIEW_STALE',
+            });
           const draft = result.status === 'preview' ? result.draft : undefined;
           const save = reads.preview?.save;
           const review = reads.preview?.review;
@@ -1800,6 +1815,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               back: link,
               base,
               entityLabel: result.entityLabel,
+              fieldType,
               ...(result.status === 'preview' ? { label: result.label } : {}),
               ...(draft &&
                 reads.preview &&
