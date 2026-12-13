@@ -104,6 +104,8 @@ export const DeclareLineStockSchema = z.strictObject({
     z.strictObject({ when: z.literal('line') }),
     z.strictObject({ when: z.literal('button') }),
   ]),
+  /** Show full return preparation and history on the issue slip. */
+  returnPanel: z.literal(true).optional(),
   /** Moves that need every line settled first (slice 2). */
   settledOn: z.array(id).optional(),
   /** Moves that need everything back first (slice 4). */

@@ -915,3 +915,113 @@ test('a stock block can freeze moving average cost for its issue and matching re
     JSON.stringify(result.status === 'compiled' ? '' : result).slice(0, 1500),
   );
 });
+
+test('the optional return panel prepares only a Taken slip and opens its own returns', async () => {
+  const ids = deriveLineStockIds(ent('repair_order_lines'));
+  const chain = [hostChange(), lineStockMember(PARTS, { returnPanel: true })];
+  const panel = (a: Authored) =>
+    rows(a, 'surfaces').find(
+      (s) =>
+        s.surfaceId === id('surface', 'repair_order_lines_stock_slip_detail'),
+    )!.composition as { actions: Row[]; children: Row[] };
+  const prior = panel(repairOrder());
+  const slip = panel(applied(chain));
+  const prepare = slip.actions.find((a) => a.label === 'Prepare return');
+  assert.ok(prepare, 'missing return preparation');
+  assert.deepEqual(
+    prepare.conditions,
+    [
+      {
+        value: { source: 'record', field: EXPECTED_ISSUE.state.field },
+        operator: 'equals',
+        compare: EXPECTED_ISSUE.state.to,
+      },
+    ],
+    'only a Taken slip can prepare a return',
+  );
+  assert.deepEqual(prepare.inputs, []);
+  assert.deepEqual(
+    prepare.steps,
+    [
+      {
+        stepId: ids.putBackOperationId.replace(':operation.', ':step.'),
+        operation: {
+          kind: 'operationReference',
+          schemaVersion: 'v6',
+          targetId: ids.putBackOperationId,
+        },
+        bindings: [
+          {
+            path: ['recordId'],
+            value: { source: 'record', field: 'recordId' },
+          },
+        ],
+      },
+    ],
+    'the draft must use only the current slip',
+  );
+  const query = (suffix: string) => ({
+    kind: 'queryReference',
+    schemaVersion: 'v6',
+    targetId: id('query', 'repair_order_lines_stock_return_' + suffix),
+  });
+  const returns = slip.children.find((c) => c.label === 'Returns');
+  assert.ok(returns, 'missing returns on the slip');
+  assert.deepEqual(returns.query, query('list'));
+  assert.deepEqual(
+    returns.parent,
+    {
+      relationId: EXPECTED_RETURN.roles.originalIssue,
+      value: { source: 'record', field: 'recordId' },
+      ownership: 'reference',
+    },
+    'the panel must filter by original slip',
+  );
+  assert.deepEqual(
+    (returns.columns as Row[]).map((c) => c.field),
+    [
+      fld('repair_order_lines_stock_return_name'),
+      EXPECTED_RETURN.state.field,
+      EXPECTED_RETURN.roles.effectiveAt,
+    ],
+  );
+  const open = slip.actions.find((a) => a.label === 'Open return');
+  assert.ok(open);
+  assert.deepEqual(open.presentation, { placement: 'row' });
+  assert.equal(open.datasetId, returns.datasetId);
+  assert.deepEqual(open.steps, []);
+  assert.deepEqual(
+    open.navigate,
+    {
+      surface: {
+        kind: 'surfaceReference',
+        schemaVersion: 'v6',
+        targetId: id('surface', 'repair_order_lines_stock_return_detail'),
+      },
+      query: query('get'),
+      record: { source: 'selected', field: 'recordId' },
+    },
+    'open the selected return for confirmation',
+  );
+  assert.deepEqual(
+    slip.actions.filter((a) => a !== open && a !== prepare),
+    prior.actions,
+    'legacy slips must keep their original actions',
+  );
+  assert.deepEqual(
+    slip.children.filter((c) => c !== returns),
+    prior.children,
+    'legacy slips must keep their original panels',
+  );
+  const result = await compileInSandbox({
+    acknowledgement: acknowledgement(),
+    base: base(),
+    chain: chain.map(parse).map((p) => preparePatchForRecording(p)),
+    tip: serializeRelease(tip()),
+  });
+  assert.equal(
+    result.status,
+    'compiled',
+    JSON.stringify(result.status === 'compiled' ? null : result).slice(0, 1800),
+  );
+});

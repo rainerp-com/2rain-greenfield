@@ -1126,6 +1126,7 @@ async function publishLinkedDocument(
           link: 'northstar.app:relation.custom_work_log_location',
         },
         take: { when: 'button' },
+        returnPanel: true,
         costing: withCost ? 'withCost' : 'quantityOnly',
         putBackOn: [],
         ids: stock,

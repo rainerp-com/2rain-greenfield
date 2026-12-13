@@ -1354,12 +1354,19 @@ test('a linked document with an Item reference compiles its own stock issue and 
   assert.ok(persisted.kind === 'changeSet');
   assert.deepEqual(
     persisted.patches,
-    [...linked.patches, stock],
+    [...linked.patches, { ...stock, returnPanel: true }],
     'one reviewed change must pin the chosen stock roles',
   );
   assert.ok(
     matchesLinkedDocument(authored, persisted),
     'stock proposal did not replay',
+  );
+  assert.ok(
+    matchesLinkedDocument(authored, {
+      ...persisted,
+      patches: [...linked.patches, stock],
+    }),
+    'older stock proposals must replay without adding a panel',
   );
   for (const changed of [
     { quantity: 'northstar.app:field.custom_request_lines_line_number' },
@@ -1390,7 +1397,7 @@ test('a linked document with an Item reference compiles its own stock issue and 
   assert.ok(valued.kind === 'changeSet');
   assert.deepEqual(
     valued.patches,
-    [...linked.patches, { ...stock, costing: 'withCost' }],
+    [...linked.patches, { ...stock, costing: 'withCost', returnPanel: true }],
     'the explicit valuation must preserve the declared roles',
   );
   assert.ok(

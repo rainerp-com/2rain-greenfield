@@ -1961,7 +1961,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const stockTerms = planning
     ? `Each <strong>${referenceName}</strong> line counts its full <strong>${value}</strong> in base units toward <strong>${stock === 'supply' ? 'On order' : 'Committed'}</strong> for the company while this record is Open. Draft, Closed and Cancelled records do not count. Close or cancel the record to remove its full quantity. This changes planning only. It does not reserve or move stock.`
     : `Each line uses <strong>${referenceName}</strong> as the item and <strong>${value}</strong> as the quantity in base units at the record’s <strong>${target}</strong>. ` +
-      'Confirm each slip to take from stock. Saving the record never moves stock automatically. ' +
+      'Confirm each slip to take from stock. Saving the record never moves stock automatically. You can prepare a full return from a confirmed slip. Stock comes back only after a separate confirmation. ' +
       (stock === 'withCost'
         ? 'Review moving average cost and any uncovered quantity before confirming. The cost method is fixed after publication.'
         : 'This changes quantities only. No journal entry is created.');

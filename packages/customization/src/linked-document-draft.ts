@@ -149,6 +149,9 @@ export function draftLinkedDocument(
     readonly reference?: StaffLineReference;
     readonly stock?: true | 'withCost' | 'supply' | 'demand';
   },
+  // Existing proposals predate the return panel. Replaying them must not
+  // add a surface the original approval never showed.
+  showReturns = true,
 ): unknown {
   const base = authored as V6AuthoredApplicationPackage | null;
   if (
@@ -258,12 +261,15 @@ export function draftLinkedDocument(
     true,
   );
   if (applied.status !== 'applied') return null;
-  const stock = linkedDocumentStock(
+  const action = linkedDocumentStock(
     applied.authored,
     parsed.patch,
     document.stock === 'withCost' ? 'withCost' : true,
   );
-  if (!stock) return null;
+  if (!action) return null;
+  const stock = showReturns
+    ? { ...action, returnPanel: true as const }
+    : action;
   if (document.stock === 'supply' || document.stock === 'demand') {
     // The same verified Item and quantity roles can feed planning without
     // granting a posting action. Count only commitments the owner opens.
@@ -430,6 +436,7 @@ export function matchesLinkedDocument(
         reference: { label: reference.label, target: reference.target },
       }),
     },
+    stock?.kind === 'declareLineStock' && stock.returnPanel === true,
   );
   // The saved stock operation and permission IDs are deterministic. Never
   // trust supplied IDs, a substituted quantity or different posting options.
