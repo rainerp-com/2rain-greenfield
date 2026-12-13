@@ -318,7 +318,7 @@ type FieldDraftOutcome =
   | { readonly status: 'saved' | 'reused'; readonly reviewToken: string };
 type FieldReviewOutcome = 'submitted' | 'stale' | 'refused';
 type DocumentLabels = {
-  readonly stock?: true | 'withCost';
+  readonly stock?: true | 'withCost' | 'supply' | 'demand';
   readonly reference?: StaffLineReference;
   readonly columns?: readonly StaffLineColumn[];
   readonly linesLabel: string;
@@ -358,6 +358,7 @@ export interface SurfaceRuntimeGateways {
         status: 'preview';
         stockAvailable?: true;
         stockCostAvailable?: true;
+        plans?: readonly ('supply' | 'demand')[];
         entityLabel: string;
         referenceChoices?: readonly StaffLineReference[];
         fieldType?: StaffFieldType;
@@ -1816,6 +1817,8 @@ async function renderSurfaceRuntimeWithDataInContext(
               result.document?.stock !== stock ||
               (stock && result.stockAvailable !== true) ||
               (stock === 'withCost' && result.stockCostAvailable !== true) ||
+              ((stock === 'supply' || stock === 'demand') &&
+                !result.plans?.includes(stock)) ||
               result.document?.reference?.label !== reference?.label ||
               result.document?.reference?.target !== reference?.target ||
               (reference &&
@@ -1863,6 +1866,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               ...(result.status === 'preview' &&
                 result.stockAvailable === true && {
                   stockAvailable: true as const,
+                  ...(result.plans && { plans: result.plans }),
                   ...(result.stockCostAvailable === true && {
                     stockCostAvailable: true as const,
                   }),

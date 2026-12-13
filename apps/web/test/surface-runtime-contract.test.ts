@@ -4707,6 +4707,48 @@ test('the Builder offers stock only on eligible previews and preserves the expli
       stockCostAvailable: true as const,
       document: { ...document, stock: 'withCost' as const },
     };
+    for (const direction of ['supply', 'demand'] as const) {
+      const planned = {
+        ...eligible,
+        plans: [direction],
+        document: { ...document, stock: direction },
+      };
+      const title =
+        direction === 'supply' ? 'Plan incoming stock' : 'Plan outgoing stock';
+      const measure = direction === 'supply' ? 'On order' : 'Committed';
+      for (const action of ['previewSave', 'previewReview']) {
+        const [edit, submit] = forms(
+          render(
+            'properties',
+            action === 'previewSave'
+              ? { ...planned, offer }
+              : { ...planned, reviewOffer: offer, outcome: 'saved' },
+          ),
+        );
+        assert.ok(edit!.includes('value="' + direction + '" selected'));
+        assert.ok(
+          !edit!.includes(
+            'value="' + (direction === 'supply' ? 'demand' : 'supply') + '"',
+          ),
+        );
+        assert.ok(submit!.includes('name="' + action + '"'));
+        assert.ok(
+          submit!.includes(
+            'type="hidden" name="previewStock" value="' + direction + '"',
+          ),
+          'lost the reviewed planning direction',
+        );
+        for (const html of [submit!, render('publishDiff', planned)]) {
+          assert.ok(
+            html.includes(title) && html.includes(measure),
+            'the direction or total was misrepresented',
+          );
+          assert.match(html, /while this record is Open/u);
+          assert.match(html, /does not reserve or move stock/u);
+          assert.doesNotMatch(html, /Confirm each slip|Take from stock/u);
+        }
+      }
+    }
     const costReview = (html: string) => {
       assert.ok(
         html.includes('moving average cost') &&

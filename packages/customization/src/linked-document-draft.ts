@@ -146,7 +146,7 @@ export function draftLinkedDocument(
     readonly valueLabel: string;
     readonly columns?: readonly StaffLineColumn[];
     readonly reference?: StaffLineReference;
-    readonly stock?: true | 'withCost';
+    readonly stock?: true | 'withCost' | 'supply' | 'demand';
   },
 ): unknown {
   const base = authored as V6AuthoredApplicationPackage | null;
@@ -227,8 +227,9 @@ export function draftLinkedDocument(
     ],
   };
   if (document.stock === undefined) return change;
+  const planning = document.stock === 'supply' || document.stock === 'demand';
   if (
-    (document.stock !== true && document.stock !== 'withCost') ||
+    (!planning && document.stock !== true && document.stock !== 'withCost') ||
     !reference ||
     fieldType !== 'number'
   )
@@ -245,9 +246,42 @@ export function draftLinkedDocument(
   const stock = linkedDocumentStock(
     applied.authored,
     parsed.patch,
-    document.stock,
+    document.stock === 'withCost' ? 'withCost' : true,
   );
   if (!stock) return null;
+  if (document.stock === 'supply' || document.stock === 'demand') {
+    // The same verified Item and quantity roles can feed planning without
+    // granting a posting action. Count only commitments the owner opens.
+    const lifecycle = {
+      kind: 'declareLifecycle',
+      entity,
+      initial: 'Draft',
+      states: [
+        { label: 'Draft' },
+        { label: 'Open', role: 'inProgress' },
+        { label: 'Closed', role: 'success' },
+        { label: 'Cancelled', role: 'blocked' },
+      ],
+      transitions: [
+        { label: 'Open', from: 'Draft', to: 'Open' },
+        { label: 'Close', from: 'Open', to: 'Closed' },
+        { label: 'Cancel', from: 'Open', to: 'Cancelled' },
+      ],
+    };
+    const flow = {
+      kind: 'declareItemFlow',
+      schemaVersion: 'v6',
+      label: label.trim(),
+      direction: document.stock,
+      recordType: entity,
+      lines: stock.lines,
+      item: stock.item,
+      quantity: stock.quantity,
+      settled: { kind: 'none' },
+      states: [entity.replace(':entity.', ':state.') + '_open'],
+    };
+    return { ...change, patches: [...change.patches, lifecycle, flow] };
+  }
   return { ...change, patches: [...change.patches, stock] };
 }
 
@@ -309,7 +343,7 @@ export function matchesLinkedDocument(
   const parsed = parseCustomizationPatch(patch);
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return false;
-  const [header, link, lines, reference, stock] = parsed.patch.patches;
+  const [header, link, lines, reference, stock, flow] = parsed.patch.patches;
   if (
     header?.kind !== 'addRecordType' ||
     link?.kind !== 'addLink' ||
@@ -341,9 +375,11 @@ export function matchesLinkedDocument(
       columns,
       ...(stock && {
         stock:
-          stock.kind === 'declareLineStock' && stock.costing === 'withCost'
-            ? ('withCost' as const)
-            : (true as const),
+          stock.kind === 'declareLifecycle' && flow?.kind === 'declareItemFlow'
+            ? flow.direction
+            : stock.kind === 'declareLineStock' && stock.costing === 'withCost'
+              ? ('withCost' as const)
+              : (true as const),
       }),
       ...(reference && {
         reference: { label: reference.label, target: reference.target },

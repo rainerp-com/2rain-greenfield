@@ -4295,3 +4295,113 @@ test('LIST-FILTERS-1: a standard view bound to a link lifts the reader floor lik
   );
   assert.ok(LIST_FILTER_SURFACE_READER > 0);
 });
+test('signed-in line plans compile together and count only open supply and demand', async () => {
+  const { itemFlowsOf } =
+    await import('../../packages/canonical-model/src/item-flow.js');
+  const names = [
+    ['supply', 'Inbound requests', 'Material', 'Expected units'],
+    ['demand', 'Outbound requests', 'Product', 'Requested units'],
+  ] as const;
+  const chain: CustomizationPatch[] = [];
+  let base = authored;
+  for (const [direction, label, item, quantity] of names) {
+    const input = {
+      linesLabel: 'Entries',
+      valueLabel: quantity,
+      reference: { label: item, target: 'northstar.app:entity.item' },
+      stock: direction,
+    };
+    const draft = draftLinkedDocument(
+      base,
+      'northstar.app:entity.location',
+      label,
+      'number',
+      input,
+    );
+    assert.ok(draft, 'no proposal for ' + direction);
+    const saved = preparePatchForRecording(patch(draft));
+    assert.ok(saved.kind === 'changeSet');
+    assert.ok(
+      matchesLinkedDocument(base, saved),
+      'a stock plan could not be replayed',
+    );
+    const [header, link, lines, ref, lifecycle, flow] = saved.patches;
+    assert.ok(
+      lifecycle?.kind === 'declareLifecycle' &&
+        flow?.kind === 'declareItemFlow',
+    );
+    assert.equal(saved.patches.length, 6, 'a stock plan must not take stock');
+    assert.equal(flow.direction, direction, 'supply and demand were swapped');
+    const local =
+      direction === 'supply'
+        ? 'custom_inbound_requests'
+        : 'custom_outbound_requests';
+    const line = local + '_lines';
+    const open = 'northstar.app:state.' + local + '_open';
+    assert.deepEqual(
+      flow.states,
+      [open],
+      'a stock plan counted the wrong state',
+    );
+    assert.equal(
+      flow.quantity,
+      'northstar.app:field.' +
+        line +
+        '_' +
+        (direction === 'supply' ? 'expected_units' : 'requested_units'),
+      'a stock plan did not use the named quantity',
+    );
+    assert.equal(
+      flow.item,
+      'northstar.app:relation.' + line + '_' + item.toLowerCase(),
+    );
+    for (const changed of [
+      { states: ['northstar.app:state.' + local + '_draft'] },
+      { quantity: 'northstar.app:field.' + line + '_line_number' },
+      { settled: { kind: 'field', field: flow.quantity } },
+    ])
+      assert.equal(
+        matchesLinkedDocument(base, {
+          ...saved,
+          patches: [
+            header,
+            link,
+            lines,
+            ref,
+            lifecycle,
+            { ...flow, ...changed },
+          ],
+        }),
+        false,
+        'a changed stock plan reached staff review',
+      );
+    const applied = applyCustomizationPatches(base, [saved], undefined, true);
+    assert.equal(
+      applied.status,
+      'applied',
+      JSON.stringify(applied.status === 'applied' ? null : applied),
+    );
+    const observed = itemFlowsOf(applied.authored).find(
+      (f) => f.direction === direction,
+    );
+    assert.equal(observed?.itemRelationId, flow.item);
+    assert.equal(observed?.quantityFieldId, flow.quantity);
+    assert.deepEqual(observed?.states, [open]);
+    base = applied.authored as typeof authored;
+    chain.push(saved);
+  }
+  assert.equal(
+    itemFlowsOf(base).length,
+    2,
+    'adding the other direction replaced the first flow',
+  );
+  const release = await compileInSandbox(sandboxRequest(chain));
+  assert.equal(
+    release.status,
+    'compiled',
+    JSON.stringify(release.status === 'compiled' ? null : release).slice(
+      0,
+      1300,
+    ),
+  );
+});

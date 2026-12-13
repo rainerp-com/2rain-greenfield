@@ -247,9 +247,10 @@ export type SurfaceDataRenderState =
       readonly fieldPreview?: {
         readonly stockAvailable?: true;
         readonly stockCostAvailable?: true;
+        readonly plans?: readonly ('supply' | 'demand')[];
         readonly referenceChoices?: readonly StaffLineReference[];
         readonly document?: {
-          readonly stock?: true | 'withCost';
+          readonly stock?: true | 'withCost' | 'supply' | 'demand';
           readonly reference?: StaffLineReference;
           readonly linesLabel: string;
           readonly valueLabel: string;
@@ -1914,6 +1915,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     referenceChoices = [],
     stockAvailable,
     stockCostAvailable,
+    plans = [],
     fieldType = 'text',
     invalid,
     offer,
@@ -1934,14 +1936,22 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       ?.label ?? '',
   );
   const stock = document?.stock;
-  const stockTerms =
-    `Each line uses <strong>${referenceName}</strong> as the item and <strong>${value}</strong> as the quantity in base units at the record’s <strong>${target}</strong>. ` +
-    'Confirm each slip to take from stock. Saving the record never moves stock automatically. ' +
-    (stock === 'withCost'
-      ? 'Review moving average cost and any uncovered quantity before confirming. The cost method is fixed after publication.'
-      : 'This changes quantities only. No journal entry is created.');
+  const planning = stock === 'supply' || stock === 'demand';
+  const stockTitle =
+    stock === 'supply'
+      ? 'Plan incoming stock'
+      : stock === 'demand'
+        ? 'Plan outgoing stock'
+        : 'Take from stock';
+  const stockTerms = planning
+    ? `Each <strong>${referenceName}</strong> line counts its full <strong>${value}</strong> in base units toward <strong>${stock === 'supply' ? 'On order' : 'Committed'}</strong> for the company while this record is Open. Draft, Closed and Cancelled records do not count. Close or cancel the record to remove its full quantity. This changes planning only. It does not reserve or move stock.`
+    : `Each line uses <strong>${referenceName}</strong> as the item and <strong>${value}</strong> as the quantity in base units at the record’s <strong>${target}</strong>. ` +
+      'Confirm each slip to take from stock. Saving the record never moves stock automatically. ' +
+      (stock === 'withCost'
+        ? 'Review moving average cost and any uncovered quantity before confirming. The cost method is fixed after publication.'
+        : 'This changes quantities only. No journal entry is created.');
   const stockSummary = stock
-    ? `<p><strong>Take from stock.</strong> ${stockTerms}</p>`
+    ? `<p><strong>${stockTitle}.</strong> ${stockTerms}</p>`
     : '';
   const requiredFields = columns
     .filter((column) => column.label.trim())
@@ -1988,7 +1998,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             )
             .join('') +
           '</dl>' +
-          (stock ? `<h3>Take from stock</h3><p>${stockTerms}</p>` : '') +
+          (stock ? `<h3>${stockTitle}</h3><p>${stockTerms}</p>` : '') +
           '</section>'
         );
       return (
@@ -2032,8 +2042,18 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         lineColumnControls(columns) +
         lineReferenceControls(referenceChoices, reference) +
         (stockAvailable && reference && !invalid
-          ? (stockCostAvailable
-              ? `<label>Take from stock <select name="previewStock"><option value="off"${!stock ? ' selected' : ''}>No stock action</option><option value="take"${stock === true ? ' selected' : ''}>Quantity only</option><option value="valued"${stock === 'withCost' ? ' selected' : ''}>Moving average cost</option></select></label>`
+          ? (stockCostAvailable || plans.length
+              ? `<label>Stock action <select name="previewStock"><option value="off"${!stock ? ' selected' : ''}>No stock action</option><option value="take"${stock === true ? ' selected' : ''}>Take stock · Quantity only</option>` +
+                (stockCostAvailable
+                  ? `<option value="valued"${stock === 'withCost' ? ' selected' : ''}>Take stock · Moving average cost</option>`
+                  : '') +
+                (plans.includes('supply')
+                  ? `<option value="supply"${stock === 'supply' ? ' selected' : ''}>Plan incoming stock · On order</option>`
+                  : '') +
+                (plans.includes('demand')
+                  ? `<option value="demand"${stock === 'demand' ? ' selected' : ''}>Plan outgoing stock · Committed</option>`
+                  : '') +
+                '</select></label>'
               : `<label><input type="checkbox" name="previewStock" value="take"${stock ? ' checked' : ''}> Take from stock</label>`) +
             (stock ? `<p>${stockTerms}</p>` : '') +
             '<p>Preview again after changing this choice.</p>'
@@ -2042,11 +2062,13 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             : '') +
         '<button type="submit">Preview record</button></form>';
       const reviewedType =
-        (stock === 'withCost'
-          ? '<input type="hidden" name="previewStock" value="valued">'
-          : stock
-            ? '<input type="hidden" name="previewStock" value="take">'
-            : '') +
+        (planning
+          ? `<input type="hidden" name="previewStock" value="${stock}">`
+          : stock === 'withCost'
+            ? '<input type="hidden" name="previewStock" value="valued">'
+            : stock
+              ? '<input type="hidden" name="previewStock" value="take">'
+              : '') +
         (document
           ? `<input type="hidden" name="previewLines" value="${lines}"><input type="hidden" name="previewValue" value="${value}">`
           : '') +

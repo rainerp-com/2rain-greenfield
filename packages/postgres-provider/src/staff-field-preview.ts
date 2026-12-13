@@ -53,7 +53,7 @@ export function staffFieldPreview(
       readonly document?: {
         readonly columns?: readonly StaffLineColumn[];
         readonly reference?: StaffLineReference;
-        readonly stock?: true | 'withCost';
+        readonly stock?: true | 'withCost' | 'supply' | 'demand';
         readonly linesLabel: string;
         readonly valueLabel: string;
       };
@@ -218,8 +218,35 @@ export function staffFieldPreview(
         reference &&
         (target.document?.stock ||
           linkedDocumentStock(applied.authored, parsed.patch));
+      // Planning changes two existing lists. Check each complete change
+      // against the release, including the lifecycle, flow limit and labels.
+      const plans =
+        stockAvailable && target.document
+          ? (['supply', 'demand'] as const).filter((direction) => {
+              if (target.document?.stock === direction) return true;
+              const candidate = parseCustomizationPatch(
+                draftLinkedDocument(
+                  authored,
+                  entity.entityId,
+                  target.label!.trim(),
+                  fieldType,
+                  { ...target.document!, stock: direction },
+                ),
+              );
+              return (
+                candidate.status === 'parsed' &&
+                applyCustomizationPatches(
+                  authored,
+                  [candidate.patch],
+                  undefined,
+                  true,
+                ).status === 'applied'
+              );
+            })
+          : [];
       const preview = {
         status: 'preview' as const,
+        ...(plans.length > 0 && { plans }),
         ...(stockAvailable && {
           stockAvailable: true as const,
           ...(hasStockCostInputs(authored) && {
