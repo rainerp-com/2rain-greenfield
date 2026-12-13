@@ -179,6 +179,7 @@ export async function previewJourney(page: Page, f: PreviewFixture) {
   assert.equal(await page.getByText('Dock instructions').count(), 0);
   // Preview a new linked document with the same signed-in account. Returning
   // to the record must not implicitly save it or publish the earlier draft.
+  await page.locator('summary[aria-label="More record actions"]').click();
   await customize.click();
   await page.getByText('New record with lines', { exact: true }).click();
   const recordName = page.getByLabel('Record type name', { exact: true });
@@ -210,7 +211,12 @@ export async function previewJourney(page: Page, f: PreviewFixture) {
   );
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole('link', { name: 'Back to record' }).click();
-  await customize.waitFor();
+  await page.waitForURL(
+    (url) =>
+      url.searchParams.get('surface') ===
+        'northstar.app:surface.location_detail' &&
+      url.searchParams.get('record') === f.locationId,
+  );
   assert.equal(
     (await f.pool.query('SELECT FROM platform.customization_patches')).rowCount,
     1,
