@@ -38,6 +38,8 @@ import {
   type RatePlanBindingTargets,
 } from './billing-binding-draft.js';
 import {
+  lineBillingTargets,
+  type LineBillingTarget,
   documentGenerationTargets,
   type DocumentGenerationTarget,
 } from './document-generation-draft.js';
@@ -171,6 +173,7 @@ export interface CustomizationTargets {
   /** CUSTOMIZE-FORMS-1: what a rate plan binding may name. */
   readonly ratePlanBindings?: RatePlanBindingTargets;
   /** CUSTOMIZE-FORMS-2: record types whose button may create another. */
+  readonly lineBilling?: readonly LineBillingTarget[];
   readonly documentGenerations?: readonly DocumentGenerationTarget[];
   /** CUSTOMIZE-FORMS-2: booking roles whose owner page lacks their Tasks. */
   readonly bookingSlotTasks?: readonly BookingSlotTasksTarget[];
@@ -249,6 +252,8 @@ export interface CustomizationTargets {
    * computed by the compiler's own admission rule (workflowTransitionTargets).
    */
   readonly workflowTransitionTargets?: readonly WorkflowTransitionTarget[];
+  /** FAB-GAPS-3 F2: the stages a total may count by, per record type. */
+  readonly childLifecycles?: readonly ChildLifecycleOffer[];
   /**
    * Per (fact, owner type) an engine binding declares, the values an
    * engineFactChanged trigger may name: the compiler's own admission rule
@@ -340,6 +345,37 @@ export interface CustomizationTargets {
     readonly label: string;
     readonly tenantAuthored: boolean;
   }[];
+}
+
+/**
+ * FAB-GAPS-3 F2 (amendment 7): per tenant record type with an active
+ * lifecycle, the stage labels a total's `stages` may name. CROSS-RECORD-RULES
+ * S2 reuses this catalog; it does not add its own.
+ */
+export interface ChildLifecycleOffer {
+  readonly entityId: string;
+  readonly label: string;
+  readonly stages: readonly string[];
+}
+
+function childLifecycleOffers(definition: {
+  readonly entities: readonly Json[];
+  readonly stateMachines?: readonly Json[];
+}): { childLifecycles?: readonly ChildLifecycleOffer[] } {
+  const offers = (definition.stateMachines ?? []).flatMap((machine) => {
+    const entityId = String((machine.entity as Json).targetId);
+    const entity = definition.entities.find((e) => e.entityId === entityId);
+    return machine.lifecycle !== 'retired' && entity && isTenantId(entityId)
+      ? [
+          {
+            entityId,
+            label: String(entity.label),
+            stages: (machine.states as Json[]).map((s) => String(s.label)),
+          },
+        ]
+      : [];
+  });
+  return offers.length ? { childLifecycles: offers } : {};
 }
 
 export interface DocumentTaxTarget {
@@ -1346,6 +1382,7 @@ export function customizationTargets(definition: {
     linkTargets,
     lists,
     recordTypes,
+    ...childLifecycleOffers(definition),
     ...(documentTargets.length > 0 ? { documentTargets } : {}),
     ...(documentFields.length > 0 ? { documentFields } : {}),
     ...(customerLinkTargets.length ? { customerLinkTargets } : {}),
@@ -1494,6 +1531,7 @@ function formOffers(definition: unknown): {
   linkedSteps?: readonly LinkedStepTarget[];
   lineStock?: readonly LineStockTarget[];
   ratePlanBindings?: RatePlanBindingTargets;
+  lineBilling?: readonly LineBillingTarget[];
   documentGenerations?: readonly DocumentGenerationTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
 } {
@@ -1526,6 +1564,11 @@ function formOffers(definition: unknown): {
       invoices: [],
     },
   );
+  const lineBilling = safe(
+    'line billing',
+    () => lineBillingTargets(definition),
+    [],
+  );
   const documentGenerations = safe(
     'document generation',
     () => documentGenerationTargets(definition),
@@ -1537,6 +1580,7 @@ function formOffers(definition: unknown): {
     [],
   );
   return {
+    ...(lineBilling.length ? { lineBilling } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
     ...(linkedSteps.length ? { linkedSteps } : {}),

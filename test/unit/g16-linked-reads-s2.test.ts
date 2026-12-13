@@ -36,6 +36,7 @@ import { withoutBooks } from '../helpers/application-before-stock-count-workflow
 import { progressFixture } from '../fixtures/progress-quantity.js';
 import {
   compileRental,
+  h,
   NS,
   op,
   type Authored,
@@ -251,24 +252,74 @@ test('G16-S2 amendment 4: a header total, money or restricted field is never rea
   );
 });
 
-test('G16-S2 amendment 3: a header the server writes itself (a work log) refuses the header read', () => {
-  const base = linkedReadsPatched();
-  const logged = customization.applyCustomizationPatches(base, [
-    draftWorkLog(normalizeApplicationPackage(base) as never, {
+// A work log adds entries to its own stream. A Create button, by contrast,
+// inserts the target record directly. Exercise both with the same header.
+const request = `${NS}:entity.custom_request`;
+function contractWithRequest(): Authored {
+  const result = applyMembers([
+    {
+      kind: 'addRecordType',
+      label: 'Request',
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Currency', type: 'currency', required: true },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: CONTRACT,
+      label: 'Request',
+      target: request,
+      required: false,
+    },
+  ]);
+  assert.ok(result.status === 'applied', JSON.stringify(result));
+  return result.authored as Authored;
+}
+const createContract = {
+  kind: 'declareDocumentGeneration',
+  schemaVersion: 'v6',
+  label: 'Create contract',
+  source: request,
+  target: {
+    kind: 'create',
+    entity: CONTRACT,
+    backLink: `${NS}:relation.custom_rental_contract_request`,
+    header: [
+      { from: `${NS}:field.custom_request_name`, to: h('name') },
+      { from: `${NS}:field.custom_request_currency`, to: h('currency') },
+    ],
+  },
+};
+
+test('G16-S2 amendment 3: a header inserted by document generation refuses the header read', () => {
+  const generated = applyMembers([createContract], contractWithRequest());
+  assert.ok(generated.status === 'applied', JSON.stringify(generated));
+  const member = required(times(f(QUANTITY_PER), headerPath(QUANTITY)));
+  const sentence =
+    'A stored value cannot read its header when the server writes Rental contract or its lines itself; show Quantity as a column instead.';
+  assert.equal(
+    compileRefusal(member, generated.authored as Authored),
+    sentence,
+  );
+  assert.equal(
+    applyRefusal(member, generated.authored as Authored),
+    sentence,
+    'a header the server writes directly was admitted as a header read',
+  );
+});
+
+test('G16-S2: a work log writes separate entries and preserves a stored header read', () => {
+  const placed = withRequired(contractWithRequest());
+  const logged = customization.applyCustomizationPatches(placed, [
+    draftWorkLog(normalizeApplicationPackage(placed) as never, {
       entityId: CONTRACT,
       ...SUGGESTED_WORK_LOG_CHOICES,
     }),
   ]);
   assert.ok(logged.status === 'applied', JSON.stringify(logged));
-  const member = required(times(f(QUANTITY_PER), headerPath(QUANTITY)));
-  const sentence =
-    'A stored value cannot read its header when the server writes Rental contract or its lines itself; show Quantity as a column instead.';
-  assert.equal(compileRefusal(member, logged.authored as Authored), sentence);
-  assert.equal(
-    applyRefusal(member, logged.authored as Authored),
-    sentence,
-    'a header the server writes directly was admitted as a header read',
-  );
+  assert.equal(bind(logged.authored as Authored).status, 'bound');
 });
 
 test('G16-S2 amendment 6: a role that reads the lines but not the header refuses the stored copy', () => {
@@ -701,17 +752,12 @@ test('G16-S2 fix round 2: a total of the value on any record but its header, ove
 });
 
 test('G16-S2 fix round 6: a later change that breaks a bound header read is refused at save', () => {
-  const placed = withRequired();
-  const logged = customization.applyCustomizationPatches(placed, [
-    draftWorkLog(normalizeApplicationPackage(placed) as never, {
-      entityId: CONTRACT,
-      ...SUGGESTED_WORK_LOG_CHOICES,
-    }),
-  ]);
+  const placed = withRequired(contractWithRequest());
+  const generated = applyMembers([createContract], placed);
   assert.deepEqual(
-    logged.status === 'refused' ? logged.message : logged.status,
+    generated.status === 'refused' ? generated.message : generated.status,
     'A stored value cannot read its header when the server writes Rental contract or its lines itself; show Quantity as a column instead.',
-    'a work log on a header its lines read was accepted at save',
+    'a generator writing a header its lines read was accepted at save',
   );
   // A change that keeps the read bound is accepted.
   assert.equal(
@@ -775,18 +821,14 @@ test('G16-S2 fix round 2, item 1: the save re-check binds once per save, whateve
 });
 
 test('G16-S2 fix round 2, item 1: a change set is judged whole; a set that breaks a bound read is refused as the last change', () => {
-  const placed = withRequired();
-  const logged = draftWorkLog(normalizeApplicationPackage(placed) as never, {
-    entityId: CONTRACT,
-    ...SUGGESTED_WORK_LOG_CHOICES,
-  });
+  const placed = withRequired(contractWithRequest());
   const result = customization.applyCustomizationPatches(placed, [
     customization.CustomizationPatchSchema.parse({
       kind: 'addField',
       entity: CONTRACT,
       field: { label: 'Notes', type: 'text' },
     }),
-    logged,
+    customization.CustomizationPatchSchema.parse(createContract),
   ]);
   assert.deepEqual(
     result.status === 'refused'
@@ -796,7 +838,7 @@ test('G16-S2 fix round 2, item 1: a change set is judged whole; a set that break
       1,
       'A stored value cannot read its header when the server writes Rental contract or its lines itself; show Quantity as a column instead.',
     ],
-    'a work log saved after another change was accepted',
+    'a generator writing the header after another change was accepted',
   );
 });
 

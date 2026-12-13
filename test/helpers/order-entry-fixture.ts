@@ -2336,5 +2336,8 @@ if (process.argv.includes('--serve')) {
     ),
     undefined,
     process.argv.includes('--approvals'),
+    process.argv.includes('--lineage-install')
+      ? LINEAGE_INSTALL_VOLUME
+      : undefined,
   );
 }

@@ -349,36 +349,10 @@ test(
   },
 );
 
-// Harness limit, not a product budget. Each fresh tenant applies every
-// immutable application transition in the recorded lineage but verifies only
-// the serving release, recording each non-serving release explicitly. The
-// unchanged 256 MiB harness moved from >300s/capacity exhaustion to 54.6s and
-// a 50.30 MiB peak when that lineage held five application entries.
-//
-// Both figures are now stale and the timeout is the reason to say so. The
-// lineage holds NINE application entries, and this test drives TWO tenants,
-// both for the gateway-persistence subject.
-//
-// THE SPLIT PRESCRIBED BELOW HAS BEEN TAKEN, by `LANG-ADOPT-v5`, and it took
-// two rounds because the first was measured standalone and the bound is
-// in-matrix. Adoption made the artifact's head source-changing rather than a
-// profile sibling, which swapped which ADR-0047 §6 rollback direction could
-// borrow the real head and which needed a served tenant of its own. Round one
-// moved the source-changing direction out and left three tenants here: 251.1s
-// standalone, 1.19x margin, and then a TIMEOUT at 300s in the matrix. Round two
-// moved the profile-only direction out as well. Both now live in the two
-// "ADR-0047 §6" rollback-edge tests, one per direction since RETURNS, and this
-// test is back to the two tenants it had before adoption.
-//
-// THE LESSON IS THE UNIT, not the number: a standalone measurement is not
-// evidence about this bound. The prior in-matrix figure was 210.9s at a8c9d07
-// against 117.6s standalone — a 1.79x load factor — and 251.1s standalone
-// against that factor was never going to fit. Quote the in-matrix figure or
-// quote nothing; that is also how the 54.6s figure above went stale.
-//
-// If this reds on timing again, split again. It is NOT to raise the bound:
-// that widens what starvation is permitted to look like, which is the standing
-// prohibition this repository carries.
+// Keep the two real tenants together for the isolation proof. In CI run
+// 49044852747 all eleven subtests passed, then approval verification pushed
+// the parent over 300s. Give the independent approval proof its own install
+// below. Keep each limit unchanged and measure both in the full matrix.
 test(
   'composed product activates through the kernel and persists tenant-scoped gateway data',
   { timeout: 300_000 },
@@ -593,12 +567,6 @@ test(
                 compiledApplication,
               ),
           );
-          await assertApprovalEnforcementAndApprovedActivation(
-            tenantA,
-            compiledApplication,
-            connection,
-            pool,
-          );
           await assertExactSwapTriggerEnabled(pool);
         } finally {
           await Promise.all([
@@ -607,12 +575,39 @@ test(
           ]);
         }
       },
-      // Two tenants install the whole lineage and a third verification runs a
-      // candidate, each keeping its release artifacts and write-ahead log. At
-      // lineage entry 4 (DOCUMENT-POSTING's, about 7 MB more per install) the
-      // candidate verification filled the default 256 MB volume (TRAIN-AA
-      // 46174161414; locally the server went into crash recovery on that
-      // tmpfs with no OOM kill), so this parent runs on the lineage preset.
+      // Both tenants retain the entire lineage and write-ahead log.
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);
+
+test(
+  'composed release activation refuses a revoked approver and swaps after fresh approval',
+  { timeout: 300_000 },
+  async () => {
+    await withEphemeralPostgres(
+      'composed-release-approval',
+      async ({ connection, pool }) => {
+        const compiledApplication = JSON.parse(
+          await readFile(compiledArtifactPath, 'utf8'),
+        ) as unknown;
+        const tenant = await createRuntime(
+          compiledApplication,
+          connectionUrl(connection),
+          'composed-tenant-a',
+        );
+        try {
+          await assertApprovalEnforcementAndApprovedActivation(
+            tenant,
+            compiledApplication,
+            connection,
+            pool,
+          );
+          await assertExactSwapTriggerEnabled(pool);
+        } finally {
+          await tenant.close();
+        }
+      },
       LINEAGE_INSTALL_VOLUME,
     );
   },

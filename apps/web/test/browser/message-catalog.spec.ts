@@ -875,6 +875,10 @@ const REAL_PATH_DRIVERS: Readonly<
 const DECLARED_NO_REAL_PATH_DRIVER: Readonly<
   Partial<Record<SurfaceMessageCode, string>>
 > = {
+  FIELD_PREVIEW_INVALID:
+    'Requires a staff session, an author grant and a conflicting field name on the composed record. The catalog shell has no staff gateway.',
+  FIELD_PREVIEW_STALE:
+    'Requires a second staff request against a changed record revision or generation. The catalog shell serves a fixed view without the preview gateway.',
   CARD_DEBT_CHANGED:
     'test/postgres/hosted-card-collection.test.ts submits Collect with a stale invoice revision and checks the rendered code and refresh instruction.',
   CARD_COLLECTION_PENDING:

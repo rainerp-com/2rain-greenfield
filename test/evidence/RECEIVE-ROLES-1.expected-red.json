@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "RECEIVE-ROLES-1",
+  "entries": [
+    {
+      "name": "receive-roles-released-order",
+      "claim": "The release relation endpoint wins even when a supplied-name order still exists.",
+      "file": "packages/postgres-provider/src/goods-receipt.ts",
+      "original": "order: entity(source.targetEntityId),",
+      "replacement": "order: entity(roles ? source.targetEntityId : ns + ':entity.purchase_order'),",
+      "test": {
+        "files": ["test/unit/purchasing-definition.test.ts"],
+        "namePattern": "RECEIVE-ROLES-1"
+      },
+      "kills": [
+        {
+          "file": "test/unit/purchasing-definition.test.ts",
+          "name": "RECEIVE-ROLES-1 exact links select renamed records beside the supplied ones",
+          "expected": "a supplied order name shadowed the released relation"
+        }
+      ]
+    },
+    {
+      "name": "receive-roles-same-line",
+      "claim": "A line cannot consume a line from another order graph.",
+      "file": "packages/postgres-provider/src/goods-receipt.ts",
+      "original": "ordered.targetEntityId !== parent.sourceEntityId ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/purchasing-definition.test.ts"],
+        "namePattern": "RECEIVE-ROLES-1"
+      },
+      "kills": [
+        {
+          "file": "test/unit/purchasing-definition.test.ts",
+          "name": "RECEIVE-ROLES-1 refuses to cross order lines between receiving instances",
+          "expected": "accepted a different order line in the receiving chain"
+        }
+      ]
+    },
+    {
+      "name": "receive-roles-child-owner",
+      "claim": "A receipt line must be owned by its chosen header.",
+      "file": "packages/postgres-provider/src/goods-receipt.ts",
+      "original": "r.ownership !== ownership ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/purchasing-definition.test.ts"],
+        "namePattern": "RECEIVE-ROLES-1"
+      },
+      "kills": [
+        {
+          "file": "test/unit/purchasing-definition.test.ts",
+          "name": "RECEIVE-ROLES-1 invalid declarations never fall back to supplied storage",
+          "expected": "accepted a receipt line without a parent-scoped owner"
+        }
+      ]
+    },
+    {
+      "name": "receive-roles-company",
+      "claim": "A tenant-shared total cannot be credited as company-specific receipt progress.",
+      "file": "packages/postgres-provider/src/goods-receipt.ts",
+      "original": "!found?.legalEntity ||",
+      "replacement": "!found ||",
+      "test": {
+        "files": ["test/unit/purchasing-definition.test.ts"],
+        "namePattern": "RECEIVE-ROLES-1"
+      },
+      "kills": [
+        {
+          "file": "test/unit/purchasing-definition.test.ts",
+          "name": "RECEIVE-ROLES-1 requires company ownership on every receipt role",
+          "expected": "accepted tenant-wide received quantities"
+        }
+      ]
+    }
+  ]
+}

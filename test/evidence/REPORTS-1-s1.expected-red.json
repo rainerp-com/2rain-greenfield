@@ -23,7 +23,7 @@
     {
       "name": "reports-company-index-shared",
       "claim": "Tenant-shared types reject the company index declaration.",
-      "file": "packages/customization/src/patch.ts",
+      "file": "packages/canonical-model/src/record-members.ts",
       "original": "if (patch.companyAccessIndex && patch.companyOwnership !== 'entityOwned')",
       "replacement": "if (false)",
       "test": {

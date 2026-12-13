@@ -19,6 +19,7 @@ import {
 } from '../../canonical-model/src/booking.js';
 import type { CalendarCoverage } from './calendar-window.js';
 import {
+  isTimeEntryRollup,
   parseCompiledDerivedTotals,
   parseCompiledRollups,
   rollupChildFieldIds,
@@ -1610,6 +1611,7 @@ export class SemanticQueryGateway {
                 }
               : null,
             this.policyNarrowing !== undefined && this.policyNarrowing !== null,
+            legalEntityReadScope?.legalEntityIds,
             this.observePredicateReceipt,
           )
         : undefined;
@@ -2083,15 +2085,60 @@ async function authorizeRollups(
     readonly parameterId: string;
   } | null,
   narrowed: boolean,
+  companies: readonly string[] | undefined,
   observePredicateReceipt:
     ((receipt: PredicateKernelReceipt) => void) | undefined,
 ): Promise<AuthorizedRollups | undefined> {
   if (!definition.rollups?.length) return undefined;
   const authorized: string[] = [];
   const withheld: string[] = [];
+  // Clocked time uses a registered get. Check each company against the
+  // principal's grants and the workflow approver's original and live grants.
+  const mayReadTime = async (total: CompiledRollup) => {
+    const time = registeredQueryFromPinnedView(view, total.lineQueryId);
+    if (
+      !companies?.length ||
+      !time?.legalEntityScope ||
+      time.lifecycle !== 'active' ||
+      time.queryType !== 'get' ||
+      time.readModel?.capability.targetId !== TIME_ENTRIES_READ_CAPABILITY ||
+      time.sourceEntityId !== total.lineEntityId ||
+      time.permissionId !== total.timePermissionId
+    )
+      return false;
+    for (const company of companies) {
+      const decision = await authorizeCurrentPolicy(
+        currentPolicy,
+        view,
+        time.permissionId,
+        {
+          kind: 'registeredSemanticDependentReadPolicyInput',
+          queryId: time.queryId,
+          requestId: view.requestId,
+          schemaVersion: QUERY_POLICY_INPUT_VERSION,
+          arguments: {
+            legalEntityId: company,
+            [time.legalEntityScope.operand.parameterId]: company,
+          },
+        },
+      );
+      if (
+        decision.decision !== 'ALLOW' ||
+        decision.policyVersion !== view.entryPolicyVersion
+      )
+        return false;
+    }
+    return true;
+  };
   for (const rollup of definition.rollups) {
     if (narrowed) {
       withheld.push(rollup.fieldId);
+      continue;
+    }
+    if (isTimeEntryRollup(rollup)) {
+      ((await mayReadTime(rollup)) ? authorized : withheld).push(
+        rollup.fieldId,
+      );
       continue;
     }
     const read = await authorizeDependentRead(
@@ -2118,7 +2165,9 @@ async function authorizeRollups(
     // ROLLUPS-S1: a total of totals also reads the inner total's own
     // children; withheld unless that list is readable too, never partial.
     const inner = rollup.aggregandTotal;
-    if (allowed && inner) {
+    if (allowed && inner && isTimeEntryRollup(inner)) {
+      allowed = await mayReadTime(inner);
+    } else if (allowed && inner) {
       const innerRead = await authorizeDependentRead(
         currentPolicy,
         view,

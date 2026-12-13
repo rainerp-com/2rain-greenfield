@@ -1,5 +1,15 @@
 # LOGISTICS-CUSTOMIZE-GAPS · a trucking / delivery / freight company built only through Customize
 
+## December 12 integration update
+
+Trip shipment weights, piece weights and stop counts now compile in isolation (L25b, L40, L40b and L40c).
+Keeping shipment or piece weights while adding the shipment rate plan with invoice drafting (L13)
+still reaches the server-writer restriction. The isolated successes do not prove the combination.
+L42c requires a mandatory currency that cannot change after creation. L52b still fails across
+different company ownership scopes.
+
+The December 10 findings below describe the earlier build.
+
 Gap discovery, 2026-12-10, from `origin/main` `1875077fb`. Owner rule: close each gap with a **generic** Customize block that fabrication, rental + repair, distribution, logistics and handyman businesses all reuse, never a one-off. **No product code changed.** The record is `test/unit/logistics-discovery.test.ts` (85 cases, all pass, about 35 s). Method copied from `RENTAL-CUSTOMIZE-GAPS.md` and `FAB-PROJECT-GAPS.md`: every step an owner would take runs through the real parser (`parseCustomizationPatch`) and the real apply path (`applyCustomizationPatches`, publish-time link check on); a step marked `compile` also runs the real compiler. A refused step is asserted with its **exact current text**, so the packet that closes a gap flips one assertion there and one row here. **Rule used: a step that only works by hand-typed JSON is NOT closed** (no Customize screen form and no drafter entry means the owner cannot do it).
 
 How the compile runs, and its limit: the isolated worker is the only code allowed to declare the sandbox attestation and it is at its 90 s limit, so this test compiles **in process** (same normalise and `compileApplicationRelease` as the worker) on the applied package relabelled `firstParty` to skip only the attestation gate. Cross-check done once: the two refused total probes (L40b, L40c) were also run through the isolated worker and gave the same refusal text (about 75 s each). Ledger, money and booking rules are unchanged by the relabel.
