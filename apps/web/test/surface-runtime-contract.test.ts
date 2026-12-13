@@ -4183,7 +4183,8 @@ test('a saved or reused field offers a separate review form only when a token is
   const { builder } = fieldPreviewPair(surfaces, record)!;
   const label = 'Reference & note';
   const base = 'a'.repeat(64);
-  const token = '4642f787-4d38-4a38-bb75-bb2325d7128d.' + 'b'.repeat(64);
+  const patchId = '00000000-0000-4000-8000-000000000001';
+  const token = patchId + '.' + 'b'.repeat(64);
   await demoEntry().run({}, (view) => {
     function render(
       slot: string,
