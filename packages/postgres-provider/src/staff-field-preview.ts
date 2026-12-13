@@ -1,6 +1,7 @@
 import {
   isStaffFieldType,
   type StaffFieldType,
+  type StaffLineColumn,
 } from '../../canonical-model/src/record-members.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { PostgresCustomizationService } from './customization-service.js';
@@ -44,6 +45,7 @@ export function staffFieldPreview(
       readonly previewBase?: string;
       readonly fieldType?: StaffFieldType;
       readonly document?: {
+        readonly columns?: readonly StaffLineColumn[];
         readonly linesLabel: string;
         readonly valueLabel: string;
       };
@@ -141,6 +143,9 @@ export function staffFieldPreview(
               target.label.trim(),
               fieldType,
               {
+                ...(target.document.columns && {
+                  columns: target.document.columns,
+                }),
                 linesLabel: target.document.linesLabel.trim(),
                 valueLabel: target.document.valueLabel.trim(),
               },

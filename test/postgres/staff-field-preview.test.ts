@@ -947,9 +947,34 @@ async function publishLinkedDocument(
     previewLabel: 'Work log',
     previewLines: 'Entries',
     previewValue: 'Units',
+    previewColumn1: 'Resource',
+    previewFormat1: 'code',
+    previewColumn2: 'Measure',
+    previewFormat2: 'shortCode',
+    previewColumn3: 'Amount',
+    previewFormat3: 'exactDecimal',
     previewType: 'number',
   });
   const before = await snapshot(f);
+  for (const [key, value] of [
+    ['previewFormat1', 'number'],
+    ['previewColumn4', 'Extra'],
+  ] as const) {
+    const invalid = new URLSearchParams(form);
+    invalid.set(key, value);
+    assert.equal(
+      (await visit(builder, invalid)).status,
+      400,
+      'unoffered line option reached the Builder',
+    );
+  }
+  const incomplete = new URLSearchParams(form);
+  incomplete.delete('previewFormat2');
+  assert.equal(
+    (await visit(builder, incomplete)).status,
+    400,
+    'accepted an unpaired column',
+  );
   const preview = await visit(builder, form);
   assert.equal(preview.status, 200, 'linked document preview failed');
   form.set('previewSave', field(preview.html, 'previewSave'));
@@ -962,6 +987,13 @@ async function publishLinkedDocument(
   );
   assert.deepEqual(await snapshot(f), before, 'preview changed stored data');
 
+  const reformatted = new URLSearchParams(form);
+  reformatted.set('previewFormat1', 'shortCode');
+  assert.equal(
+    (await visit(builder, reformatted)).status,
+    409,
+    'save accepted a changed line format',
+  );
   const saved = await visit(builder, form);
   assert.equal(saved.status, 200, 'linked document save failed');
   const token = field(saved.html, 'previewReview');
@@ -993,6 +1025,20 @@ async function publishLinkedDocument(
         fields: [
           { label: 'Description', type: 'text', required: true },
           { label: 'Units', type: 'number' },
+          {
+            label: 'Resource',
+            type: 'code',
+            maximumLength: 80,
+            required: true,
+          },
+          { label: 'Measure', type: 'code', maximumLength: 32, required: true },
+          {
+            label: 'Amount',
+            type: 'exactDecimal',
+            precision: 38,
+            scale: 18,
+            required: true,
+          },
         ],
       },
     ],
@@ -1028,6 +1074,14 @@ async function publishLinkedDocument(
   );
   assert.deepEqual(await snapshot(f), savedOnly, 'refused review wrote rows');
 
+  const reordered = new URLSearchParams(form);
+  reordered.set('previewColumn1', 'Measure');
+  reordered.set('previewColumn2', 'Resource');
+  assert.equal(
+    (await visit(builder, reordered)).status,
+    409,
+    'review accepted different line labels',
+  );
   const sent = await visit(builder, form);
   assert.equal(sent.status, 200, 'linked document submission failed');
   assert.match(sent.html, /Sent for review/u);
@@ -1128,6 +1182,30 @@ async function publishLinkedDocument(
       ).length,
       1,
       'required relation missing from live document',
+    );
+  }
+  for (const [label, format] of [
+    ['Resource', { kind: 'textFieldType', maximumLength: 80 }],
+    ['Measure', { kind: 'textFieldType', maximumLength: 32 }],
+    [
+      'Amount',
+      {
+        kind: 'exactDecimalFieldType',
+        precision: 38,
+        scale: 18,
+        representation: 'canonicalString',
+      },
+    ],
+  ] as const) {
+    const fields = model.fields.filter(
+      (field) => field.entity.targetId === lines && field.label === label,
+    );
+    assert.equal(fields.length, 1, 'missing live line column ' + label);
+    assert.equal(fields[0]?.presence, 'required');
+    assert.deepEqual(
+      fields[0]?.fieldType,
+      { ...format, schemaVersion: 'v6' },
+      'wrong live format for ' + label,
     );
   }
   const units = model.fields.filter(

@@ -53,6 +53,21 @@ export function isStaffFieldType(value: unknown): value is StaffFieldType {
   return STAFF_FIELD_TYPES.some((type) => type === value);
 }
 
+export const STAFF_LINE_FORMATS = [
+  'shortCode',
+  'code',
+  'exactDecimal',
+] as const;
+export interface StaffLineColumn {
+  readonly label: string;
+  readonly format: (typeof STAFF_LINE_FORMATS)[number];
+}
+export function isStaffLineFormat(
+  value: unknown,
+): value is StaffLineColumn['format'] {
+  return STAFF_LINE_FORMATS.some((format) => format === value);
+}
+
 /** The currencies a stored money field accepts (the REPORTS-1 binding). */
 export const STORED_MONEY_CURRENCIES = STORED_CURRENCY_CODES;
 /** A fixed currency has a registered minor unit, which is the field's scale. */

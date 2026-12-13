@@ -6,6 +6,9 @@ import {
 import {
   isStaffFieldType,
   type StaffFieldType,
+  isStaffLineFormat,
+  STAFF_LINE_FORMATS,
+  type StaffLineColumn,
 } from '../../canonical-model/src/record-members.js';
 import { recordTypeEntityId, tierBoundary } from './apply/shared.js';
 import { parseCustomizationPatch } from './patch.js';
@@ -53,13 +56,29 @@ function hasBuilder(
   });
 }
 
+// Only these three scalar formats are exposed by the signed-in editor.
+// The saved definition uses the ordinary line-field schema.
+const lineFormats = {
+  shortCode: { type: 'code', maximumLength: 32 },
+  code: { type: 'code', maximumLength: 80 },
+  exactDecimal: { type: 'exactDecimal', precision: 38, scale: 18 },
+} as const satisfies Record<StaffLineColumn['format'], object>;
+
+function requiredColumn({ label, format }: StaffLineColumn) {
+  return { label: label.trim(), ...lineFormats[format], required: true };
+}
+
 /** Build the entire change from owner-facing choices. No ids come from form fields. */
 export function draftLinkedDocument(
   authored: unknown,
   target: string,
   label: string,
   fieldType: StaffFieldType,
-  document: { readonly linesLabel: string; readonly valueLabel: string },
+  document: {
+    readonly linesLabel: string;
+    readonly valueLabel: string;
+    readonly columns?: readonly StaffLineColumn[];
+  },
 ): unknown {
   const base = authored as V6AuthoredApplicationPackage | null;
   if (
@@ -69,6 +88,17 @@ export function draftLinkedDocument(
     !hasBuilder(base, target)
   )
     return null;
+  const columns = document.columns === undefined ? [] : document.columns;
+  if (!Array.isArray(columns) || columns.length > 3) return null;
+  for (const column of columns) {
+    if (
+      !column ||
+      typeof column.label !== 'string' ||
+      !isStaffLineFormat(column.format) ||
+      Object.keys(column).some((key) => key !== 'label' && key !== 'format')
+    )
+      return null;
+  }
   const parent = base.entities.find((entity) => entity?.entityId === target);
   if (!parent?.label || (parent.lifecycle ?? 'active') !== 'active')
     return null;
@@ -97,6 +127,7 @@ export function draftLinkedDocument(
         fields: [
           { label: 'Description', type: 'text', required: true },
           { label: document.valueLabel.trim(), type: fieldType },
+          ...columns.map(requiredColumn),
         ],
       },
     ],
@@ -121,6 +152,17 @@ export function matchesLinkedDocument(
     return false;
   const value = lines.fields[1];
   if (!value || !isStaffFieldType(value.type)) return false;
+  const columns: StaffLineColumn[] = [];
+  for (const field of lines.fields.slice(2)) {
+    const format = STAFF_LINE_FORMATS.find((candidate) =>
+      isDeepStrictEqual(
+        field,
+        requiredColumn({ label: field.label, format: candidate }),
+      ),
+    );
+    if (!format) return false;
+    columns.push({ label: field.label, format });
+  }
   const expected = draftLinkedDocument(
     authored,
     link.target,
@@ -129,6 +171,7 @@ export function matchesLinkedDocument(
     {
       linesLabel: lines.label,
       valueLabel: value.label,
+      columns,
     },
   );
   return expected !== null && isDeepStrictEqual(expected, patch);

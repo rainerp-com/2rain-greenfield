@@ -1,4 +1,7 @@
-import type { StaffFieldType } from '../../../packages/canonical-model/src/record-members.js';
+import type {
+  StaffFieldType,
+  StaffLineColumn,
+} from '../../../packages/canonical-model/src/record-members.js';
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
 import type { TimeClockPageGateway } from './time-clock.js';
 import type { ViewerPageGateway } from './work-log.js';
@@ -314,6 +317,7 @@ type FieldDraftOutcome =
   | { readonly status: 'saved' | 'reused'; readonly reviewToken: string };
 type FieldReviewOutcome = 'submitted' | 'stale' | 'refused';
 type DocumentLabels = {
+  readonly columns?: readonly StaffLineColumn[];
   readonly linesLabel: string;
   readonly valueLabel: string;
 };
@@ -1791,11 +1795,18 @@ async function renderSurfaceRuntimeWithDataInContext(
         });
         if (result && result.status !== 'eligible') {
           const fieldType = reads.preview?.fieldType ?? 'text';
+          const columns = reads.preview?.document?.columns ?? [];
           // An older preview gateway only understands text. Never offer to
           // save a different type from the one it actually previewed.
           if (
             result.status === 'preview' &&
             ((result.fieldType ?? 'text') !== fieldType ||
+              (result.document?.columns?.length ?? 0) !== columns.length ||
+              columns.some(
+                (column, index) =>
+                  column.label !== result.document?.columns?.[index]?.label ||
+                  column.format !== result.document?.columns?.[index]?.format,
+              ) ||
               result.document?.linesLabel !==
                 reads.preview?.document?.linesLabel ||
               result.document?.valueLabel !==

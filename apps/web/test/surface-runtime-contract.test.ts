@@ -4419,3 +4419,122 @@ test('the Builder shows the linked record and carries its line fields through sa
     assert.doesNotMatch(retry, /previewSave|previewReview/u);
   });
 });
+
+test('the Builder preserves required line field names and formats through review', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const initial = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+    };
+    const forms = (html: string) =>
+      html.match(/<form method="post">.*?<\/form>/gu)!;
+    const [field, document] = forms(render('properties', initial));
+    assert.doesNotMatch(field!, /previewColumn|previewFormat/u);
+    assert.match(
+      document!,
+      /<details class="draft-more"><summary>Required fields on each line<\/summary>/u,
+    );
+    for (const slot of [1, 2, 3]) {
+      assert.ok(
+        document!.includes(
+          `name="previewColumn${slot}" maxlength="80" value=""`,
+        ),
+      );
+      assert.ok(document!.includes(`<select name="previewFormat${slot}">`));
+    }
+    assert.doesNotMatch(document!, /previewColumn4|previewFormat4/u);
+    const columns = [
+      { label: 'Part "A"', format: 'code' },
+      { label: 'Unit & type', format: 'shortCode' },
+      { label: 'Total <net>', format: 'exactDecimal' },
+    ] as const;
+    const change = {
+      ...initial,
+      label: 'Order',
+      document: { linesLabel: 'Items', valueLabel: 'Note', columns },
+    };
+    const offer = { label: change.label, token: 'b'.repeat(64) };
+    const selection = render('selection', change);
+    const diff = render('publishDiff', change);
+    const names = [
+      'Part &quot;A&quot;',
+      'Unit &amp; type',
+      'Total &lt;net&gt;',
+    ];
+    const descriptions = [
+      'Case-sensitive code (up to 80 characters)',
+      'Case-sensitive code (up to 32 characters)',
+      'Exact decimal (38 digits, 18 decimal places)',
+    ];
+    for (const [index, name] of names.entries()) {
+      const description = descriptions[index]!;
+      assert.ok(
+        selection.includes(
+          `<dt>${name}</dt><dd>Required ${description.toLowerCase()}</dd>`,
+        ),
+        'wrong required field in selection',
+      );
+      assert.ok(
+        diff.includes(`<strong>${name}</strong> — ${description}`),
+        'wrong required field in diff',
+      );
+    }
+    for (const action of ['previewSave', 'previewReview']) {
+      const [edit, submit] = forms(
+        render(
+          'properties',
+          action === 'previewSave'
+            ? { ...change, offer }
+            : { ...change, reviewOffer: offer, outcome: 'saved' },
+        ),
+      );
+      assert.ok(submit!.includes(`name="${action}"`));
+      assert.match(edit!, /<details class="draft-more" open>/u);
+      assert.doesNotMatch(
+        edit! + submit! + selection + diff,
+        /Part "A"|Unit & type|Total <net>/u,
+      );
+      for (const [index, column] of columns.entries()) {
+        const slot = index + 1;
+        assert.ok(
+          edit!.includes(
+            `name="previewColumn${slot}" maxlength="80" value="${names[index]}"`,
+          ),
+        );
+        const options = edit!
+          .split(`name="previewFormat${slot}">`)[1]!
+          .split('</select>')[0]!;
+        assert.ok(
+          options.includes(`value="${column.format}" selected`),
+          'lost selected line format',
+        );
+        for (const [key, value] of [
+          [`previewColumn${slot}`, names[index]],
+          [`previewFormat${slot}`, column.format],
+        ]) {
+          assert.equal(
+            submit!.split(`name="${key}"`).length,
+            2,
+            'missing or repeated ' + key,
+          );
+          assert.ok(
+            submit!.includes(`type="hidden" name="${key}" value="${value}"`),
+            'wrong ' + key + ' on ' + action,
+          );
+        }
+      }
+    }
+    const [, single] = forms(
+      render('properties', {
+        ...change,
+        offer,
+        document: { ...change.document, columns: [columns[2]] },
+      }),
+    );
+    assert.match(single!, /name="previewFormat1" value="exactDecimal"/u);
+    assert.doesNotMatch(single!, /preview(Column|Format)[23]/u);
+  });
+});

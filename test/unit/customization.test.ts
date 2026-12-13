@@ -1232,6 +1232,140 @@ test('a linked document uses a required parent link and typed editable lines', (
   assert.equal(count?.presence, 'optional');
 });
 
+test('a linked document binds its chosen required columns after storage lowering', () => {
+  const change = patch(
+    draftLinkedDocument(
+      authored,
+      'northstar.app:entity.location',
+      'Request',
+      'date',
+      {
+        linesLabel: 'Entries',
+        valueLabel: 'Due',
+        columns: [
+          { label: ' Units ', format: 'exactDecimal' },
+          { label: 'Measure', format: 'shortCode' },
+          { label: 'Resource', format: 'code' },
+        ],
+      },
+    ),
+  );
+  assert.ok(matchesLinkedDocument(authored, preparePatchForRecording(change)));
+  assert.ok(change.kind === 'changeSet');
+  const lines = change.patches[2];
+  assert.ok(lines?.kind === 'addLineTable');
+  assert.deepEqual(
+    lines.fields.map((f) => f.label),
+    ['Description', 'Due', 'Units', 'Measure', 'Resource'],
+    'required columns lost their order or label',
+  );
+  const applied = applyCustomizationPatches(
+    authored,
+    [change],
+    undefined,
+    true,
+  );
+  assert.equal(applied.status, 'applied');
+  const storage = lowerStorageTargetV1(
+    normalizeApplicationPackage(applied.authored),
+  );
+  const line = storage.entities.find(
+    (e) => e.entityId === 'northstar.app:entity.custom_request_lines',
+  );
+  assert.ok(line);
+  const prefix = 'northstar.app:field.custom_request_lines_';
+  const roles = {
+    item_id: prefix + 'resource',
+    unit_id: prefix + 'measure',
+    quantity: prefix + 'units',
+  };
+  assert.ok(
+    resolveStockLineColumns(storage, line, roles),
+    'Builder columns must bind to all three stock roles',
+  );
+  assert.equal(
+    resolveStockLineColumns(storage, line, {
+      ...roles,
+      quantity: prefix + 'due',
+    }),
+    null,
+  );
+});
+
+test('a linked document refuses required columns outside the offered formats', () => {
+  const columns = [
+    { label: 'Measure', format: 'shortCode' },
+    { label: 'Amount', format: 'exactDecimal' },
+  ] as const;
+  const draft = (
+    choices: NonNullable<Parameters<typeof draftLinkedDocument>[4]['columns']>,
+  ) =>
+    draftLinkedDocument(
+      authored,
+      'northstar.app:entity.location',
+      'Request',
+      'date',
+      {
+        linesLabel: 'Entries',
+        valueLabel: 'Due',
+        columns: choices,
+      },
+    );
+  const change = patch(draft(columns));
+  assert.ok(change.kind === 'changeSet');
+  assert.ok(matchesLinkedDocument(authored, change));
+  const [header, link, lines] = change.patches;
+  assert.ok(lines?.kind === 'addLineTable');
+  const [description, value, code, amount] = lines.fields;
+  assert.ok(code?.type === 'code' && amount?.type === 'exactDecimal');
+  const accepts = (...extra: object[]) =>
+    matchesLinkedDocument(
+      authored,
+      patch({
+        ...change,
+        patches: [
+          header,
+          link,
+          { ...lines, fields: [description, value, ...extra] },
+        ],
+      }),
+    );
+  for (const field of [
+    { ...code, maximumLength: 33 },
+    { ...code, required: false },
+    { ...amount, precision: 37 },
+    { ...amount, scale: 17 },
+    { ...amount, required: false },
+    { type: 'number', label: 'Amount', required: true },
+    { type: 'code', label: 'Measure', maximumLength: 32 },
+  ]) {
+    assert.equal(
+      accepts(field),
+      false,
+      'unsupported required field admitted ' + JSON.stringify(field),
+    );
+  }
+  const extra = { label: 'Tag', format: 'code' } as const;
+  const fourth = { label: 'Account', format: 'code' } as const;
+  assert.equal(
+    draft([...columns, extra, fourth]),
+    null,
+    'Builder accepted a fourth required column',
+  );
+  assert.equal(
+    accepts(
+      code,
+      amount,
+      { ...code, label: extra.label },
+      { ...code, label: fourth.label },
+    ),
+    false,
+    'review accepted a fourth required column',
+  );
+  const altered = { ...extra, maximumLength: 40 };
+  assert.equal(draft([altered]), null, 'Builder accepted a raw field setting');
+});
+
 test('a linked document accepts only the complete change offered by the Builder', () => {
   const change = patch(
     draftLinkedDocument(
