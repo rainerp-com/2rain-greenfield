@@ -9,9 +9,7 @@
       "original": "return { ...change, patches: [...change.patches, stock] };",
       "replacement": "return change;",
       "test": {
-        "files": [
-          "test/unit/customization.test.ts"
-        ],
+        "files": ["test/unit/customization.test.ts"],
         "namePattern": "a linked document with an Item reference compiles its own stock issue and return"
       },
       "kills": [
@@ -29,9 +27,7 @@
       "original": "return expected !== null && isDeepStrictEqual(expected, patch);",
       "replacement": "return expected !== null && (stock !== undefined || isDeepStrictEqual(expected, patch));",
       "test": {
-        "files": [
-          "test/unit/customization.test.ts"
-        ],
+        "files": ["test/unit/customization.test.ts"],
         "namePattern": "a linked document with an Item reference compiles its own stock issue and return"
       },
       "kills": [
@@ -49,9 +45,7 @@
       "original": "type=\"hidden\" name=\"previewStock\" value=\"take\"",
       "replacement": "type=\"hidden\" name=\"missingStock\" value=\"take\"",
       "test": {
-        "files": [
-          "apps/web/test/surface-runtime-contract.test.ts"
-        ],
+        "files": ["apps/web/test/surface-runtime-contract.test.ts"],
         "namePattern": "the Builder offers stock only on eligible previews and preserves the explicit choice"
       },
       "kills": [
@@ -69,9 +63,7 @@
       "original": "...(target.document.stock !== undefined && {",
       "replacement": "...(false && target.document.stock !== undefined && {",
       "test": {
-        "files": [
-          "test/postgres/staff-field-preview.test.ts"
-        ],
+        "files": ["test/postgres/staff-field-preview.test.ts"],
         "namePattern": "a separate passkey reviewer approves one pending field and activation changes the signed-in record"
       },
       "kills": [
