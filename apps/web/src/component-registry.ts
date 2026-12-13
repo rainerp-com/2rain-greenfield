@@ -13,7 +13,9 @@ import type { ImportTaskState } from '../../../packages/runtime/src/record-impor
 import type { ReleasedRecordImport } from '../../../packages/canonical-model/src/schemas.js';
 import {
   STAFF_FIELD_TYPES,
+  STAFF_LINE_FORMATS,
   type StaffFieldType,
+  type StaffLineColumn,
 } from '../../../packages/canonical-model/src/record-members.js';
 import { LONG_TEXT_MAXIMUM_LENGTH } from '../../../packages/canonical-model/src/logical-field.js';
 import {
@@ -242,6 +244,11 @@ export type SurfaceDataRenderState =
       readonly records: readonly SemanticRecordDto[];
       readonly customizeHref?: string;
       readonly fieldPreview?: {
+        readonly document?: {
+          readonly linesLabel: string;
+          readonly valueLabel: string;
+          readonly columns?: readonly StaffLineColumn[];
+        };
         readonly fieldType?: StaffFieldType;
         readonly base: string;
         readonly back: string;
@@ -1841,6 +1848,33 @@ const previewTypeLabels: Record<StaffFieldType, string> = {
   yesNo: 'Yes or no',
 };
 
+const lineFormatLabels: Record<StaffLineColumn['format'], string> = {
+  shortCode: 'Case-sensitive code (up to 32 characters)',
+  code: 'Case-sensitive code (up to 80 characters)',
+  exactDecimal: 'Exact decimal (38 digits, 18 decimal places)',
+};
+
+function lineColumnControls(columns: readonly StaffLineColumn[]): string {
+  return (
+    `<details class="draft-more"${columns.length ? ' open' : ''}><summary>Required fields on each line</summary>` +
+    '<p>Name up to three fields. Leave a name blank to skip that field.</p>' +
+    [1, 2, 3]
+      .map((slot) => {
+        const column = columns[slot - 1];
+        const choices = STAFF_LINE_FORMATS.map(
+          (format) =>
+            `<option value="${format}"${column?.format === format ? ' selected' : ''}>${lineFormatLabels[format]}</option>`,
+        ).join('');
+        return (
+          `<label>Field ${slot} name<input name="previewColumn${slot}" maxlength="80" value="${escapeHtml(column?.label ?? '')}"></label>` +
+          `<label>Field ${slot} format<select name="previewFormat${slot}">${choices}</select></label>`
+        );
+      })
+      .join('') +
+    '</details>'
+  );
+}
+
 function renderFieldPreview(context: SurfaceComponentContext): string {
   const data = context.data;
   if (data?.status !== 'READY' || !data.fieldPreview || !data.records[0])
@@ -1850,6 +1884,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     base,
     entityLabel,
     label,
+    document,
     fieldType = 'text',
     invalid,
     offer,
@@ -1859,6 +1894,17 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const record = data.records[0];
   const name = escapeHtml(label ?? '');
   const typeName = previewTypeLabels[fieldType].toLowerCase();
+  const target = escapeHtml(entityLabel);
+  const lines = escapeHtml(document?.linesLabel ?? '');
+  const value = escapeHtml(document?.valueLabel ?? '');
+  const columns = document?.columns ?? [];
+  const requiredFields = columns
+    .filter((column) => column.label.trim())
+    .map(({ label, format }) => ({
+      name: escapeHtml(label),
+      format,
+      description: lineFormatLabels[format],
+    }));
   switch (context.slot.slot) {
     case 'modeSwitch':
       return (
@@ -1878,6 +1924,23 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       }
       return '<p class="panel" role="status">Preview only. Nothing is saved or published.</p>';
     case 'selection':
+      if (document && label && !invalid)
+        return (
+          `<section class="panel"><h2>${name}</h2><dl class="record-fields">` +
+          '<div><dt>Name</dt><dd>Required text</dd></div>' +
+          `<div><dt>${target}</dt><dd>Required link</dd></div></dl>` +
+          `<h3>${lines}</h3><dl class="record-fields">` +
+          '<div><dt>Line number</dt><dd>Whole number</dd></div>' +
+          '<div><dt>Description</dt><dd>Required text</dd></div>' +
+          `<div><dt>${value}</dt><dd>Optional ${typeName}</dd></div>` +
+          requiredFields
+            .map(
+              (column) =>
+                `<div><dt>${column.name}</dt><dd>Required ${column.description.toLowerCase()}</dd></div>`,
+            )
+            .join('') +
+          '</dl></section>'
+        );
       return (
         '<section class="panel" data-data-state="exact"><h2>' +
         escapeHtml(entityLabel) +
@@ -1892,39 +1955,90 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               '</dd></div>',
           )
           .join('') +
-        '<div class="preview-field"><dt>' +
-        (name || 'New field') +
-        '</dt><dd>Optional ' +
-        typeName +
-        '</dd></div></dl></section>'
+        (document
+          ? ''
+          : `<div class="preview-field"><dt>${name || 'New field'}</dt><dd>Optional ${typeName}</dd></div>`) +
+        '</dl></section>'
       );
     case 'properties': {
       const options = STAFF_FIELD_TYPES.map(
         (type) =>
           `<option value="${type}"${type === fieldType ? ' selected' : ''}>${previewTypeLabels[type]}</option>`,
       ).join('');
-      const reviewedType = `<input type="hidden" name="previewType" value="${escapeHtml(fieldType)}">`;
+      const previewBase = `<input type="hidden" name="previewBase" value="${escapeHtml(base)}">`;
+      const fieldForm =
+        '<h2>New field</h2>' +
+        `<form method="post">${previewBase}` +
+        `<label>Field name<input name="previewLabel" maxlength="80" required value="${name}"></label>` +
+        `<label>Field type<select name="previewType">${options}</select></label>` +
+        '<button type="submit">Preview</button></form>';
+      const documentForm =
+        `<p>Create a record type for your company. Each record needs a name and a link to ${target}. Each line needs a description.</p>` +
+        `<form method="post">${previewBase}` +
+        `<label>Record type name<input name="previewLabel" maxlength="80" required value="${document ? name : ''}"></label>` +
+        `<label>Line table name<input name="previewLines" maxlength="80" required value="${lines}"></label>` +
+        `<label>Optional line field<input name="previewValue" maxlength="80" required value="${value}"></label>` +
+        `<label>Line field type<select name="previewType">${options}</select></label>` +
+        lineColumnControls(columns) +
+        '<button type="submit">Preview record</button></form>';
+      const reviewedType =
+        (document
+          ? `<input type="hidden" name="previewLines" value="${lines}"><input type="hidden" name="previewValue" value="${value}">`
+          : '') +
+        requiredFields
+          .map(
+            (column, index) =>
+              `<input type="hidden" name="previewColumn${index + 1}" value="${column.name}"><input type="hidden" name="previewFormat${index + 1}" value="${column.format}">`,
+          )
+          .join('') +
+        `<input type="hidden" name="previewType" value="${escapeHtml(fieldType)}">`;
+      const summary = document
+        ? `<strong>${name}</strong> linked to ${target} with ${lines} and ${value} (${typeName})` +
+          (requiredFields.length
+            ? ' plus required fields ' +
+              requiredFields.map((column) => column.name).join(', ')
+            : '')
+        : `<strong>${name}</strong> (${typeName})`;
       return (
-        '<aside class="panel"><h2>New field</h2>' +
+        '<aside class="panel">' +
         (invalid ? diagnostic({ code: 'FIELD_PREVIEW_INVALID' }) : '') +
-        '<form method="post"><input type="hidden" name="previewBase" value="' +
-        escapeHtml(base) +
-        '"><label>Field name<input name="previewLabel" maxlength="80" required value="' +
-        name +
-        '"></label><label>Field type<select name="previewType">' +
-        options +
-        '</select></label><button type="submit">Preview</button></form>' +
+        (invalid && document
+          ? '<p>Check the record type and line table names too. Choose a new record type name and give each field a different name. Description and Line number are already in use.</p>'
+          : '') +
+        (document
+          ? '<h2>New record with lines</h2>' + documentForm
+          : fieldForm) +
+        (!document && !label
+          ? `<details class="draft-more"><summary>New record with lines</summary>${documentForm}</details>`
+          : '') +
         (offer
-          ? `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for <strong>${name}</strong> (${typeName}).</p><button type="submit">Save draft</button></form>`
+          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for ${summary}.</p><button type="submit">Save draft</button></form>`
           : '') +
         (reviewOffer && (outcome === 'saved' || outcome === 'reused')
-          ? `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review <strong>${name}</strong> (${typeName}).</p><button type="submit">Send for review</button></form>`
+          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review ${summary}.</p><button type="submit">Send for review</button></form>`
           : '') +
         '</aside>' +
-        '<p class="panel">Open Customize on a larger screen to edit the field.</p>'
+        (document
+          ? '<p class="panel">Open Customize on a larger screen to edit the record type.</p>'
+          : '<p class="panel">Open Customize on a larger screen to edit the field.</p>')
       );
     }
     case 'publishDiff':
+      if (document)
+        return label && !invalid
+          ? `<section class="panel"><h2>Proposed change</h2><p>Create ${name} with a required name and a required link to ${target}. Add the ${lines} table with a line number, required description and optional ${value} (${typeName}) on each line.</p>` +
+              (requiredFields.length
+                ? '<p>Each line also requires these fields.</p><ul>' +
+                  requiredFields
+                    .map(
+                      (column) =>
+                        `<li><strong>${column.name}</strong> — ${column.description}</li>`,
+                    )
+                    .join('') +
+                  '</ul>'
+                : '') +
+              '</section>'
+          : '';
       return label
         ? '<section class="panel"><h2>Proposed change</h2><p>Add ' +
             name +

@@ -1,6 +1,7 @@
 import {
   isStaffFieldType,
   type StaffFieldType,
+  type StaffLineColumn,
 } from '../../canonical-model/src/record-members.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { PostgresCustomizationService } from './customization-service.js';
@@ -12,6 +13,7 @@ import {
 import {
   applyCustomizationPatches,
   customizationTargets,
+  draftLinkedDocument,
   parseCustomizationPatch,
 } from '@north-star/customization';
 import {
@@ -42,6 +44,11 @@ export function staffFieldPreview(
       readonly label?: string;
       readonly previewBase?: string;
       readonly fieldType?: StaffFieldType;
+      readonly document?: {
+        readonly columns?: readonly StaffLineColumn[];
+        readonly linesLabel: string;
+        readonly valueLabel: string;
+      };
     },
   ) => {
     const context = trustedContextForRequestRuntimeView(view);
@@ -125,27 +132,40 @@ export function staffFieldPreview(
         target.fieldType === undefined ? 'text' : target.fieldType;
       if (!isStaffFieldType(fieldType))
         return { status: 'invalid' as const, entityLabel };
-      const parsed = parseCustomizationPatch({
-        kind: 'addField',
-        entity: entity.entityId,
-        field: { type: fieldType, label: target.label.trim() },
-        screens: 'record',
-      });
+      const authored = canonicalAuthoredProjection(
+        definition,
+      ) as unknown as Record<string, unknown>;
+      const parsed = parseCustomizationPatch(
+        target.document
+          ? draftLinkedDocument(
+              authored,
+              entity.entityId,
+              target.label.trim(),
+              fieldType,
+              {
+                ...(target.document.columns && {
+                  columns: target.document.columns,
+                }),
+                linesLabel: target.document.linesLabel.trim(),
+                valueLabel: target.document.valueLabel.trim(),
+              },
+            )
+          : {
+              kind: 'addField',
+              entity: entity.entityId,
+              field: { type: fieldType, label: target.label.trim() },
+              screens: 'record',
+            },
+      );
       if (
         parsed.status !== 'parsed' ||
-        applyCustomizationPatches(
-          canonicalAuthoredProjection(definition) as unknown as Record<
-            string,
-            unknown
-          >,
-          [parsed.patch],
-          undefined,
-          true,
-        ).status !== 'applied'
+        applyCustomizationPatches(authored, [parsed.patch], undefined, true)
+          .status !== 'applied'
       )
         return { status: 'invalid' as const, entityLabel };
       const preview = {
         status: 'preview' as const,
+        ...(target.document && { document: target.document }),
         fieldType,
         entityLabel,
         label: target.label.trim(),

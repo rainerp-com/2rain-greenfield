@@ -1,4 +1,8 @@
-import { isStaffFieldType } from '../../../packages/canonical-model/src/record-members.js';
+import {
+  isStaffFieldType,
+  isStaffLineFormat,
+  type StaffLineColumn,
+} from '../../../packages/canonical-model/src/record-members.js';
 import { mapCentre } from '@north-star/canonical-model';
 import {
   type MapFrameDocument,
@@ -394,6 +398,9 @@ async function handleRequest(
     (Object.hasOwn(form, 'previewBase') ||
       Object.hasOwn(form, 'previewLabel') ||
       Object.hasOwn(form, 'previewType') ||
+      lineColumnNames.some((name) => Object.hasOwn(form, name)) ||
+      Object.hasOwn(form, 'previewLines') ||
+      Object.hasOwn(form, 'previewValue') ||
       Object.hasOwn(form, 'previewSave') ||
       Object.hasOwn(form, 'previewReview'))
   ) {
@@ -401,6 +408,15 @@ async function handleRequest(
     const review = form.previewReview;
     const previewOnly = save === undefined && review === undefined;
     const fieldType = form.previewType ?? 'text';
+    const extra = previewColumns(form);
+    const document =
+      form.previewLines !== undefined && form.previewValue !== undefined
+        ? {
+            linesLabel: form.previewLines,
+            valueLabel: form.previewValue,
+            ...(extra?.columns.length && { columns: extra.columns }),
+          }
+        : undefined;
     if (
       !gateways?.fieldPreview ||
       !readSnapshot ||
@@ -408,8 +424,17 @@ async function handleRequest(
       request.headers[FRAGMENT_REQUEST_HEADER] !== undefined ||
       !sameOriginRequest(request) ||
       !isStaffFieldType(fieldType) ||
+      !extra ||
+      (extra.pairs > 0 && !document) ||
       Object.keys(form).length !==
-        (previewOnly ? 2 : 3) + (form.previewType === undefined ? 0 : 1) ||
+        (previewOnly ? 2 : 3) +
+          (form.previewType === undefined ? 0 : 1) +
+          (document ? 2 : 0) +
+          2 * extra.pairs ||
+      (document &&
+        (form.previewType === undefined ||
+          document.linesLabel.length > 80 ||
+          document.valueLabel.length > 80)) ||
       (review !== undefined &&
         !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.[a-f0-9]{64}$/u.test(
           review,
@@ -435,6 +460,7 @@ async function handleRequest(
     const preview = {
       base: form.previewBase,
       label: form.previewLabel,
+      ...(document && { document }),
       fieldType,
       ...(save !== undefined && { save }),
       ...(review !== undefined && { review }),
@@ -1249,6 +1275,26 @@ function sameOriginRequest(request: IncomingMessage): boolean {
   }
 }
 
+const lineColumnSlots = [1, 2, 3] as const;
+const lineColumnNames = lineColumnSlots.flatMap((i) => [
+  'previewColumn' + i,
+  'previewFormat' + i,
+]);
+function previewColumns(form: Readonly<Record<string, string>>) {
+  const columns: StaffLineColumn[] = [];
+  let pairs = 0;
+  for (const slot of lineColumnSlots) {
+    const label = form['previewColumn' + slot];
+    const format = form['previewFormat' + slot];
+    if (label === undefined && format === undefined) continue;
+    if (label === undefined || label.length > 80 || !isStaffLineFormat(format))
+      return null;
+    pairs++;
+    if (label.trim()) columns.push({ label: label.trim(), format });
+  }
+  return { columns, pairs };
+}
+
 const staffForms = new WeakMap<
   IncomingMessage,
   Readonly<Record<string, string>>
@@ -1335,6 +1381,9 @@ async function readFormSubmission(
     (values.has('previewBase') ||
       values.has('previewLabel') ||
       values.has('previewType') ||
+      lineColumnNames.some((name) => values.has(name)) ||
+      values.has('previewLines') ||
+      values.has('previewValue') ||
       values.has('previewSave') ||
       values.has('previewReview')) &&
     [...values.keys()].some(
@@ -1344,6 +1393,9 @@ async function readFormSubmission(
           'previewBase',
           'previewLabel',
           'previewType',
+          ...lineColumnNames,
+          'previewLines',
+          'previewValue',
           'previewSave',
           'previewReview',
         ].includes(key) || values.getAll(key).length !== 1,

@@ -1,3 +1,4 @@
+export * from './linked-document-draft.js';
 export * from './upgrade-diagnostics.js';
 export * from './signature-consent.js';
 export * from './signature-slot-draft.js';

@@ -4,7 +4,7 @@ import {
   LONG_TEXT_MAXIMUM_LENGTH,
   logicalUnitId,
 } from './logical-field.js';
-import type { CustomField } from './record-members.js';
+import type { CustomField, CustomLineField } from './record-members.js';
 
 type Json = Record<string, unknown>;
 const version = 'v6' as const;
@@ -27,11 +27,13 @@ export function fieldDefinition(
   namespace: string,
   entityId: string,
   fieldLocal: string,
-  field: CustomField & { orderKey: number; searchable: boolean },
+  field: CustomLineField & { orderKey: number; searchable: boolean },
 ): Json {
   const required = field.required === true;
   const common = {
-    ...(field.unique ? { businessKey: { scope: field.unique } } : {}),
+    ...('unique' in field && field.unique
+      ? { businessKey: { scope: field.unique } }
+      : {}),
     classification: 'internal',
     defaultSemantics: required ? 'none' : 'nullable',
     entity: {
@@ -49,6 +51,28 @@ export function fieldDefinition(
     searchable: field.searchable,
   };
   switch (field.type) {
+    case 'code':
+      return {
+        ...common,
+        collation: 'binary',
+        fieldType: {
+          kind: 'textFieldType',
+          maximumLength: field.maximumLength,
+          schemaVersion: version,
+        },
+      };
+    case 'exactDecimal':
+      return {
+        ...common,
+        collation: 'binary',
+        fieldType: {
+          kind: 'exactDecimalFieldType',
+          precision: field.precision,
+          representation: 'canonicalString',
+          scale: field.scale,
+          schemaVersion: version,
+        },
+      };
     case 'text':
       return {
         ...common,
