@@ -252,6 +252,7 @@ export type SurfaceDataRenderState =
         readonly referenceChoices?: readonly StaffLineReference[];
         readonly document?: {
           readonly stock?: true | 'withCost' | 'supply' | 'demand';
+          readonly progressLabel?: string;
           readonly headerReference?: StaffLineReference;
           readonly reference?: StaffLineReference;
           readonly linesLabel: string;
@@ -1969,8 +1970,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       (stock === 'withCost'
         ? 'Review moving average cost and any uncovered quantity before confirming. The cost method is fixed after publication.'
         : 'This changes quantities only. No journal entry is created.');
+  const progressName = escapeHtml(document?.progressLabel ?? '');
+  const progressTerms = progressName
+    ? `<p>Add a required Unit code to each plan line. Create <strong>${progressName}</strong> with a name and entries for Origin, Quantity and Unit. Confirm counts each entry against the linked line’s ${value} in the same unit. Reopen restores that quantity. This tracks progress separately from the plan status. It does not reduce the stock projection or post stock or money.</p>`
+    : '';
   const stockSummary = stock
-    ? `<p><strong>${stockTitle}.</strong> ${stockTerms}</p>`
+    ? `<p><strong>${stockTitle}.</strong> ${stockTerms}</p>` + progressTerms
     : '';
   const requiredFields = columns
     .filter((column) => column.label.trim())
@@ -2025,7 +2030,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
             )
             .join('') +
           '</dl>' +
-          (stock ? `<h3>${stockTitle}</h3><p>${stockTerms}</p>` : '') +
+          (stock
+            ? `<h3>${stockTitle}</h3><p>${stockTerms}</p>` + progressTerms
+            : '') +
           '</section>'
         );
       return (
@@ -2087,12 +2094,18 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                 '</select></label>'
               : `<label><input type="checkbox" name="previewStock" value="take"${stock ? ' checked' : ''}> Take from stock</label>`) +
             (stock ? `<p>${stockTerms}</p>` : '') +
+            (planning && requiredValue
+              ? `<label>Progress record name (optional)<input name="previewProgress" maxlength="80" value="${progressName}"></label><p>To track partial quantities, name a second record type. This adds a required Unit code to the plan lines.</p>`
+              : '') +
             '<p>Preview again after changing this choice.</p>'
           : referenceChoices.length
             ? '<p>Preview the record to see whether its lines can take from stock.</p>'
             : '') +
         '<button type="submit">Preview record</button></form>';
       const reviewedType =
+        (progressName
+          ? `<input type="hidden" name="previewProgress" value="${progressName}">`
+          : '') +
         (planning
           ? `<input type="hidden" name="previewStock" value="${stock}">`
           : stock === 'withCost'

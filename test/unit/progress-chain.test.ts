@@ -807,3 +807,78 @@ test('fractional plan quantities bind the original line as the progress cap for 
     });
   }
 });
+
+test('a signed-in plan replays the complete progress record and the original cap', () => {
+  const base = baseApp();
+  const document = {
+    linesLabel: 'Items',
+    valueLabel: 'Units',
+    stock: 'supply',
+    columns: [{ label: 'Alternate', format: 'exactDecimal' }],
+    reference: { target: 'northstar.app:entity.item', label: 'Material' },
+    progressLabel: 'Intake',
+  } as const;
+  const build = (choice: Parameters<typeof draftLinkedDocument>[4]) =>
+    draftLinkedDocument(
+      base,
+      'northstar.app:entity.location',
+      'Supplies',
+      'exactDecimal',
+      choice,
+    );
+  assert.equal(
+    build({ ...document, stock: true }),
+    null,
+    'an issue cannot also create a progress plan',
+  );
+  assert.equal(
+    build({ linesLabel: 'Lines', valueLabel: 'Units', progressLabel: 'Extra' }),
+    null,
+  );
+  const saved = preparePatchForRecording(
+    CustomizationPatchSchema.parse(build(document)),
+  );
+  assert.ok(saved.kind === 'changeSet');
+  assert.ok(
+    matchesLinkedDocument(base, saved),
+    'the generated progress option did not replay',
+  );
+  const progress = saved.patches.at(-1);
+  assert.ok(
+    progress?.kind === 'declareLifecycle' &&
+      progress.progress?.cap.kind === 'stored',
+  );
+  assert.equal(
+    progress.progress.cap.quantity,
+    'northstar.app:field.custom_supplies_lines_units',
+    'the progress cap lost its planned quantity',
+  );
+  assert.equal(
+    progress.progress.cap.unit,
+    'northstar.app:field.custom_supplies_lines_unit',
+  );
+  assert.equal(
+    progress.progress.sourceLink,
+    'northstar.app:relation.custom_intake_lines_origin',
+  );
+  const wrong = {
+    ...progress,
+    progress: {
+      ...progress.progress,
+      cap: {
+        ...progress.progress.cap,
+        quantity: 'northstar.app:field.custom_supplies_lines_alternate',
+      },
+    },
+  };
+  assert.equal(
+    matchesLinkedDocument(base, {
+      ...saved,
+      patches: [...saved.patches.slice(0, -1), wrong],
+    }),
+    false,
+    'a substituted progress cap replayed',
+  );
+  const extra = configure([saved]);
+  assert.equal(extra.status, 'applied');
+});

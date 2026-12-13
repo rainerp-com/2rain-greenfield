@@ -81,6 +81,18 @@ const lineFormats = {
   },
 } as const satisfies Record<StaffLineColumn['format'], object>;
 
+// Keep both sides of the cap at the same precision. Stock accepts nine
+// decimal places and progress allows twenty whole digits.
+function requiredQuantity(label: string) {
+  return {
+    label,
+    type: 'exactDecimal',
+    precision: 29,
+    scale: 9,
+    required: true,
+  } as const;
+}
+
 function requiredColumn({ label, format }: StaffLineColumn) {
   return { label: label.trim(), ...lineFormats[format], required: true };
 }
@@ -152,6 +164,7 @@ export function draftLinkedDocument(
     readonly headerReference?: StaffLineReference;
     readonly reference?: StaffLineReference;
     readonly stock?: true | 'withCost' | 'supply' | 'demand';
+    readonly progressLabel?: string;
   },
   // Existing proposals predate the return panel. Replaying them must not
   // add a surface the original approval never showed.
@@ -179,7 +192,15 @@ export function draftLinkedDocument(
   const parent = base.entities.find((entity) => entity?.entityId === target);
   if (!parent?.label || (parent.lifecycle ?? 'active') !== 'active')
     return null;
-  const { headerReference } = document;
+  const { headerReference, progressLabel } = document;
+  if (
+    progressLabel !== undefined &&
+    (typeof progressLabel !== 'string' ||
+      !progressLabel.trim() ||
+      fieldType !== 'exactDecimal' ||
+      (document.stock !== 'supply' && document.stock !== 'demand'))
+  )
+    return null;
   for (const reference of [document.reference, headerReference]) {
     if (
       reference !== undefined &&
@@ -225,18 +246,13 @@ export function draftLinkedDocument(
         label: document.linesLabel.trim(),
         fields: [
           { label: 'Description', type: 'text', required: true },
-          // Stock uses up to nine decimal places. Progress allows up to
-          // twenty whole digits and requires a value on each counted line.
           fieldType === 'exactDecimal'
-            ? {
-                label: document.valueLabel.trim(),
-                type: fieldType,
-                required: true,
-                precision: 29,
-                scale: 9,
-              }
+            ? requiredQuantity(document.valueLabel.trim())
             : { label: document.valueLabel.trim(), type: fieldType },
           ...columns.map(requiredColumn),
+          ...(progressLabel
+            ? [requiredColumn({ label: 'Unit', format: 'shortCode' })]
+            : []),
         ],
       },
       ...(headerReference
@@ -320,7 +336,67 @@ export function draftLinkedDocument(
       settled: { kind: 'none' },
       states: [entity.replace(':entity.', ':state.') + '_open'],
     };
-    return { ...change, patches: [...change.patches, lifecycle, flow] };
+    const patches = [...change.patches, lifecycle, flow];
+    if (!progressLabel) return { ...change, patches };
+    // No posted stock or money is inferred from progress. Reuse the same
+    // capped lifecycle and scoped relation as a separately authored record.
+    const progressName = progressLabel.trim();
+    const progress = recordTypeEntityId(base.package.namespace, progressName);
+    const origin = lineTableEntityId(entity);
+    const entries = lineTableEntityId(progress);
+    const field = (type: string, suffix: string) =>
+      type.replace(':entity.', ':field.') + '_' + suffix;
+    return {
+      ...change,
+      patches: [
+        ...patches,
+        {
+          kind: 'addRecordType',
+          label: progressName,
+          companyOwnership: 'entityOwned',
+          companyAccessIndex: COMPANY_ACCESS_INDEX,
+          fields: [{ label: 'Name', type: 'text', required: true }],
+        },
+        {
+          kind: 'addLineTable',
+          entity: progress,
+          label: 'Entries',
+          fields: [
+            requiredQuantity('Quantity'),
+            { label: 'Unit', type: 'text', required: true },
+          ],
+        },
+        {
+          kind: 'addLink',
+          entity: entries,
+          target: origin,
+          label: 'Origin',
+          required: true,
+        },
+        {
+          kind: 'declareLifecycle',
+          entity: progress,
+          initial: 'Draft',
+          states: [{ label: 'Draft' }, { label: 'Confirmed' }],
+          transitions: [
+            { label: 'Confirm', from: 'Draft', to: 'Confirmed' },
+            { label: 'Reopen', from: 'Confirmed', to: 'Draft' },
+          ],
+          progress: {
+            sourceLink: entries.replace(':entity.', ':relation.') + '_origin',
+            quantity: field(entries, 'quantity'),
+            unit: field(entries, 'unit'),
+            apply: 'Confirm',
+            undo: 'Reopen',
+            cap: {
+              kind: 'stored',
+              quantity: flow.quantity,
+              unit: field(origin, 'unit'),
+            },
+          },
+        },
+      ],
+    };
   }
   return { ...change, patches: [...change.patches, stock] };
 }
@@ -408,7 +484,9 @@ export function matchesLinkedDocument(
     first.entity === link.entity
       ? first
       : undefined;
-  const [reference, stock, flow] = headerReference ? rest.slice(1) : rest;
+  const [reference, stock, flow, progress] = headerReference
+    ? rest.slice(1)
+    : rest;
   if (
     header?.kind !== 'addRecordType' ||
     link?.kind !== 'addLink' ||
@@ -419,7 +497,13 @@ export function matchesLinkedDocument(
   const value = lines.fields[1];
   if (!value || !isStaffLineValueType(value.type)) return false;
   const columns: StaffLineColumn[] = [];
-  for (const field of lines.fields.slice(2)) {
+  // The generated Unit is part of the progress option. Reconstruct and
+  // compare the entire change below, including the cap, link and actions.
+  const progressLabel =
+    progress?.kind === 'addRecordType' && flow?.kind === 'declareItemFlow'
+      ? progress.label
+      : undefined;
+  for (const field of lines.fields.slice(2, progressLabel ? -1 : undefined)) {
     const format = STAFF_LINE_FORMATS.find((candidate) =>
       isDeepStrictEqual(
         field,
@@ -437,6 +521,7 @@ export function matchesLinkedDocument(
     {
       linesLabel: lines.label,
       valueLabel: value.label,
+      ...(progressLabel && { progressLabel }),
       columns,
       ...(headerReference && {
         headerReference: {

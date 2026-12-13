@@ -412,11 +412,13 @@ async function handleRequest(
     const fieldType = form.previewType ?? 'text';
     const extra = previewColumns(form);
     const stock = form.previewStock;
+    const progressLabel = form.previewProgress?.trim();
     const document =
       form.previewLines !== undefined && form.previewValue !== undefined
         ? {
             linesLabel: form.previewLines,
             valueLabel: form.previewValue,
+            ...(progressLabel && { progressLabel }),
             ...(extra?.columns.length && { columns: extra.columns }),
             ...(extra?.headerReference && {
               headerReference: extra.headerReference,
@@ -438,6 +440,13 @@ async function handleRequest(
       (!document && !isStaffFieldType(fieldType)) ||
       !extra ||
       (extra.pairs > 0 && !document) ||
+      (form.previewProgress !== undefined &&
+        (!document ||
+          form.previewProgress.length > 80 ||
+          (progressLabel &&
+            (fieldType !== 'exactDecimal' ||
+              (stock !== 'supply' && stock !== 'demand'))) ||
+          (!progressLabel && !previewOnly))) ||
       (stock !== undefined &&
         ((stock !== 'take' &&
           stock !== 'valued' &&
@@ -451,6 +460,7 @@ async function handleRequest(
           (form.previewType === undefined ? 0 : 1) +
           (document ? 2 : 0) +
           (stock === undefined ? 0 : 1) +
+          (form.previewProgress === undefined ? 0 : 1) +
           2 * extra.pairs ||
       (document &&
         (form.previewType === undefined ||
@@ -1304,6 +1314,7 @@ const lineControlNames = [
   'previewLink',
   'previewLinkLabel',
   'previewStock',
+  'previewProgress',
 ];
 function previewColumns(form: Readonly<Record<string, string>>) {
   const columns: StaffLineColumn[] = [];

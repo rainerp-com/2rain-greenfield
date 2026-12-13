@@ -5014,3 +5014,61 @@ test('the Builder offers stock only on eligible previews and preserves the expli
     }
   });
 });
+
+test('the Builder carries a progress record through both decisions with its unit and limits', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const target = 'northstar.app:entity.item';
+    const choice = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+      label: 'Plan',
+      fieldType: 'exactDecimal' as const,
+      plans: ['supply' as const],
+      stockAvailable: true,
+      referenceChoices: [{ target, label: 'Item' }],
+      document: {
+        linesLabel: 'Entries',
+        valueLabel: 'Length',
+        reference: { target, label: 'Material' },
+        stock: 'supply' as const,
+        progressLabel: 'Arrivals & checks',
+      },
+    };
+    const offer = { label: choice.label, token: 'b'.repeat(64) };
+    const terms = (html: string) => {
+      assert.ok(
+        html.includes('required Unit code') &&
+          html.includes('Arrivals &amp; checks'),
+        'the progress record or unit was not disclosed',
+      );
+      assert.match(html, /Reopen restores that quantity/u);
+      assert.match(
+        html,
+        /does not reduce the stock projection or post stock or money/u,
+      );
+    };
+    terms(render('selection', choice));
+    terms(render('publishDiff', choice));
+    for (const action of [
+      { offer },
+      { reviewOffer: offer, outcome: 'saved' as const },
+    ]) {
+      const html = render('properties', { ...choice, ...action });
+      const [edit, submit] = html.match(/<form method="post">.*?<\/form>/gu)!;
+      assert.match(
+        edit!,
+        /name="previewProgress" maxlength="80" value="Arrivals &amp; checks"/u,
+      );
+      assert.ok(
+        submit!.includes(
+          'type="hidden" name="previewProgress" value="Arrivals &amp; checks"',
+        ),
+        'the decision lost the progress name',
+      );
+      terms(submit!);
+    }
+  });
+});

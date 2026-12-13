@@ -214,6 +214,14 @@ test('an owner publishes independent supply and demand plans through signed-in d
           'planning direction missing from the form',
         );
         form.set('previewStock', direction);
+        const plain = await visit(builder, form);
+        assert.equal(plain.status, 200);
+        assert.ok(
+          plain.html.includes('name="previewProgress"'),
+          'the plan cannot offer a progress record',
+        );
+        const progressLabel = direction === 'supply' ? 'Intake' : 'Dispatch';
+        form.set('previewProgress', progressLabel);
         const proposal = await visit(builder, form);
         assert.equal(
           proposal.status,
@@ -223,7 +231,15 @@ test('an owner publishes independent supply and demand plans through signed-in d
         assert.ok(proposal.html.includes('while this record is Open'));
         form.set('previewSave', field(proposal.html, 'previewSave'));
         const switched = async (step: string) => {
+          const untracked = new URLSearchParams(form);
+          untracked.delete('previewProgress');
+          assert.equal(
+            (await visit(builder, untracked)).status,
+            409,
+            step + ' accepted removal of the linked progress record',
+          );
           const whole = new URLSearchParams(form);
+          whole.delete('previewProgress');
           whole.set('previewType', 'number');
           assert.equal(
             (await visit(builder, whole)).status,
@@ -291,9 +307,24 @@ test('an owner publishes independent supply and demand plans through signed-in d
           },
           'review did not bind the header party',
         );
+        assert.equal(terms.patches[0].change.patches[6].direction, direction);
+        const tracked = terms.patches[0].change.patches.at(-1);
         assert.equal(
-          terms.patches[0].change.patches.at(-1).direction,
-          direction,
+          tracked.entity,
+          'northstar.app:entity.custom_' + progressLabel.toLowerCase(),
+        );
+        assert.deepEqual(
+          tracked.progress.cap,
+          {
+            kind: 'stored',
+            quantity:
+              'northstar.app:field.' +
+              local +
+              '_lines_' +
+              quantity.toLowerCase(),
+            unit: 'northstar.app:field.' + local + '_lines_unit',
+          },
+          'review did not bind the quantity and unit on the original line',
         );
         const decision = await review.approve(
           terms.preparation,
@@ -331,14 +362,23 @@ test('an owner publishes independent supply and demand plans through signed-in d
       const ns = 'northstar.app:';
       const incoming = 'custom_incoming_requests';
       const outgoing = 'custom_outgoing_requests';
-      for (const local of [incoming, outgoing]) {
+      for (const local of [
+        incoming,
+        outgoing,
+        'custom_intake',
+        'custom_dispatch',
+      ]) {
         for (const suffix of [
           'read',
           'create',
           'lines_read',
           'lines_create',
-          'action_open',
-          local === incoming ? 'action_close' : 'action_cancel',
+          ...(local === incoming || local === outgoing
+            ? [
+                'action_open',
+                local === incoming ? 'action_close' : 'action_cancel',
+              ]
+            : ['action_confirm', 'action_reopen']),
         ]) {
           const id = ns + 'permission.' + local + '_' + suffix;
           const permission = bindings.find((p) => p.permissionId === id);
@@ -427,12 +467,14 @@ test('an owner publishes independent supply and demand plans through signed-in d
           },
         });
         const line = local + '_lines';
+        const lineId = randomUUID();
         await invoke(line + '_create', {
-          recordId: randomUUID(),
+          recordId: lineId,
           legalEntityId: f.company,
           values: {
             [ns + 'field.' + line + '_description']: description,
             [ns + 'field.' + line + '_line_number']: '1',
+            [ns + 'field.' + line + '_unit']: 'EA',
             [ns + 'field.' + line + '_unit_rate']: rate,
             [ns + 'field.' + line + '_amount']: amount,
             [ns + 'field.' + line + '_' + quantity]: units,
@@ -485,7 +527,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
           ],
           'stored plan lost a header, line or rate',
         );
-        return recordId;
+        return { recordId, lineId };
       };
       const supply = await add(
         incoming,
@@ -545,22 +587,81 @@ test('an owner publishes independent supply and demand plans through signed-in d
       };
       await check(0, 0);
       await invoke(incoming + '_action_open', {
-        recordId: supply,
+        recordId: supply.recordId,
         expectedRevision: 1,
       });
       await check(10.75, 0);
       await invoke(outgoing + '_action_open', {
-        recordId: demand,
+        recordId: demand.recordId,
         expectedRevision: 1,
       });
       await check(10.75, 6.125);
+      // Separate progress adjusts only its allocation. Both planning figures
+      // remain at the original quantity until a closing transition.
+      for (const [local, source] of [
+        ['custom_intake', supply],
+        ['custom_dispatch', demand],
+      ] as const) {
+        const recordId = randomUUID(),
+          line = local + '_lines';
+        const allocated = async () =>
+          (
+            await pool.query(
+              `SELECT trim_scale(coalesce(sum(quantity),0))::text AS qty FROM platform.progress_allocations WHERE tenant_id=$1 AND environment_id=$2 AND source_line_id=$3 AND measure_id=$4`,
+              [tenantId, environmentId, source.lineId, ns + 'measure.' + local],
+            )
+          ).rows[0].qty;
+        await invoke(local + '_create', {
+          recordId,
+          legalEntityId: f.company,
+          values: { [ns + 'field.' + local + '_name']: 'Partial' },
+          relations: {},
+        });
+        await invoke(line + '_create', {
+          recordId: randomUUID(),
+          legalEntityId: f.company,
+          values: {
+            [ns + 'field.' + line + '_unit']: 'EA',
+            [ns + 'field.' + line + '_quantity']: '2.000000001',
+            [ns + 'field.' + line + '_line_number']: '1',
+          },
+          relations: {
+            [ns + 'relation.' + line + '_parent']: recordId,
+            [ns + 'relation.' + line + '_origin']: source.lineId,
+          },
+        });
+        assert.equal(
+          await allocated(),
+          '0',
+          'a draft consumed part of the source',
+        );
+        await invoke(local + '_action_confirm', {
+          recordId,
+          expectedRevision: 1,
+        });
+        assert.equal(
+          await allocated(),
+          '2.000000001',
+          'confirmation did not count the exact partial quantity',
+        );
+        await check(10.75, 6.125);
+        await invoke(local + '_action_reopen', {
+          recordId,
+          expectedRevision: 2,
+        });
+        assert.equal(
+          await allocated(),
+          '0',
+          'reopening did not undo the allocation',
+        );
+      }
       await invoke(outgoing + '_action_cancel', {
-        recordId: demand,
+        recordId: demand.recordId,
         expectedRevision: 2,
       });
       await check(10.75, 0);
       await invoke(incoming + '_action_close', {
-        recordId: supply,
+        recordId: supply.recordId,
         expectedRevision: 2,
       });
       await check(0, 0);
