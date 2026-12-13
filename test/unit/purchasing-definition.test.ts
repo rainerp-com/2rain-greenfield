@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { inboundActions } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
+import {
+  inboundActions,
+  inboundActionSets,
+} from '../../packages/postgres-provider/src/receiving-capability-executor.js';
 import { bindOrderActions } from '../../packages/postgres-provider/src/order-action-routes.js';
 
 import { emptyApplicationDefinition } from '../../apps/web/scripts/empty-application-definition.js';
@@ -3156,4 +3159,70 @@ test('PAYABLES: twenty-four permissions, entity-owned queries, a bill List expor
     ).length,
     12,
   );
+});
+
+test('inbound: one index keeps two complete action sets on their own storage graphs', async () => {
+  const target = await governedStorageTarget();
+  const { first, roles } = secondReceiptGraph(target);
+  const second = receiptBinding(target, roles)!;
+  const operations = (suffix: string) => ({
+    post: 'northstar.app:operation.route_' + suffix + '_0',
+    amend: 'northstar.app:operation.route_' + suffix + '_1',
+    quantity: 'northstar.app:operation.route_' + suffix + '_2',
+    close: 'northstar.app:operation.route_' + suffix + '_3',
+    reopen: 'northstar.app:operation.route_' + suffix + '_4',
+    cancel: 'northstar.app:operation.route_' + suffix + '_5',
+  });
+  const a = operations('a'),
+    b = operations('b');
+  const sets = [
+    { binding: first, operations: a },
+    { binding: second, operations: b },
+  ];
+  const resolve = inboundActionSets(sets);
+  assert.ok(resolve);
+  for (const [action, role] of [
+    ['post', 'receipt'],
+    ['amend', 'orderLine'],
+    ['quantity', 'orderLine'],
+    ['close', 'order'],
+    ['reopen', 'order'],
+    ['cancel', 'order'],
+  ] as const) {
+    const one = resolve(a[action], first[role].entityId);
+    const two = resolve(b[action], second[role].entityId);
+    assert.equal(one?.binding, first);
+    assert.equal(two?.binding, second, 'selected the wrong order graph');
+    assert.equal(two?.action, action);
+    assert.equal(two?.role, role);
+    assert.equal(resolve(a[action], second[role].entityId), null);
+    assert.equal(resolve(b[action], first[role].entityId), null);
+  }
+  assert.equal(inboundActionSets([]), null);
+  assert.equal(
+    inboundActionSets([
+      sets[0]!,
+      { binding: second, operations: { ...b, post: a.close } },
+    ]),
+    null,
+    'operation reused by another graph',
+  );
+  assert.equal(
+    inboundActionSets([sets[0]!, { binding: first, operations: b }]),
+    null,
+    'two action sets claimed one target',
+  );
+  assert.equal(
+    inboundActionSets([
+      sets[0]!,
+      {
+        binding: second,
+        operations: { ...b, post: 'foreign:operation.route_b_0' },
+      },
+    ]),
+    null,
+  );
+  const original = b.post;
+  b.post = a.post;
+  assert.equal(resolve(original, second.receipt.entityId)?.binding, second);
 });
