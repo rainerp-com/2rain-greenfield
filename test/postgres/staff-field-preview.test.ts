@@ -741,8 +741,37 @@ test('staff save records exactly the reviewed field once across hosts without pu
   );
 });
 
-// Use a fresh workspace. A previous unactivated candidate can itself
-// contribute a different generated search column to the managed catalog.
+function locationText(label: string) {
+  return {
+    kind: 'addField',
+    entity: 'northstar.app:entity.location',
+    screens: 'record',
+    field: { type: 'text', label },
+  } as const;
+}
+
+// Row snapshots alone miss a second staging attempt that rolls back on
+// catalog drift. A sequence in the disposable database survives rollback.
+async function observeStaging({ pool }: BrowserStaffFixture) {
+  await pool.query(`
+    CREATE SEQUENCE public.staging_attempts;
+    CREATE FUNCTION public.observe_staging() RETURNS trigger LANGUAGE plpgsql
+      SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+      BEGIN PERFORM nextval('public.staging_attempts'); RETURN NEW; END $$;
+    CREATE TRIGGER observe_staging BEFORE INSERT ON north_star_internal.module_storage_generations
+      FOR EACH ROW EXECUTE FUNCTION public.observe_staging()`);
+  return async () =>
+    assert.deepEqual(
+      (
+        await pool.query(
+          'SELECT is_called, last_value::int FROM public.staging_attempts',
+        )
+      ).rows,
+      [{ is_called: true, last_value: 1 }],
+      'expected one storage staging attempt',
+    );
+}
+
 test('a cut after staging cannot leave a staff decision or duplicate a generation', async () => {
   await withStaffBrowser(
     async (f) => {
@@ -761,17 +790,20 @@ test('a cut after staging cannot leave a staff decision or duplicate a generatio
       // Force a real interruption after committed storage preparation. The
       // final transaction rolls back its receipt and preparation together.
       const next = await review.draft(
-        {
-          kind: 'addField',
-          entity: 'northstar.app:entity.location',
-          screens: 'record',
-          field: { type: 'text', label: 'Second delivery note' },
-        },
+        locationText('Second delivery note'),
         actor,
         base,
       );
       assert.equal(next.status, 'drafted');
+      const other = await review.draft(
+        locationText('Dispatch note'),
+        actor,
+        base,
+      );
+      assert.equal(other.status, 'drafted');
+      assert.notEqual(other.releaseId, next.releaseId);
       const submitNext = () => review.prepare(next.patchId, actor, base);
+      const assertStagedOnce = await observeStaging(f);
       const beforeCut = await snapshot(f);
       await pool.query(`
         CREATE FUNCTION north_star_internal.stop_test_review() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -808,6 +840,12 @@ test('a cut after staging cannot leave a staff decision or duplicate a generatio
         /interrupted review needs recovery/,
         'interrupted staging was repeated',
       );
+      await assert.rejects(
+        review.prepare(other.patchId, actor, base),
+        /interrupted review needs recovery/,
+        'a different field staged over an interrupted generation',
+      );
+      await assertStagedOnce();
       assert.deepEqual(
         await snapshot(f),
         cut,
@@ -890,12 +928,36 @@ test('a separate passkey reviewer approves one pending field and activation chan
         savedOnly,
         'refused form changed stored data',
       );
+      // Both proposals are valid against the same live table and fence.
+      // Changing its generated search key twice before activation would
+      // make the first staged catalog disagree with the second candidate.
+      const competing = await review.draft(
+        locationText('Second delivery note'),
+        actor,
+        base,
+      );
+      assert.equal(competing.status, 'drafted');
+      assert.notEqual(competing.releaseId, draft.releaseId);
+      const refuseCompeting = () =>
+        assert.rejects(
+          review.prepare(competing.patchId, actor, base),
+          { code: 'CUSTOMIZE_DRAFT_STALE' },
+          'a competing field reached storage',
+        );
+      const assertStagedOnce = await observeStaging(f);
       const sent = await visit(builder, form);
       assert.equal(sent.status, 200, 'signed-in submission failed');
       assert.match(sent.html, /Sent for review/u);
       assert.match(sent.html, /Nothing has been published/u);
       assert.doesNotMatch(sent.html, /name="previewReview"/u);
       const once = await snapshot(f);
+      await refuseCompeting();
+      await refuseCompeting();
+      assert.deepEqual(
+        await snapshot(f),
+        once,
+        'competing review changed stored data',
+      );
       const again = await visit(builder, form);
       assert.equal(again.status, 200);
       assert.match(again.html, /Sent for review/u);
@@ -924,6 +986,15 @@ test('a separate passkey reviewer approves one pending field and activation chan
         actor.principalId,
       );
       assert.notEqual(result.approver, actor.principalId);
+      // Approval consumes the decision, but storage still awaits activation.
+      const approved = await snapshot(f);
+      await refuseCompeting();
+      await assertStagedOnce();
+      assert.deepEqual(
+        await snapshot(f),
+        approved,
+        'competing retry changed approved storage',
+      );
       const approvals = await pool.query(
         `SELECT approving_human_id,staff_proof_id,activation_attempt_id,staff_review_target
        FROM platform.release_approvals WHERE tenant_id=$1 AND environment_id=$2 AND preparation_id=$3`,
@@ -959,6 +1030,7 @@ test('a separate passkey reviewer approves one pending field and activation chan
       const after = await visit(record);
       assert.equal(after.status, 200);
       assert.match(after.html, /North depot/u);
+      assert.doesNotMatch(after.html, /Second delivery note/u);
       assert.match(
         after.html,
         /Delivery reference/u,

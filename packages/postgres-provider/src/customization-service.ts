@@ -2652,14 +2652,15 @@ export class PostgresCustomizationService {
       if (storageElements(candidate.compiled).length === 0) throw unavailable();
       const identity = await this.#identity(context, record.resultingReleaseId);
       const binding = releaseDiffBinding(parent, candidate);
-      // A retry (including through another host) must never create another
-      // decision. Do not present an expired or consumed plan as pending.
+      // Storage is shared by all targets of this live generation. Under the
+      // release lock, include competing plans through approval and swap:
+      // only an exact, unconsumed retry may reuse the pending preparation.
       const existing = await admin.query<{
         preparation_id: MintedUuid;
         pending: boolean;
       }>(
         `SELECT p.preparation_id,
-                g.state='PREPARED' AND g.expires_at > clock_timestamp()
+                p.target_release_id=$6 AND g.state='PREPARED' AND g.expires_at > clock_timestamp()
                 AND p.canonical_diff_digest=$7 AND p.rendered_diff_evidence_digest=$8
                 AND p.reviewed_diff=$9 AND p.staff_review_patch_id=$10
                 AND NOT EXISTS (SELECT FROM platform.release_approvals a
@@ -2668,7 +2669,8 @@ export class PostgresCustomizationService {
            LEFT JOIN north_star_internal.module_storage_generations g
              USING (tenant_id,environment_id,preparation_id)
           WHERE p.tenant_id=$1 AND p.environment_id=$2 AND p.expected_pointer_id=$3
-            AND p.expected_release_id=$4 AND p.expected_fence=$5 AND p.target_release_id=$6`,
+            AND p.expected_release_id=$4 AND p.expected_fence=$5
+            AND (p.target_release_id=$6 OR g.state IN ('PREPARED','IN_ATTEMPT','RECONCILING','READY_TO_SWAP'))`,
         [
           context.tenantId,
           context.environmentId,
@@ -2692,21 +2694,16 @@ export class PostgresCustomizationService {
         };
       }
       // Storage commits before verification. If the worker died, or the
-      // author lost access before submission, never mint a second generation
-      // over the first one. Recovery of an interrupted plan is separate.
+      // author lost access before submission, the orphan has no pointer or
+      // fence receipt. Protect its source release even for a different target.
       const interrupted = await admin.query(
         `SELECT 1 FROM north_star_internal.module_storage_generations g
           WHERE g.tenant_id=$1 AND g.environment_id=$2 AND g.source_release_id=$3
-            AND g.target_release_id=$4 AND g.state='PREPARED'
+            AND g.state='PREPARED'
             AND NOT EXISTS (SELECT FROM platform.release_activation_preparations p
               WHERE (p.tenant_id,p.environment_id,p.preparation_id)
                 =(g.tenant_id,g.environment_id,g.preparation_id)) LIMIT 1`,
-        [
-          context.tenantId,
-          context.environmentId,
-          active.releaseId,
-          identity.releaseId,
-        ],
+        [context.tenantId, context.environmentId, active.releaseId],
       );
       if (interrupted.rowCount)
         throw new CustomizationServiceRefusal(
