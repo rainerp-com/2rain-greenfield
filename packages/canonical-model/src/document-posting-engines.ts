@@ -17,6 +17,10 @@ import {
   openItemPostingReaderFloors,
 } from './open-item.js';
 import { hasLineStock, LINE_STOCK_OPERATION_READER } from './line-stock.js';
+import {
+  declaresOrderActions,
+  ORDER_ACTION_OPERATION_READER,
+} from './order-action.js';
 import { declaresStructure, STRUCTURE_OPERATION_READER } from './structure.js';
 import { hasTimeClock, TIME_CLOCK_OPERATION_READER } from './time-clock.js';
 import { hasWorkLog, WORK_LOG_OPERATION_READER } from './work-log.js';
@@ -136,6 +140,8 @@ export function postingOperationReaderFloors(
   // BOM-2: a runtime below rung 116 would ignore append and round up.
   if (declaresLineFillOptions(revision))
     declared.push(LINE_FILL_APPEND_OPERATION_READER);
+  if (declaresOrderActions(revision))
+    declared.push(ORDER_ACTION_OPERATION_READER);
   // BOM-3a: a runtime below rung 117 would skip the acyclic check.
   if (declaresStructure(revision)) declared.push(STRUCTURE_OPERATION_READER);
   // BOOKING-SLOT-UI slice 3: a runtime below rung 110 would ignore a

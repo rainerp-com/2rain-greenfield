@@ -1340,3 +1340,177 @@ test('outbound: one index keeps two complete action sets on their own storage gr
   b.post = a.post;
   assert.equal(resolve(original, second.shipment.entityId)?.binding, second);
 });
+
+import { inboundActions } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
+import { receiptBinding } from '../../packages/postgres-provider/src/goods-receipt.js';
+import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { documentPostingReleaseProblem } from '../../packages/compiler/src/document-posting-admission.js';
+import { parseNormalizedApplicationPackageJson } from '../../packages/canonical-model/src/index.js';
+import {
+  orderActionCatalog,
+  ORDER_ACTION_OPERATION_READER,
+} from '../../packages/canonical-model/src/order-action.js';
+
+test('released order actions select eleven renamed operations and refuse incomplete or crossed authority', () => {
+  const members = [
+    ['goods_receipt_post', 'post', 'goods_receipt'],
+    ['purchase_order_close', 'close', 'purchase_order'],
+    ['purchase_order_reopen', 'reopen', 'purchase_order'],
+    ['purchase_order_cancel', 'cancel', 'purchase_order'],
+    ['purchase_order_line_amend', 'amend', 'purchase_order_line'],
+    ['purchase_order_line_apply_amendment', 'quantity', 'purchase_order_line'],
+    ['shipment_post', 'post', 'shipment'],
+    ['reservation_reserve', 'reserve', 'reservation'],
+    ['reservation_release', 'release', 'reservation'],
+    ['sales_order_close', 'close', 'sales_order'],
+    ['sales_order_cancel', 'cancel', 'sales_order'],
+  ] as const;
+  const operation = (name: string) => 'northstar.app:operation.' + name;
+  const configured = (index: number) => operation('custom_step_' + index);
+  let authored = JSON.stringify(composedApplicationDefinition());
+  for (const [i, [name]] of members.entries())
+    authored = authored.replaceAll(
+      JSON.stringify(operation(name)),
+      JSON.stringify(configured(i)),
+    );
+  type Item = {
+    operationId: string;
+    orderAction?: { bindingVersion: string; action: string };
+    permissionId: string;
+    readBackQueryId: string;
+  };
+  const app = JSON.parse(authored) as { operations: Item[] };
+  for (const [i, [, action]] of members.entries())
+    app.operations.find((op) => op.operationId === configured(i))!.orderAction =
+      { bindingVersion: 'orderAction/v1', action };
+  const bytes = normalizedBytes(app);
+  const definition = parseNormalizedApplicationPackageJson(bytes);
+  const input = compilerInput(bytes);
+  const release = compileApplicationRelease(
+    {
+      ...input,
+      profile: {
+        ...MODULE_COMPILER_PROFILE,
+        languageVersion: input.profile.languageVersion,
+        normalizationProfileVersion: input.profile.normalizationProfileVersion,
+      },
+    },
+    readUnboundPermissionAcknowledgementFor(
+      'apps/web/release/app.authored.json',
+      'northstar.app:package.application',
+    ),
+  );
+  assert.ok(release.status === 'compiled', JSON.stringify(release.diagnostics));
+  const family = PROJECTION_FAMILY_IDS.operationCatalog;
+  const catalog = projectionPayload<{ operations: Item[] }>(release, family);
+  const queries = projectionPayload(
+    release,
+    PROJECTION_FAMILY_IDS.queryCatalog,
+  );
+  const storage = projectionPayload<StorageTargetPayloadV1>(
+    release,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  );
+  assert.equal(
+    release.bundle.releaseManifest.projections.find(
+      (p) => p.familyId === family,
+    )?.requiredRuntimeCapability.minimumVersion,
+    ORDER_ACTION_OPERATION_READER,
+    'old reader admitted configured order actions',
+  );
+  assert.equal(
+    parsePinnedOperationCatalog(catalog).filter((o) => 'orderAction' in o)
+      .length,
+    11,
+  );
+  const receive = receiptBinding(storage);
+  const ship = fulfillmentBinding(storage);
+  assert.ok(receive && ship);
+  const inbound = inboundActions(receive, catalog);
+  const outbound = outboundActions(ship, catalog);
+  assert.ok(inbound && outbound);
+  for (const [i, [legacy, action, entity]] of members.entries()) {
+    const target = 'northstar.app:entity.' + entity;
+    const lookup: typeof inbound | typeof outbound = i < 6 ? inbound : outbound;
+    assert.equal(
+      lookup(configured(i), target)?.action,
+      action,
+      'released operation was not selected',
+    );
+    assert.equal(
+      lookup(operation(legacy), target),
+      null,
+      'legacy action leaked into a configured set',
+    );
+  }
+  const change = (index: number, mutate: (op: Item) => void) => {
+    const altered = structuredClone(catalog);
+    mutate(
+      altered.operations.find((o) => o.operationId === configured(index))!,
+    );
+    return altered;
+  };
+  const partial = change(2, (o) => {
+    delete o.orderAction;
+  });
+  assert.equal(
+    orderActionCatalog(partial),
+    null,
+    'accepted a partial action set',
+  );
+  assert.throws(
+    () => parsePinnedOperationCatalog(partial),
+    /complete authorized set/u,
+  );
+  assert.equal(inboundActions(receive, partial), null);
+  const crossed = change(9, (o) => {
+    o.permissionId = 'northstar.app:permission.sales_order_cancel';
+  });
+  assert.equal(
+    orderActionCatalog(crossed),
+    null,
+    'accepted another action grant',
+  );
+  const exchanged = structuredClone(catalog);
+  for (const i of [4, 5]) {
+    const entry = exchanged.operations.find(
+      (o) => o.operationId === configured(i),
+    )!;
+    entry.orderAction!.action = i === 4 ? 'quantity' : 'amend';
+  }
+  assert.equal(
+    orderActionCatalog(exchanged),
+    null,
+    'approved and fact-limited writes exchanged actions',
+  );
+  const duplicate = change(5, (o) => {
+    o.orderAction!.action = 'amend';
+  });
+  assert.equal(
+    orderActionCatalog(duplicate),
+    null,
+    'accepted duplicate same-grant actions',
+  );
+  const wrongRead = change(0, (o) => {
+    o.readBackQueryId = 'northstar.app:query.shipment_get';
+  });
+  assert.equal(
+    documentPostingReleaseProblem(definition, wrongRead, queries, storage)
+      ?.reason,
+    'catalog',
+    'crossed read-back passed release admission',
+  );
+  const renamedAgain = change(6, (o) => {
+    o.operationId = operation('different_step');
+  });
+  assert.equal(
+    documentPostingReleaseProblem(definition, renamedAgain, queries, storage)
+      ?.reason,
+    'catalog',
+    'operation substitution passed release admission',
+  );
+  const malformed = change(10, (o) => {
+    o.orderAction!.bindingVersion = 'orderAction/v2';
+  });
+  assert.equal(outboundActions(ship, malformed), null);
+});

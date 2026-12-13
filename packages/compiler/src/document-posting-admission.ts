@@ -1,3 +1,8 @@
+import { compiledCapabilityDeclarations } from '../../canonical-model/src/capability-moves.js';
+import {
+  declaresOrderActions,
+  orderActionCatalog,
+} from '../../canonical-model/src/order-action.js';
 import { stockAccountingProblem } from '../../canonical-model/src/stock-accounting.js';
 import { ledgerCostObjectCatalog } from '../../canonical-model/src/ledger-cost-object.js';
 import { ledgerDimensionCatalog } from '../../canonical-model/src/ledger-dimension.js';
@@ -69,6 +74,9 @@ function postingTerms(
   operations: unknown,
   queries: unknown,
   compiled: boolean,
+  declarations?: ReturnType<
+    typeof compiledCapabilityDeclarations
+  >['operations'],
 ) {
   const queryRows = rows(queries, 'queries');
   return rows(operations, 'operations').flatMap((op) => {
@@ -77,6 +85,7 @@ function postingTerms(
     if (
       !Object.hasOwn(op, 'stockBinding') &&
       !Object.hasOwn(op, 'documentPosting') &&
+      !Object.hasOwn(op, 'orderAction') &&
       !Object.hasOwn(op, 'lineStock') &&
       capability !== LINE_STOCK_DRAFT_CAPABILITY &&
       !(
@@ -110,11 +119,30 @@ function postingTerms(
     } = effect as Record<string, unknown>;
     void _moves;
     void _transitions;
+    // Order actions may amend a gated field. Compare both the target and
+    // the bound, and the full resolved state edge, to the pinned definition.
+    const declared =
+      typeof op.operationId === 'string' && declarations?.get(op.operationId);
+    const actionEffect = declared
+      ? {
+          kind: effect.kind,
+          schemaVersion: effect.schemaVersion,
+          capability: effect.capability,
+          ...(declared.moves.length ? { moves: declared.moves } : {}),
+          ...(declared.gatedWrites.length
+            ? { gatedWrites: declared.gatedWrites }
+            : {}),
+        }
+      : effect;
     return [
       [
         op.operationId,
         op.lifecycle,
-        moved === undefined ? effect : { ...fixedEffect, moved },
+        Object.hasOwn(op, 'orderAction')
+          ? actionEffect
+          : moved === undefined
+            ? effect
+            : { ...fixedEffect, moved },
         op.tier,
         op.confirmation,
         compiled
@@ -129,6 +157,7 @@ function postingTerms(
           : query && record(query.sourceEntity) && query.sourceEntity.targetId,
         Object.hasOwn(op, 'stockBinding') ? [op.stockBinding] : [],
         Object.hasOwn(op, 'documentPosting') ? [op.documentPosting] : [],
+        Object.hasOwn(op, 'orderAction') ? [op.orderAction] : [],
         Object.hasOwn(op, 'lineStock') ? [op.lineStock] : [],
       ].map((value) => value ?? null),
     ];
@@ -144,7 +173,16 @@ export function documentPostingReleaseProblem(
   queries: unknown,
   storage?: unknown,
 ): DocumentPostingProblem | undefined {
-  const declared = postingTerms(revision, revision, false);
+  if (!orderActionCatalog(revision, true) || !orderActionCatalog(operations))
+    return { operationId: revision.package.packageId, reason: 'orderAction' };
+  const declared = postingTerms(
+    revision,
+    revision,
+    false,
+    declaresOrderActions(revision)
+      ? compiledCapabilityDeclarations(revision).operations
+      : undefined,
+  );
   const compiled = postingTerms(operations, queries, true);
   if (canonicalize(compiled) !== canonicalize(declared)) {
     return { operationId: revision.package.packageId, reason: 'catalog' };

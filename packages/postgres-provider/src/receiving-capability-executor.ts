@@ -45,6 +45,10 @@ import {
 import { withTrustedRequestTransaction } from './request-context.js';
 import { executeReceivingOrderState } from './receiving-order-capability.js';
 
+import {
+  legacyOrderActions,
+  orderActionCatalog,
+} from '../../canonical-model/src/order-action.js';
 import { bindOrderActionSets } from './order-action-routes.js';
 
 // Compatibility IDs for releases predating per-operation bindings. Keep
@@ -61,13 +65,18 @@ type TargetRole = (typeof actionRoles)[keyof typeof actionRoles];
 
 type Targets = Readonly<Record<TargetRole, { readonly entityId: string }>>;
 type ActionIds = Readonly<Record<keyof typeof actionRoles, string>>;
-export function inboundActions<B extends Targets>(binding: B) {
+export function inboundActions<B extends Targets>(
+  binding: B,
+  catalog?: unknown,
+) {
   const namespace = binding.order.entityId.split(':')[0];
   if (!namespace) return null;
-  const prefix = namespace + ':operation.';
-  return inboundActionSets([
-    { binding, operations: suppliedOperations(prefix) },
-  ]);
+  const released = catalog === undefined ? {} : orderActionCatalog(catalog);
+  if (!released) return null;
+  const operations =
+    released.inbound ??
+    legacyOrderActions('inbound', namespace + ':operation.');
+  return inboundActionSets([{ binding, operations }]);
 }
 
 export function inboundActionSets<B extends Targets>(
@@ -81,17 +90,6 @@ export function inboundActionSets<B extends Targets>(
   )
     return null;
   return bindOrderActionSets(namespace, actionRoles, sets);
-}
-
-function suppliedOperations(prefix: string): ActionIds {
-  return {
-    post: prefix + 'goods_receipt_post',
-    amend: prefix + 'purchase_order_line_amend',
-    quantity: prefix + 'purchase_order_line_apply_amendment',
-    close: prefix + 'purchase_order_close',
-    reopen: prefix + 'purchase_order_reopen',
-    cancel: prefix + 'purchase_order_cancel',
-  };
 }
 
 type ActionLookup = NonNullable<
@@ -123,7 +121,10 @@ class ReceivingCapabilityExecutor implements RegisteredCapabilityOperationExecut
         'INVENTORY_POSTING_STORAGE_INVALID',
         'Receiving storage is absent',
       );
-    const actions = inboundActions(binding);
+    const actions = inboundActions(
+      binding,
+      context.projection(PROJECTION_FAMILY_IDS.operationCatalog).payload,
+    );
     if (!actions)
       throw receiptError(
         'INVENTORY_POSTING_STORAGE_INVALID',
@@ -504,11 +505,13 @@ export const RECEIVING_CAPABILITY_EXECUTOR_FACTORY = Object.freeze({
       !binding ||
       !change.company ||
       change.entityId !== binding.orderLine.entityId ||
-      change.definition.operationId !==
-        binding.orderLine.entityId.replace(
-          ':entity.purchase_order_line',
-          ':operation.purchase_order_line_apply_amendment',
-        ) ||
+      (change.definition.orderAction
+        ? change.definition.orderAction.action !== 'quantity'
+        : change.definition.operationId !==
+          binding.orderLine.entityId.replace(
+            ':entity.purchase_order_line',
+            ':operation.purchase_order_line_apply_amendment',
+          )) ||
       Object.keys(change.patch).length !== 1 ||
       typeof quantity !== 'string'
     )

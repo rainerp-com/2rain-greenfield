@@ -1,0 +1,188 @@
+import { z } from 'zod';
+import routes from './order-action-routes.json' with { type: 'json' };
+
+// Older servers infer the action from the operation ID. A bound catalog must
+// never be interpreted by such a server, even if all the IDs look familiar.
+export const ORDER_ACTION_OPERATION_READER = 118;
+export const OrderActionBinding = z.strictObject({
+  bindingVersion: z.literal('orderAction/v1'),
+  action: z.enum([
+    'post',
+    'amend',
+    'quantity',
+    'close',
+    'reopen',
+    'cancel',
+    'reserve',
+    'release',
+  ]),
+});
+export type OrderActionBinding = z.infer<typeof OrderActionBinding>;
+
+type Row = Record<string, unknown>;
+const record = (v: unknown): v is Row =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+const rows = (v: unknown, key: string): Row[] =>
+  record(v) && Array.isArray(v[key]) ? v[key].filter(record) : [];
+const reference = (v: unknown) => (record(v) ? v.targetId : undefined);
+export function declaresOrderActions(value: unknown): boolean {
+  return rows(value, 'operations').some((op) =>
+    Object.hasOwn(op, 'orderAction'),
+  );
+}
+
+type Flow = keyof typeof routes;
+type ActionIds<F extends Flow> = Readonly<
+  Record<keyof (typeof routes)[F]['members'], string>
+>;
+type Catalog = { [F in Flow]?: ActionIds<F> };
+
+// Compatibility contracts for the existing graphs: legacy operation local
+// name, protected record local name and (only when different) grant local name.
+// A release may give each operation a different ID. It cannot transfer the
+// grant to a different action or make an old ID mean something else.
+export function legacyOrderActions<F extends Flow>(
+  flow: F,
+  prefix: string,
+): ActionIds<F> {
+  return Object.fromEntries(
+    Object.entries(routes[flow].members).map(([key, member]) => [
+      key,
+      prefix + member.legacyOperation,
+    ]),
+  ) as ActionIds<F>;
+}
+
+/** Read the entire set, or refuse it. An absent set alone permits legacy
+ * lookup. Never infer missing members in a partially bound catalog.
+ * v1 keeps the single stock graph and the existing grants for each engine. */
+export function orderActionCatalog(
+  value: unknown,
+  normalized = false,
+): Catalog | null {
+  if (!record(value) || !Array.isArray(value.operations)) return null;
+  const operations = rows(value, 'operations');
+  if (operations.length !== value.operations.length) return null;
+  const result: Catalog = {};
+  if (!declaresOrderActions(value)) return result;
+  const counts = new Map<string, number>();
+  const ids = new Set<string>();
+  const namespaces = new Map<Flow, string>();
+  for (const op of operations) {
+    const effect = record(op.effect) ? op.effect : {};
+    const capability = reference(effect.capability);
+    const flow =
+      capability === routes.inbound.capability
+        ? 'inbound'
+        : capability === routes.outbound.capability
+          ? 'outbound'
+          : undefined;
+    const marked = Object.hasOwn(op, 'orderAction');
+    if (!marked && (!flow || op.lifecycle === 'retired')) continue;
+    if (
+      !flow ||
+      op.lifecycle !== 'active' ||
+      effect.kind !== 'registeredCapabilityEffect'
+    )
+      return null;
+    counts.set(flow, (counts.get(flow) ?? 0) + 1);
+    if (!marked) continue;
+    const parsed = OrderActionBinding.safeParse(op.orderAction);
+    if (
+      !parsed.success ||
+      typeof op.operationId !== 'string' ||
+      op.tier !== 'o1' ||
+      op.confirmation !== 'humanRequired'
+    )
+      return null;
+    const action = parsed.data.action;
+    const members: Record<
+      string,
+      {
+        legacyOperation: string;
+        entity: string;
+        grant?: string;
+        field?: string;
+        bound?: string;
+      }
+    > = routes[flow].members;
+    if (!Object.hasOwn(members, action)) return null;
+    const ns = op.operationId.split(':')[0]!;
+    if (
+      (ns !== 'northstar.app' &&
+        ns !== routes[flow].capability.split(':')[0]) ||
+      !op.operationId.startsWith(ns + ':operation.') ||
+      (namespaces.has(flow) && namespaces.get(flow) !== ns)
+    )
+      return null;
+    namespaces.set(flow, ns);
+    const {
+      legacyOperation,
+      entity,
+      grant = legacyOperation,
+      field,
+      bound,
+    } = members[action]!;
+    // Both line commands share one grant. Their write bounds cannot be
+    // interchanged: lowering to a recorded fact is distinct from applying
+    // an explicitly approved value.
+    const writes = rows(effect, 'gatedWrites');
+    if (field) {
+      const write = writes[0];
+      if (
+        writes.length !== 1 ||
+        !write ||
+        write.bound !== bound ||
+        (normalized ? reference(write.field) : write.fieldId) !==
+          ns + ':field.' + field ||
+        (!normalized && write.entityId !== ns + ':entity.' + entity)
+      )
+        return null;
+    } else if (Object.hasOwn(effect, 'gatedWrites')) return null;
+    const permission = ns + ':permission.' + grant;
+    if (
+      (normalized ? reference(op.permission) : op.permissionId) !== permission
+    )
+      return null;
+    if (normalized) {
+      const query = rows(value, 'queries').find(
+        (q) => q.queryId === reference(op.readBack),
+      );
+      const allowed = rows(value, 'permissions').find(
+        (p) => p.permissionId === permission,
+      );
+      const target = ns + ':entity.' + entity;
+      if (
+        query?.lifecycle !== 'active' ||
+        query.queryType !== 'get' ||
+        reference(query.sourceEntity) !== target ||
+        allowed?.lifecycle !== 'active' ||
+        allowed.action !== 'transition' ||
+        reference(allowed.resource) !== target
+      )
+        return null;
+    }
+    if (
+      Object.entries(members).some(
+        ([other, { legacyOperation: name }]) =>
+          other !== action && op.operationId === ns + ':operation.' + name,
+      )
+    )
+      return null;
+    if (ids.has(op.operationId)) return null;
+    ids.add(op.operationId);
+    const selected: Record<string, string> = result[flow] ?? {};
+    if (Object.hasOwn(selected, action)) return null;
+    selected[action] = op.operationId;
+    Object.assign(result, { [flow]: selected });
+  }
+  for (const flow of namespaces.keys()) {
+    const required = Object.keys(routes[flow].members).length;
+    if (
+      counts.get(flow) !== required ||
+      Object.keys(result[flow]!).length !== required
+    )
+      return null;
+  }
+  return result;
+}

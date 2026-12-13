@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "ORDER-RELEASE-1",
+  "entries": [
+    {
+      "name": "order-release-floor",
+      "claim": "Old reader admitted configured order actions.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "if (declaresOrderActions(revision))",
+      "replacement": "if (false && declaresOrderActions(revision))",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released order actions select eleven renamed operations and refuse incomplete or crossed authority"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released order actions select eleven renamed operations and refuse incomplete or crossed authority",
+          "expected": "old reader admitted configured order actions"
+        }
+      ]
+    },
+    {
+      "name": "order-release-complete",
+      "claim": "Accepted a partial action set.",
+      "file": "packages/canonical-model/src/order-action.ts",
+      "original": "Object.keys(result[flow]!).length !== required",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released order actions select eleven renamed operations and refuse incomplete or crossed authority"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released order actions select eleven renamed operations and refuse incomplete or crossed authority",
+          "expected": "accepted a partial action set"
+        }
+      ]
+    },
+    {
+      "name": "order-release-grant",
+      "claim": "Accepted another action grant.",
+      "file": "packages/canonical-model/src/order-action.ts",
+      "original": "(normalized ? reference(op.permission) : op.permissionId) !== permission",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released order actions select eleven renamed operations and refuse incomplete or crossed authority"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released order actions select eleven renamed operations and refuse incomplete or crossed authority",
+          "expected": "accepted another action grant"
+        }
+      ]
+    },
+    {
+      "name": "order-release-bound",
+      "claim": "Approved and fact-limited writes exchanged actions.",
+      "file": "packages/canonical-model/src/order-action.ts",
+      "original": "write.bound !== bound ||",
+      "replacement": "false ||",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released order actions select eleven renamed operations and refuse incomplete or crossed authority"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released order actions select eleven renamed operations and refuse incomplete or crossed authority",
+          "expected": "approved and fact-limited writes exchanged actions"
+        }
+      ]
+    },
+    {
+      "name": "order-release-purchase",
+      "claim": "Released operation was not selected.",
+      "file": "packages/postgres-provider/src/receiving-capability-executor.ts",
+      "original": "released.inbound ??",
+      "replacement": "/* legacy */",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released order actions select eleven renamed operations and refuse incomplete or crossed authority"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released order actions select eleven renamed operations and refuse incomplete or crossed authority",
+          "expected": "released operation was not selected"
+        }
+      ]
+    },
+    {
+      "name": "order-release-sale",
+      "claim": "Released operation was not selected.",
+      "file": "packages/postgres-provider/src/fulfillment-capability-executor.ts",
+      "original": "released.outbound ??",
+      "replacement": "/* legacy */",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released order actions select eleven renamed operations and refuse incomplete or crossed authority"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released order actions select eleven renamed operations and refuse incomplete or crossed authority",
+          "expected": "released operation was not selected"
+        }
+      ]
+    }
+  ]
+}

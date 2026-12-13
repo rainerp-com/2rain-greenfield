@@ -24,6 +24,7 @@ import { SurfaceCalendarSchema } from './calendar-view.js';
 import { SurfaceBoardSchema } from './board.js';
 import { BookingOperationBinding } from './booking-binding-schema.js';
 import { StockAccountingBinding } from './stock-accounting.js';
+import { OrderActionBinding } from './order-action.js';
 import { LineStockBinding } from './line-stock.js';
 import { StructureBinding } from './structure.js';
 import {
@@ -3237,6 +3238,7 @@ const normalizedV6OperationDefinition = normalizedV3OperationDefinition.extend({
   documentPosting: DocumentPostingBinding.optional(),
   // PARTS-FROM-STOCK: the "Lines take stock" binding on a Take draft.
   lineStock: LineStockBinding.optional(),
+  orderAction: OrderActionBinding.optional(),
   // BOM-3a: "Lines can contain another list" on the lines' create.
   structure: StructureBinding.optional(),
   // TIME-CLOCK: a Clock in or Clock out of one time block.
@@ -3255,6 +3257,7 @@ const authoredV6OperationDefinition = authoredV3OperationDefinition.extend({
   documentPosting: DocumentPostingBinding.optional(),
   // PARTS-FROM-STOCK: the "Lines take stock" binding on a Take draft.
   lineStock: LineStockBinding.optional(),
+  orderAction: OrderActionBinding.optional(),
   // BOM-3a: "Lines can contain another list" on the lines' create.
   structure: StructureBinding.optional(),
   // TIME-CLOCK: a Clock in or Clock out of one time block.
