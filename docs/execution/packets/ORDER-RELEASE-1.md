@@ -1,7 +1,7 @@
 # ORDER-RELEASE-1 — Route buy and sell actions by the published operation catalog
 
 Status: Astra accepted 5d2ee741e. Full checks pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49078799865
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49081453963
 
 ## Claims
 
@@ -31,7 +31,7 @@ Run `node --import tsx --test --test-name-pattern='released order actions' test/
 
 ## Filed
 
-Bind owner-defined records, fields, state edges and posting roles to the selected operation. Carry the selected graph into stock and ledger execution and replay. Verify both cycles from a blank workspace through the signed-in builder.
+The [inventory](ORDER-STOCK-1.md) and [receipt accounting](ORDER-STOCK-BOOKS-1.md) tests use the supplied records. Bind owner-defined records, fields, state edges and posting roles to the selected operation. Carry the selected graph into stock and ledger execution and replay. Verify both cycles from a blank workspace through the signed-in builder.
 
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"ORDER-RELEASE-1","base":"5ddb13b99d6209139eb64e18ed5e149d942e4d97","head":"5d2ee741e293cc2ce54e75f35d9429747bf2a334","changedPaths":["packages/canonical-model/src/document-posting-engines.ts","packages/canonical-model/src/order-action-routes.json","packages/canonical-model/src/order-action.ts","packages/canonical-model/src/reader-rungs.ts","packages/canonical-model/src/schemas.ts","packages/compiler/src/compiler.ts","packages/compiler/src/document-posting-admission.ts","packages/compiler/src/projections.ts","packages/postgres-provider/src/fulfillment-capability-executor.ts","packages/postgres-provider/src/receiving-capability-executor.ts","packages/postgres-provider/src/release-repository.ts","packages/postgres-provider/src/request-runtime-view-service.ts","packages/runtime/src/semantic-operation-gateway.ts","test/evidence/ORDER-RELEASE-1.expected-red.json","test/unit/sales-definition.test.ts"],"symbols":[{"path":"packages/canonical-model/src/order-action.ts","name":"orderActionCatalog"},{"path":"packages/canonical-model/src/document-posting-engines.ts","name":"postingReaderMatches"},{"path":"packages/compiler/src/document-posting-admission.ts","name":"documentPostingReleaseProblem"}]}
