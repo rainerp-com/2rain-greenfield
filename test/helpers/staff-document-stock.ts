@@ -73,18 +73,19 @@ export async function issueFromStaffDocument(
   const invoke = async (
     operationId: string,
     input: ImmutableJsonValue,
-    confirm?: string,
+    confirm?: string | true,
   ) => {
-    const reviewed = confirm
-      ? await entry.run({}, (view) =>
-          operationGateway.prepareIssueConfirmation(
-            view,
-            operationId,
-            confirm,
-            f.company,
-          ),
-        )
-      : null;
+    const reviewed =
+      typeof confirm === 'string'
+        ? await entry.run({}, (view) =>
+            operationGateway.prepareIssueConfirmation(
+              view,
+              operationId,
+              confirm,
+              f.company,
+            ),
+          )
+        : null;
     const result = await entry.run({}, (view) =>
       operationGateway.invoke(
         view,
@@ -93,7 +94,16 @@ export async function issueFromStaffDocument(
           schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
           input: reviewed?.review.input ?? input,
           idempotencyKey: randomUUID(),
-          confirmationGrant: reviewed?.grant ?? null,
+          // The opening adjustment may use the ordinary confirmation flow.
+          // A stock slip always needs a grant for its exact reviewed image.
+          confirmationGrant:
+            confirm === true
+              ? operationMediation.issueConfirmationGrant(
+                  view,
+                  operationId,
+                  input,
+                )
+              : (reviewed?.grant ?? null),
         },
         operationMediation.issueInvocation(view, 'UI'),
       ),
@@ -154,7 +164,7 @@ export async function issueFromStaffDocument(
   await invoke(
     post,
     { recordId: opening, expectedRevision: 1 },
-    reviewOpening ? opening : undefined,
+    reviewOpening ? opening : true,
   );
   const scope = [tenantId, environmentId, f.company];
   const table = (entity: string) =>
