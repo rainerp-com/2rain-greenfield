@@ -75,8 +75,8 @@ function application() {
           valueLabel: 'Requested',
           columns: [
             { label: 'Unit rate', format: 'exactDecimal' },
-            { label: 'Charge', format: 'money' },
             { label: 'Discount', format: 'money' },
+            { label: 'Charge', format: 'money' },
           ],
           headerReference: { label: 'Customer', target: party },
           reference: { label: 'Product', target: ns + 'entity.item' },
@@ -117,14 +117,19 @@ function application() {
   );
   const targets = lineBillingTargets(
     normalizeApplicationPackage(prepared.authored),
+  ).filter(
+    (t) => t.source === ns + 'entity.' + source && t.document === b.invoice,
   );
-  const charge = targets.find(
-    (t) =>
-      t.source === ns + 'entity.' + source &&
-      t.amount === ns + 'field.' + source + '_lines_charge' &&
-      t.document === b.invoice,
+  assert.deepEqual(
+    targets.map((t) => t.amount),
+    [
+      ns + 'field.' + source + '_lines_discount',
+      ns + 'field.' + source + '_lines_charge',
+    ],
+    'the chooser must offer both monetary fields',
   );
-  assert.ok(charge, 'the chosen monetary field was unavailable for invoicing');
+  // Deliberately choose the second field so defaulting to the first fails.
+  const charge = targets[1]!;
   const { member } = draftLineBilling(
     targets,
     lineBillingKey(charge),
@@ -462,17 +467,68 @@ test(
               [ns + 'field.party_contact_summary']: 'Different customer',
             },
           });
+          // Include every company entry, even one without lines. Offsetting
+          // entries could leave the role totals unchanged.
+          const entries = async () =>
+            (
+              await pool.query(
+                `SELECT x.entry_id, x.record_id, x.reason_code, to_jsonb(l)::text AS line
+               FROM platform.ledger_entries x
+               LEFT JOIN platform.ledger_lines l USING (tenant_id, environment_id, entry_id)
+              WHERE x.tenant_id=$1 AND x.environment_id=$2 AND x.company_id=$3
+              ORDER BY x.entry_id,l.line_number`,
+                scope,
+              )
+            ).rows;
           const other = await collect(wrongParty);
+          const receiptLegs = async (reason: string) =>
+            (
+              await pool.query<{
+                account: string;
+                role: string;
+                side: string;
+                amount: string;
+                currency: string;
+              }>(
+                `SELECT l.account_id AS account,l.role_id AS role,l.side,l.amount::text AS amount,l.currency_code AS currency
+               FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
+              WHERE x.tenant_id=$1 AND x.environment_id=$2 AND x.company_id=$3 AND x.record_id=$4
+                AND x.reason_code=$5 AND x.entry_kind='posting' ORDER BY l.role_id`,
+                [...scope, other, reason],
+              )
+            ).rows;
+          const original = await receiptLegs('openItem.issue');
+          assert.equal(original.length, 2);
+          const beforeMismatch = await entries();
           await assert.rejects(
             () => invoke(apply, allocation(other, '33.06')),
             /openItem\.counterpartyMismatch/u,
+          );
+          assert.deepEqual(
+            await entries(),
+            beforeMismatch,
+            'wrong customer changed the books',
           );
           await invoke('custom_receipt_action_void', {
             recordId: other,
             expectedRevision: 2,
             arguments: {},
           });
+          assert.deepEqual(
+            await receiptLegs('openItem.void'),
+            original.map((leg) => ({
+              ...leg,
+              side: leg.side === 'C' ? 'D' : 'C',
+            })),
+            'void did not mirror the wrong-party receipt',
+          );
           const payment = await collect(customer);
+          const posted = await entries();
+          assert.equal(
+            new Set(posted.map((row) => row.entry_id)).size,
+            4,
+            'expected invoice, two receipts and one void',
+          );
           await assert.rejects(
             () => invoke(apply, allocation(payment, '33.07')),
             /openItem\.exceedsBalance/u,
@@ -487,10 +543,25 @@ test(
             issued,
             'refused application changed the invoice',
           );
+          assert.deepEqual(
+            await entries(),
+            posted,
+            'overpayment changed the books',
+          );
           const pay = allocation(payment, '33.06');
           const applyKey = { idempotencyKey: randomUUID() };
           await invoke(apply, pay, applyKey);
+          assert.deepEqual(
+            await entries(),
+            posted,
+            'application changed the books',
+          );
           await invoke(apply, pay, applyKey);
+          assert.deepEqual(
+            await entries(),
+            posted,
+            'application replay changed the books',
+          );
           assert.deepEqual(
             await allocations(),
             [
