@@ -6,12 +6,7 @@ import {
   preparePatchForRecording,
 } from '../../packages/customization/src/index.js';
 import { baseApp } from '../fixtures/progress-customize.js';
-import {
-  type ChainSuite,
-  field,
-  relation,
-  errorBody,
-} from './progress-chain-suite.js';
+import { type ChainSuite, field, errorBody } from './progress-chain-suite.js';
 
 const ns = 'northstar.app:';
 const plans = [
@@ -35,7 +30,7 @@ const plans = [
 // document counts its confirmed quantities against that exact line.
 export function plannedChanges() {
   const base = baseApp();
-  return plans.flatMap(({ direction, label, source, action, target }) => {
+  return plans.map(({ direction, label, action }) => {
     const draft = draftLinkedDocument(
       base,
       ns + 'entity.location',
@@ -44,71 +39,13 @@ export function plannedChanges() {
       {
         valueLabel: 'Requested',
         linesLabel: 'Items',
-        columns: [{ label: 'Unit', format: 'shortCode' }],
+        progressLabel: action,
         headerReference: { target: ns + 'entity.party', label: 'Account' },
         reference: { target: ns + 'entity.item', label: 'Product' },
         stock: direction,
       },
     );
-    const entity = ns + 'entity.' + target;
-    return [
-      preparePatchForRecording(CustomizationPatchSchema.parse(draft)),
-      {
-        kind: 'changeSet',
-        patches: [
-          {
-            kind: 'addRecordType',
-            label: action,
-            companyOwnership: 'entityOwned',
-            fields: [{ label: 'Name', type: 'text', required: true }],
-          },
-          {
-            kind: 'addLineTable',
-            entity,
-            label: 'Entries',
-            fields: [
-              {
-                label: 'Quantity',
-                type: 'exactDecimal',
-                precision: 29,
-                scale: 9,
-                required: true,
-              },
-              { label: 'Unit', type: 'text', required: true },
-            ],
-          },
-          {
-            kind: 'addLink',
-            entity: entity + '_lines',
-            target: ns + 'entity.' + source + '_lines',
-            label: 'Origin',
-            required: true,
-          },
-          {
-            kind: 'declareLifecycle',
-            entity,
-            initial: 'Draft',
-            states: [{ label: 'Draft' }, { label: 'Confirmed' }],
-            transitions: [
-              { label: 'Confirm', from: 'Draft', to: 'Confirmed' },
-              { label: 'Reopen', from: 'Confirmed', to: 'Draft' },
-            ],
-            progress: {
-              sourceLink: relation(target + '_lines_origin'),
-              quantity: field(target + '_lines_quantity'),
-              unit: field(target + '_lines_unit'),
-              apply: 'Confirm',
-              undo: 'Reopen',
-              cap: {
-                kind: 'stored',
-                quantity: field(source + '_lines_requested'),
-                unit: field(source + '_lines_unit'),
-              },
-            },
-          },
-        ],
-      },
-    ];
+    return preparePatchForRecording(CustomizationPatchSchema.parse(draft));
   });
 }
 

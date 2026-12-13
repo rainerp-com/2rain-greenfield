@@ -56,6 +56,7 @@ export function staffFieldPreview(
         readonly headerReference?: StaffLineReference;
         readonly reference?: StaffLineReference;
         readonly stock?: true | 'withCost' | 'supply' | 'demand';
+        readonly progressLabel?: string;
         readonly linesLabel: string;
         readonly valueLabel: string;
       };
@@ -199,6 +200,9 @@ export function staffFieldPreview(
                 }),
                 ...(headerReference && { headerReference }),
                 ...(reference && { reference }),
+                ...(target.document.progressLabel !== undefined && {
+                  progressLabel: target.document.progressLabel,
+                }),
                 ...(target.document.stock !== undefined && {
                   stock: target.document.stock,
                 }),
@@ -256,6 +260,9 @@ export function staffFieldPreview(
       const preview = {
         status: 'preview' as const,
         ...(headerReference && { headerReferenceAvailable: true as const }),
+        ...(target.document?.progressLabel && {
+          progressAvailable: true as const,
+        }),
         ...(plans.length > 0 && { plans }),
         ...(stockAvailable && {
           stockAvailable: true as const,
