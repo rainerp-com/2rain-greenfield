@@ -1,5 +1,6 @@
 // postgres-suite: postgres-composed-advancement
 import assert from 'node:assert/strict';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { request } from 'node:https';
 import test from 'node:test';
@@ -8,6 +9,7 @@ import {
   recordStaffCustomizationProposal,
   withTrustedRequestTransaction,
 } from '../../packages/postgres-provider/src/request-context.js';
+import { currentPolicyBindingsFromPermissions } from '../../packages/postgres-provider/src/current-policy.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { csrf, digest, secret } from '../../apps/api/src/staff-protocol.js';
 import {
@@ -1154,6 +1156,7 @@ async function publishLinkedDocument(
   );
   assert.equal(released.rowCount, 1);
   const model = released.rows[0].definition as {
+    permissions: Parameters<typeof currentPolicyBindingsFromPermissions>[0];
     relations: {
       sourceEntity: { targetId: string };
       targetEntity: { targetId: string };
@@ -1223,6 +1226,157 @@ async function publishLinkedDocument(
     await readVerifiedServing(review.runtime, actor),
     serving,
     'a retry published the linked document twice',
+  );
+
+  // The approval publishes definitions. An administrator still has to grant
+  // access to the new records. Give the test owner only the read, create and edit
+  // grants explicitly, never enable demo-wide grants on the staff host.
+  const permissions = currentPolicyBindingsFromPermissions(model.permissions);
+  for (const local of ['custom_work_log', 'custom_work_log_lines']) {
+    for (const action of ['read', 'create', 'update']) {
+      const permission = permissions.find(
+        (p) =>
+          p.permissionId === 'northstar.app:permission.' + local + '_' + action,
+      );
+      assert.ok(permission);
+      const inserted = await pool.query(
+        `INSERT INTO platform.current_policy_permission_grants
+           (tenant_id,environment_id,role_id,permission_id,resource_id)
+         SELECT tenant_id,environment_id,role_id,$3,$4 FROM platform.current_policy_roles
+         WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' AND revoked_at IS NULL`,
+        [
+          realm.tenantId,
+          realm.environmentId,
+          permission.permissionId,
+          permission.resourceId,
+        ],
+      );
+      assert.equal(inserted.rowCount, 1);
+    }
+  }
+  await enterLinkedDocument(f, handle);
+}
+
+async function enterLinkedDocument(f: BrowserStaffFixture, handle: string) {
+  const visit = transport(f, handle);
+  const formPath =
+    '/?' +
+    new URLSearchParams({
+      surface: 'northstar.app:surface.custom_work_log_form',
+      'northstar.app:parameter.custom_work_log_get_legal_entity_scope':
+        f.company,
+    });
+  const opened = await visit(formPath);
+  assert.equal(opened.status, 200, 'linked document editor did not open');
+  const input = (id: string) => {
+    const name = [...opened.html.matchAll(/name="(draft:[^"]+)"/gu)]
+      .map((m) => m[1]!)
+      .find((n) => n.endsWith(':northstar.app:' + id));
+    assert.ok(name, 'missing linked record input ' + id);
+    return name;
+  };
+  const title = input('field.custom_work_log_name');
+  const location = input('relation.custom_work_log_location');
+  const description = input('field.custom_work_log_lines_description');
+  const units = input('field.custom_work_log_lines_units');
+  // The parent is a lookup. Use the rendered search and selection actions
+  // before submitting the form, exactly as the full-page editor does.
+  const key = location.slice('draft:'.length);
+  const search = 'search:' + key;
+  assert.ok(
+    opened.html.includes('value="' + search + '"'),
+    'location search missing',
+  );
+  const form = new URLSearchParams({
+    _csrf: csrf(handle),
+    draftSession: field(opened.html, 'draftSession'),
+    draftVersion: field(opened.html, 'draftVersion'),
+    draftAction: search,
+    ['draftSearch:' + key]: 'North depot',
+    [title]: 'Inspection log',
+    [location]: '',
+    [description]: 'Checked boxes',
+    [units]: '17',
+  });
+  const results = await visit(formPath, form);
+  assert.equal(results.status, 200, 'linked record lookup failed');
+  const choice = 'select:' + key + ':' + f.locationId;
+  assert.ok(
+    results.html.includes('value="' + choice + '"'),
+    'missing location choice',
+  );
+  form.set('draftVersion', field(results.html, 'draftVersion'));
+  form.set('draftAction', choice);
+  const chosen = await visit(formPath, form);
+  assert.equal(chosen.status, 200, 'linked record selection failed');
+  assert.equal(
+    field(chosen.html, location),
+    f.locationId,
+    'the editor lost the selected location',
+  );
+  form.set('draftVersion', field(chosen.html, 'draftVersion'));
+  form.set('draftAction', 'save');
+  form.set(location, f.locationId);
+  form.delete('draftSearch:' + key);
+  const saved = await visit(formPath, form);
+  assert.equal(
+    saved.status,
+    303,
+    'linked document save returned ' +
+      saved.status +
+      ' ' +
+      saved.html
+        .replace(/<[^>]+>/gu, ' ')
+        .replace(/\s+/gu, ' ')
+        .slice(-480),
+  );
+  const record = title.split(':')[1];
+  assert.ok(record);
+  const reopened = await visit(
+    formPath + '&record=' + encodeURIComponent(record),
+  );
+  assert.equal(reopened.status, 200, 'saved linked document did not reopen');
+  for (const value of ['Inspection log', 'Checked boxes', '17'])
+    assert.ok(
+      reopened.html.includes('value="' + value + '"'),
+      'lost linked record value ' + value,
+    );
+  // Header links are create-only. Check the saved relation and the exact
+  // child of the header in storage, independent of the editor buffer.
+  assert.ok(
+    !reopened.html.includes('name="' + location + '"'),
+    'saved link became editable',
+  );
+  const table = (local: string) =>
+    'north_star_module.' +
+    physicalNameFor('table', 'northstar.app:entity.custom_work_log' + local);
+  const link = (local: string) =>
+    physicalNameFor(
+      'column',
+      'northstar.app:relation.custom_work_log' + local + '/target-record-id',
+    );
+  const column = (local: string) =>
+    physicalNameFor('column', 'northstar.app:field.custom_work_log' + local);
+  const rows = await f.pool.query(
+    `SELECT h.${link('_location')} AS location, h.${column('_name')} AS title,
+            l.${column('_lines_description')} AS description,l.${column('_lines_units')}::text AS units
+       FROM ${table('')} h
+       JOIN ${table('_lines')} l ON (l.tenant_id,l.environment_id,l.legal_entity_id,l.${link('_lines_parent')}) =
+         (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
+      WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.legal_entity_id=$3 AND h.record_id=$4`,
+    [f.realm.tenantId, f.realm.environmentId, f.company, record],
+  );
+  assert.deepEqual(
+    rows.rows,
+    [
+      {
+        location: f.locationId,
+        title: 'Inspection log',
+        description: 'Checked boxes',
+        units: '17',
+      },
+    ],
+    'expected one persisted line and its selected parent',
   );
 }
 
