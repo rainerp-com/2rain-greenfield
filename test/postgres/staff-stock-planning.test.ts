@@ -1,0 +1,528 @@
+// postgres-suite: postgres-88 (estimate 400 s)
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
+import { createMaterial } from '../helpers/staff-preview-client.js';
+import { currentPolicyBindingsFromPermissions } from '../../packages/postgres-provider/src/current-policy.js';
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import {
+  parsePinnedOperationCatalog,
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { csrf, digest } from '../../apps/api/src/staff-protocol.js';
+import { itemFlowsOf } from '../../packages/canonical-model/src/item-flow.js';
+import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
+import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
+import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
+import {
+  grantPreview,
+  previewPaths,
+} from '../helpers/staff-builder-preview.js';
+import {
+  ownerSession,
+  transport,
+  field,
+} from '../helpers/staff-preview-client.js';
+
+test('an owner publishes independent supply and demand plans through signed-in decisions', async () => {
+  await withStaffBrowser(
+    async (f) => {
+      const { pool, review, realm } = f;
+      assert.ok(review);
+      const handle = await ownerSession(f);
+      await grantPreview(f);
+      const visit = transport(f, handle);
+      const { builder } = previewPaths(f);
+      const { tenantId, environmentId } = realm;
+      const actor = await staffRequestEntry(review.runtime, () => ({
+        tenantId,
+        environmentId,
+        digest: digest(handle),
+        foreground: false,
+      })).enter({});
+      const active = async () => {
+        const serving = await readVerifiedServing(review.runtime, actor);
+        assert.ok(serving);
+        const revision = await pool.query(
+          `SELECT convert_from(v.desired_state,'UTF8')::jsonb AS definition
+       FROM platform.tenant_releases r
+       JOIN platform.app_package_revisions v ON (v.tenant_id,v.revision_id)=(r.tenant_id,r.app_package_revision_id)
+       WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.release_id=$3`,
+          [tenantId, environmentId, serving.releaseId],
+        );
+        assert.equal(revision.rowCount, 1);
+        return {
+          release: serving.releaseId,
+          permissions: revision.rows[0].definition.permissions,
+          flows: itemFlowsOf(revision.rows[0].definition),
+        };
+      };
+      // Use a proposal with no line reference. Otherwise its grant check
+      // could hide a missing policy binding for the header alone.
+      const partyRead = async (enabled: boolean) => {
+        const result = await pool.query(
+          `UPDATE platform.current_policy_permission_grants AS g
+              SET revoked_at=CASE WHEN $3::boolean THEN NULL ELSE now() END
+             FROM platform.current_policy_roles AS r
+            WHERE (r.tenant_id,r.environment_id,r.role_id)=(g.tenant_id,g.environment_id,g.role_id)
+              AND r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+              AND g.permission_id='northstar.app:permission.party_read'`,
+          [tenantId, environmentId, enabled],
+        );
+        assert.equal(result.rowCount, 1);
+      };
+      const headerOnly = async () =>
+        new URLSearchParams({
+          _csrf: csrf(handle),
+          previewBase: field((await visit(builder)).html, 'previewBase'),
+          previewLabel: 'Partner request',
+          previewLines: 'Entries',
+          previewValue: 'Units',
+          previewType: 'number',
+          previewHeaderLink: 'northstar.app:entity.party',
+          previewHeaderLinkLabel: 'Partner',
+        });
+      await partyRead(false);
+      assert.equal(
+        (await visit(builder, await headerOnly())).status,
+        422,
+        'unreadable header target was allowed',
+      );
+      await partyRead(true);
+      const single = await headerOnly();
+      const preview = await visit(builder, single);
+      assert.equal(preview.status, 200, 'header-only proposal unavailable');
+      single.set('previewSave', field(preview.html, 'previewSave'));
+      let interrupted = false;
+      review.beforeWriter = async (action) => {
+        assert.equal(action, 'save');
+        interrupted = true;
+        await partyRead(false);
+      };
+      try {
+        const result = await visit(builder, single);
+        assert.ok(
+          interrupted,
+          'the header read grant did not change at the writer',
+        );
+        assert.equal(
+          result.status,
+          409,
+          'saved a header link after its read grant changed',
+        );
+        const saved = await pool.query(
+          'SELECT count(*)::int AS total FROM platform.customization_patches WHERE tenant_id=$1 AND environment_id=$2',
+          [tenantId, environmentId],
+        );
+        assert.equal(saved.rows[0].total, 0, 'revoked access stored a draft');
+      } finally {
+        delete review.beforeWriter;
+        await partyRead(true);
+      }
+      // Either placement is a valid proposal on its own. Moving the only
+      // reference must still invalidate each previously signed decision.
+      const proposalForm = await headerOnly();
+      const ready = await visit(builder, proposalForm);
+      const moved = new URLSearchParams(proposalForm);
+      for (const suffix of ['', 'Label']) {
+        moved.set(
+          'previewLink' + suffix,
+          proposalForm.get('previewHeaderLink' + suffix)!,
+        );
+        moved.delete('previewHeaderLink' + suffix);
+      }
+      const other = await visit(builder, moved);
+      assert.equal(
+        other.status,
+        200,
+        'the alternative line placement must be eligible',
+      );
+      assert.notEqual(
+        field(other.html, 'previewSave'),
+        field(ready.html, 'previewSave'),
+        'placement was absent from the proposal',
+      );
+      const token = field(ready.html, 'previewSave');
+      moved.set('previewSave', token);
+      assert.equal(
+        (await visit(builder, moved)).status,
+        409,
+        'save accepted a header link moved to the line',
+      );
+      proposalForm.set('previewSave', token);
+      const draft = await visit(builder, proposalForm);
+      assert.equal(draft.status, 200, 'header-only proposal did not save');
+      moved.delete('previewSave');
+      moved.set('previewReview', field(draft.html, 'previewReview'));
+      assert.equal(
+        (await visit(builder, moved)).status,
+        409,
+        'review accepted a header link moved to the line',
+      );
+      const first = await active();
+      assert.deepEqual(first.flows, []);
+      const expected = [];
+      for (const [direction, label, local, item, quantity] of [
+        [
+          'supply',
+          'Incoming requests',
+          'custom_incoming_requests',
+          'Material',
+          'Expected',
+        ],
+        [
+          'demand',
+          'Outgoing requests',
+          'custom_outgoing_requests',
+          'Product',
+          'Requested',
+        ],
+      ] as const) {
+        const before = await active();
+        const partner = direction === 'supply' ? 'Supplier' : 'Customer';
+        const opened = await visit(builder);
+        const form = new URLSearchParams({
+          _csrf: csrf(handle),
+          previewBase: field(opened.html, 'previewBase'),
+          previewLabel: label,
+          previewHeaderLink: 'northstar.app:entity.party',
+          previewHeaderLinkLabel: partner,
+          previewColumn1: 'Unit rate',
+          previewFormat1: 'exactDecimal',
+          previewLink: 'northstar.app:entity.item',
+          previewLinkLabel: item,
+          previewLines: 'Entries',
+          previewValue: quantity,
+          previewType: 'number',
+        });
+        assert.ok(
+          opened.html
+            .match(
+              /<select name="previewHeaderLink">([\s\S]*?)<\/select>/u,
+            )?.[1]
+            ?.includes('value="northstar.app:entity.party"'),
+          'Party missing from header choices',
+        );
+        const available = await visit(builder, form);
+        assert.equal(available.status, 200);
+        assert.ok(
+          available.html.includes('value="' + direction + '"'),
+          'planning direction missing from the form',
+        );
+        form.set('previewStock', direction);
+        const proposal = await visit(builder, form);
+        assert.equal(
+          proposal.status,
+          200,
+          'no planning preview for ' + direction,
+        );
+        assert.ok(proposal.html.includes('while this record is Open'));
+        form.set('previewSave', field(proposal.html, 'previewSave'));
+        const switched = async (step: string) => {
+          const renamed = new URLSearchParams(form);
+          renamed.set('previewHeaderLinkLabel', 'Different partner');
+          assert.equal(
+            (await visit(builder, renamed)).status,
+            409,
+            step + ' ignored a changed header link',
+          );
+          const changed = new URLSearchParams(form);
+          changed.set(
+            'previewStock',
+            direction === 'supply' ? 'demand' : 'supply',
+          );
+          assert.equal(
+            (await visit(builder, changed)).status,
+            409,
+            step + ' silently reversed the stock plan',
+          );
+        };
+        await switched('save');
+        const saved = await visit(builder, form);
+        assert.equal(saved.status, 200, 'could not save ' + direction);
+        form.delete('previewSave');
+        const token = field(saved.html, 'previewReview');
+        form.set('previewReview', token);
+        await switched('submit');
+        const sent = await visit(builder, form);
+        assert.equal(sent.status, 200, 'could not submit ' + direction);
+        assert.match(sent.html, /Sent for review/u);
+        assert.deepEqual(
+          await active(),
+          before,
+          'submission changed live stock planning',
+        );
+        const patchId = token.split('.')[0]!;
+        const pending = await pool.query(
+          `SELECT north_star_internal.staff_release_terms(tenant_id,environment_id,preparation_id,'customize') AS terms
+       FROM platform.release_activation_preparations
+       WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
+          [tenantId, environmentId, patchId],
+        );
+        assert.equal(pending.rowCount, 1);
+        const terms = pending.rows[0].terms;
+        assert.equal(terms.patches.length, 1);
+        assert.deepEqual(
+          terms.patches[0].change.patches[3],
+          {
+            kind: 'addLink',
+            entity: 'northstar.app:entity.' + local,
+            target: 'northstar.app:entity.party',
+            label: partner,
+            required: true,
+          },
+          'review did not bind the header party',
+        );
+        assert.equal(
+          terms.patches[0].change.patches.at(-1).direction,
+          direction,
+        );
+        const decision = await review.approve(
+          terms.preparation,
+          actor.principalId,
+        );
+        assert.notEqual(decision.approver, actor.principalId);
+        assert.equal((await review.activate(patchId)).status, 'activated');
+        const current = await active();
+        assert.equal(current.release, terms.candidate);
+        expected.push({
+          direction,
+          item:
+            'northstar.app:relation.' + local + '_lines_' + item.toLowerCase(),
+          quantity:
+            'northstar.app:field.' + local + '_lines_' + quantity.toLowerCase(),
+          states: ['northstar.app:state.' + local + '_open'],
+        });
+        assert.deepEqual(
+          current.flows
+            .map((flow) => ({
+              direction: flow.direction,
+              item: flow.itemRelationId,
+              quantity: flow.quantityFieldId,
+              states: flow.states,
+            }))
+            .sort((a, b) => b.direction.localeCompare(a.direction)),
+          expected,
+          'the live release lost a planning choice',
+        );
+      }
+      // Publish creates definitions only. Grant the owner exactly the new
+      // permissions used by this test, then issue commands through staff entry.
+      const model = await active();
+      const bindings = currentPolicyBindingsFromPermissions(model.permissions);
+      const ns = 'northstar.app:';
+      const incoming = 'custom_incoming_requests';
+      const outgoing = 'custom_outgoing_requests';
+      for (const local of [incoming, outgoing]) {
+        for (const suffix of [
+          'read',
+          'create',
+          'lines_read',
+          'lines_create',
+          'action_open',
+          local === incoming ? 'action_close' : 'action_cancel',
+        ]) {
+          const id = ns + 'permission.' + local + '_' + suffix;
+          const permission = bindings.find((p) => p.permissionId === id);
+          assert.ok(permission, 'missing plan grant ' + id);
+          const grant = await pool.query(
+            `INSERT INTO platform.current_policy_permission_grants
+       (tenant_id,environment_id,role_id,permission_id,resource_id)
+     SELECT tenant_id,environment_id,role_id,$3,$4 FROM platform.current_policy_roles
+      WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' AND revoked_at IS NULL`,
+            [tenantId, environmentId, id, permission.resourceId],
+          );
+          assert.equal(grant.rowCount, 1);
+        }
+      }
+      const item = await createMaterial(f, handle);
+      const { entry, operationGateway, operationMediation } =
+        await staffDocumentGateway(f, handle);
+      const invoke = async (local: string, input: ImmutableJsonValue) => {
+        const operationId = ns + 'operation.' + local;
+        const result = await entry.run({}, (view) => {
+          const op = parsePinnedOperationCatalog(
+            view.projections.operation.payload,
+          ).find((o) => o.operationId === operationId);
+          assert.ok(op, 'missing plan operation ' + local);
+          return operationGateway.invoke(
+            view,
+            {
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+              operationId,
+              input,
+              idempotencyKey: randomUUID(),
+              confirmationGrant:
+                op.confirmation === 'humanRequired'
+                  ? operationMediation.issueConfirmationGrant(
+                      view,
+                      operationId,
+                      input,
+                    )
+                  : null,
+            },
+            operationMediation.issueInvocation(view, 'UI'),
+          );
+        });
+        assert.equal(
+          result.outcome,
+          'succeeded',
+          'staff operation failed ' +
+            operationId +
+            ' ' +
+            JSON.stringify(result).slice(0, 260),
+        );
+      };
+      const add = async (
+        local: string,
+        description: string,
+        quantity: string,
+        units: string,
+        material: string,
+      ) => {
+        const recordId = randomUUID();
+        const partner = randomUUID();
+        const role = local === incoming ? 'supplier' : 'customer';
+        const rate = local === incoming ? '3.25' : '5.5';
+        await invoke('party_create', {
+          recordId: partner,
+          values: {
+            [ns + 'field.party_number']: 'P-' + role,
+            [ns + 'field.party_name']: description + ' partner',
+            [ns + 'field.party_contact_summary']: 'Terms confirmed',
+          },
+        });
+        await invoke(local + '_create', {
+          recordId,
+          legalEntityId: f.company,
+          values: { [ns + 'field.' + local + '_name']: description },
+          relations: {
+            [ns + 'relation.' + local + '_location']: f.locationId,
+            [ns + 'relation.' + local + '_' + role]: partner,
+          },
+        });
+        const line = local + '_lines';
+        await invoke(line + '_create', {
+          recordId: randomUUID(),
+          legalEntityId: f.company,
+          values: {
+            [ns + 'field.' + line + '_description']: description,
+            [ns + 'field.' + line + '_line_number']: '1',
+            [ns + 'field.' + line + '_unit_rate']: rate,
+            [ns + 'field.' + line + '_' + quantity]: units,
+          },
+          relations: {
+            [ns + 'relation.' + line + '_parent']: recordId,
+            [ns + 'relation.' + line + '_' + material]: item,
+          },
+        });
+        const table = (id: string) =>
+          'north_star_module.' + physicalNameFor('table', ns + 'entity.' + id);
+        const relation = (id: string) =>
+          physicalNameFor(
+            'column',
+            ns + 'relation.' + id + '/target-record-id',
+          );
+        const price = physicalNameFor(
+          'column',
+          ns + 'field.' + line + '_unit_rate',
+        );
+        const stored = await pool.query(
+          `SELECT h.${relation(local + '_' + role)} AS partner,h.${relation(local + '_location')} AS location,
+                  l.${relation(line + '_' + material)} AS item, l.${price}=$5::numeric AS exact_rate
+           FROM ${table(local)} h JOIN ${table(line)} l
+           ON (l.tenant_id,l.environment_id,l.legal_entity_id,l.${relation(line + '_parent')}) =
+              (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
+           WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.legal_entity_id=$3 AND h.record_id=$4`,
+          [tenantId, environmentId, f.company, recordId, rate],
+        );
+        assert.deepEqual(
+          stored.rows,
+          [{ partner, location: f.locationId, item, exact_rate: true }],
+          'stored plan lost a header, line or rate',
+        );
+        return recordId;
+      };
+      const supply = await add(
+        incoming,
+        'Expected delivery',
+        'expected',
+        '10',
+        'material',
+      );
+      const demand = await add(
+        outgoing,
+        'Pending dispatch',
+        'requested',
+        '6',
+        'product',
+      );
+      const check = async (onOrder: number, committed: number) => {
+        const page = await visit(
+          '/?' +
+            new URLSearchParams({
+              surface: ns + 'surface.item_stock_list',
+              [ns + 'parameter.item_stock_list_legal_entity_scope']: f.company,
+            }),
+        );
+        assert.equal(page.status, 200, 'stock list unavailable');
+        const row = [
+          ...page.html.matchAll(
+            /<tr data-compact-card="true" data-record-id="([^"]+)">([\s\S]*?)<\/tr>/gu,
+          ),
+        ].find((m) => m[1] === item);
+        assert.ok(row, 'the stock list omitted the chosen item');
+        const cells = Object.fromEntries(
+          [
+            ...row[2]!.matchAll(
+              /<td data-column-label="([^"]+)"[^>]*>([\s\S]*?)<\/td>/gu,
+            ),
+          ].map((m) => [m[1]!, m[2]!.replace(/<[^>]+>/gu, '').trim()]),
+        );
+        for (const [column, value] of Object.entries({
+          'On order': onOrder,
+          Committed: committed,
+          Projected: onOrder - committed,
+        })) {
+          const cell = cells[column];
+          assert.ok(
+            cell && /^-?[\d,]+(?:\.\d+)?$/u.test(cell),
+            'missing numeric stock column ' +
+              column +
+              ' ' +
+              JSON.stringify(cells).slice(0, 540),
+          );
+          assert.equal(
+            Number(cell.replaceAll(',', '')),
+            value,
+            'wrong ' + column + ' on the signed-in stock list',
+          );
+        }
+      };
+      await check(0, 0);
+      await invoke(incoming + '_action_open', {
+        recordId: supply,
+        expectedRevision: 1,
+      });
+      await check(10, 0);
+      await invoke(outgoing + '_action_open', {
+        recordId: demand,
+        expectedRevision: 1,
+      });
+      await check(10, 6);
+      await invoke(outgoing + '_action_cancel', {
+        recordId: demand,
+        expectedRevision: 2,
+      });
+      await check(10, 0);
+      await invoke(incoming + '_action_close', {
+        recordId: supply,
+        expectedRevision: 2,
+      });
+      await check(0, 0);
+    },
+    { drafts: true },
+  );
+});

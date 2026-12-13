@@ -52,8 +52,9 @@ export function staffFieldPreview(
       readonly fieldType?: StaffFieldType;
       readonly document?: {
         readonly columns?: readonly StaffLineColumn[];
+        readonly headerReference?: StaffLineReference;
         readonly reference?: StaffLineReference;
-        readonly stock?: true | 'withCost';
+        readonly stock?: true | 'withCost' | 'supply' | 'demand';
         readonly linesLabel: string;
         readonly valueLabel: string;
       };
@@ -170,8 +171,13 @@ export function staffFieldPreview(
       const fieldType =
         target.fieldType === undefined ? 'text' : target.fieldType;
       const reference = target.document?.reference;
+      const headerReference = target.document?.headerReference;
       if (
         !isStaffFieldType(fieldType) ||
+        (headerReference !== undefined &&
+          !referenceChoices.some(
+            (choice) => choice.target === headerReference.target,
+          )) ||
         (reference !== undefined &&
           !referenceChoices.some(
             (choice) => choice.target === reference.target,
@@ -189,6 +195,7 @@ export function staffFieldPreview(
                 ...(target.document.columns && {
                   columns: target.document.columns,
                 }),
+                ...(headerReference && { headerReference }),
                 ...(reference && { reference }),
                 ...(target.document.stock !== undefined && {
                   stock: target.document.stock,
@@ -218,8 +225,36 @@ export function staffFieldPreview(
         reference &&
         (target.document?.stock ||
           linkedDocumentStock(applied.authored, parsed.patch));
+      // Planning changes two existing lists. Check each complete change
+      // against the release, including the lifecycle, flow limit and labels.
+      const plans =
+        stockAvailable && target.document
+          ? (['supply', 'demand'] as const).filter((direction) => {
+              if (target.document?.stock === direction) return true;
+              const candidate = parseCustomizationPatch(
+                draftLinkedDocument(
+                  authored,
+                  entity.entityId,
+                  target.label!.trim(),
+                  fieldType,
+                  { ...target.document!, stock: direction },
+                ),
+              );
+              return (
+                candidate.status === 'parsed' &&
+                applyCustomizationPatches(
+                  authored,
+                  [candidate.patch],
+                  undefined,
+                  true,
+                ).status === 'applied'
+              );
+            })
+          : [];
       const preview = {
         status: 'preview' as const,
+        ...(headerReference && { headerReferenceAvailable: true as const }),
+        ...(plans.length > 0 && { plans }),
         ...(stockAvailable && {
           stockAvailable: true as const,
           ...(hasStockCostInputs(authored) && {
@@ -239,7 +274,9 @@ export function staffFieldPreview(
       // The token grants no permission. Every POST repeats the authorized read
       // and the proposal service checks the live staff session and grant.
       const generation = {
-        ...(reference && { policyEpoch: source.policyEpoch }),
+        ...((headerReference || reference) && {
+          policyEpoch: source.policyEpoch,
+        }),
         pointerId: view.pointer.pointerId,
         releaseId: view.release.releaseId,
         fence: view.pointer.fence,

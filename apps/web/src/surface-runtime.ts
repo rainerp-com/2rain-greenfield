@@ -318,7 +318,8 @@ type FieldDraftOutcome =
   | { readonly status: 'saved' | 'reused'; readonly reviewToken: string };
 type FieldReviewOutcome = 'submitted' | 'stale' | 'refused';
 type DocumentLabels = {
-  readonly stock?: true | 'withCost';
+  readonly stock?: true | 'withCost' | 'supply' | 'demand';
+  readonly headerReference?: StaffLineReference;
   readonly reference?: StaffLineReference;
   readonly columns?: readonly StaffLineColumn[];
   readonly linesLabel: string;
@@ -356,8 +357,10 @@ export interface SurfaceRuntimeGateways {
       }
     | {
         status: 'preview';
+        headerReferenceAvailable?: true;
         stockAvailable?: true;
         stockCostAvailable?: true;
+        plans?: readonly ('supply' | 'demand')[];
         entityLabel: string;
         referenceChoices?: readonly StaffLineReference[];
         fieldType?: StaffFieldType;
@@ -1806,7 +1809,7 @@ async function renderSurfaceRuntimeWithDataInContext(
         if (result && result.status !== 'eligible') {
           const fieldType = reads.preview?.fieldType ?? 'text';
           const columns = reads.preview?.document?.columns ?? [];
-          const reference = reads.preview?.document?.reference;
+          const headerReference = reads.preview?.document?.headerReference;
           const stock = reads.preview?.document?.stock;
           // A gateway must both offer and preview the selected reference.
           // An older gateway may just echo the submitted document.
@@ -1816,12 +1819,21 @@ async function renderSurfaceRuntimeWithDataInContext(
               result.document?.stock !== stock ||
               (stock && result.stockAvailable !== true) ||
               (stock === 'withCost' && result.stockCostAvailable !== true) ||
-              result.document?.reference?.label !== reference?.label ||
-              result.document?.reference?.target !== reference?.target ||
-              (reference &&
-                result.referenceChoices?.filter(
-                  (choice) => choice.target === reference.target,
-                ).length !== 1) ||
+              ((stock === 'supply' || stock === 'demand') &&
+                !result.plans?.includes(stock)) ||
+              (headerReference && result.headerReferenceAvailable !== true) ||
+              (['headerReference', 'reference'] as const).some((role) => {
+                const requested = reads.preview?.document?.[role];
+                const offered = result.document?.[role];
+                return (
+                  offered?.label !== requested?.label ||
+                  offered?.target !== requested?.target ||
+                  (requested !== undefined &&
+                    result.referenceChoices?.filter(
+                      (choice) => choice.target === requested.target,
+                    ).length !== 1)
+                );
+              }) ||
               (result.document?.columns?.length ?? 0) !== columns.length ||
               columns.some(
                 (column, index) =>
@@ -1863,6 +1875,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               ...(result.status === 'preview' &&
                 result.stockAvailable === true && {
                   stockAvailable: true as const,
+                  ...(result.plans && { plans: result.plans }),
                   ...(result.stockCostAvailable === true && {
                     stockCostAvailable: true as const,
                   }),

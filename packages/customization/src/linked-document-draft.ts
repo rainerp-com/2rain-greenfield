@@ -145,8 +145,9 @@ export function draftLinkedDocument(
     readonly linesLabel: string;
     readonly valueLabel: string;
     readonly columns?: readonly StaffLineColumn[];
+    readonly headerReference?: StaffLineReference;
     readonly reference?: StaffLineReference;
-    readonly stock?: true | 'withCost';
+    readonly stock?: true | 'withCost' | 'supply' | 'demand';
   },
 ): unknown {
   const base = authored as V6AuthoredApplicationPackage | null;
@@ -171,20 +172,23 @@ export function draftLinkedDocument(
   const parent = base.entities.find((entity) => entity?.entityId === target);
   if (!parent?.label || (parent.lifecycle ?? 'active') !== 'active')
     return null;
+  const { headerReference } = document;
+  for (const reference of [document.reference, headerReference]) {
+    if (
+      reference !== undefined &&
+      (!reference ||
+        typeof reference.label !== 'string' ||
+        !reference.label.trim() ||
+        Object.keys(reference).some(
+          (key) => key !== 'target' && key !== 'label',
+        ) ||
+        !staffLineReferenceTargets(base).some(
+          (choice) => choice.target === reference.target,
+        ))
+    )
+      return null;
+  }
   const reference = document.reference;
-  if (
-    reference !== undefined &&
-    (!reference ||
-      typeof reference.label !== 'string' ||
-      !reference.label.trim() ||
-      Object.keys(reference).some(
-        (key) => key !== 'target' && key !== 'label',
-      ) ||
-      !staffLineReferenceTargets(base).some(
-        (choice) => choice.target === reference.target,
-      ))
-  )
-    return null;
   const entity = recordTypeEntityId(base.package.namespace, label.trim());
   const change = {
     kind: 'changeSet',
@@ -213,6 +217,17 @@ export function draftLinkedDocument(
           ...columns.map(requiredColumn),
         ],
       },
+      ...(headerReference
+        ? [
+            {
+              kind: 'addLink',
+              entity,
+              label: headerReference.label.trim(),
+              target: headerReference.target,
+              required: true,
+            },
+          ]
+        : []),
       ...(reference
         ? [
             {
@@ -227,8 +242,9 @@ export function draftLinkedDocument(
     ],
   };
   if (document.stock === undefined) return change;
+  const planning = document.stock === 'supply' || document.stock === 'demand';
   if (
-    (document.stock !== true && document.stock !== 'withCost') ||
+    (!planning && document.stock !== true && document.stock !== 'withCost') ||
     !reference ||
     fieldType !== 'number'
   )
@@ -245,9 +261,42 @@ export function draftLinkedDocument(
   const stock = linkedDocumentStock(
     applied.authored,
     parsed.patch,
-    document.stock,
+    document.stock === 'withCost' ? 'withCost' : true,
   );
   if (!stock) return null;
+  if (document.stock === 'supply' || document.stock === 'demand') {
+    // The same verified Item and quantity roles can feed planning without
+    // granting a posting action. Count only commitments the owner opens.
+    const lifecycle = {
+      kind: 'declareLifecycle',
+      entity,
+      initial: 'Draft',
+      states: [
+        { label: 'Draft' },
+        { label: 'Open', role: 'inProgress' },
+        { label: 'Closed', role: 'success' },
+        { label: 'Cancelled', role: 'blocked' },
+      ],
+      transitions: [
+        { label: 'Open', from: 'Draft', to: 'Open' },
+        { label: 'Close', from: 'Open', to: 'Closed' },
+        { label: 'Cancel', from: 'Open', to: 'Cancelled' },
+      ],
+    };
+    const flow = {
+      kind: 'declareItemFlow',
+      schemaVersion: 'v6',
+      label: label.trim(),
+      direction: document.stock,
+      recordType: entity,
+      lines: stock.lines,
+      item: stock.item,
+      quantity: stock.quantity,
+      settled: { kind: 'none' },
+      states: [entity.replace(':entity.', ':state.') + '_open'],
+    };
+    return { ...change, patches: [...change.patches, lifecycle, flow] };
+  }
   return { ...change, patches: [...change.patches, stock] };
 }
 
@@ -259,13 +308,22 @@ export function linkedDocumentStock(
   change: CustomizationPatch,
   costing: true | 'withCost' = true,
 ) {
-  if (change.kind !== 'changeSet' || change.patches.length !== 4) return null;
-  const [header, link, lines, reference] = change.patches;
+  if (change.kind !== 'changeSet') return null;
+  const [header, link, lines, ...links] = change.patches;
+  const reference = links.at(-1);
+  const extra = links[0];
   if (
     header?.kind !== 'addRecordType' ||
     link?.kind !== 'addLink' ||
     lines?.kind !== 'addLineTable' ||
     lines.fields[1]?.type !== 'number' ||
+    (links.length !== 1 &&
+      !(
+        links.length === 2 &&
+        extra?.kind === 'addLink' &&
+        extra.entity === link.entity &&
+        extra.required
+      )) ||
     reference?.kind !== 'addLink' ||
     link.entity !== lines.entity ||
     reference.entity !== lineTableEntityId(link.entity)
@@ -276,6 +334,10 @@ export function linkedDocumentStock(
   );
   const selected = candidates[0];
   const location = selected?.locations.filter((l) => l.on === 'header');
+  // Both signed forms name the contextual parent as the stock location.
+  // A second header reference must never silently supply that role.
+  const parentLink =
+    link.entity.replace(':entity.', ':relation.') + '_' + slug(link.label);
   const fieldId =
     reference.entity.replace(':entity.', ':field.') +
     '_' +
@@ -285,6 +347,7 @@ export function linkedDocumentStock(
     candidates.length !== 1 ||
     selected.items.length !== 1 ||
     location?.length !== 1 ||
+    location[0]?.id !== parentLink ||
     !selected.quantities.some((q) => q.id === fieldId)
   )
     return null;
@@ -309,7 +372,17 @@ export function matchesLinkedDocument(
   const parsed = parseCustomizationPatch(patch);
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return false;
-  const [header, link, lines, reference, stock] = parsed.patch.patches;
+  const [header, link, lines, ...rest] = parsed.patch.patches;
+  // Older proposals go directly to the line link. An additional header
+  // reference has the new record as its source, never its lines.
+  const first = rest[0];
+  const headerReference =
+    first?.kind === 'addLink' &&
+    link?.kind === 'addLink' &&
+    first.entity === link.entity
+      ? first
+      : undefined;
+  const [reference, stock, flow] = headerReference ? rest.slice(1) : rest;
   if (
     header?.kind !== 'addRecordType' ||
     link?.kind !== 'addLink' ||
@@ -339,11 +412,19 @@ export function matchesLinkedDocument(
       linesLabel: lines.label,
       valueLabel: value.label,
       columns,
+      ...(headerReference && {
+        headerReference: {
+          label: headerReference.label,
+          target: headerReference.target,
+        },
+      }),
       ...(stock && {
         stock:
-          stock.kind === 'declareLineStock' && stock.costing === 'withCost'
-            ? ('withCost' as const)
-            : (true as const),
+          stock.kind === 'declareLifecycle' && flow?.kind === 'declareItemFlow'
+            ? flow.direction
+            : stock.kind === 'declareLineStock' && stock.costing === 'withCost'
+              ? ('withCost' as const)
+              : (true as const),
       }),
       ...(reference && {
         reference: { label: reference.label, target: reference.target },

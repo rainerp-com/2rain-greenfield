@@ -319,8 +319,9 @@ export const reachabilityProducers = [
   // TRAIN-10: postgres-64 and postgres-57 split under the 480 s budget (85 is TRAIN-9's).
   postgresSuiteProducer('postgres-86', 'postgres', 'test:postgres:86'),
   postgresSuiteProducer('postgres-87', 'postgres', 'test:postgres:87'),
-  // LIST-SEARCH-TYPO-T1: shard 88.
   postgresSuiteProducer('postgres-88', 'postgres', 'test:postgres:88'),
+  // LIST-SEARCH-TYPO-T1: shard 90 (88 is main's).
+  postgresSuiteProducer('postgres-90', 'postgres', 'test:postgres:90'),
   postgresSuiteProducer(
     'postgres-composed',
     'postgres-composed',
