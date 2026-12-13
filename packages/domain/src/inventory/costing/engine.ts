@@ -492,6 +492,56 @@ interface Draft {
   mirror: CostFact | null;
 }
 
+// A moving-average issue draws quantity from every covered currency in its
+// item pool, even when that share rounds to zero cents. Removing an earlier
+// receipt while that issue stands would push its cost onto the remaining
+// units. Until explicit revaluation exists, require the issue's exact return.
+// This is an admission rule for new documents. Replay preserves stored facts.
+function checkReceiptMirrors(book: CostBook, facts: readonly CostFact[]) {
+  if (book.method !== 'movingAverage') return;
+  const pools = new Map<string, Map<string, OrderKey>>();
+  const key = (item: string, currency: string) =>
+    JSON.stringify([item, currency]);
+  for (const fact of facts) {
+    if (
+      fact.mirrorOf === null ||
+      book.facts.get(fact.mirrorOf)!.kind !== 'inflow'
+    )
+      continue;
+    for (const c of fact.components)
+      pools.set(key(fact.item, c.currency), new Map());
+  }
+  if (!pools.size) return;
+  const addIssue = (fact: CostFact) => {
+    for (const c of fact.components)
+      pools.get(key(fact.item, c.currency))?.set(fact.movement, fact.order);
+  };
+  for (const fact of book.facts.values())
+    if (fact.kind === 'outflow' && !book.mirrored.has(fact.movement))
+      addIssue(fact);
+  // Process in frozen order. A later return cannot excuse an earlier mirror.
+  for (const fact of facts) {
+    if (fact.kind === 'outflow') addIssue(fact);
+    if (fact.mirrorOf === null) continue;
+    const original = book.facts.get(fact.mirrorOf)!;
+    for (const c of fact.components) {
+      const open = pools.get(key(fact.item, c.currency));
+      if (!open) continue;
+      if (original.kind === 'outflow') {
+        open.delete(original.movement);
+        continue;
+      }
+      for (const order of open.values())
+        if (compareOrder(order, original.order) > 0)
+          throw new Refused(
+            'COST_LAYER_PART_CONSUMED',
+            fact.movement,
+            'Return the outstanding issues against this receipt before reversing it.',
+          );
+    }
+  }
+}
+
 /**
  * Value one stock document: every line's fact, rounded once per document and
  * currency. Refuses before computing anything it cannot compute exactly.
@@ -915,6 +965,7 @@ function apply(
     };
   });
 
+  checkReceiptMirrors(book, facts);
   const items = cloneItems(book.items);
   for (const fact of facts) applyFact(items, book.method, fact);
   assertValid(items, book.method, new Set(facts.map((fact) => fact.item)));
