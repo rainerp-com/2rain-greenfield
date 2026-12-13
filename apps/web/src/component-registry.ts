@@ -242,6 +242,10 @@ export type SurfaceDataRenderState =
       readonly records: readonly SemanticRecordDto[];
       readonly customizeHref?: string;
       readonly fieldPreview?: {
+        readonly document?: {
+          readonly linesLabel: string;
+          readonly valueLabel: string;
+        };
         readonly fieldType?: StaffFieldType;
         readonly base: string;
         readonly back: string;
@@ -1850,6 +1854,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     base,
     entityLabel,
     label,
+    document,
     fieldType = 'text',
     invalid,
     offer,
@@ -1859,6 +1864,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const record = data.records[0];
   const name = escapeHtml(label ?? '');
   const typeName = previewTypeLabels[fieldType].toLowerCase();
+  const target = escapeHtml(entityLabel);
+  const lines = escapeHtml(document?.linesLabel ?? '');
+  const value = escapeHtml(document?.valueLabel ?? '');
   switch (context.slot.slot) {
     case 'modeSwitch':
       return (
@@ -1878,6 +1886,16 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       }
       return '<p class="panel" role="status">Preview only. Nothing is saved or published.</p>';
     case 'selection':
+      if (document && label && !invalid)
+        return (
+          `<section class="panel"><h2>${name}</h2><dl class="record-fields">` +
+          '<div><dt>Name</dt><dd>Required text</dd></div>' +
+          `<div><dt>${target}</dt><dd>Required link</dd></div></dl>` +
+          `<h3>${lines}</h3><dl class="record-fields">` +
+          '<div><dt>Line number</dt><dd>Whole number</dd></div>' +
+          '<div><dt>Description</dt><dd>Required text</dd></div>' +
+          `<div><dt>${value}</dt><dd>Optional ${typeName}</dd></div></dl></section>`
+        );
       return (
         '<section class="panel" data-data-state="exact"><h2>' +
         escapeHtml(entityLabel) +
@@ -1892,39 +1910,66 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               '</dd></div>',
           )
           .join('') +
-        '<div class="preview-field"><dt>' +
-        (name || 'New field') +
-        '</dt><dd>Optional ' +
-        typeName +
-        '</dd></div></dl></section>'
+        (document
+          ? ''
+          : `<div class="preview-field"><dt>${name || 'New field'}</dt><dd>Optional ${typeName}</dd></div>`) +
+        '</dl></section>'
       );
     case 'properties': {
       const options = STAFF_FIELD_TYPES.map(
         (type) =>
           `<option value="${type}"${type === fieldType ? ' selected' : ''}>${previewTypeLabels[type]}</option>`,
       ).join('');
-      const reviewedType = `<input type="hidden" name="previewType" value="${escapeHtml(fieldType)}">`;
+      const previewBase = `<input type="hidden" name="previewBase" value="${escapeHtml(base)}">`;
+      const fieldForm =
+        '<h2>New field</h2>' +
+        `<form method="post">${previewBase}` +
+        `<label>Field name<input name="previewLabel" maxlength="80" required value="${name}"></label>` +
+        `<label>Field type<select name="previewType">${options}</select></label>` +
+        '<button type="submit">Preview</button></form>';
+      const documentForm =
+        `<p>Create a record type for your company. Each record needs a name and a link to ${target}. Each line needs a description.</p>` +
+        `<form method="post">${previewBase}` +
+        `<label>Record type name<input name="previewLabel" maxlength="80" required value="${document ? name : ''}"></label>` +
+        `<label>Line table name<input name="previewLines" maxlength="80" required value="${lines}"></label>` +
+        `<label>Optional line field<input name="previewValue" maxlength="80" required value="${value}"></label>` +
+        `<label>Line field type<select name="previewType">${options}</select></label>` +
+        '<button type="submit">Preview record</button></form>';
+      const reviewedType =
+        (document
+          ? `<input type="hidden" name="previewLines" value="${lines}"><input type="hidden" name="previewValue" value="${value}">`
+          : '') +
+        `<input type="hidden" name="previewType" value="${escapeHtml(fieldType)}">`;
+      const summary = document
+        ? `<strong>${name}</strong> linked to ${target} with ${lines} and ${value} (${typeName})`
+        : `<strong>${name}</strong> (${typeName})`;
       return (
-        '<aside class="panel"><h2>New field</h2>' +
+        '<aside class="panel">' +
         (invalid ? diagnostic({ code: 'FIELD_PREVIEW_INVALID' }) : '') +
-        '<form method="post"><input type="hidden" name="previewBase" value="' +
-        escapeHtml(base) +
-        '"><label>Field name<input name="previewLabel" maxlength="80" required value="' +
-        name +
-        '"></label><label>Field type<select name="previewType">' +
-        options +
-        '</select></label><button type="submit">Preview</button></form>' +
+        (invalid && document
+          ? '<p>Check the record type and line table names too. Choose a new record type name and avoid Description and Line number for the optional field.</p>'
+          : '') +
+        (document
+          ? '<h2>New record with lines</h2>' + documentForm
+          : fieldForm) +
+        (!document && !label
+          ? `<details class="draft-more"><summary>New record with lines</summary>${documentForm}</details>`
+          : '') +
         (offer
-          ? `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for <strong>${name}</strong> (${typeName}).</p><button type="submit">Save draft</button></form>`
+          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for ${summary}.</p><button type="submit">Save draft</button></form>`
           : '') +
         (reviewOffer && (outcome === 'saved' || outcome === 'reused')
-          ? `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review <strong>${name}</strong> (${typeName}).</p><button type="submit">Send for review</button></form>`
+          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review ${summary}.</p><button type="submit">Send for review</button></form>`
           : '') +
         '</aside>' +
-        '<p class="panel">Open Customize on a larger screen to edit the field.</p>'
+        '<p class="panel">Open Customize on a larger screen to edit this change.</p>'
       );
     }
     case 'publishDiff':
+      if (document)
+        return label && !invalid
+          ? `<section class="panel"><h2>Proposed change</h2><p>Create ${name} with a required name and a required link to ${target}. Add the ${lines} table with a line number, required description and optional ${value} (${typeName}) on each line.</p></section>`
+          : '';
       return label
         ? '<section class="panel"><h2>Proposed change</h2><p>Add ' +
             name +

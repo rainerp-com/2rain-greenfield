@@ -4328,3 +4328,94 @@ test('a saved or reused field offers a separate review form only when a token is
     assert.ok(banner.includes('Nothing has been published.'));
   });
 });
+
+test('the Builder shows the linked record and carries its line fields through save and review', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const initial = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Site & area',
+      invalid: false,
+    };
+    const entry = render('properties', initial);
+    assert.match(entry, /<summary>New record with lines<\/summary>/u);
+    const forms = (html: string) =>
+      html.match(/<form method="post">.*?<\/form>/gu)!;
+    const start = forms(entry);
+    assert.equal(start.length, 2);
+    assert.doesNotMatch(start[0]!, /previewLines|previewValue/u);
+    assert.match(start[1]!, /name="previewLines" maxlength="80" required/u);
+    assert.match(start[1]!, /name="previewValue" maxlength="80" required/u);
+    assert.match(start[1]!, />Preview record<\/button>/u);
+    const change = {
+      ...initial,
+      label: 'Work <plan>',
+      fieldType: 'number' as const,
+      document: { linesLabel: 'Parts & time', valueLabel: 'Count "A"' },
+    };
+    const selection = render('selection', change);
+    assert.match(selection, /<h2>Work &lt;plan&gt;<\/h2>/u);
+    assert.match(selection, /<dt>Name<\/dt><dd>Required text/u);
+    assert.match(selection, /<dt>Site &amp; area<\/dt><dd>Required link/u);
+    assert.match(selection, /<h3>Parts &amp; time<\/h3>/u);
+    assert.match(selection, /<dt>Description<\/dt><dd>Required text/u);
+    assert.match(
+      selection,
+      /<dt>Count &quot;A&quot;<\/dt><dd>Optional whole number/u,
+    );
+    const diff = render('publishDiff', change);
+    assert.match(
+      diff,
+      /Create Work &lt;plan&gt; with a required name and a required link to Site &amp; area/u,
+    );
+    assert.match(
+      diff,
+      /Parts &amp; time table.*optional Count &quot;A&quot; \(whole number\)/u,
+    );
+    const offer = { label: change.label, token: 'b'.repeat(64) };
+    for (const action of ['previewSave', 'previewReview']) {
+      const html = render(
+        'properties',
+        action === 'previewSave'
+          ? { ...change, offer }
+          : { ...change, outcome: 'saved', reviewOffer: offer },
+      );
+      const post = forms(html);
+      assert.equal(post.length, 2);
+      const [edit, submit] = post;
+      assert.doesNotMatch(html, /Work <plan>|Parts & time|Count "A"/u);
+      assert.match(edit!, /<option value="number" selected>Whole number/u);
+      assert.doesNotMatch(edit!, /previewSave|previewReview/u);
+      for (const [key, content] of [
+        ['previewBase', initial.base],
+        ['previewLabel', 'Work &lt;plan&gt;'],
+        ['previewLines', 'Parts &amp; time'],
+        ['previewValue', 'Count &quot;A&quot;'],
+        ['previewType', 'number'],
+        [action, offer.token],
+      ] as const) {
+        assert.equal(
+          submit!.split('name="' + key + '"').length,
+          2,
+          'missing or repeated ' + key + ' on ' + action,
+        );
+        assert.ok(
+          submit!.includes(`type="hidden" name="${key}" value="${content}"`),
+          'wrong ' + key + ' on ' + action,
+        );
+      }
+    }
+    const invalid = { ...change, invalid: true };
+    assert.doesNotMatch(
+      render('publishDiff', invalid),
+      /Proposed change|Work &lt;plan&gt;/u,
+    );
+    const retry = render('properties', invalid);
+    assert.match(
+      retry,
+      /name="previewLines" maxlength="80" required value="Parts &amp; time"/u,
+    );
+    assert.doesNotMatch(retry, /previewSave|previewReview/u);
+  });
+});

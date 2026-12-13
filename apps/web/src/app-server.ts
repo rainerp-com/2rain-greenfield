@@ -394,6 +394,8 @@ async function handleRequest(
     (Object.hasOwn(form, 'previewBase') ||
       Object.hasOwn(form, 'previewLabel') ||
       Object.hasOwn(form, 'previewType') ||
+      Object.hasOwn(form, 'previewLines') ||
+      Object.hasOwn(form, 'previewValue') ||
       Object.hasOwn(form, 'previewSave') ||
       Object.hasOwn(form, 'previewReview'))
   ) {
@@ -401,6 +403,10 @@ async function handleRequest(
     const review = form.previewReview;
     const previewOnly = save === undefined && review === undefined;
     const fieldType = form.previewType ?? 'text';
+    const document =
+      form.previewLines !== undefined && form.previewValue !== undefined
+        ? { linesLabel: form.previewLines, valueLabel: form.previewValue }
+        : undefined;
     if (
       !gateways?.fieldPreview ||
       !readSnapshot ||
@@ -409,7 +415,13 @@ async function handleRequest(
       !sameOriginRequest(request) ||
       !isStaffFieldType(fieldType) ||
       Object.keys(form).length !==
-        (previewOnly ? 2 : 3) + (form.previewType === undefined ? 0 : 1) ||
+        (previewOnly ? 2 : 3) +
+          (form.previewType === undefined ? 0 : 1) +
+          (document ? 2 : 0) ||
+      (document &&
+        (form.previewType === undefined ||
+          document.linesLabel.length > 80 ||
+          document.valueLabel.length > 80)) ||
       (review !== undefined &&
         !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.[a-f0-9]{64}$/u.test(
           review,
@@ -435,6 +447,7 @@ async function handleRequest(
     const preview = {
       base: form.previewBase,
       label: form.previewLabel,
+      ...(document && { document }),
       fieldType,
       ...(save !== undefined && { save }),
       ...(review !== undefined && { review }),
@@ -1335,6 +1348,8 @@ async function readFormSubmission(
     (values.has('previewBase') ||
       values.has('previewLabel') ||
       values.has('previewType') ||
+      values.has('previewLines') ||
+      values.has('previewValue') ||
       values.has('previewSave') ||
       values.has('previewReview')) &&
     [...values.keys()].some(
@@ -1344,6 +1359,8 @@ async function readFormSubmission(
           'previewBase',
           'previewLabel',
           'previewType',
+          'previewLines',
+          'previewValue',
           'previewSave',
           'previewReview',
         ].includes(key) || values.getAll(key).length !== 1,

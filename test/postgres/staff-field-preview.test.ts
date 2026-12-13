@@ -900,6 +900,141 @@ test('a separate passkey reviewer approves one pending field and activation chan
 test('the approved field resumes after storage commits and before the verifier swaps releases', () =>
   publishStaffField('interrupted'));
 
+const field = (html: string, key: string) => {
+  const value = html.match(
+    new RegExp('name="' + key + '" value="([^"]+)"', 'u'),
+  )?.[1];
+  assert.ok(value, 'missing Builder field ' + key);
+  return value;
+};
+
+async function submitLinkedDocument(f: BrowserStaffFixture, handle: string) {
+  const { pool, realm, review } = f;
+  assert.ok(review);
+  const { builder, record } = previewPaths(f);
+  const visit = transport(f, handle);
+  const opened = await visit(builder);
+  assert.equal(opened.status, 200);
+  const form = new URLSearchParams({
+    _csrf: csrf(handle),
+    previewBase: field(opened.html, 'previewBase'),
+    previewLabel: 'Work log',
+    previewLines: 'Entries',
+    previewValue: 'Units',
+    previewType: 'number',
+  });
+  const before = await snapshot(f);
+  const preview = await visit(builder, form);
+  assert.equal(preview.status, 200, 'linked document preview failed');
+  form.set('previewSave', field(preview.html, 'previewSave'));
+  const renamed = new URLSearchParams(form);
+  renamed.set('previewLines', 'Details');
+  assert.equal(
+    (await visit(builder, renamed)).status,
+    409,
+    'save accepted a different line table',
+  );
+  assert.deepEqual(await snapshot(f), before, 'preview changed stored data');
+
+  const saved = await visit(builder, form);
+  assert.equal(saved.status, 200, 'linked document save failed');
+  const token = field(saved.html, 'previewReview');
+  const patchId = token.split('.')[0];
+  const ids = [realm.tenantId, realm.environmentId, patchId];
+  const header = 'northstar.app:entity.custom_work_log';
+  const expected = {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Work log',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+        companyOwnership: 'entityOwned',
+        companyAccessIndex: 'scopeRecordId/v1',
+      },
+      {
+        kind: 'addLink',
+        entity: header,
+        label: 'Location',
+        target: 'northstar.app:entity.location',
+        required: true,
+      },
+      {
+        kind: 'addLineTable',
+        entity: header,
+        label: 'Entries',
+        fields: [
+          { label: 'Description', type: 'text', required: true },
+          { label: 'Units', type: 'number' },
+        ],
+      },
+    ],
+  };
+  const draft = await pool.query(
+    `SELECT convert_from(p.payload,'UTF8')::jsonb AS change, p.resulting_release_id AS candidate
+       FROM platform.customization_patches p
+       JOIN platform.active_release_pointers a USING (tenant_id,environment_id)
+       JOIN platform.tenant_releases r ON (r.tenant_id,r.environment_id,r.release_id) =
+         (a.tenant_id,a.environment_id,a.release_id)
+      WHERE p.tenant_id=$1 AND p.environment_id=$2 AND p.patch_id=$3
+        AND p.channel='visualBuilder' AND p.parent_revision_id=r.app_package_revision_id
+        AND p.resulting_release_id<>r.release_id`,
+    ids,
+  );
+  assert.equal(draft.rowCount, 1);
+  assert.deepEqual(
+    draft.rows[0].change,
+    expected,
+    'wrong linked document saved',
+  );
+  const savedOnly = await snapshot(f);
+  const preparations = 'platform.release_activation_preparations';
+  assert.deepEqual(savedOnly[preparations], before[preparations]);
+  form.delete('previewSave');
+  form.set('previewReview', token);
+  const changed = new URLSearchParams(form);
+  changed.set('previewValue', 'Count');
+  assert.equal(
+    (await visit(builder, changed)).status,
+    409,
+    'review accepted a different line field',
+  );
+  assert.deepEqual(await snapshot(f), savedOnly, 'refused review wrote rows');
+
+  const sent = await visit(builder, form);
+  assert.equal(sent.status, 200, 'linked document submission failed');
+  assert.match(sent.html, /Sent for review/u);
+  const pending = await pool.query(
+    `SELECT north_star_internal.staff_release_terms(tenant_id,environment_id,preparation_id,'customize') AS terms
+       FROM platform.release_activation_preparations
+      WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
+    ids,
+  );
+  assert.equal(pending.rowCount, 1, 'expected one linked document review');
+  const terms = pending.rows[0].terms;
+  assert.ok(terms);
+  assert.equal(terms.candidate, draft.rows[0].candidate);
+  assert.equal(terms.patches.length, 1);
+  assert.equal(terms.patches[0].patch, patchId);
+  assert.deepEqual(terms.patches[0].change, expected);
+  const after = await snapshot(f);
+  for (const table of [
+    'platform.active_release_pointers',
+    'platform.release_approvals',
+    'platform.release_activation_attempts',
+    'platform.release_activation_history',
+  ])
+    assert.deepEqual(
+      after[table],
+      before[table],
+      'submission changed ' + table,
+    );
+  const live = await visit(record);
+  assert.equal(live.status, 200);
+  assert.match(live.html, /Delivery reference/u);
+  assert.doesNotMatch(live.html, /Work log/u);
+}
+
 async function publishStaffField(mode: 'uninterrupted' | 'interrupted') {
   let interrupt = false;
   await withStaffBrowser(
@@ -918,13 +1053,6 @@ async function publishStaffField(mode: 'uninterrupted' | 'interrupted') {
       assert.ok(base);
       const { record, builder } = previewPaths(f);
       const visit = transport(f, handle);
-      const field = (html: string, key: string) => {
-        const value = html.match(
-          new RegExp('name="' + key + '" value="([^"]+)"', 'u'),
-        )?.[1];
-        assert.ok(value, 'missing Builder field ' + key);
-        return value;
-      };
       // Keep the original text case. The interrupted release also has to
       // preserve a different scalar through publication and recovery.
       const fieldType = mode === 'interrupted' ? 'number' : 'text';
@@ -1242,6 +1370,9 @@ async function publishStaffField(mode: 'uninterrupted' | 'interrupted') {
           ready,
           'retry replaced the completed storage receipt',
         );
+      // Reopen Customize against the new live base. Reusing this fixture
+      // keeps the complete signed-in journey on a single installation.
+      if (mode === 'uninterrupted') await submitLinkedDocument(f, handle);
     },
     {
       drafts: true,

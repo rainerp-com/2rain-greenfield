@@ -45,6 +45,9 @@ import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/
 import {
   applyCustomizationPatches,
   draftLayoutRevision,
+  draftLinkedDocument,
+  matchesLinkedDocument,
+  preparePatchForRecording,
   layoutCommand,
   compileCustomizationCandidate,
   customizationTargets,
@@ -999,6 +1002,125 @@ function surfaceCompatibilityRequest(chain: readonly CustomizationPatch[]) {
     tip: release.application,
   };
 }
+
+test('a linked document uses a required parent link and typed editable lines', () => {
+  const target = 'northstar.app:entity.location';
+  const change = patch(
+    draftLinkedDocument(authored, target, 'Request', 'number', {
+      linesLabel: 'Entries',
+      valueLabel: 'Count',
+    }),
+  );
+  assert.ok(matchesLinkedDocument(authored, preparePatchForRecording(change)));
+  const applied = applyCustomizationPatches(
+    authored,
+    [change],
+    undefined,
+    true,
+  );
+  assert.equal(applied.status, 'applied');
+  const model = normalizeApplicationPackage(
+    applied.authored,
+  ) as unknown as V6NormalizedApplicationPackage;
+  assert.equal(model.languageVersion, 'v6');
+  const header = 'northstar.app:entity.custom_request';
+  const child = 'northstar.app:entity.custom_request_lines';
+  assert.ok(
+    model.relations.some(
+      (relation) =>
+        relation.sourceEntity.targetId === header &&
+        relation.targetEntity.targetId === target &&
+        relation.ownership === 'reference' &&
+        relation.required,
+    ),
+  );
+  assert.ok(
+    model.relations.some(
+      (relation) =>
+        relation.sourceEntity.targetId === child &&
+        relation.targetEntity.targetId === header &&
+        relation.ownership === 'parentScopedChild' &&
+        relation.required,
+    ),
+  );
+  const count = model.fields.find(
+    (field) => field.entity.targetId === child && field.label === 'Count',
+  );
+  assert.equal(count?.fieldType.kind, 'integerFieldType');
+  assert.equal(count?.presence, 'optional');
+});
+
+test('a linked document accepts only the complete change offered by the Builder', () => {
+  const change = patch(
+    draftLinkedDocument(
+      authored,
+      'northstar.app:entity.location',
+      'Request',
+      'date',
+      {
+        linesLabel: 'Entries',
+        valueLabel: 'Due',
+      },
+    ),
+  );
+  assert.ok(change.kind === 'changeSet');
+  const [header, link, lines] = change.patches;
+  assert.ok(
+    header?.kind === 'addRecordType' &&
+      link?.kind === 'addLink' &&
+      lines?.kind === 'addLineTable',
+  );
+  assert.ok(matchesLinkedDocument(authored, change));
+  for (const patches of [
+    [header, link],
+    [header, lines, link],
+    [header, link, lines, equipment],
+    [header, { ...link, required: false }, lines],
+    [header, { ...link, label: 'Other' }, lines],
+    [header, link, { ...lines, entity: link.target }],
+    [
+      header,
+      link,
+      {
+        ...lines,
+        fields: [lines.fields[0], { label: 'Due', type: 'longText' }],
+      },
+    ],
+    [{ ...header, fields: [{ label: 'Title', type: 'text' }] }, link, lines],
+  ]) {
+    const other = patch({ ...change, patches });
+    assert.equal(
+      matchesLinkedDocument(authored, other),
+      false,
+      'wrong document admitted ' + JSON.stringify(other),
+    );
+  }
+  assert.equal(
+    matchesLinkedDocument(authored, { ...change, extra: true }),
+    false,
+  );
+  assert.equal(
+    matchesLinkedDocument({ ...authored, entities: [] }, change),
+    false,
+  );
+  const surfaces = authored.surfaces as Record<string, unknown>[];
+  const builder = surfaces.find((surface) => surface.archetype === 'builder')!;
+  const others = surfaces.filter((surface) => surface !== builder);
+  for (const unavailable of [
+    others,
+    [...others, { ...builder, lifecycle: 'retired' }],
+    [
+      ...others,
+      { ...builder, module: { targetId: 'northstar.app:module.other' } },
+    ],
+    [...surfaces, builder],
+  ])
+    assert.equal(
+      matchesLinkedDocument({ ...authored, surfaces: unavailable }, change),
+      false,
+      'missing or ambiguous builder accepted',
+    );
+});
 
 test('a change set compiles only its final definition and refuses a broken dependency order', async () => {
   const addSerial = patch({

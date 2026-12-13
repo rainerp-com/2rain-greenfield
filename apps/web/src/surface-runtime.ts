@@ -313,8 +313,13 @@ type FieldDraftOutcome =
   | 'refused'
   | { readonly status: 'saved' | 'reused'; readonly reviewToken: string };
 type FieldReviewOutcome = 'submitted' | 'stale' | 'refused';
+type DocumentLabels = {
+  readonly linesLabel: string;
+  readonly valueLabel: string;
+};
 type FieldPreviewRequest = {
   fieldType?: StaffFieldType;
+  document?: DocumentLabels;
   base: string;
   label: string;
   save?: string;
@@ -332,6 +337,7 @@ export interface SurfaceRuntimeGateways {
       label?: string;
       previewBase?: string;
       fieldType?: StaffFieldType;
+      document?: DocumentLabels;
     },
   ) => Promise<
     | null
@@ -341,6 +347,7 @@ export interface SurfaceRuntimeGateways {
         status: 'preview';
         entityLabel: string;
         fieldType?: StaffFieldType;
+        document?: DocumentLabels;
         label: string;
         draft?: {
           token: string;
@@ -1777,6 +1784,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           entityId: record.entityId,
           ...(reads.preview && {
             label: reads.preview.label,
+            ...(reads.preview.document && { document: reads.preview.document }),
             previewBase: base,
             fieldType: reads.preview.fieldType ?? 'text',
           }),
@@ -1787,7 +1795,12 @@ async function renderSurfaceRuntimeWithDataInContext(
           // save a different type from the one it actually previewed.
           if (
             result.status === 'preview' &&
-            (result.fieldType ?? 'text') !== fieldType
+            ((result.fieldType ?? 'text') !== fieldType ||
+              result.document?.linesLabel !==
+                reads.preview?.document?.linesLabel ||
+              result.document?.valueLabel !==
+                reads.preview?.document?.valueLabel ||
+              (result.document && result.label !== reads.preview?.label.trim()))
           )
             return renderApplicationDiagnostic(409, {
               code: 'FIELD_PREVIEW_STALE',
@@ -1816,6 +1829,10 @@ async function renderSurfaceRuntimeWithDataInContext(
               base,
               entityLabel: result.entityLabel,
               fieldType,
+              ...(reads.preview?.document && {
+                document: reads.preview.document,
+                label: reads.preview.label,
+              }),
               ...(result.status === 'preview' ? { label: result.label } : {}),
               ...(draft &&
                 reads.preview &&
