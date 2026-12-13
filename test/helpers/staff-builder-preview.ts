@@ -187,7 +187,7 @@ export async function previewJourney(page: Page, f: PreviewFixture) {
   await page.getByLabel('Line table name', { exact: true }).fill('Entries');
   await page.getByLabel('Optional line field', { exact: true }).fill('Units');
   await page
-    .getByLabel('Line field type', { exact: true })
+    .getByRole('combobox', { name: 'Line field type', exact: true })
     .selectOption('number');
   await page
     .getByRole('button', { name: 'Preview record', exact: true })
