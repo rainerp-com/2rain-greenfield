@@ -19,6 +19,8 @@ import {
   customPermissionBindings,
   CustomizationPatchSchema,
   draftLinkedDocument,
+  draftLineStock,
+  lineStockTargets,
   preparePatchForRecording,
 } from '../../packages/customization/src/index.js';
 import {
@@ -30,6 +32,7 @@ import { createComposedApplicationRuntime } from '../../packages/postgres-provid
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { fulfillRequest } from '../helpers/builder-fulfillment.js';
 import { previewPosting } from '../helpers/billing-drafts-world.js';
 import {
   firstPartyAuthored,
@@ -115,6 +118,13 @@ function application() {
     prepared.status === 'applied',
     JSON.stringify(prepared.status === 'applied' ? null : prepared),
   );
+  const stock = draftLineStock(lineStockTargets(prepared.authored), {
+    kind: 'declareLineStock',
+    lineTable: ns + 'relation.' + source + '_lines_parent',
+    item: ns + 'relation.' + source + '_lines_product',
+    quantity: ns + 'field.' + source + '_lines_requested',
+    location: { on: 'header', link: ns + 'relation.' + source + '_location' },
+  });
   const targets = lineBillingTargets(
     normalizeApplicationPackage(prepared.authored),
   ).filter(
@@ -190,6 +200,7 @@ function application() {
       request,
       invoice,
       receiptConfig,
+      preparePatchForRecording(CustomizationPatchSchema.parse(stock)),
       preparePatchForRecording(CustomizationPatchSchema.parse(member)),
     ],
     undefined,
@@ -206,7 +217,7 @@ function application() {
 }
 
 test(
-  'a Builder demand document bills its chosen charge once and settles the invoice against a posted receipt',
+  'a Builder demand document issues stock, bills its chosen charge once and settles the invoice against a posted receipt',
   { timeout: 900_000 },
   async () => {
     const compiledApplication = application();
@@ -293,7 +304,7 @@ test(
           );
           // The agreed charge differs both from units times rate and from the
           // second monetary column. Only the selected amount may reach the books.
-          await world.create(
+          const { recordId: requestLine } = await world.create(
             source + '_lines',
             {
               line_number: '1',
@@ -309,6 +320,16 @@ test(
             recordId,
             expectedRevision: 1,
           });
+          const assertFulfilled = await fulfillRequest(
+            world,
+            pool,
+            scope,
+            source,
+            recordId,
+            requestLine,
+            product,
+            location,
+          );
           // Include every company entry, even one without lines. Offsetting
           // entries could leave the role totals unchanged.
           const entries = async () =>
@@ -688,6 +709,7 @@ test(
             ],
             'customer balance and company books did not reconcile',
           );
+          await assertFulfilled();
         } finally {
           await runtime.close();
         }
