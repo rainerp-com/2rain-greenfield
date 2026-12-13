@@ -1079,6 +1079,45 @@ async function publishLinkedDocument(
     409,
     'save accepted a changed line format',
   );
+  // Revoke only the linked record read after the host's last form check.
+  // The proposal and review writers must both see that the choice is stale.
+  const interrupt = async (action: 'save' | 'submit') => {
+    const table =
+      action === 'save'
+        ? 'platform.customization_patches'
+        : 'platform.release_activation_preparations';
+    const original = (await snapshot(f))[table];
+    let called = false;
+    review.beforeWriter = async (actual) => {
+      assert.equal(actual, action);
+      called = true;
+      await itemRead(false);
+    };
+    try {
+      const result = await visit(builder, form);
+      assert.ok(called, 'the permission change never reached the writer');
+      assert.equal(
+        result.status,
+        409,
+        'writer accepted stale line access at ' + action,
+      );
+      assert.deepEqual(
+        (await snapshot(f))[table],
+        original,
+        'stale line access wrote ' + table,
+      );
+    } finally {
+      delete review.beforeWriter;
+      await itemRead(true);
+    }
+    form.delete('previewReview');
+    form.delete('previewSave');
+    form.set('previewBase', field((await visit(builder)).html, 'previewBase'));
+    const fresh = await visit(builder, form);
+    assert.equal(fresh.status, 200);
+    form.set('previewSave', field(fresh.html, 'previewSave'));
+  };
+  await interrupt('save');
   const saved = await visit(builder, form);
   assert.equal(saved.status, 200, 'linked document save failed');
   const token = field(saved.html, 'previewReview');
@@ -1181,6 +1220,17 @@ async function publishLinkedDocument(
     409,
     'review accepted different line labels',
   );
+  await interrupt('submit');
+  const again = await visit(builder, form);
+  assert.equal(again.status, 200);
+  const newToken = field(again.html, 'previewReview');
+  assert.equal(
+    newToken.split('.')[0],
+    patchId,
+    'a fresh permission check created a second draft',
+  );
+  form.delete('previewSave');
+  form.set('previewReview', newToken);
   const sent = await visit(builder, form);
   assert.equal(sent.status, 200, 'linked document submission failed');
   assert.match(sent.html, /Sent for review/u);

@@ -73,6 +73,42 @@
           "expected": "unreadable Item was offered"
         }
       ]
+    },
+    {
+      "name": "line-reference-save-epoch",
+      "claim": "A read permission removed after the last form check prevents save.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "...(policyEpoch !== undefined && { policyEpoch }),",
+      "replacement": "...{},",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "a separate passkey reviewer approves one pending field and activation changes the signed-in record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "a separate passkey reviewer approves one pending field and activation changes the signed-in record",
+          "expected": "writer accepted stale line access at save"
+        }
+      ]
+    },
+    {
+      "name": "line-reference-submit-epoch",
+      "claim": "A read permission removed after the last form check prevents submit.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "await checkStaffAuthor(client, actor, epoch);",
+      "replacement": "await checkStaffAuthor(client, actor, undefined);",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "a separate passkey reviewer approves one pending field and activation changes the signed-in record"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "a separate passkey reviewer approves one pending field and activation changes the signed-in record",
+          "expected": "writer accepted stale line access at submit"
+        }
+      ]
     }
   ]
 }

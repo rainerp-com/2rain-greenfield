@@ -100,12 +100,17 @@ export function staffFieldPreview(
           ],
         );
         if (rows.length !== 1) return null;
-        return rows[0]!.desired_state;
+        return {
+          definition: rows[0]!.desired_state,
+          policyEpoch: snapshot.policyVersion,
+        };
       },
     );
-    if (!Buffer.isBuffer(source)) return source;
+    if (!source || source.status === 'eligible') return source;
     if (target) {
-      const definition = parseNormalizedApplicationPackageJson(source);
+      const definition = parseNormalizedApplicationPackageJson(
+        source.definition,
+      );
       const paired = definition.surfaces.filter(
         (surface) =>
           surface.lifecycle === 'active' &&
@@ -214,6 +219,7 @@ export function staffFieldPreview(
       // The token grants no permission. Every POST repeats the authorized read
       // and the proposal service checks the live staff session and grant.
       const generation = {
+        ...(reference && { policyEpoch: source.policyEpoch }),
         pointerId: view.pointer.pointerId,
         releaseId: view.release.releaseId,
         fence: view.pointer.fence,
