@@ -2360,6 +2360,17 @@ export class PostgresCustomizationService {
         context,
         async (client) => {
           signal?.throwIfAborted();
+          // Staff decision terms aggregate patches by candidate release.
+          // A second spelling of the same compiled change must not add an
+          // author to a decision after its review has been prepared. Exact
+          // replays already returned above, under the same release lock.
+          const submitted = await client.query(
+            `SELECT 1 FROM platform.release_activation_preparations
+              WHERE tenant_id=$1 AND environment_id=$2 AND target_release_id=$3
+                AND reviewed_diff IS NOT NULL LIMIT 1`,
+            [context.tenantId, context.environmentId, identity.releaseId],
+          );
+          if (submitted.rowCount) return null;
           const proposal = {
             patch_version: CUSTOMIZATION_PATCH_VERSION,
             patch_kind: parsed.patch.kind,
@@ -2417,6 +2428,12 @@ export class PostgresCustomizationService {
           return demoPatch;
         },
       );
+      if (patchId === null)
+        return Object.freeze({
+          status: 'refused' as const,
+          code: 'CUSTOMIZE_RELEASE_REVISION_CONFLICT' as const,
+          message: 'This release has already been submitted for review.',
+        });
       return {
         patchId,
         releaseId: identity.releaseId,
@@ -2601,9 +2618,15 @@ export class PostgresCustomizationService {
     const authorize = async (client: pg.PoolClient) => {
       await assertStaffCustomizationAuthor(client, actor);
       const owned = await client.query(
-        `SELECT 1 FROM platform.customization_patches
+        `SELECT 1 FROM platform.customization_patches AS owned
           WHERE tenant_id=$1 AND environment_id=$2 AND patch_id=$3
-            AND authored_by=$4 AND channel='visualBuilder' AND patch_kind='addField'`,
+            AND authored_by=$4 AND channel='visualBuilder' AND patch_kind='addField'
+            AND NOT EXISTS (SELECT FROM platform.customization_patches other
+              WHERE other.tenant_id=$1 AND other.environment_id=$2
+                AND other.resulting_release_id=owned.resulting_release_id AND other.patch_id<>$3)
+            AND NOT EXISTS (SELECT FROM platform.customization_upgrades u
+              WHERE u.tenant_id=$1 AND u.environment_id=$2
+                AND u.candidate_release_id=owned.resulting_release_id)`,
         [actor.tenantId, actor.environmentId, patchId, actor.principalId],
       );
       if (owned.rowCount !== 1) throw unavailable();
@@ -2663,6 +2686,28 @@ export class PostgresCustomizationService {
           preparationId: existing.rows[0]!.preparation_id,
         };
       }
+      // Storage commits before verification. If the worker died, or the
+      // author lost access before submission, never mint a second generation
+      // over the first one. Recovery of an interrupted plan is separate.
+      const interrupted = await admin.query(
+        `SELECT 1 FROM north_star_internal.module_storage_generations g
+          WHERE g.tenant_id=$1 AND g.environment_id=$2 AND g.source_release_id=$3
+            AND g.target_release_id=$4 AND g.state='PREPARED'
+            AND NOT EXISTS (SELECT FROM platform.release_activation_preparations p
+              WHERE (p.tenant_id,p.environment_id,p.preparation_id)
+                =(g.tenant_id,g.environment_id,g.preparation_id)) LIMIT 1`,
+        [
+          context.tenantId,
+          context.environmentId,
+          active.releaseId,
+          identity.releaseId,
+        ],
+      );
+      if (interrupted.rowCount)
+        throw new CustomizationServiceRefusal(
+          'CUSTOMIZE_DRAFT_STALE',
+          'An interrupted review needs recovery before this change can be submitted.',
+        );
       await assertStoredComputationsOnEmptyTables(
         this.connection.adminPool,
         context,

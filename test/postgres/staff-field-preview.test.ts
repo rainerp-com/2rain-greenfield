@@ -515,18 +515,32 @@ test('staff save records exactly the reviewed field once across hosts without pu
       const base = await readVerifiedServing(review.runtime, actor);
       assert.ok(base);
       const beforeReview = await snapshot(f);
-      // Verification executes scenarios in a different workspace in the same
-      // physical tables. Compare every row version in the serving workspace.
-      const liveLocations = async () =>
+      // Verification creates and archives probe records in the same tables.
+      // Keep every original physical version, including already archived rows.
+      // Only new, archived probes may remain after verification returns.
+      const locations = async () =>
         (
-          await pool.query(
-            `SELECT xmin::text, ctid::text FROM north_star_module.${f.locationTable}
-          WHERE tenant_id=$1 AND environment_id=$2 ORDER BY 1, 2`,
+          await pool.query<{
+            record_id: string;
+            archived: boolean;
+            xmin: string;
+            ctid: string;
+          }>(
+            `SELECT record_id, archived_at IS NOT NULL AS archived, xmin::text, ctid::text
+           FROM north_star_module.${f.locationTable}
+          WHERE tenant_id=$1 AND environment_id=$2 ORDER BY record_id`,
             [tenantId, environmentId],
           )
         ).rows;
-      const originalLocations = await liveLocations();
-      assert.ok(originalLocations.length > 0);
+      const originalLocations = await locations();
+      const originalIds = new Set(
+        originalLocations.map((row) => row.record_id),
+      );
+      assert.ok(
+        originalLocations.some(
+          (row) => row.record_id === f.locationId && !row.archived,
+        ),
+      );
       const wrongAuthor = () =>
         assert.rejects(
           review.prepare(draft.patchId, otherActor, base),
@@ -585,8 +599,11 @@ test('staff save records exactly the reviewed field once across hosts without pu
         savedPatch.rows[0]!.payload,
       );
       const pending = await snapshot(f);
+      const afterLocations = await locations();
       assert.deepEqual(
-        await liveLocations(),
+        afterLocations.filter(
+          (row) => originalIds.has(row.record_id) || !row.archived,
+        ),
         originalLocations,
         'preparing a review changed live locations',
       );
@@ -606,6 +623,27 @@ test('staff save records exactly the reviewed field once across hosts without pu
       await stale();
       assert.deepEqual(await prepare(), prepared);
       assert.deepEqual(await snapshot(f), pending, 'review retry wrote rows');
+      // A different payload can produce the same compiled release. Its
+      // author must not join the already submitted staff decision terms.
+      const alias = await review.draft(
+        {
+          ...savedPatch.rows[0]!.payload,
+          field: { type: 'text', label, required: false },
+        },
+        otherActor,
+        base,
+      );
+      assert.equal(
+        alias.status,
+        'refused',
+        'a second author joined a submitted release',
+      );
+      assert.equal(alias.code, 'CUSTOMIZE_RELEASE_REVISION_CONFLICT');
+      assert.deepEqual(
+        await snapshot(f),
+        pending,
+        'an alias changed the submitted decision',
+      );
       assert.equal((await grant.revoke()).rowCount, 1);
       const afterRevoke = await snapshot(f);
       await assert.rejects(prepare(), /customization author grant required/);

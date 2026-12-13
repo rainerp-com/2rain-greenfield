@@ -108,6 +108,7 @@ export interface BrowserStaffFixture {
   review?: {
     runtime: pg.Pool;
     saved: () => Extract<DraftOutcome, { status: 'drafted' }> | undefined;
+    draft: PostgresCustomizationService['draftStaffPreview'];
     prepare: PostgresCustomizationService['prepareStaffReview'];
   };
 }
@@ -313,6 +314,7 @@ export async function withStaffBrowser<T>(
           review = {
             runtime,
             saved: () => saved,
+            draft: writer.service.draftStaffPreview.bind(writer.service),
             prepare: writer.service.prepareStaffReview.bind(writer.service),
           };
         }
