@@ -128,13 +128,30 @@ function application() {
     ],
     'the chooser must offer both monetary fields',
   );
-  // Deliberately choose the second field so defaulting to the first fails.
-  const charge = targets[1]!;
-  const { member } = draftLineBilling(
-    targets,
-    lineBillingKey(charge),
-    'Bill charges',
-  );
+  // Both choices must bind their own field. Execute the second one.
+  const choices = targets.map((choice) => {
+    const { member } = draftLineBilling(
+      targets,
+      lineBillingKey(choice),
+      'Bill charges',
+    );
+    assert.equal(member.source, choice.source);
+    assert.ok(member.target.kind === 'bill');
+    assert.equal(member.target.document, choice.document);
+    assert.equal(member.target.counterparty, choice.customer);
+    assert.deepEqual(member.target.currency, choice.currency);
+    assert.deepEqual(
+      member.target.lines,
+      {
+        kind: 'relation',
+        relation: choice.lines,
+        amount: choice.amount,
+      },
+      'billing key selected the wrong amount',
+    );
+    return member;
+  });
+  const member = choices[1]!;
   // A second owner-defined credit-side item and an application linking
   // that receipt to the invoice. Do not introduce a combined Issue + Apply.
   const receiptConfig = preparePatchForRecording(
@@ -434,6 +451,36 @@ test(
           );
           assert.deepEqual(await headers(), issued);
           assert.deepEqual(await billLines(), rows);
+          const checkPayment = async (
+            id: string,
+            account: string,
+            settled: boolean,
+          ) => {
+            const credits = (
+              await pool.query(
+                `SELECT record_id AS id, ${link(RECEIPT_ACCOUNT)} AS customer, ${field('receipt_currency')} AS currency,
+               trim_scale(${field('receipt_amount')})::text AS amount,
+               trim_scale(${field('receipt_total')})::text AS total,
+               trim_scale(${field('receipt_applied')})::text AS applied,
+               trim_scale(${field('receipt_balance')})::text AS balance
+               FROM ${table(RECEIPT)}
+               WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND record_id=$4 AND archived_at IS NULL`,
+                [...scope, id],
+              )
+            ).rows;
+            assert.deepEqual(credits, [
+              {
+                id,
+                customer: account,
+                currency: 'CAD',
+                amount: '33.06',
+                total: '33.06',
+                applied: settled ? '33.06' : '0',
+                balance: settled ? '0' : '33.06',
+              },
+            ]);
+            return credits;
+          };
           const collect = async (account: string) => {
             const payment = await world.create(
               'custom_receipt',
@@ -466,12 +513,21 @@ test(
               { role: receivable, side: 'C', amount: '3306', currency: 'CAD' },
               { role: funds, side: 'D', amount: '3306', currency: 'CAD' },
             ]);
+            const received = await checkPayment(
+              payment.recordId,
+              account,
+              false,
+            );
             const receivedLedger = await entries();
             await invoke(operation, input, key);
             assert.deepEqual(
               await entries(),
               receivedLedger,
               'receipt retry changed the books',
+            );
+            assert.deepEqual(
+              await checkPayment(payment.recordId, account, false),
+              received,
             );
             return payment.recordId;
           };
@@ -596,19 +652,12 @@ test(
             assert.equal(settled.length, 1);
             assert.equal(settled[0].balance, '0');
             assert.equal(settled[0].applied, '33.06');
-            const credits = (
-              await pool.query(
-                `SELECT ${link(RECEIPT_ACCOUNT)} AS customer, ${field('receipt_currency')} AS currency,
-             trim_scale(${field('receipt_applied')})::text AS applied,
-             trim_scale(${field('receipt_balance')})::text AS balance
-             FROM ${table(RECEIPT)}
-             WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND record_id=$4 AND archived_at IS NULL`,
-                [...scope, payment],
-              )
-            ).rows;
-            assert.deepEqual(credits, [
-              { customer, currency: 'CAD', applied: '33.06', balance: '0' },
-            ]);
+            assert.equal(settled[0].id, invoice);
+            assert.equal(settled[0].customer, customer);
+            assert.equal(settled[0].currency, 'CAD');
+            assert.equal(settled[0].total, '33.06');
+            assert.deepEqual(await billLines(), rows);
+            const credits = await checkPayment(payment, customer, true);
             return { applied, settled, credits };
           };
           const first = await checkSettlement();
