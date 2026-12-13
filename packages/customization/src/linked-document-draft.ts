@@ -392,7 +392,7 @@ export function draftLinkedDocument(
             undo: 'Reopen',
             cap: {
               kind: 'stored',
-              quantity: stock.quantity,
+              quantity: flow.quantity,
               unit: field(origin, 'unit'),
             },
           },
