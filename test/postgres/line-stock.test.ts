@@ -72,12 +72,19 @@ test(
     // itself supplies the isolation reading used by the writer.
     const query = pg.Client.prototype.query;
     let repeatable = false;
+    let isolationReads = 0;
     t.mock.method(
       pg.Client.prototype,
       'query',
       function (this: pg.Client, ...args: unknown[]) {
         if (repeatable && args[0] === 'BEGIN')
           args[0] = 'BEGIN ISOLATION LEVEL REPEATABLE READ';
+        if (
+          repeatable &&
+          typeof args[0] === 'string' &&
+          args[0].includes("current_setting('transaction_isolation')")
+        )
+          isolationReads++;
         return Reflect.apply(query, this, args);
       },
     );
@@ -725,8 +732,13 @@ test(
               try {
                 assert.match(
                   await rejected(prepare()),
-                  /line-stock guard requires a read committed transaction/u,
+                  // The gateway hides the internal database guard message.
+                  /SEMANTIC_OPERATION_EXECUTION_FAILED/u,
                   'a stale snapshot was allowed to draft a return',
+                );
+                assert.ok(
+                  isolationReads > 0,
+                  'the writer never checked isolation',
                 );
               } finally {
                 repeatable = false;
