@@ -1,5 +1,6 @@
 // postgres-suite: postgres-composed-advancement
 import assert from 'node:assert/strict';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { request } from 'node:https';
 import test from 'node:test';
@@ -1262,12 +1263,43 @@ async function enterLinkedDocument(f: BrowserStaffFixture, handle: string) {
       reopened.html.includes('value="' + value + '"'),
       'lost linked record value ' + value,
     );
-  assert.equal(
-    field(reopened.html, location),
-    f.locationId,
-    'saved link missing from editor',
+  // Header links are create-only. Check the saved relation and the exact
+  // child of the header in storage, independent of the editor buffer.
+  assert.ok(
+    !reopened.html.includes('name="' + location + '"'),
+    'saved link became editable',
   );
-  assert.match(reopened.html, /North depot/u);
+  const table = (local: string) =>
+    'north_star_module.' +
+    physicalNameFor('table', 'northstar.app:entity.custom_work_log' + local);
+  const link = (local: string) =>
+    physicalNameFor(
+      'column',
+      'northstar.app:relation.custom_work_log' + local + '/target-record-id',
+    );
+  const column = (local: string) =>
+    physicalNameFor('column', 'northstar.app:field.custom_work_log' + local);
+  const rows = await f.pool.query(
+    `SELECT h.${link('_location')} AS location, h.${column('_name')} AS title,
+            l.${column('_lines_description')} AS description,l.${column('_lines_units')}::text AS units
+       FROM ${table('')} h
+       JOIN ${table('_lines')} l ON (l.tenant_id,l.environment_id,l.legal_entity_id,l.${link('_lines_parent')}) =
+         (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
+      WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.legal_entity_id=$3 AND h.record_id=$4`,
+    [f.realm.tenantId, f.realm.environmentId, f.company, record],
+  );
+  assert.deepEqual(
+    rows.rows,
+    [
+      {
+        location: f.locationId,
+        title: 'Inspection log',
+        description: 'Checked boxes',
+        units: '17',
+      },
+    ],
+    'expected one persisted line and its selected parent',
+  );
 }
 
 async function publishStaffField(mode: 'uninterrupted' | 'interrupted') {
