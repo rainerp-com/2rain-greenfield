@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { request } from 'node:https';
-import { digest, secret } from '../../apps/api/src/staff-protocol.js';
+import { csrf, digest, secret } from '../../apps/api/src/staff-protocol.js';
 import type { BrowserStaffFixture } from './staff-browser-fixture.js';
 // The separate Playwright journey enrolls and authenticates with a passkey.
 // Use the same two TLS listeners and the same protected staff session path here.
@@ -92,3 +92,45 @@ export const field = (html: string, key: string) => {
   assert.ok(value, 'missing Builder field ' + key);
   return value;
 };
+
+// This fixture starts with a Location but no catalog rows. Create the Item
+// using the owner's normal form, including all rendered optional controls.
+export async function createMaterial(f: BrowserStaffFixture, handle: string) {
+  const visit = transport(f, handle);
+  const path =
+    '/?' + new URLSearchParams({ surface: 'northstar.app:surface.item_form' });
+  const opened = await visit(path);
+  assert.equal(opened.status, 200, 'Item form unavailable');
+  const html = opened.html.match(
+    /<form id="surface-record-form"[^>]*>([\s\S]*?)<\/form>/u,
+  )?.[1];
+  assert.ok(html, 'missing Item creation form');
+  const recordId = field(html, 'recordId');
+  const form = new URLSearchParams({
+    _csrf: csrf(handle),
+    operationId: field(html, 'operationId'),
+    idempotencyKey: field(html, 'idempotencyKey'),
+    recordId,
+    'value:northstar.app:field.item_sku': 'PART-AX19',
+    'value:northstar.app:field.item_name': 'Seal kit',
+    'value:northstar.app:field.item_base_unit': 'EA',
+  });
+  for (const match of html.matchAll(/name="empty:([^"]+)" value="nothing"/gu)) {
+    const id = match[1]!;
+    form.set('empty:' + id, 'nothing');
+    form.set('value:' + id, '');
+  }
+  const policy = 'northstar.app:field.item_inventory_policy';
+  const stocked = 'northstar.app:option.item_inventory_policy_stocked';
+  assert.ok(html.includes(stocked), 'Item form must offer inventory tracking');
+  assert.equal(
+    form.get('empty:' + policy),
+    'nothing',
+    'missing optional inventory policy control',
+  );
+  form.set('value:' + policy, stocked);
+  const saved = await visit(path, form);
+  assert.equal(saved.status, 200, 'staff owner could not create the Item');
+  assert.match(saved.html, /Seal kit/u, 'missing Item read-back');
+  return recordId;
+}

@@ -1,6 +1,15 @@
 // postgres-suite: postgres-commercial
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
+import { createMaterial } from '../helpers/staff-preview-client.js';
+import { currentPolicyBindingsFromPermissions } from '../../packages/postgres-provider/src/current-policy.js';
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import {
+  parsePinnedOperationCatalog,
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { csrf, digest } from '../../apps/api/src/staff-protocol.js';
 import { itemFlowsOf } from '../../packages/canonical-model/src/item-flow.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
@@ -45,6 +54,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
         assert.equal(revision.rowCount, 1);
         return {
           release: serving.releaseId,
+          permissions: revision.rows[0].definition.permissions,
           flows: itemFlowsOf(revision.rows[0].definition),
         };
       };
@@ -164,6 +174,180 @@ test('an owner publishes independent supply and demand plans through signed-in d
           'the live release lost a planning choice',
         );
       }
+      // Publish creates definitions only. Grant the owner exactly the new
+      // permissions used by this test, then issue commands through staff entry.
+      const model = await active();
+      const bindings = currentPolicyBindingsFromPermissions(model.permissions);
+      const ns = 'northstar.app:';
+      const incoming = 'custom_incoming_requests';
+      const outgoing = 'custom_outgoing_requests';
+      for (const local of [incoming, outgoing]) {
+        for (const suffix of [
+          'read',
+          'create',
+          'lines_read',
+          'lines_create',
+          'action_open',
+          local === incoming ? 'action_close' : 'action_cancel',
+        ]) {
+          const id = ns + 'permission.' + local + '_' + suffix;
+          const permission = bindings.find((p) => p.permissionId === id);
+          assert.ok(permission, 'missing plan grant ' + id);
+          const grant = await pool.query(
+            `INSERT INTO platform.current_policy_permission_grants
+       (tenant_id,environment_id,role_id,permission_id,resource_id)
+     SELECT tenant_id,environment_id,role_id,$3,$4 FROM platform.current_policy_roles
+      WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' AND revoked_at IS NULL`,
+            [tenantId, environmentId, id, permission.resourceId],
+          );
+          assert.equal(grant.rowCount, 1);
+        }
+      }
+      const item = await createMaterial(f, handle);
+      const { entry, operationGateway, operationMediation } =
+        await staffDocumentGateway(f, handle);
+      const invoke = async (local: string, input: ImmutableJsonValue) => {
+        const operationId = ns + 'operation.' + local;
+        const result = await entry.run({}, (view) => {
+          const op = parsePinnedOperationCatalog(
+            view.projections.operation.payload,
+          ).find((o) => o.operationId === operationId);
+          assert.ok(op, 'missing plan operation ' + local);
+          return operationGateway.invoke(
+            view,
+            {
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+              operationId,
+              input,
+              idempotencyKey: randomUUID(),
+              confirmationGrant:
+                op.confirmation === 'humanRequired'
+                  ? operationMediation.issueConfirmationGrant(
+                      view,
+                      operationId,
+                      input,
+                    )
+                  : null,
+            },
+            operationMediation.issueInvocation(view, 'UI'),
+          );
+        });
+        assert.equal(
+          result.outcome,
+          'succeeded',
+          'staff operation failed ' +
+            operationId +
+            ' ' +
+            JSON.stringify(result).slice(0, 260),
+        );
+      };
+      const add = async (
+        local: string,
+        description: string,
+        quantity: string,
+        units: string,
+        material: string,
+      ) => {
+        const recordId = randomUUID();
+        await invoke(local + '_create', {
+          recordId,
+          legalEntityId: f.company,
+          values: { [ns + 'field.' + local + '_name']: description },
+          relations: { [ns + 'relation.' + local + '_location']: f.locationId },
+        });
+        const line = local + '_lines';
+        await invoke(line + '_create', {
+          recordId: randomUUID(),
+          legalEntityId: f.company,
+          values: {
+            [ns + 'field.' + line + '_description']: description,
+            [ns + 'field.' + line + '_line_number']: '1',
+            [ns + 'field.' + line + '_' + quantity]: units,
+          },
+          relations: {
+            [ns + 'relation.' + line + '_parent']: recordId,
+            [ns + 'relation.' + line + '_' + material]: item,
+          },
+        });
+        return recordId;
+      };
+      const supply = await add(
+        incoming,
+        'Expected delivery',
+        'expected',
+        '10',
+        'material',
+      );
+      const demand = await add(
+        outgoing,
+        'Pending dispatch',
+        'requested',
+        '6',
+        'product',
+      );
+      const check = async (onOrder: number, committed: number) => {
+        const page = await visit(
+          '/?' +
+            new URLSearchParams({
+              surface: ns + 'surface.item_stock_list',
+              [ns + 'parameter.item_stock_list_legal_entity_scope']: f.company,
+            }),
+        );
+        assert.equal(page.status, 200, 'stock list unavailable');
+        const row = [
+          ...page.html.matchAll(
+            /<tr data-compact-card="true" data-record-id="([^"]+)">([\s\S]*?)<\/tr>/gu,
+          ),
+        ].find((m) => m[1] === item);
+        assert.ok(row, 'the stock list omitted the chosen item');
+        const cells = Object.fromEntries(
+          [
+            ...row[2]!.matchAll(
+              /<td data-column-label="([^"]+)"[^>]*>([\s\S]*?)<\/td>/gu,
+            ),
+          ].map((m) => [m[1]!, m[2]!.replace(/<[^>]+>/gu, '').trim()]),
+        );
+        for (const [column, value] of Object.entries({
+          'On order': onOrder,
+          Committed: committed,
+          Projected: onOrder - committed,
+        })) {
+          const cell = cells[column];
+          assert.ok(
+            cell && /^-?[\d,]+(?:\.\d+)?$/u.test(cell),
+            'missing numeric stock column ' +
+              column +
+              ' ' +
+              JSON.stringify(cells).slice(0, 540),
+          );
+          assert.equal(
+            Number(cell.replaceAll(',', '')),
+            value,
+            'wrong ' + column + ' on the signed-in stock list',
+          );
+        }
+      };
+      await check(0, 0);
+      await invoke(incoming + '_action_open', {
+        recordId: supply,
+        expectedRevision: 1,
+      });
+      await check(10, 0);
+      await invoke(outgoing + '_action_open', {
+        recordId: demand,
+        expectedRevision: 1,
+      });
+      await check(10, 6);
+      await invoke(outgoing + '_action_cancel', {
+        recordId: demand,
+        expectedRevision: 2,
+      });
+      await check(10, 0);
+      await invoke(incoming + '_action_close', {
+        recordId: supply,
+        expectedRevision: 2,
+      });
+      await check(0, 0);
     },
     { drafts: true },
   );
