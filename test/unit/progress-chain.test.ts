@@ -2,7 +2,14 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
+import { diffCompiledReleases } from '../../packages/compiler/src/index.js';
 import {
+  ownerChain,
+  configure,
+  baseApp,
+} from '../fixtures/progress-customize.js';
+import {
+  type V6AuthoredApplicationPackage,
   bindProgress,
   canonicalize,
   normalizeApplicationPackage,
@@ -18,6 +25,7 @@ import {
   applyCustomizationPatches,
   CustomizationPatchSchema,
   customPermissionBindings,
+  renderReleaseDiff,
 } from '../../packages/customization/src/index.js';
 import { withoutStatedTotal } from '../helpers/without-stated-total.js';
 import { withoutCapabilityMoves } from '../helpers/without-capability-moves.js';
@@ -352,3 +360,350 @@ test('a chain release asks for the chain rung; an X31 release keeps its rung and
 // (re-measured there in the P2P-2 fix round).
 const X31_BINDING_DIGEST =
   '31046d0b318dadf8ab5793d1c47072b769a7e63d57eb2cb94e1fda4b5fd538c8';
+test('owner line progress compiles quantity, returns and later corrections from two change sets', () => {
+  for (const names of [SALES_CHAIN, FABRICATOR_CHAIN]) {
+    const changes = ownerChain(names);
+    const before = configure(changes.slice(0, 1));
+    const result = configure(changes);
+    assert.ok(
+      before.status === 'applied',
+      before.status === 'applied' ? '' : JSON.stringify(before),
+    );
+    assert.ok(
+      result.status === 'applied',
+      result.status === 'applied' ? '' : JSON.stringify(result),
+    );
+    const revision = normalizeApplicationPackage(
+      result.authored as V6AuthoredApplicationPackage,
+    );
+    assert.equal(revision.languageVersion, 'v6');
+    assert.equal(
+      revision.progressLinks?.find(
+        (l) => l.id === app('link', local(names.reverse)),
+      )?.kind,
+      'reduce',
+      'a correction consumed more units',
+    );
+    const headerOp = (suffix: string) =>
+      revision.operations.find(
+        (o) =>
+          o.operationId === app('operation', local(names.receive) + suffix),
+      );
+    assert.deepEqual(
+      headerOp('_archive')?.precondition,
+      headerOp('_action_issue')?.precondition,
+      'an issued record could be archived',
+    );
+
+    const bound = bindProgress(revision);
+    assert.ok(
+      bound.status === 'bound',
+      JSON.stringify(bound.status === 'refused' && bound),
+    );
+    const bill = bound.operations.get(
+      app('operation', local(names.bill) + '_action_issue'),
+    );
+    assert.ok(bill?.action === 'apply');
+    assert.deepEqual(
+      bill.links[0]?.measure.cap,
+      {
+        kind: 'link',
+        linkIds: [app('link', local(names.receive))],
+        reduceLinkIds: [app('link', local(names.giveBack))],
+      },
+      'returned units would still be billable',
+    );
+    for (const correction of [names.credit, names.reverse]) {
+      const move = bound.operations.get(
+        app('operation', local(correction) + '_action_issue'),
+      );
+      assert.ok(move?.action === 'apply');
+      assert.equal(
+        move.links[0]?.link.kind,
+        'reduce',
+        'a correction consumed more units',
+      );
+      assert.equal(
+        bound.operations.get(
+          app('operation', local(correction) + '_action_reopen'),
+        )?.action,
+        'undo',
+      );
+    }
+    const query = revision.queries.find(
+      (q) => q.queryId === app('query', local(names.bill) + '_remaining'),
+    );
+    assert.ok(query && 'readModel' in query && query.readModel);
+    assert.equal(
+      Object.keys(query.readModel.queries).length,
+      12,
+      'a contributing type was missing from the remaining reader',
+    );
+    assert.equal(progressReaderProblem(revision), undefined);
+    const preview = (from: Authored, to: Authored) =>
+      renderReleaseDiff({
+        diff: { changes: [] } as never,
+        from: normalizeApplicationPackage(from) as never,
+        to: normalizeApplicationPackage(to) as never,
+        storage: [],
+      }).text;
+    const text = preview(baseApp(), result.authored);
+    assert.ok(
+      text.includes(
+        'counts against the net quantity from “' +
+          names.receive +
+          '” minus “' +
+          names.giveBack +
+          '”',
+      ),
+      'missing return deduction from owner preview',
+    );
+    assert.ok(
+      preview(before.authored, result.authored).includes(
+        'reduces the quantity counted by “' + names.bill + '”',
+      ),
+      'missing credit from owner preview',
+    );
+    if (names === SALES_CHAIN) {
+      const built = compileRental(result.authored, result.permissionBindings);
+      assert.ok(
+        built.status === 'compiled',
+        JSON.stringify(built.status === 'failed' && built.diagnostics).slice(
+          0,
+          1000,
+        ),
+      );
+    }
+  }
+});
+
+test('owner line progress refuses cross-wired or forged choices', () => {
+  for (const [change, reason] of [
+    [
+      { unit: app('field', 'custom_customer_order_lines_unit') },
+      'decimal quantity',
+    ],
+    [
+      { sourceLink: app('relation', 'custom_shipment_lines_parent') },
+      'required link',
+    ],
+    [{ undo: 'Issue' }, 'initial state'],
+    [
+      { cap: { kind: 'net', from: app('entity', 'custom_shipment') } },
+      'earlier record type',
+    ],
+  ] as const) {
+    const changes = ownerChain();
+    const action = changes[0]!.patches[5]!;
+    assert.ok('progress' in action);
+    Object.assign(action.progress, change);
+    const result = configure(changes.slice(0, 1));
+    assert.ok(
+      result.status === 'unsupported' && result.message.includes(reason),
+      reason,
+    );
+  }
+  const change = ownerChain()[0]!;
+  const action = change.patches[5]!;
+  assert.ok('progress' in action);
+  Object.assign(action.progress, { measureId: app('measure', 'other') });
+  assert.equal(CustomizationPatchSchema.safeParse(change).success, false);
+});
+
+test('owner line progress approval identifies the source link, both line tables and the source unit', () => {
+  // The record definitions are identical. Only the selected link or unit
+  // differs, so listing every field or link in the general diff is not enough.
+  const preview = (link: string, unit: string) => {
+    const members = ownerChain()[0]!.patches.slice(0, 6);
+    const source = members[1]!,
+      target = members[3]!,
+      authority = members[4]!,
+      action = members[5]!;
+    assert.ok(
+      'fields' in source &&
+        source.fields &&
+        'label' in target &&
+        'progress' in action &&
+        'target' in authority &&
+        authority.target !== undefined,
+    );
+    source.label = 'Order details';
+    target.label = 'Shipment contents';
+    source.fields.push({ label: 'Pack unit', type: 'text', required: true });
+    members.splice(5, 0, { ...authority, label: 'Backup' });
+    action.progress.sourceLink = app(
+      'relation',
+      'custom_shipment_lines_' + link,
+    );
+    Object.assign(action.progress.cap, {
+      unit: app('field', 'custom_customer_order_lines_' + unit),
+    });
+    const result = configure([{ kind: 'changeSet', patches: members }]);
+    assert.ok(
+      result.status === 'applied',
+      JSON.stringify(result.status !== 'applied' && result),
+    );
+    const revision = normalizeApplicationPackage(result.authored);
+    assert.equal(bindProgress(revision).status, 'bound');
+    return renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from: normalizeApplicationPackage(baseApp()) as never,
+      to: revision as never,
+      storage: [],
+    });
+  };
+  const ordinary = preview('authority', 'unit');
+  const backup = preview('backup', 'unit');
+  const pack = preview('authority', 'pack_unit');
+  assert.notEqual(
+    ordinary.renderedDigest,
+    backup.renderedDigest,
+    'a different progress link had the same approval',
+  );
+  assert.notEqual(
+    ordinary.renderedDigest,
+    pack.renderedDigest,
+    'a different source unit had the same approval',
+  );
+  assert.ok(backup.text.includes('“Backup”'), backup.text);
+  assert.ok(pack.text.includes('“Pack unit”'), pack.text);
+  assert.ok(
+    ordinary.text.includes('“Order details”') &&
+      ordinary.text.includes('“Shipment contents”'),
+    'approval omitted a line table',
+  );
+});
+
+test('owner line progress names the actual actions even when two labels have the same slug', () => {
+  for (const direction of ['apply', 'undo'] as const) {
+    const change = ownerChain()[0]!;
+    change.patches = change.patches.slice(0, 6);
+    const action = change.patches[5]!;
+    assert.ok('progress' in action && action.transitions);
+    action.transitions[direction === 'apply' ? 0 : 1]!.label = '発送';
+    action.progress[direction] = '取消';
+    assert.equal(
+      configure([change]).status,
+      'unsupported',
+      'an undeclared action changed line progress',
+    );
+    action.progress[direction] = '発送';
+    assert.equal(configure([change]).status, 'applied');
+  }
+});
+
+test('owner line progress distinguishes a stored field and a record type with the same name', () => {
+  const preview = (stored: boolean) => {
+    const members = ownerChain()[0]!.patches.slice(0, 10);
+    const source = members[1]!,
+      action = members[9]!;
+    assert.ok(
+      'fields' in source &&
+        source.fields &&
+        'progress' in action &&
+        action.progress,
+    );
+    const extra = {
+      label: 'Shipment',
+      type: 'decimal',
+      scale: 2,
+      required: true,
+    };
+    source.fields.push(extra);
+    if (stored)
+      action.progress.cap = {
+        kind: 'stored',
+        quantity: app('field', 'custom_customer_order_lines_shipment'),
+        unit: app('field', 'custom_customer_order_lines_unit'),
+      };
+    const result = configure([{ kind: 'changeSet', patches: members }]);
+    assert.ok(
+      result.status === 'applied',
+      JSON.stringify(result.status !== 'applied' && result),
+    );
+    const revision = normalizeApplicationPackage(result.authored);
+    assert.equal(bindProgress(revision).status, 'bound');
+    return renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from: normalizeApplicationPackage(baseApp()) as never,
+      to: revision as never,
+      storage: [],
+    });
+  };
+  const field = preview(true),
+    record = preview(false);
+  assert.notEqual(
+    field.renderedDigest,
+    record.renderedDigest,
+    'a stored quantity and a counted type had the same approval',
+  );
+  assert.ok(field.text.includes('the source field “Shipment”'), field.text);
+  assert.ok(
+    record.text.includes('the net quantity from “Shipment”'),
+    record.text,
+  );
+});
+
+test('owner line progress keeps quoted contributor names distinct from subtraction', () => {
+  const members = ownerChain()[0]!.patches;
+  // A single legal record name can itself contain both delimiters and "minus".
+  // Keep the three contributors identical on either side of the comparison.
+  const extra = ownerChain({
+    ...SALES_CHAIN,
+    receive: 'Shipment minus Customer return',
+  })[0]!.patches.slice(2, 6);
+  const header = extra[0]!;
+  assert.ok('label' in header);
+  header.label = 'Shipment” minus “Customer return';
+  const shared = {
+    kind: 'changeSet',
+    patches: [...members.slice(0, 10), ...extra],
+  };
+  const before = configure([shared]);
+  assert.equal(before.status, 'applied');
+  const parent = compileRental(before.authored, before.permissionBindings);
+  assert.equal(parent.status, 'compiled');
+  const preview = (single: boolean) => {
+    const invoice = structuredClone(members.slice(10));
+    const action = invoice[3]!;
+    assert.ok('progress' in action && action.progress);
+    if (single) {
+      action.progress.cap = {
+        kind: 'net',
+        from: app('entity', 'custom_shipment_minus_customer_return'),
+      };
+    }
+    const result = configure([shared, { kind: 'changeSet', patches: invoice }]);
+    assert.equal(result.status, 'applied');
+    const compiled = compileRental(
+      result.authored,
+      result.permissionBindings,
+      parent,
+    );
+    assert.equal(compiled.status, 'compiled');
+    const diff = diffCompiledReleases(parent, compiled);
+    return renderReleaseDiff({
+      diff,
+      from: normalizeApplicationPackage(before.authored) as never,
+      to: normalizeApplicationPackage(result.authored) as never,
+      storage: [],
+    });
+  };
+  const single = preview(true);
+  const subtraction = preview(false);
+  assert.notEqual(
+    single.renderedDigest,
+    subtraction.renderedDigest,
+    'one contributor had the same approval as a subtraction',
+  );
+  assert.ok(
+    single.text.includes(
+      'the net quantity from “Shipment”” minus ““Customer return”',
+    ),
+  );
+  assert.ok(
+    subtraction.text.includes(
+      'the net quantity from “Shipment” minus “Customer return”',
+    ),
+  );
+});

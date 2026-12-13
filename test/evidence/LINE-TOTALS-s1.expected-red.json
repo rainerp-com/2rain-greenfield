@@ -582,8 +582,8 @@
       "name": "line-totals-s1-total-parent-join",
       "claim": "The total sums the lines of its own record only.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "          AND ${qualified(line, plan.parentColumn)} = ${qualified(recordAlias, record.recordIdentity.column)}\n",
-      "replacement": "",
+      "original": "\n          AND ${qualified(line, plan.parentColumn)} = ${qualified(recordAlias, record.recordIdentity.column)}\n",
+      "replacement": "\n",
       "test": {
         "files": ["test/postgres/line-totals-derive-and-total.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 total: the header get reads the sum of its live lines, absent with an unpriced line, per company, and withheld without the line read$"

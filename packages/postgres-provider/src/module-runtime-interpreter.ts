@@ -9,6 +9,7 @@ import {
   searchKeyServesText,
   withinSearchKeyCut as columnWithinSearchKeyCut,
 } from './search-key-predicate.js';
+import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { DOCGEN_LINE_CAP } from '../../canonical-model/src/document-generation.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { pricingCivilDay } from '../../runtime/src/civil-date.js';
@@ -351,6 +352,7 @@ import {
   isCurrentPolicyVersion,
 } from './current-policy.js';
 import {
+  withReadSnapshot,
   withTrustedRequestRead,
   withTrustedRequestTransaction,
   type ReadSnapshotHandle,
@@ -430,6 +432,11 @@ interface RawRecord {
   relationTargets?: Readonly<Record<string, string | null>>;
   /** ADR-0094: a get's on-read totals, read in the record's statement. */
   rollupValues?: Readonly<Record<string, string | null>>;
+  /**
+   * TIME-TOTALS-1: totals this record's reader may not read (a record's
+   * clocked time withheld in its company): shown "Hidden", never a number.
+   */
+  rollupWithheld?: readonly string[];
   revision: number;
   values: Readonly<Record<string, ImmutableJsonValue>>;
 }
@@ -1115,6 +1122,29 @@ export class PostgresModuleRuntimeInterpreter
     request:
       SemanticAggregateQueryExecutionRequest | SemanticQueryExecutionRequest,
   ): Promise<SemanticAggregateResultEnvelope | SemanticQueryResultEnvelope> {
+    // Clocked totals require more than one statement: the parent membership
+    // and each count/sum must observe the same set of ended entries. Reuse
+    // an enclosing page snapshot, or open one for a standalone get.
+    const clocked =
+      request.definition.queryType === 'get' &&
+      request.definition.rollups?.some(
+        (total) =>
+          total.source === 'timeEntries' ||
+          total.aggregandTotal?.source === 'timeEntries',
+      );
+    return clocked
+      ? withReadSnapshot(this.pool, () => this.#queryInContext(request, true), {
+          joinExisting: true,
+          retry: false,
+        })
+      : this.#queryInContext(request, false);
+  }
+
+  async #queryInContext(
+    request:
+      SemanticAggregateQueryExecutionRequest | SemanticQueryExecutionRequest,
+    clocked: boolean,
+  ): Promise<SemanticAggregateResultEnvelope | SemanticQueryResultEnvelope> {
     try {
       // A company-scoped aggregate keeps a cached anchor (an advisory lock
       // and an insert), so it is no pure read: it never joins a page's read
@@ -1312,6 +1342,20 @@ export class PostgresModuleRuntimeInterpreter
         this.pool,
         request.context,
         async (client, snapshot) => {
+          if (
+            clocked &&
+            (!snapshot ||
+              // The candidate verifier issues a synthetic policy. As in
+              // assertScopePolicyCurrent, only this provider's live policy
+              // version identifies a PostgreSQL epoch.
+              (isCurrentPolicyVersion(request.view.entryPolicyVersion) &&
+                currentPolicyVersionOf(snapshot.policyVersion) !==
+                  request.view.entryPolicyVersion))
+          )
+            throw failure(
+              'MODULE_READ_SCOPE_POLICY_CHANGED',
+              'Clocked totals require the authorized snapshot.',
+            );
           const storage = await this.#loadPinnedStorageTarget(client, request);
           if (snapshot) return { storage };
           if ('companyListScope' in request && request.companyListScope)
@@ -2203,8 +2247,10 @@ export class PostgresModuleRuntimeInterpreter
                       dated,
                       entered,
                       request.definition.effect.kind,
+                      surfacePayload,
                     ),
                     request.context.principalId,
+                    surfacePayload,
                     authorizeOverride,
                   ),
                 );
@@ -2395,6 +2441,7 @@ export class PostgresModuleRuntimeInterpreter
                         create,
                         seed,
                         request.context.principalId,
+                        surfacePayload,
                         authorizeOverride,
                       ),
                     );
@@ -3663,6 +3710,53 @@ function resolvedRelation(storage: StorageTargetPayloadV1, id: string) {
   return relation;
 }
 
+/** Require a live target and a live matching role for a generated catalog
+ * document. Hold both records through commit. Compare canonical UUID text,
+ * just as assignments do, so alternate spellings cannot trigger fallback. */
+function eligibleCustomer(
+  storage: StorageTargetPayloadV1,
+  customer: NonNullable<ReturnType<typeof pricedCustomer>>,
+  identity: string,
+  company: string | null,
+  params: unknown[],
+) {
+  const relation = resolvedRelation(storage, customer.role.relationId);
+  const target = requiredEntity(storage, relation.targetEntityId);
+  const roles = requiredEntity(storage, relation.sourceEntityId);
+  const bind = (value: unknown) => parameter(params, value);
+  const live = (e: StorageEntity, a: string) =>
+    [
+      a + '.tenant_id = north_star_internal.trusted_tenant_id()',
+      a + '.environment_id = north_star_internal.trusted_environment_id()',
+      a + '.' + quoted(e.archive.archivedAtColumn) + ' IS NULL',
+      ...(e.legalEntity
+        ? [
+            a +
+              '.' +
+              quoted(e.legalEntity.column) +
+              ' = ' +
+              bind(company) +
+              '::uuid',
+          ]
+        : []),
+    ].join(' AND ');
+  const key = 'party.' + quoted(target.recordIdentity.column);
+  return `EXISTS (SELECT 1 FROM ${resolvedTable(target)} party
+    JOIN ${resolvedTable(roles)} membership
+      ON membership.${quoted(relation.relationColumn.physicalName)} = ${key}
+    WHERE ${key}::text = ${identity} AND ${live(target, 'party')} AND ${live(roles, 'membership')}
+      ${customer.role.filters
+        .map(
+          (f) =>
+            'AND membership.' +
+            resolvedColumn(roles, f.fieldId) +
+            '::text = ' +
+            bind(f.value),
+        )
+        .join(' ')}
+    FOR SHARE OF party, membership) `;
+}
+
 async function freezeSelectionHeader(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
@@ -3670,6 +3764,7 @@ async function freezeSelectionHeader(
   rules: readonly DatedBinding[],
   input: MutationInput,
   kind: string,
+  pinnedSurface: unknown,
 ) {
   if (kind !== 'createRecordEffect' && kind !== 'updateRecordEffect')
     return input;
@@ -3737,6 +3832,24 @@ async function freezeSelectionHeader(
           'MODULE_RESOLUTION_HEADER_LOCKED',
           'This field is fixed while the document has lines.',
           changed[0],
+        );
+    }
+    const customer = pricedCustomer(rule, pinnedSurface);
+    if (customer && (!update || changed.includes(customer.fieldId))) {
+      const params: unknown[] = [patch[customer.fieldId] ?? null];
+      const predicate = eligibleCustomer(
+        storage,
+        customer,
+        '$1::text',
+        update ? input.editCompany! : (input.systemInput?.value ?? null),
+        params,
+      );
+      const valid = await client.query('SELECT 1 WHERE ' + predicate, params);
+      if (!valid.rowCount)
+        throw failure(
+          'MODULE_RESOLVED_VALUE_UNAVAILABLE',
+          'Choose an eligible customer.',
+          customer.fieldId,
         );
     }
     if (!changed.includes(p.headerDateFieldId)) continue;
@@ -3945,6 +4058,7 @@ export async function readResolvedValue(
   values: Readonly<Record<string, ImmutableJsonValue>>,
   company: string | null,
   allowUnpricedOverride = input.patch[rule.fieldId] != null,
+  pinnedSurface?: unknown,
 ) {
   const unreadable = () =>
     failure(
@@ -4069,8 +4183,21 @@ export async function readResolvedValue(
   const ordering = policy
     ? `t.${column(table, rule.tables.rankFieldId)} DESC, r.${column(rows, rule.rows.minimumFieldId)} DESC, r.${column(rows, policy.rowRange.fromFieldId)} DESC NULLS LAST FETCH FIRST 1 ROW WITH TIES`
     : `t.${column(table, rule.tables.rankFieldId)} DESC, t.${pk(table)}, r.${column(rows, rule.rows.minimumFieldId)} DESC, r.${column(rows, rule.rows.valueFieldId)}, r.${pk(rows)} LIMIT 1`;
+  // Re-check at price resolution, even for an existing header. The
+  // customer may have lost the qualifying role since the last save.
+  const customer = pricedCustomer(rule, pinnedSurface);
+  const eligible = customer
+    ? ' AND ' +
+      eligibleCustomer(
+        storage,
+        customer,
+        headerValue(customer.fieldId),
+        company,
+        params,
+      )
+    : '';
   const sql = `WITH h AS (SELECT * FROM ${from(header)} h WHERE ${live(header, 'h')}
-                           AND h.${pk(header)} = ${parentId} FOR NO KEY UPDATE)
+                           AND h.${pk(header)} = ${parentId}${eligible} FOR NO KEY UPDATE)
     SELECT candidate.value::text AS ranked, candidate.source_id, candidate.source_revision, candidate.table_id,
            ${fallback}::text AS fallback, f.${pk(ref)} AS fallback_id, f.${quoted(ref.optimisticRevision.column)}::text AS fallback_revision, ${restricted} AS restricted, ${asOf ?? 'true'} IS NOT NULL AS dated
       FROM h JOIN ${from(ref)} f ON ${live(ref, 'f')} AND f.${pk(ref)}::text = ${bind(selector)}
@@ -4154,6 +4281,7 @@ async function resolveStoredValues(
     | RegisteredTransitionOperationDefinition,
   input: MutationInput,
   actor: string,
+  pinnedSurface: unknown,
   authorizeOverride: (
     permission: string,
     company: string | null,
@@ -4222,6 +4350,7 @@ async function resolveStoredValues(
         values,
         company,
         retain || offered != null,
+        pinnedSurface,
       );
       patch[rule.tableFieldId] = winner?.table ?? null;
       patch[rule.sourceRowFieldId] = winner?.source ?? null;
@@ -7943,6 +8072,20 @@ export async function assertScopePolicyCurrent(
  * anything but a plain SELECT or WITH is sent as it is. Each caller gets its
  * own copy of the rows.
  */
+/**
+ * TIME-TOTALS-1: the snapshot client under a statement memo. A role switch
+ * and its verification (`roleFacts`, a parameterless SELECT) must reach the
+ * server every time, or a memoised "current role" answers the check.
+ */
+const UNMEMOISED_CLIENT = Symbol('unmemoisedClient');
+function unmemoised(client: PoolClient): PoolClient {
+  return (
+    (client as unknown as Record<symbol, PoolClient | undefined>)[
+      UNMEMOISED_CLIENT
+    ] ?? client
+  );
+}
+
 function statementMemoClient(
   client: PoolClient,
   snapshot: ReadSnapshotHandle,
@@ -7976,6 +8119,8 @@ function statementMemoClient(
   return new Proxy(client, {
     get(target, property, receiver) {
       if (property === 'query') return query;
+      // TIME-TOTALS-1: a role switch is never answered from the memo.
+      if (property === UNMEMOISED_CLIENT) return target;
       const value = Reflect.get(target, property, receiver) as unknown;
       return typeof value === 'function' ? value.bind(target) : value;
     },
@@ -8047,7 +8192,13 @@ async function executeQueryOnClient(
   // verified read entities, so the totals read under the request's scope.
   const rollupPlans =
     definition.queryType === 'get' && 'rollups' in request
-      ? rollupReadPlans(storage, entity, definition, request.rollups)
+      ? rollupReadPlans(
+          storage,
+          entity,
+          definition,
+          request.rollups,
+          request.view.release.releaseId,
+        )
       : [];
   let readScope = await verifyLegalEntityReadScope(
     client,
@@ -13005,7 +13156,17 @@ async function loadScopedRawRecord(
   );
   const row = result.rows[0];
   if (!row) return null;
-  const record = withRollupValues(rawRecord(entity, row), rollups, row);
+  // TIME-TOTALS-1: clocked-time totals are read after the record, in the
+  // same transaction, under the runtime login.
+  const timeValues = rollups.some((plan) => timeTotalPlan(plan))
+    ? await resolveTimeTotals(client, rollups, row)
+    : undefined;
+  const record = withRollupValues(
+    rawRecord(entity, row),
+    rollups,
+    row,
+    timeValues,
+  );
   // The stated targets are read in the same statement as the record itself.
   return relationTargets.length
     ? Object.freeze({
@@ -13160,6 +13321,18 @@ interface RollupReadPlan {
   readonly aggregandColumn: string | null;
   /** ROLLUPS-S1: each child's own total, computed per child row. */
   readonly aggregandTotal?: RollupReadPlan;
+  /**
+   * TIME-TOTALS-1: the time clocked on the record (`lines` is the record's
+   * own type), read by `platform.time_seconds_for_records` under the pinned
+   * Time list permission in the record's company.
+   */
+  readonly time?: {
+    readonly releaseId: string;
+    readonly permissionId: string;
+    readonly entityId: string;
+  };
+  /** TIME-TOTALS-1: a roll-up of clocked time reads at most this many. */
+  readonly maximumLines?: number;
   readonly operator: 'sum' | 'count' | 'min' | 'max';
   readonly precision: number;
   readonly scale: number;
@@ -13182,8 +13355,12 @@ interface AggregateSpec {
   readonly fieldId: string;
   readonly lineEntityId: string;
   readonly relationId: string;
-  readonly source: 'lines' | 'link';
+  readonly source: 'lines' | 'link' | 'timeEntries';
   readonly operator: 'sum' | 'count' | 'min' | 'max';
+  /** TIME-TOTALS-1: the Time list permission a time source is read under. */
+  readonly timePermissionId?: string;
+  /** TIME-TOTALS-1: a roll-up of clocked time reads at most this many. */
+  readonly maximumLines?: number;
   readonly aggregandFieldId?: string;
   /** ROLLUPS-S1: the children's own total, read in place of a field. */
   readonly aggregandTotal?: AggregateSpec;
@@ -13216,6 +13393,7 @@ function resolveAggregatePlan(
   storage: StorageTargetPayloadV1,
   entity: StorageEntity,
   spec: AggregateSpec,
+  releaseId?: string,
 ): RollupReadPlan {
   const malformed = () =>
     failure(
@@ -13223,6 +13401,36 @@ function resolveAggregatePlan(
       'a total must read stored fields of the lines of a parent-scoped relation or of the records of a link',
       spec.fieldId,
     );
+  // TIME-TOTALS-1: the record's own clocked time. Only a get reads it (the
+  // compiler refuses it in a rule), with the release that pins its
+  // permission; it reads no field, condition, window or inner total.
+  if (spec.source === 'timeEntries') {
+    if (
+      releaseId === undefined ||
+      spec.timePermissionId === undefined ||
+      spec.lineEntityId !== entity.entityId ||
+      (spec.operator !== 'sum' && spec.operator !== 'count') ||
+      spec.aggregandFieldId !== undefined ||
+      spec.aggregandTotal ||
+      spec.filter ||
+      spec.window
+    )
+      throw malformed();
+    return Object.freeze({
+      fieldId: spec.fieldId,
+      lines: entity,
+      parentColumn: entity.recordIdentity.column,
+      aggregandColumn: null,
+      time: Object.freeze({
+        releaseId,
+        permissionId: spec.timePermissionId,
+        entityId: entity.entityId,
+      }),
+      operator: spec.operator,
+      precision: spec.precision,
+      scale: spec.scale,
+    });
+  }
   const relation = storage.relations.find(
     (candidate) =>
       candidate.relationId === spec.relationId &&
@@ -13244,8 +13452,15 @@ function resolveAggregatePlan(
   )
     throw malformed();
   const aggregandTotal = spec.aggregandTotal
-    ? resolveAggregatePlan(storage, lines, spec.aggregandTotal)
+    ? resolveAggregatePlan(storage, lines, spec.aggregandTotal, releaseId)
     : undefined;
+  // TIME-TOTALS-1: a roll-up of clocked time adds seconds under a bound.
+  if (
+    aggregandTotal?.time
+      ? spec.operator !== 'sum' || spec.maximumLines === undefined
+      : spec.maximumLines !== undefined
+  )
+    throw malformed();
   const aggregandColumn =
     spec.operator === 'count' || aggregandTotal
       ? null
@@ -13297,6 +13512,9 @@ function resolveAggregatePlan(
     parentColumn: relation.relationColumn.physicalName,
     aggregandColumn,
     ...(aggregandTotal ? { aggregandTotal } : {}),
+    ...(spec.maximumLines !== undefined
+      ? { maximumLines: spec.maximumLines }
+      : {}),
     operator: spec.operator,
     precision: spec.precision,
     scale: spec.scale,
@@ -13315,12 +13533,15 @@ function rollupReadPlans(
   entity: StorageEntity,
   definition: SemanticQueryExecutionRequest['definition'],
   authorized: SemanticQueryExecutionRequest['rollups'],
+  releaseId: string,
 ): readonly RollupReadPlan[] {
   if (!definition.rollups?.length || !authorized) return [];
   const allowed = new Set(authorized.authorized);
   return definition.rollups
     .filter((rollup) => allowed.has(rollup.fieldId))
-    .map((rollup) => resolveAggregatePlan(storage, entity, rollupSpec(rollup)));
+    .map((rollup) =>
+      resolveAggregatePlan(storage, entity, rollupSpec(rollup), releaseId),
+    );
 }
 
 /** A compiled get total as the spec both read paths resolve. */
@@ -13329,8 +13550,17 @@ function rollupSpec(rollup: CompiledRollup): AggregateSpec {
     fieldId: rollup.fieldId,
     lineEntityId: rollup.lineEntityId,
     relationId: rollup.relationId,
-    source: rollup.source === 'link' ? 'link' : 'lines',
+    source:
+      rollup.source === 'link' || rollup.source === 'timeEntries'
+        ? rollup.source
+        : 'lines',
     operator: rollup.operator ?? 'sum',
+    ...(rollup.timePermissionId !== undefined
+      ? { timePermissionId: rollup.timePermissionId }
+      : {}),
+    ...(rollup.maximumLines !== undefined
+      ? { maximumLines: rollup.maximumLines }
+      : {}),
     ...(rollup.aggregandFieldId !== undefined
       ? { aggregandFieldId: rollup.aggregandFieldId }
       : {}),
@@ -13481,6 +13711,27 @@ function aggregateFilterMalformedSql(
 const VALIDATION_INTEGER_TEXT_LIMIT = 40;
 /** The text an aggregate reads when a counted child is malformed (B5). */
 const MALFORMED_AGGREGATE_TEXT = 'malformed';
+/** TIME-TOTALS-1: the company column of a record, or NULL when it has none. */
+function companySql(alias: string, entity: StorageEntity): string {
+  const owner = legalEntityReadScopeRequirement(entity);
+  return owner ? qualified(alias, owner.column) : 'NULL::uuid';
+}
+
+/**
+ * TIME-TOTALS-1: what a clocked-time total reads, as the record's statement
+ * states it (JSON text): the records whose time it adds and each one's
+ * company, in one snapshot with the record. The hours themselves are read
+ * after it, by `resolveTimeTotals`, under the runtime login.
+ */
+interface TimeTotalInput {
+  readonly records: readonly string[];
+  readonly companies: readonly (string | null)[];
+  /** A roll-up only: the totalling record's company. */
+  readonly parent?: string | null;
+  /** A roll-up only: the totalling record, asked too (an empty roll-up), never counted. */
+  readonly self?: string;
+  readonly malformed?: boolean;
+}
 
 /** A window end's SQL value: the record's date or instant, moved. */
 type WindowAnchorSql = (end: AggregateWindowEnd) => string;
@@ -13540,14 +13791,20 @@ function rollupSubquery(
   values: unknown[],
   anchorSql: WindowAnchorSql = (end) => qualified(recordAlias, end.column),
 ): string {
+  // TIME-TOTALS-1: the record's own clocked time: the statement states the
+  // record and its company; the hours are read after it, in that company.
+  if (plan.time)
+    return `json_build_object('records', json_build_array(${qualified(recordAlias, record.recordIdentity.column)}), 'companies', json_build_array(${companySql(recordAlias, record)}))`;
+  const timeInner = plan.aggregandTotal?.time ? plan.aggregandTotal : undefined;
   // ROLLUPS-S1: a total of totals reads each child's own total, computed
   // once per child row over that child's children (a lateral join), as text
   // so an inner malformed child refuses the outer total too (B5).
   const innerAlias = `${line}_total`;
   // The inner total's record is THIS child row.
   const innerRecordAlias = line;
-  const innerJoin = plan.aggregandTotal
-    ? `
+  const innerJoin =
+    plan.aggregandTotal && !timeInner
+      ? `
         CROSS JOIN LATERAL (SELECT (${rollupSubquery(
           plan.lines,
           plan.aggregandTotal,
@@ -13556,7 +13813,7 @@ function rollupSubquery(
           readScope,
           values,
         )})::text AS value) AS ${quoted(innerAlias)}`
-    : '';
+      : '';
   const innerText = qualified(innerAlias, 'value');
   const amount = plan.aggregandTotal
     ? `(CASE WHEN ${innerText} = '${MALFORMED_AGGREGATE_TEXT}' THEN NULL ELSE (${innerText})::numeric END)`
@@ -13579,9 +13836,10 @@ function rollupSubquery(
         ? `(${aggregateFilterSql(plan.filter, line, values)} OR ${filterMalformed})`
         : aggregateFilterSql(plan.filter, line, values),
     );
-  const innerMalformed = plan.aggregandTotal
-    ? `coalesce(${innerText} = '${MALFORMED_AGGREGATE_TEXT}', false)`
-    : null;
+  const innerMalformed =
+    plan.aggregandTotal && !timeInner
+      ? `coalesce(${innerText} = '${MALFORMED_AGGREGATE_TEXT}', false)`
+      : null;
   const malformed =
     filterMalformed && innerMalformed
       ? `(${filterMalformed} OR ${innerMalformed})`
@@ -13607,6 +13865,40 @@ function rollupSubquery(
             : '<';
       conditions.push(`(${child} ${operator} ${bound})`);
     }
+  }
+  // TIME-TOTALS-1: a roll-up of clocked time states every live linked
+  // record (no company or scope narrowing that could skip one silently, at
+  // most one past its bound) with its company and the totalling record's;
+  // the hours of all of them are read after it in ONE call, and the total is
+  // withheld whole when any record's time is withheld or lies in another
+  // company than this record's.
+  if (timeInner?.time) {
+    const kids = quoted(`${line}_kids`);
+    const maximum = plan.maximumLines ?? 0;
+    const conditionSql = conditions
+      .map((condition) => `\n            AND ${condition}`)
+      .join('');
+    const timeSubquery = `(WITH ${kids} AS MATERIALIZED (
+         SELECT ${qualified(line, plan.lines.recordIdentity.column)} AS record,
+                ${companySql(line, plan.lines)} AS company,
+                ${filterMalformed ? `coalesce(${filterMalformed}, false)` : 'false'} AS malformed
+           FROM north_star_module.${quoted(plan.lines.physicalTableName)} AS ${quoted(line)}
+          WHERE ${qualified(line, 'tenant_id')} = ${qualified(recordAlias, 'tenant_id')}
+            AND ${qualified(line, 'environment_id')} = ${qualified(recordAlias, 'environment_id')}
+            AND ${qualified(line, plan.parentColumn)} = ${qualified(recordAlias, record.recordIdentity.column)}
+            AND ${qualified(line, plan.lines.archive.archivedAtColumn)} IS NULL${conditionSql}
+          ORDER BY 1
+          LIMIT ${String(maximum + 1)})
+       SELECT json_build_object(
+         'records', coalesce(json_agg(kid.record ORDER BY kid.record), '[]'::json),
+         'companies', coalesce(json_agg(kid.company ORDER BY kid.record), '[]'::json),
+         'malformed', coalesce(bool_or(kid.malformed), false),
+         'parent', ${companySql(recordAlias, record)},
+         'self', ${qualified(recordAlias, record.recordIdentity.column)})
+         FROM ${kids} AS kid)`;
+    return anchors.length
+      ? `CASE WHEN ${anchors.map((anchor) => `${anchor} IS NULL`).join(' OR ')} THEN NULL ELSE ${timeSubquery} END`
+      : timeSubquery;
   }
   const scope =
     readScope === undefined
@@ -13636,12 +13928,29 @@ function withRollupValues(
   record: RawRecord,
   rollups: readonly RollupReadPlan[],
   row: QueryResultRow,
+  timeValues?: ReadonlyMap<string, string | null>,
 ): RawRecord {
   if (!rollups.length) return record;
+  const withheld: string[] = [];
   const totals = Object.fromEntries(
     rollups.map((plan, index) => {
       const value = row[`rollup_total_${String(index)}`];
       if (value === null || value === undefined) return [plan.fieldId, null];
+      // TIME-TOTALS-1: read (or withheld whole) by resolveTimeTotals.
+      if (timeTotalPlan(plan)) {
+        const time = timeValues?.get(plan.fieldId);
+        if (time === undefined)
+          throw failure(
+            'MODULE_QUERY_CONTRACT_INVALID',
+            'a total of clocked time was not read',
+            plan.fieldId,
+          );
+        if (time === null) {
+          withheld.push(plan.fieldId);
+          return [plan.fieldId, null];
+        }
+        return [plan.fieldId, checkedRollupText(plan, time)];
+      }
       const text = String(value);
       // B5: a child the filter compares is outside the evaluator's bound.
       if (text === MALFORMED_AGGREGATE_TEXT)
@@ -13650,19 +13959,166 @@ function withRollupValues(
           'a total filter compares a stored value outside the validation bound',
           plan.fieldId,
         );
-      const whole = text.replace(/^-/u, '').split('.')[0]!.replace(/^0+/u, '');
-      // Obligation 5: a total that does not fit its declared precision is
-      // refused by name, never shown truncated.
-      if (whole.length > plan.precision - plan.scale)
-        throw failure(
-          'MODULE_ROLLUP_VALUE_OVERFLOW',
-          'the total does not fit its declared precision',
-          plan.fieldId,
-        );
-      return [plan.fieldId, text];
+      return [plan.fieldId, checkedRollupText(plan, text)];
     }),
   );
-  return Object.freeze({ ...record, rollupValues: Object.freeze(totals) });
+  return Object.freeze({
+    ...record,
+    rollupValues: Object.freeze(totals),
+    ...(withheld.length ? { rollupWithheld: Object.freeze(withheld) } : {}),
+  });
+}
+
+/**
+ * Obligation 5: a total that does not fit its declared precision is refused
+ * by name, never shown truncated.
+ */
+function checkedRollupText(plan: RollupReadPlan, text: string): string {
+  const whole = text.replace(/^-/u, '').split('.')[0]!.replace(/^0+/u, '');
+  if (whole.length > plan.precision - plan.scale)
+    throw failure(
+      'MODULE_ROLLUP_VALUE_OVERFLOW',
+      'the total does not fit its declared precision',
+      plan.fieldId,
+    );
+  return text;
+}
+
+/** TIME-TOTALS-1: the record's own clocked time, or a roll-up of it. */
+function timeTotalPlan(
+  plan: RollupReadPlan,
+): NonNullable<RollupReadPlan['time']> | undefined {
+  return plan.time ?? plan.aggregandTotal?.time;
+}
+
+function timeTotalInput(plan: RollupReadPlan, value: unknown): TimeTotalInput {
+  const malformed = () =>
+    failure(
+      'MODULE_QUERY_CONTRACT_INVALID',
+      'a total of clocked time stated malformed records',
+      plan.fieldId,
+    );
+  const input = (
+    typeof value === 'string' ? JSON.parse(value) : value
+  ) as Partial<TimeTotalInput> | null;
+  if (
+    !input ||
+    !Array.isArray(input.records) ||
+    !Array.isArray(input.companies) ||
+    input.records.length !== input.companies.length ||
+    !input.records.every((id) => typeof id === 'string') ||
+    !input.companies.every((id) => id === null || typeof id === 'string') ||
+    (plan.aggregandTotal !== undefined && typeof input.self !== 'string')
+  )
+    throw malformed();
+  return input as TimeTotalInput;
+}
+
+/**
+ * TIME-TOTALS-1: each clocked-time total of a get, from the records its
+ * statement stated: ONE call of `platform.time_seconds_for_records` per
+ * total, as the runtime login (the only role it is granted to), in the same
+ * read transaction, then the module role is taken back. `null` = withheld
+ * whole: any record's time withheld from the reader (no permission in its
+ * company, no company), or (a roll-up) any record in another company than
+ * the totalling record. Hours are the summed seconds rounded once in SQL.
+ */
+async function resolveTimeTotals(
+  memoised: PoolClient,
+  rollups: readonly RollupReadPlan[],
+  row: QueryResultRow,
+): Promise<ReadonlyMap<string, string | null>> {
+  const asked = rollups.flatMap((plan, index) => {
+    const time = timeTotalPlan(plan);
+    const value = row[`rollup_total_${String(index)}`];
+    if (!time || value === null || value === undefined) return [];
+    const input = timeTotalInput(plan, value);
+    if (input.malformed)
+      throw failure(
+        'MODULE_ROLLUP_VALUE_MALFORMED',
+        'a total filter compares a stored value outside the validation bound',
+        plan.fieldId,
+      );
+    if (plan.aggregandTotal && input.records.length > (plan.maximumLines ?? 0))
+      throw failure(
+        'MODULE_ROLLUP_VALUE_OVERFLOW',
+        'the total reads more records than its declared line maximum',
+        plan.fieldId,
+      );
+    return [{ plan, time, input }];
+  });
+  const values = new Map<string, string | null>();
+  if (!asked.length) return values;
+  // Never through a snapshot's statement memo: the role checks and the
+  // time read reach the server (finding 1 of the TIME-TOTALS-1 review).
+  const client = unmemoised(memoised);
+  await MODULE_RUNTIME_READ_ROLE.restore(client, true);
+  let failed = false;
+  try {
+    for (const { plan, time, input } of asked) {
+      // A roll-up also asks for the totalling record itself, in its own
+      // company, NOT counted: a roll-up with no records is still decided by
+      // the permission, and the record never adds its own time, even when
+      // its records are its own type (a phase under a phase; confirm 1).
+      const records = plan.aggregandTotal
+        ? [...input.records, input.self!]
+        : input.records;
+      const companies = plan.aggregandTotal
+        ? [...input.companies, input.parent ?? null]
+        : input.companies;
+      const counted = records.map(
+        (_, position) => position < input.records.length,
+      );
+      const result = await client.query<{
+        returned: number;
+        hours: string;
+        entries: string;
+      }>(
+        `SELECT count(*)::integer AS returned,
+                round(coalesce(sum(time_row.seconds), 0) / 3600, $7::integer)::text AS hours,
+                coalesce(sum(time_row.entries), 0)::text AS entries
+           FROM platform.time_seconds_for_records($1::uuid, $2::text, $3::text, $4::uuid[], $5::uuid[], $6::boolean[]) AS time_row`,
+        [
+          time.releaseId,
+          time.permissionId,
+          time.entityId,
+          records,
+          companies,
+          counted,
+          plan.scale,
+        ],
+      );
+      const read = result.rows[0]!;
+      // Withheld whole, never smaller: every record's time is returned (the
+      // reader holds the time permission in its company), and a roll-up's
+      // records all lie in the totalling record's own company (never
+      // skipped, never summed across it).
+      const whole =
+        read.returned === new Set(records).size &&
+        !(
+          plan.aggregandTotal &&
+          input.companies.some(
+            (company) => company === null || company !== input.parent,
+          )
+        );
+      values.set(
+        plan.fieldId,
+        !whole
+          ? null
+          : (plan.aggregandTotal ?? plan).operator === 'count'
+            ? read.entries
+            : read.hours,
+      );
+    }
+  } catch (error) {
+    // The transaction is aborted: re-assuming the role would throw and mask
+    // the first error. The read fails whole either way.
+    failed = true;
+    throw error;
+  } finally {
+    if (!failed) await MODULE_RUNTIME_READ_ROLE.assume(client, true);
+  }
+  return values;
 }
 
 /** The get's totals: a value, absent (`null`), or withheld (named). */
@@ -13674,9 +14130,11 @@ function withRollups(
 ): SemanticRecordDto {
   if (!rollups) return dto;
   const values: Record<string, ImmutableJsonValue> = { ...dto.values };
-  for (const fieldId of rollups.authorized)
-    values[fieldId] = record.rollupValues?.[fieldId] ?? null;
+  // TIME-TOTALS-1: a total the record's statement withheld is withheld here.
   const withheld = [...rollups.withheld];
+  for (const fieldId of rollups.authorized)
+    if (record.rollupWithheld?.includes(fieldId)) withheld.push(fieldId);
+    else values[fieldId] = record.rollupValues?.[fieldId] ?? null;
   // X12: each derived total in the pinned evaluation order, from this read's
   // totals, the stored values the get returns and the derived totals before
   // it. One that reads a withheld total, or a value the get does not return,

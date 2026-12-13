@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { request } from 'node:https';
+import { previewJourney } from './staff-builder-preview.js';
 import { chromium } from '@playwright/test';
 import {
   startBrowserLogin,
@@ -11,7 +12,16 @@ import { secret, digest, csrf } from '../../apps/api/src/staff-protocol.js';
 
 async function journey() {
   await withStaffBrowser(
-    async ({ realm: r, invitation, spki, ca, company, pool, identity }) => {
+    async ({
+      realm: r,
+      invitation,
+      spki,
+      ca,
+      company,
+      pool,
+      identity,
+      ...preview
+    }) => {
       const browser = await chromium.launch({
         args: [
           '--no-proxy-server',
@@ -271,6 +281,11 @@ async function journey() {
             timing.statements +
             ' statements.\n',
         );
+        await previewJourney(page, {
+          realm: r,
+          pool,
+          locationId: preview.locationId,
+        });
         await page.goto(r.identityOrigin + '/staff');
         await page
           .getByLabel('Staff name', { exact: true })

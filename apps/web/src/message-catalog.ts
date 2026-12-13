@@ -232,6 +232,22 @@ export const SURFACE_MESSAGE_CATALOG = Object.freeze({
     sentence: 'This page cannot be shown',
     subject: null,
   },
+  FIELD_PREVIEW_STALE: {
+    consequence: 'blocking',
+    detail: 'This record or its setup changed while you were working.',
+    nextAction: 'Open Customize again from the record.',
+    placements: ['page'],
+    sentence: 'Preview expired',
+    subject: null,
+  },
+  FIELD_PREVIEW_INVALID: {
+    consequence: 'advisory',
+    detail: 'The field name must be distinct and include a letter or number.',
+    nextAction: 'Try another name of up to 80 characters.',
+    placements: ['slot'],
+    sentence: 'Choose a different field name',
+    subject: null,
+  },
   INVALID_SURFACE_BINDING: {
     consequence: 'blocking',
     detail: 'The page is not connected to its data correctly.',

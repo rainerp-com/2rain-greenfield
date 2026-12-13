@@ -1,5 +1,13 @@
 # HANDYMAN-CUSTOMIZE-GAPS · a handyman / appliance repair business built only through Customize
 
+## December 12 integration update
+
+The estimate line amount and job parts total now compile through the shared totals block (H20).
+H46 still rejects the requested customer total across records with different company ownership.
+A work log writes its own entries. Creating a separate log no longer disqualifies the job from totals.
+
+The December 10 findings below describe the earlier build.
+
 Gap discovery, 2026-12-10, from `origin/main` `1875077fb`. **No product code changed.** The record is `test/unit/handyman-discovery.test.ts` (51 steps plus 4 checks, all pass, about 35 s). Method copied from `rental-customize-discovery.test.ts` (RENTAL-CUSTOMIZE-GAPS.md) and `fab-project-discovery.test.ts` (FAB-PROJECT-GAPS.md, PR #250): every step runs through the real parser (`parseCustomizationPatch`), the real apply path (`applyCustomizationPatches`, publish-time link check on) and, where a step claims to work, the real compiler **in process** (no isolated worker). A refusal is asserted with its exact current text; the packet that closes it flips one assertion and one row here. **Rule used: a step that only works by hand-typed JSON is NOT closed** (no Customize screen form and no AI-drafter entry means the owner cannot do it). Open PRs are named, not counted as closed.
 
 ## What blocks a handyman / appliance repair business (2026-12-10)

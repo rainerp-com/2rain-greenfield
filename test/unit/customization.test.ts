@@ -26,6 +26,9 @@ import {
   LIST_FILTER_SURFACE_READER,
   listNeedsListFilterReader,
   normalizeApplicationPackage,
+  parseNormalizedApplicationPackageJson,
+  type V6NormalizedApplicationPackage,
+  type SurfaceDocumentEditor,
   type SurfaceList,
   type SurfaceComposition,
   type SurfaceLayout,
@@ -71,6 +74,9 @@ import {
 } from '../../packages/runtime/src/list-behavior/index.js';
 import { DOCUMENT_POSTING_OPERATION_READER } from '../../packages/canonical-model/src/document-posting.js';
 
+import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
+import { pricedVisitPatch } from '../helpers/price-source-fixture.js';
+
 const authoredPath = resolve('apps/web/release/app.authored.json');
 const authored = JSON.parse(readFileSync(authoredPath, 'utf8')) as Record<
   string,
@@ -85,6 +91,258 @@ const acknowledgement = readUnboundPermissionAcknowledgementFor(
   authoredPath,
   'northstar.app:package.application',
 );
+
+test('two catalog priced documents built in Customize share lookups and keep separate prices', async () => {
+  const one = pricedVisitPatch();
+  const two = pricedVisitPatch('Callout');
+  const compiled = await compileInSandbox(sandboxRequest([one, two]));
+  assert.ok(
+    compiled.status === 'compiled',
+    JSON.stringify(compiled.status !== 'compiled' && compiled).slice(0, 4000),
+  );
+  assert.equal(compiled.steps.length, 2);
+  for (const step of compiled.steps) {
+    assert.match(
+      step.rendered.text,
+      /This change grants no permission to override a price/u,
+    );
+  }
+  const custom = parseNormalizedApplicationPackageJson(
+    parseSerializedRelease(compiled.steps[1]!.release)
+      .normalizedDefinitionBytes,
+  );
+  assert.ok(custom.languageVersion === 'v6');
+  assert.equal(custom.resolvedValues?.length, 3);
+  for (const local of ['custom_site_visit', 'custom_callout']) {
+    const r:
+      | NonNullable<V6NormalizedApplicationPackage['resolvedValues']>[number]
+      | undefined = custom.resolvedValues?.find(
+      (rule) => rule.entityId === 'northstar.app:entity.' + local + '_lines',
+    );
+    assert.ok(r?.selectionPolicy);
+    const editor: SurfaceDocumentEditor | undefined = custom.surfaces.find(
+      (s) => s.surfaceId === 'northstar.app:surface.' + local + '_form',
+    )?.documentEditor;
+    const party: SurfaceDocumentEditor['headerFields'][number]['reference'] =
+      editor?.headerFields.find(
+        (f) => f.fieldId === r.tiers.tables.assignment.headerFieldId,
+      )?.reference;
+    assert.deepEqual(
+      party?.eligibility,
+      {
+        queryId: 'northstar.app:query.party_role_list',
+        relationId: 'northstar.app:relation.party_role_party',
+        filters: [
+          {
+            fieldId: 'northstar.app:field.party_role_kind',
+            value: 'northstar.app:option.customer',
+          },
+          {
+            fieldId: 'northstar.app:field.party_role_status',
+            value: 'northstar.app:option.active',
+          },
+        ],
+      },
+      'customer eligibility was lost',
+    );
+    assert.deepEqual(
+      party?.detailFieldIds,
+      ['northstar.app:field.party_number'],
+      'the picker dropped the distinguishing party number',
+    );
+    assert.equal(party?.create, undefined);
+    assert.equal(party?.details, undefined);
+    const item: SurfaceDocumentEditor['lineFields'][number]['reference'] =
+      editor?.lineFields.find(
+        (f) => f.fieldId === r.referenceFieldId,
+      )?.reference;
+    assert.deepEqual(item?.detailFieldIds, [
+      'northstar.app:field.item_sku',
+      'northstar.app:field.item_base_unit',
+    ]);
+    assert.equal(item?.create, undefined);
+    assert.equal(item?.details, undefined);
+    const currency: SurfaceDocumentEditor['headerFields'][number] | undefined =
+      editor?.headerFields.find(
+        (f) => f.fieldId === r.sourceByHeader.headerFieldId,
+      );
+    assert.deepEqual(
+      currency?.defaultFrom,
+      {
+        referenceFieldId: r.tiers.tables.assignment.headerFieldId,
+        sourceFieldId: 'northstar.app:field.party_default_currency',
+      },
+      'customer currency default was lost',
+    );
+    assert.equal(
+      r.tiers.tables.assignment.headerFieldId,
+      'northstar.app:field.' + local + '_customer',
+    );
+    assert.equal(
+      r.tiers.rows.quantityFieldId,
+      'northstar.app:field.' + local + '_lines_hours',
+    );
+    assert.equal(
+      r.selectionPolicy.overridePermissionId,
+      'northstar.app:permission.' + local + '_lines_catalog_override',
+    );
+    assert.deepEqual(
+      custom.createOnlyFields
+        ?.filter((f) => f.entityId === 'northstar.app:entity.' + local)
+        .map((f) => f.fieldId)
+        .sort(),
+      ['currency', 'customer', 'pricing_date'].map(
+        (name) => 'northstar.app:field.' + local + '_' + name,
+      ),
+      'saved pricing inputs are mutable',
+    );
+    const amount = custom.fields.find(
+      (f) => f.fieldId === r.fieldId,
+    )?.fieldType;
+    assert.ok(
+      amount?.kind === 'exactDecimalFieldType' &&
+        amount.precision === 38 &&
+        amount.scale === 18,
+    );
+    const scoped: V6NormalizedApplicationPackage['queries'] =
+      custom.queries.filter((q) => q.sourceEntity.targetId === r.entityId);
+    assert.equal(scoped.length, 4);
+    assert.ok(
+      scoped.every(
+        (q) =>
+          'legalEntityScope' in q &&
+          q.legalEntityScope?.cardinality === 'exactlyOne',
+      ),
+    );
+  }
+});
+
+test('catalog pricing protects the captured day even after removing move approval', async () => {
+  const entity = 'northstar.app:entity.custom_visit';
+  const approval = { kind: 'requireApproval', entity, action: 'Reopen' };
+  const compile = (field: string, remove: boolean) =>
+    compileInSandbox(
+      sandboxRequest([
+        patch({
+          kind: 'changeSet',
+          patches: [
+            pricedVisitPatch('Visit'),
+            {
+              kind: 'declareLifecycle',
+              entity,
+              initial: 'Draft',
+              states: [{ label: 'Draft' }, { label: 'Done' }],
+              transitions: [
+                { from: 'Draft', to: 'Done', label: 'Finish' },
+                { from: 'Done', to: 'Draft', label: 'Reopen' },
+              ],
+            },
+            {
+              ...approval,
+              argumentFields: ['northstar.app:field.custom_visit_' + field],
+            },
+            ...(remove ? [{ ...approval, required: false }] : []),
+          ],
+        }),
+      ]),
+    );
+  const permitted = await compile('name', true);
+  assert.equal(
+    permitted.status,
+    'compiled',
+    JSON.stringify(permitted.status === 'compiled' ? null : permitted).slice(
+      0,
+      1000,
+    ),
+  );
+  for (const remove of [true, false]) {
+    const result = await compile('captured_day', remove);
+    const diagnostics =
+      result.status === 'compiled' ? '' : JSON.stringify(result);
+    assert.ok(
+      diagnostics.includes('custom_visit_action_reopen') &&
+        diagnostics.includes(
+          'A move argument must be writable after creation.',
+        ),
+      'a lifecycle action could overwrite the captured pricing day: ' +
+        diagnostics.slice(0, 1000),
+    );
+  }
+});
+
+test('catalog pricing refuses ambiguous sources, colliding roles and drafter-supplied grants', () => {
+  const member = pricedVisitPatch();
+  assert.ok(member.kind === 'addRecordType' && member.pricedLines);
+  const withChoice = (change: Record<string, unknown>) => ({
+    ...member,
+    pricedLines: { ...member.pricedLines, ...change },
+  });
+  for (const change of [
+    {
+      overridePermissionId:
+        'northstar.app:permission.custom_site_visit_lines_update',
+    },
+    { referenceQueryId: 'northstar.app:query.party_get' },
+    { allowOverride: true },
+  ]) {
+    assert.equal(
+      DRAFTER_KINDS.addRecordType.input.safeParse(withChoice(change)).success,
+      false,
+    );
+    assert.equal(
+      CustomizationPatchSchema.safeParse(withChoice(change)).success,
+      false,
+    );
+  }
+  assert.equal(
+    DRAFTER_KINDS.addRecordType.input.safeParse(member).success,
+    true,
+  );
+  assert.equal(
+    CustomizationPatchSchema.safeParse({
+      ...member,
+      companyOwnership: 'tenantShared',
+    }).success,
+    false,
+  );
+  const invalid = applyCustomizationPatches(authored, [
+    patch(withChoice({ quantityLabel: 'Unit price' })),
+  ]);
+  assert.ok(
+    invalid.status === 'refused' &&
+      invalid.code === 'CUSTOMIZE_DUPLICATE_LABEL',
+  );
+  const origins = [{ differentBase: true, patchId: '1', parent: authored }];
+  assert.equal(
+    replayCustomizationPatches(authored, [member], origins).status,
+    'applied',
+  );
+  const changed = structuredClone(authored);
+  const policy = (
+    changed.resolvedValues as {
+      selectionPolicy: { maximumReductionPercent: number };
+    }[]
+  )[0]!.selectionPolicy;
+  policy.maximumReductionPercent = 20;
+  const replay = replayCustomizationPatches(changed, [member], origins);
+  assert.ok(
+    'findings' in replay &&
+      replay.findings.some(
+        (f) =>
+          f.code === 'INCOMPATIBLE_TYPE' &&
+          f.subject ===
+            'northstar.app:field.custom_site_visit_lines_unit_price',
+      ),
+    'catalog replay accepted a changed policy',
+  );
+  const sources = authored.resolvedValues as unknown[];
+  for (const resolvedValues of [[], [...sources, ...sources]])
+    assert.equal(
+      applyCustomizationPatches({ ...authored, resolvedValues }, [member])
+        .status,
+      'unsupported',
+    );
+});
 
 const equipment = patch({
   fields: [

@@ -6,6 +6,13 @@ Judge coverage by what an owner or the AI can assemble through Customize. Count 
 shipped engine, a compiled example and an owner-built workflow separately. Keep
 the current architecture. No new industry-specific screens. Messaging is parked.
 
+**[Owner dashboard](owner-dashboard.md) · December 12.** A fresh local demo activated six
+change sets through the Customize service. The [rehearsal](audits/RENTAL-CUSTOMIZE-GAPS.md)
+verified delivery, check-in, inspection, a repair, two draft invoices and a confirmed parts withdrawal.
+Signed-in authoring from blank remains open. Prioritize that proof alongside custom purchase and
+sales orders with reusable stock and accounting actions. Keep business-specific names in examples.
+Use the dashboard to distinguish demo evidence, supplied functions and pending candidate work.
+
 **Pricing foundation merged at [72215e4cc](https://github.com/rainerp-com/2rain-greenfield/pull/281).**
 Sales and a compiled service example share one declaration. Sales release bytes stayed unchanged.
 [PRICE-SOURCE-2](https://github.com/rainerp-com/2rain-greenfield/tree/packet/PRICE-SOURCE-2)
@@ -13,9 +20,13 @@ is testing two owner-built document types, active-customer enforcement and prote
 price overrides. Signed-in field preview, Location conversion and scheduler changes remain on
 branches. A preview does not publish anything.
 
-**Active integration — [TRAIN-9](packets/TRAIN-9.md).** [TRAIN-10](packets/TRAIN-10.md)
-landed through [PR #278](https://github.com/rainerp-com/2rain-greenfield/pull/278)
-at 9bf8aedd5. Integrate document generation, material planning and reporting next.
+**Active integration — [TRAIN-11](packets/TRAIN-11.md).** [TRAIN-10](packets/TRAIN-10.md) landed through
+[PR #278](https://github.com/rainerp-com/2rain-greenfield/pull/278) at 9bf8aedd5 and [TRAIN-9](packets/TRAIN-9.md) through
+[PR #277](https://github.com/rainerp-com/2rain-greenfield/pull/277) at a1197d507. Both passed in the [combined run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49055672147).
+The receiving and shipping readers can follow renamed order links in tests.
+Next bind each operation to its own released fields, state, grants and posting roles.
+Keep earlier choices intact on replay. A custom request can already generate a
+supplied PO. It cannot yet replace that PO throughout receipt and posting.
 Continue the owner-built purchase and sales cycles in parallel with signed-in publishing.
 Keep the combined issue and application screen pending until it presents the target in
 the approved review. Ask Astra directly for bounded reviews.
@@ -30,10 +41,9 @@ the approved review. Ask Astra directly for bounded reviews.
 | 6. Recurrence and approvals | Verify SCHED-2b, then expose repeat rules, delegated approval steps and explicitly authorized actions. | A missed cycle recovers once, waits for the right approval and cannot run after authorization is revoked. |
 | 7. Extend and replace supplied types | PKG-CHAIN-1 proves shared Location expansion. Follow with an enforced dependency boundary and unambiguous binding instances before copying transactional records. | An owner extends lines and relationships, copies a type, upgrades the original and can reverse a historical transaction. |
 
-**Integration order.** TRAIN-8 merged as 7e2e4c574. Next reconcile TRAIN-10,
-then TRAIN-9, in that order for migration numbering. Treat work on
-branches as pending until tested on the integrated tree. The signed-in Builder
-preview needs permission, passkey and no-write evidence before it counts as usable.
+**Integration order.** TRAIN-8, TRAIN-10 and TRAIN-9 landed in that order.
+Keep TRAIN-11 pending until the integrated checks and queue pass. The signed-in
+Builder preview leaves stored data unchanged. Publishing still needs its own proof.
 The November and September entries below are background for this queue.
 
 ## TRUNK AND THE SIX-WEEK TEST — 2026-11-14 (owner rulings R1 and R2)
