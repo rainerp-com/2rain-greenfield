@@ -55,6 +55,7 @@ export async function issueFromStaffDocument(
       serving,
       new ObservabilityMetrics(),
       {
+        approvalPool: f.review.approvals,
         capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
         providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
         writeInvariants: INVENTORY_WRITE_INVARIANTS,
