@@ -1790,31 +1790,30 @@ test('one compiled stock definition reads new quantities, units and items on bot
     stockLineFields: outbound,
   });
   assert.ok(received && shipped);
-  const receive = inboundActions(received, catalog)?.(
-    configured(0),
-    received.receipt.entityId,
-  );
-  const ship = outboundActions(shipped, catalog)?.(
-    configured(6),
-    shipped.shipment.entityId,
-  );
+  const buy = inboundActions(received, catalog);
+  const sell = outboundActions(shipped, catalog);
+  assert.ok(buy && sell);
+  for (const [index, [legacy, action, record]] of members.entries()) {
+    const lookup = index < 6 ? buy : sell;
+    const entity = 'northstar.app:entity.' + record;
+    assert.equal(
+      lookup(configured(index), entity)?.action,
+      action,
+      'missing configured ' + legacy,
+    );
+    assert.equal(
+      lookup(operation(legacy), entity),
+      null,
+      'stale operation ID for ' + legacy,
+    );
+  }
+  const receive = buy(configured(0), received.receipt.entityId);
+  const ship = sell(configured(6), shipped.shipment.entityId);
   assert.ok(receive && ship);
   assert.equal(receive.action, 'post');
   assert.equal(ship.action, 'post');
-  assert.equal(
-    inboundActions(received, catalog)?.(
-      configured(6),
-      received.receipt.entityId,
-    ),
-    null,
-  );
-  assert.equal(
-    outboundActions(shipped, catalog)?.(
-      configured(0),
-      shipped.shipment.entityId,
-    ),
-    null,
-  );
+  assert.equal(buy(configured(6), received.receipt.entityId), null);
+  assert.equal(sell(configured(0), shipped.shipment.entityId), null);
   for (const key of ['item_id', 'quantity', 'unit_id'] as const) {
     assert.equal(
       receiptLineColumn(receive.binding, key),
