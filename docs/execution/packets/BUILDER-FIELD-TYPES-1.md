@@ -1,6 +1,6 @@
 # BUILDER-FIELD-TYPES-1 — Keep the field type from preview through submission
 
-Status: Preview and save checks passed. Whole-number recovery and full integration pending.
+Status: Full hosted matrix passed at 860870754. Queue integration pending.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49109061270
 
 ## Claims
@@ -13,7 +13,7 @@ Use the existing addField operation. A single list of choices excludes kinds tha
 
 ## Slices
 
-The focused rendering tests exercised all four choices and both submission forms. A local PostgreSQL test previewed all four and found no stored changes. The cross-host save test observed one saved draft and refused a type change after preview. The interrupted publication test also checks the actual active field kind against the saved proposal. Its result is pending.
+The focused rendering tests exercised all four choices and both submission forms. A local PostgreSQL test previewed all four and found no stored changes. The cross-host save test observed one saved draft and refused a type change after preview. The interrupted publication test also checks the actual active field kind against the saved proposal. The [hosted test](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49109061270/job/151064511685) confirmed a whole number after retry. On a slower local run, the signed-in page returned HTTP 401 after the interruption. Four other local tests passed. No session policy was changed.
 
 ## Controls
 

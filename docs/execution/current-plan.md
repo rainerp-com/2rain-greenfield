@@ -6,6 +6,11 @@ Judge coverage by what an owner or the AI can assemble through Customize. Count 
 shipped engine, a compiled example and an owner-built workflow separately. Keep
 the current architecture. No new industry-specific screens. Messaging is parked.
 
+**[Stock field selection](packets/ORDER-FIELDS-RUNTIME-1.md) merged in [#289](https://github.com/rainerp-com/2rain-greenfield/pull/289).**
+The released receipt and shipment definitions select their own item, unit and quantity fields.
+The test reconciled seven received and three shipped to four on hand. The supplied document graph
+still needs to be replaced by records and relationships an owner can create through Customize.
+
 **Signed-in authoring.** [Saving a draft](packets/BUILDER-DRAFT-2.md) merged in #285 after
 the [unit suite split](packets/UNIT-THROUGHPUT-1.md) merged in #287. A proposal leaves the live record unchanged.
 [Review](packets/BUILDER-REVIEW-1.md) and [submission](packets/BUILDER-SUBMIT-1.md) passed locally.
@@ -13,7 +18,12 @@ A separate account approved with a test passkey. [Pending changes](packets/BUILD
 exclude competing submissions. [Recovery](packets/BUILDER-RESUME-1.md) reused the approved storage work
 after an interruption before the live switch. The [field selector](packets/BUILDER-FIELD-TYPES-1.md)
 now previews text, whole numbers, dates and yes-or-no fields on the signed-in test host.
-The restricted pilot writer, signed rollback and creating linked record types remain open.
+The [hosted runs](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49109061270/job/151064511685)
+confirmed text publication and recovered an approved whole-number field after an interruption.
+Next, prove that an owner can create a record with typed lines and a required link.
+The [linked record test](packets/BUILDER-DOCUMENT-1.md) has now reached a separately approved
+release with a required parent and a typed line table. Next verify data entry in the generated editor
+and let owners select formats accepted by the stock engines. The restricted pilot writer and signed rollback remain open.
 
 **[Owner dashboard](owner-dashboard.md) · December 13.** A fresh local demo activated six
 change sets through the Customize service. The [rehearsal](audits/RENTAL-CUSTOMIZE-GAPS.md)

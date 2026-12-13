@@ -1,7 +1,7 @@
 # ORDER-FIELDS-COMPILE-1 — Use one compiled definition for the configured order actions and fields
 
-Status: Local checks passed. Hosted checks pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49108055234
+Status: Full hosted checks passed at e8e664e8c.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49109021359
 
 ## Claims
 

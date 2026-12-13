@@ -1,7 +1,7 @@
 # ADVANCEMENT-BALANCE-1 — Run the two rollback checks in the less busy installation job
 
-Status: Local checks passed. Hosted checks pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49108055234
+Status: Full hosted checks passed at e8e664e8c.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49109021359
 
 ## Claims
 
