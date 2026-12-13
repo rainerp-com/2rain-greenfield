@@ -6,7 +6,8 @@ Judge coverage by what an owner or the AI can assemble through Customize. Count 
 shipped engine, a compiled example and an owner-built workflow separately. Keep
 the current architecture. No new industry-specific screens. Messaging is parked.
 
-**Signed-in authoring.** The hosted [Save draft](packets/BUILDER-SAVE-1.md) test left the record unchanged.
+**Signed-in authoring.** [Saving a draft](packets/BUILDER-DRAFT-2.md) merged in #285 after
+the [unit suite split](packets/UNIT-THROUGHPUT-1.md) merged in #287. A proposal leaves the live record unchanged.
 [Review](packets/BUILDER-REVIEW-1.md) and [submission](packets/BUILDER-SUBMIT-1.md) passed locally.
 A separate account approved with a test passkey. [Pending changes](packets/BUILDER-PENDING-1.md)
 exclude competing submissions. [Recovery](packets/BUILDER-RESUME-1.md) reused the approved storage work
@@ -40,8 +41,9 @@ Its [full reversal](packets/ORDER-STOCK-REVERSE-1.md) cleared stock, inventory v
 [Shared stock cost allocation](packets/INV-ENGINE-ALLOCATE.md) passed local comparisons against the prior implementation.
 The [shared implementation](packets/INV-ENGINE-SHARE-1.md) passed the module guard. The [costing engine](packets/INV-COST-MIRROR-1.md)
 refuses reversal while later issues remain outstanding. [Stock line fields](packets/ORDER-STOCK-FIELDS-1.md)
-can select item, quantity and unit in storage tests. Publish those choices with the selected graph and
-bind state and posting rules. Prove the shipment journal and reversal against the original movements. These tests use supplied records, master data and permissions. Owner setup from
+passed the [combined compiler test](packets/ORDER-FIELDS-COMPILE-1.md).
+[Released field selections](packets/ORDER-FIELDS-RUNTIME-1.md) now drive both stock posts in a local database test.
+Expose those choices in signed-in authoring, including the order links, states and posting rules. Prove the shipment journal and reversal against the original movements. These tests use supplied records, master data and permissions. Owner setup from
 blank and both complete reconciled cycles remain open.
 Continue the owner-built purchase and sales cycles in parallel with signed-in publishing.
 Keep the combined issue and application screen pending until it presents the target in
