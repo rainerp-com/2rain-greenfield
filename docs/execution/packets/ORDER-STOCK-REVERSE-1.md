@@ -1,7 +1,7 @@
 # ORDER-STOCK-REVERSE-1 — Reverse a configured receipt against its original journal
 
-Status: Local PostgreSQL check passed. Hosted integration pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49092721498
+Status: Local PostgreSQL check passed. Full checks passed on the integrated tree. Queue pending.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49093476899
 
 ## Claims
 
