@@ -29,8 +29,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   INSERT INTO platform.stock_cost_of_sales_accounts VALUES(t,e,c,account) ON CONFLICT DO NOTHING;
   IF NOT EXISTS (SELECT FROM platform.stock_cost_of_sales_accounts
       WHERE (tenant_id,environment_id,company_id,cost_account)=(t,e,c,account))
-    THEN RAISE EXCEPTION 'stockAccounting.unavailable'; END IF;
-END $$;
+    THEN RAISE EXCEPTION 'stockAccounting.unavailable'; END IF; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.stock_designate_cost_of_sales(uuid,uuid)
   FROM PUBLIC,north_star_runtime,north_star_module_runtime;
 
@@ -103,8 +102,7 @@ DECLARE quantum constant numeric:=1000000000000000000; pools jsonb; cur text; mi
   FOR denom IN SELECT DISTINCT p.qty FROM jsonb_to_recordset(pools) p(qty numeric,exhausted boolean)
       WHERE NOT p.exhausted LOOP
     shared_d:=lcm(shared_d,denom);
-    IF length(shared_d::text)>32768 THEN RAISE EXCEPTION 'stockAccounting.costHoldRefused'; END IF;
-  END LOOP;
+    IF length(shared_d::text)>32768 THEN RAISE EXCEPTION 'stockAccounting.costHoldRefused'; END IF; END LOOP;
 
   -- As in allocateRelief, exhausted items each return exactly their remaining cents.
   -- The open items share one round. Skip a row when its item's capacity is spent.
@@ -139,8 +137,7 @@ DECLARE quantum constant numeric:=1000000000000000000; pools jsonb; cur text; mi
     FROM ranked WHERE eligible OR rank>residual;
   GET DIAGNOSTICS written=ROW_COUNT;
   IF written<>expected THEN RAISE EXCEPTION 'stockAccounting.costHoldRefused'; END IF;
-  RETURN cur;
-END $$;
+  RETURN cur; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.stock_ship_relief(uuid,uuid,uuid,uuid)
   FROM PUBLIC,north_star_runtime,north_star_module_runtime;
 
@@ -156,8 +153,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     IF EXISTS (SELECT FROM platform.inventory_movement_facts
         WHERE (tenant_id,environment_id,company_id,transaction_id,effect)=(t,e,c,tx,'shipment')) THEN
       SELECT cost_account INTO STRICT expense FROM platform.stock_cost_of_sales_accounts
-        WHERE (tenant_id,environment_id,company_id)=(t,e,c);
-    END IF;
+        WHERE (tenant_id,environment_id,company_id)=(t,e,c); END IF;
     SELECT jsonb_agg(leg ORDER BY m.source_line_id,leg->>'side' DESC) INTO legs
       FROM platform.inventory_movement_facts m JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
       CROSS JOIN LATERAL (VALUES
@@ -226,8 +222,7 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; ima
           FROM (SELECT m.movement_id,m.source_line_id,m.quantity_delta AS q,(costs->m.movement_id::text->>'unitCost')::numeric AS u,
               m.quantity_delta*(costs->m.movement_id::text->>'unitCost')::numeric*('1'||repeat('0',scale))::numeric AS exact,
               trunc(m.quantity_delta*(costs->m.movement_id::text->>'unitCost')::numeric*('1'||repeat('0',scale))::numeric) AS floor_minor
-            FROM platform.inventory_movement_facts m WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx)) lines) ranked;
-    END IF;
+            FROM platform.inventory_movement_facts m WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx)) lines) ranked; END IF;
   ELSE
     -- A full mirror of exactly one booked transaction: every original movement, its exact quantity, nothing else.
     SELECT min(o.transaction_id::text)::uuid INTO original FROM platform.inventory_movement_facts m JOIN platform.inventory_movement_facts o
@@ -275,8 +270,7 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; ima
     PERFORM FROM platform.stock_clearing_entitlements r WHERE (r.tenant_id,r.environment_id,r.company_id)=(t,e,c)
       AND r.movement_id IN (SELECT m.reversal_of_movement_id FROM platform.inventory_movement_facts m
         WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx))
-      ORDER BY r.movement_id FOR UPDATE; END IF;
-  END IF;
+      ORDER BY r.movement_id FOR UPDATE; END IF; END IF;
   SELECT coalesce(sum(k.minor_delta),0),array_agg(m.movement_id ORDER BY m.source_line_id) INTO total,ids
     FROM platform.inventory_movement_facts m LEFT JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
     WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx);
@@ -320,8 +314,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS
       AND north_star_internal.stock_route_permitted(b.release_id,op,c))) THEN
     IF NOT (effect IS NOT DISTINCT FROM 'shipment' AND EXISTS (SELECT FROM platform.stock_cost_of_sales_accounts
         WHERE (tenant_id,environment_id,company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c))) THEN
-      IF effect IS DISTINCT FROM 'transfer' AND effect IS DISTINCT FROM 'receipt' THEN RAISE EXCEPTION 'stockAccounting.valuedRefused'; END IF;
-    END IF;
+      IF effect IS DISTINCT FROM 'transfer' AND effect IS DISTINCT FROM 'receipt' THEN RAISE EXCEPTION 'stockAccounting.valuedRefused'; END IF; END IF;
     IF grant_key IS NULL THEN RAISE EXCEPTION 'stockAccounting.approvalRequired'; END IF; END IF; END $$;
 
 CREATE OR REPLACE FUNCTION north_star_internal.stock_movement_complete() RETURNS trigger
