@@ -16,6 +16,13 @@ quantities, distinguish item base units from freely entered units, and connect t
 payable path. Keep both end-to-end counts at zero until the stock and accounts reconcile on
 the same owner-created documents.
 
+The [supplier expense test](packets/BUILDER-PAYABLE-PROBE-1.md) settled a separately entered
+CAD 32.47 payable. Generating a stock bill from the incoming request remains unavailable.
+The current generation rule deliberately accepts receivables only. The next stock bill work
+needs to match order and delivery lines before issue, use the receipt clearing account and
+restore the original claim on reversal. The [browser check](packets/BUILDER-DECIMAL-BROWSER-1.md)
+now addresses the renamed line field and checks both primary quantity choices.
+
 **[Stock field selection](packets/ORDER-FIELDS-RUNTIME-1.md) merged in [#289](https://github.com/rainerp-com/2rain-greenfield/pull/289).**
 The released receipt and shipment definitions select their own item, unit and quantity fields.
 The test reconciled seven received and three shipped to four on hand. The supplied document graph
