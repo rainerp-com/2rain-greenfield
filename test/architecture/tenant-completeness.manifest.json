@@ -1380,6 +1380,12 @@
     },
     {
       "schema": "platform",
+      "table": "stock_cost_of_sales_accounts",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "contact_realms",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
