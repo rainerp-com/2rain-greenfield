@@ -39,6 +39,7 @@ import {
 } from './ledger-dimension.js';
 import { STOCK_ACCOUNTING_OPERATION_READER } from './stock-accounting.js';
 import { LINE_STOCK_OPERATION_READER } from './line-stock.js';
+import { ORDER_ACTION_OPERATION_READER } from './order-action.js';
 import { STRUCTURE_OPERATION_READER } from './structure.js';
 import { ITEM_FLOW_SURFACE_READER } from './item-flow.js';
 import {
@@ -339,6 +340,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   LINE_FILL_OPERATION_READER,
   LINE_FILL_APPEND_OPERATION_READER,
   LINE_STOCK_OPERATION_READER,
+  ORDER_ACTION_OPERATION_READER,
   STRUCTURE_OPERATION_READER,
   LINE_TOTALS_OPERATION_READER,
   LINE_TRANSITION_OPERATION_READER,

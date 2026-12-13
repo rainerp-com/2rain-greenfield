@@ -1629,6 +1629,9 @@ function operationCatalogPayload(
         ...('documentPosting' in operation && operation.documentPosting
           ? { documentPosting: operation.documentPosting }
           : {}),
+        ...('orderAction' in operation && operation.orderAction
+          ? { orderAction: operation.orderAction }
+          : {}),
         ...('lineStock' in operation && operation.lineStock
           ? { lineStock: operation.lineStock }
           : {}),
