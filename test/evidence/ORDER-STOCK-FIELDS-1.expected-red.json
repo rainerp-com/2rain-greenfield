@@ -41,7 +41,7 @@
     {
       "name": "line-fields-unique",
       "claim": "Selected line fields must preserve unique checks on the receiving graph.",
-      "file": "packages/postgres-provider/src/stock-line-fields.ts",
+      "file": "packages/compiler/src/order-stock-lines.ts",
       "original": "other !== line &&",
       "replacement": "false &&",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "line-fields-owner",
       "claim": "Selected line fields must preserve owner checks on the shipping graph.",
-      "file": "packages/postgres-provider/src/stock-line-fields.ts",
+      "file": "packages/compiler/src/order-stock-lines.ts",
       "original": "contract?.fieldId !== id ||",
       "replacement": "false ||",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "line-fields-precision",
       "claim": "Selected line fields must preserve precision checks on the shipping graph.",
-      "file": "packages/postgres-provider/src/stock-line-fields.ts",
+      "file": "packages/compiler/src/order-stock-lines.ts",
       "original": "contract.bounds.scale !== (length === null ? 18 : null) ||",
       "replacement": "false ||",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "line-fields-edge",
       "claim": "Selected line fields must preserve edge checks on the shipping graph.",
-      "file": "packages/postgres-provider/src/stock-line-fields.ts",
+      "file": "packages/compiler/src/order-stock-lines.ts",
       "original": "edge.sourceEntityId === line.entityId &&",
       "replacement": "false &&",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "line-fields-required",
       "claim": "Selected line fields must preserve required checks on the receiving graph.",
-      "file": "packages/postgres-provider/src/stock-line-fields.ts",
+      "file": "packages/compiler/src/order-stock-lines.ts",
       "original": "contract.required !== true ||",
       "replacement": "false ||",
       "test": {

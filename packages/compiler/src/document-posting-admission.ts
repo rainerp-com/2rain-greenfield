@@ -1,3 +1,4 @@
+import { orderStockLinesMatch } from './order-stock-lines.js';
 import { compiledCapabilityDeclarations } from '../../canonical-model/src/capability-moves.js';
 import {
   declaresOrderActions,
@@ -183,7 +184,11 @@ export function documentPostingReleaseProblem(
   queries: unknown,
   storage?: unknown,
 ): DocumentPostingProblem | undefined {
-  if (!orderActionCatalog(revision, true) || !orderActionCatalog(operations))
+  if (
+    !orderActionCatalog(revision, true) ||
+    !orderActionCatalog(operations) ||
+    (storage !== undefined && !orderStockLinesMatch(revision, storage))
+  )
     return { operationId: revision.package.packageId, reason: 'orderAction' };
   const declared = postingTerms(
     revision,
