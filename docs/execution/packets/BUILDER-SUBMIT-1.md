@@ -1,7 +1,7 @@
 # BUILDER-SUBMIT-1 — Send a saved field for separate approval
 
 Status: Local integration proof passed. Hosted checks pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49075255832
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49077161182
 
 ## Claims
 
@@ -20,7 +20,7 @@ Two HTTPS listeners serve the existing session and form. The test provisions an 
 ## Controls
 
 - [Altered signature and field](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49073980128).
-- [Equivalent patch at activation and replay](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49075251706).
+- [Equivalent patch at activation and replay](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49076296981).
 
 ## Gates
 

@@ -12,8 +12,9 @@ are testing together. The hosted browser saved one previewed field and left the 
 [Review preparation](packets/BUILDER-REVIEW-1.md) and [submission](packets/BUILDER-SUBMIT-1.md)
 passed locally through a separate test passkey decision and activation. The live record showed
 the new field. An equivalent draft could neither activate nor claim the original success.
-Hosted checks are pending. Resolve interrupted staging and competing proposals, connect the
-restricted pilot writer and demonstrate signed rollback.
+[Competing proposals](packets/BUILDER-PENDING-1.md) are blocked before storage on the signed-in path.
+Hosted integration checks are pending. Recover interrupted staging, connect the restricted pilot
+writer and demonstrate signed rollback.
 
 **[Owner dashboard](owner-dashboard.md) · December 12.** A fresh local demo activated six
 change sets through the Customize service. The [rehearsal](audits/RENTAL-CUSTOMIZE-GAPS.md)

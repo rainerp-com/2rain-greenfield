@@ -1,7 +1,7 @@
 # BUILDER-REVIEW-1 — Submit a saved field for separate staff review
 
 Status: Local service proof passed. Hosted checks pending. Depends on [PR #285](https://github.com/rainerp-com/2rain-greenfield/pull/285).
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49075255832
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49077161182
 
 ## Claims
 
@@ -34,7 +34,7 @@ Run `node --import tsx --test --test-name-pattern='staff save records|a cut afte
 
 ## Filed
 
-Interrupted staging refuses another attempt. Recovery still needs a supported path. Before exposing this writer in the pilot, resolve a generated search column mismatch seen when staging different text fields on the same table. The tests use isolated databases.
+Interrupted staging refuses another attempt. Recovery still needs a supported path. [Competing submissions](BUILDER-PENDING-1.md) now stop before staging a second text field on the same table. The tests use isolated databases.
 
 ```record-claim
 {"schemaVersion":"northstar.record-claim/v1","packet":"BUILDER-REVIEW-1","base":"59587a54e311a963dbc95135cee3e1013d9b5dd7","head":"7130518eb56e847ebbfacb986d660915abadb00a","changedPaths":["db/migrations/0163_staff_review_patch_scope.sql","db/schema.snapshot.json","packages/postgres-provider/src/composed-application-runtime.ts","packages/postgres-provider/src/customization-service.ts","test/evidence/BUILDER-REVIEW-1.expected-red.json","test/helpers/staff-browser-fixture.ts","test/postgres/staff-field-preview.test.ts"],"symbols":[{"path":"packages/postgres-provider/src/composed-application-runtime.ts","name":"insertModuleReleasePreparation"},{"path":"packages/postgres-provider/src/customization-service.ts","name":"PostgresCustomizationService"}]}
