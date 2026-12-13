@@ -292,6 +292,19 @@ test(
             recordId,
             expectedRevision: 1,
           });
+          // Include every company entry, even one without lines. Offsetting
+          // entries could leave the role totals unchanged.
+          const entries = async () =>
+            (
+              await pool.query(
+                `SELECT x.entry_id, x.record_id, x.reason_code, to_jsonb(l)::text AS line
+               FROM platform.ledger_entries x
+               LEFT JOIN platform.ledger_lines l USING (tenant_id, environment_id, entry_id)
+              WHERE x.tenant_id=$1 AND x.environment_id=$2 AND x.company_id=$3
+              ORDER BY x.entry_id,l.line_number`,
+                scope,
+              )
+            ).rows;
           const generate = source + '_invoice_generate';
           const request = { recordId, expectedRevision: 2 };
           const key = { idempotencyKey: randomUUID() };
@@ -303,11 +316,6 @@ test(
           assert.equal(result.drafted, 1);
           const invoice = result.documentId;
           assert.ok(invoice);
-          await invoke(generate, request, key);
-          await assert.rejects(
-            () => invoke(generate, request),
-            /Nothing new to bill/u,
-          );
           const table = (entity: string) =>
             'north_star_module.' + physicalNameFor('table', entity);
           const field = (name: string) =>
@@ -330,7 +338,7 @@ test(
               )
             ).rows;
           const rows = await billLines();
-          assert.equal(rows.length, 1, 'a repeat created an extra line');
+          assert.equal(rows.length, 1, 'expected one generated line');
           const line = rows[0]!;
           assert.equal(line.parent, invoice);
           assert.equal(
@@ -361,10 +369,23 @@ test(
               )
             ).rows;
           const before = await headers();
-          assert.equal(before.length, 1, 'a repeat created an extra invoice');
+          assert.equal(before.length, 1, 'expected one generated invoice');
           assert.equal(before[0].id, invoice);
           assert.equal(before[0].customer, customer);
           assert.equal(before[0].currency, 'CAD');
+          const checkDraft = async () => {
+            assert.deepEqual(await billLines(), rows);
+            assert.deepEqual(await headers(), before);
+            assert.deepEqual(await entries(), [], 'draft changed the books');
+          };
+          await checkDraft();
+          await invoke(generate, request, key);
+          await checkDraft();
+          await assert.rejects(
+            () => invoke(generate, request),
+            /Nothing new to bill/u,
+          );
+          await checkDraft();
           const {
             rows: [today],
           } = await pool.query(
@@ -391,7 +412,6 @@ test(
           };
           const issueKey = { idempotencyKey: randomUUID() };
           await invoke(issue, confirmation, issueKey);
-          await invoke(issue, confirmation, issueKey);
           assert.deepEqual(
             await journals(),
             [
@@ -404,6 +424,15 @@ test(
           assert.equal(issued.length, 1);
           assert.equal(issued[0].total, '33.06');
           assert.equal(issued[0].balance, '33.06');
+          assert.deepEqual(await billLines(), rows);
+          const issuedLedger = await entries();
+          await invoke(issue, confirmation, issueKey);
+          assert.deepEqual(
+            await entries(),
+            issuedLedger,
+            'invoice retry changed the books',
+          );
+          assert.deepEqual(await headers(), issued);
           assert.deepEqual(await billLines(), rows);
           const collect = async (account: string) => {
             const payment = await world.create(
@@ -433,11 +462,17 @@ test(
             };
             const key = { idempotencyKey: randomUUID() };
             await invoke(operation, input, key);
-            await invoke(operation, input, key);
             assert.deepEqual(await journals(payment.recordId), [
               { role: receivable, side: 'C', amount: '3306', currency: 'CAD' },
               { role: funds, side: 'D', amount: '3306', currency: 'CAD' },
             ]);
+            const receivedLedger = await entries();
+            await invoke(operation, input, key);
+            assert.deepEqual(
+              await entries(),
+              receivedLedger,
+              'receipt retry changed the books',
+            );
             return payment.recordId;
           };
           const apply = 'custom_receipt_application_create';
@@ -467,19 +502,6 @@ test(
               [ns + 'field.party_contact_summary']: 'Different customer',
             },
           });
-          // Include every company entry, even one without lines. Offsetting
-          // entries could leave the role totals unchanged.
-          const entries = async () =>
-            (
-              await pool.query(
-                `SELECT x.entry_id, x.record_id, x.reason_code, to_jsonb(l)::text AS line
-               FROM platform.ledger_entries x
-               LEFT JOIN platform.ledger_lines l USING (tenant_id, environment_id, entry_id)
-              WHERE x.tenant_id=$1 AND x.environment_id=$2 AND x.company_id=$3
-              ORDER BY x.entry_id,l.line_number`,
-                scope,
-              )
-            ).rows;
           const other = await collect(wrongParty);
           const receiptLegs = async (reason: string) =>
             (
@@ -551,46 +573,51 @@ test(
           const pay = allocation(payment, '33.06');
           const applyKey = { idempotencyKey: randomUUID() };
           await invoke(apply, pay, applyKey);
-          assert.deepEqual(
-            await entries(),
-            posted,
-            'application changed the books',
-          );
-          await invoke(apply, pay, applyKey);
-          assert.deepEqual(
-            await entries(),
-            posted,
-            'application replay changed the books',
-          );
-          assert.deepEqual(
-            await allocations(),
-            [
-              {
-                id: pay.arguments.lines[0]!.applicationId,
-                source: payment,
-                target: invoice,
-                amount: '33.06',
-              },
-            ],
-            'expected one live application against the selected invoice',
-          );
-          const settled = await headers();
-          assert.equal(settled.length, 1);
-          assert.equal(settled[0].balance, '0');
-          assert.equal(settled[0].applied, '33.06');
-          const credits = (
-            await pool.query(
-              `SELECT ${link(RECEIPT_ACCOUNT)} AS customer, ${field('receipt_currency')} AS currency,
+          const checkSettlement = async () => {
+            assert.deepEqual(
+              await entries(),
+              posted,
+              'application or replay changed the books',
+            );
+            const applied = await allocations();
+            assert.deepEqual(
+              applied,
+              [
+                {
+                  id: pay.arguments.lines[0]!.applicationId,
+                  source: payment,
+                  target: invoice,
+                  amount: '33.06',
+                },
+              ],
+              'expected one live application against the selected invoice',
+            );
+            const settled = await headers();
+            assert.equal(settled.length, 1);
+            assert.equal(settled[0].balance, '0');
+            assert.equal(settled[0].applied, '33.06');
+            const credits = (
+              await pool.query(
+                `SELECT ${link(RECEIPT_ACCOUNT)} AS customer, ${field('receipt_currency')} AS currency,
              trim_scale(${field('receipt_applied')})::text AS applied,
              trim_scale(${field('receipt_balance')})::text AS balance
              FROM ${table(RECEIPT)}
              WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3 AND record_id=$4 AND archived_at IS NULL`,
-              [...scope, payment],
-            )
-          ).rows;
-          assert.deepEqual(credits, [
-            { customer, currency: 'CAD', applied: '33.06', balance: '0' },
-          ]);
+                [...scope, payment],
+              )
+            ).rows;
+            assert.deepEqual(credits, [
+              { customer, currency: 'CAD', applied: '33.06', balance: '0' },
+            ]);
+            return { applied, settled, credits };
+          };
+          const first = await checkSettlement();
+          await invoke(apply, pay, applyKey);
+          assert.deepEqual(
+            await checkSettlement(),
+            first,
+            'replay changed settlement',
+          );
           // Reconcile the entire company in minor units, including the
           // mistaken receipt and its void. Applying a receipt posts no money.
           const balances = (
