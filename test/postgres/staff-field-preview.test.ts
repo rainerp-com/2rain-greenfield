@@ -1297,6 +1297,9 @@ async function enterLinkedDocument(f: BrowserStaffFixture, handle: string) {
     [location]: '',
     [description]: 'Checked boxes',
     [units]: '17',
+    [input('field.custom_work_log_lines_resource')]: 'Part-AX19',
+    [input('field.custom_work_log_lines_measure')]: 'Box',
+    [input('field.custom_work_log_lines_amount')]: '7.125',
   });
   const results = await visit(formPath, form);
   assert.equal(results.status, 200, 'linked record lookup failed');
@@ -1336,7 +1339,13 @@ async function enterLinkedDocument(f: BrowserStaffFixture, handle: string) {
     formPath + '&record=' + encodeURIComponent(record),
   );
   assert.equal(reopened.status, 200, 'saved linked document did not reopen');
-  for (const value of ['Inspection log', 'Checked boxes', '17'])
+  for (const value of [
+    'Inspection log',
+    'Checked boxes',
+    '17',
+    'Part-AX19',
+    'Box',
+  ])
     assert.ok(
       reopened.html.includes('value="' + value + '"'),
       'lost linked record value ' + value,
@@ -1359,7 +1368,9 @@ async function enterLinkedDocument(f: BrowserStaffFixture, handle: string) {
     physicalNameFor('column', 'northstar.app:field.custom_work_log' + local);
   const rows = await f.pool.query(
     `SELECT h.${link('_location')} AS location, h.${column('_name')} AS title,
-            l.${column('_lines_description')} AS description,l.${column('_lines_units')}::text AS units
+            l.${column('_lines_description')} AS description,l.${column('_lines_units')}::text AS units,
+            l.${column('_lines_resource')} AS resource, l.${column('_lines_measure')} AS measure,
+            l.${column('_lines_amount')}=7.125::numeric AS exact_amount
        FROM ${table('')} h
        JOIN ${table('_lines')} l ON (l.tenant_id,l.environment_id,l.legal_entity_id,l.${link('_lines_parent')}) =
          (h.tenant_id,h.environment_id,h.legal_entity_id,h.record_id)
@@ -1374,6 +1385,9 @@ async function enterLinkedDocument(f: BrowserStaffFixture, handle: string) {
         title: 'Inspection log',
         description: 'Checked boxes',
         units: '17',
+        resource: 'Part-AX19',
+        measure: 'Box',
+        exact_amount: true,
       },
     ],
     'expected one persisted line and its selected parent',
