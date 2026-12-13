@@ -129,6 +129,10 @@ test('the Customize screen offers the four kinds and the live state', async () =
   assert.match(response.html, /href="#record-types-fields"/u);
   assert.match(
     response.html,
+    /Price lines from the catalog <input name="priced_quantity"/u,
+  );
+  assert.match(
+    response.html,
     /<section[^>]+id="record-types-fields"><h3>Record types and fields<\/h3><form method="post" data-customize-form="addRecordType"><fieldset class="panel"><legend>A new record type<\/legend>/u,
   );
   assert.doesNotMatch(response.html, /<script/u);

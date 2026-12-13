@@ -267,7 +267,16 @@ test('compiled navigation stays flat within budget and groups mounted modules be
   // detail, form each); CATALOG-EXTRAS an item's aliases, contextual to the
   // Items List (list, detail, form). SALES-EXTRAS' price lists are left out
   // here (INTEGRATION, below).
-  assert.equal(flatManifest.surfaces.length, 21);
+  // The contextual field preview shares the Location read, with no new navigation entry.
+  assert.equal(flatManifest.surfaces.length, 22);
+  const preview = 'northstar.app:surface.location_detail_preview';
+  assert.deepEqual(
+    flatManifest.surfaces
+      .filter((s) => s.archetype === 'builder')
+      .map((s) => s.surfaceId),
+    [preview],
+  );
+  assert.ok(!flatCompact.navigationEntryIds.includes(preview));
   assert.equal(flatManifest.navigation, null);
   assert.equal(
     flatManifest.payloadSchemaVersion,
@@ -330,7 +339,15 @@ test('compiled navigation stays flat within budget and groups mounted modules be
   // (one; INTEGRATION, decision I-M8(a)), + LOOP-1's Today launcher, +
   // DOCUMENT-POSTING's journal draft and its lines (six). X30 removes eight
   // legacy approval, amendment and settings surfaces.
-  assert.equal(groupedManifest.surfaces.length, 122);
+  // The same one contextual preview is present in the full application.
+  assert.equal(groupedManifest.surfaces.length, 123);
+  assert.deepEqual(
+    groupedManifest.surfaces
+      .filter((s) => s.archetype === 'builder')
+      .map((s) => s.surfaceId),
+    [preview],
+  );
+  assert.ok(!compact.navigationEntryIds.includes(preview));
   assert.equal(
     groupedManifest.payloadSchemaVersion,
     COMPOSED_SURFACE_MANIFEST_PAYLOAD_VERSION,

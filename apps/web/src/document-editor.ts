@@ -2393,6 +2393,9 @@ async function editorResponse(
   ) => {
     const id = controlId(draft.id, field.fieldId);
     if (field.reference) return id + '-field';
+    // Derived prices render as a bare output. Only editable dated prices
+    // wrap their input and override intent in a -value element.
+    if (field.presentation?.kind === 'derived') return id;
     return dated.some((rule) => rule.fieldId === field.fieldId)
       ? id + '-value'
       : id;

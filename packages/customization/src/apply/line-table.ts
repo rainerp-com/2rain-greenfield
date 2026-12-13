@@ -39,6 +39,9 @@ import {
 export function addLineTable(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'addLineTable' }>,
+  // Internal storage slots inherited from a trusted price source. They are
+  // not logical decimals and their precision is never supplied by an owner.
+  priceSlots?: ReadonlyMap<string, Json>,
 ): Outcome | null {
   const entities = list(authored, 'entities');
   const parent = entities.find((entity) => entity.entityId === patch.entity);
@@ -154,6 +157,10 @@ export function addLineTable(
       searchable: index === nameIndex + 1 || field.type === 'currency',
     }),
   );
+  for (const field of lineFields) {
+    const slot = priceSlots?.get(String(field.fieldId));
+    if (slot) field.fieldType = structuredClone(slot);
+  }
   push(authored, 'entities', {
     ...(parent.companyOwnership === undefined
       ? {}
@@ -197,10 +204,12 @@ export function addLineTable(
   const declared = declareLogicalFields(
     authored,
     entityId,
-    patch.fields.map((field, index) => ({
-      fieldId: String(lineFields[index + 1]!.fieldId),
-      field,
-    })),
+    patch.fields
+      .map((field, index) => ({
+        fieldId: String(lineFields[index + 1]!.fieldId),
+        field,
+      }))
+      .filter(({ fieldId }) => !priceSlots?.has(fieldId)),
   );
   if (declared) return declared;
   addRecordOperations(

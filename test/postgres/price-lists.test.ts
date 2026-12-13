@@ -1,12 +1,20 @@
 // postgres-suite: postgres-31 (estimate 340 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
+import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { CanonicalIdSchema } from '../../packages/canonical-model/src/schemas.js';
 import { documentEditor } from '../../apps/web/src/document-editor.js';
 import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
-import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
+import { applyCustomizationPatches } from '../../packages/customization/src/index.js';
+import {
+  parseCompiledApplication,
+  ensureScope,
+  provisionLocalDemoReleaseAuthorization,
+} from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { compileWorkflowUnattendedOperations } from '../../packages/postgres-provider/src/workflow-verification.js';
 import {
   ModuleRuntimeInterpreterError,
@@ -42,6 +50,7 @@ import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runt
 import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
 import { partyStorageTarget } from '../fixtures/g2/party/compiler.js';
 import {
+  pricedVisitPatch,
   servicePricingFixture,
   serviceField,
 } from '../helpers/price-source-fixture.js';
@@ -73,6 +82,7 @@ async function renderEditor(
     removeSource?: () => Promise<void>;
     fields?: {
       form: string;
+      saveName?: string;
       date: string;
       party: string;
       currency: string;
@@ -164,6 +174,7 @@ async function renderEditor(
     }
     const preview = await render({
       ...postedDefaults,
+      ...(fields.saveName && { [inputName(fields.saveName)]: 'Plumbing' }),
       ...(selection.enteredDate && {
         [inputName(fields.date)]: selection.enteredDate,
       }),
@@ -175,6 +186,47 @@ async function renderEditor(
       [inputName(fields.item)]: fixture.item,
       [inputName(fields.quantity)]: selection.quantity,
     });
+    if (fields.saveName) {
+      const cell = /<td data-label="Unit price"[^>]*>(.*?)<\/td>/su.exec(
+        preview,
+      )?.[1];
+      assert.ok(
+        cell && cell.includes('8.75'),
+        'owner price preview missed the dated break: ' + String(cell),
+      );
+      assert.ok(!cell.includes('<input'), 'price preview offered an override');
+      const outputId = /<output id="([^"]+)"/u.exec(cell)?.[1];
+      const itemPicker = /<td data-label="Item"[^>]*>(.*?)<\/td>/su.exec(
+        preview,
+      )?.[1];
+      const targets = /data-reference-dependents="([^"]+)"/u
+        .exec(itemPicker ?? '')?.[1]
+        ?.split(' ');
+      assert.ok(
+        outputId && targets?.includes(outputId),
+        'item picker cannot refresh the rendered price',
+      );
+      const saved = await documentEditor(
+        view,
+        form,
+        surfaces,
+        url,
+        fixture.scope,
+        {
+          queryGateway,
+          operationGateway,
+          operationMediation,
+          companyCivilDays: fixture.app.runtime.companyCivilDays,
+        },
+        {
+          draftSession: hidden('draftSession', preview),
+          draftVersion: hidden('draftVersion', preview),
+          draftAction: 'save',
+        },
+      );
+      assert.equal(saved?.statusCode, 303, saved?.html?.slice(0, 1600));
+      return inputName(fields.saveName).split(':')[1]!;
+    }
     const priceName = inputName(fields.price);
     const input = [...preview.matchAll(/<input\b[^>]*>/gu)].find(([tag]) =>
       tag.includes('name="' + priceName + '"'),
@@ -1811,8 +1863,15 @@ test(
   'service visit preview and writer resolve catalog prices under the service permission',
   { timeout: 300_000 },
   async () => {
-    const { authored, permissionBindings } = servicePricingFixture();
-    const application = rentalApplication(authored, permissionBindings);
+    const fixture = servicePricingFixture();
+    const custom = applyCustomizationPatches(fixture.authored, [
+      pricedVisitPatch(),
+    ]);
+    assert.ok(custom.status === 'applied');
+    const application = rentalApplication(
+      custom.authored,
+      custom.permissionBindings,
+    );
     const target = partyStorageTarget(
       parseCompiledApplication(application).application.compiled,
     );
@@ -2002,6 +2061,231 @@ test(
           ],
           'service override lost its actor or reference price',
         );
+
+        // A forged scalar ID must never obtain an item fallback. A
+        // supplier alone is not a customer. Check both entry and reprice.
+        const ownerVisit = (customer: string) =>
+          f.create('custom_site_visit', {
+            name: 'Callout',
+            customer,
+            currency: 'CAD',
+            pricing_date: day,
+          });
+        const ownerLine = (parent: string) =>
+          f.create(
+            'custom_site_visit_lines',
+            {
+              line_number: '1',
+              item: f.item,
+              hours: '5',
+            },
+            { parent },
+          );
+        const blocked = refused('MODULE_RESOLVED_VALUE_UNAVAILABLE');
+        await assert.rejects(
+          ownerVisit(randomUUID()),
+          blocked,
+          'missing customer accepted',
+        );
+        const party = await f.create(
+          'party',
+          {
+            number: 'P-VISIT',
+            name: 'Field contact',
+          },
+          {},
+          false,
+          'a' + randomUUID().slice(1),
+        );
+        const other = party.recordId;
+        await f.create(
+          'party_role',
+          {
+            kind: ns + ':option.supplier',
+            status: ns + ':option.active',
+          },
+          { party: other },
+          false,
+        );
+        await assert.rejects(
+          ownerVisit(other),
+          blocked,
+          'supplier counted as a customer',
+        );
+        const role = await f.create(
+          'party_role',
+          {
+            kind: ns + ':option.customer',
+            status: ns + ':option.active',
+          },
+          { party: other },
+          false,
+        );
+        await f.create(
+          'price_list_assignment',
+          {
+            party_id: other,
+            valid_from: day,
+            valid_to: day,
+          },
+          relation,
+          false,
+        );
+        await assert.rejects(
+          ownerVisit(other.toUpperCase()),
+          blocked,
+          'noncanonical customer could bypass the assigned price',
+        );
+        const approved = await ownerVisit(other);
+        const rated = await ownerLine(approved.recordId);
+        assert.equal(
+          textDecimal(
+            rated.values[ns + ':field.custom_site_visit_lines_unit_price'],
+          ),
+          '8.75',
+        );
+        await f.invoke('party_role_update', {
+          expectedRevision: role.revision,
+          recordId: role.recordId,
+          patch: { [ns + ':field.party_role_status']: ns + ':option.inactive' },
+        });
+        await assert.rejects(
+          ownerVisit(other),
+          blocked,
+          'inactive customer accepted',
+        );
+        await assert.rejects(
+          f.invoke('custom_site_visit_lines_update', {
+            expectedRevision: rated.revision,
+            recordId: rated.recordId,
+            patch: { [ns + ':field.custom_site_visit_lines_hours']: '6' },
+          }),
+          blocked,
+          'a price was resolved after the customer role ended',
+        );
+
+        const agent = new OperationsAgentSession({
+          immediateEdits: firstPartyImmediateEdits(),
+          runtime: f.app.runtime,
+          companyId: f.scope,
+          personHeaders: { cookie: 'northstar-demo-actor=manager' },
+          autoApproveReversible: true,
+          approve: () => Promise.resolve(false),
+        });
+        const plan = await agent.call('erp_plan', {
+          intents: [
+            {
+              operationId: 'custom_site_visit_create',
+              values: {
+                custom_site_visit_name: 'Visit',
+                custom_site_visit_customer: f.customer,
+                custom_site_visit_currency: 'CAD',
+                custom_site_visit_pricing_date: day,
+              },
+            },
+          ],
+        });
+        assert.match(
+          JSON.stringify(plan.content),
+          /did not come from a lookup/u,
+          'agent accepted a customer without lookup: ' +
+            JSON.stringify(plan.content),
+        );
+
+        // The owner created a second, independently priced type from the form.
+        // Exercise the actual Save action and inspect its physical row.
+        const visitId = await renderEditor(f, undefined, {
+          currency: 'CAD',
+          quantity: '5',
+          enteredDate: day,
+          fields: {
+            form: 'custom_site_visit_form',
+            saveName: 'custom_site_visit_name',
+            date: 'custom_site_visit_pricing_date',
+            party: 'custom_site_visit_customer',
+            currency: 'custom_site_visit_currency',
+            item: 'custom_site_visit_lines_item',
+            quantity: 'custom_site_visit_lines_hours',
+            price: 'custom_site_visit_lines_unit_price',
+          },
+        });
+        const jobs = target.entities.find(
+          (e) => e.entityId === ns + ':entity.custom_site_visit_lines',
+        )!;
+        const parentColumn = target.relations.find(
+          (r) =>
+            r.relationId === ns + ':relation.custom_site_visit_lines_parent',
+        )!.relationColumn.physicalName;
+        const output = [
+          'unit_price',
+          'reference_price',
+          'source_row',
+          'source_revision',
+          'price_basis',
+          'approved_by',
+        ].map(
+          (name) =>
+            quote(fulfillmentColumn(jobs, 'custom_site_visit_lines_' + name)) +
+            '::text',
+        );
+        const read = async () => {
+          const result = await f.pool.query({
+            text:
+              'SELECT record_id,revision,' +
+              output.join(',') +
+              ' FROM ' +
+              fulfillmentTable(jobs) +
+              ' WHERE ' +
+              quote(parentColumn) +
+              '=$1 AND legal_entity_id=$2',
+            values: [visitId, f.scope],
+            rowMode: 'array',
+          });
+          assert.equal(result.rows.length, 1);
+          const [recordId, rev, price, ref, ...rest] = result.rows[0]!;
+          assert.deepEqual(
+            [textDecimal(price), textDecimal(ref), ...rest],
+            [
+              '8.75',
+              '8.75',
+              long.recordId,
+              String(long.revision),
+              'list',
+              null,
+            ],
+            'owner price or evidence missing after save',
+          );
+          return { recordId, expectedRevision: Number(rev) };
+        };
+        const saved = await read();
+        const denied = async () => {
+          for (const actor of ['buyer', 'manager'] as const)
+            await assert.rejects(
+              f.invoke(
+                'custom_site_visit_lines_update',
+                {
+                  ...saved,
+                  patch: {
+                    [ns + ':field.custom_site_visit_lines_unit_price']: '15',
+                  },
+                },
+                randomUUID(),
+                actor,
+              ),
+              refused('MODULE_RESOLVED_OVERRIDE_DENIED'),
+              'automatic role grants allowed a custom catalog override',
+            );
+        };
+        await denied();
+        await provisionLocalDemoReleaseAuthorization(
+          f.pool,
+          await ensureScope(f.pool, 'order-entry', 'production'),
+          parseCompiledApplication(application).application
+            .normalizedDefinitionBytes,
+          CAPABILITY_EXECUTOR_FACTORIES,
+        );
+        await denied();
+        assert.deepEqual(await read(), saved);
       },
       'demo',
       0,

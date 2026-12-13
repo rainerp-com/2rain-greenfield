@@ -300,7 +300,7 @@
     },
     {
       "name": "server-written-header-refused",
-      "claim": "A header or line type the server writes directly (a work log, a posting) is refused: that writer neither re-derives nor reads the header (amendment 3).",
+      "claim": "A header or line type the server writes directly (document generation, a posting) is refused: that writer neither re-derives nor reads the header (amendment 3).",
       "file": "packages/canonical-model/src/line-totals.ts",
       "original": "    if (written.has(headerId) || written.has(lineEntityId))",
       "replacement": "    if (false)",
@@ -310,18 +310,18 @@
       "kills": [
         {
           "file": "test/unit/g16-linked-reads-s2.test.ts",
-          "name": "G16-S2 amendment 3: a header the server writes itself (a work log) refuses the header read",
+          "name": "G16-S2 amendment 3: a header inserted by document generation refuses the header read",
           "expected": "Expected values to be strictly equal"
         },
         {
           "file": "test/unit/g16-linked-reads-s2.test.ts",
           "name": "G16-S2 fix round 6: a later change that breaks a bound header read is refused at save",
-          "expected": "a work log on a header its lines read was accepted at save"
+          "expected": "a generator writing a header its lines read was accepted at save"
         },
         {
           "file": "test/unit/g16-linked-reads-s2.test.ts",
           "name": "G16-S2 fix round 2, item 1: a change set is judged whole; a set that breaks a bound read is refused as the last change",
-          "expected": "a work log saved after another change was accepted"
+          "expected": "a generator writing the header after another change was accepted"
         }
       ]
     },
@@ -475,12 +475,12 @@
         {
           "file": "test/unit/g16-linked-reads-s2.test.ts",
           "name": "G16-S2 fix round 6: a later change that breaks a bound header read is refused at save",
-          "expected": "a work log on a header its lines read was accepted at save"
+          "expected": "a generator writing a header its lines read was accepted at save"
         },
         {
           "file": "test/unit/g16-linked-reads-s2.test.ts",
           "name": "G16-S2 fix round 2, item 1: a change set is judged whole; a set that breaks a bound read is refused as the last change",
-          "expected": "a work log saved after another change was accepted"
+          "expected": "a generator writing the header after another change was accepted"
         }
       ]
     },
