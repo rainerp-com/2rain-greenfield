@@ -6,6 +6,15 @@ Judge coverage by what an owner or the AI can assemble through Customize. Count 
 shipped engine, a compiled example and an owner-built workflow separately. Keep
 the current architecture. No new industry-specific screens. Messaging is parked.
 
+**Stock issue and settlement on one outgoing record.** The [signed-in choice](packets/BUILDER-DEMAND-ISSUE-1.md)
+combines open demand and a separately confirmed stock button. [An installed configuration](packets/BUILDER-FULFILLMENT-1.md)
+issued six units and settled CAD 33.06. The stock button is independent of record state. The operator
+must close the plan separately. Next, verify the stock list through issue and close, then publish
+the whole choice as a signed-in author and reconcile a funded issue including cost of sales.
+The [incoming order comparison](packets/BUILDER-INCOMING-MATCH-1.md) checks the configured fields
+and amounts. A progress undo goes to Draft. Bill voiding must retain the Void state. Keep both
+guards intact while connecting delivery claims to the financial posting and reversal.
+
 **Partial progress and payment evidence.** The [decimal line choice](packets/BUILDER-FRACTIONAL-1.md)
 and [linked progress record](packets/BUILDER-PROGRESS-CHOICE-1.md) passed staff publication.
 [Confirm and reopen](packets/BUILDER-PLAN-PROGRESS-1.md) use the original line. Neither changes physical stock.
