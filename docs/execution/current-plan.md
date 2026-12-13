@@ -33,12 +33,13 @@ merged first. The [signed-in draft form](https://github.com/rainerp-com/2rain-gr
 **Merged — [ORDER-BINDINGS-2](packets/ORDER-BINDINGS-2.md)** at [188cbf4d0](https://github.com/rainerp-com/2rain-greenfield/pull/286).
 Two action sets per engine select independent records in storage tests. [Queue CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49080448641) passed.
 
-**Active** — [Released order actions](packets/ORDER-RELEASE-1.md) compiled and
-selected eleven renamed operations locally. [Inventory tests](packets/ORDER-STOCK-1.md) used
+**Merged** — [Order actions and purchase reversal](https://github.com/rainerp-com/2rain-greenfield/pull/288) at [692acd7f9](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49099731645).
+[Released order actions](packets/ORDER-RELEASE-1.md) select eleven renamed operations. [Inventory tests](packets/ORDER-STOCK-1.md) used
 those operations to receive seven, ship three and reconcile four on hand, including retries.
 [A configured purchase receipt](packets/ORDER-STOCK-BOOKS-1.md) posted CAD 22.75 exactly once.
 Its [full reversal](packets/ORDER-STOCK-REVERSE-1.md) cleared stock, inventory value and the original clearing claim on retry.
-[Shared stock cost allocation](packets/INV-ENGINE-ALLOCATE.md) passed local comparisons against the prior implementation.
+
+**Active** — [Shared stock cost allocation](packets/INV-ENGINE-ALLOCATE.md) passed local comparisons against the prior implementation.
 The [shared implementation](packets/INV-ENGINE-SHARE-1.md) passed the module guard. The [costing engine](packets/INV-COST-MIRROR-1.md)
 refuses reversal while later issues remain outstanding. [Stock line fields](packets/ORDER-STOCK-FIELDS-1.md)
 passed the [combined compiler test](packets/ORDER-FIELDS-COMPILE-1.md).
