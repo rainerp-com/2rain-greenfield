@@ -26,6 +26,7 @@ after an interruption before the live switch. The [field selector](packets/BUILD
 merged via [PR #290](https://github.com/rainerp-com/2rain-greenfield/pull/290). It previews text, whole numbers, dates and yes-or-no fields on the signed-in test host.
 The [hosted runs](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49109061270/job/151064511685)
 confirmed text publication and recovered an approved whole-number field after an interruption.
+[PR #291](https://github.com/rainerp-com/2rain-greenfield/pull/291) merged the generated entry path and [runner change](packets/POSTING-RUNNER-1.md).
 In the [linked record test](packets/BUILDER-DOCUMENT-1.md), a second person approved publication.
 The author then [entered and reopened](packets/BUILDER-DOCUMENT-ENTRY-1.md) a document with
 a required parent and [typed lines](packets/BUILDER-LINE-FORMATS-1.md). The test granted access
@@ -34,8 +35,11 @@ to the new type explicitly. The signed-in author also chose a required
 The focused test verified the stored Item and Location and the approved confirmation rules.
 The [confirmed issue](packets/BUILDER-DOCUMENT-ISSUE-1.md) reduced 20 to 3 and matched the
 two posted movements in the staff test. The [cost choice](packets/BUILDER-STOCK-VALUATION-1.md)
-passed signed-in preview and rejected changed methods at both decisions. Next prove the
-valued publication, then connect owner-defined supply and demand to commercial actions.
+passed signed-in publication and confirmed an issue after recovering the previous release.
+The [planning candidate](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49150062668)
+published two independent open-line plans. The [staff stock list](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49151057783)
+showed 10 on order and 6 committed, projecting 4 units. Cancelling demand and closing supply
+returned the projection to zero. Next, connect owner-defined supply and demand to commercial actions.
 The restricted pilot writer, signed rollback and both commercial cycles remain open.
 
 **[Owner dashboard](owner-dashboard.md) · December 13.** A fresh local demo activated six
