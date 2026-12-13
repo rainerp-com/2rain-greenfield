@@ -21,7 +21,9 @@ now previews text, whole numbers, dates and yes-or-no fields on the signed-in te
 The [hosted runs](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49109061270/job/151064511685)
 confirmed text publication and recovered an approved whole-number field after an interruption.
 Next, prove that an owner can create a record with typed lines and a required link.
-The restricted pilot writer, signed rollback and creating linked record types remain open.
+The [linked record test](packets/BUILDER-DOCUMENT-1.md) has now reached a separately approved
+release with a required parent and a typed line table. Next verify data entry in the generated editor
+and let owners select formats accepted by the stock engines. The restricted pilot writer and signed rollback remain open.
 
 **[Owner dashboard](owner-dashboard.md) · December 13.** A fresh local demo activated six
 change sets through the Customize service. The [rehearsal](audits/RENTAL-CUSTOMIZE-GAPS.md)
