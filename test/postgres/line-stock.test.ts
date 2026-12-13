@@ -697,7 +697,7 @@ test(
                 await rejected(
                   w.world.invoke(draft, { recordId: slip.id, quantity: '1' }),
                 ),
-                /needs the record/u,
+                /MALFORMED_SEMANTIC_OPERATION_REQUEST: semantic operation input contains a key outside its compiled contract/u,
                 'the requester supplied a partial return',
               );
               const results = await Promise.allSettled([prepare(), prepare()]);
@@ -710,7 +710,14 @@ test(
               assert.equal(
                 accepted.length,
                 1,
-                'two simultaneous drafts must make one return',
+                'two simultaneous drafts must make one return ' +
+                  results
+                    .map((r) =>
+                      r.status === 'rejected'
+                        ? String(r.reason)
+                        : r.value.outcome,
+                    )
+                    .join(', '),
               );
               const back = w.succeeded(accepted[0]!);
               assert.ok(back, 'the return must have a read-back');
