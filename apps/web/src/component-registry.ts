@@ -13,8 +13,9 @@ import type { ImportTaskState } from '../../../packages/runtime/src/record-impor
 import type { ReleasedRecordImport } from '../../../packages/canonical-model/src/schemas.js';
 import {
   STAFF_FIELD_TYPES,
+  STAFF_LINE_VALUE_TYPES,
   STAFF_LINE_FORMATS,
-  type StaffFieldType,
+  type StaffLineValueType,
   type StaffLineColumn,
   type StaffLineReference,
 } from '../../../packages/canonical-model/src/record-members.js';
@@ -257,7 +258,7 @@ export type SurfaceDataRenderState =
           readonly valueLabel: string;
           readonly columns?: readonly StaffLineColumn[];
         };
-        readonly fieldType?: StaffFieldType;
+        readonly fieldType?: StaffLineValueType;
         readonly base: string;
         readonly back: string;
         readonly entityLabel: string;
@@ -1849,9 +1850,10 @@ function listRecordTitle(
     : shortIdentity(record.recordId);
 }
 
-const previewTypeLabels: Record<StaffFieldType, string> = {
+const previewTypeLabels: Record<StaffLineValueType, string> = {
   text: 'Text',
   number: 'Whole number',
+  exactDecimal: 'Decimal (up to 20 whole digits and 9 decimal places)',
   date: 'Date',
   yesNo: 'Yes or no',
 };
@@ -1936,6 +1938,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const record = data.records[0];
   const name = escapeHtml(label ?? '');
   const typeName = previewTypeLabels[fieldType].toLowerCase();
+  const requiredValue = fieldType === 'exactDecimal';
   const target = escapeHtml(entityLabel);
   const lines = escapeHtml(document?.linesLabel ?? '');
   const value = escapeHtml(document?.valueLabel ?? '');
@@ -2011,7 +2014,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           `<h3>${lines}</h3><dl class="record-fields">` +
           '<div><dt>Line number</dt><dd>Whole number</dd></div>' +
           '<div><dt>Description</dt><dd>Required text</dd></div>' +
-          `<div><dt>${value}</dt><dd>Optional ${typeName}</dd></div>` +
+          `<div><dt>${value}</dt><dd>${requiredValue ? 'Required' : 'Optional'} ${typeName}</dd></div>` +
           (reference
             ? `<div><dt>${referenceName}</dt><dd>Required link to ${referenceType}</dd></div>`
             : '') +
@@ -2045,16 +2048,19 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         '</dl></section>'
       );
     case 'properties': {
-      const options = STAFF_FIELD_TYPES.map(
-        (type) =>
-          `<option value="${type}"${type === fieldType ? ' selected' : ''}>${previewTypeLabels[type]}</option>`,
-      ).join('');
+      const options = (types: readonly StaffLineValueType[]) =>
+        types
+          .map(
+            (type) =>
+              `<option value="${type}"${type === fieldType ? ' selected' : ''}>${previewTypeLabels[type]}</option>`,
+          )
+          .join('');
       const previewBase = `<input type="hidden" name="previewBase" value="${escapeHtml(base)}">`;
       const fieldForm =
         '<h2>New field</h2>' +
         `<form method="post">${previewBase}` +
         `<label>Field name<input name="previewLabel" maxlength="80" required value="${name}"></label>` +
-        `<label>Field type<select name="previewType">${options}</select></label>` +
+        `<label>Field type<select name="previewType">${options(STAFF_FIELD_TYPES)}</select></label>` +
         '<button type="submit">Preview</button></form>';
       const documentForm =
         `<p>Create a record type for your company. Each record needs a name and a link to ${target}. Each line needs a description.</p>` +
@@ -2062,8 +2068,8 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         `<label>Record type name<input name="previewLabel" maxlength="80" required value="${document ? name : ''}"></label>` +
         referenceControls('header', referenceChoices, headerReference) +
         `<label>Line table name<input name="previewLines" maxlength="80" required value="${lines}"></label>` +
-        `<label>Optional line field<input name="previewValue" maxlength="80" required value="${value}"></label>` +
-        `<label>Line field type<select name="previewType">${options}</select></label>` +
+        `<label>Line field name<input name="previewValue" maxlength="80" required value="${value}"></label>` +
+        `<label>Line field type<select name="previewType">${options(STAFF_LINE_VALUE_TYPES)}</select></label><p>A decimal is required on each line. Other line field types here are optional.</p>` +
         lineColumnControls(columns) +
         referenceControls('line', referenceChoices, reference) +
         (stockAvailable && reference && !invalid
@@ -2118,7 +2124,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           (money
             ? ' and a required Currency field for all money amounts'
             : '') +
-          ` with ${lines} and ${value} (${typeName})` +
+          ` with ${lines} and ${requiredValue ? 'required ' : ''}${value} (${typeName})` +
           (requiredFields.length
             ? ' plus required fields ' +
               requiredFields.map((column) => column.name).join(', ')
@@ -2154,7 +2160,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     case 'publishDiff':
       if (document)
         return label && !invalid
-          ? `<section class="panel"><h2>Proposed change</h2><p>Create ${name} with a required name and a required link to ${target}. Add the ${lines} table with a line number, required description and optional ${value} (${typeName}) on each line.</p>` +
+          ? `<section class="panel"><h2>Proposed change</h2><p>Create ${name} with a required name and a required link to ${target}. Add the ${lines} table with a line number, required description and ${requiredValue ? 'required' : 'optional'} ${value} (${typeName}) on each line.</p>` +
               (money
                 ? '<p>Each record requires one Currency. All money amounts on its lines use that currency.</p>'
                 : '') +

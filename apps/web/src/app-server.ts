@@ -1,5 +1,6 @@
 import {
   isStaffFieldType,
+  isStaffLineValueType,
   isStaffLineFormat,
   type StaffLineColumn,
   type StaffLineReference,
@@ -433,7 +434,8 @@ async function handleRequest(
       url.pathname !== '/' ||
       request.headers[FRAGMENT_REQUEST_HEADER] !== undefined ||
       !sameOriginRequest(request) ||
-      !isStaffFieldType(fieldType) ||
+      !isStaffLineValueType(fieldType) ||
+      (!document && !isStaffFieldType(fieldType)) ||
       !extra ||
       (extra.pairs > 0 && !document) ||
       (stock !== undefined &&
@@ -443,7 +445,7 @@ async function handleRequest(
           stock !== 'demand' &&
           !(stock === 'off' && previewOnly)) ||
           !document?.reference ||
-          fieldType !== 'number')) ||
+          (fieldType !== 'number' && fieldType !== 'exactDecimal'))) ||
       Object.keys(form).length !==
         (previewOnly ? 2 : 3) +
           (form.previewType === undefined ? 0 : 1) +

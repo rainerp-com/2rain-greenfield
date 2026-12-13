@@ -1,6 +1,7 @@
 import {
   isStaffFieldType,
-  type StaffFieldType,
+  isStaffLineValueType,
+  type StaffLineValueType,
   type StaffLineColumn,
   type StaffLineReference,
 } from '../../canonical-model/src/record-members.js';
@@ -49,7 +50,7 @@ export function staffFieldPreview(
       readonly entityId: string;
       readonly label?: string;
       readonly previewBase?: string;
-      readonly fieldType?: StaffFieldType;
+      readonly fieldType?: StaffLineValueType;
       readonly document?: {
         readonly columns?: readonly StaffLineColumn[];
         readonly headerReference?: StaffLineReference;
@@ -173,7 +174,8 @@ export function staffFieldPreview(
       const reference = target.document?.reference;
       const headerReference = target.document?.headerReference;
       if (
-        !isStaffFieldType(fieldType) ||
+        !isStaffLineValueType(fieldType) ||
+        (!target.document && !isStaffFieldType(fieldType)) ||
         (headerReference !== undefined &&
           !referenceChoices.some(
             (choice) => choice.target === headerReference.target,

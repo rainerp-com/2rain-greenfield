@@ -1,5 +1,5 @@
 import type {
-  StaffFieldType,
+  StaffLineValueType,
   StaffLineColumn,
   StaffLineReference,
 } from '../../../packages/canonical-model/src/record-members.js';
@@ -326,7 +326,7 @@ type DocumentLabels = {
   readonly valueLabel: string;
 };
 type FieldPreviewRequest = {
-  fieldType?: StaffFieldType;
+  fieldType?: StaffLineValueType;
   document?: DocumentLabels;
   base: string;
   label: string;
@@ -344,7 +344,7 @@ export interface SurfaceRuntimeGateways {
       entityId: string;
       label?: string;
       previewBase?: string;
-      fieldType?: StaffFieldType;
+      fieldType?: StaffLineValueType;
       document?: DocumentLabels;
     },
   ) => Promise<
@@ -363,7 +363,7 @@ export interface SurfaceRuntimeGateways {
         plans?: readonly ('supply' | 'demand')[];
         entityLabel: string;
         referenceChoices?: readonly StaffLineReference[];
-        fieldType?: StaffFieldType;
+        fieldType?: StaffLineValueType;
         document?: DocumentLabels;
         label: string;
         draft?: {

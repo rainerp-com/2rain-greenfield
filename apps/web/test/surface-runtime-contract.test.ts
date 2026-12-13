@@ -4420,6 +4420,52 @@ test('the Builder shows the linked record and carries its line fields through sa
   });
 });
 
+test('the Builder offers fractional quantities only for document lines and keeps them through both decisions', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const choice = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+      label: 'Requests',
+      fieldType: 'exactDecimal' as const,
+      document: { linesLabel: 'Lines', valueLabel: 'Length' },
+    };
+    const offer = { label: choice.label, token: 'b'.repeat(64) };
+    assert.match(
+      render('selection', choice),
+      /<dt>Length<\/dt><dd>Required decimal \(up to 20 whole digits and 9 decimal places\)/u,
+      'the preview hid the required quantity precision',
+    );
+    assert.match(render('publishDiff', choice), /required Length \(decimal/u);
+    const plain = render('properties', {
+      base: choice.base,
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+      label: 'Memo',
+    });
+    assert.doesNotMatch(plain, /value="exactDecimal"/u);
+    for (const decision of [
+      { offer },
+      { reviewOffer: offer, outcome: 'saved' as const },
+    ]) {
+      const html = render('properties', { ...choice, ...decision });
+      const selectors = [
+        ...html.matchAll(/<select name="previewType">([\s\S]*?)<\/select>/gu),
+      ];
+      assert.equal(selectors.length, 1);
+      assert.match(selectors[0]![1]!, /value="exactDecimal" selected>Decimal/u);
+      assert.ok(
+        html.includes('name="previewType" value="exactDecimal"'),
+        'lost the decimal line choice',
+      );
+      assert.match(html, /required Length \(decimal/u);
+    }
+  });
+});
+
 test('the Builder discloses a shared currency and keeps money through both decisions', async () => {
   await demoEntry().run({}, (view) => {
     const render = previewRenderer(view);

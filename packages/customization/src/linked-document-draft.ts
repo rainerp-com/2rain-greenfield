@@ -4,8 +4,8 @@ import {
   COMPANY_ACCESS_INDEX,
 } from '@north-star/canonical-model';
 import {
-  isStaffFieldType,
-  type StaffFieldType,
+  isStaffLineValueType,
+  type StaffLineValueType,
   isStaffLineFormat,
   STAFF_LINE_FORMATS,
   type StaffLineColumn,
@@ -144,7 +144,7 @@ export function draftLinkedDocument(
   authored: unknown,
   target: string,
   label: string,
-  fieldType: StaffFieldType,
+  fieldType: StaffLineValueType,
   document: {
     readonly linesLabel: string;
     readonly valueLabel: string;
@@ -161,7 +161,7 @@ export function draftLinkedDocument(
   if (
     !base?.package?.namespace ||
     !Array.isArray(base.entities) ||
-    !isStaffFieldType(fieldType) ||
+    !isStaffLineValueType(fieldType) ||
     !hasBuilder(base, target)
   )
     return null;
@@ -225,7 +225,17 @@ export function draftLinkedDocument(
         label: document.linesLabel.trim(),
         fields: [
           { label: 'Description', type: 'text', required: true },
-          { label: document.valueLabel.trim(), type: fieldType },
+          // Stock uses up to nine decimal places. Progress allows up to
+          // twenty whole digits and requires a value on each counted line.
+          fieldType === 'exactDecimal'
+            ? {
+                label: document.valueLabel.trim(),
+                type: fieldType,
+                required: true,
+                precision: 29,
+                scale: 9,
+              }
+            : { label: document.valueLabel.trim(), type: fieldType },
           ...columns.map(requiredColumn),
         ],
       },
@@ -258,7 +268,7 @@ export function draftLinkedDocument(
   if (
     (!planning && document.stock !== true && document.stock !== 'withCost') ||
     !reference ||
-    fieldType !== 'number'
+    (fieldType !== 'number' && fieldType !== 'exactDecimal')
   )
     return null;
   const parsed = parseCustomizationPatch(change);
@@ -331,7 +341,8 @@ export function linkedDocumentStock(
     header?.kind !== 'addRecordType' ||
     link?.kind !== 'addLink' ||
     lines?.kind !== 'addLineTable' ||
-    lines.fields[1]?.type !== 'number' ||
+    (lines.fields[1]?.type !== 'number' &&
+      lines.fields[1]?.type !== 'exactDecimal') ||
     (links.length !== 1 &&
       !(
         links.length === 2 &&
@@ -406,7 +417,7 @@ export function matchesLinkedDocument(
   )
     return false;
   const value = lines.fields[1];
-  if (!value || !isStaffFieldType(value.type)) return false;
+  if (!value || !isStaffLineValueType(value.type)) return false;
   const columns: StaffLineColumn[] = [];
   for (const field of lines.fields.slice(2)) {
     const format = STAFF_LINE_FORMATS.find((candidate) =>

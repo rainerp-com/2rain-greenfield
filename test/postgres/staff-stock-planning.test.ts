@@ -197,7 +197,7 @@ test('an owner publishes independent supply and demand plans through signed-in d
           previewLinkLabel: item,
           previewLines: 'Entries',
           previewValue: quantity,
-          previewType: 'number',
+          previewType: 'exactDecimal',
         });
         assert.ok(
           opened.html
@@ -223,6 +223,13 @@ test('an owner publishes independent supply and demand plans through signed-in d
         assert.ok(proposal.html.includes('while this record is Open'));
         form.set('previewSave', field(proposal.html, 'previewSave'));
         const switched = async (step: string) => {
+          const whole = new URLSearchParams(form);
+          whole.set('previewType', 'number');
+          assert.equal(
+            (await visit(builder, whole)).status,
+            409,
+            step + ' accepted a whole number instead of the chosen decimal',
+          );
           const untyped = new URLSearchParams(form);
           untyped.set('previewFormat2', 'exactDecimal');
           assert.equal(
@@ -484,14 +491,14 @@ test('an owner publishes independent supply and demand plans through signed-in d
         incoming,
         'Expected delivery',
         'expected',
-        '10',
+        '10.75',
         'material',
       );
       const demand = await add(
         outgoing,
         'Pending dispatch',
         'requested',
-        '6',
+        '6.125',
         'product',
       );
       const check = async (onOrder: number, committed: number) => {
@@ -541,17 +548,17 @@ test('an owner publishes independent supply and demand plans through signed-in d
         recordId: supply,
         expectedRevision: 1,
       });
-      await check(10, 0);
+      await check(10.75, 0);
       await invoke(outgoing + '_action_open', {
         recordId: demand,
         expectedRevision: 1,
       });
-      await check(10, 6);
+      await check(10.75, 6.125);
       await invoke(outgoing + '_action_cancel', {
         recordId: demand,
         expectedRevision: 2,
       });
-      await check(10, 0);
+      await check(10.75, 0);
       await invoke(incoming + '_action_close', {
         recordId: supply,
         expectedRevision: 2,
