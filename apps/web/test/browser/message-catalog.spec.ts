@@ -879,6 +879,8 @@ const DECLARED_NO_REAL_PATH_DRIVER: Readonly<
     'The staff field preview PostgreSQL test saves a proposal through an authenticated Builder. The catalog shell has no staff writer.',
   FIELD_DRAFT_REUSED:
     'The staff field preview PostgreSQL test resubmits the reviewed proposal. The catalog shell has no saved staff drafts.',
+  FIELD_DRAFT_SUBMITTED:
+    'Requires a signed-in staff writer and a saved field. The catalog shell cannot submit drafts for review.',
   FIELD_PREVIEW_INVALID:
     'Requires a staff session, an author grant and a conflicting field name on the composed record. The catalog shell has no staff gateway.',
   FIELD_PREVIEW_STALE:

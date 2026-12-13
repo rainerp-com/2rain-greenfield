@@ -55,8 +55,9 @@ export async function withDecisionAccount<T>(
     verifier: pg.Pool;
     membership: string;
   }) => Promise<T>,
+  configuredRealm?: StaffRealm,
 ) {
-  const realm = {
+  const realm = configuredRealm ?? {
     tenantId: f.tenantId,
     environmentId: f.environmentId,
     identityOrigin: 'https://localhost:6100',
@@ -1041,4 +1042,82 @@ async function checkStaffCustomizationWriter(
       await runtime.end();
     }
   });
+}
+
+// The browser fixture already has its relying party. Issue two different
+// proofs while this same target is pending, then replay the first proof.
+export async function approveSubmittedField(
+  admin: pg.Pool,
+  connection: pg.PoolConfig,
+  realm: StaffRealm,
+  target: MintedUuid,
+  author: string,
+) {
+  const f = {
+    tenantId: realm.tenantId,
+    environmentId: realm.environmentId,
+    principal: randomUUID(),
+    company: null,
+  };
+  await admin.query(
+    'SELECT platform.set_release_approver_eligibility($1,$2,true,$3,$4)',
+    [f.tenantId, f.principal, author, randomUUID()],
+  );
+  return withDecisionAccount(
+    admin,
+    connection,
+    f,
+    async (a) => {
+      const choice = {
+        kind: 'customize' as const,
+        company: null,
+        targets: [target],
+      };
+      assert.ok(
+        (await a.identity.choices(a.handle)).some(
+          (row) => row.kind === 'customize' && row.target === target,
+        ),
+        'pending field missing from reviewer choices',
+      );
+      const review = await a.identity.review(choice, a.handle);
+      const finish = await passkeyCeremony(admin, a, f, choice, review.digest);
+      const confirmed = await finish();
+      assert.ok('proof' in confirmed && confirmed.proof);
+      const proof = confirmed.proof as MintedUuid;
+      const second = await issueReviewed(
+        a,
+        f,
+        'customize',
+        target,
+        review.digest,
+      );
+      assert.notEqual(second, proof);
+      const apply = (id: MintedUuid) =>
+        applyStaffDecision(a.verifier, a.realm, {
+          decision_kind: 'customize',
+          company_id: null,
+          proof_id: id,
+        });
+      const attempts = await apply(proof);
+      assert.equal(attempts.length, 1);
+      assert.deepEqual(
+        await apply(proof),
+        attempts,
+        'proof replay returned another attempt',
+      );
+      await assert.rejects(
+        apply(second),
+        /reviewed decision changed|decision scope refused|staff review is no longer pending|reviewed target|decision target/u,
+        'another proof approved the same field',
+      );
+      assert.ok(
+        !(await a.identity.choices(a.handle)).some(
+          (row) => row.target === target,
+        ),
+        'approved field remained a pending choice',
+      );
+      return { approver: f.principal, attempt: attempts[0]!, proof };
+    },
+    realm,
+  );
 }

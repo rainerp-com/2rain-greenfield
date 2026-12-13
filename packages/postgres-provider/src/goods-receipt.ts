@@ -1,3 +1,9 @@
+import {
+  bindStockLineFields,
+  stockLineColumn,
+  type StockLineRoles,
+  type StockLineColumns,
+} from './stock-line-fields.js';
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
@@ -58,11 +64,10 @@ const receiptLinks = {
 } as const;
 
 /** Exact identities from one pinned release. Never supplied by a command. */
-export type ReceiptRoleIds = Readonly<
-  Record<keyof typeof receiptLinks, string> & { movement: string }
->;
+export type ReceiptRoleIds = StockLineRoles &
+  Readonly<Record<keyof typeof receiptLinks, string> & { movement: string }>;
 
-export interface ReceiptBinding {
+export interface ReceiptBinding extends StockLineColumns {
   readonly target: StorageTargetPayloadV1;
   readonly receipt: Entity;
   readonly line: Entity;
@@ -180,11 +185,13 @@ export function receiptBinding(
     tables.add(found.physicalTableName);
     return found;
   };
+  const selectedLine = entity(lines.sourceEntityId);
   return {
+    ...bindStockLineFields(target, selectedLine, roles),
     target,
     receipt: entity(source.sourceEntityId),
     order: entity(source.targetEntityId),
-    line: entity(lines.sourceEntityId),
+    line: selectedLine,
     orderLine: entity(parent.sourceEntityId),
     received: entity(progress.sourceEntityId),
     movement: entity(ids.movement),
@@ -198,6 +205,16 @@ export function quoteReceiptIdentifier(value: string): string {
     throw new Error('Invalid storage identifier');
   return `"${value}"`;
 }
+export function receiptLineColumn(
+  binding: ReceiptBinding,
+  name: string,
+): string {
+  return (
+    stockLineColumn(binding, name) ??
+    receiptColumn(binding.line, 'goods_receipt_line_' + name)
+  );
+}
+
 export function receiptColumn(entity: Entity, suffix: string): string {
   const found = entity.columns.filter(
     (entry) =>
@@ -502,10 +519,7 @@ export async function lockReceipt(
         ),
       ],
     ] as const) {
-      if (
-        stored[receiptColumn(binding.line, `goods_receipt_line_${name}`)] !==
-        value
-      )
+      if (stored[receiptLineColumn(binding, name)] !== value)
         throw receiptError(
           'INVENTORY_TRANSACTION_STATE_CONFLICT',
           `Receipt line ${name} changed`,
@@ -516,9 +530,7 @@ export async function lockReceipt(
         stored[receiptColumn(binding.line, 'goods_receipt_line_line_number')],
       ) !== line.sourceLine ||
       receiptQuantity(
-        String(
-          stored[receiptColumn(binding.line, 'goods_receipt_line_quantity')],
-        ),
+        String(stored[receiptLineColumn(binding, 'quantity')]),
       ) !== receiptQuantity(line.quantityDelta)
     )
       throw receiptError(

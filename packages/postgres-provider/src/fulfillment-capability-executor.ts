@@ -1,5 +1,6 @@
 import { legacyStockApproval } from './stock-accounting-approval.js';
 import {
+  orderStockLinesMatch,
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
@@ -24,6 +25,7 @@ import {
   FULFILLMENT_CAPABILITY_VERSION,
   fulfillmentBinding,
   fulfillmentColumn,
+  fulfillmentLineColumn,
   fulfillmentError,
   fulfillmentOption,
   fulfillmentRelation,
@@ -69,7 +71,11 @@ export function outboundActions<B extends Targets>(
   const namespace = binding.order.entityId.split(':')[0];
   if (!namespace) return null;
   const released = catalog === undefined ? {} : orderActionCatalog(catalog);
-  if (!released) return null;
+  if (
+    !released ||
+    ('target' in binding && !orderStockLinesMatch(catalog, binding.target))
+  )
+    return null;
   const operations =
     released.outbound ??
     legacyOrderActions('outbound', namespace + ':operation.');
@@ -430,12 +436,7 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
             },
             lines: rows.rows.map((row) => {
               const value = (name: string) =>
-                row[
-                  fulfillmentColumn(
-                    binding.shipmentLine,
-                    `shipment_line_${name}`,
-                  )
-                ];
+                row[fulfillmentLineColumn(binding, name)];
               const quantity = String(value('quantity'));
               return {
                 shipmentLineId: String(row.record_id),

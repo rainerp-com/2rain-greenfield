@@ -1,3 +1,9 @@
+import {
+  allocateRelief,
+  type ReliefBucket,
+} from '../../canonical-model/src/costing/allocate.js';
+import { roundHalfUp as rounded } from '../../canonical-model/src/costing/rational.js';
+import { CostingRefused } from '../../canonical-model/src/costing/refusal.js';
 import { canonicalizeAndHash } from '@north-star/canonical-model';
 import {
   add,
@@ -55,10 +61,6 @@ function exponent(inputs: BookInputs, currency: string) {
   return scale;
 }
 const power = (scale: number) => 10n ** BigInt(scale);
-function rounded(v: Fraction) {
-  const magnitude = v.n < 0n ? -v.n : v.n;
-  return (v.n < 0n ? -1n : 1n) * ((2n * magnitude + v.d) / (2n * v.d));
-}
 function storedEffect(cost: FrozenCost): ValuationEffect {
   const unvalued = read(cost.unvaluedQuantityDelta);
   const pools = new Map(
@@ -111,33 +113,35 @@ interface Relief {
   item: string;
   component: CostComponent;
   scaled: Fraction;
-  remainder: Fraction;
 }
 
-// A fully exhausted item has a fixed integer book balance. Reserve its exact
-// residual before apportioning the other lines of the document/currency.
-function allocate(rows: Relief[], capacity: Map<string, bigint>) {
-  let sum = zero,
-    assigned = 0n;
-  for (const row of rows) {
-    const floor = row.scaled.n / row.scaled.d;
-    row.component.minorDelta = String(-floor);
-    sum = add(sum, row.scaled);
-    assigned += floor;
-    capacity.set(row.item, capacity.get(row.item)! - floor);
+// The engine allocates positive minor-unit magnitudes per document and
+// currency. The stock writer records each issue as a negative movement.
+function allocate(
+  rows: Relief[],
+  capacity: Map<string, bigint>,
+  quantities: Map<string, Fraction>,
+) {
+  const buckets = new Map<string, ReliefBucket>();
+  for (const [item, minor] of capacity)
+    buckets.set(item, {
+      capacity: minor,
+      exhausted: quantities.get(item)!.n === 0n,
+    });
+  try {
+    const result = allocateRelief(
+      rows.map(({ id, item, scaled }) => ({ id, bucket: item, exact: scaled })),
+      buckets,
+    );
+    for (const row of rows)
+      row.component.minorDelta = String(-result.get(row.id)!);
+  } catch (error) {
+    if (!(error instanceof CostingRefused)) throw error;
+    throw new InventoryPostingError(
+      'INVENTORY_DOCUMENT_COST_POOL_INVALID',
+      'The stock relief cannot be allocated from the stored cost pool.',
+    );
   }
-  let remaining = rounded(sum) - assigned;
-  for (const row of rows.sort((a, b) => {
-    const d = add(b.remainder, neg(a.remainder)).n;
-    return d === 0n ? (a.id < b.id ? -1 : 1) : d > 0n ? 1 : -1;
-  })) {
-    if (!remaining) break;
-    if (!row.remainder.n || !capacity.get(row.item)) continue;
-    row.component.minorDelta = String(BigInt(row.component.minorDelta) - 1n);
-    capacity.set(row.item, capacity.get(row.item)! - 1n);
-    remaining--;
-  }
-  if (remaining) throw new Error('Unallocatable stock relief');
 }
 
 export function freezeStockCosts(inputs: BookInputs, proposed: CostMovement[]) {
@@ -242,7 +246,6 @@ export function freezeStockCosts(inputs: BookInputs, proposed: CostMovement[]) {
         item: m.item,
         component,
         scaled,
-        remainder: fraction(scaled.n % scaled.d, scaled.d),
       });
       relief.set(currency, rows);
       capacities.set(currency, cap);
@@ -253,19 +256,8 @@ export function freezeStockCosts(inputs: BookInputs, proposed: CostMovement[]) {
     }
     costs[m.sourceLine] = cost;
   }
-  for (const [currency, rows] of relief) {
-    const cap = capacities.get(currency)!;
-    for (const [item, q] of quantities)
-      if (q.n === 0n)
-        allocate(
-          rows.filter((r) => r.item === item),
-          cap,
-        );
-    allocate(
-      rows.filter((r) => quantities.get(r.item)!.n !== 0n),
-      cap,
-    );
-  }
+  for (const [currency, rows] of relief)
+    allocate(rows, capacities.get(currency)!, quantities);
   for (const m of ordered) {
     const cost = costs[m.sourceLine]!;
     stored.set(m.id, storedEffect(cost));

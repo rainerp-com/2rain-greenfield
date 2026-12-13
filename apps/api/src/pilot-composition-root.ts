@@ -43,6 +43,7 @@ export async function createPilotApplication(options: {
   approvalDatabaseUrl?: string;
   /** Draft capability only. The ERP listener has no release administration credentials. */
   draftStaffPreview?: PostgresCustomizationService['draftStaffPreview'];
+  prepareStaffReview?: PostgresCustomizationService['prepareStaffReview'];
   identityCa?: Buffer;
   contactEntry?: boolean;
   /** Pinned receipt root kids (NORTHSTAR_RECEIPT_ROOT_KIDS); none, nothing verifies. */
@@ -142,7 +143,13 @@ export async function createPilotApplication(options: {
         fieldPreview: staffFieldPreview(
           pool,
           options.draftStaffPreview
-            ? { key: options.rateKey, write: options.draftStaffPreview }
+            ? {
+                key: options.rateKey,
+                write: options.draftStaffPreview,
+                ...(options.prepareStaffReview && {
+                  submit: options.prepareStaffReview,
+                }),
+              }
             : undefined,
         ),
         receiptRootKids: options.receiptRootKids ?? [],

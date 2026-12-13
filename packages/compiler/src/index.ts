@@ -145,3 +145,10 @@ export {
   workflowSdkBindingDigest,
   workflowTransitionTargets,
 } from './workflows.js';
+
+export {
+  orderStockLinksMatch,
+  resolveStockLineColumns,
+  orderStockLinesMatch,
+  type StockLineFields,
+} from './order-stock-lines.js';

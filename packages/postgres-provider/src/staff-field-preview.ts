@@ -25,6 +25,7 @@ export function staffFieldPreview(
   drafts?: {
     readonly key: Buffer;
     readonly write: PostgresCustomizationService['draftStaffPreview'];
+    readonly submit?: PostgresCustomizationService['prepareStaffReview'];
   },
 ) {
   return async (
@@ -163,6 +164,16 @@ export function staffFieldPreview(
           ]),
         )
         .digest();
+      // Saving and submitting are two different decisions. Only an actual
+      // saved patch gets a submission token. A caller cannot change its ID,
+      // the reviewed field, principal, release, or record on the second POST.
+      const submit = drafts.submit;
+      const signature = (patchId: string) =>
+        createHmac('sha256', drafts.key)
+          .update('northstar.staff-field-review/v1\0')
+          .update(digest)
+          .update(patchId)
+          .digest();
       return {
         ...preview,
         draft: {
@@ -176,12 +187,52 @@ export function staffFieldPreview(
               context,
               generation,
             );
-            if (outcome.status === 'drafted')
-              return outcome.reused ? ('reused' as const) : ('saved' as const);
+            if (outcome.status === 'drafted') {
+              const status = outcome.reused
+                ? ('reused' as const)
+                : ('saved' as const);
+              if (!submit) return status;
+              return {
+                status,
+                reviewToken:
+                  outcome.patchId +
+                  '.' +
+                  signature(outcome.patchId).toString('hex'),
+              };
+            }
             return outcome.code === 'CUSTOMIZE_DRAFT_STALE'
               ? ('stale' as const)
               : ('refused' as const);
           },
+          ...(submit && {
+            async submit(supplied: string) {
+              const parts =
+                /^([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\.([a-f0-9]{64})$/u.exec(
+                  supplied,
+                );
+              if (!parts) return 'refused' as const;
+              const patchId = parts[1]!;
+              if (
+                !timingSafeEqual(
+                  Buffer.from(parts[2]!, 'hex'),
+                  signature(patchId),
+                )
+              )
+                return 'stale' as const;
+              try {
+                await submit(patchId, context, generation);
+                return 'submitted' as const;
+              } catch (error) {
+                if (
+                  error instanceof Error &&
+                  'code' in error &&
+                  error.code === 'CUSTOMIZE_DRAFT_STALE'
+                )
+                  return 'stale' as const;
+                throw error;
+              }
+            },
+          }),
         },
       };
     });

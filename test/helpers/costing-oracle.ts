@@ -262,6 +262,50 @@ export class CostingSpec {
         break;
       }
     }
+    // F8. Independently walk backwards from each proposed receipt mirror.
+    // Cancel returns as encountered and stop at the original receipt. Only
+    // quantity drawn from that item's currency after its receipt is relevant.
+    if (!refusal && this.method === 'movingAverage') {
+      const history = [
+        ...[...this.facts.values()].map((f) => ({
+          id: f.movement,
+          original: f.mirrorOf,
+          item: f.item,
+          draws: f.components
+            .filter((c) => c.coveredQuantityDelta.n < 0n)
+            .map((c) => c.currency),
+        })),
+        ...[...expected].map(([id, f]) => ({
+          id,
+          original: f.mirrorOf,
+          item: f.item,
+          draws: [...f.components]
+            .filter(([, c]) => c.covered[0] < 0n)
+            .map(([currency]) => currency),
+        })),
+      ];
+      for (let i = this.facts.size; i < history.length; i++) {
+        const id = history[i]!.original;
+        if (id === null) continue;
+        const receipt = this.facts.get(id)!;
+        if (receipt.kind !== 'inflow') continue;
+        const undone = new Set<string>();
+        for (let j = i - 1; j >= 0; j--) {
+          const candidate = history[j]!;
+          if (candidate.id === id) break;
+          if (candidate.original !== null) undone.add(candidate.original);
+          else if (
+            !undone.has(candidate.id) &&
+            candidate.item === receipt.item &&
+            receipt.components.some((c) => candidate.draws.includes(c.currency))
+          ) {
+            refusal = 'COST_LAYER_PART_CONSUMED';
+            break;
+          }
+        }
+        if (refusal) break;
+      }
+    }
     if (refusal) {
       if (engine.ok) throw new Error(`spec refuses ${refusal}, engine posted`);
       if (engine.code !== refusal)

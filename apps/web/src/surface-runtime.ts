@@ -305,7 +305,19 @@ export interface SurfaceRuntimeResponse {
   };
 }
 
-type FieldDraftOutcome = 'saved' | 'reused' | 'stale' | 'refused';
+type FieldDraftOutcome =
+  | 'saved'
+  | 'reused'
+  | 'stale'
+  | 'refused'
+  | { readonly status: 'saved' | 'reused'; readonly reviewToken: string };
+type FieldReviewOutcome = 'submitted' | 'stale' | 'refused';
+type FieldPreviewRequest = {
+  base: string;
+  label: string;
+  save?: string;
+  review?: string;
+};
 
 export interface SurfaceRuntimeGateways {
   readonly fieldPreview?: (
@@ -329,6 +341,7 @@ export interface SurfaceRuntimeGateways {
         draft?: {
           token: string;
           save: (token: string) => Promise<FieldDraftOutcome>;
+          submit?: (token: string) => Promise<FieldReviewOutcome>;
         };
       }
   >;
@@ -518,7 +531,7 @@ export async function renderSurfaceRuntimeWithData(
    */
   reads: {
     readonly finishReads: () => Promise<void>;
-    readonly preview?: { base: string; label: string; save?: string };
+    readonly preview?: FieldPreviewRequest;
   } | null = null,
 ): Promise<SurfaceRuntimeResponse> {
   return withAddressEditor(view, requestUrl, gateways.addresses, () =>
@@ -542,7 +555,7 @@ async function renderSurfaceRuntimeWithDataInContext(
    */
   reads: {
     readonly finishReads: () => Promise<void>;
-    readonly preview?: { base: string; label: string; save?: string };
+    readonly preview?: FieldPreviewRequest;
   } | null = null,
 ): Promise<SurfaceRuntimeResponse> {
   assertRequestRuntimeView(view);
@@ -1698,7 +1711,8 @@ async function renderSurfaceRuntimeWithDataInContext(
       ),
     };
   }
-  let saveDraft: (() => Promise<FieldDraftOutcome>) | undefined;
+  let writeDraft:
+    (() => Promise<FieldDraftOutcome | FieldReviewOutcome>) | undefined;
   if (
     reads &&
     gateways.fieldPreview &&
@@ -1765,12 +1779,20 @@ async function renderSurfaceRuntimeWithDataInContext(
         if (result && result.status !== 'eligible') {
           const draft = result.status === 'preview' ? result.draft : undefined;
           const save = reads.preview?.save;
-          if (save !== undefined) {
+          const review = reads.preview?.review;
+          if (review !== undefined) {
+            const submit = draft?.submit;
+            if (!submit || save !== undefined)
+              return renderApplicationDiagnostic(403, {
+                code: 'OPERATION_PERMISSION_DENIED',
+              });
+            writeDraft = () => submit(review);
+          } else if (save !== undefined) {
             if (!draft)
               return renderApplicationDiagnostic(403, {
                 code: 'OPERATION_PERMISSION_DENIED',
               });
-            saveDraft = () => draft.save(save);
+            writeDraft = () => draft.save(save);
           }
           data = {
             ...data,
@@ -1781,7 +1803,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               ...(result.status === 'preview' ? { label: result.label } : {}),
               ...(draft &&
                 reads.preview &&
-                save === undefined && {
+                !writeDraft && {
                   offer: { token: draft.token, label: reads.preview.label },
                 }),
               invalid: result.status === 'invalid',
@@ -1815,15 +1837,38 @@ async function renderSurfaceRuntimeWithDataInContext(
   // Finish every page read and check the policy epoch before the writer
   // rechecks the live release and author grant in its own transaction.
   await reads?.finishReads();
-  if (saveDraft && data.status === 'READY' && data.fieldPreview) {
-    const outcome = await saveDraft();
+  if (
+    writeDraft &&
+    reads?.preview &&
+    data.status === 'READY' &&
+    data.fieldPreview
+  ) {
+    const result = await writeDraft();
+    const outcome = typeof result === 'string' ? result : result.status;
     if (outcome === 'stale')
       return renderApplicationDiagnostic(409, { code: 'FIELD_PREVIEW_STALE' });
-    if (outcome !== 'saved' && outcome !== 'reused')
+    if (
+      (outcome !== 'saved' &&
+        outcome !== 'reused' &&
+        outcome !== 'submitted') ||
+      (outcome === 'submitted') !== (reads.preview.review !== undefined)
+    )
       return renderApplicationDiagnostic(403, {
         code: 'OPERATION_PERMISSION_DENIED',
       });
-    data = { ...data, fieldPreview: { ...data.fieldPreview, outcome } };
+    data = {
+      ...data,
+      fieldPreview: {
+        ...data.fieldPreview,
+        outcome,
+        ...(typeof result === 'object' && {
+          reviewOffer: {
+            token: result.reviewToken,
+            label: reads.preview.label,
+          },
+        }),
+      },
+    };
   }
   return renderSelectedSurface(
     view,

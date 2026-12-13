@@ -1,3 +1,4 @@
+import { alternateStockColumns } from '../helpers/alternate-stock-columns.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -48,6 +49,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import {
   receiptBinding,
+  receiptLineColumn,
   receiptRelation,
   type ReceiptRoleIds,
 } from '../../packages/postgres-provider/src/goods-receipt.js';
@@ -3238,4 +3240,55 @@ test('inbound: a second receipt cannot use a table from the supplied graph', asy
     /Receiving roles/u,
     'accepted a table from the supplied graph',
   );
+});
+
+test('configured stock line uses selected inbound fields beside the original three', async () => {
+  const target = await governedStorageTarget();
+  const { first, roles } = secondReceiptGraph(target);
+  const line = receiptBinding(target, roles)!.line;
+  const { item, quantity, unit, fields } = alternateStockColumns(
+    line,
+    'goods_receipt_line',
+    'arrival',
+  );
+  const select = () =>
+    receiptBinding(target, { ...roles, stockLineFields: fields })!;
+  const selected = select();
+  assert.deepEqual(
+    ['item_id', 'quantity', 'unit_id'].map((name) =>
+      receiptLineColumn(selected, name),
+    ),
+    [item.physicalName, quantity.physicalName, unit.physicalName],
+    'receipt ignored chosen fields',
+  );
+  assert.notEqual(receiptLineColumn(first, 'quantity'), quantity.physicalName);
+  assert.equal(
+    receiptLineColumn(selected, 'line_number'),
+    receiptLineColumn(first, 'line_number'),
+  );
+  const invalid = { code: 'INVENTORY_POSTING_STORAGE_INVALID' };
+  const before = quantity.physicalName;
+  quantity.physicalName = unit.physicalName;
+  assert.throws(
+    select,
+    invalid,
+    'receipt accepted a redirected physical column',
+  );
+  quantity.physicalName = before;
+  quantity.fieldContract.required = false;
+  assert.throws(select, invalid, 'receipt accepted an optional quantity');
+  quantity.fieldContract.required = true;
+  const { quantity: ignored, ...partial } = fields;
+  assert.ok(ignored);
+  assert.throws(
+    () =>
+      receiptBinding(target, {
+        ...roles,
+        stockLineFields: partial as typeof fields,
+      }),
+    invalid,
+    'incomplete line fell back to supplied fields',
+  );
+  first.line.columns = [...first.line.columns, structuredClone(quantity)];
+  assert.throws(select, invalid, 'receipt accepted an ambiguous field owner');
 });
