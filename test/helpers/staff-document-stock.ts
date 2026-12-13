@@ -77,6 +77,7 @@ export async function issueFromStaffDocument(
   item: string,
   stock: ReturnType<typeof deriveLineStockIds>,
   withCost: boolean,
+  returnLinks: { host: string; slip: string },
 ) {
   const { tenantId, environmentId } = f.realm;
   const { entry, operationMediation, operationGateway } =
@@ -85,6 +86,7 @@ export async function issueFromStaffDocument(
     operationId: string,
     input: ImmutableJsonValue,
     confirm?: string | true,
+    idempotencyKey = randomUUID(),
   ) => {
     const reviewed =
       typeof confirm === 'string'
@@ -97,7 +99,18 @@ export async function issueFromStaffDocument(
             ),
           )
         : null;
-    if (operationId === stock.issueOperationId) {
+    if (operationId === stock.returnOperationId) {
+      assert.ok(reviewed);
+      assert.deepEqual(
+        reviewed.review.rows.map((row) => row.slice(0, 5)),
+        [[item, f.locationId, '17', 'EA', recordId]],
+        'return review did not mirror the issued line',
+      );
+    }
+    if (
+      operationId === stock.issueOperationId ||
+      operationId === stock.returnOperationId
+    ) {
       assert.ok(reviewed);
       assert.equal(
         reviewed.review.columns.includes('Frozen value'),
@@ -122,7 +135,7 @@ export async function issueFromStaffDocument(
           operationId,
           schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
           input: reviewed?.review.input ?? input,
-          idempotencyKey: randomUUID(),
+          idempotencyKey,
           // The opening adjustment may use the ordinary confirmation flow.
           // A stock slip always needs a grant for its exact reviewed image.
           confirmationGrant:
@@ -142,6 +155,7 @@ export async function issueFromStaffDocument(
       'succeeded',
       operationId + ' ' + JSON.stringify(result),
     );
+    return result;
   };
   const ns = 'northstar.app:';
   const opening = randomUUID();
@@ -239,17 +253,116 @@ export async function issueFromStaffDocument(
   );
   const movement = (column: string) =>
     physicalNameFor('column', ns + 'field.inventory_movement_' + column);
-  const movements = await f.pool.query<{ delta: string }>(
-    `SELECT trim_scale(${movement('quantity_delta')})::text AS delta
+  const movements = async () =>
+    (
+      await f.pool.query<{ delta: string }>(
+        `SELECT trim_scale(${movement('quantity_delta')})::text AS delta
      FROM ${table(ns + 'entity.inventory_movement')}
     WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3
       AND ${movement('item_id')}=$4 AND ${movement('location_id')}=$5
     ORDER BY ${movement('quantity_delta')}`,
-    [...scope, item, f.locationId],
-  );
+        [...scope, item, f.locationId],
+      )
+    ).rows.map((row) => row.delta);
   assert.deepEqual(
-    movements.rows.map((row) => row.delta),
+    await movements(),
     ['-17', '20'],
     'the two stock movements must reconcile to the stored balance',
+  );
+
+  // Use the selected issue alone. Quantities, the original host and the
+  // company must all come from the approved operation and stored records.
+  const putBack = (key = randomUUID()) =>
+    invoke(stock.putBackOperationId, { recordId: slip }, undefined, key);
+  const key = randomUUID();
+  const prepared = await putBack(key);
+  const back = prepared.readBack?.recordId;
+  assert.ok(back, 'the prepared return did not open its own record');
+  assert.ok(prepared.trust);
+  const retried = await putBack(key);
+  assert.equal(
+    retried.readBack?.recordId,
+    back,
+    'retry opened a different return',
+  );
+  assert.equal(
+    retried.trust?.invocationId,
+    prepared.trust.invocationId,
+    'retry recorded a second return draft',
+  );
+  await assert.rejects(
+    putBack(),
+    { code: 'LINE_STOCK_DRAFT_REFUSED' },
+    'drafted another return while one was waiting',
+  );
+  const link = (id: string) =>
+    physicalNameFor('column', id + '/target-record-id');
+  const state = physicalNameFor(
+    'column',
+    stock.returnEntityId.replace(':entity.', ':derived_state_field.machine.'),
+  );
+  const checkReturn = async (status: 'ready' | 'returned') => {
+    const rows = await f.pool.query(
+      `SELECT record_id, ${state} AS state, ${link(returnLinks.host)} AS host, ${link(returnLinks.slip)} AS original
+      FROM ${table(stock.returnEntityId)} WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3`,
+      scope,
+    );
+    assert.deepEqual(
+      rows.rows,
+      [
+        {
+          record_id: back,
+          state:
+            stock.returnEntityId.replace(':entity.', ':state.') + '_' + status,
+          host: recordId,
+          original: slip,
+        },
+      ],
+      'expected exactly one linked ' + status + ' return',
+    );
+  };
+  await checkReturn('ready');
+  assert.equal(
+    await onHand(),
+    '3',
+    'return draft changed stock before confirmation',
+  );
+  assert.deepEqual(
+    await movements(),
+    ['-17', '20'],
+    'return draft posted a movement',
+  );
+  await invoke(stock.returnOperationId, { recordId: back }, back);
+  await assert.rejects(
+    putBack(),
+    { code: 'LINE_STOCK_DRAFT_REFUSED' },
+    'drafted another return for a returned slip',
+  );
+  await checkReturn('returned');
+  assert.equal(
+    await onHand(),
+    '20',
+    'confirmed return did not restore the opening balance',
+  );
+  assert.deepEqual(
+    await movements(),
+    ['-17', '17', '20'],
+    'issue and return must net to zero beside the opening movement',
+  );
+  const reversal = await f.pool.query(
+    `SELECT i.quantity_delta=-17 AND r.quantity_delta=17 AND
+            (i.item_id,i.location_id,i.base_unit_id,i.cost_object_entity_id,i.cost_object_record_id) =
+            (r.item_id,r.location_id,r.base_unit_id,r.cost_object_entity_id,r.cost_object_record_id) AS mirrored
+       FROM platform.inventory_movement_facts r JOIN platform.inventory_movement_facts i
+         ON (i.tenant_id,i.environment_id,i.company_id,i.movement_id)=
+            (r.tenant_id,r.environment_id,r.company_id,r.reversal_of_movement_id)
+      WHERE r.tenant_id=$1 AND r.environment_id=$2 AND r.company_id=$3
+        AND r.effect='return' AND i.effect='issue' AND r.source_record_id=$4 AND i.source_record_id=$5`,
+    [...scope, back, slip],
+  );
+  assert.deepEqual(
+    reversal.rows,
+    [{ mirrored: true }],
+    'return did not reverse the original movement',
   );
 }
