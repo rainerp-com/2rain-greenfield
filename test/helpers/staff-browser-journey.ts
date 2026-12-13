@@ -610,6 +610,7 @@ async function journey() {
         await browser.close();
       }
     },
+    { drafts: true },
   );
 }
 void journey().catch((error: unknown) => {

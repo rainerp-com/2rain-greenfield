@@ -1,4 +1,4 @@
-// postgres-suite: postgres-81 (estimate 140 s)
+// postgres-suite: postgres-composed-advancement
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { request } from 'node:https';
@@ -292,4 +292,186 @@ test('staff field preview requires a live environment author and a readable reco
     );
     assert.doesNotMatch(noRead.html, /previewBase|North depot/u);
   });
+});
+
+test('staff save records exactly the reviewed field once across hosts without publishing', async () => {
+  await withStaffBrowser(
+    async (f) => {
+      const { pool, realm } = f;
+      const session = await ownerSession(f);
+      const visit = transport(f, session);
+      const { builder, record } = previewPaths(f);
+      const grant = await grantPreview(f);
+      const label = 'Dock instructions';
+      const preview = async () => {
+        const opened = await visit(builder);
+        assert.equal(opened.status, 200);
+        assert.doesNotMatch(opened.html, /name="previewSave"/u);
+        const base = opened.html.match(
+          /name="previewBase" value="([a-f0-9]{64})"/u,
+        )?.[1];
+        assert.ok(base);
+        const form = new URLSearchParams({
+          _csrf: csrf(session),
+          previewBase: base,
+          previewLabel: label,
+        });
+        const reviewed = await visit(builder, form);
+        assert.equal(reviewed.status, 200);
+        assert.match(reviewed.html, /Add Dock instructions as optional text/u);
+        const token = reviewed.html.match(
+          /name="previewSave" value="([a-f0-9]{64})"/u,
+        )?.[1];
+        assert.ok(token, 'staff preview did not offer a signed save');
+        form.set('previewSave', token);
+        return { form, token, instance: reviewed.instance };
+      };
+
+      const before = await snapshot(f);
+      const first = await preview();
+      const tampered = new URLSearchParams(first.form);
+      tampered.set(
+        'previewSave',
+        (first.token[0] === '0' ? '1' : '0') + first.token.slice(1),
+      );
+      const bad = await visit(builder, tampered);
+      assert.equal(bad.status, 409, 'tampered save token accepted');
+      const altered = new URLSearchParams(first.form);
+      altered.set('previewLabel', 'Different field');
+      assert.equal(
+        (await visit(builder, altered)).status,
+        409,
+        'changed field accepted with the original save token',
+      );
+      const noCsrf = new URLSearchParams(first.form);
+      noCsrf.delete('_csrf');
+      const duplicate = new URLSearchParams(first.form);
+      duplicate.append('previewSave', first.token);
+      const forged = new URLSearchParams(first.form);
+      forged.set('entity', 'northstar.app:entity.party');
+      for (const response of [
+        await visit(builder, noCsrf),
+        await visit(builder, duplicate),
+        await visit(builder, forged),
+        await visit(builder, first.form, { 'x-rain-fragment': '1' }),
+        await visit(record, first.form),
+      ]) {
+        assert.ok(
+          [400, 403, 404, 409].includes(response.status),
+          'untrusted save reached the writer',
+        );
+      }
+      assert.deepEqual(
+        await snapshot(f),
+        before,
+        'preview or refused save wrote a proposal',
+      );
+      assert.equal((await grant.revoke()).rowCount, 1);
+      const revoked = await snapshot(f);
+      assert.ok(
+        [403, 404, 409].includes((await visit(builder, first.form)).status),
+        'revoked author saved a preview',
+      );
+      assert.deepEqual(
+        await snapshot(f),
+        revoked,
+        'revoked save changed persistent rows',
+      );
+      const restored = await pool.query(
+        `UPDATE platform.current_policy_permission_grants AS g SET revoked_at=NULL
+         FROM platform.current_policy_roles AS r
+         WHERE r.role_id=g.role_id AND r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='preview-author'`,
+        [realm.tenantId, realm.environmentId],
+      );
+      assert.equal(restored.rowCount, 1);
+      const original = await snapshot(f);
+      assert.equal(
+        (await visit(builder, first.form)).status,
+        409,
+        'an old preview survived grant rotation',
+      );
+      const current = await preview();
+      assert.deepEqual(
+        await snapshot(f),
+        original,
+        'preview saved a draft without explicit submission',
+      );
+      const saved = await visit(builder, current.form);
+      assert.equal(saved.status, 200, 'staff proposal was not saved');
+      assert.match(saved.html, /Draft saved for review/u);
+      assert.match(saved.html, /Nothing has been published/u);
+      assert.doesNotMatch(saved.html, /name="previewSave"/u);
+      const once = await snapshot(f);
+      const retry = await visit(builder, current.form);
+      assert.equal(retry.status, 200);
+      assert.match(retry.html, /Draft already saved/u);
+      assert.notEqual(
+        saved.instance,
+        current.instance,
+        'save stayed on the preview host',
+      );
+      assert.notEqual(
+        retry.instance,
+        saved.instance,
+        'retry stayed on the saving host',
+      );
+      assert.deepEqual(await snapshot(f), once, 'retry rewrote the proposal');
+      for (const [table, rows] of Object.entries(original)) {
+        if (
+          [
+            'platform.customization_patches',
+            'platform.app_package_revisions',
+            'platform.tenant_releases',
+          ].includes(table)
+        )
+          continue;
+        assert.deepEqual(once[table], rows, 'saving changed ' + table);
+      }
+      assert.equal(once['platform.customization_patches']!.length, 1);
+      const savedPatch = await pool.query(
+        `SELECT patch.channel, convert_from(patch.payload, 'UTF8')::jsonb AS payload,
+              patch.authored_by = staff.principal_id AS by_session,
+              patch.parent_revision_id = live.app_package_revision_id AS on_current,
+              patch.resulting_release_id <> live.release_id AS separate_release,
+              field->>'presence' AS presence, field->'fieldType'->>'kind' AS field_type
+         FROM platform.customization_patches patch
+         JOIN platform.staff_sessions staff USING (tenant_id, environment_id)
+         JOIN platform.active_release_pointers pointer USING (tenant_id, environment_id)
+         JOIN platform.tenant_releases live
+           ON live.tenant_id=pointer.tenant_id AND live.environment_id=pointer.environment_id
+          AND live.release_id=pointer.release_id
+         JOIN platform.app_package_revisions revision
+           ON revision.tenant_id=patch.tenant_id AND revision.revision_id=patch.resulting_revision_id
+         CROSS JOIN LATERAL jsonb_array_elements(convert_from(revision.desired_state, 'UTF8')::jsonb->'fields') field
+        WHERE patch.tenant_id=$1 AND patch.environment_id=$2 AND staff.application_digest=$3
+          AND field->>'label'=$4 AND field->'entity'->>'targetId'='northstar.app:entity.location'`,
+        [realm.tenantId, realm.environmentId, digest(session), label],
+      );
+      assert.deepEqual(savedPatch.rows, [
+        {
+          channel: 'visualBuilder',
+          payload: {
+            kind: 'addField',
+            entity: 'northstar.app:entity.location',
+            field: { type: 'text', label },
+            screens: 'record',
+          },
+          by_session: true,
+          on_current: true,
+          separate_release: true,
+          presence: 'optional',
+          field_type: 'textFieldType',
+        },
+      ]);
+      const live = await visit(record);
+      assert.equal(live.status, 200);
+      assert.match(live.html, /North depot/u);
+      assert.doesNotMatch(
+        live.html,
+        /Dock instructions/u,
+        'the draft appeared on the live record',
+      );
+    },
+    { drafts: true },
+  );
 });

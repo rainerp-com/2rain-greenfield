@@ -1,3 +1,4 @@
+import type { PostgresCustomizationService } from '@north-star/postgres-provider/customization-service';
 import { staffFieldPreview } from '../../../packages/postgres-provider/src/staff-field-preview.js';
 import pg from 'pg';
 import { stagedScannerClient } from './staged-scanner-client.js';
@@ -40,6 +41,8 @@ export async function createPilotApplication(options: {
   realm: StaffRealm;
   runtimeDatabaseUrl: string;
   approvalDatabaseUrl?: string;
+  /** Draft capability only. The ERP listener has no release administration credentials. */
+  draftStaffPreview?: PostgresCustomizationService['draftStaffPreview'];
   identityCa?: Buffer;
   contactEntry?: boolean;
   /** Pinned receipt root kids (NORTHSTAR_RECEIPT_ROOT_KIDS); none, nothing verifies. */
@@ -136,7 +139,12 @@ export async function createPilotApplication(options: {
       entry,
       {
         companyCivilDays,
-        fieldPreview: staffFieldPreview(pool),
+        fieldPreview: staffFieldPreview(
+          pool,
+          options.draftStaffPreview
+            ? { key: options.rateKey, write: options.draftStaffPreview }
+            : undefined,
+        ),
         receiptRootKids: options.receiptRootKids ?? [],
         ...(options.contactEntry
           ? { contactStaffOrigin: r.identityOrigin }

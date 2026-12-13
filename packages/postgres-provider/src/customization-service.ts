@@ -148,6 +148,7 @@ import {
 } from './release-reverse-transition-policy.js';
 import {
   assertStaffCustomizationAuthor,
+  isStaffRequest,
   recordStaffCustomizationProposal,
   withTrustedRequestTransaction,
 } from './request-context.js';
@@ -383,6 +384,12 @@ export interface ActivationOutcome {
   readonly releaseId: MintedUuid;
   readonly releaseRoot: string;
   readonly status: 'activated' | 'rolledBack';
+}
+
+export interface StaffPreviewBase {
+  readonly pointerId: string;
+  readonly releaseId: string;
+  readonly fence: number;
 }
 
 export type DraftOutcome =
@@ -636,6 +643,17 @@ interface ReleaseState {
 
 interface ActiveState extends ReleaseState {
   readonly pointer: Awaited<ReturnType<typeof readPointer>>;
+}
+
+function matchesStaffPreview(
+  active: ActiveState,
+  preview: StaffPreviewBase,
+): boolean {
+  return (
+    preview.pointerId === active.pointer.pointerId &&
+    preview.releaseId === active.releaseId &&
+    preview.fence === active.pointer.fence
+  );
 }
 
 export class PostgresCustomizationService {
@@ -2040,6 +2058,38 @@ export class PostgresCustomizationService {
     signal?: AbortSignal,
     actor?: TrustedRequestContext,
   ): Promise<DraftOutcome> {
+    return this.#draft(input, channel, signal, actor);
+  }
+
+  /** The host supplies the generation from the reviewed, signed-in view.
+   * This is a staleness check, never an authorization credential. */
+  async draftStaffPreview(
+    input: unknown,
+    actor: TrustedRequestContext,
+    preview: StaffPreviewBase | undefined,
+    signal?: AbortSignal,
+  ): Promise<DraftOutcome> {
+    if (!isStaffRequest(actor) || !preview)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_DRAFT_STALE',
+        message: 'Reopen the Builder and preview this change again.',
+      };
+    const { pointerId, releaseId, fence } = preview;
+    return this.#draft(input, 'visualBuilder', signal, actor, {
+      pointerId,
+      releaseId,
+      fence,
+    });
+  }
+
+  async #draft(
+    input: unknown,
+    channel: AuthoringChannel,
+    signal?: AbortSignal,
+    actor?: TrustedRequestContext,
+    preview?: StaffPreviewBase,
+  ): Promise<DraftOutcome> {
     const parsed = parseCustomizationPatch(input);
     if (parsed.status === 'invalid') {
       return Object.freeze({
@@ -2057,6 +2107,12 @@ export class PostgresCustomizationService {
     }
     const context = await this.#context(actor);
     const active = await this.#active(context);
+    if (preview && !matchesStaffPreview(active, preview))
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_DRAFT_STALE',
+        message: 'The application changed. Preview this change again.',
+      };
     const change = parsed.patch;
     if (
       (change.kind === 'changeSet' ? change.patches : [change]).some(
@@ -2229,7 +2285,11 @@ export class PostgresCustomizationService {
     // drafts are serialized, so the second finds the first's patch and
     // returns the release and revision that patch recorded.
     const recorded = await this.#locked(async (_admin, stager, locked) => {
-      if (locked.revisionId !== active.revisionId) {
+      // A rollback can restore the same revision at a newer fence.
+      if (
+        locked.revisionId !== active.revisionId ||
+        (preview && !matchesStaffPreview(locked, preview))
+      ) {
         return Object.freeze({
           code: 'CUSTOMIZE_DRAFT_STALE',
           message:
