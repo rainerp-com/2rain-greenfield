@@ -81,6 +81,18 @@ const lineFormats = {
   },
 } as const satisfies Record<StaffLineColumn['format'], object>;
 
+// Keep both sides of the cap at the same precision. Stock accepts nine
+// decimal places and progress allows twenty whole digits.
+function requiredQuantity(label: string) {
+  return {
+    label,
+    type: 'exactDecimal',
+    precision: 29,
+    scale: 9,
+    required: true,
+  } as const;
+}
+
 function requiredColumn({ label, format }: StaffLineColumn) {
   return { label: label.trim(), ...lineFormats[format], required: true };
 }
@@ -234,16 +246,8 @@ export function draftLinkedDocument(
         label: document.linesLabel.trim(),
         fields: [
           { label: 'Description', type: 'text', required: true },
-          // Stock uses up to nine decimal places. Progress allows up to
-          // twenty whole digits and requires a value on each counted line.
           fieldType === 'exactDecimal'
-            ? {
-                label: document.valueLabel.trim(),
-                type: fieldType,
-                required: true,
-                precision: 29,
-                scale: 9,
-              }
+            ? requiredQuantity(document.valueLabel.trim())
             : { label: document.valueLabel.trim(), type: fieldType },
           ...columns.map(requiredColumn),
           ...(progressLabel
@@ -358,13 +362,7 @@ export function draftLinkedDocument(
           entity: progress,
           label: 'Entries',
           fields: [
-            {
-              label: 'Quantity',
-              type: 'exactDecimal',
-              precision: 29,
-              scale: 9,
-              required: true,
-            },
+            requiredQuantity('Quantity'),
             { label: 'Unit', type: 'text', required: true },
           ],
         },
