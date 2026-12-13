@@ -43,13 +43,55 @@ import {
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
+import { bindOrderActions } from './order-action-routes.js';
+
+// Compatibility IDs for releases predating per-operation bindings. Keep
+// operation naming separate from the target entities resolved by storage.
+const actionRoles = {
+  post: 'shipment',
+  reserve: 'reservation',
+  release: 'reservation',
+  close: 'order',
+  cancel: 'order',
+} as const;
+type TargetRole = (typeof actionRoles)[keyof typeof actionRoles];
+
+export function outboundActions(
+  binding: Readonly<Record<TargetRole, { readonly entityId: string }>>,
+) {
+  const namespace = binding.order.entityId.split(':')[0];
+  if (
+    !namespace ||
+    (namespace !== 'northstar.app' &&
+      namespace !== FULFILLMENT_CAPABILITY_ID.split(':')[0])
+  )
+    return null;
+  const prefix = namespace + ':operation.';
+  return bindOrderActions(
+    namespace,
+    actionRoles,
+    {
+      post: prefix + 'shipment_post',
+      reserve: prefix + 'reservation_reserve',
+      release: prefix + 'reservation_release',
+      close: prefix + 'sales_order_close',
+      cancel: prefix + 'sales_order_cancel',
+    },
+    binding,
+  );
+}
+
+type ActionLookup = NonNullable<ReturnType<typeof outboundActions>>;
+
 interface PreparedFulfillment extends PreparedFulfillmentTarget {
+  readonly route: NonNullable<ReturnType<ActionLookup>>;
   readonly request: RegisteredCapabilityOperationAuthorizationRequest;
 }
 
 class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId = FULFILLMENT_CAPABILITY_ID;
   readonly #binding: FulfillmentBinding;
+  readonly #actions: ActionLookup;
   readonly #posting: PostgresInventoryPostingService;
   readonly #prepared = new WeakMap<object, PreparedFulfillment>();
 
@@ -64,6 +106,13 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
         'INVENTORY_POSTING_STORAGE_INVALID',
         'Fulfillment storage is absent',
       );
+    const actions = outboundActions(binding);
+    if (!actions)
+      throw fulfillmentError(
+        'INVENTORY_POSTING_STORAGE_INVALID',
+        'Expected one complete set of operation and target identities',
+      );
+    this.#actions = actions;
     this.#binding = binding;
     this.#posting = new PostgresInventoryPostingService(
       context.pool,
@@ -84,23 +133,15 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
     request: RegisteredCapabilityOperationAuthorizationRequest,
   ): Promise<RegisteredCapabilityOperationAuthorization> {
     const binding = this.#binding;
-    const operation = request.definition.operationId;
-    const entity =
-      operation.endsWith(':operation.reservation_reserve') ||
-      operation.endsWith(':operation.reservation_release')
-        ? binding.reservation
-        : operation.endsWith(':operation.shipment_post')
-          ? binding.shipment
-          : operation.endsWith(':operation.sales_order_close') ||
-              operation.endsWith(':operation.sales_order_cancel')
-            ? binding.order
-            : null;
+    const route = this.#actions(
+      request.definition.operationId,
+      request.readBackDefinition.sourceEntityId,
+    );
     const input = request.input;
     const scope = request.readBackDefinition.legalEntityScope;
     if (
-      !entity ||
+      !route ||
       request.definition.effect.capability.targetId !== this.capabilityId ||
-      request.readBackDefinition.sourceEntityId !== entity.entityId ||
       !scope ||
       scope.cardinality !== 'exactlyOne' ||
       !input ||
@@ -120,6 +161,7 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
         'INVENTORY_POSTING_INPUT_INVALID',
         'Fulfillment requires its registered target, exact scope and record revision',
       );
+    const entity = binding[route.role];
     const inputRecord = input as Record<string, unknown>;
     const recordId = inputRecord.recordId as string;
     const expectedRevision = inputRecord.expectedRevision as number;
@@ -154,7 +196,7 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
     // stored receipt binds principal, release, action and input digest. Fresh
     // commands remain exact in `assertCurrent`.
     if (
-      operation.endsWith(':operation.shipment_post') &&
+      route.action === 'post' &&
       currentRevision !== expectedRevision &&
       currentRevision !== expectedRevision + 1
     )
@@ -189,6 +231,7 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
     this.#prepared.set(
       authorization,
       Object.freeze({
+        route,
         request,
         legalEntityId,
         currentRevision,
@@ -208,6 +251,8 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
     this.#prepared.delete(request.authorization);
     if (
       !prepared ||
+      prepared.route.operationId !== request.definition.operationId ||
+      prepared.route.entityId !== request.readBackDefinition.sourceEntityId ||
       prepared.request.definition !== request.definition ||
       prepared.request.inputDigest !== request.inputDigest ||
       prepared.request.input !== request.input ||
@@ -219,40 +264,18 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
         'INVENTORY_POSTING_INPUT_INVALID',
         'Fulfillment authorization is not bound to this execution',
       );
-    const operation = request.definition.operationId;
-    if (operation.endsWith(':operation.reservation_reserve'))
+    if (prepared.route.action !== 'post')
       return executeFulfillmentLifecycle(
         this.context,
         this.#binding,
         request,
         prepared,
-        'reserve',
+        prepared.route.action,
       );
-    if (operation.endsWith(':operation.reservation_release'))
-      return executeFulfillmentLifecycle(
-        this.context,
-        this.#binding,
-        request,
-        prepared,
-        'release',
-      );
-    if (operation.endsWith(':operation.sales_order_close'))
-      return executeFulfillmentLifecycle(
-        this.context,
-        this.#binding,
-        request,
-        prepared,
-        'close',
-      );
-    if (operation.endsWith(':operation.sales_order_cancel'))
-      return executeFulfillmentLifecycle(
-        this.context,
-        this.#binding,
-        request,
-        prepared,
-        'cancel',
-      );
-    if (!operation.endsWith(':operation.shipment_post'))
+    if (
+      request.readBackDefinition.sourceEntityId !==
+      this.#binding[actionRoles.post].entityId
+    )
       throw fulfillmentError(
         'INVENTORY_POSTING_INPUT_INVALID',
         'Only named fulfillment operations are admitted by this route',
@@ -287,7 +310,7 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
     return {
       kind: 'semanticOperationResult',
       schemaVersion: SEMANTIC_OPERATION_RESULT_VERSION,
-      operationId: operation,
+      operationId: prepared.route.operationId,
       outcome: 'succeeded',
       readBack: record,
       trust: result.trust,
