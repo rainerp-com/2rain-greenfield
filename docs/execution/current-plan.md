@@ -43,7 +43,11 @@ returned the projection to zero. The [plan definitions](packets/BUILDER-ITEM-PLA
 also work with an [independent header link](packets/BUILDER-DOCUMENT-HEADER-1.md).
 The signed-in test saved a supplier or customer, location, item, quantity and exact unit rate
 on each side. Next, receive or ship against those same lines and reduce the open quantities.
-A manually entered rate does not yet drive posting.
+The [money field](packets/BUILDER-LINE-MONEY-1.md) stores entered amounts and their shared currency.
+The compiler can select one of those fields for invoicing. Invoice execution remains open.
+The [whole return](packets/BUILDER-STOCK-RETURN-1.md) restored 17 units against the original issue.
+A stock slip alone does not settle a commercial order. Keep the next receiving and shipping
+work tied to the owner-selected lines, remaining quantities and posting roles.
 [Shard 88](packets/BUILDER-PLAN-RUNNER-1.md) runs the staff plans separately after the commercial
 suite hit its time limit. The [combined matrix passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49155630213).
 The restricted pilot writer, signed rollback and both commercial cycles remain open.
