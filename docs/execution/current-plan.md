@@ -11,7 +11,9 @@ the [unit suite split](packets/UNIT-THROUGHPUT-1.md) merged in #287. A proposal 
 [Review](packets/BUILDER-REVIEW-1.md) and [submission](packets/BUILDER-SUBMIT-1.md) passed locally.
 A separate account approved with a test passkey. [Pending changes](packets/BUILDER-PENDING-1.md)
 exclude competing submissions. [Recovery](packets/BUILDER-RESUME-1.md) reused the approved storage work
-after an interruption before the live switch. The pilot writer and signed rollback remain open.
+after an interruption before the live switch. The [field selector](packets/BUILDER-FIELD-TYPES-1.md)
+now previews text, whole numbers, dates and yes-or-no fields on the signed-in test host.
+The restricted pilot writer, signed rollback and creating linked record types remain open.
 
 **[Owner dashboard](owner-dashboard.md) · December 13.** A fresh local demo activated six
 change sets through the Customize service. The [rehearsal](audits/RENTAL-CUSTOMIZE-GAPS.md)
