@@ -4538,3 +4538,101 @@ test('the Builder preserves required line field names and formats through review
     assert.doesNotMatch(single!, /preview(Column|Format)[23]/u);
   });
 });
+
+test('the Builder carries a required line link through save and review', async () => {
+  await demoEntry().run({}, (view) => {
+    const render = previewRenderer(view);
+    const initial = {
+      base: 'a'.repeat(64),
+      back: '/',
+      entityLabel: 'Location',
+      invalid: false,
+    };
+    const forms = (html: string) =>
+      html.match(/<form method="post">.*?<\/form>/gu)!;
+    const target = 'northstar.app:entity.custom_material';
+    const referenceChoices = [
+      { target: 'northstar.app:entity.custom_tool', label: 'Tool' },
+      { target, label: 'Material & supply' },
+    ];
+    assert.doesNotMatch(render('properties', initial), /previewLink/u);
+    const [field, document] = forms(
+      render('properties', { ...initial, referenceChoices }),
+    );
+    assert.doesNotMatch(field!, /previewLink/u);
+    assert.match(
+      document!,
+      /<select name="previewLink"><option value="">No link<\/option>/u,
+    );
+    assert.match(document!, /name="previewLinkLabel" maxlength="80" value=""/u);
+    const change = {
+      ...initial,
+      referenceChoices,
+      label: 'Request',
+      document: {
+        linesLabel: 'Entries',
+        valueLabel: 'Count',
+        reference: { target, label: 'Part "A" <B>' },
+      },
+    };
+    const offer = { label: change.label, token: 'c'.repeat(64) };
+    const escaped = 'Part &quot;A&quot; &lt;B&gt;';
+    const selection = render('selection', change);
+    const diff = render('publishDiff', change);
+    assert.ok(
+      selection.includes(
+        `<dt>${escaped}</dt><dd>Required link to Material &amp; supply</dd>`,
+      ),
+    );
+    assert.ok(
+      diff.includes(
+        `<strong>${escaped}</strong> link to Material &amp; supply`,
+      ),
+    );
+    assert.doesNotMatch(
+      selection + diff,
+      /northstar\.app:entity|Part "A"|Material & supply/u,
+    );
+    for (const action of ['previewSave', 'previewReview']) {
+      const [edit, submit] = forms(
+        render(
+          'properties',
+          action === 'previewSave'
+            ? { ...change, offer }
+            : { ...change, reviewOffer: offer, outcome: 'saved' },
+        ),
+      );
+      assert.ok(
+        edit!.includes(
+          `<option value="${target}" selected>Material &amp; supply</option>`,
+        ),
+      );
+      assert.ok(
+        edit!.includes(
+          `name="previewLinkLabel" maxlength="80" value="${escaped}"`,
+        ),
+      );
+      assert.doesNotMatch(edit! + submit!, /Part "A"|Material & supply/u);
+      assert.ok(submit!.includes(`name="${action}"`));
+      assert.ok(
+        submit!.includes(
+          `required ${escaped} link to Material &amp; supply on each line`,
+        ),
+      );
+      for (const [key, value] of [
+        ['previewLink', target],
+        ['previewLinkLabel', escaped],
+      ]) {
+        assert.equal(
+          submit!.split(`name="${key}"`).length,
+          2,
+          'lost or duplicated line link on ' + action,
+        );
+        assert.ok(
+          submit!.includes(`type="hidden" name="${key}" value="${value}"`),
+          'wrong reviewed link on ' + action,
+        );
+      }
+    }
+  });
+});

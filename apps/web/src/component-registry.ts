@@ -16,6 +16,7 @@ import {
   STAFF_LINE_FORMATS,
   type StaffFieldType,
   type StaffLineColumn,
+  type StaffLineReference,
 } from '../../../packages/canonical-model/src/record-members.js';
 import { LONG_TEXT_MAXIMUM_LENGTH } from '../../../packages/canonical-model/src/logical-field.js';
 import {
@@ -244,7 +245,9 @@ export type SurfaceDataRenderState =
       readonly records: readonly SemanticRecordDto[];
       readonly customizeHref?: string;
       readonly fieldPreview?: {
+        readonly referenceChoices?: readonly StaffLineReference[];
         readonly document?: {
+          readonly reference?: StaffLineReference;
           readonly linesLabel: string;
           readonly valueLabel: string;
           readonly columns?: readonly StaffLineColumn[];
@@ -1875,6 +1878,26 @@ function lineColumnControls(columns: readonly StaffLineColumn[]): string {
   );
 }
 
+function lineReferenceControls(
+  choices: readonly StaffLineReference[],
+  reference?: StaffLineReference,
+): string {
+  if (!choices.length) return '';
+  const options = choices
+    .map(
+      ({ target, label }) =>
+        `<option value="${escapeHtml(target)}"${target === reference?.target ? ' selected' : ''}>${escapeHtml(label)}</option>`,
+    )
+    .join('');
+  return (
+    `<details class="draft-more"${reference ? ' open' : ''}><summary>Link each line to a record</summary>` +
+    '<p>Choose a record type and name the link to require it on every line.</p>' +
+    `<label>Linked record type<select name="previewLink"><option value="">No link</option>${options}</select></label>` +
+    `<label>Link name<input name="previewLinkLabel" maxlength="80" value="${escapeHtml(reference?.label ?? '')}"></label>` +
+    '</details>'
+  );
+}
+
 function renderFieldPreview(context: SurfaceComponentContext): string {
   const data = context.data;
   if (data?.status !== 'READY' || !data.fieldPreview || !data.records[0])
@@ -1885,6 +1908,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     entityLabel,
     label,
     document,
+    referenceChoices = [],
     fieldType = 'text',
     invalid,
     offer,
@@ -1898,6 +1922,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const lines = escapeHtml(document?.linesLabel ?? '');
   const value = escapeHtml(document?.valueLabel ?? '');
   const columns = document?.columns ?? [];
+  const reference = document?.reference;
+  const referenceName = escapeHtml(reference?.label ?? '');
+  const referenceType = escapeHtml(
+    referenceChoices.find((choice) => choice.target === reference?.target)
+      ?.label ?? '',
+  );
   const requiredFields = columns
     .filter((column) => column.label.trim())
     .map(({ label, format }) => ({
@@ -1933,6 +1963,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           '<div><dt>Line number</dt><dd>Whole number</dd></div>' +
           '<div><dt>Description</dt><dd>Required text</dd></div>' +
           `<div><dt>${value}</dt><dd>Optional ${typeName}</dd></div>` +
+          (reference
+            ? `<div><dt>${referenceName}</dt><dd>Required link to ${referenceType}</dd></div>`
+            : '') +
           requiredFields
             .map(
               (column) =>
@@ -1980,10 +2013,14 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         `<label>Optional line field<input name="previewValue" maxlength="80" required value="${value}"></label>` +
         `<label>Line field type<select name="previewType">${options}</select></label>` +
         lineColumnControls(columns) +
+        lineReferenceControls(referenceChoices, reference) +
         '<button type="submit">Preview record</button></form>';
       const reviewedType =
         (document
           ? `<input type="hidden" name="previewLines" value="${lines}"><input type="hidden" name="previewValue" value="${value}">`
+          : '') +
+        (reference
+          ? `<input type="hidden" name="previewLink" value="${escapeHtml(reference.target)}"><input type="hidden" name="previewLinkLabel" value="${referenceName}">`
           : '') +
         requiredFields
           .map(
@@ -1997,6 +2034,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           (requiredFields.length
             ? ' plus required fields ' +
               requiredFields.map((column) => column.name).join(', ')
+            : '') +
+          (reference
+            ? ` and a required ${referenceName} link to ${referenceType} on each line`
             : '')
         : `<strong>${name}</strong> (${typeName})`;
       return (
@@ -2027,6 +2067,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       if (document)
         return label && !invalid
           ? `<section class="panel"><h2>Proposed change</h2><p>Create ${name} with a required name and a required link to ${target}. Add the ${lines} table with a line number, required description and optional ${value} (${typeName}) on each line.</p>` +
+              (reference
+                ? `<p>Each line requires a <strong>${referenceName}</strong> link to ${referenceType}.</p>`
+                : '') +
               (requiredFields.length
                 ? '<p>Each line also requires these fields.</p><ul>' +
                   requiredFields

@@ -3,7 +3,7 @@ import {
   isStaffLineFormat,
   type StaffLineColumn,
 } from '../../../packages/canonical-model/src/record-members.js';
-import { mapCentre } from '@north-star/canonical-model';
+import { CanonicalIdSchema, mapCentre } from '@north-star/canonical-model';
 import {
   type MapFrameDocument,
   type mapDisplayOrigins,
@@ -398,7 +398,7 @@ async function handleRequest(
     (Object.hasOwn(form, 'previewBase') ||
       Object.hasOwn(form, 'previewLabel') ||
       Object.hasOwn(form, 'previewType') ||
-      lineColumnNames.some((name) => Object.hasOwn(form, name)) ||
+      lineControlNames.some((name) => Object.hasOwn(form, name)) ||
       Object.hasOwn(form, 'previewLines') ||
       Object.hasOwn(form, 'previewValue') ||
       Object.hasOwn(form, 'previewSave') ||
@@ -415,6 +415,7 @@ async function handleRequest(
             linesLabel: form.previewLines,
             valueLabel: form.previewValue,
             ...(extra?.columns.length && { columns: extra.columns }),
+            ...(extra?.reference && { reference: extra.reference }),
           }
         : undefined;
     if (
@@ -1276,10 +1277,11 @@ function sameOriginRequest(request: IncomingMessage): boolean {
 }
 
 const lineColumnSlots = [1, 2, 3] as const;
-const lineColumnNames = lineColumnSlots.flatMap((i) => [
-  'previewColumn' + i,
-  'previewFormat' + i,
-]);
+const lineControlNames = [
+  ...lineColumnSlots.flatMap((i) => ['previewColumn' + i, 'previewFormat' + i]),
+  'previewLink',
+  'previewLinkLabel',
+];
 function previewColumns(form: Readonly<Record<string, string>>) {
   const columns: StaffLineColumn[] = [];
   let pairs = 0;
@@ -1292,7 +1294,20 @@ function previewColumns(form: Readonly<Record<string, string>>) {
     pairs++;
     if (label.trim()) columns.push({ label: label.trim(), format });
   }
-  return { columns, pairs };
+  const target = form.previewLink;
+  const label = form.previewLinkLabel;
+  if (target === undefined && label === undefined) return { columns, pairs };
+  if (target === undefined || label === undefined || label.length > 80)
+    return null;
+  pairs++;
+  if (target === '' && !label.trim()) return { columns, pairs };
+  if (
+    !label.trim() ||
+    !CanonicalIdSchema.safeParse(target).success ||
+    !target.includes(':entity.')
+  )
+    return null;
+  return { columns, pairs, reference: { target, label: label.trim() } };
 }
 
 const staffForms = new WeakMap<
@@ -1381,7 +1396,7 @@ async function readFormSubmission(
     (values.has('previewBase') ||
       values.has('previewLabel') ||
       values.has('previewType') ||
-      lineColumnNames.some((name) => values.has(name)) ||
+      lineControlNames.some((name) => values.has(name)) ||
       values.has('previewLines') ||
       values.has('previewValue') ||
       values.has('previewSave') ||
@@ -1393,7 +1408,7 @@ async function readFormSubmission(
           'previewBase',
           'previewLabel',
           'previewType',
-          ...lineColumnNames,
+          ...lineControlNames,
           'previewLines',
           'previewValue',
           'previewSave',

@@ -1267,19 +1267,48 @@ test('a linked document with an Item reference compiles its own stock issue and 
     [],
     'lines without an Item link must not offer stock actions',
   );
-  const linked = patch({
-    ...document,
-    patches: [
-      ...document.patches,
-      {
-        kind: 'addLink',
-        entity: line,
-        label: 'Material',
-        target: 'northstar.app:entity.item',
-        required: true,
-      },
-    ],
-  });
+  const reference = { target: 'northstar.app:entity.item', label: 'Material' };
+  const draft = (link: typeof reference) =>
+    draftLinkedDocument(authored, location, 'Request', 'number', {
+      linesLabel: 'Entries',
+      valueLabel: 'Count',
+      reference: link,
+    });
+  const linked = patch(draft(reference));
+  assert.ok(linked.kind === 'changeSet');
+  assert.deepEqual(
+    linked.patches[3],
+    {
+      kind: 'addLink',
+      entity: line,
+      required: true,
+      ...reference,
+    },
+    'the required reference did not belong to the new line',
+  );
+  assert.ok(matchesLinkedDocument(authored, preparePatchForRecording(linked)));
+  for (const changed of [
+    { required: false },
+    { entity: header },
+    { target: line },
+  ]) {
+    assert.equal(
+      matchesLinkedDocument(authored, {
+        ...linked,
+        patches: [
+          ...linked.patches.slice(0, 3),
+          { ...linked.patches[3], ...changed },
+        ],
+      }),
+      false,
+      'a changed line link reached staff review',
+    );
+  }
+  assert.equal(
+    draft({ ...reference, target: line }),
+    null,
+    'unavailable line target accepted',
+  );
   const offered = targets(linked);
   assert.equal(offered.length, 1);
   const choice = {

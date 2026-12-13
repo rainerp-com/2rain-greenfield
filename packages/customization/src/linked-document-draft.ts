@@ -9,8 +9,14 @@ import {
   isStaffLineFormat,
   STAFF_LINE_FORMATS,
   type StaffLineColumn,
+  type StaffLineReference,
 } from '../../canonical-model/src/record-members.js';
-import { recordTypeEntityId, tierBoundary } from './apply/shared.js';
+import { isLineEntity, linkTarget } from './apply/editor.js';
+import {
+  lineTableEntityId,
+  recordTypeEntityId,
+  tierBoundary,
+} from './apply/shared.js';
 import { parseCustomizationPatch } from './patch.js';
 
 // Authored definitions can omit the default active lifecycle. Require a unique
@@ -68,7 +74,61 @@ function requiredColumn({ label, format }: StaffLineColumn) {
   return { label: label.trim(), ...lineFormats[format], required: true };
 }
 
-/** Build the entire change from owner-facing choices. No ids come from form fields. */
+// Use the editor's actual picker and page. Only a live, independent record
+// type may be the target. The staff gateway checks each read permission too.
+export function staffLineReferenceTargets(authored: unknown) {
+  const base = authored as V6AuthoredApplicationPackage | null;
+  if (
+    !base?.package?.namespace ||
+    !Array.isArray(base.entities) ||
+    !Array.isArray(base.queries) ||
+    !Array.isArray(base.surfaces) ||
+    !Array.isArray(base.relations) ||
+    !Array.isArray(base.fields)
+  )
+    return [];
+  const source = base as unknown as Parameters<typeof linkTarget>[0];
+  return base.entities
+    .flatMap((entity) => {
+      const target = entity.entityId;
+      if (
+        !entity.label ||
+        (entity.lifecycle ?? 'active') !== 'active' ||
+        tierBoundary(target) ||
+        isLineEntity(source, target)
+      )
+        return [];
+      const picker = linkTarget(source, target);
+      if (!picker) return [];
+      const queries = [
+        ...new Set([picker.queryId, picker.getQueryId, picker.pageQueryId]),
+      ];
+      if (
+        !queries.every((id) =>
+          base.queries.some(
+            (q) =>
+              q.queryId === id &&
+              (q.lifecycle ?? 'active') === 'active' &&
+              q.sourceEntity.targetId === target &&
+              q.queryType === (id === picker.queryId ? 'list' : 'get'),
+          ),
+        ) ||
+        !base.surfaces.some(
+          (page) =>
+            page.surfaceId === picker.surfaceId &&
+            (page.lifecycle ?? 'active') === 'active',
+        )
+      )
+        return [];
+      return [{ label: entity.label, target, queries }];
+    })
+    .sort(
+      (a, b) =>
+        a.label.localeCompare(b.label) || a.target.localeCompare(b.target),
+    );
+}
+
+/** Build the entire change from owner-facing choices. Derive new IDs here. */
 export function draftLinkedDocument(
   authored: unknown,
   target: string,
@@ -78,6 +138,7 @@ export function draftLinkedDocument(
     readonly linesLabel: string;
     readonly valueLabel: string;
     readonly columns?: readonly StaffLineColumn[];
+    readonly reference?: StaffLineReference;
   },
 ): unknown {
   const base = authored as V6AuthoredApplicationPackage | null;
@@ -101,6 +162,20 @@ export function draftLinkedDocument(
   }
   const parent = base.entities.find((entity) => entity?.entityId === target);
   if (!parent?.label || (parent.lifecycle ?? 'active') !== 'active')
+    return null;
+  const reference = document.reference;
+  if (
+    reference !== undefined &&
+    (!reference ||
+      typeof reference.label !== 'string' ||
+      !reference.label.trim() ||
+      Object.keys(reference).some(
+        (key) => key !== 'target' && key !== 'label',
+      ) ||
+      !staffLineReferenceTargets(base).some(
+        (choice) => choice.target === reference.target,
+      ))
+  )
     return null;
   const entity = recordTypeEntityId(base.package.namespace, label.trim());
   return {
@@ -130,6 +205,17 @@ export function draftLinkedDocument(
           ...columns.map(requiredColumn),
         ],
       },
+      ...(reference
+        ? [
+            {
+              kind: 'addLink',
+              entity: lineTableEntityId(entity),
+              label: reference.label.trim(),
+              target: reference.target,
+              required: true,
+            },
+          ]
+        : []),
     ],
   };
 }
@@ -143,11 +229,12 @@ export function matchesLinkedDocument(
   const parsed = parseCustomizationPatch(patch);
   if (parsed.status !== 'parsed' || parsed.patch.kind !== 'changeSet')
     return false;
-  const [header, link, lines] = parsed.patch.patches;
+  const [header, link, lines, reference] = parsed.patch.patches;
   if (
     header?.kind !== 'addRecordType' ||
     link?.kind !== 'addLink' ||
-    lines?.kind !== 'addLineTable'
+    lines?.kind !== 'addLineTable' ||
+    (reference !== undefined && reference.kind !== 'addLink')
   )
     return false;
   const value = lines.fields[1];
@@ -172,6 +259,9 @@ export function matchesLinkedDocument(
       linesLabel: lines.label,
       valueLabel: value.label,
       columns,
+      ...(reference && {
+        reference: { label: reference.label, target: reference.target },
+      }),
     },
   );
   return expected !== null && isDeepStrictEqual(expected, patch);
