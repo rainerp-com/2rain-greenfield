@@ -1,0 +1,97 @@
+# Can an owner build the ERP from reusable blocks?
+
+**12 December 2026 · Engineering snapshot** · [Main at a1197d507](https://github.com/rainerp-com/2rain-greenfield/tree/a1197d50723299e833efb131ae537148397f2ec0) · [Candidate 3fdb554e1](https://github.com/rainerp-com/2rain-greenfield/tree/3fdb554e11b3b619ca35293d5f838886bcd65336) · [Full test run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49055672147)
+
+**Next milestone — a signed-in owner builds an order and moves stock from it.** Both supplied order types work. Neither has been recreated end to end through Customize.
+
+| Where it stands | What changed | What still needs engineering |
+|---|---|---|
+| **Merged** | [Accounting reversals and delegated permissions](https://github.com/rainerp-com/2rain-greenfield/pull/278), then [document generation, material planning and reporting](https://github.com/rainerp-com/2rain-greenfield/pull/277). A custom request can generate a standard purchase order. | Let the owner define the order that receives goods. |
+| **Purchase candidate** | The receiving engine finds the order, lines and received totals through declared relationships. | Let each receiving action select its own fields, states, permissions and posting rules. Preserve the selection on retry. |
+| **Sales candidate** | Tests resolve renamed orders and lines through shipment links, even alongside the supplied records. | Configure a second shipping action, reserve and ship from it and reconcile its postings. |
+| **Signed-in builder candidate** | Authorized staff can preview a field on Location without changing stored data. | Create, approve, publish and roll back a linked order from an empty workspace. |
+
+The candidate incorporates the two merged releases. [Earlier integration tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49044852747) exposed a pricing fixture loading error and a database timeout. The full candidate run passed with the corrected browser fixture and a separate approval test under the same five-minute limit. Pull request and merge queue checks still have to pass before these changes reach main.
+
+| Connected demonstration | Owner-built buy and sell cycles | Shared engineering priorities |
+|---|---|---|
+| 6 of 6 change sets activated in one local company | 0 of 2 verified from blank | 7 have working pieces. All have remaining work. |
+
+[Business tests](#business-tests) · [Seven shared capabilities](#seven-shared-capabilities) · [ERP coverage](#erp-coverage) · [Next proofs](#next-proofs)
+
+## Business tests
+
+| Company | Best evidence | What works | What would move it forward | Evidence |
+|---|---|---|---|---|
+| **Rental + repair** | Ran in demo | Booking, handover, check-in, repair, one part withdrawn and two draft invoices. | Build it through signed-in Customize, then issue, collect and reconcile. | [RENTAL-CUSTOMIZE-GAPS](audits/RENTAL-CUSTOMIZE-GAPS.md) |
+| **Distributor** | Supplied orders | Standard buying, receiving, reservation and shipping work. Custom documents can use catalog prices. | Rebuild both orders from blank and process partial receipts, shipments, returns and payment. | [DIST-CUSTOMIZE-GAPS](audits/DIST-CUSTOMIZE-GAPS.md) · [SHIP-ROLES-1](packets/SHIP-ROLES-1.md) · [RECEIVE-ROLES-1](packets/RECEIVE-ROLES-1.md) |
+| **Fabrication + projects** | Partial | Phases, task dependencies, parts lists, material demand, time and stage totals. | Consume materials, complete a build into stock and reconcile labor, parts and margin against invoices. | [FAB-PROJECT-GAPS](audits/FAB-PROJECT-GAPS.md) · [BOM-3a](packets/BOM-3a.md) · [BOM-5](packets/BOM-5.md) · [TIME-TOTALS-1-JOIN](packets/TIME-TOTALS-1-JOIN.md) |
+| **Field service** | Partial | Jobs, dispatch, technician time, notes and customer links for existing records. | Accept a new public request, dispatch by skill and area, and reconcile parts and labor to a bill. | [HANDYMAN-CUSTOMIZE-GAPS](audits/HANDYMAN-CUSTOMIZE-GAPS.md) · [X17-S4A](packets/X17-S4A.md) |
+| **Logistics** | Partial | Schedules, linked deliveries, resource rows, customer documents and proof uploads. | Run a multi-stop job with exceptions, costs and a reconciled invoice from owner-built records. | [LOGISTICS-CUSTOMIZE-GAPS](audits/LOGISTICS-CUSTOMIZE-GAPS.md) · [X14-CUSTOMER-LINKS-S2](packets/X14-CUSTOMER-LINKS-S2.md) |
+
+### What the rehearsal proved
+
+A fresh local company activated 39 declaration changes in six batches through the Customize service. The completed rental used three agreed days at CAD 45. Chromium showed a CAD 135 rental draft and a separate CAD 85 repair draft for the same customer, with amounts on the lines. A repeat billing attempt added nothing. The confirmed stock slip took one item from 10 to 9. The test used a real booking clock independently of the agreed dates.
+
+The demo used scripted setup, supplied master data and local staff identities. The inspection customer was selected manually. Signed-in publishing from blank, customer signature, time recording, invoice issue and payment were outside that run. [Rehearsal and limits](audits/RENTAL-CUSTOMIZE-GAPS.md) · [General examples with project milestones and freight charges](../../test/unit/rental-customize-discovery.test.ts)
+
+## Seven shared capabilities
+
+These are the current cross-cutting priorities in the [engineering plan](current-plan.md). The remaining ERP areas below may need additional engines. Each proof needs a configurable path and observable results. A special case with a fixed record name does not qualify.
+
+| Capability | Working evidence | Next proof | Evidence |
+|---|---|---|---|
+| **Connect records to engines** | Dated catalog prices work on two custom documents. Receiving and shipping can find renamed order links. | Let a custom order choose its own receiving or shipping action. Run two differently named orders side by side. | [PRICE-SOURCE-2](packets/PRICE-SOURCE-2.md) · [RECEIVE-ROLES-1](packets/RECEIVE-ROLES-1.md) · [SHIP-ROLES-1](packets/SHIP-ROLES-1.md) |
+| **Track open quantities** | Custom rules count linked quantities, subtract returns and cap later actions. | Receive 10, return 2 and bill 5. Show 3 available and reject 4, even on simultaneous requests. | [PROGRESS-CUSTOMIZE-1](packets/PROGRESS-CUSTOMIZE-1.md) · [P2P-2](packets/P2P-2.md) |
+| **Turn records into documents** | An inspection created a repair. Line amounts created a separate invoice. A request can create a supplied PO. | Bill two jobs together, split a line and retry without duplicating a charge. | [LINE-BILL-FORM-1](packets/LINE-BILL-FORM-1.md) · [X5-DOCGEN-2](packets/X5-DOCGEN-2.md) · [X5-DOCGEN-3](packets/X5-DOCGEN-3.md) |
+| **Move stock and post costs** | A confirmed slip reduced stock from 10 to 9. Custom invoices support accounting roles. | Receive, reserve and ship on custom orders. Reverse each move and reconcile inventory and ledger once. | [PARTS-FROM-STOCK-1](packets/PARTS-FROM-STOCK-1.md) · [POSTING-BATCH-1](packets/POSTING-BATCH-1.md) |
+| **Show job actuals** | Stage totals and completed time entries roll up. Recorded hours can include unapproved time. | Show approved hours, labor cost, parts cost, billed value and margin. Correct a time entry and void a bill. | [TIME-TOTALS-1-JOIN](packets/TIME-TOTALS-1-JOIN.md) · [STAGE-TOTAL-FORM](packets/STAGE-TOTAL-FORM.md) |
+| **Repeat and approve work** | Single approvals, pause, retry and recovery exist. Repeated work still needs a safe owner setup. | Recover one missed cycle, get the right approvals and prevent execution after access is revoked. | [SCHED-2b](packets/SCHED-2b.md) · [TRAIN-10](packets/TRAIN-10.md) |
+| **Extend supplied records** | Location uses the shared field and relationship blocks. Transaction templates still have special wiring. | Copy and extend a transaction. Upgrade the original and reverse an older transaction without changing its meaning. | [PKG-CHAIN-1](packets/PKG-CHAIN-1.md) |
+
+## ERP coverage
+
+This is a working map of representative workflows informed by [Oracle’s NetSuite user guide index](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/preface_3710621755.html). Editions, localizations and extensions vary. A count of rows cannot establish a NetSuite completion percentage.
+
+- **Reusable** means the listed building block works across record definitions in the demo or candidate. A full business process may still require engineering.
+- **Supplied** means the installed application can do it. A replacement assembled by the owner remains unproven.
+- **Partial** means parts work in isolation, in tests or through an API. The complete owner workflow remains open.
+- **Unverified** means this inventory lacks proof of a working end-to-end workflow. Absence of proof does not establish absence of code.
+
+| Area | Status | Current evidence or starting point | Remaining work or proof | Reference |
+|---|---|---|---|---|
+| **Record builder** | Reusable | Types, fields, links, lines, forms, statuses and validations | Full signed-in authoring, approval, publish and rollback | [BUILDER-PREVIEW-1](packets/BUILDER-PREVIEW-1.md) · [LINE-ROWS-1](packets/LINE-ROWS-1.md) |
+| **Reports and analytics** | Reusable | Saved views, groupings, metrics and a limited pivot | Period comparisons and owner-built dashboards across records | [REPORTS-1](packets/REPORTS-1.md) · [RB-1](packets/RB-1.md) |
+| **Customer documents** | Reusable | Templates, upload, decision and signature links | Authenticated customer and vendor portals with scoped access | [SIGN-SLOT-CUSTOMIZE-S3](packets/SIGN-SLOT-CUSTOMIZE-S3.md) · [X14-CUSTOMER-LINKS-S3](packets/X14-CUSTOMER-LINKS-S3.md) |
+| **Sales and fulfillment** | Supplied | Sales orders reserve and ship. Custom price lookup works separately. | Custom order through partial shipment, return, invoice and collection | [SHIP-ROLES-1](packets/SHIP-ROLES-1.md) · [PRICE-SOURCE-2](packets/PRICE-SOURCE-2.md) |
+| **Purchasing and receiving** | Supplied | Supplied orders receive goods. A custom request can raise one. | Custom PO through receipt, return, vendor bill match and payment | [RECEIVE-ROLES-1](packets/RECEIVE-ROLES-1.md) · [X5-DOCGEN-3](packets/X5-DOCGEN-3.md) |
+| **Inventory and warehouse** | Partial | Stock movements, availability and confirmed parts slips | Costed custom movements, units, lots, serials, bins and pick / pack | [PARTS-FROM-STOCK-1](packets/PARTS-FROM-STOCK-1.md) · [DIST-CUSTOMIZE-GAPS](audits/DIST-CUSTOMIZE-GAPS.md) |
+| **Projects and field service** | Partial | Stages, dependencies, resource bookings, time and logs | Labor rates, costs, profitability and dispatch rules | [FAB-PROJECT-GAPS](audits/FAB-PROJECT-GAPS.md) · [TIME-TOTALS-1-JOIN](packets/TIME-TOTALS-1-JOIN.md) |
+| **Manufacturing and planning** | Partial | Nested parts lists and projected material needs | Routing, capacity, work in progress and finished goods | [BOM-3a](packets/BOM-3a.md) · [BOM-5](packets/BOM-5.md) |
+| **Receivables and payables** | Partial | Custom documents, line charges, applications and posting roles | Aging, statements, payment runs and reconciliation from owner setup | [OPEN-ITEM-1](packets/OPEN-ITEM-1.md) · [POSTING-BATCH-1](packets/POSTING-BATCH-1.md) |
+| **Accounting and reporting** | Supplied | Manual journals, ledger detail and trial balance | Configurable balance sheet, income statement, budgets and close | [LEDGER-REPORTS-1](packets/LEDGER-REPORTS-1.md) · [TRAIN-10](packets/TRAIN-10.md) |
+| **Pricing and recurring billing** | Partial | Catalog prices and interval charges | Subscription amendments, renewals, proration and automated runs | [PRICE-SOURCE-2](packets/PRICE-SOURCE-2.md) · [LINE-BILL-FORM-1](packets/LINE-BILL-FORM-1.md) |
+| **Workflow and approvals** | Partial | Record triggers, dates, approvals and scheduler recovery | Recurring owner rules, approval chains and delegated actions | [SCHED-2b](packets/SCHED-2b.md) · [TRAIN-10](packets/TRAIN-10.md) |
+| **Access, AI and integrations** | Partial | Demo drafting, supervised actions, basic imports and signed-in field preview | Role authoring, signed-in publishing, broader imports and connector retries | [AGENT-3](packets/AGENT-3.md) · [ONBOARDING-IMPORT-1](packets/ONBOARDING-IMPORT-1.md) · [BUILDER-PREVIEW-1](packets/BUILDER-PREVIEW-1.md) |
+| **CRM, marketing and support** | Unverified | Contacts, stages and lists could model a pipeline or case queue | Prove campaign to order, incoming case to resolution and outbound communication | [HANDYMAN-CUSTOMIZE-GAPS](audits/HANDYMAN-CUSTOMIZE-GAPS.md) |
+| **Banking and payments** | Unverified | Payment records alone cannot prove settlement | Import, match and reconcile a bank statement and settle payments | No end-to-end evidence recorded |
+| **Global finance and tax** | Unverified | Company, currency and tax fields cover only part of the workflow | Test exchange rates, consolidation, intercompany, multiple books and localization | [TAX-2](packets/TAX-2.md) |
+| **Assets and revenue recognition** | Unverified | Registers and date rules are possible starting points | Depreciate, defer, recognize, amend and reverse by period | No end-to-end evidence recorded |
+| **HR and payroll** | Unverified | Worker records and time logs cover inputs | Prove leave, payroll, deductions, remittance and reconciliation | No end-to-end evidence recorded |
+| **Commerce and point of sale** | Unverified | Catalogs and order records cover inputs | Test storefront, checkout, tender, refunds and settlement | No end-to-end evidence recorded |
+| **Mobile and offline work** | Unverified | Selected mobile browser forms have tests | Prove disconnected entry, synchronization and conflict handling | [STAGE-TOTAL-FORM](packets/STAGE-TOTAL-FORM.md) |
+| **Product configuration and quoting** | Unverified | Basic quote records and prices cover inputs | Test product options, compatibility rules, pricing and order conversion | [PRICE-SOURCE-2](packets/PRICE-SOURCE-2.md) |
+
+## Next proofs
+
+Proposed order for measuring progress. Work on independent capabilities can run in parallel.
+
+1. **Publish from a blank workspace.** A signed-in owner creates, approves, publishes and rolls back a linked document using Customize. No scripts or hand-edited definitions.
+2. **Buy with a custom order.** Configure a new order, receive 10, return 2 and bill 5. Show 3 available, reject overbilling and reconcile stock and ledger.
+3. **Sell with a custom order.** Price a line, reserve, partially ship, return, bill and collect. Retry and reverse without duplicate stock movements or postings.
+4. **Repeat in another business.** Reuse those same operations for fabrication and service. Roll labor, stock and invoice facts into one project margin.
+5. **Close the remaining coverage gaps.** Turn each unverified area into a representative workflow. Count it only after an owner can assemble it and the resulting records reconcile.
+
+## How to update
+
+At a checkpoint, update the date and commit links, change only the rows supported by new evidence, and identify the next observable test. Keep expectations of refusal separate from successful business transactions. Only count an order cycle after a signed-in owner can assemble it without developer changes and the resulting quantities, money, permissions, retries and reversals check out. A branch test stays labeled as a candidate until the integrated build passes and lands.

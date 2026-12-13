@@ -55,6 +55,24 @@ export function declareDocumentGeneration(
   authored: Json,
   patch: DeclareDocumentGeneration,
 ): Outcome | null {
+  return buildGeneration(authored, patch, false);
+}
+
+// The live target catalog reads a parsed, normalized release. Re-normalizing
+// those rows as authored input is invalid. This probe runs the same binder
+// against a private proposed copy and never writes to the serving definition.
+export function generationChoiceProblem(
+  definition: VersionedNormalizedApplicationPackage,
+  patch: DeclareDocumentGeneration,
+): Outcome | null {
+  return buildGeneration(definition as unknown as Json, patch, true);
+}
+
+function buildGeneration(
+  authored: Json,
+  patch: DeclareDocumentGeneration,
+  probe: boolean,
+): Outcome | null {
   const target = patch.target;
   // The record the grant and the confirmation are copied from: the created
   // type's, or (bill) the invoice type's.
@@ -262,12 +280,14 @@ export function declareDocumentGeneration(
   });
 
   // The same binder the compiler runs, over the written release (D11).
-  const after = normalizeApplicationPackage(
-    work,
-  ) as VersionedNormalizedApplicationPackage;
+  const after = probe
+    ? (work as unknown as VersionedNormalizedApplicationPackage)
+    : (normalizeApplicationPackage(
+        work,
+      ) as VersionedNormalizedApplicationPackage);
   const problem = documentGenerationProblem(after, declaration);
   if (problem) return invalid(problem);
-  for (const key of Object.keys(work)) authored[key] = work[key];
+  if (!probe) for (const key of Object.keys(work)) authored[key] = work[key];
   return null;
 }
 

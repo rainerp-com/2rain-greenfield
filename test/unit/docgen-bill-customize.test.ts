@@ -19,7 +19,10 @@ import {
   DOCGEN_CAPABILITY,
   type DocumentGenerationBillTarget,
 } from '../../packages/canonical-model/src/document-generation.js';
-import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  canonicalize,
+  normalizeApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { billKeyPrefix } from '../../packages/postgres-provider/src/docgen-bill.js';
 import { compileOpenItems } from '../helpers/open-item-fixture.js';
@@ -423,4 +426,61 @@ test('fix round 1 (D7): a compiled package cannot declare a bill a person does n
     /Bill work order bills money; a person must confirm each press\./u,
     'the shared binder refuses a bill with confirmation none (D7)',
   );
+});
+
+test('a new document and its posting in one change record the compiled target for replay', () => {
+  const source = JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Json;
+  const [posting] = docgenBillPosting();
+  const input = customization.CustomizationPatchSchema.parse({
+    kind: 'changeSet',
+    patches: [...docgenBillTypes().patches, posting],
+  });
+  const provisional = customization.preparePatchForRecording(
+    input,
+    normalizeApplicationPackage(source as never),
+  );
+  const applied = customization.applyCustomizationPatches(source, [
+    provisional,
+  ]);
+  assert.equal(applied.status, 'applied');
+  const normalized = normalizeApplicationPackage(applied.authored as never);
+  assert.doesNotThrow(
+    () => canonicalize(provisional),
+    'A provisional posting contains a non-JSON value',
+  );
+  const pinned = customization.pinCompiledPostings(provisional, normalized);
+  assert.ok(pinned);
+  const recorded = customization.CustomizationPatchSchema.parse(
+    JSON.parse(canonicalize(pinned)),
+  );
+  assert.equal(recorded.kind, 'changeSet');
+  const rule = recorded.patches.find(
+    (m) => m.kind === 'declareOpenItemPosting',
+  );
+  assert.ok(rule?.shape, 'The stored posting lost its target');
+  assert.equal(rule.shape.lineEntityId, b.invoiceLines);
+  assert.equal(rule.shape.direction, 'receivable');
+  assert.equal(rule.shape.side, 'debit');
+  assert.ok(rule.shape.lineRoleFieldId);
+  assert.equal(
+    customization.pinCompiledPostings(provisional, {}),
+    null,
+    'Recording accepted a missing target',
+  );
+  const changed = {
+    ...normalized,
+    openItems: (normalized.openItems ?? []).map((item) =>
+      item.entityId === b.invoice ? { ...item, side: 'credit' } : item,
+    ),
+  };
+  assert.equal(
+    customization.pinCompiledPostings(recorded, changed),
+    null,
+    'Recording silently rebound an existing posting',
+  );
+  const replay = customization.applyCustomizationPatches(source, [recorded]);
+  assert.equal(replay.status, 'applied');
+  assert.deepEqual(replay.authored, applied.authored);
 });

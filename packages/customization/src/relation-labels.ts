@@ -23,6 +23,20 @@ export function relationLabels(
     }
     if (!node || typeof node !== 'object') return;
     const row = node as Row;
+    // The list and related-record panels can fill up before a document's
+    // last customer link. The editor retains all header link labels.
+    if (Array.isArray(row.headerRelations)) {
+      for (const header of row.headerRelations as Row[]) {
+        if (
+          header &&
+          typeof header.fieldId === 'string' &&
+          typeof header.label === 'string' &&
+          ids.has(header.fieldId)
+        ) {
+          found.set(header.fieldId, header.label);
+        }
+      }
+    }
     if (
       typeof row.field === 'string' &&
       typeof row.label === 'string' &&

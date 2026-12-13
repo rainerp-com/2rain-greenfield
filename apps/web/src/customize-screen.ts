@@ -29,6 +29,9 @@ import {
   type RatePlanBindingTargets,
 } from '../../../packages/customization/src/billing-binding-draft.js';
 import {
+  draftLineBilling,
+  lineBillingKey,
+  type LineBillingTarget,
   documentGenerationSentence,
   draftDocumentGeneration,
   type DocumentGenerationTarget,
@@ -68,7 +71,9 @@ import type { PopupOption } from '../../../packages/canonical-model/src/popup-ac
 import type { AddressInstallation } from '../../../packages/runtime/src/address-gateway.js';
 import {
   canonicalizeAndHash,
+  DEFAULT_TIME_TOTAL_SCALE,
   layoutDigest,
+  TIME_TOTAL_OPEN_NOTE,
   type RecordTemplateOffer,
 } from '@north-star/canonical-model';
 import {
@@ -185,10 +190,12 @@ interface CustomizationTargets {
   readonly linkedSteps?: ServiceTargets['linkedSteps'];
   readonly lineStock?: ServiceTargets['lineStock'];
   readonly ratePlanBindings?: ServiceTargets['ratePlanBindings'];
+  readonly lineBilling?: ServiceTargets['lineBilling'];
   readonly documentGenerations?: ServiceTargets['documentGenerations'];
   readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
   readonly workLogs?: ServiceTargets['workLogs'];
   readonly structures?: ServiceTargets['structures'];
+  readonly childLifecycles?: ServiceTargets['childLifecycles'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
   readonly timeClockRules?: ServiceTargets['timeClockRules'];
   readonly journalCostObjectTargets?: NonNullable<
@@ -592,6 +599,15 @@ export async function renderCustomizeScreen(
           'Lines can contain another list',
           structureForm(await loadTargets(), structure),
         );
+      const stageTotal = url.searchParams.get('stageTotal');
+      if (stageTotal) {
+        const offer = stageOffers(await loadTargets()).get(stageTotal);
+        return offer
+          ? page('Total by stage', stageTotalForm(offer))
+          : failure(
+              'This link is no longer available. Choose a linked record with stages.',
+            );
+      }
       const ratio = url.searchParams.get('ratio');
       if (ratio)
         return page(
@@ -762,6 +778,17 @@ export async function renderCustomizeScreen(
         // CUSTOMIZE-FORMS-2: a button that creates one record from another,
         // and a booking role's missing Tasks.
         if (submission.kind === 'declareDocumentGeneration') {
+          if (submission.billMapping !== undefined) {
+            const { member, description } = draftLineBilling(
+              (await loadTargets()).lineBilling ?? [],
+              String(submission.billMapping),
+              String(submission.label ?? ''),
+            );
+            return drafted(
+              await service.draft(member, 'visualBuilder', undefined, actor),
+              `<section class="panel" aria-label="Billing button preview"><p>${escapeHtml(description)}</p><p>Confirmation drafts a separate invoice for this record. Issuing it is a separate action.</p></section>`,
+            );
+          }
           const targets = (await loadTargets()).documentGenerations ?? [];
           const member = draftDocumentGeneration(
             targets,
@@ -894,6 +921,103 @@ export async function renderCustomizeScreen(
                 : { kind: 'changeSet', patches: members },
               'visualBuilder',
             ),
+          );
+        }
+        if (submission.kind === 'addStageTotal') {
+          const offer = stageOffers(await loadTargets()).get(
+            submission.relationId ?? '',
+          );
+          const label = (submission.label ?? '').trim();
+          const count = submission.measure === 'count';
+          const field = offer?.fields.find(
+            (f) => f.fieldId === submission.measure,
+          );
+          const stages = Object.keys(submission)
+            .filter((key) => key.startsWith('stage:'))
+            .map((key) => key.slice('stage:'.length));
+          if (
+            !offer ||
+            (!count && !field) ||
+            stages.some(
+              (stage) =>
+                !offer.stages.includes(stage) ||
+                submission['stage:' + stage] !== 'on',
+            )
+          )
+            return failure(
+              'The link, stages or field changed. Choose them again.',
+            );
+          if (!label || !stages.length || stages.length > 12)
+            return failure('Name the total and choose 1 to 12 stages.');
+          return drafted(
+            await service.draft(
+              {
+                kind: 'addDerivedValue',
+                schemaVersion: 'v6',
+                entity: offer.parent.entityId,
+                value: {
+                  kind: 'total',
+                  label,
+                  relationId: offer.relationId,
+                  stages,
+                  ...(field
+                    ? { operator: 'sum', aggregandFieldId: field.fieldId }
+                    : { operator: 'count' }),
+                },
+              },
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+            `<section class="panel" aria-label="Total preview"><p>${escapeHtml(
+              `“${label}” on ${offer.parent.label} ${field ? 'adds “' + field.label + '” from' : 'counts'} linked ${offer.child} records only in ${stages.map((stage) => '“' + stage + '”').join(' or ')}.`,
+            )}</p></section>`,
+          );
+        }
+        // TIME-TOTALS-1: "Add a total" of the time clocked on a record type.
+        if (submission.kind === 'addTimeTotal') {
+          const offer = ((await loadTargets()).timeEntries ?? []).find(
+            (t) => t.entityId === submission.entityId && t.declared,
+          );
+          const count = submission.measure === 'entries';
+          const places = Number(submission.scale ?? DEFAULT_TIME_TOTAL_SCALE);
+          const label = String(submission.label ?? '').trim();
+          if (
+            !offer ||
+            (!count && submission.measure !== 'hours') ||
+            !label ||
+            !Number.isInteger(places) ||
+            places < 0 ||
+            places > 4
+          )
+            return page(
+              'Not drafted',
+              `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(
+                offer
+                  ? 'Name the total and keep 0 to 4 decimal places.'
+                  : 'A total of clocked time needs a record type with Time entries.',
+              )}</p>${backLink()}`,
+            );
+          return drafted(
+            await service.draft(
+              {
+                kind: 'addDerivedValue',
+                schemaVersion: 'v6',
+                entity: offer.entityId,
+                value: {
+                  kind: 'total',
+                  label,
+                  source: { kind: 'timeEntries' },
+                  ...(count ? { operator: 'count' } : { scale: places }),
+                },
+              },
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+            `<section class="panel" aria-label="Total preview"><p>${escapeHtml(
+              timeTotalSentence(offer.label, label, count, places),
+            )}</p></section>`,
           );
         }
         if (submission.kind === 'setTimeClockRules') {
@@ -1276,6 +1400,8 @@ function overviewGroups(
         extendRecordTypeForm(targets) +
         laterLinkForm(targets) +
         timeEntriesForm(targets) +
+        stageTotalPicker(targets) +
+        timeTotalForm(targets) +
         workLogForm(targets) +
         guardMoveForms(targets) +
         lineFillForm(targets) +
@@ -1303,6 +1429,7 @@ function overviewGroups(
         mapPlacementForms(targets.layouts ?? []),
         popupPicker(targets.popupActions ?? []),
         documentGenerationForms(targets.documentGenerations ?? []),
+        lineBillingForm(targets.lineBilling ?? []),
         bookingSlotTasksForms(targets.bookingSlotTasks ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
         metricPicker(targets),
@@ -1487,7 +1614,7 @@ function recordTypeDetails(
     const n = index + 1;
     return `<div><label>Action ${n} name <input name="transition_${n}_label"></label><label>From <input name="transition_${n}_from"></label><label>To <input name="transition_${n}_to"></label></div>`;
   }).join('');
-  return `<details><summary>Line table</summary><label>Table name <input name="lines_label"></label>${fieldRows('line')}</details>${linkTargets?.length ? `<details><summary>Links</summary>${links}</details>` : ''}<details><summary>States and actions</summary><label>Initial state <input name="initial"></label>${states}${actions}</details>`;
+  return `<details><summary>Line table</summary><p class="hint" data-phase-as-record>Lines cannot have their own lines. Work with its own stages, people, hours or materials (phases, visits, tasks) is its own record type: add it with this form and give it a link to its parent (Project), then put its materials here as its line table.</p><label>Table name <input name="lines_label"></label>${linkTargets ? '<label>Price lines from the catalog <input name="priced_quantity" placeholder="Quantity label, e.g. Hours" maxlength="80"></label><p>For a company-owned record, enter a quantity label to add customer and item pickers, currency, pricing date and automatic unit prices. Customer, currency and pricing date stay fixed after saving. Leave blank for ordinary lines.</p>' : ''}${fieldRows('line')}</details>${linkTargets?.length ? `<details><summary>Links</summary>${links}</details>` : ''}<details><summary>States and actions</summary><label>Initial state <input name="initial"></label>${states}${actions}</details>`;
 }
 
 function journalCostObjectForms(targets: CustomizationTargets): string {
@@ -2379,6 +2506,7 @@ export function patchFromForm(
     case 'addRecordType':
     case 'extendRecordType': {
       const label = (form.label ?? '').trim();
+      const quantityLabel = (form.priced_quantity ?? '').trim();
       const header =
         form.kind === 'addRecordType'
           ? {
@@ -2427,9 +2555,22 @@ export function patchFromForm(
       const tableLabel = value('lines_label');
       const initial = value('initial');
       const patches = [
-        ...(header ? [header] : []),
+        ...(header
+          ? [
+              quantityLabel
+                ? {
+                    ...header,
+                    pricedLines: {
+                      label: tableLabel,
+                      quantityLabel,
+                      fields: lines,
+                    },
+                  }
+                : header,
+            ]
+          : []),
         ...links,
-        ...(tableLabel || lines.length
+        ...(!(header && quantityLabel) && (tableLabel || lines.length)
           ? [{ kind: 'addLineTable', entity, label: tableLabel, fields: lines }]
           : []),
         ...(initial || states.length || transitions.length
@@ -3812,6 +3953,121 @@ function timeEntriesForm(targets: CustomizationTargets): string {
   return `<form method="post"><fieldset class="panel"><legend>Time entries</legend><p>Let people clock in and out on a record type you built: who worked, from when to when, and hours.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addTimeEntries"><label>Record type <select name="entityId">${open.map((t) => `<option value="${escapeHtml(t.entityId)}">${escapeHtml(t.label)}</option>`).join('')}</select></label><button>Add Time entries</button></fieldset></form>`;
 }
 
+interface StageOffer {
+  readonly relationId: string;
+  readonly child: string;
+  readonly parent: { readonly entityId: string; readonly label: string };
+  readonly link: string;
+  readonly stages: readonly string[];
+  readonly fields: readonly { fieldId: string; label: string }[];
+}
+
+// Current record lists provide direct, named links and their selectable
+// fields. Rebuild the same offers at submission, including the stages.
+function stageOffers(targets: CustomizationTargets): Map<string, StageOffer> {
+  const records = new Map(
+    targets.recordTypes
+      .filter((r) => r.tenantAuthored)
+      .map((r) => [r.entityId, r]),
+  );
+  const offers = new Map<string, StageOffer>();
+  for (const report of targets.reports ?? []) {
+    if (report.grain !== 'record') continue;
+    const child = records.get(report.sourceV2.entityId);
+    const stages = targets.childLifecycles?.find(
+      (l) => l.entityId === child?.entityId,
+    )?.stages;
+    if (!child || !stages?.length) continue;
+    const fields = report.fields.flatMap(({ operand, label }) =>
+      operand.type === 'decimal' && operand.presence === 'required'
+        ? [{ fieldId: operand.fieldId, label }]
+        : [],
+    );
+    for (const { link, label } of report.links) {
+      const relationId = link.via[0];
+      const parent = records.get(link.entityId);
+      if (
+        !parent ||
+        !relationId ||
+        link.via.length !== 1 ||
+        offers.has(relationId)
+      )
+        continue;
+      offers.set(relationId, {
+        relationId,
+        child: child.label,
+        parent,
+        link: label,
+        stages,
+        fields,
+      });
+    }
+  }
+  return offers;
+}
+
+function stageTotalPicker(targets: CustomizationTargets): string {
+  const options = [...stageOffers(targets).values()]
+    .map(
+      ({ relationId, child, parent, link }) =>
+        `<option value="${escapeHtml(relationId)}">${escapeHtml(child + ' → ' + parent.label + (link === parent.label ? '' : ' via ' + link))}</option>`,
+    )
+    .join('');
+  if (!options) return '';
+  return `<form method="get" data-customize-form="stageTotalPicker"><fieldset class="panel"><legend>Total by stage</legend>
+    <p>Count linked records or add up a field for selected stages.</p>
+    <input type="hidden" name="customize" value="">
+    <label>Linked records <select name="stageTotal" required>${options}</select></label>
+    <p><button class="primary-action">Set up total</button></p></fieldset></form>`;
+}
+
+function stageTotalForm(offer: StageOffer): string {
+  const options = offer.fields
+    .map(
+      ({ fieldId, label }) =>
+        `<option value="${escapeHtml(fieldId)}">Sum of ${escapeHtml(label)}</option>`,
+    )
+    .join('');
+  const boxes = offer.stages
+    .map(
+      (stage) =>
+        `<label><input type="checkbox" name="stage:${escapeHtml(stage)}"> ${escapeHtml(stage)}</label>`,
+    )
+    .join('');
+  return `${pageHeading('Total by stage')}<form method="post" data-customize-form="addStageTotal"><fieldset class="panel">
+    <legend>New total on ${escapeHtml(offer.parent.label)}</legend>
+    <input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addStageTotal">
+    <input type="hidden" name="relationId" value="${escapeHtml(offer.relationId)}">
+    <p>Include ${escapeHtml(offer.child)} records linked through ${escapeHtml(offer.link)}.</p>
+    <label>Name <input name="label" maxlength="80" required></label>
+    <label>Measure <select name="measure"><option value="count">Number of records</option>${options}</select></label>
+    <fieldset><legend>Only records in these stages</legend><p class="hint">Choose 1 to 12 stages.</p>${boxes}</fieldset>
+    <p><button class="primary-action">Draft this total</button></p></fieldset></form>${backLink()}`;
+}
+
+/**
+ * TIME-TOTALS-1 (FAB-GAPS-3 F4): "Add a total" of the time clocked on a
+ * record type that has Time entries: hours (or a count of entries), shown on
+ * the record and addable by a parent's total.
+ */
+function timeTotalForm(targets: CustomizationTargets): string {
+  const offers = (targets.timeEntries ?? []).filter((t) => t.declared);
+  if (!offers.length) return '';
+  return `<form method="post" data-customize-form="addTimeTotal"><fieldset class="panel"><legend>Add a total</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addTimeTotal"><label>Of what <select name="entityId">${offers.map((t) => `<option value="${escapeHtml(t.entityId)}">Time clocked on this ${escapeHtml(t.label)}</option>`).join('')}</select></label><label>Name <input name="label" maxlength="80" required value="Actual hours"></label><label>Show <select name="measure"><option value="hours" selected>Hours</option><option value="entries">Number of entries</option></select></label><label>Decimal places (hours) <input name="scale" type="number" min="0" max="4" value="${String(DEFAULT_TIME_TOTAL_SCALE)}"></label><p class="hint">${escapeHtml(TIME_TOTAL_OPEN_NOTE)} People who cannot see a record's time see Hidden.</p><button class="primary-action">Draft this total</button></fieldset></form>`;
+}
+
+/** TIME-TOTALS-1: the preview sentence of a total of clocked time. */
+export function timeTotalSentence(
+  type: string,
+  label: string,
+  count: boolean,
+  places: number,
+): string {
+  return count
+    ? `“${label}” on ${type} counts the time entries clocked on it that have ended. ${TIME_TOTAL_OPEN_NOTE}`
+    : `“${label}” on ${type} adds the hours clocked on it, from the entries that have ended, rounded once to ${String(places)} decimal places. ${TIME_TOTAL_OPEN_NOTE}`;
+}
+
 /** TIME-CLOCK §5.4: Settings → Time rules (slice 1 offers one job at a time). */
 function timeRulesForm(targets: CustomizationTargets): string {
   if (!targets.timeEntries?.length) return '';
@@ -3877,6 +4133,11 @@ export function lineFillEditor(offer: LineFillOffer): string {
     )
     .join(' ');
   return `<form method="post"><fieldset class="panel"><legend>${escapeHtml(`${offer.recordLabel}: fill lines from its ${offer.sourceLabel}`)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareLineFill"><input type="hidden" name="offer" value="${escapeHtml(offer.key)}"><label>How many to make <select name="quantity">${options(offer.quantities)}</select></label><label>How many one ${escapeHtml(offer.sourceLabel)} makes <select name="batch"><option value="">One</option>${options(offer.batches)}</select></label>${pairs}<label>When the ${escapeHtml(offer.recordLabel)} already has lines <select name="mode"><option value="emptyOnly" selected>Fill only a ${escapeHtml(offer.recordLabel)} with no filled lines</option><option value="append">Add after its lines (the same ${escapeHtml(offer.sourceLabel)} once until it changes)</option></select></label><label>Rounding <select name="round"><option value="halfUp" selected>To the nearest (half up)</option><option value="up">Up, to whole units</option></select></label><p>Offer the button while the ${escapeHtml(offer.recordLabel)} is</p>${states}<button class="primary-action">Review fill</button></fieldset></form>${backLink()}`;
+}
+
+function lineBillingForm(targets: readonly LineBillingTarget[]): string {
+  if (!targets.length) return '';
+  return `<form method="post"><fieldset class="panel"><legend>Bill lines on an invoice</legend><p>Add a button to a record you built. After confirmation, it drafts the line amounts for that customer in the record’s currency, earned on the day you press it. This creates a separate draft for this record. It does not issue an invoice or add to another record’s draft.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><label>Record, invoice, amount, customer and currency <select name="billMapping" required><option value="">Choose a billing rule</option>${options(targets.map((t) => [lineBillingKey(t), t.description] as const))}</select></label><label>Button name <input required name="label" maxlength="60" placeholder="Bill lines"></label><button type="submit">Preview change</button></fieldset></form>`;
 }
 
 /** BOM-1: the member and its preview from the answers, or a sentence. */

@@ -19,6 +19,11 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
+import {
+  renderCustomizeScreen,
+  type CustomizeScreenService,
+} from '../../apps/web/src/customize-screen.js';
+import { escapeHtml } from '../../apps/web/src/html.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -39,6 +44,9 @@ import {
   draftLinkedStep,
   draftRatePlanBinding,
   draftDocumentGeneration,
+  draftLineBilling,
+  renderReleaseDiff,
+  lineBillingKey,
   draftBookingSet,
   draftBookingSlot,
   draftBookingStates,
@@ -147,7 +155,8 @@ const listedBinding = (a: Authored, typed: Record<string, unknown>) => {
   const choice: Record<string, unknown> = { ...typed };
   delete choice.schemaVersion;
   const drafted = draftRatePlanBinding(
-    customizationTargets(a as never).ratePlanBindings!,
+    customizationTargets(normalizeApplicationPackage(a) as never)
+      .ratePlanBindings!,
     choice,
   );
   assert.equal(JSON.stringify(drafted), JSON.stringify(typed));
@@ -157,7 +166,8 @@ const listedBinding = (a: Authored, typed: Record<string, unknown>) => {
 const listedGeneration = (a: Authored, typed: Record<string, unknown>) => {
   const target = typed.target as Record<string, unknown>;
   const drafted = draftDocumentGeneration(
-    customizationTargets(a as never).documentGenerations ?? [],
+    customizationTargets(normalizeApplicationPackage(a) as never)
+      .documentGenerations ?? [],
     {
       kind: 'declareDocumentGeneration',
       label: typed.label,
@@ -462,8 +472,12 @@ const STEPS: readonly Step[] = [
   // ---- 8. Return inspection and repair ------------------------------------
   { id: 'S35 return inspection and repair order record types', kind: 'addRecordType + addLink + addLineTable', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'changeSet', patches: [
-      record('Return inspection', [{ label: 'Damage found', type: 'yesNo' }, { label: 'Notes', type: 'longText' }]),
+      record('Return inspection', [{ label: 'Currency', type: 'currency', required: true }, { label: 'Damage found', type: 'yesNo' }, { label: 'Notes', type: 'longText' }]),
       { kind: 'addLink', entity: ent('return_inspection'), label: 'Rental order', target: ent('rental_order'), required: true },
+      // Links are chosen at creation. A raised repair must already know who
+      // to bill and where the parts come from. No link edits after creation.
+      { kind: 'addLink', entity: ent('return_inspection'), label: 'Customer', target: PARTY, required: true },
+      { kind: 'addLink', entity: ent('return_inspection'), label: 'Take from', target: `${NS}:entity.location`, required: false },
       // X5-DOCGEN slice 2: the repair order keeps its customer and currency, so its lines can be billed (S36b).
       record('Repair order', [{ label: 'Currency', type: 'currency' }]),
       { kind: 'addLink', entity: ent('repair_order'), label: 'Rental order', target: ent('rental_order'), required: false },
@@ -480,10 +494,16 @@ const STEPS: readonly Step[] = [
   { id: 'S36 inspection raises a repair order (create-from / document generation, X5)', kind: 'declareDocumentGeneration', drafter: true, expect: 'accepted', text: '',
     build: (a) => listedGeneration(a, { kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise repair order', source: ent('return_inspection'),
       target: { kind: 'create', entity: ent('repair_order'), backLink: rel('repair_order_return_inspection'),
-        header: [{ from: fld('return_inspection_name'), to: fld('repair_order_name') }, { from: rel('return_inspection_rental_order'), to: rel('repair_order_rental_order') }] } }) },
+        header: [
+            { from: fld('return_inspection_name'), to: fld('repair_order_name') },
+            { from: fld('return_inspection_currency'), to: fld('repair_order_currency') },
+            { from: rel('return_inspection_rental_order'), to: rel('repair_order_rental_order') },
+            { from: rel('return_inspection_customer'), to: rel('repair_order_customer') },
+            { from: rel('return_inspection_take_from'), to: rel('repair_order_take_from') },
+          ] } }) },
   // X5-DOCGEN slice 2 flips S36b: the repair order's lines are billed onto its own invoice draft (gathering is slice 3).
   // The drafter offers create only: billing onto an invoice is not listed (CUSTOMIZE-FORMS-2).
-  { id: 'S36b repair lines billed onto the open invoice (X5 bill, slice 2)', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'accepted', text: '',
+  { id: 'S36b repair lines billed onto a separate invoice draft (X5 bill, slice 2)', kind: 'declareDocumentGeneration', drafter: false, registered: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Bill repair lines', source: ent('repair_order'),
       target: { kind: 'bill', document: ent('invoice'), counterparty: rel('repair_order_customer'), currency: { fieldId: fld('repair_order_currency') },
         lines: { kind: 'relation', relation: rel('repair_order_lines_parent'), amount: fld('repair_order_lines_amount') }, earned: { kind: 'pressDay' } } }) },
@@ -560,7 +580,7 @@ test('the rental + repair walkthrough, built step by step through Customize', as
   /** Accepted probes not applied to the tenant, by step ID prefix. */
   const probes = new Map<string, CustomizationPatch>();
   for (const step of STEPS) {
-    await t.test(step.id, () => {
+    await t.test(step.id, async () => {
       const result = run(step, authored, chain);
       assert.equal(
         result.outcome,
@@ -578,6 +598,83 @@ test('the rental + repair walkthrough, built step by step through Customize', as
         step.registered ?? step.drafter,
         `${step.id}: drafter coverage of ${kind || 'a missing kind'} changed`,
       );
+      if (step.id.startsWith('S36b ')) {
+        const targets = customizationTargets(
+          normalizeApplicationPackage(authored) as never,
+        );
+        assert.deepEqual(
+          targets.lineBilling,
+          customizationTargets(authored as never).lineBilling,
+          'Live billing catalog differs from authored choices',
+        );
+        const mapping = targets.lineBilling?.find(
+          (t) =>
+            t.source === ent('repair_order') &&
+            t.document === ent('invoice') &&
+            t.customer === rel('repair_order_customer') &&
+            t.amount === fld('repair_order_lines_amount'),
+        );
+        assert.ok(mapping, 'Repair amount was not offered for billing');
+        const drafted: unknown[] = [];
+        const service = {
+          targets: () => Promise.resolve(targets),
+          status: () =>
+            Promise.resolve({
+              activeChain: [],
+              activeFence: 1,
+              upgrades: [],
+              upgradeRefusal: null,
+              activeReleaseId: 'r',
+              patches: [],
+              rollbackAvailable: false,
+            }),
+          draft: (input: unknown) => {
+            drafted.push(input);
+            return Promise.resolve({
+              status: 'drafted',
+              canonicalDiffDigest: 'c'.repeat(64),
+              patchId: '11111111-1111-4111-8111-111111111111',
+              releaseId: 'r',
+              releaseRoot: 'b'.repeat(64),
+              renderedDigest: 'd'.repeat(64),
+              renderedDiff: 'drafted',
+              revisionId: 'v',
+              reused: false,
+            });
+          },
+        } as unknown as CustomizeScreenService;
+        const url = 'http://local/?customize';
+        const overview = await renderCustomizeScreen(service, url, null);
+        assert.match(
+          overview.html,
+          /Bill lines on an invoice/u,
+          'Missing owner billing form',
+        );
+        const billMapping = lineBillingKey(mapping);
+        assert.ok(
+          overview.html.includes(escapeHtml(billMapping)),
+          'Unselectable billing rule',
+        );
+        const submit = (key: string) =>
+          renderCustomizeScreen(service, url, {
+            action: 'draft',
+            kind: 'declareDocumentGeneration',
+            billMapping: key,
+            label: 'Bill repair lines',
+          });
+        await submit(
+          lineBillingKey({ ...mapping, amount: fld('repair_order_lines_qty') }),
+        );
+        assert.equal(drafted.length, 0, 'Accepted an unlisted billing amount');
+        const page = await submit(billMapping);
+        assert.equal(page.statusCode, 200, page.html.slice(-300));
+        assert.match(page.html, /separate invoice for this record/u);
+        assert.deepEqual(
+          drafted,
+          [result.patch],
+          'Owner form must draft the exact compiled invoice rule',
+        );
+      }
       if (result.outcome === 'accepted' && step.keep !== false) {
         authored = result.next!;
         chain.push(result.patch!);
@@ -656,7 +753,13 @@ test('the rental + repair walkthrough, built step by step through Customize', as
         compileInSandbox({
           acknowledgement,
           base,
-          chain: [...chain, probes.get(probe)!],
+          // Exercise return and invoice drafting on one release, alongside
+          // the inspection, repair order and confirmed parts withdrawal.
+          chain: [
+            ...chain,
+            ...(probe === 'S22' ? [probes.get('S42')!] : []),
+            probes.get(probe)!,
+          ],
           tip: serializeRelease(tip),
         });
       const quote = await compile('S18');
@@ -718,4 +821,160 @@ test('the rental + repair walkthrough, built step by step through Customize', as
       assert.deepEqual(step, steps.at(-1));
     },
   );
+});
+
+test('invoice picker and approval distinguish customer links beyond the list columns', () => {
+  const labels = [
+    'Agent',
+    'Insurer',
+    'Receiver',
+    'Supervisor',
+    'Bill to',
+    'Ship to',
+  ];
+  const setup = STEPS.filter((s) => /^S(19|20|21) /u.test(s.id)).map((s) =>
+    CustomizationPatchSchema.parse(s.build(base, [])),
+  );
+  const input = CustomizationPatchSchema.parse({
+    kind: 'changeSet',
+    patches: [
+      record('Repair', [
+        { label: 'Currency', type: 'currency' },
+        ...Array.from({ length: 14 }, (_, i) => ({
+          label: 'Note ' + String(i + 1),
+          type: 'text',
+        })),
+      ]),
+      {
+        kind: 'addLineTable',
+        entity: ent('repair'),
+        label: 'Lines',
+        fields: [
+          { label: 'Part', type: 'text' },
+          { label: 'Amount', ...money },
+        ],
+      },
+      ...labels.map((label) => ({
+        kind: 'addLink',
+        entity: ent('repair'),
+        label,
+        target: PARTY,
+        required: false,
+      })),
+    ],
+  });
+  const ready = applyCustomizationPatches(base, [...setup, input]);
+  assert.equal(ready.status, 'applied');
+  const from = normalizeApplicationPackage(ready.authored);
+  const targets = customizationTargets(from as never).lineBilling ?? [];
+  const colliding = JSON.parse(
+    JSON.stringify(from).replaceAll('"Ship to"', '"Bill to"'),
+  ) as never;
+  const remaining = customizationTargets(colliding).lineBilling ?? [];
+  assert.ok(
+    remaining.some((t) => t.customer === rel('repair_agent')),
+    'Unrelated customer choice was hidden',
+  );
+  assert.ok(
+    !remaining.some((t) =>
+      [rel('repair_bill_to'), rel('repair_ship_to')].includes(t.customer),
+    ),
+    'Indistinguishable customers were listed',
+  );
+  for (const label of ['Bill to', 'Ship to']) {
+    const id = rel('repair_' + label.toLowerCase().replace(' ', '_'));
+    const choice = targets.find((t) => t.customer === id);
+    assert.ok(choice, 'Missing customer option ' + label);
+    assert.ok(
+      choice.description.includes(label),
+      'Billing picker lost the customer link label',
+    );
+    const { member } = draftLineBilling(
+      targets,
+      lineBillingKey(choice),
+      'Bill repair',
+    );
+    const applied = applyCustomizationPatches(base, [...setup, input, member]);
+    assert.equal(applied.status, 'applied');
+    const review = renderReleaseDiff({
+      diff: { changes: [] } as never,
+      from: from as never,
+      to: normalizeApplicationPackage(applied.authored) as never,
+      storage: [],
+    }).text;
+    assert.ok(
+      review.includes('for its “' + label + '”'),
+      'Billing approval lost the customer link label',
+    );
+  }
+});
+
+test('one billing picker handles project milestones and freight charges in the same workspace', () => {
+  const setup = STEPS.filter((s) => /^S(19|20|21) /u.test(s.id)).map((s) =>
+    CustomizationPatchSchema.parse(
+      JSON.parse(
+        JSON.stringify(s.build(base, []))
+          .replaceAll('custom_invoice', 'custom_fee_note')
+          .replaceAll('"Invoice"', '"Fee note"'),
+      ),
+    ),
+  );
+  const sources = [
+    ['Project', 'Milestones', 'Client', 'Fee'],
+    ['Consignment', 'Charges', 'Shipper', 'Freight'],
+  ] as const;
+  const declarations = sources.map(([label, lines, customer, amount]) =>
+    CustomizationPatchSchema.parse({
+      kind: 'changeSet',
+      patches: [
+        record(label, [{ label: 'Settlement', type: 'currency' }]),
+        {
+          kind: 'addLink',
+          entity: ent(label.toLowerCase()),
+          label: customer,
+          target: PARTY,
+          required: true,
+        },
+        {
+          kind: 'addLineTable',
+          entity: ent(label.toLowerCase()),
+          label: lines,
+          fields: [
+            { label: 'Description', type: 'text' },
+            {
+              label: amount,
+              type: 'money',
+              currency: { kind: 'stored', fieldLabel: 'Settlement' },
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  const chain = [...setup, ...declarations];
+  for (const [label, lines, customer, amount] of sources) {
+    const ready = applyCustomizationPatches(base, chain);
+    assert.equal(ready.status, 'applied');
+    const targets =
+      customizationTargets(normalizeApplicationPackage(ready.authored) as never)
+        .lineBilling ?? [];
+    const source = label.toLowerCase();
+    const table = source + '_lines';
+    const chosen = targets.find(
+      (t) => t.source === ent(source) && t.document === ent('fee_note'),
+    );
+    assert.ok(chosen, 'Missing billing choice for ' + label);
+    assert.equal(chosen.customer, rel(source + '_' + customer.toLowerCase()));
+    assert.equal(chosen.amount, fld(table + '_' + amount.toLowerCase()));
+    assert.equal(chosen.lines, rel(table + '_parent'));
+    assert.deepEqual(chosen.currency, { fieldId: fld(source + '_settlement') });
+    const { member } = draftLineBilling(
+      targets,
+      lineBillingKey(chosen),
+      'Bill ' + lines,
+    );
+    chain.push(member);
+  }
+  const both = applyCustomizationPatches(base, chain, undefined, true);
+  assert.equal(both.status, 'applied');
 });

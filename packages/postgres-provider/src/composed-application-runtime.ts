@@ -1,3 +1,4 @@
+import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { PostgresRecordImportGateway } from './record-import-jobs.js';
 import type { RecordImportGateway } from '../../runtime/src/record-import.js';
@@ -1193,7 +1194,11 @@ export async function provisionLocalDemoReleaseAuthorization(
     }),
   ];
   const bindings = [
-    ...releasePolicyBindings(normalizedDefinitionBytes, true),
+    // An owner-created priced document declares an override evaluator, never
+    // a grant. Provisioning either demo role must also keep a revocation.
+    ...releasePolicyBindings(normalizedDefinitionBytes, true).filter(
+      ({ permissionId }) => !customCatalogOverride(permissionId),
+    ),
     {
       action: 'author',
       permissionId: 'northstar.runtime:permission.customize_author',

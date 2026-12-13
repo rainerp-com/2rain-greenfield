@@ -82,9 +82,36 @@ import {
   type RiskClass,
 } from './risk.js';
 import { capabilityChildren } from '../../domain/src/app/capability-children.js';
+import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { referenceTargets } from '../../domain/src/app/record-references.js';
 import type { ImmediateEditDeclaration } from '../../canonical-model/src/reversibility.js';
 import { asData, type OperationsAgentToolId } from './tools.js';
+
+// Tenant-defined scalar lookups are release-specific. Only the active
+// compiled catalog can extend the exact-identity requirement.
+const pricingTargets = new WeakMap<object, ReadonlyMap<string, string>>();
+function pinnedReferences(view: RequestRuntimeView) {
+  const prior = pricingTargets.get(view.projections);
+  if (prior) return prior;
+  const targets = new Map(referenceTargets);
+  const catalog = pinnedCatalog(view);
+  for (const op of catalog.operations) {
+    if (!('inputContract' in op)) continue;
+    for (const rule of op.inputContract?.resolvedValues ?? []) {
+      const customer = pricedCustomer(rule, view.projections.surface.payload);
+      if (!customer) continue;
+      const get = catalog.query(customer.getQueryId);
+      if (!get || get.queryType !== 'get')
+        throw new ToolInputError(
+          'A catalog reference cannot be read in this release.',
+        );
+      targets.set(customer.fieldId, get.sourceEntityId);
+      targets.set(rule.referenceFieldId, rule.referenceEntityId);
+    }
+  }
+  pricingTargets.set(view.projections, targets);
+  return targets;
+}
 
 export type AgentRuntime = Pick<
   ComposedApplicationRuntime,
@@ -818,7 +845,7 @@ export class OperationsAgentSession {
         ...step.values,
         ...step.patch,
       })) {
-        const target = referenceTargets.get(key);
+        const target = pinnedReferences(view).get(key);
         if (target || isRecord(value)) refs.push([key, value, target]);
       }
       for (const [name, value, type] of refs) {
@@ -1890,7 +1917,7 @@ export class OperationsAgentSession {
               )
               .map(({ fieldId, fieldKind }) => [
                 fieldId,
-                referenceTargets.has(fieldId) ? 'reference' : fieldKind,
+                pinnedReferences(view).has(fieldId) ? 'reference' : fieldKind,
               ]),
           ),
           ...(step.issue
@@ -2065,7 +2092,7 @@ export class OperationsAgentSession {
           `${where} ${fieldId}`,
         );
         if (
-          referenceTargets.has(fieldId) &&
+          pinnedReferences(view).has(fieldId) &&
           typeof raw === 'string' &&
           uuidPattern.test(raw)
         )

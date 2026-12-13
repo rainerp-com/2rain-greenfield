@@ -48,6 +48,7 @@ import { declareLifecycle, extendLifecycle } from './apply/lifecycle.js';
 import { requireApproval } from './apply/approval.js';
 import { addLinkedStep } from './apply/linked-step.js';
 import { addLineTable } from './apply/line-table.js';
+import { addPricedRecord } from './apply/priced-record.js';
 import {
   addLink,
   checkCreateTimeLinks,
@@ -339,7 +340,9 @@ export function applyOne(
     case 'declareDocumentGeneration':
       return declareDocumentGeneration(authored, patch);
     case 'addRecordType':
-      return addRecordType(authored, patch);
+      return patch.pricedLines
+        ? addPricedRecord(authored, patch, patch.pricedLines)
+        : addRecordType(authored, patch);
     case 'addField':
       return addField(authored, patch, previous);
     case 'addChoice':

@@ -5,8 +5,24 @@ import {
   customPermissionBindings,
   CustomizationPatchSchema,
 } from '../../packages/customization/src/index.js';
+import { patchFromForm } from '../../apps/web/src/customize-screen.js';
 import { bindCatalogPricing } from '../../packages/domain/src/catalog/price-source.js';
 import { NS, type Authored } from './line-totals-fixture.js';
+
+export function pricedVisitPatch(label = 'Site visit') {
+  return CustomizationPatchSchema.parse(
+    patchFromForm({
+      action: 'draft',
+      kind: 'addRecordType',
+      label,
+      companyOwnership: 'entityOwned',
+      field_1_label: 'Name',
+      lines_label: 'Jobs',
+      priced_quantity: 'Hours',
+      line_1_label: 'Notes',
+    }),
+  );
+}
 
 const local = 'custom_service_visit';
 const id = (kind: string, suffix = '') => `${NS}:${kind}.${local}${suffix}`;

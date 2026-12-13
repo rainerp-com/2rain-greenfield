@@ -1,3 +1,4 @@
+import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
 import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
@@ -1656,6 +1657,10 @@ class SemanticVerificationExecutor {
   readonly #arrangedLegalEntityIds = new Set<string>();
   readonly #createdRecords: VerificationRecord[] = [];
   readonly #resolverHeaderValues = new Map<string, string>();
+  readonly #pricedCustomers = new Map<
+    string,
+    NonNullable<ReturnType<typeof pricedCustomer>>
+  >();
   readonly #excludedFieldsByEntity = new Map<string, Set<string>>();
   readonly #operations: readonly VerificationOperationContract[];
   readonly #queries: readonly VerificationQueryContract[];
@@ -1714,6 +1719,8 @@ class SemanticVerificationExecutor {
     // headers arranged separately by archive-restriction and relation probes.
     for (const operation of this.#operations) {
       for (const rule of operation.inputContract?.resolvedValues ?? []) {
+        const customer = pricedCustomer(rule, view.projections.surface.payload);
+        if (customer) this.#pricedCustomers.set(customer.fieldId, customer);
         this.#resolverHeaderValues.set(
           rule.sourceByHeader.headerFieldId,
           rule.sourceByHeader.cases[0]!.value,
@@ -3324,6 +3331,40 @@ class SemanticVerificationExecutor {
                 )),
         ]),
     );
+    // Exercise the same enforced customer role as production. Create both
+    // records through their normal operations before arranging the header.
+    for (const [fieldId, customer] of this.#pricedCustomers) {
+      if (
+        !Object.hasOwn(values, fieldId) ||
+        Object.hasOwn(inputOverrides, fieldId)
+      )
+        continue;
+      const relation = this.#relations.find(
+        (r) => r.relationId === customer.role.relationId,
+      );
+      if (!relation)
+        throw failure(
+          'VERIFICATION_RESOLVED_VALUE_SOURCE_MISSING',
+          'The catalog customer role is unavailable.',
+        );
+      const party = await this.#create(
+        relation.targetEntityId,
+        arrangementPathToken(token, fieldId),
+        {},
+        {},
+        nextArrangementPath,
+      );
+      await this.#create(
+        relation.sourceEntityId,
+        arrangementPathToken(token, relation.relationId),
+        Object.fromEntries(
+          customer.role.filters.map((f) => [f.fieldId, f.value]),
+        ),
+        { [relation.relationId]: party.recordId },
+        nextArrangementPath,
+      );
+      values[fieldId] = party.recordId;
+    }
     const fieldOriginRelations = this.#relations.filter(
       (relation) =>
         relation.sourceEntityId === entityId &&

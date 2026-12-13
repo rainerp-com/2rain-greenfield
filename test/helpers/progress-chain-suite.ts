@@ -46,8 +46,8 @@ async function openSuite(
   label: string,
   pool: Pool,
   c: EphemeralPostgres['connection'],
+  authored = progressChainFixture(names),
 ) {
-  const authored = progressChainFixture(names);
   const databaseUrl = `postgresql://${c.user}@${c.host}:${c.port}/${c.database}`;
   const initial = rentalApplication(
     authored,
@@ -180,9 +180,10 @@ async function openSuite(
   const manager = {
     headers: { cookie: 'northstar-demo-actor=manager' },
   };
-  const staged = async (measure: string, recordId: string) => {
-    const key = sourceType + '_' + measure + '_remaining';
-    const result = await runtime.entry.run(manager, (view) =>
+  const staged = (measure: string, recordId: string) =>
+    remaining(sourceType + '_' + measure + '_remaining', recordId);
+  const readRemaining = (key: string, recordId: string) =>
+    runtime.entry.run(manager, (view) =>
       runtime.queryGateway.invoke(view, {
         schemaVersion: 'northstar.semantic-query-request/v1',
         queryId: id('query', key),
@@ -192,6 +193,8 @@ async function openSuite(
         },
       }),
     );
+  const remaining = async (key: string, recordId: string) => {
+    const result = await readRemaining(key, recordId);
     assert.equal(result.outcome, 'exact', JSON.stringify(result));
     const { cap, consumed, remaining } = result.records[0]!.values[
       field(key)
@@ -296,6 +299,8 @@ async function openSuite(
     refusedPost,
     nets,
     staged,
+    remaining,
+    readRemaining,
     pin,
     pinOf,
     sqlRead,
@@ -323,11 +328,19 @@ export async function inChain(
   t: TestContext,
   names: ChainNames,
   body: (suite: ChainSuite) => Promise<void>,
+  authored?: ReturnType<typeof progressChainFixture>,
 ) {
   await withEphemeralPostgres(
     'progress-chain',
     async ({ connection: c, pool }) => {
-      const suite = await openSuite(t, names, chainLabel(names), pool, c);
+      const suite = await openSuite(
+        t,
+        names,
+        chainLabel(names),
+        pool,
+        c,
+        authored,
+      );
       try {
         await body(suite);
       } finally {
