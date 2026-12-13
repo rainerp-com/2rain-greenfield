@@ -83,6 +83,13 @@ export const RENDERED_DIFF_VERSION =
 type Json = Record<string, unknown>;
 
 export interface DiffDefinition extends LayoutDefinition {
+  readonly resolvedValues?:
+    | readonly {
+        readonly entityId: string;
+        readonly selectionPolicy?:
+          { readonly overridePermissionId: string } | undefined;
+      }[]
+    | undefined;
   readonly customerLinks?: readonly CustomerLinkDefinition[] | undefined;
   readonly documentTemplatePointers?:
     readonly DocumentTemplatePointer[] | undefined;
@@ -175,6 +182,8 @@ export interface DiffDefinition extends LayoutDefinition {
   readonly stateMachines?: readonly Json[];
   /** BOM-1: fills of a record's lines from a linked record (declareLineFill). */
   readonly lineFills?: readonly Json[];
+  readonly progressLinks?: readonly Json[];
+  readonly progressMeasures?: readonly Json[];
   /** Staff roles: the preview names who can use generated actions. */
   readonly staffRoles?:
     | readonly {
@@ -545,6 +554,67 @@ export function renderReleaseDiff(input: {
       definition.fields.find((field) => field.fieldId === fieldId)?.label ??
         fieldId,
     );
+  // Describe the compiled quantities and dependencies, never the draft.
+  // An owner label can itself contain “ plus ” or “ minus ”. Double the
+  // delimiters so one name cannot read as several contributing records.
+  const quoteProgress = (label: string) =>
+    '“' + label.replace(/[“”]/gu, '$&$&') + '”';
+  const progressLinks = to.progressLinks ?? [];
+  const progressLabel = progressLinks.length ? relationLabels(to) : String;
+  const transitionLabel = (id: unknown) =>
+    String(
+      to.stateMachines
+        ?.flatMap((machine) => (machine.transitions ?? []) as Json[])
+        .find((t) => t.transitionId === id)?.label ?? id,
+    );
+  for (const link of progressLinks) {
+    if (from.progressLinks?.some((l) => l.id === link.id)) continue;
+    const measure = to.progressMeasures?.find((m) => m.id === link.measureId);
+    if (!measure) continue;
+    const source = to.relations?.find(
+      (r) => r.relationId === measure.sourceParentRelation,
+    );
+    const sourceName = entityLabel(
+      to,
+      String((source?.targetEntity as Json).targetId),
+    );
+    const cap = measure.cap as Json;
+    const contributor = (ids: unknown[]) =>
+      ids
+        .map((id) =>
+          entityLabel(
+            to,
+            String(progressLinks.find((l) => l.id === id)?.targetHeaderType),
+          ),
+        )
+        .map(quoteProgress)
+        .join(' plus ');
+    const amount =
+      cap.kind === 'storedField'
+        ? 'the source field ' +
+          quoteProgress(fieldLabel(to, String(cap.fieldId)))
+        : 'the net quantity from ' +
+          contributor(cap.linkIds as unknown[]) +
+          (cap.reduceLinkIds
+            ? ' minus ' + contributor(cap.reduceLinkIds as unknown[])
+            : '');
+    const rule =
+      link.kind === 'reduce'
+        ? 'reduces the quantity counted by ' +
+          contributor(
+            progressLinks
+              .filter((l) => l.measureId === link.measureId && !l.kind)
+              .map((l) => l.id),
+          )
+        : 'counts against ' + amount;
+    const via = progressLabel(String(link.sourceRelation));
+    const sourceLines = entityLabel(to, String(measure.sourceLineType));
+    const countedLines = entityLabel(to, String(link.targetLineType));
+    const sourceUnit = fieldLabel(to, String(measure.unitField));
+    lines.push(
+      `On ${quoteProgress(entityLabel(to, String(link.targetHeaderType)))}, ${quoteProgress(transitionLabel(link.applyTransition))} ${rule}. Each ${quoteProgress(countedLines)} line uses ${quoteProgress(via)} to choose a ${quoteProgress(sourceName)} line in ${quoteProgress(sourceLines)}. It counts ${quoteProgress(fieldLabel(to, String(link.quantityField)))} when ${quoteProgress(fieldLabel(to, String(link.unitField)))} matches the source ${quoteProgress(sourceUnit)}. ${quoteProgress(transitionLabel(link.undoTransition))} reverses that change. Only the initial state allows edits, archiving or restoring.`,
+    );
+  }
   for (const op of to.operations ?? []) {
     const b = op.documentPosting as Json | undefined;
     const link = b?.costObject as Json | undefined;
@@ -1266,7 +1336,27 @@ export function renderReleaseDiff(input: {
         : ''
     } (${end.inclusive ? 'included' : 'not included'})`;
   };
+  // TIME-TOTALS-1: a total over the time clocked on the record, and a
+  // total that adds such totals (their seconds, rounded once).
+  const clockedTotal = (fieldId: unknown) =>
+    ((to as { rollups?: readonly Json[] }).rollups ?? []).find(
+      (total) =>
+        total.fieldId === fieldId &&
+        (total.source as Json | undefined)?.kind === 'timeEntries',
+    );
   const aggregateLine = (entry: Json): string => {
+    if ((entry.source as Json | undefined)?.kind === 'timeEntries')
+      return entry.operator === 'count'
+        ? 'the count of the time entries clocked on it that have ended (open clocks are not counted); “Hidden” to anyone who cannot see its time'
+        : `the hours clocked on it, from the time entries that have ended (open clocks are not counted), their seconds added and rounded once, half away from zero, to ${String(entry.scale)} decimal places; “Hidden” to anyone who cannot see its time`;
+    const clocked = clockedTotal(entry.aggregandFieldId);
+    if (clocked) {
+      const relation = relationOf(String(entry.relationId));
+      const counted = relation
+        ? entityLabel(to, String((relation.sourceEntity as Json).targetId))
+        : 'linked';
+      return `the sum of “${String(clocked.label)}” over the live ${counted} records that link to it, adding their clocked seconds and rounding once (open clocks are not counted); “Hidden” when any of those records' time is hidden from the reader or belongs to another company`;
+    }
     const relation = relationOf(String(entry.relationId));
     const over =
       relation?.ownership === 'reference'
@@ -1431,6 +1521,16 @@ export function renderReleaseDiff(input: {
       lines.push('  Each record belongs to one company.');
     if (ownership === 'tenantShared')
       lines.push('  Records are shared by all companies in this tenant.');
+    if (
+      parent &&
+      to.resolvedValues?.some(
+        (r) => r.entityId === entityId && r.selectionPolicy,
+      )
+    ) {
+      lines.push(
+        '  Customer, currency and pricing date stay fixed after saving. Customer price lists and item prices determine the unit price for each quantity. This change grants no permission to override a price.',
+      );
+    }
     const stockDraft = lineStockDraftOf(to, entityId);
     if (!parent && stockDraft)
       lines.push(

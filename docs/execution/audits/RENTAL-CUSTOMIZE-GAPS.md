@@ -1,5 +1,50 @@
 # RENTAL-CUSTOMIZE-GAPS · the rental + repair business built only through Customize
 
+## Rental and repair rehearsal · December 12
+
+**The rental and repair workflow ran in a fresh local demo company.** The [setup test](../../../test/unit/rental-customize-discovery.test.ts) supplies reusable Customize declarations over the standard ERP base. The rehearsal grouped 39 changes into six change sets and called the real draft, approval and activation services programmatically. All six went live. Building the entire setup through the signed-in owner interface from an empty workspace remains unverified.
+
+### What ran on December 12
+
+- **Booking and return.** Through the operation gateway, the manager approved the quote and staff recorded acceptance. The demo held and confirmed a unit. Completing the linked delivery handed it over. Check-in returned it. The rental status advanced separately.
+- **Inspection and repair.** The inspection created a repair linked to the same rental and inspection. It copied the selected customer, currency and stock location. Billing the generated repair a second time produced no duplicate invoice or line.
+- **Test charges.** Billing used the agreed dates, independent of the live handover and return timestamps. The first period ended the next day and showed no rental charge due. The completed three-day period at CAD 45 per day yielded a CAD 135 rental invoice draft. The demo created a separate CAD 85 repair draft for the same customer. Neither invoice was issued.
+- **Browser and stock.** Chromium opened the rental, delivery work order, inspection, repair and invoice screens. The draft amounts appeared under Lines while the header totals were blank. A separate browser action on the second repair prepared and confirmed a slip for one seal kit. Its status became Taken and the posted balance read back from the Calgary warehouse fell from 10 to 9.
+
+The rehearsal did not exercise a customer signature, technician clock entries, work log entries or invoice posting. The December 10 findings below describe an earlier build.
+
+### What to demonstrate
+
+Use a disposable demo company with a customer, stocked part, location, technician and invoice posting setup. The signed-in field preview cannot publish these changes. Use the Customize demo path.
+
+| Step | What to show | What to verify |
+|---|---|---|
+| 1. Quote | Choose a unit, customer, rental dates and currency. Quote the rental and collect the customer's decision and signature. | The customer, unit and dates match the contract. |
+| 2. Dispatch | Reserve the equipment and complete its linked delivery work order. | Check the booking has been handed over. The rental order has its own status. |
+| 3. Check in | Run Check in on the work order. On the return inspection choose the rental, customer, currency and stock location (Take from). Record damage. | Check the booking shows a return. Compare customer and currency to the rental before saving. |
+| 4. Repair | Select Raise repair order on the inspection. Verify the copied customer, currency and stock location. Enter a part, quantity, hours and billable amount. | Verify the inspection link, confirm the parts slip and log the technician's work. Hours and quantity alone do not set the price. |
+| 5. Rental charge | Generate charges from the agreed interval and review the rental invoice draft. | Compare the dates and rate. Actual possession is an alternative binding, tested separately. |
+| 6. Repair charge | Confirm Bill repair lines. Review the separate repair invoice draft and repeat the action. | Check the customer, currency and amounts. A repeat must not duplicate a billed line. Posting happens at issue. |
+
+### Configure the record handoff
+
+In **Customize → Pages, buttons and calculations**, set up a button on Return inspection that creates a Repair order. Choose **Return inspection** as the link back. Copy Name, Currency, Rental order, Customer and Take from to their matching destinations. Choose the customer and stock location when entering the inspection. This configuration cannot add those links to an existing repair later. The inspection does not automatically check whether its customer matches the rental.
+
+The same Create from block works with other user-defined records. The billing picker also handles Project milestones and Consignment charges on a Fee note. All example names belong to test configurations.
+
+### Where the repair button comes from
+
+In **Customize → Pages, buttons and calculations → Bill lines on an invoice**, choose **Repair order → Invoice · Lines / Amount · Customer · Currency**. Enter **Bill repair lines**, preview the change and verify the customer link before approval. This form supports stored line amounts in a header currency on a receivable with lines. It omits mappings requiring per-line tax or account selection. It does not combine the rental and repair drafts.
+
+### Evidence and limits
+
+- During the rehearsal, creating an invoice type and its posting rule together failed before activation. Moving the posting rule from the third change set to the fourth let the demo continue without repeating earlier activations. The [separate posting fix](https://github.com/rainerp-com/2rain-greenfield/commit/5d3649c2d88fa0ad108e4c26619578aa8758022a) passed [database and unit tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49037780271) with both in one change.
+- [Five focused suites](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49031436016) passed on the combined candidate before the new billing form. They cover setup, booking to posted rental invoice, creating a record, linked booking steps and taking stock.
+- The billing form was submitted in a Chromium harness at 390 and 1280 pixels. The harness used the real Customize page and a test service. The live rehearsal used the service directly for setup. The signed-in field preview cannot publish this configuration.
+- The setup test also asserts expected refusals. Assigning a technician sign-in belongs to staff identity. A running charge column on the On rent list remains unavailable. The form creates the billing rule, while the AI drafter still offers only create-from for this member.
+
+## Earlier findings
+
 Gap discovery, 2026-12-06, from `origin/main` `ec5e1a62`. Owner ruling: the rental walkthrough must be self-built in Customize, not shipped as a first-party rental definition. **No product code changed.** The record is `test/unit/rental-customize-discovery.test.ts` (51 cases, passes; the next-to-last case compiles every accepted patch in the isolated worker, the last compiles the S18 and S22 binding probes). Each step was run through the real parser (`parseCustomizationPatch`), the real apply path (`applyCustomizationPatches`, with the publish-time link check on) and the real compile. A refused step is asserted with its **exact current text**, so the packet that adds the member flips one assertion in that file and one row here.
 
 Step IDs (S01...) are the test's. "Drafter" = the AI drafter's registry (`packages/customization/src/ai-draft-kinds.ts`, `DRAFTER_KINDS`; two-stage drafter chooses kinds, then drafts them).

@@ -149,6 +149,11 @@ export function moveApprovalProblem(
         (field) => field.entity.targetId === entity,
       );
       const protectedFields = new Set([
+        // Only header pricing can capture the civil day. Transition
+        // arguments survive removal of an approval and bypass that writer.
+        ...(revision.resolvedValues ?? []).flatMap(({ selectionPolicy }) =>
+          selectionPolicy ? [selectionPolicy.frozenDateFieldId] : [],
+        ),
         // Only the measured-entry writer validates the unit and records conversion evidence.
         ...quantityEntriesFor(revision, entity)
           .filter((binding) => binding.entityId === entity)
