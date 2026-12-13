@@ -55,6 +55,24 @@
           "expected": "Missing expected exception: the ownership and reservation edges shared a physical column"
         }
       ]
+    },
+    {
+      "name": "order-sets-table",
+      "claim": "A distinct receipt cannot claim another graph’s physical table.",
+      "file": "packages/postgres-provider/src/goods-receipt.ts",
+      "original": "other !== found &&",
+      "replacement": "false &&",
+      "test": {
+        "files": ["test/unit/purchasing-definition.test.ts"],
+        "namePattern": "inbound: a second receipt cannot use a table from the supplied graph"
+      },
+      "kills": [
+        {
+          "name": "inbound: a second receipt cannot use a table from the supplied graph",
+          "file": "test/unit/purchasing-definition.test.ts",
+          "expected": "Missing expected exception: accepted a table from the supplied graph"
+        }
+      ]
     }
   ]
 }

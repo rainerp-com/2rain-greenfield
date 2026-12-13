@@ -3226,3 +3226,16 @@ test('inbound: one index keeps two complete action sets on their own storage gra
   b.post = a.post;
   assert.equal(resolve(original, second.receipt.entityId)?.binding, second);
 });
+
+test('inbound: a second receipt cannot use a table from the supplied graph', async () => {
+  const target = await governedStorageTarget();
+  const { first, roles } = secondReceiptGraph(target);
+  const second = receiptBinding(target, roles)!;
+  assert.notEqual(second.receipt.entityId, first.receipt.entityId);
+  second.receipt.physicalTableName = first.receipt.physicalTableName;
+  assert.throws(
+    () => receiptBinding(target, roles),
+    /Receiving roles/u,
+    'accepted a table from the supplied graph',
+  );
+});
