@@ -1,3 +1,4 @@
+import type { LineStockBinding } from '../../packages/canonical-model/src/line-stock.js';
 import type { CompiledPopup } from '../../packages/canonical-model/src/popup-actions.js';
 import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import assert from 'node:assert/strict';
@@ -48,6 +49,8 @@ import {
   applyCustomizationPatches,
   draftLayoutRevision,
   draftLinkedDocument,
+  draftLineStock,
+  lineStockTargets,
   matchesLinkedDocument,
   preparePatchForRecording,
   layoutCommand,
@@ -1230,6 +1233,120 @@ test('a linked document uses a required parent link and typed editable lines', (
   );
   assert.equal(count?.fieldType.kind, 'integerFieldType');
   assert.equal(count?.presence, 'optional');
+});
+
+test('a linked document with an Item reference compiles its own stock issue and return', async () => {
+  const header = 'northstar.app:entity.custom_request';
+  const line = 'northstar.app:entity.custom_request_lines';
+  const location = 'northstar.app:entity.location';
+  const document = patch(
+    draftLinkedDocument(authored, location, 'Request', 'number', {
+      linesLabel: 'Entries',
+      valueLabel: 'Count',
+    }),
+  );
+  assert.ok(document.kind === 'changeSet');
+  const targets = (change: CustomizationPatch) => {
+    const result = applyCustomizationPatches(
+      authored,
+      [change],
+      undefined,
+      true,
+    );
+    assert.equal(
+      result.status,
+      'applied',
+      JSON.stringify(result.status === 'applied' ? null : result),
+    );
+    return lineStockTargets(result.authored).filter(
+      (t) => t.recordType === header,
+    );
+  };
+  assert.deepEqual(
+    targets(document),
+    [],
+    'lines without an Item link must not offer stock actions',
+  );
+  const linked = patch({
+    ...document,
+    patches: [
+      ...document.patches,
+      {
+        kind: 'addLink',
+        entity: line,
+        label: 'Material',
+        target: 'northstar.app:entity.item',
+        required: true,
+      },
+    ],
+  });
+  const offered = targets(linked);
+  assert.equal(offered.length, 1);
+  const choice = {
+    kind: 'declareLineStock',
+    lineTable: 'northstar.app:relation.custom_request_lines_parent',
+    item: 'northstar.app:relation.custom_request_lines_material',
+    quantity: 'northstar.app:field.custom_request_lines_count',
+    location: {
+      on: 'header',
+      link: 'northstar.app:relation.custom_request_location',
+    },
+  };
+  const stock = preparePatchForRecording(
+    patch(draftLineStock(offered, choice)),
+  );
+  assert.ok(stock.kind === 'declareLineStock' && stock.ids);
+  const compiled = await compileInSandbox(sandboxRequest([linked, stock]));
+  assert.ok(
+    compiled.status === 'compiled',
+    JSON.stringify(compiled.status === 'compiled' ? null : compiled).slice(
+      0,
+      2000,
+    ),
+  );
+  const release = parseSerializedRelease(compiled.steps.at(-1)!.release);
+  const { projectionPayload } = await import('../compiler/helpers.js');
+  const { operations } = projectionPayload<{
+    operations: {
+      operationId: string;
+      lineStock?: LineStockBinding;
+      documentPosting?: {
+        bindingVersion: string;
+        effect: string;
+        costing: string;
+        header: { entity: string };
+        issueOperation?: string;
+      };
+    }[];
+  }>(release.compiled, PROJECTION_FAMILY_IDS.operationCatalog);
+  const operation = (id: string) =>
+    operations.find((op) => op.operationId === id);
+  const { ids } = stock;
+  const take = operation(ids.takeOperationId)?.lineStock;
+  assert.ok(take);
+  assert.equal(take.bindingVersion, 'lineStock/v1');
+  assert.equal(take.slip.issueOperation, ids.issueOperationId);
+  assert.equal(take.return.returnOperation, ids.returnOperationId);
+  assert.deepEqual(take.host, {
+    entity: header,
+    lineEntity: line,
+    lines: choice.lineTable,
+    item: choice.item,
+    quantity: choice.quantity,
+    location: { on: 'header', relation: choice.location.link },
+    reopenMoves: [],
+  });
+  const issue = operation(take.slip.issueOperation)?.documentPosting;
+  const restore = operation(take.return.returnOperation)?.documentPosting;
+  assert.equal(issue?.bindingVersion, 'documentStock/v3');
+  assert.equal(issue?.effect, 'issue');
+  assert.equal(issue?.costing, 'quantityOnly');
+  assert.equal(issue?.header.entity, ids.slipEntityId);
+  assert.equal(restore?.bindingVersion, 'documentStock/v3');
+  assert.equal(restore?.effect, 'return');
+  assert.equal(restore?.costing, 'quantityOnly');
+  assert.equal(restore?.header.entity, ids.returnEntityId);
+  assert.equal(restore?.issueOperation, ids.issueOperationId);
 });
 
 test('a linked document binds its chosen required columns after storage lowering', () => {
