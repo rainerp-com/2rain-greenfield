@@ -1150,11 +1150,11 @@ async function publishLinkedDocument(
   );
 
   // The approval publishes definitions. An administrator still has to grant
-  // access to the new records. Give the test owner only the two read/create
-  // pairs explicitly, never enable demo-wide grants on the staff host.
+  // access to the new records. Give the test owner only the read, create and edit
+  // grants explicitly, never enable demo-wide grants on the staff host.
   const permissions = currentPolicyBindingsFromPermissions(model.permissions);
   for (const local of ['custom_work_log', 'custom_work_log_lines']) {
-    for (const action of ['read', 'create']) {
+    for (const action of ['read', 'create', 'update']) {
       const permission = permissions.find(
         (p) =>
           p.permissionId === 'northstar.app:permission.' + local + '_' + action,
@@ -1200,20 +1200,45 @@ async function enterLinkedDocument(f: BrowserStaffFixture, handle: string) {
   const location = input('relation.custom_work_log_location');
   const description = input('field.custom_work_log_lines_description');
   const units = input('field.custom_work_log_lines_units');
+  // The parent is a lookup. Use the rendered search and selection actions
+  // before submitting the form, exactly as the full-page editor does.
+  const key = location.slice('draft:'.length);
+  const search = 'search:' + key;
   assert.ok(
-    opened.html.includes('value="' + f.locationId + '"'),
-    'missing location choice',
+    opened.html.includes('value="' + search + '"'),
+    'location search missing',
   );
   const form = new URLSearchParams({
     _csrf: csrf(handle),
     draftSession: field(opened.html, 'draftSession'),
     draftVersion: field(opened.html, 'draftVersion'),
-    draftAction: 'save',
+    draftAction: search,
+    ['draftSearch:' + key]: 'North depot',
     [title]: 'Inspection log',
-    [location]: f.locationId,
+    [location]: '',
     [description]: 'Checked boxes',
     [units]: '17',
   });
+  const results = await visit(formPath, form);
+  assert.equal(results.status, 200, 'linked record lookup failed');
+  const choice = 'select:' + key + ':' + f.locationId;
+  assert.ok(
+    results.html.includes('value="' + choice + '"'),
+    'missing location choice',
+  );
+  form.set('draftVersion', field(results.html, 'draftVersion'));
+  form.set('draftAction', choice);
+  const chosen = await visit(formPath, form);
+  assert.equal(chosen.status, 200, 'linked record selection failed');
+  assert.equal(
+    field(chosen.html, location),
+    f.locationId,
+    'the editor lost the selected location',
+  );
+  form.set('draftVersion', field(chosen.html, 'draftVersion'));
+  form.set('draftAction', 'save');
+  form.set(location, f.locationId);
+  form.delete('draftSearch:' + key);
   const saved = await visit(formPath, form);
   assert.equal(
     saved.status,
@@ -1237,10 +1262,12 @@ async function enterLinkedDocument(f: BrowserStaffFixture, handle: string) {
       reopened.html.includes('value="' + value + '"'),
       'lost linked record value ' + value,
     );
-  assert.ok(
-    reopened.html.includes('value="' + f.locationId + '" selected'),
+  assert.equal(
+    field(reopened.html, location),
+    f.locationId,
     'saved link missing from editor',
   );
+  assert.match(reopened.html, /North depot/u);
 }
 
 async function publishStaffField(mode: 'uninterrupted' | 'interrupted') {
