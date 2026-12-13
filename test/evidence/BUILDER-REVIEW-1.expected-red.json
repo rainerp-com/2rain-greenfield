@@ -55,6 +55,42 @@
           "expected": "a second author joined a submitted release"
         }
       ]
+    },
+    {
+      "name": "builder-review-direct-alias",
+      "claim": "An alias written directly through the staff proposal function makes the submitted decision unavailable.",
+      "file": "db/migrations/0163_staff_review_patch_scope.sql",
+      "original": "coalesce(jsonb_array_length(x.terms),0) <= 1",
+      "replacement": "true",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "staff save records exactly the reviewed field once across hosts without publishing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "staff save records exactly the reviewed field once across hosts without publishing",
+          "expected": "a direct SQL alias joined the decision"
+        }
+      ]
+    },
+    {
+      "name": "builder-review-interruption",
+      "claim": "A failed submission cannot stage a second generation on retry.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "if (interrupted.rowCount)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "a cut after staging cannot leave a staff decision or duplicate a generation"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "a cut after staging cannot leave a staff decision or duplicate a generation",
+          "expected": "interrupted staging was repeated"
+        }
+      ]
     }
   ]
 }

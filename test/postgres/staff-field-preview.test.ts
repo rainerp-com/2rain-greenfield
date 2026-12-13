@@ -648,11 +648,75 @@ test('staff save records exactly the reviewed field once across hosts without pu
         pending,
         'an alias changed the submitted decision',
       );
+      // A caller of the database proposal function can still insert an
+      // equivalent payload without passing the serialized service writer.
+      const proposal = (
+        await pool.query(
+          `SELECT to_jsonb(p) || jsonb_build_object('payload',alternate.bytes,
+               'payload_digest',encode(sha256(alternate.bytes),'hex')) AS raw
+           FROM platform.customization_patches p
+           CROSS JOIN LATERAL (SELECT convert_to(jsonb_set(convert_from(p.payload,'UTF8')::jsonb,
+             '{field,required}', 'false')::text,'UTF8') AS bytes) alternate
+          WHERE tenant_id=$1 AND environment_id=$2 AND patch_id=$3`,
+          [tenantId, environmentId, draft.patchId],
+        )
+      ).rows[0]!.raw;
+      const alternateId = await withTrustedRequestTransaction(
+        review.runtime,
+        otherActor,
+        (client) =>
+          recordStaffCustomizationProposal(client, otherActor, proposal),
+      );
+      assert.ok(alternateId && alternateId !== draft.patchId);
+      const ambiguous = await pool.query(
+        `SELECT north_star_internal.staff_release_terms($1,$2,$3,'customize') AS review,
+                north_star_internal.staff_release_terms($1,$2,$3,'release') AS ordinary`,
+        [tenantId, environmentId, prepared.preparationId],
+      );
+      assert.equal(
+        ambiguous.rows[0]!.review,
+        null,
+        'a direct SQL alias joined the decision',
+      );
+      assert.equal(ambiguous.rows[0]!.ordinary, null);
+      await assert.rejects(prepare(), { code: 'CUSTOMIZE_CHANGE_NOT_FOUND' });
+      assert.equal((await grant.revoke()).rowCount, 1);
+      const afterRevoke = await snapshot(f);
+      await assert.rejects(prepare(), /customization author grant required/);
+      assert.deepEqual(
+        await snapshot(f),
+        afterRevoke,
+        'revoked retry wrote rows',
+      );
+    },
+    { drafts: true },
+  );
+});
+
+// Use a fresh workspace. A previous unactivated candidate can itself
+// contribute a different generated search column to the managed catalog.
+test('a cut after staging cannot leave a staff decision or duplicate a generation', async () => {
+  await withStaffBrowser(
+    async (f) => {
+      const { pool, realm, review } = f;
+      assert.ok(review);
+      const handle = await ownerSession(f);
+      await grantPreview(f);
+      const actor = await staffRequestEntry(review.runtime, () => ({
+        tenantId: realm.tenantId,
+        environmentId: realm.environmentId,
+        digest: digest(handle),
+        foreground: false,
+      })).enter({});
+      const base = await readVerifiedServing(review.runtime, actor);
+      assert.ok(base);
       // Force a real interruption after committed storage preparation. The
       // final transaction rolls back its receipt and preparation together.
       const next = await review.draft(
         {
-          ...savedPatch.rows[0]!.payload,
+          kind: 'addField',
+          entity: 'northstar.app:entity.location',
+          screens: 'record',
           field: { type: 'text', label: 'Second delivery note' },
         },
         actor,
@@ -700,47 +764,6 @@ test('staff save records exactly the reviewed field once across hosts without pu
         await snapshot(f),
         cut,
         'retry wrote over an interrupted generation',
-      );
-
-      // A caller of the database proposal function can still insert an
-      // equivalent payload without passing the serialized service writer.
-      const proposal = (
-        await pool.query(
-          `SELECT to_jsonb(p) || jsonb_build_object('payload',alternate.bytes,
-               'payload_digest',encode(sha256(alternate.bytes),'hex')) AS raw
-           FROM platform.customization_patches p
-           CROSS JOIN LATERAL (SELECT convert_to(jsonb_set(convert_from(p.payload,'UTF8')::jsonb,
-             '{field,required}', 'false')::text,'UTF8') AS bytes) alternate
-          WHERE tenant_id=$1 AND environment_id=$2 AND patch_id=$3`,
-          [tenantId, environmentId, draft.patchId],
-        )
-      ).rows[0]!.raw;
-      const alternateId = await withTrustedRequestTransaction(
-        review.runtime,
-        otherActor,
-        (client) =>
-          recordStaffCustomizationProposal(client, otherActor, proposal),
-      );
-      assert.ok(alternateId && alternateId !== draft.patchId);
-      const ambiguous = await pool.query(
-        `SELECT north_star_internal.staff_release_terms($1,$2,$3,'customize') AS review,
-                north_star_internal.staff_release_terms($1,$2,$3,'release') AS ordinary`,
-        [tenantId, environmentId, prepared.preparationId],
-      );
-      assert.equal(
-        ambiguous.rows[0]!.review,
-        null,
-        'a direct SQL alias joined the decision',
-      );
-      assert.equal(ambiguous.rows[0]!.ordinary, null);
-      await assert.rejects(prepare(), { code: 'CUSTOMIZE_CHANGE_NOT_FOUND' });
-      assert.equal((await grant.revoke()).rowCount, 1);
-      const afterRevoke = await snapshot(f);
-      await assert.rejects(prepare(), /customization author grant required/);
-      assert.deepEqual(
-        await snapshot(f),
-        afterRevoke,
-        'revoked retry wrote rows',
       );
     },
     { drafts: true },
