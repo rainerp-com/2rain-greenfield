@@ -1,7 +1,7 @@
 # ORDER-STOCK-BOOKS-1 — Post a configured receipt into inventory and clearing
 
 Status: Local PostgreSQL proof passed. Full integration checks pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49081453963
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49083852940
 
 ## Claims
 

@@ -1,7 +1,7 @@
 # ORDER-RELEASE-1 — Route buy and sell actions by the published operation catalog
 
 Status: Astra accepted 5d2ee741e. Full checks pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49081453963
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49083852940
 
 ## Claims
 
