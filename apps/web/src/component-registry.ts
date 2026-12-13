@@ -17,6 +17,7 @@ import {
   STAFF_LINE_FORMATS,
   type StaffLineValueType,
   type StaffLineColumn,
+  type StaffStockPlan,
   type StaffLineReference,
 } from '../../../packages/canonical-model/src/record-members.js';
 import { LONG_TEXT_MAXIMUM_LENGTH } from '../../../packages/canonical-model/src/logical-field.js';
@@ -248,10 +249,10 @@ export type SurfaceDataRenderState =
       readonly fieldPreview?: {
         readonly stockAvailable?: true;
         readonly stockCostAvailable?: true;
-        readonly plans?: readonly ('supply' | 'demand')[];
+        readonly plans?: readonly StaffStockPlan[];
         readonly referenceChoices?: readonly StaffLineReference[];
         readonly document?: {
-          readonly stock?: true | 'withCost' | 'supply' | 'demand';
+          readonly stock?: true | 'withCost' | StaffStockPlan;
           readonly progressLabel?: string;
           readonly headerReference?: StaffLineReference;
           readonly reference?: StaffLineReference;
@@ -1956,15 +1957,21 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const referenceName = escapeHtml(reference?.label ?? '');
   const referenceType = linkType(reference);
   const stock = document?.stock;
-  const planning = stock === 'supply' || stock === 'demand';
+  const combined = stock === 'demandAndTake';
+  const planning = stock === 'supply' || stock === 'demand' || combined;
   const stockTitle =
     stock === 'supply'
       ? 'Plan incoming stock'
       : stock === 'demand'
         ? 'Plan outgoing stock'
-        : 'Take from stock';
+        : combined
+          ? 'Plan outgoing stock and take from stock'
+          : 'Take from stock';
   const stockTerms = planning
-    ? `Each <strong>${referenceName}</strong> line counts its full <strong>${value}</strong> in base units toward <strong>${stock === 'supply' ? 'On order' : 'Committed'}</strong> for the company while this record is Open. Draft, Closed and Cancelled records do not count. Close or cancel the record to remove its full quantity. This changes planning only. It does not reserve or move stock.`
+    ? `Each <strong>${referenceName}</strong> line counts its full <strong>${value}</strong> in base units toward <strong>${stock === 'supply' ? 'On order' : 'Committed'}</strong> for the company while this record is Open. Draft, Closed and Cancelled records do not count. Close or cancel the record to remove its full quantity. ` +
+      (combined
+        ? `Confirm a separate slip to take stock from <strong>${target}</strong>. The slip can be prepared in any state. It changes quantities only. No journal entry is created. The full commitment stays on the list until you close the record. Close it after issue to avoid counting the same demand twice. A full return needs its own confirmation and does not reopen the record.`
+        : 'This changes planning only. It does not reserve or move stock.')
     : `Each line uses <strong>${referenceName}</strong> as the item and <strong>${value}</strong> as the quantity in base units at the record’s <strong>${target}</strong>. ` +
       'Confirm each slip to take from stock. Saving the record never moves stock automatically. You can prepare a full return from a confirmed slip. Stock comes back only after a separate confirmation. ' +
       (stock === 'withCost'
@@ -2091,10 +2098,13 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                 (plans.includes('demand')
                   ? `<option value="demand"${stock === 'demand' ? ' selected' : ''}>Plan outgoing stock · Committed</option>`
                   : '') +
+                (plans.includes('demandAndTake')
+                  ? `<option value="demandAndTake"${combined ? ' selected' : ''}>Plan outgoing stock · Take on confirmation</option>`
+                  : '') +
                 '</select></label>'
               : `<label><input type="checkbox" name="previewStock" value="take"${stock ? ' checked' : ''}> Take from stock</label>`) +
             (stock ? `<p>${stockTerms}</p>` : '') +
-            (planning && requiredValue
+            (planning && !combined && requiredValue
               ? `<label>Progress record name (optional)<input name="previewProgress" maxlength="80" value="${progressName}"></label><p>To track partial quantities, name a second record type. This adds a required Unit code to the plan lines.</p>`
               : '') +
             '<p>Preview again after changing this choice.</p>'

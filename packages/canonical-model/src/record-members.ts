@@ -76,6 +76,7 @@ export interface StaffLineReference {
   readonly target: string;
   readonly label: string;
 }
+export type StaffStockPlan = 'supply' | 'demand' | 'demandAndTake';
 export interface StaffLineColumn {
   readonly label: string;
   readonly format: (typeof STAFF_LINE_FORMATS)[number];

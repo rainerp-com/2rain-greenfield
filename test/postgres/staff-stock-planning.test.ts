@@ -220,6 +220,24 @@ test('an owner publishes independent supply and demand plans through signed-in d
           plain.html.includes('name="previewProgress"'),
           'the plan cannot offer a progress record',
         );
+        if (direction === 'demand') {
+          assert.ok(
+            available.html.includes('value="demandAndTake"'),
+            'no combined option on this plan',
+          );
+          const combined = new URLSearchParams(form);
+          combined.set('previewStock', 'demandAndTake');
+          const selection = await visit(builder, combined);
+          assert.equal(selection.status, 200);
+          assert.ok(selection.html.includes('Close it after issue'));
+          const stripped = new URLSearchParams(form);
+          stripped.set('previewSave', field(selection.html, 'previewSave'));
+          assert.equal(
+            (await visit(builder, stripped)).status,
+            409,
+            'removing issue from the reviewed proposal changed no decision',
+          );
+        }
         const progressLabel = direction === 'supply' ? 'Intake' : 'Dispatch';
         form.set('previewProgress', progressLabel);
         const proposal = await visit(builder, form);

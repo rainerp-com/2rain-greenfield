@@ -4963,6 +4963,43 @@ test('the Builder offers stock only on eligible previews and preserves the expli
         }
       }
     }
+    const combined = {
+      ...eligible,
+      plans: ['demandAndTake' as const],
+      document: { ...document, stock: 'demandAndTake' as const },
+    };
+    for (const action of ['previewSave', 'previewReview']) {
+      const [edit, submit] = forms(
+        render(
+          'properties',
+          action === 'previewSave'
+            ? { ...combined, offer }
+            : { ...combined, reviewOffer: offer, outcome: 'saved' },
+        ),
+      );
+      assert.match(edit!, /<option value="demandAndTake" selected>/u);
+      assert.ok(submit!.includes('name="' + action + '"'));
+      assert.ok(
+        submit!.includes(
+          'type="hidden" name="previewStock" value="demandAndTake"',
+        ),
+        'lost the stock button on a demand plan',
+      );
+      for (const html of [
+        submit!,
+        render('publishDiff', combined),
+        render('selection', combined),
+      ]) {
+        assert.match(html, /Committed/u);
+        assert.match(html, /Confirm a separate slip/u);
+        assert.ok(
+          html.includes('Close it after issue'),
+          'review omitted the manual planning step',
+        );
+        assert.match(html, /No journal entry is created/u);
+        assert.doesNotMatch(html, /does not reserve or move stock/u);
+      }
+    }
     const costReview = (html: string) => {
       assert.ok(
         html.includes('moving average cost') &&

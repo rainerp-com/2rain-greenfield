@@ -9,6 +9,7 @@ import {
   isStaffLineFormat,
   STAFF_LINE_FORMATS,
   type StaffLineColumn,
+  type StaffStockPlan,
   type StaffLineReference,
 } from '../../canonical-model/src/record-members.js';
 import { isLineEntity, linkTarget } from './apply/editor.js';
@@ -163,7 +164,7 @@ export function draftLinkedDocument(
     readonly columns?: readonly StaffLineColumn[];
     readonly headerReference?: StaffLineReference;
     readonly reference?: StaffLineReference;
-    readonly stock?: true | 'withCost' | 'supply' | 'demand';
+    readonly stock?: true | 'withCost' | StaffStockPlan;
     readonly progressLabel?: string;
   },
   // Existing proposals predate the return panel. Replaying them must not
@@ -280,7 +281,10 @@ export function draftLinkedDocument(
     ],
   };
   if (document.stock === undefined) return change;
-  const planning = document.stock === 'supply' || document.stock === 'demand';
+  const planning =
+    document.stock === 'supply' ||
+    document.stock === 'demand' ||
+    document.stock === 'demandAndTake';
   if (
     (!planning && document.stock !== true && document.stock !== 'withCost') ||
     !reference ||
@@ -305,9 +309,9 @@ export function draftLinkedDocument(
   const stock = showReturns
     ? { ...action, returnPanel: true as const }
     : action;
-  if (document.stock === 'supply' || document.stock === 'demand') {
-    // The same verified Item and quantity roles can feed planning without
-    // granting a posting action. Count only commitments the owner opens.
+  if (planning) {
+    // Only open commitments count. Issuing stock requires a separate
+    // explicit choice and never changes the planning lifecycle.
     const lifecycle = {
       kind: 'declareLifecycle',
       entity,
@@ -328,7 +332,7 @@ export function draftLinkedDocument(
       kind: 'declareItemFlow',
       schemaVersion: 'v6',
       label: label.trim(),
-      direction: document.stock,
+      direction: document.stock === 'demandAndTake' ? 'demand' : document.stock,
       recordType: entity,
       lines: stock.lines,
       item: stock.item,
@@ -337,6 +341,8 @@ export function draftLinkedDocument(
       states: [entity.replace(':entity.', ':state.') + '_open'],
     };
     const patches = [...change.patches, lifecycle, flow];
+    if (document.stock === 'demandAndTake')
+      return { ...change, patches: [...patches, stock] };
     if (!progressLabel) return { ...change, patches };
     // No posted stock or money is inferred from progress. Reuse the same
     // capped lifecycle and scoped relation as a separately authored record.
@@ -532,7 +538,9 @@ export function matchesLinkedDocument(
       ...(stock && {
         stock:
           stock.kind === 'declareLifecycle' && flow?.kind === 'declareItemFlow'
-            ? flow.direction
+            ? progress?.kind === 'declareLineStock'
+              ? ('demandAndTake' as const)
+              : flow.direction
             : stock.kind === 'declareLineStock' && stock.costing === 'withCost'
               ? ('withCost' as const)
               : (true as const),
@@ -541,7 +549,10 @@ export function matchesLinkedDocument(
         reference: { label: reference.label, target: reference.target },
       }),
     },
-    stock?.kind === 'declareLineStock' && stock.returnPanel === true,
+    // The combined option always includes full returns. It has no legacy
+    // proposals that predate the return panel.
+    progress?.kind === 'declareLineStock' ||
+      (stock?.kind === 'declareLineStock' && stock.returnPanel === true),
   );
   // The saved stock operation and permission IDs are deterministic. Never
   // trust supplied IDs, a substituted quantity or different posting options.

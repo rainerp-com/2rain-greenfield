@@ -4733,3 +4733,69 @@ test('signed-in money columns share one required document currency and preserve 
     'charge was replaced in the compiled billing action',
   );
 });
+
+test('a demand plan can add a separately confirmed stock action on exactly its own lines', () => {
+  const make = (stock: 'demandAndTake' | 'demand', progressLabel?: string) =>
+    draftLinkedDocument(
+      authored,
+      'northstar.app:entity.location',
+      'Orders',
+      'exactDecimal',
+      {
+        linesLabel: 'Entries',
+        valueLabel: 'Requested',
+        reference: { label: 'Goods', target: 'northstar.app:entity.item' },
+        headerReference: {
+          label: 'Customer',
+          target: 'northstar.app:entity.party',
+        },
+        columns: [{ label: 'Charge', format: 'money' }],
+        stock,
+        ...(progressLabel && { progressLabel }),
+      },
+    );
+  const saved = preparePatchForRecording(patch(make('demandAndTake')));
+  assert.ok(saved.kind === 'changeSet');
+  const plain = preparePatchForRecording(patch(make('demand')));
+  assert.ok(plain.kind === 'changeSet');
+  assert.deepEqual(saved.patches.slice(0, -1), plain.patches);
+  const flow = saved.patches.at(-2);
+  const issue = saved.patches.at(-1);
+  assert.ok(flow?.kind === 'declareItemFlow' && flow.direction === 'demand');
+  assert.ok(
+    issue?.kind === 'declareLineStock',
+    'missing the separate issue action',
+  );
+  assert.deepEqual(
+    [issue.recordType, issue.lines, issue.item, issue.quantity],
+    [flow.recordType, flow.lines, flow.item, flow.quantity],
+  );
+  assert.equal(
+    issue.costing,
+    'quantityOnly',
+    'the combined option changed stock valuation',
+  );
+  assert.equal(issue.returnPanel, true);
+  assert.deepEqual(issue.take, { when: 'button' });
+  assert.ok(
+    matchesLinkedDocument(authored, saved),
+    'combined approval cannot be reconstructed',
+  );
+  for (const replacement of [
+    { ...issue, costing: 'withCost' },
+    { ...issue, returnPanel: undefined },
+    {
+      ...issue,
+      quantity: 'northstar.app:field.custom_orders_lines_line_number',
+    },
+  ])
+    assert.equal(
+      matchesLinkedDocument(authored, {
+        ...saved,
+        patches: [...plain.patches, replacement],
+      }),
+      false,
+      'a substituted posting action was accepted',
+    );
+  assert.equal(make('demandAndTake', 'Dispatch'), null);
+});

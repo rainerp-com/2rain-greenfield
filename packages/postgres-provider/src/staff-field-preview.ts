@@ -3,6 +3,7 @@ import {
   isStaffLineValueType,
   type StaffLineValueType,
   type StaffLineColumn,
+  type StaffStockPlan,
   type StaffLineReference,
 } from '../../canonical-model/src/record-members.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
@@ -55,7 +56,7 @@ export function staffFieldPreview(
         readonly columns?: readonly StaffLineColumn[];
         readonly headerReference?: StaffLineReference;
         readonly reference?: StaffLineReference;
-        readonly stock?: true | 'withCost' | 'supply' | 'demand';
+        readonly stock?: true | 'withCost' | StaffStockPlan;
         readonly progressLabel?: string;
         readonly linesLabel: string;
         readonly valueLabel: string;
@@ -235,27 +236,29 @@ export function staffFieldPreview(
       // against the release, including the lifecycle, flow limit and labels.
       const plans =
         stockAvailable && target.document
-          ? (['supply', 'demand'] as const).filter((direction) => {
-              if (target.document?.stock === direction) return true;
-              const candidate = parseCustomizationPatch(
-                draftLinkedDocument(
-                  authored,
-                  entity.entityId,
-                  target.label!.trim(),
-                  fieldType,
-                  { ...target.document!, stock: direction },
-                ),
-              );
-              return (
-                candidate.status === 'parsed' &&
-                applyCustomizationPatches(
-                  authored,
-                  [candidate.patch],
-                  undefined,
-                  true,
-                ).status === 'applied'
-              );
-            })
+          ? (['supply', 'demand', 'demandAndTake'] as const).filter(
+              (direction) => {
+                if (target.document?.stock === direction) return true;
+                const candidate = parseCustomizationPatch(
+                  draftLinkedDocument(
+                    authored,
+                    entity.entityId,
+                    target.label!.trim(),
+                    fieldType,
+                    { ...target.document!, stock: direction },
+                  ),
+                );
+                return (
+                  candidate.status === 'parsed' &&
+                  applyCustomizationPatches(
+                    authored,
+                    [candidate.patch],
+                    undefined,
+                    true,
+                  ).status === 'applied'
+                );
+              },
+            )
           : [];
       const preview = {
         status: 'preview' as const,

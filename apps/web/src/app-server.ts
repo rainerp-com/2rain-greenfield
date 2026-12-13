@@ -428,6 +428,9 @@ async function handleRequest(
             ...(stock === 'valued' && { stock: 'withCost' as const }),
             ...(stock === 'supply' && { stock: 'supply' as const }),
             ...(stock === 'demand' && { stock: 'demand' as const }),
+            ...(stock === 'demandAndTake' && {
+              stock: 'demandAndTake' as const,
+            }),
           }
         : undefined;
     if (
@@ -452,6 +455,7 @@ async function handleRequest(
           stock !== 'valued' &&
           stock !== 'supply' &&
           stock !== 'demand' &&
+          stock !== 'demandAndTake' &&
           !(stock === 'off' && previewOnly)) ||
           !document?.reference ||
           (fieldType !== 'number' && fieldType !== 'exactDecimal'))) ||

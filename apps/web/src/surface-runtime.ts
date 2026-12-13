@@ -1,6 +1,7 @@
 import type {
   StaffLineValueType,
   StaffLineColumn,
+  StaffStockPlan,
   StaffLineReference,
 } from '../../../packages/canonical-model/src/record-members.js';
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
@@ -318,7 +319,7 @@ type FieldDraftOutcome =
   | { readonly status: 'saved' | 'reused'; readonly reviewToken: string };
 type FieldReviewOutcome = 'submitted' | 'stale' | 'refused';
 type DocumentLabels = {
-  readonly stock?: true | 'withCost' | 'supply' | 'demand';
+  readonly stock?: true | 'withCost' | StaffStockPlan;
   readonly progressLabel?: string;
   readonly headerReference?: StaffLineReference;
   readonly reference?: StaffLineReference;
@@ -362,7 +363,7 @@ export interface SurfaceRuntimeGateways {
         progressAvailable?: true;
         stockAvailable?: true;
         stockCostAvailable?: true;
-        plans?: readonly ('supply' | 'demand')[];
+        plans?: readonly StaffStockPlan[];
         entityLabel: string;
         referenceChoices?: readonly StaffLineReference[];
         fieldType?: StaffLineValueType;
@@ -1825,7 +1826,9 @@ async function renderSurfaceRuntimeWithDataInContext(
                 result.progressAvailable !== true) ||
               (stock && result.stockAvailable !== true) ||
               (stock === 'withCost' && result.stockCostAvailable !== true) ||
-              ((stock === 'supply' || stock === 'demand') &&
+              ((stock === 'supply' ||
+                stock === 'demand' ||
+                stock === 'demandAndTake') &&
                 !result.plans?.includes(stock)) ||
               (headerReference && result.headerReferenceAvailable !== true) ||
               (['headerReference', 'reference'] as const).some((role) => {

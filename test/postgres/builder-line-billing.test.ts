@@ -19,8 +19,7 @@ import {
   customPermissionBindings,
   CustomizationPatchSchema,
   draftLinkedDocument,
-  draftLineStock,
-  lineStockTargets,
+  matchesLinkedDocument,
   preparePatchForRecording,
 } from '../../packages/customization/src/index.js';
 import {
@@ -83,7 +82,7 @@ function application() {
           ],
           headerReference: { label: 'Customer', target: party },
           reference: { label: 'Product', target: ns + 'entity.item' },
-          stock: 'demand',
+          stock: 'demandAndTake',
         },
       ),
     ),
@@ -118,13 +117,10 @@ function application() {
     prepared.status === 'applied',
     JSON.stringify(prepared.status === 'applied' ? null : prepared),
   );
-  const stock = draftLineStock(lineStockTargets(prepared.authored), {
-    kind: 'declareLineStock',
-    lineTable: ns + 'relation.' + source + '_lines_parent',
-    item: ns + 'relation.' + source + '_lines_product',
-    quantity: ns + 'field.' + source + '_lines_requested',
-    location: { on: 'header', link: ns + 'relation.' + source + '_location' },
-  });
+  assert.ok(
+    matchesLinkedDocument(firstPartyAuthored, request),
+    'the reviewed combined choice must replay',
+  );
   const targets = lineBillingTargets(
     normalizeApplicationPackage(prepared.authored),
   ).filter(
@@ -200,7 +196,6 @@ function application() {
       request,
       invoice,
       receiptConfig,
-      preparePatchForRecording(CustomizationPatchSchema.parse(stock)),
       preparePatchForRecording(CustomizationPatchSchema.parse(member)),
     ],
     undefined,
@@ -710,6 +705,14 @@ test(
             'customer balance and company books did not reconcile',
           );
           await assertFulfilled();
+          // The issue leaves planning unchanged. Remove the commitment by
+          // closing this request explicitly. Closing must not take stock again.
+          await invoke(source + '_action_close', {
+            recordId,
+            expectedRevision: 2,
+          });
+          await assertFulfilled();
+          await checkSettlement();
         } finally {
           await runtime.close();
         }
