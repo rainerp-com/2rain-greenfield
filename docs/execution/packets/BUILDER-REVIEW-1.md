@@ -1,7 +1,7 @@
 # BUILDER-REVIEW-1 — Submit a saved field for separate staff review
 
 Status: Local service proof passed. Hosted checks pending. Depends on [PR #285](https://github.com/rainerp-com/2rain-greenfield/pull/285).
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49069202911
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49075255832
 
 ## Claims
 
@@ -17,24 +17,25 @@ CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49069
 
 ## Slices
 
-- The two signed-in test listeners share a draft writer. The test fixture then submits that field through the service using the staff session. The pilot has no submission button yet.
+The staff session can prepare the exact saved change. The submitted patch identity survives later inserts through the SQL proposal function. A second proposal for the same release or an upgrade makes the candidate unavailable for a new decision. The separate submission packet covers the signed form and activation.
 
 ## Controls
 
-- [Mutation checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49069105509) exercise another author, a stale generation and a second equivalent payload. The local manifest check resolved all 2,801 entries.
+- [Author, generation and duplicate payload](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49069105509).
+- [Direct database alias, later upgrade and interrupted staging](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49072394189).
 
 ## Gates
 
-- PostgreSQL passed at e1d914c5c. It checked the actual staff decision terms, including both digests, author, field and release. It refused another author, stale pointer, release and fence, a later alias and a revoked retry. Type checking, lint and formatting passed. The final control change reordered the two entry refusals to keep the existing missing-preview control unique.
+Local PostgreSQL tests verified the persisted terms, repeat submission, permission withdrawal and interruption. [Schema replay](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49072333610) generated the snapshot for migration 0163.
 
 ## Test it yourself
 
-Run `node --import tsx --test --test-name-pattern='staff save records' test/postgres/staff-field-preview.test.ts` with Docker running.
+Run `node --import tsx --test --test-name-pattern='staff save records|a cut after staging' test/postgres/staff-field-preview.test.ts` with Docker running.
 
 ## Filed
 
-- Prove an interruption between staging and submission and provide recovery. The alias guard covers the serialized service writer. Direct database calls outside that writer still need a durable binding or equivalent protection before pilot exposure. Verify separate human approval, storage execution, activation and rollback in the signed-in pilot.
+Interrupted staging refuses another attempt. Recovery still needs a supported path. Before exposing this writer in the pilot, resolve a generated search column mismatch seen when staging different text fields on the same table. The tests use isolated databases.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"BUILDER-REVIEW-1","base":"59587a54e311a963dbc95135cee3e1013d9b5dd7","head":"e3453cbf24e4b5a9ebd8b053c014f18342b695f9","changedPaths":["packages/postgres-provider/src/composed-application-runtime.ts","packages/postgres-provider/src/customization-service.ts","test/evidence/BUILDER-REVIEW-1.expected-red.json","test/helpers/staff-browser-fixture.ts","test/postgres/staff-field-preview.test.ts"],"symbols":[{"path":"packages/postgres-provider/src/composed-application-runtime.ts","name":"insertModuleReleasePreparation"},{"path":"packages/postgres-provider/src/customization-service.ts","name":"PostgresCustomizationService"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"BUILDER-REVIEW-1","base":"59587a54e311a963dbc95135cee3e1013d9b5dd7","head":"7130518eb56e847ebbfacb986d660915abadb00a","changedPaths":["db/migrations/0163_staff_review_patch_scope.sql","db/schema.snapshot.json","packages/postgres-provider/src/composed-application-runtime.ts","packages/postgres-provider/src/customization-service.ts","test/evidence/BUILDER-REVIEW-1.expected-red.json","test/helpers/staff-browser-fixture.ts","test/postgres/staff-field-preview.test.ts"],"symbols":[{"path":"packages/postgres-provider/src/composed-application-runtime.ts","name":"insertModuleReleasePreparation"},{"path":"packages/postgres-provider/src/customization-service.ts","name":"PostgresCustomizationService"}]}
 ```

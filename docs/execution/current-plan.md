@@ -9,8 +9,11 @@ the current architecture. No new industry-specific screens. Messaging is parked.
 **Signed-in authoring.** [Staff grant checks on retry](https://github.com/rainerp-com/2rain-greenfield/pull/283)
 merged at 8cda0c94d. [Generation checks](packets/BUILDER-DRAFT-2.md) and [Save draft](packets/BUILDER-SAVE-1.md)
 are testing together. The hosted browser saved one previewed field and left the live record unchanged.
-The pilot launcher still needs a restricted writer. Prepare the saved change for a separate staff
-decision before activating it. Check review retries and reject ambiguous authorship.
+[Review preparation](packets/BUILDER-REVIEW-1.md) and [submission](packets/BUILDER-SUBMIT-1.md)
+passed locally through a separate test passkey decision and activation. The live record showed
+the new field. An equivalent draft could neither activate nor claim the original success.
+Hosted checks are pending. Resolve interrupted staging and competing proposals, connect the
+restricted pilot writer and demonstrate signed rollback.
 
 **[Owner dashboard](owner-dashboard.md) · December 12.** A fresh local demo activated six
 change sets through the Customize service. The [rehearsal](audits/RENTAL-CUSTOMIZE-GAPS.md)
@@ -25,7 +28,7 @@ time totals, scheduler recovery, Location declarations and signed-in field previ
 The receiving and shipping readers can follow renamed order links in tests. A custom request
 can generate a supplied purchase order. Replacing it through receipt and posting remains open.
 
-**Active integration — [ORDER-ACTIONS-1](packets/ORDER-ACTIONS-1.md)** binds an exact action
+**Merged — [ORDER-ACTIONS-1](packets/ORDER-ACTIONS-1.md)** binds an exact action
 and target once at authorization in both engines. The supplied action tables still live in code.
 Next emit the action, field, state and posting choices from the published configuration and
 preserve earlier choices on replay. [Staff draft access on retry](https://github.com/rainerp-com/2rain-greenfield/pull/283) precedes
