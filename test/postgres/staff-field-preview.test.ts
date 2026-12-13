@@ -648,6 +648,44 @@ test('staff save records exactly the reviewed field once across hosts without pu
         pending,
         'an alias changed the submitted decision',
       );
+      const termsFor = [tenantId, environmentId, prepared.preparationId];
+      const readTerms = `SELECT north_star_internal.staff_release_terms($1,$2,$3,'customize') AS review,
+                north_star_internal.staff_release_terms($1,$2,$3,'release') AS ordinary`;
+      // Even a valid upgrade for this same release must not take over an
+      // existing field decision. Roll it back to probe aliases independently.
+      const probe = await pool.connect();
+      try {
+        await probe.query('BEGIN');
+        const inserted = await probe.query(
+          `INSERT INTO platform.customization_upgrades
+             (tenant_id,environment_id,upgrade_id,source_release_id,base_release_id,candidate_release_id,
+              candidate_revision_id,payload,payload_digest,authored_by,compiler_acknowledgement)
+           SELECT p.tenant_id,p.environment_id,gen_random_uuid(),$4,$4,p.resulting_release_id,
+                  p.resulting_revision_id,v.payload,encode(sha256(v.payload),'hex'),p.authored_by,p.compiler_acknowledgement
+             FROM platform.customization_patches p
+             CROSS JOIN LATERAL (SELECT convert_to(jsonb_build_object(
+               'version','northstar.customization-upgrade/v1','sourceReleaseId',$4::uuid,'baseReleaseId',$4::uuid,
+               'candidateReleaseId',p.resulting_release_id,'candidateRevisionId',p.resulting_revision_id,
+               'patchIds',jsonb_build_array(p.patch_id))::text,'UTF8') AS payload) v
+            WHERE p.tenant_id=$1 AND p.environment_id=$2 AND p.patch_id=$3`,
+          [tenantId, environmentId, draft.patchId, base.releaseId],
+        );
+        assert.equal(inserted.rowCount, 1);
+        const changed = (await probe.query(readTerms, termsFor)).rows[0]!;
+        assert.equal(
+          changed.review,
+          null,
+          'a later upgrade took over a submitted field',
+        );
+        assert.equal(changed.ordinary, null);
+      } finally {
+        await probe.query('ROLLBACK');
+        probe.release();
+      }
+      assert.deepEqual(
+        (await pool.query(readTerms, termsFor)).rows[0]!.review,
+        persisted,
+      );
       // A caller of the database proposal function can still insert an
       // equivalent payload without passing the serialized service writer.
       const proposal = (
@@ -668,11 +706,7 @@ test('staff save records exactly the reviewed field once across hosts without pu
           recordStaffCustomizationProposal(client, otherActor, proposal),
       );
       assert.ok(alternateId && alternateId !== draft.patchId);
-      const ambiguous = await pool.query(
-        `SELECT north_star_internal.staff_release_terms($1,$2,$3,'customize') AS review,
-                north_star_internal.staff_release_terms($1,$2,$3,'release') AS ordinary`,
-        [tenantId, environmentId, prepared.preparationId],
-      );
+      const ambiguous = await pool.query(readTerms, termsFor);
       assert.equal(
         ambiguous.rows[0]!.review,
         null,

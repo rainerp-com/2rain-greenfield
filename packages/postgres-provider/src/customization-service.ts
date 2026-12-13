@@ -2657,7 +2657,7 @@ export class PostgresCustomizationService {
         `SELECT p.preparation_id,
                 g.state='PREPARED' AND g.expires_at > clock_timestamp()
                 AND p.canonical_diff_digest=$7 AND p.rendered_diff_evidence_digest=$8
-                AND p.reviewed_diff=$9
+                AND p.reviewed_diff=$9 AND p.staff_review_patch_id=$10
                 AND NOT EXISTS (SELECT FROM platform.release_approvals a
                   WHERE (a.tenant_id,a.environment_id,a.preparation_id)=(p.tenant_id,p.environment_id,p.preparation_id)) AS pending
            FROM platform.release_activation_preparations p
@@ -2675,6 +2675,7 @@ export class PostgresCustomizationService {
           Buffer.from(binding.canonicalDiffDigest, 'hex'),
           Buffer.from(binding.renderedDigest, 'hex'),
           binding.renderedText,
+          record.patchId,
         ],
       );
       if (existing.rows.length) {
@@ -2743,6 +2744,8 @@ export class PostgresCustomizationService {
           prepared,
           preparationId,
           binding,
+          undefined,
+          record.patchId,
         );
       });
       return { status: 'prepared' as const, preparationId };

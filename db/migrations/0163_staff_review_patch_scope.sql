@@ -1,6 +1,11 @@
 -- BUILDER-REVIEW-1. Preserve the authority and projection from 0055.
 -- An authorized SQL proposal writer can bypass the service's scope lock.
 -- Ambiguity makes the decision unavailable, even for a prepared release.
+ALTER TABLE platform.release_activation_preparations
+  ADD COLUMN staff_review_patch_id uuid,
+  ADD CONSTRAINT staff_review_patch_scope FOREIGN KEY (tenant_id,environment_id,staff_review_patch_id)
+    REFERENCES platform.customization_patches (tenant_id,environment_id,patch_id);
+
 CREATE OR REPLACE FUNCTION north_star_internal.staff_release_terms(t uuid,e uuid,target uuid,kind text)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT jsonb_build_object('preparation',p.preparation_id,'candidate',r.release_id,'root',r.content_hash,
@@ -31,12 +36,36 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       OR ((k.tenant_id,k.environment_id)=(u.tenant_id,u.environment_id) AND
         convert_from(u.payload,'UTF8')::jsonb->'patchIds' ? k.patch_id::text)) x
   WHERE p.tenant_id=t AND p.environment_id=e AND p.preparation_id=target AND p.reviewed_diff IS NOT NULL
-    -- A submitted change names one patch. An upgrade already names its
-    -- exact patch set. Never include a subsequently inserted alias in either
-    -- the displayed terms or the decision that consumes them.
-    AND CASE WHEN u.upgrade_id IS NULL THEN coalesce(jsonb_array_length(x.terms),0) <= 1
-        ELSE NOT EXISTS (
-          SELECT FROM jsonb_array_elements(x.terms) AS member
-          WHERE (convert_from(u.payload,'UTF8')::jsonb->'patchIds' ? (member->>'patch')) IS NOT TRUE) END
+    -- Only this new submission path is single-patch. Preserve historical
+    -- release decisions and the existing multi-patch upgrade contract.
+    AND (p.staff_review_patch_id IS NULL OR (
+      u.upgrade_id IS NULL
+      AND jsonb_array_length(x.terms)=1
+      AND x.terms->0->>'patch'=p.staff_review_patch_id::text
+      AND NOT EXISTS (SELECT FROM platform.release_approvals approved
+        WHERE (approved.tenant_id,approved.environment_id,approved.preparation_id)=(t,e,target))
+      AND EXISTS (SELECT FROM north_star_internal.module_storage_generations g
+        WHERE (g.tenant_id,g.environment_id,g.preparation_id)=(t,e,target)
+          AND g.state='PREPARED' AND g.expires_at>clock_timestamp())))
     AND ((kind='customize')=(x.terms IS NOT NULL OR u.upgrade_id IS NOT NULL))
 $$;
+
+-- Two distinct proofs for a single pending submission can race. Derive the
+-- unique key from the immutable preparation, never the approval caller.
+ALTER TABLE platform.release_approvals ADD COLUMN staff_review_target uuid;
+CREATE UNIQUE INDEX staff_review_one_approval ON platform.release_approvals
+  (tenant_id,environment_id,staff_review_target) WHERE staff_review_target IS NOT NULL;
+CREATE FUNCTION north_star_internal.staff_review_claim() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+  NEW.staff_review_target := NULL;
+  IF EXISTS (SELECT FROM platform.release_activation_preparations p
+    WHERE (p.tenant_id,p.environment_id,p.preparation_id)=(NEW.tenant_id,NEW.environment_id,NEW.preparation_id)
+      AND p.staff_review_patch_id IS NOT NULL) THEN
+    IF NEW.staff_proof_id IS NULL OR north_star_internal.staff_release_terms(
+      NEW.tenant_id,NEW.environment_id,NEW.preparation_id,'customize') IS NULL THEN
+      RAISE EXCEPTION 'staff review is no longer pending' USING ERRCODE='23514'; END IF;
+    NEW.staff_review_target := NEW.preparation_id; END IF;
+  RETURN NEW; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.staff_review_claim() FROM PUBLIC;
+CREATE TRIGGER zz_staff_review_claim BEFORE INSERT ON platform.release_approvals
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.staff_review_claim();

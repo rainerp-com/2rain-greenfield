@@ -60,7 +60,7 @@
       "name": "builder-review-direct-alias",
       "claim": "An alias written directly through the staff proposal function makes the submitted decision unavailable.",
       "file": "db/migrations/0163_staff_review_patch_scope.sql",
-      "original": "coalesce(jsonb_array_length(x.terms),0) <= 1",
+      "original": "jsonb_array_length(x.terms)=1\n      AND x.terms->0->>'patch'=p.staff_review_patch_id::text",
       "replacement": "true",
       "test": {
         "files": ["test/postgres/staff-field-preview.test.ts"],
@@ -89,6 +89,24 @@
           "file": "test/postgres/staff-field-preview.test.ts",
           "name": "a cut after staging cannot leave a staff decision or duplicate a generation",
           "expected": "interrupted staging was repeated"
+        }
+      ]
+    },
+    {
+      "name": "builder-review-upgrade",
+      "claim": "An upgrade cannot take over an already submitted field decision.",
+      "file": "db/migrations/0163_staff_review_patch_scope.sql",
+      "original": "u.upgrade_id IS NULL\n      AND jsonb_array_length(x.terms)=1",
+      "replacement": "jsonb_array_length(x.terms)=1",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "staff save records exactly the reviewed field once across hosts without publishing"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "staff save records exactly the reviewed field once across hosts without publishing",
+          "expected": "a later upgrade took over a submitted field"
         }
       ]
     }

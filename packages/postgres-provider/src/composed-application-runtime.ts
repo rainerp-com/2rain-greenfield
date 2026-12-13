@@ -2533,6 +2533,7 @@ export async function insertModuleReleasePreparation(
   preparationId: MintedUuid,
   diffBinding: ReleaseDiffBinding,
   freshTenantBinding?: FreshTenantPreparationBinding,
+  staffReviewPatchId?: MintedUuid,
 ): Promise<void> {
   // The approver's diff and the plan the executor prepared are one plan.
   if (
@@ -2592,6 +2593,7 @@ export async function insertModuleReleasePreparation(
     diffBinding,
     evidenceId: target.evidenceId,
     ...(freshTenantBinding ? { freshTenantBinding } : {}),
+    ...(staffReviewPatchId ? { staffReviewPatchId } : {}),
     pointer,
     preparationId,
     receiptId,
@@ -2782,6 +2784,7 @@ async function insertReleasePreparation(
     readonly freshTenantBinding?: FreshTenantPreparationBinding;
     readonly pointer: PointerState;
     readonly preparationId: MintedUuid;
+    readonly staffReviewPatchId?: MintedUuid;
     readonly receiptId: MintedUuid;
     readonly sourceRoot: Buffer | null;
     readonly targetReleaseId: MintedUuid;
@@ -2871,11 +2874,11 @@ async function insertReleasePreparation(
        capability_support_digest, capability_support_result, renderer_version,
        view_schema_version, rendered_diff_evidence_digest,
        transition_preparation_receipt_id, fresh_tenant_install_id,
-       fresh_tenant_lineage_ordinal, reviewed_diff
+       fresh_tenant_lineage_ordinal, reviewed_diff, staff_review_patch_id
      ) VALUES (
        $1,$2,$3,'northstar.release-activation-preparation/v1',$4,$5,$6,$7,$8,$9,
        $10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,
-       'SUPPORTED',$25,$26,$27,$28,$29,$30,$31
+       'SUPPORTED',$25,$26,$27,$28,$29,$30,$31,$32
      )`,
     [
       input.context.tenantId,
@@ -2921,6 +2924,7 @@ async function insertReleasePreparation(
       input.freshTenantBinding?.installId ?? null,
       input.freshTenantBinding?.lineageOrdinal ?? null,
       input.diffBinding?.renderedText ?? null,
+      input.staffReviewPatchId ?? null,
     ],
   );
 }
