@@ -67,6 +67,20 @@ test(
   'PARTS-FROM-STOCK slice 1: lines take parts from stock through a slip a person confirms',
   { timeout: 1_500_000 },
   async (t) => {
+    // Install before the request meter binds each client. For one request
+    // only, open plain transactions at a stricter server default. PostgreSQL
+    // itself supplies the isolation reading used by the writer.
+    const query = pg.Client.prototype.query;
+    let repeatable = false;
+    t.mock.method(
+      pg.Client.prototype,
+      'query',
+      function (this: pg.Client, ...args: unknown[]) {
+        if (repeatable && args[0] === 'BEGIN')
+          args[0] = 'BEGIN ISOLATION LEVEL REPEATABLE READ';
+        return Reflect.apply(query, this, args);
+      },
+    );
     await withEphemeralPostgres(
       'line-stock',
       async ({ connection, pool }) => {
@@ -699,6 +713,28 @@ test(
                 ),
                 /MALFORMED_SEMANTIC_OPERATION_REQUEST: semantic operation input contains a key outside its compiled contract/u,
                 'the requester supplied a partial return',
+              );
+              const returns = async () =>
+                (
+                  await pool.query(
+                    `SELECT record_id FROM ${w.table(ent('repair_order_lines_stock_return'))}`,
+                  )
+                ).rows;
+              const prior = await returns();
+              repeatable = true;
+              try {
+                assert.match(
+                  await rejected(prepare()),
+                  /line-stock guard requires a read committed transaction/u,
+                  'a stale snapshot was allowed to draft a return',
+                );
+              } finally {
+                repeatable = false;
+              }
+              assert.deepEqual(
+                await returns(),
+                prior,
+                'isolation refusal wrote a return',
               );
               const results = await Promise.allSettled([prepare(), prepare()]);
               const accepted = results.flatMap((result) =>

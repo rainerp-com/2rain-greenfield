@@ -52,6 +52,7 @@ import type {
 import {
   LineStockStorage,
   lineStockMachines,
+  requireLineStockIsolation,
   waitingSlipNames,
   type LineStockMachines,
 } from './line-stock-guard.js';
@@ -852,6 +853,9 @@ function draftExecutor(
             }))
           )
             return malformed();
+          // Locking the host serializes drafts, but only a fresh statement
+          // snapshot sees the waiting slip inserted by the previous holder.
+          await requireLineStockIsolation(client);
           const today = await businessDay(client, r.context.tenantId, now);
           const input: DraftInput = {
             view: r.view,

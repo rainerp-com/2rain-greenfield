@@ -236,6 +236,18 @@ export interface LineStockWrite {
   readonly company: () => Promise<string | null>;
 }
 
+export async function requireLineStockIsolation(
+  client: PoolClient,
+): Promise<void> {
+  // The check below reads the committed state under a row lock; a snapshot
+  // taken earlier (repeatable read) would not see a concurrent draft.
+  const level = await client.query<{ level: string }>(
+    "SELECT current_setting('transaction_isolation') AS level",
+  );
+  if (level.rows[0]?.level !== 'read committed')
+    throw new Error('line-stock guard requires a read committed transaction');
+}
+
 /**
  * Refuse the write while a slip waits, with the design's sentence (§7.1).
  * `refuse` builds the interpreter's typed error.
@@ -249,13 +261,7 @@ export async function requireNothingWaiting(
 ): Promise<void> {
   const bindings = lineStockBindings(catalog);
   if (bindings.length === 0) return;
-  // The check below reads the committed state under a row lock; a snapshot
-  // taken earlier (repeatable read) would not see a concurrent Take.
-  const level = await client.query<{ level: string }>(
-    "SELECT current_setting('transaction_isolation') AS level",
-  );
-  if (level.rows[0]?.level !== 'read committed')
-    throw new Error('line-stock guard requires a read committed transaction');
+  await requireLineStockIsolation(client);
   const storage = new LineStockStorage(target);
   for (const { operationId: take, binding } of bindings) {
     const reopen =

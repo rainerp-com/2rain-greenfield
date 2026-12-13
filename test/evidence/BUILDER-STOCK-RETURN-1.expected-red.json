@@ -127,6 +127,24 @@
           "expected": "open the selected return for confirmation"
         }
       ]
+    },
+    {
+      "name": "stock-back-isolation",
+      "claim": "A write with a pre-lock snapshot cannot safely check for waiting slips.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "await requireLineStockIsolation(client);",
+      "replacement": "void client;",
+      "test": {
+        "files": ["test/postgres/line-stock.test.ts"],
+        "namePattern": "^PARTS-FROM-STOCK slice 1: lines take parts from stock through a slip a person confirms$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/line-stock.test.ts",
+          "name": "a whole return follows the original slip, serializes with the host and restores outstanding quantities",
+          "expected": "a stale snapshot was allowed to draft a return"
+        }
+      ]
     }
   ]
 }
