@@ -1,7 +1,7 @@
 # X5-DOCGEN-2 — Bill: a record's lines billed once onto a taxed invoice, fenced, posted by issue
 
 Status: AMENDED (on TRAIN-3; full CI rides an integration train)
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/48889496391
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49037923512
 
 Cloud lane, 2026-12-10, `packet/X5-DOCGEN-2`, `origin/main` merged at `931bf915`. Design `docs/design-notes/X5-DOCGEN.md`
 §8 row 2. Tier Critical: migration `0159_open_item_consumed_once.sql`, the core reader, the issue fence,
