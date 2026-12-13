@@ -19,11 +19,13 @@ time totals, scheduler recovery, Location declarations and signed-in field previ
 The receiving and shipping readers can follow renamed order links in tests. A custom request
 can generate a supplied purchase order. Replacing it through receipt and posting remains open.
 
-**Active integration — [ORDER-ACTIONS-1](packets/ORDER-ACTIONS-1.md)** binds an exact action
-and target once at authorization in both engines. The supplied action tables still live in code.
-Next emit the action, field, state and posting choices from the published configuration and
-preserve earlier choices on replay. [Staff draft access on retry](https://github.com/rainerp-com/2rain-greenfield/pull/283) precedes
-the generation check and the signed-in Save draft form. Approval and activation stay separate.
+**Merged — [ORDER-ACTIONS-1](packets/ORDER-ACTIONS-1.md)** at [df33533f1](https://github.com/rainerp-com/2rain-greenfield/pull/284).
+All eleven actions use one lookup for the exact authorized operation and target. [Staff draft access on retry](https://github.com/rainerp-com/2rain-greenfield/pull/283)
+merged first. The [signed-in draft form](https://github.com/rainerp-com/2rain-greenfield/pull/285) keeps approval and activation separate.
+
+**Active — [ORDER-BINDINGS-2](packets/ORDER-BINDINGS-2.md).** Two action sets per engine select independent
+records in storage tests. The supplied action lists still live in code. Next read actions, fields,
+state and posting rules from each published configuration. Preserve the selected binding on replay.
 Continue the owner-built purchase and sales cycles in parallel with signed-in publishing.
 Keep the combined issue and application screen pending until it presents the target in
 the approved review. Ask Astra directly for bounded reviews.

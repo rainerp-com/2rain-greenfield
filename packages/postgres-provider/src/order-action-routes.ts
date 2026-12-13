@@ -6,13 +6,33 @@ export function bindOrderActions<Action extends string, Role extends string>(
   operations: Readonly<Record<NoInfer<Action>, string>>,
   targets: Readonly<Record<NoInfer<Role>, { readonly entityId: string }>>,
 ) {
-  if (!namespace || namespace.includes(':')) return null;
+  return bindOrderActionSets(namespace, roles, [
+    { operations, binding: targets },
+  ]);
+}
+
+/** Build one operation index for all instances of a capability in a release.
+ * A selected operation carries the binding used to authorize it. Never consult
+ * a caller-supplied instance or fall back to another graph on a mismatch. */
+export function bindOrderActionSets<
+  Action extends string,
+  Role extends string,
+  Binding extends Readonly<Record<Role, { readonly entityId: string }>>,
+>(
+  namespace: string,
+  roles: Readonly<Record<Action, Role>>,
+  sets: readonly {
+    readonly operations: Readonly<Record<NoInfer<Action>, string>>;
+    readonly binding: Binding;
+  }[],
+) {
+  if (!namespace || namespace.includes(':') || !sets.length) return null;
   const actions = Object.keys(roles) as Action[];
-  if (actions.length === 0 || Object.keys(operations).length !== actions.length)
-    return null;
+  if (!actions.length) return null;
   const routes = new Map<
     string,
     Readonly<{
+      binding: Binding;
       action: Action;
       role: Role;
       entityId: string;
@@ -20,28 +40,39 @@ export function bindOrderActions<Action extends string, Role extends string>(
     }>
   >();
   const entities = new Set<string>();
-  for (const role of new Set(actions.map((action) => roles[action]))) {
-    const id = targets[role]?.entityId;
-    if (!belongsTo(id, namespace + ':entity.') || entities.has(id)) return null;
-    entities.add(id);
-  }
-  for (const action of actions) {
-    const operationId = operations[action];
+  for (const { binding: targets, operations } of sets) {
     if (
-      !belongsTo(operationId, namespace + ':operation.') ||
-      routes.has(operationId)
+      !targets ||
+      !operations ||
+      Object.keys(operations).length !== actions.length
     )
       return null;
-    const role = roles[action];
-    routes.set(
-      operationId,
-      Object.freeze({
-        action,
-        role,
-        entityId: targets[role].entityId,
+    for (const role of new Set(actions.map((action) => roles[action]))) {
+      const id = targets[role]?.entityId;
+      if (!belongsTo(id, namespace + ':entity.') || entities.has(id))
+        return null;
+      entities.add(id);
+    }
+    for (const action of actions) {
+      if (!Object.hasOwn(operations, action)) return null;
+      const operationId = operations[action];
+      if (
+        !belongsTo(operationId, namespace + ':operation.') ||
+        routes.has(operationId)
+      )
+        return null;
+      const role = roles[action];
+      routes.set(
         operationId,
-      }),
-    );
+        Object.freeze({
+          binding: targets,
+          action,
+          role,
+          entityId: targets[role].entityId,
+          operationId,
+        }),
+      );
+    }
   }
   return (operationId: string, sourceEntityId: string) => {
     const route = routes.get(operationId);

@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "ORDER-BINDINGS-2",
+  "entries": [
+    {
+      "name": "order-sets-graph",
+      "claim": "The second action set selects its own storage graph.",
+      "file": "packages/postgres-provider/src/order-action-routes.ts",
+      "original": "binding: targets,\n          action,",
+      "replacement": "binding: sets[0]!.binding,\n          action,",
+      "test": {
+        "files": ["test/unit/purchasing-definition.test.ts"],
+        "namePattern": "inbound: one index keeps two complete action sets on their own storage graphs"
+      },
+      "kills": [
+        {
+          "file": "test/unit/purchasing-definition.test.ts",
+          "name": "inbound: one index keeps two complete action sets on their own storage graphs",
+          "expected": "selected the wrong order graph"
+        }
+      ]
+    },
+    {
+      "name": "order-sets-overlap",
+      "claim": "A second action set cannot take another operation ID.",
+      "file": "packages/postgres-provider/src/order-action-routes.ts",
+      "original": "routes.has(operationId)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "outbound: one index keeps two complete action sets on their own storage graphs"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "outbound: one index keeps two complete action sets on their own storage graphs",
+          "expected": "operation reused by another graph"
+        }
+      ]
+    },
+    {
+      "name": "order-sets-link",
+      "claim": "Order-line ownership and reservation cannot share a physical column.",
+      "file": "packages/postgres-provider/src/fulfillment.ts",
+      "original": "other.sourceEntityId === edge.sourceEntityId &&",
+      "replacement": "false &&",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "SHIPPING: an explicit graph refuses missing, crossed and aliased links even with all supplied links present"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "SHIPPING: an explicit graph refuses missing, crossed and aliased links even with all supplied links present",
+          "expected": "Missing expected exception: the ownership and reservation edges shared a physical column"
+        }
+      ]
+    },
+    {
+      "name": "order-sets-table",
+      "claim": "A distinct receipt cannot claim another graph’s physical table.",
+      "file": "packages/postgres-provider/src/goods-receipt.ts",
+      "original": "other !== found &&",
+      "replacement": "false &&",
+      "test": {
+        "files": ["test/unit/purchasing-definition.test.ts"],
+        "namePattern": "inbound: a second receipt cannot use a table from the supplied graph"
+      },
+      "kills": [
+        {
+          "name": "inbound: a second receipt cannot use a table from the supplied graph",
+          "file": "test/unit/purchasing-definition.test.ts",
+          "expected": "Missing expected exception: accepted a table from the supplied graph"
+        }
+      ]
+    }
+  ]
+}
