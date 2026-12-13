@@ -1127,3 +1127,152 @@ test('finding 9: pool and WIP locks are scoped by tenant and environment', () =>
     "another tenant's lock valued this pool",
   );
 });
+
+test('a consumed moving-average receipt cannot leave one unit carrying four dollars', () => {
+  const cheap = receive('A', '5', '0.40');
+  const stock = post(fresh('movingAverage'), cheap, receive('A', '5', '1.60'));
+  const issued = post(stock.book, issue('A', '4'));
+  const back = mirror(cheap.movement);
+  const replay = replayCostBook(
+    COMPANY,
+    'movingAverage',
+    [...issued.book.facts.values()].reverse(),
+  );
+  for (const book of [issued.book, replay]) {
+    const before = poolView(book, 'A');
+    assert.deepEqual(before.value.get('CAD'), {
+      quantity: { n: 6n, d: 1n },
+      minor: 600n,
+    });
+    const result = applyCostDocument(
+      book,
+      { company: COMPANY, lines: [back] },
+      CONTEXT,
+    );
+    assert.deepEqual(
+      result.ok ? null : [result.refusal.code, result.refusal.movement],
+      ['COST_LAYER_PART_CONSUMED', back.movement],
+      'a consumed receipt repriced the remaining unit',
+    );
+    assert.deepEqual(poolView(book, 'A'), before);
+    assert.equal(book.mirrored.has(cheap.movement), false);
+    assert.equal(book.facts.has(back.movement), false);
+  }
+});
+
+test('receipt reversal sees earlier issues in the same document in posting order', () => {
+  const cheap = receive('A', '5', '0.40');
+  const { book } = post(
+    fresh('movingAverage'),
+    cheap,
+    receive('A', '5', '1.60'),
+  );
+  const out = issue('A', '4');
+  const back = mirror(cheap.movement);
+  const result = applyCostDocument(
+    book,
+    { company: COMPANY, lines: [back, out] },
+    CONTEXT,
+  );
+  assert.equal(
+    refusalOf(result)?.movement,
+    back.movement,
+    'a same-document issue escaped the receipt guard',
+  );
+  // In the opposite posting order only the expensive units remain to issue.
+  const reversedFirst = post(book, mirror(cheap.movement), issue('A', '4'));
+  assert.equal(cadValue(reversedFirst.book, 'A'), 160n);
+});
+
+test('a receipt can reverse only after every later issue against its pool has returned', () => {
+  const cheap = receive('A', '5', '0.40');
+  const one = issue('A', '1');
+  const two = issue('A', '3');
+  const { book } = post(
+    fresh('movingAverage'),
+    cheap,
+    receive('A', '5', '1.60'),
+    one,
+    two,
+  );
+  const partial = post(book, mirror(two.movement));
+  const premature = mirror(cheap.movement);
+  const restore = mirror(one.movement);
+  const result = applyCostDocument(
+    partial.book,
+    { company: COMPANY, lines: [restore, premature] },
+    CONTEXT,
+  );
+  assert.equal(
+    refusalOf(result)?.movement,
+    premature.movement,
+    'a future return excused an earlier receipt reversal',
+  );
+  const together = post(partial.book, restore, mirror(cheap.movement));
+  const separate = post(
+    post(partial.book, restore).book,
+    mirror(cheap.movement),
+  );
+  for (const completed of [together, separate])
+    assert.equal(
+      cadValue(completed.book, 'A'),
+      800n,
+      'a restored pool still blocked its receipt',
+    );
+});
+
+test('moving-average mirrors ignore another item, another currency and earlier issues', () => {
+  const item = receive('A', '3', '2');
+  const emptied = issue('A', '3');
+  const jpy: CostLine = {
+    kind: 'inflow',
+    movement: 'yen',
+    order: order('yen'),
+    item: 'A',
+    quantity: '2',
+    tracking: null,
+    cost: { kind: 'total', currency: 'JPY', minor: 300n },
+  };
+  const { book } = post(
+    fresh('movingAverage'),
+    receive('B', '2', '3'),
+    item,
+    emptied,
+    jpy,
+    issue('A', '1'),
+    issue('B', '1'),
+  );
+  const restored = post(book, mirror(emptied.movement));
+  const reversed = post(restored.book, mirror(item.movement));
+  assert.equal(cadValue(reversed.book, 'A'), 0n);
+  assert.equal(poolView(reversed.book, 'A').value.get('JPY')?.minor, 150n);
+  assert.equal(cadValue(reversed.book, 'B'), 300n);
+  const older = post(
+    fresh('movingAverage'),
+    receive('A', '5', '1'),
+    issue('A', '2'),
+  );
+  const freshReceipt = receive('A', '1', '0.40');
+  const withReceipt = post(older.book, freshReceipt);
+  assert.equal(
+    cadValue(post(withReceipt.book, mirror(freshReceipt.movement)).book, 'A'),
+    300n,
+  );
+});
+
+test('an issue drawing a fractional quantity and zero cents still consumes the receipt', () => {
+  const zero = receive('A', '1', '0');
+  const pool = post(fresh('movingAverage'), zero, receive('A', '1', '0.01'));
+  const issued = post(pool.book, issue('A', '0.5'));
+  assert.equal(relief(issued), 0n);
+  const result = applyCostDocument(
+    issued.book,
+    { company: COMPANY, lines: [mirror(zero.movement)] },
+    CONTEXT,
+  );
+  assert.equal(
+    refusalOf(result)?.code,
+    'COST_LAYER_PART_CONSUMED',
+    'zero cents hid a real issue',
+  );
+});
