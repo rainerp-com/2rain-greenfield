@@ -6,9 +6,9 @@
  * report today; a saved, ad hoc (AI), card or scheduled run later. Nothing here
  * grants anything: it names what must be granted, live, per request.
  *
- * The field set is derived from the body's own choices (dimensions, filters,
+ * The field set is derived from the body's choices (rows, pivot columns, filters,
  * measures) AND its stored operand list AND the registered columns, so a body
- * whose operand list omits a filter- or measure-only field still requires that
+ * whose operand list omits a field used only by a pivot, filter or measure needs that
  * field's permission. For a compiled release the three sets are equal (the
  * resolver derives operands from the choices); a stored body is data and is not
  * trusted to be complete.
@@ -20,6 +20,7 @@ import {
   reportQueryId,
   type RegisteredReport,
 } from '../../canonical-model/src/declared-report.js';
+import { reportColumnAxes } from '../../canonical-model/src/report-pivot.js';
 import type { ReportDimension } from '@north-star/canonical-model';
 
 type LinkDimension = Extract<ReportDimension, { kind: 'link' }>;
@@ -57,8 +58,9 @@ export function reportBodyFields(report: RegisteredReport): FieldPath[] {
     filters: readonly FieldPath[];
     operands: readonly FieldPath[];
   };
-  const all = [
+  const all: FieldPath[] = [
     ...body.dimensions,
+    ...reportColumnAxes(report.revision.body),
     ...body.filters,
     ...effectiveMeasures(report).flatMap((m) => operatorFields(m.operator)),
     ...body.operands,
@@ -128,6 +130,7 @@ export function reportDependencies(
   const otherPaths: readonly (readonly string[])[] = restricted
     ? [
         ...dimensions.filter((d) => d.kind !== 'link'),
+        ...reportColumnAxes(body),
         ...(body.filters as readonly FieldPath[]),
         ...effectiveMeasures(report).map(
           (m) => m.operator as { via?: readonly string[] },

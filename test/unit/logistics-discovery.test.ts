@@ -305,6 +305,27 @@ const listView = (
   ...extra,
 });
 
+const billAccessorials = (
+  currency: { fieldId: string } | { code: string },
+) => ({
+  kind: 'declareDocumentGeneration',
+  schemaVersion: 'v6',
+  label: 'Bill accessorials',
+  source: ent('shipment'),
+  target: {
+    kind: 'bill',
+    document: ent('invoice'),
+    counterparty: rel('shipment_customer'),
+    currency,
+    lines: {
+      kind: 'relation',
+      relation: rel('shipment_accessorials_parent'),
+      amount: fld('shipment_accessorials_amount'),
+    },
+    earned: { kind: 'pressDay' },
+  },
+});
+
 // prettier-ignore
 const STEPS: readonly Step[] = [
   // ---- 1. Customers, places and the shipment request ----------------------
@@ -572,6 +593,11 @@ const STEPS: readonly Step[] = [
     build: () => ({ kind: 'declareOpenItemPosting', entity: ent('invoice'), defaultRoleId: 'northstar.ledger:role.revenue', allowedRoleIds: ['northstar.ledger:role.revenue'], lineChoosesAccount: false }) },
   { id: 'L61a invoice links back to the shipment it bills (a link added to the invoice built earlier)', kind: 'addLink', drafter: true, expect: 'accepted', text: '',
     build: () => link('invoice', 'Shipment', ent('shipment')) },
+  // Probe both currencies before L61 takes the source/target button. The drafter only offers create.
+  { id: 'L62a fixed CAD cannot replace the stored shipment currency', kind: 'declareDocumentGeneration (bill)', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Amount keeps its currency in another field; bill it in that currency.', keep: false,
+    build: () => billAccessorials({ code: 'CAD' }) },
+  { id: 'L62b bill the shipment accessorials as invoice lines without a create-from button', kind: 'declareDocumentGeneration (bill)', drafter: false, registered: true, expect: 'accepted', text: '', keep: false, compile: 'compiled',
+    build: () => billAccessorials({ fieldId: fld('shipment_currency') }) },
   // TRAIN-6 re-record (CUSTOMIZE-FORMS-1/2): the drafter now covers declareDocumentGeneration.
   { id: 'L61 shipment raises its invoice (create-from, header copied)', kind: 'declareDocumentGeneration (create)', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Raise invoice', source: ent('shipment'),
@@ -582,11 +608,8 @@ const STEPS: readonly Step[] = [
   // TRAIN-6 re-record (CUSTOMIZE-FORMS-1/2): the drafter now covers bindRatePlan; a second plan is not offered (registered only).
   { id: 'L13b a second plan on the same shipment (the per-mile sheet beside the per-pallet sheet)', kind: 'bindRatePlan', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_BILLING_BINDING_INVALID: Shipment already bills under rate plan freight-rates. Changing a binding is not available yet.', keep: false,
     build: () => bindShipment('freight-miles') },
-  // TRAIN-6 re-record (CUSTOMIZE-FORMS-1/2): the drafter now covers declareDocumentGeneration; this variant is not offered (registered only).
-  { id: 'L62 the shipment lines (pieces, accessorials) billed onto an open invoice (bill)', kind: 'declareDocumentGeneration (bill)', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DOCUMENT_GENERATION_INVALID: Billing lines onto an invoice is not available yet; a later version adds it.',
-    build: () => ({ kind: 'declareDocumentGeneration', schemaVersion: 'v6', label: 'Bill accessorials', source: ent('shipment'),
-      target: { kind: 'bill', document: ent('invoice'), counterparty: rel('shipment_customer'), currency: { code: 'CAD' },
-        lines: { kind: 'relation', relation: rel('shipment_accessorials_parent'), amount: fld('shipment_accessorials_amount') }, earned: { kind: 'pressDay' } } }) },
+  { id: 'L62 shipment cannot add billing beside create-from for the same invoice type', kind: 'declareDocumentGeneration (bill)', drafter: false, registered: true, expect: 'refused', text: 'CUSTOMIZE_DUPLICATE_LABEL: Permission northstar.app:permission.custom_shipment_invoice_generate already exists. Shipment already has a button that creates a Invoice.',
+    build: () => billAccessorials({ fieldId: fld('shipment_currency') }) },
   { id: 'L63 one invoice per customer per period, from all delivered shipments (consolidated billing)', kind: 'none exists', drafter: false, expect: 'unsupported',
     text: 'This version does not support patch kind "declarePeriodInvoice".',
     build: () => ({ kind: 'declarePeriodInvoice', source: ent('shipment'), document: ent('invoice') }) },

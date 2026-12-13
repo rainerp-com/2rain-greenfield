@@ -64,7 +64,11 @@ function pageUrl(
   return target.href;
 }
 
-async function serve(target: string, form?: Record<string, string>) {
+async function serve(
+  target: string,
+  form?: Record<string, string>,
+  cookie?: string,
+) {
   // The server runs in this process: its catalog parses are read around the
   // request (LOOP-1's counter; requests here are sequential).
   const parsedBefore = catalogParseCount();
@@ -77,7 +81,7 @@ async function serve(target: string, form?: Record<string, string>) {
           body: new URLSearchParams(form).toString(),
           redirect: 'manual',
         }
-      : { redirect: 'manual' },
+      : { redirect: 'manual', ...(cookie ? { headers: { cookie } } : {}) },
   );
   const html = await response.text();
   const parsedAfter = catalogParseCount();
@@ -209,6 +213,7 @@ test(
           [scenario.short.number, ...scenario.short.lines],
         );
         await taskStep(fixture, scenario, measured, problems);
+        await tourOn(fixture, scenario, problems);
       } finally {
         console.log(
           `PAGE_BUDGET (measured / ceiling; load 2 in brackets)\n${table(measured, second)}`,
@@ -259,6 +264,55 @@ async function serveFollowing(target: string): Promise<Served> {
   for (const key of KEYS) counts[key] += first.counts[key];
   counts.milliseconds += first.counts.milliseconds;
   return { ...landed, counts };
+}
+
+/**
+ * LEARN-1 S2 review item 8: with a guided tour on, the purchase order detail
+ * (its banner pointing at the page's own Place order button) stays inside the
+ * same page's ceilings. Measured warm, like every page here.
+ */
+async function tourOn(
+  fixture: Fixture,
+  scenario: Scenario,
+  problems: string[],
+): Promise<void> {
+  const start = await fetch(
+    `${fixture.app.baseUrl}/?guideTour=${encodeURIComponent(`task:${ns}:operation.purchase_order_release`)}&role=admin&step=2`,
+    { redirect: 'manual' },
+  );
+  const tour = /^northstar-guide-tour=[^;]+/u.exec(
+    start.headers.get('set-cookie') ?? '',
+  )?.[0];
+  if (start.status !== 303 || !tour) {
+    problems.push(`tour on: the tour did not start (${String(start.status)})`);
+    return;
+  }
+  const detail = pageUrl(
+    fixture,
+    'purchase_order_detail',
+    'commercial_purchase_order_get',
+    { record: scenario.delivered.recordId },
+  );
+  let served: Served | null = null;
+  for (let load = 1; load <= 3; load += 1)
+    served = await serve(detail, undefined, tour);
+  if (
+    !served ||
+    served.status !== 200 ||
+    !/data-guide-tour[\s>]/u.test(served.html)
+  ) {
+    problems.push(`tour on: the detail page carries no tour banner`);
+    return;
+  }
+  const ceiling = PAGE_BUDGETS['purchase order detail'];
+  console.log(
+    `PAGE_BUDGET tour on, purchase order detail: ${KEYS.map((key) => `${key} ${String(served.counts[key])}/${String(ceiling[key])}`).join(', ')}, ${served.counts.milliseconds.toFixed(1)} ms`,
+  );
+  for (const key of KEYS)
+    if (served.counts[key] > (ceiling[key] ?? 0))
+      problems.push(
+        `purchase order detail, tour on: ${key} ${String(served.counts[key])} exceeds ${String(ceiling[key])}`,
+      );
 }
 
 /** One task step on a warm detail page: open, Review, Confirm. */

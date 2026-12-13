@@ -38,6 +38,7 @@ import {
   REPORT_EXPORT_PERMISSION,
   reportColumnPermission,
 } from '../../packages/canonical-model/src/declared-report.js';
+import { ReportBodyV4Schema } from '../../packages/canonical-model/src/schemas.js';
 import {
   ReportGrantMissingError,
   reportBodyFields,
@@ -61,6 +62,7 @@ const SALARY = F('salary');
 const STATUS = F('status');
 const SITE_NAME = F('site_name');
 const SITE_AREA = F('site_area');
+const SITE_ACTIVE = F('site_active');
 
 const listQuery = (
   queryId: string,
@@ -104,6 +106,7 @@ function report(
     version?: string;
     siteGroup?: boolean;
     siteFilter?: boolean;
+    siteAxis?: boolean;
     /** A second measure that sums a Site field through the link. */
     siteMeasure?: boolean;
     operands?: (all: Record<string, unknown>[]) => Record<string, unknown>[];
@@ -121,6 +124,7 @@ function report(
     ...(options.siteGroup || options.siteFilter
       ? [operand(SITE_NAME, 'text', [SITE])]
       : []),
+    ...(options.siteAxis ? [operand(SITE_ACTIVE, 'boolean', [SITE])] : []),
     ...(options.siteMeasure ? [operand(SITE_AREA, 'decimal', [SITE])] : []),
   ];
   const siteMeasure = {
@@ -144,6 +148,9 @@ function report(
       { kind: 'direct', fieldId: STATUS },
       ...(options.siteGroup ? [siteDimension] : []),
     ],
+    ...(options.siteAxis && {
+      columns: { kind: 'direct', fieldId: SITE_ACTIVE, via: [SITE] },
+    }),
     filters: [
       { kind: 'equals', fieldId: SALARY },
       ...(options.siteFilter
@@ -161,7 +168,10 @@ function report(
     ],
     outputs: [{ kind: 'table' }, { kind: 'csv' }],
     links:
-      options.siteGroup || options.siteFilter || options.siteMeasure
+      options.siteGroup ||
+      options.siteFilter ||
+      options.siteMeasure ||
+      options.siteAxis
         ? [
             {
               via: [SITE],
@@ -285,6 +295,7 @@ function world(registered: ReturnType<typeof report>) {
           listQuery(SITE_LIST, SITE_READ, ns + 'entity.t_site', [
             SITE_NAME,
             SITE_AREA,
+            SITE_ACTIVE,
           ]),
         ],
         groupedReports: [registered],
@@ -637,5 +648,50 @@ test('RB-3a measure via: a hidden link that a measure reads through withholds th
     false,
     'a hidden link summed by a measure was treated as a Restricted group',
   );
+  assert.equal(w.executed.length, 1);
+});
+
+test('TRAIN-9 pivot field: an omitted operand still needs its column permission', async () => {
+  const registered = report({
+    version: 'grouped-report/v4',
+    siteAxis: true,
+    operands: (all) => all.filter((o) => o.fieldId !== SITE_ACTIVE),
+  });
+  ReportBodyV4Schema.parse(registered.revision.body);
+  assert.ok(!registered.columns.some((c) => c.columnName === 't_site_active'));
+  const w = world(registered);
+  assert.equal((await w.run()).kind, 'page', EVERY_GRANT);
+  w.policy.denied.add(reportColumnPermission(SITE_ACTIVE));
+  assert.equal(
+    served(await w.run()),
+    false,
+    'a pivot omitted its column grant when its operands were incomplete',
+  );
+  assert.equal(await w.listed(), false);
+  assert.equal(
+    served(await w.run({ export: { resultDigest: 'x'.repeat(64) } })),
+    false,
+  );
+  assert.equal(w.executed.length, 1);
+});
+
+test('TRAIN-9 pivot link: a row link used by a column must be readable', async () => {
+  // Site name alone allows a Restricted row. The Active column needs
+  // the same site's actual values and cannot use that fallback.
+  const registered = report({
+    version: 'grouped-report/v4',
+    siteGroup: true,
+    siteAxis: true,
+  });
+  ReportBodyV4Schema.parse(registered.revision.body);
+  const w = world(registered);
+  assert.equal((await w.run()).kind, 'page', EVERY_GRANT);
+  w.policy.denied.add(SITE_READ);
+  assert.equal(
+    served(await w.run()),
+    false,
+    'a pivot used a hidden link as a Restricted row for a column',
+  );
+  assert.equal(await w.listed(true), false);
   assert.equal(w.executed.length, 1);
 });

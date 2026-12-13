@@ -39,7 +39,10 @@ export async function withCustomerLink<T>(
    * Room for the release lineage this run installs; a test that publishes
    * more releases than the preset holds asks for more (sqlstate 53100).
    */
-  volume: Readonly<EphemeralPostgresOptions> = LINEAGE_INSTALL_VOLUME,
+  volume: Readonly<EphemeralPostgresOptions> = {
+    ...LINEAGE_INSTALL_VOLUME,
+    dataSizeMegabytes: 2048,
+  },
 ) {
   return withEphemeralPostgres(
     name,

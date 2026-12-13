@@ -619,6 +619,7 @@ jobs:
         # TRAIN-10 split postgres-64 (928 s) and postgres-57 (750 s); 85 is TRAIN-9's: g16-linked-reads-s2 and
         # open-item-issue-apply to shard 86, open-item-carry-in and its Customize test to
         # shard 87, ai-employee to shard 81.
+        # TRAIN-9: item-flow (200 s) and learn-guide (150 s), shard 85 (81-84 are TRAIN-4/7's).
         # LIST-SEARCH-TYPO-T1: list-search-vocabulary (300 s), shard 88; no shard had room.
         shard:
           [
@@ -697,11 +698,13 @@ jobs:
             75,
             76,
             77,
+            78,
             79,
             80,
             81,
             83,
             84,
+            85,
             86,
             87,
             88,
@@ -956,6 +959,9 @@ jobs:
       - name: Run PostgreSQL shard 77
         if: matrix.shard == 77
         run: corepack pnpm test:postgres:77
+      - name: Run PostgreSQL shard 78
+        if: matrix.shard == 78
+        run: corepack pnpm test:postgres:78
       - name: Run PostgreSQL shard 79
         if: matrix.shard == 79
         run: corepack pnpm test:postgres:79
@@ -971,6 +977,9 @@ jobs:
       - name: Run PostgreSQL shard 84
         if: matrix.shard == 84
         run: corepack pnpm test:postgres:84
+      - name: Run PostgreSQL shard 85
+        if: matrix.shard == 85
+        run: corepack pnpm test:postgres:85
       - name: Run PostgreSQL shard 86
         if: matrix.shard == 86
         run: corepack pnpm test:postgres:86

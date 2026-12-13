@@ -13,11 +13,12 @@ is testing two owner-built document types, active-customer enforcement and prote
 price overrides. Signed-in field preview, Location conversion and scheduler changes remain on
 branches. A preview does not publish anything.
 
-**Active integration — [TRAIN-10](packets/TRAIN-10.md).** After TRAIN-8 and PRICE-SOURCE-1,
-resolve accounting and delegated authority before TRAIN-9. Test a Close and Reopen with
-independent grants for the person and the AI. Keep the combined issue and application screen
-pending until it presents the target in the approved review. The owner asked the orchestrator
-to arrange Astra reviews directly and continue work across independent areas.
+**Active integration — [TRAIN-9](packets/TRAIN-9.md).** [TRAIN-10](packets/TRAIN-10.md)
+landed through [PR #278](https://github.com/rainerp-com/2rain-greenfield/pull/278)
+at 9bf8aedd5. Integrate document generation, material planning and reporting next.
+Continue the owner-built purchase and sales cycles in parallel with signed-in publishing.
+Keep the combined issue and application screen pending until it presents the target in
+the approved review. Ask Astra directly for bounded reviews.
 
 | Gap | Reuse and next dependency | What proves the gap is closed |
 |---|---|---|

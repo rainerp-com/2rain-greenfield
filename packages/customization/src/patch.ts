@@ -58,6 +58,8 @@ import {
 import { BindRatePlanSchema, recordBindingIds } from './billing-binding.js';
 import { DeclareLineStockSchema, recordLineStockIds } from './line-stock.js';
 import { DeclareLineFillSchema, recordLineFillIds } from './line-fill.js';
+import { DeclareStructureSchema } from './structure.js';
+import { DeclareItemFlowSchema } from './item-flow.js';
 import { TimeClockRulesPatch, TimeEntriesPatch } from './time-clock.js';
 import { WorkLogPatch } from './work-log.js';
 import { GuardMovePatch } from './guard-move.js';
@@ -591,6 +593,10 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   DeclareLineStockSchema,
   // BOM-1: fill lines from a linked record.
   DeclareLineFillSchema,
+  // BOM-3a: lines can contain another list of the same record type.
+  DeclareStructureSchema,
+  // BOM-5: lines count toward stock planning.
+  DeclareItemFlowSchema,
   // TIME-CLOCK slice 1: a time block and the business's time rules.
   TimeEntriesPatch,
   TimeClockRulesPatch,
@@ -830,6 +836,8 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'bindRatePlan',
   'declareLineStock',
   'declareLineFill',
+  'declareStructure',
+  'declareItemFlow',
   'addTimeEntries',
   'setTimeClockRules',
   'addWorkLog',

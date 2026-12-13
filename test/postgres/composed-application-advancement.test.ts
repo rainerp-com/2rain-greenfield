@@ -45,6 +45,9 @@ import {
 // they passed 300 s in-matrix at lineage entry 6 (CI 37261615364, both
 // attempts), so they split at that semantic boundary, each with this bound
 // and its own deployment, as the ADR-0047 rollback-edge directions did.
+// All four cases exercise the recorded lineage across multiple
+// runtimes. With nine releases the forward and reverse runs reached 300s
+// and 286s respectively on CI. Only the test harness gets a longer budget.
 test(
   'composed product advances an existing deployment to an exact compiled successor',
   { timeout: 600_000 },

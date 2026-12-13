@@ -1596,7 +1596,8 @@ test('List figures and band views are refused for each misuse the runtime cannot
       new RegExp(reason!.replace(/[()']/gu, '.')),
       `${reason!} -> ${rule!}`,
     );
-  // Closed keys and bounds: an unknown member, a ninth sum or a third band
+  // Closed keys and bounds: an unknown member, a thirteenth sum (BOM-5: six
+  // of the List's own and up to four flows, two to spare) or a third band
   // is refused, not ignored.
   assert.match(
     refused((app) => {
@@ -1607,7 +1608,7 @@ test('List figures and band views are refused for each misuse the runtime cannot
   assert.match(
     refused((app) => {
       const sums = figures(app).sums;
-      for (let index = sums.length; index < 9; index += 1)
+      for (let index = sums.length; index < 13; index += 1)
         sums.push({
           ...structuredClone(sums[0]!),
           figureId: `${ns}:list_figure.item_stock_list_extra_${String(index)}`,

@@ -1,0 +1,11 @@
+{
+  "packet": "BOM-5",
+  "rationale": {
+    "unobserved": "Packet tests outside the G2 corpus exercise the optional List figure sum keys rows.relation and settled that a declareItemFlow member writes onto Stock by item and the Buying worklist (test/unit/item-flow-customize.test.ts compiles them; test/postgres/item-flow.test.ts reads them on the served Lists)."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].list.figures.sums[].rows.relation",
+    "authoredLanguage:$.surfaces[].list.figures.sums[].rows.relation.$presence",
+    "authoredLanguage:$.surfaces[].list.figures.sums[].settled.$presence"
+  ]
+}
