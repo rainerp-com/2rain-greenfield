@@ -6,6 +6,8 @@
 
 **Latest local proof — stock and purchase accounting.** A release with renamed actions received 7 units, reserved and shipped 3, and showed 4 left. We retried each action and checked the stored receipt keys and movement rows. A separate receipt at CAD 3.25 per unit posted CAD 22.75 to inventory and clearing once. Reversing that receipt through the same action returned all 7 units, retired the original clearing claim and left stock, inventory value and clearing at zero. We retried the reversal and checked the stored journal lines. Both tests used existing record types, grants and seeded master data. [PostgreSQL tests](https://github.com/rainerp-com/2rain-greenfield/blob/77fcff6a4fbddb4d6f75a38b3538ea6a2778f6c3/test/postgres/inventory-reconciliation-shipments.test.ts) · [Hosted checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49083852940).
 
+**Signed-in publishing recovered after interruption.** In a [local test](https://github.com/rainerp-com/2rain-greenfield/commit/607a39d85f3058715121a9e7c2c3f4f2222dc0c7), we interrupted an approved field change after the database work finished. The old version stayed live. A different proposal could not publish it. The approved retry reused the original work and changed the live version once. This used a test passkey. Pilot deployment and signed rollback remain open.
+
 **How close are we?** The [21 areas below](#erp-coverage) include 3 with reusable blocks, 3 with supplied workflows, 7 with partial evidence and 8 still unverified. Areas differ in size. A reusable block proves one part of an area. We have no defensible percentage for all of NetSuite.
 
 **What takes time?** The form, the permission to act, the stock movement and the accounting entry must still agree after a retry, configuration change or reversal. A form that saves successfully only proves the first part. Two recent successful full test runs took [30 minutes](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49071407708) and [38 minutes](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49067562382). Integration repeats those checks on the combined changes. Timeouts added further waits.
@@ -20,6 +22,9 @@
 | **Signed-in preview on main** | Authorized staff can preview a field on Location without changing stored data. | Create, approve, publish and roll back a linked order from an empty workspace. |
 
 **What passed since the last update**
+
+- **[Shared stock costing](https://github.com/rainerp-com/2rain-greenfield/commit/1813092bde074cf0581f9adfe3cf90dc03187e29).** Document issues now use the shared engine to distribute cents across lines in the test branch. All 144 comparison cases produced the same stored cost details as before. This is a step toward shipment accounting. The shipment journal remains open.
+- **[Combined checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49084676451)** cover the purchase and sale actions, signed-in publishing, recovery and shared costing. These changes are still in testing.
 
 - **[Separate order configurations merged](https://github.com/rainerp-com/2rain-greenfield/pull/286).** Each engine can distinguish two sets of records and actions in storage tests. The [full queue checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49080448641) passed. An owner still needs to define and publish those relationships through Customize.
 
