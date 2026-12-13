@@ -1,6 +1,6 @@
 # BUILDER-PLAN-RUNNER-1 — Run signed-in planning on its own PostgreSQL shard
 
-Status: Local checks passed. Hosted checks pending.
+Status: Full checks passed. Awaiting integration.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49155630213
 
 ## Claims

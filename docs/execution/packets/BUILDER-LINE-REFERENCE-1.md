@@ -1,6 +1,6 @@
 # BUILDER-LINE-REFERENCE-1 — Pick a readable record type and require its link on each new line
 
-Status: Full checks passed on the stock selection branch. Awaiting integration.
+Status: Merged in [PR #292](https://github.com/rainerp-com/2rain-greenfield/pull/292) at `99370c0f7`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49155591585).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49136254820
 
 ## Claims

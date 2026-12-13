@@ -1,6 +1,6 @@
 # BUILDER-DOCUMENT-HEADER-1 — Choose a separate required link on a document
 
-Status: Focused checks passed. Hosted checks pending.
+Status: Full checks passed. Awaiting integration.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49155630213
 
 ## Claims
