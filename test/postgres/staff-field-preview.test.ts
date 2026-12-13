@@ -964,7 +964,11 @@ async function createMaterial(f: BrowserStaffFixture, handle: string) {
   const policy = 'northstar.app:field.item_inventory_policy';
   const stocked = 'northstar.app:option.item_inventory_policy_stocked';
   assert.ok(html.includes(stocked), 'Item form must offer inventory tracking');
-  form.delete('empty:' + policy);
+  assert.equal(
+    form.get('empty:' + policy),
+    'nothing',
+    'missing optional inventory policy control',
+  );
   form.set('value:' + policy, stocked);
   const saved = await visit(path, form);
   assert.equal(saved.status, 200, 'staff owner could not create the Item');

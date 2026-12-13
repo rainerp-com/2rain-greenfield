@@ -198,4 +198,19 @@ export async function issueFromStaffDocument(
     '3',
     'confirmed issue did not take the 17 units selected in the signed-in document',
   );
+  const movement = (column: string) =>
+    physicalNameFor('column', ns + 'field.inventory_movement_' + column);
+  const movements = await f.pool.query<{ delta: string }>(
+    `SELECT trim_scale(${movement('quantity_delta')})::text AS delta
+     FROM ${table(ns + 'entity.inventory_movement')}
+    WHERE tenant_id=$1 AND environment_id=$2 AND legal_entity_id=$3
+      AND ${movement('item_id')}=$4 AND ${movement('location_id')}=$5
+    ORDER BY ${movement('quantity_delta')}`,
+    [...scope, item, f.locationId],
+  );
+  assert.deepEqual(
+    movements.rows.map((row) => row.delta),
+    ['-17', '20'],
+    'the two stock movements must reconcile to the stored balance',
+  );
 }
