@@ -1,6 +1,7 @@
 // postgres-suite: postgres-composed-advancement
 import assert from 'node:assert/strict';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { issueFromStaffDocument } from '../helpers/staff-document-stock.js';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { request } from 'node:https';
@@ -960,6 +961,15 @@ async function createMaterial(f: BrowserStaffFixture, handle: string) {
     form.set('empty:' + id, 'nothing');
     form.set('value:' + id, '');
   }
+  const policy = 'northstar.app:field.item_inventory_policy';
+  const stocked = 'northstar.app:option.item_inventory_policy_stocked';
+  assert.ok(html.includes(stocked), 'Item form must offer inventory tracking');
+  assert.equal(
+    form.get('empty:' + policy),
+    'nothing',
+    'missing optional inventory policy control',
+  );
+  form.set('value:' + policy, stocked);
   const saved = await visit(path, form);
   assert.equal(saved.status, 200, 'staff owner could not create the Item');
   assert.match(saved.html, /Seal kit/u, 'missing Item read-back');
@@ -1486,33 +1496,40 @@ async function publishLinkedDocument(
     'a retry published the linked document twice',
   );
 
-  // The approval publishes definitions. An administrator still has to grant
-  // access to the new records. Give the test owner only the read, create and edit
-  // grants explicitly, never enable demo-wide grants on the staff host.
+  // Publication grants no data access. Enable the specific record and slip
+  // permissions for this owner only. No Put back permission is needed.
   const permissions = currentPolicyBindingsFromPermissions(model.permissions);
-  for (const local of ['custom_work_log', 'custom_work_log_lines']) {
-    for (const action of ['read', 'create', 'update']) {
-      const permission = permissions.find(
-        (p) =>
-          p.permissionId === 'northstar.app:permission.' + local + '_' + action,
-      );
-      assert.ok(permission);
-      const inserted = await pool.query(
-        `INSERT INTO platform.current_policy_permission_grants
+  const grants = ['custom_work_log', 'custom_work_log_lines'].flatMap((local) =>
+    ['read', 'create', 'update'].map(
+      (action) => 'northstar.app:permission.' + local + '_' + action,
+    ),
+  );
+  grants.push(
+    stock.draftPermissionId,
+    stock.issuePermissionId,
+    ...[stock.slipEntityId, stock.slipLineEntityId].map(
+      (id) => id.replace(':entity.', ':permission.') + '_read',
+    ),
+  );
+  for (const id of grants) {
+    const permission = permissions.find((p) => p.permissionId === id);
+    assert.ok(permission, 'missing permission ' + id);
+    const inserted = await pool.query(
+      `INSERT INTO platform.current_policy_permission_grants
            (tenant_id,environment_id,role_id,permission_id,resource_id)
          SELECT tenant_id,environment_id,role_id,$3,$4 FROM platform.current_policy_roles
          WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' AND revoked_at IS NULL`,
-        [
-          realm.tenantId,
-          realm.environmentId,
-          permission.permissionId,
-          permission.resourceId,
-        ],
-      );
-      assert.equal(inserted.rowCount, 1);
-    }
+      [
+        realm.tenantId,
+        realm.environmentId,
+        permission.permissionId,
+        permission.resourceId,
+      ],
+    );
+    assert.equal(inserted.rowCount, 1);
   }
-  await enterLinkedDocument(f, handle, itemId);
+  const recordId = await enterLinkedDocument(f, handle, itemId);
+  await issueFromStaffDocument(f, handle, recordId, itemId, stock);
 }
 
 async function enterLinkedDocument(
@@ -1672,6 +1689,7 @@ async function enterLinkedDocument(
     ],
     'expected one persisted line and its selected parent',
   );
+  return record;
 }
 
 async function publishStaffField(mode: 'uninterrupted' | 'interrupted') {

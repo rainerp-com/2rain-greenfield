@@ -111,6 +111,7 @@ export interface BrowserStaffFixture {
   review?: {
     beforeWriter?: (action: 'save' | 'submit') => Promise<void>;
     runtime: pg.Pool;
+    approvals: pg.Pool;
     saved: () => Extract<DraftOutcome, { status: 'drafted' }> | undefined;
     draft: PostgresCustomizationService['draftStaffPreview'];
     prepare: PostgresCustomizationService['prepareStaffReview'];
@@ -332,8 +333,15 @@ export async function withStaffBrowser<T>(
             user: 'north_star_runtime',
           });
           cleanup.push(() => runtime.end());
+          const approvals = new pg.Pool({
+            ...connection,
+            user: 'north_star_approval_issuer',
+            max: 2,
+          });
+          cleanup.push(() => approvals.end());
           review = {
             runtime,
+            approvals,
             saved: () => saved,
             draft: writer.service.draftStaffPreview.bind(writer.service),
             prepare: async (...args) => {
@@ -349,6 +357,9 @@ export async function withStaffBrowser<T>(
         for (let i = 0; i < 2; i++) {
           const pilot = await createPilotApplication({
             runtimeDatabaseUrl: db('north_star_runtime'),
+            ...(review && {
+              approvalDatabaseUrl: db('north_star_approval_issuer'),
+            }),
             realm: r,
             rateKey,
             identityCa: tls.cert,
