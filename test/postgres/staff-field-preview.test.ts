@@ -8,6 +8,7 @@ import {
   recordStaffCustomizationProposal,
   withTrustedRequestTransaction,
 } from '../../packages/postgres-provider/src/request-context.js';
+import { currentPolicyBindingsFromPermissions } from '../../packages/postgres-provider/src/current-policy.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { csrf, digest, secret } from '../../apps/api/src/staff-protocol.js';
 import {
@@ -1100,6 +1101,7 @@ async function publishLinkedDocument(
   );
   assert.equal(released.rowCount, 1);
   const model = released.rows[0].definition as {
+    permissions: Parameters<typeof currentPolicyBindingsFromPermissions>[0];
     relations: {
       sourceEntity: { targetId: string };
       targetEntity: { targetId: string };
@@ -1145,6 +1147,99 @@ async function publishLinkedDocument(
     await readVerifiedServing(review.runtime, actor),
     serving,
     'a retry published the linked document twice',
+  );
+
+  // The approval publishes definitions. An administrator still has to grant
+  // access to the new records. Give the test owner only the two read/create
+  // pairs explicitly, never enable demo-wide grants on the staff host.
+  const permissions = currentPolicyBindingsFromPermissions(model.permissions);
+  for (const local of ['custom_work_log', 'custom_work_log_lines']) {
+    for (const action of ['read', 'create']) {
+      const permission = permissions.find(
+        (p) =>
+          p.permissionId === 'northstar.app:permission.' + local + '_' + action,
+      );
+      assert.ok(permission);
+      const inserted = await pool.query(
+        `INSERT INTO platform.current_policy_permission_grants
+           (tenant_id,environment_id,role_id,permission_id,resource_id)
+         SELECT tenant_id,environment_id,role_id,$3,$4 FROM platform.current_policy_roles
+         WHERE tenant_id=$1 AND environment_id=$2 AND role_key='staff-owner' AND revoked_at IS NULL`,
+        [
+          realm.tenantId,
+          realm.environmentId,
+          permission.permissionId,
+          permission.resourceId,
+        ],
+      );
+      assert.equal(inserted.rowCount, 1);
+    }
+  }
+  await enterLinkedDocument(f, handle);
+}
+
+async function enterLinkedDocument(f: BrowserStaffFixture, handle: string) {
+  const visit = transport(f, handle);
+  const formPath =
+    '/?' +
+    new URLSearchParams({
+      surface: 'northstar.app:surface.custom_work_log_form',
+      'northstar.app:parameter.custom_work_log_get_legal_entity_scope':
+        f.company,
+    });
+  const opened = await visit(formPath);
+  assert.equal(opened.status, 200, 'linked document editor did not open');
+  const input = (id: string) => {
+    const name = [...opened.html.matchAll(/name="(draft:[^"]+)"/gu)]
+      .map((m) => m[1]!)
+      .find((n) => n.endsWith(':northstar.app:' + id));
+    assert.ok(name, 'missing linked record input ' + id);
+    return name;
+  };
+  const title = input('field.custom_work_log_name');
+  const location = input('relation.custom_work_log_location');
+  const description = input('field.custom_work_log_lines_description');
+  const units = input('field.custom_work_log_lines_units');
+  assert.ok(
+    opened.html.includes('value="' + f.locationId + '"'),
+    'missing location choice',
+  );
+  const form = new URLSearchParams({
+    _csrf: csrf(handle),
+    draftSession: field(opened.html, 'draftSession'),
+    draftVersion: field(opened.html, 'draftVersion'),
+    draftAction: 'save',
+    [title]: 'Inspection log',
+    [location]: f.locationId,
+    [description]: 'Checked boxes',
+    [units]: '17',
+  });
+  const saved = await visit(formPath, form);
+  assert.equal(
+    saved.status,
+    303,
+    'linked document save returned ' +
+      saved.status +
+      ' ' +
+      saved.html
+        .replace(/<[^>]+>/gu, ' ')
+        .replace(/\s+/gu, ' ')
+        .slice(-480),
+  );
+  const record = title.split(':')[1];
+  assert.ok(record);
+  const reopened = await visit(
+    formPath + '&record=' + encodeURIComponent(record),
+  );
+  assert.equal(reopened.status, 200, 'saved linked document did not reopen');
+  for (const value of ['Inspection log', 'Checked boxes', '17'])
+    assert.ok(
+      reopened.html.includes('value="' + value + '"'),
+      'lost linked record value ' + value,
+    );
+  assert.ok(
+    reopened.html.includes('value="' + f.locationId + '" selected'),
+    'saved link missing from editor',
   );
 }
 
