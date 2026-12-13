@@ -788,9 +788,25 @@ test('the last unit exhausts the book cents actually left after earlier issues',
       ['2', '0'],
     ]),
   );
-  const deltas = ['3', '4', '5'].map(
-    (id) => freeze(b, issue(id, '-1')).components[0]?.minorDelta,
-  );
+  const deltas = ['3', '4', '5'].map((id) => {
+    try {
+      return freeze(b, issue(id, '-1')).components[0]?.minorDelta;
+    } catch (error) {
+      // The shared allocator rejects a fractional residual before writing a
+      // cost. Distinguish that last-unit refusal from an unrelated failure.
+      if (
+        id === '5' &&
+        error instanceof Error &&
+        'code' in error &&
+        error.code === 'INVENTORY_DOCUMENT_COST_POOL_INVALID'
+      )
+        assert.fail(
+          'zero stock retained book value: final unit refused with ' +
+            error.message,
+        );
+      throw error;
+    }
+  });
   assert.deepEqual(deltas, ['0', '-1', '0'], 'zero stock retained book value');
 });
 test('multi-line relief allocates a rounding cent by stable line ID per currency', () => {
