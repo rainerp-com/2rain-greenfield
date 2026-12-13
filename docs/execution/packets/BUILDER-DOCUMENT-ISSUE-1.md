@@ -21,7 +21,7 @@ The real gateway [refused the adjustment](https://github.com/rainerp-com/2rain-g
 
 ## Gates
 
-Astra accepted `0538cf9f6`. Local type checking passed. The integrated test also exercises a valued document after recovery with an opening adjustment that has no purchase cost.
+Astra accepted `0538cf9f6`. Local type checking passed. [All six checks on the combined runner](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49148476954/job/151189756778) passed, including both publication journeys. The focused file runner had exceeded its 18-minute limit. The integrated test also exercises a valued document after recovery with an opening adjustment that has no purchase cost.
 
 ## Test it yourself
 
