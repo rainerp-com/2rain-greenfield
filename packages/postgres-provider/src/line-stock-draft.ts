@@ -566,7 +566,7 @@ function resolveDraft(
       return [];
     const back = post.documentPosting;
     if (
-      !back ||
+      back?.bindingVersion !== 'documentStock/v3' ||
       back.effect !== 'return' ||
       back.header.entity !== destination ||
       back.issueOperation !== binding.slip.issueOperation ||
@@ -785,12 +785,17 @@ function draftExecutor(
       const company = r.authorization.legalEntityReadScopeIds[0];
       if (!company) return malformed();
       const machines = lineStockMachines(catalog, take, binding);
-      const requireRead = async (queryId: string, recordId: string) => {
+      const requireRead = async (
+        queryId: string,
+        recordId: string,
+        relation?: string,
+      ) => {
         try {
           const read = await ctx.queryGateway.invoke(r.view, {
             schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
             queryId,
             arguments: {
+              ...(relation && { relationTargets: [relation] }),
               recordId,
               [queryId.replace(':query.', ':parameter.') +
               '_legal_entity_scope']: company,
@@ -809,7 +814,11 @@ function draftExecutor(
       };
       let hostId = sourceId;
       if (originalGet) {
-        const original = await requireRead(originalGet, sourceId);
+        const original = await requireRead(
+          originalGet,
+          sourceId,
+          binding.slip.host,
+        );
         const owner = original.relationLabels?.[binding.slip.host]?.recordId;
         if (!owner || original.entityId !== machines.slip.entityId)
           return refuse('Unavailable');
