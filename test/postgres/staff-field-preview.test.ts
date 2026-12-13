@@ -754,17 +754,17 @@ function locationText(label: string) {
 // catalog drift. A sequence in the disposable database survives rollback.
 async function observeStaging({ pool }: BrowserStaffFixture) {
   await pool.query(`
-    CREATE SEQUENCE public.staging_attempts;
-    CREATE FUNCTION public.observe_staging() RETURNS trigger LANGUAGE plpgsql
+    CREATE SEQUENCE north_star_internal.staging_attempts;
+    CREATE FUNCTION north_star_internal.observe_staging() RETURNS trigger LANGUAGE plpgsql
       SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-      BEGIN PERFORM nextval('public.staging_attempts'); RETURN NEW; END $$;
+      BEGIN PERFORM nextval('north_star_internal.staging_attempts'); RETURN NEW; END $$;
     CREATE TRIGGER observe_staging BEFORE INSERT ON north_star_internal.module_storage_generations
-      FOR EACH ROW EXECUTE FUNCTION public.observe_staging()`);
+      FOR EACH ROW EXECUTE FUNCTION north_star_internal.observe_staging()`);
   return async () =>
     assert.deepEqual(
       (
         await pool.query(
-          'SELECT is_called, last_value::int FROM public.staging_attempts',
+          'SELECT is_called, last_value::int FROM north_star_internal.staging_attempts',
         )
       ).rows,
       [{ is_called: true, last_value: 1 }],
