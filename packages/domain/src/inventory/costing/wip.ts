@@ -10,7 +10,7 @@ import {
   times,
   fromMinor,
   type Rational,
-} from './rational.js';
+} from '../../../../canonical-model/src/costing/rational.js';
 
 /**
  * INV-ENGINE-1: the work-in-progress pool (design §2.2, D7). One pool per

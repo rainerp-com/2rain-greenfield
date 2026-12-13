@@ -2,7 +2,7 @@ import {
   allocateRelief,
   type ReliefBucket,
   type ReliefRow,
-} from './allocate.js';
+} from '../../../../canonical-model/src/costing/allocate.js';
 import {
   ZERO,
   compare,
@@ -18,8 +18,11 @@ import {
   sign,
   times,
   type Rational,
-} from './rational.js';
-import { CostingRefused, type CostingRefusalCode } from './refusal.js';
+} from '../../../../canonical-model/src/costing/rational.js';
+import {
+  CostingRefused,
+  type CostingRefusalCode,
+} from '../../../../canonical-model/src/costing/refusal.js';
 
 /**
  * INV-ENGINE-1 (P1 of INV-VALUATION): the pure costing engine. No I/O. The

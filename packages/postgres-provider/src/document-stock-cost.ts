@@ -1,9 +1,9 @@
 import {
   allocateRelief,
   type ReliefBucket,
-} from '../../domain/src/inventory/costing/allocate.js';
-import { roundHalfUp as rounded } from '../../domain/src/inventory/costing/rational.js';
-import { CostingRefused } from '../../domain/src/inventory/costing/refusal.js';
+} from '../../canonical-model/src/costing/allocate.js';
+import { roundHalfUp as rounded } from '../../canonical-model/src/costing/rational.js';
+import { CostingRefused } from '../../canonical-model/src/costing/refusal.js';
 import { canonicalizeAndHash } from '@north-star/canonical-model';
 import {
   add,

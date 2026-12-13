@@ -5,7 +5,7 @@
     {
       "name": "ie1-half-up",
       "claim": "Relief rounds once per document and currency, half up on magnitude (I6).",
-      "file": "packages/domain/src/inventory/costing/rational.ts",
+      "file": "packages/canonical-model/src/costing/rational.ts",
       "original": "const rounded = (2n * magnitude + a.d) / (2n * a.d);",
       "replacement": "const rounded = (2n * magnitude + a.d - 1n) / (2n * a.d);",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "ie1-layer-capacity",
       "claim": "A FIFO layer never gives more minor units than it holds when remainders tie (I5).",
-      "file": "packages/domain/src/inventory/costing/allocate.ts",
+      "file": "packages/canonical-model/src/costing/allocate.ts",
       "original": "if ((left.get(row.bucket) ?? 0n) <= 0n) continue;",
       "replacement": "if ((left.get(row.bucket) ?? 0n) < -1n) continue;",
       "test": {
@@ -396,7 +396,7 @@
     {
       "name": "ie1-typed-refusal",
       "claim": "An allocator failure is a typed CostingRefused, never a plain Error the kernel would not read as a refusal (finding 2).",
-      "file": "packages/domain/src/inventory/costing/allocate.ts",
+      "file": "packages/canonical-model/src/costing/allocate.ts",
       "original": "  new CostingRefused('COST_RELIEF_UNALLOCATABLE', null, why);",
       "replacement": "  new Error(why);",
       "test": {
@@ -622,7 +622,7 @@
     {
       "name": "ie1-residual-remainder",
       "claim": "The residual cent of a document and currency goes to the largest remainder first (I6, finding 7).",
-      "file": "packages/domain/src/inventory/costing/allocate.ts",
+      "file": "packages/canonical-model/src/costing/allocate.ts",
       "original": "  if (difference !== 0) return difference;",
       "replacement": "  void difference;",
       "test": {
@@ -653,7 +653,7 @@
     {
       "name": "ie1-residual-tie",
       "claim": "Tied remainders take the residual cent in row-ID order (I6, finding 7).",
-      "file": "packages/domain/src/inventory/costing/allocate.ts",
+      "file": "packages/canonical-model/src/costing/allocate.ts",
       "original": "  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;",
       "replacement": "  return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;",
       "test": {
