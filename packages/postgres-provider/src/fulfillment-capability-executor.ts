@@ -1,5 +1,6 @@
 import { legacyStockApproval } from './stock-accounting-approval.js';
 import {
+  orderStockLinesMatch,
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
@@ -24,6 +25,7 @@ import {
   FULFILLMENT_CAPABILITY_VERSION,
   fulfillmentBinding,
   fulfillmentColumn,
+  fulfillmentLineColumn,
   fulfillmentError,
   fulfillmentOption,
   fulfillmentRelation,
@@ -43,6 +45,10 @@ import {
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
+import {
+  legacyOrderActions,
+  orderActionCatalog,
+} from '../../canonical-model/src/order-action.js';
 import { bindOrderActionSets } from './order-action-routes.js';
 
 // Compatibility IDs for releases predating per-operation bindings. Keep
@@ -58,13 +64,22 @@ type TargetRole = (typeof actionRoles)[keyof typeof actionRoles];
 
 type Targets = Readonly<Record<TargetRole, { readonly entityId: string }>>;
 type ActionIds = Readonly<Record<keyof typeof actionRoles, string>>;
-export function outboundActions<B extends Targets>(binding: B) {
+export function outboundActions<B extends Targets>(
+  binding: B,
+  catalog?: unknown,
+) {
   const namespace = binding.order.entityId.split(':')[0];
   if (!namespace) return null;
-  const prefix = namespace + ':operation.';
-  return outboundActionSets([
-    { binding, operations: suppliedOperations(prefix) },
-  ]);
+  const released = catalog === undefined ? {} : orderActionCatalog(catalog);
+  if (
+    !released ||
+    ('target' in binding && !orderStockLinesMatch(catalog, binding.target))
+  )
+    return null;
+  const operations =
+    released.outbound ??
+    legacyOrderActions('outbound', namespace + ':operation.');
+  return outboundActionSets([{ binding, operations }]);
 }
 
 export function outboundActionSets<B extends Targets>(
@@ -78,16 +93,6 @@ export function outboundActionSets<B extends Targets>(
   )
     return null;
   return bindOrderActionSets(namespace, actionRoles, sets);
-}
-
-function suppliedOperations(prefix: string): ActionIds {
-  return {
-    post: prefix + 'shipment_post',
-    reserve: prefix + 'reservation_reserve',
-    release: prefix + 'reservation_release',
-    close: prefix + 'sales_order_close',
-    cancel: prefix + 'sales_order_cancel',
-  };
 }
 
 type ActionLookup = NonNullable<
@@ -116,7 +121,10 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
         'INVENTORY_POSTING_STORAGE_INVALID',
         'Fulfillment storage is absent',
       );
-    const actions = outboundActions(binding);
+    const actions = outboundActions(
+      binding,
+      context.projection(PROJECTION_FAMILY_IDS.operationCatalog).payload,
+    );
     if (!actions)
       throw fulfillmentError(
         'INVENTORY_POSTING_STORAGE_INVALID',
@@ -428,12 +436,7 @@ class FulfillmentCapabilityExecutor implements RegisteredCapabilityOperationExec
             },
             lines: rows.rows.map((row) => {
               const value = (name: string) =>
-                row[
-                  fulfillmentColumn(
-                    binding.shipmentLine,
-                    `shipment_line_${name}`,
-                  )
-                ];
+                row[fulfillmentLineColumn(binding, name)];
               const quantity = String(value('quantity'));
               return {
                 shipmentLineId: String(row.record_id),

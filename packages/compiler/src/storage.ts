@@ -1,3 +1,4 @@
+import { orderStockLines } from '../../canonical-model/src/order-action.js';
 import { confirmedFactEntities } from '../../canonical-model/src/custody.js';
 import { hasStockAccounting } from '../../canonical-model/src/stock-accounting.js';
 import {
@@ -287,6 +288,7 @@ export interface StorageTargetPayloadV1 {
     };
   };
   documentStock?: NonNullable<ReturnType<typeof documentStockDependencies>>;
+  orderStockLines?: NonNullable<ReturnType<typeof orderStockLines>>;
   /**
    * TIME-CLOCK (§5.2, confirm read A3): the business's tenant-wide time
    * rules, an exact copy of the package's `timeClockRules`. SQL reads them
@@ -703,6 +705,7 @@ export function lowerStorageTargetV1(
       ? declaredRevision.resolvedValues
       : undefined;
   const stockIssue = documentStockDependencies(declaredRevision);
+  const lineFields = orderStockLines(declaredRevision);
   const pins = stockDocumentMembers(packageRevision.package.namespace);
   const storageFields = stockIssue
     ? packageRevision.fields.map((field) => {
@@ -1696,6 +1699,7 @@ export function lowerStorageTargetV1(
       version: BACKFILL_ADMISSIBILITY_VERSION,
     },
     ...(stockIssue ? { documentStock: stockIssue } : {}),
+    ...(lineFields ? { orderStockLines: lineFields } : {}),
     entities,
     fieldTypeTable: POSTGRESQL_FIELD_TYPE_TABLE,
     kind: 'storageTargetPayload',
@@ -2275,6 +2279,19 @@ export function buildStorageTransitionEnvelope(
   previousDefinitionBytes?: Uint8Array,
 ): StorageTransitionEnvelope | { diagnostic: CompilerDiagnostic } {
   const dateTimeDeclarations = dateTimeDeclarationsOf(packageRevision);
+  // A remap on an existing line could reinterpret posted history. New
+  // lines may opt in when they are first introduced.
+  for (const { entityId } of previous.entities) {
+    if (
+      canonicalize(previous.orderStockLines?.[entityId] ?? null) !==
+      canonicalize(candidate.orderStockLines?.[entityId] ?? null)
+    )
+      return failureDiagnostic(
+        'COMPILER_STORAGE_TRANSITION_UNSUPPORTED',
+        '$.orderStockLines',
+        entityId,
+      );
+  }
   let previousFields: readonly Field[] | undefined;
   function enumRelabel(
     previousColumn: StorageColumnTarget,

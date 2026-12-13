@@ -1,3 +1,5 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import type { PostgresCustomizationService } from './customization-service.js';
 import type { Pool } from 'pg';
 import {
   canonicalAuthoredProjection,
@@ -18,7 +20,14 @@ import { servingPointersSql } from './verified-release-generation.js';
 // Same permission predicate as staff_propose_customization. The switch checks
 // eligibility only. On opening the Builder, match the active, verified revision
 // in the same snapshot as the record, never a revision supplied by the page.
-export function staffFieldPreview(pool: Pool) {
+export function staffFieldPreview(
+  pool: Pool,
+  drafts?: {
+    readonly key: Buffer;
+    readonly write: PostgresCustomizationService['draftStaffPreview'];
+    readonly submit?: PostgresCustomizationService['prepareStaffReview'];
+  },
+) {
   return async (
     view: RequestRuntimeView,
     target?: {
@@ -27,6 +36,7 @@ export function staffFieldPreview(pool: Pool) {
       readonly queryId: string;
       readonly entityId: string;
       readonly label?: string;
+      readonly previewBase?: string;
     },
   ) => {
     const context = trustedContextForRequestRuntimeView(view);
@@ -109,7 +119,7 @@ export function staffFieldPreview(pool: Pool) {
       const parsed = parseCustomizationPatch({
         kind: 'addField',
         entity: entity.entityId,
-        field: { type: 'text', label: target.label },
+        field: { type: 'text', label: target.label.trim() },
         screens: 'record',
       });
       if (
@@ -125,10 +135,105 @@ export function staffFieldPreview(pool: Pool) {
         ).status !== 'applied'
       )
         return { status: 'invalid' as const, entityLabel };
-      return {
+      const preview = {
         status: 'preview' as const,
         entityLabel,
         label: target.label.trim(),
+      };
+      if (!drafts || !target.previewBase) return preview;
+
+      // A separate form submits the reviewed label. Authenticate the exact
+      // server-built change and the record/read generation across replicas.
+      // The token grants no permission. Every POST repeats the authorized read
+      // and the proposal service checks the live staff session and grant.
+      const generation = {
+        pointerId: view.pointer.pointerId,
+        releaseId: view.release.releaseId,
+        fence: view.pointer.fence,
+      };
+      const digest = createHmac('sha256', drafts.key)
+        .update('northstar.staff-field-preview/v1\0')
+        .update(
+          JSON.stringify([
+            context.tenantId,
+            context.environmentId,
+            context.principalId,
+            generation,
+            target.previewBase,
+            parsed.patch,
+          ]),
+        )
+        .digest();
+      // Saving and submitting are two different decisions. Only an actual
+      // saved patch gets a submission token. A caller cannot change its ID,
+      // the reviewed field, principal, release, or record on the second POST.
+      const submit = drafts.submit;
+      const signature = (patchId: string) =>
+        createHmac('sha256', drafts.key)
+          .update('northstar.staff-field-review/v1\0')
+          .update(digest)
+          .update(patchId)
+          .digest();
+      return {
+        ...preview,
+        draft: {
+          token: digest.toString('hex'),
+          async save(supplied: string) {
+            if (!/^[a-f0-9]{64}$/u.test(supplied)) return 'refused' as const;
+            if (!timingSafeEqual(Buffer.from(supplied, 'hex'), digest))
+              return 'stale' as const;
+            const outcome = await drafts.write(
+              parsed.patch,
+              context,
+              generation,
+            );
+            if (outcome.status === 'drafted') {
+              const status = outcome.reused
+                ? ('reused' as const)
+                : ('saved' as const);
+              if (!submit) return status;
+              return {
+                status,
+                reviewToken:
+                  outcome.patchId +
+                  '.' +
+                  signature(outcome.patchId).toString('hex'),
+              };
+            }
+            return outcome.code === 'CUSTOMIZE_DRAFT_STALE'
+              ? ('stale' as const)
+              : ('refused' as const);
+          },
+          ...(submit && {
+            async submit(supplied: string) {
+              const parts =
+                /^([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\.([a-f0-9]{64})$/u.exec(
+                  supplied,
+                );
+              if (!parts) return 'refused' as const;
+              const patchId = parts[1]!;
+              if (
+                !timingSafeEqual(
+                  Buffer.from(parts[2]!, 'hex'),
+                  signature(patchId),
+                )
+              )
+                return 'stale' as const;
+              try {
+                await submit(patchId, context, generation);
+                return 'submitted' as const;
+              } catch (error) {
+                if (
+                  error instanceof Error &&
+                  'code' in error &&
+                  error.code === 'CUSTOMIZE_DRAFT_STALE'
+                )
+                  return 'stale' as const;
+                throw error;
+              }
+            },
+          }),
+        },
       };
     });
   };

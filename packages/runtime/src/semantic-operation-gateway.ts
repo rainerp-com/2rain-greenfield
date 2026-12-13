@@ -40,6 +40,10 @@ import {
   LINE_STOCK_DRAFT_CAPABILITY,
   LineStockBinding,
 } from '../../canonical-model/src/line-stock.js';
+import {
+  type OrderActionBinding,
+  orderActionCatalog,
+} from '../../canonical-model/src/order-action.js';
 import { StructureBinding } from '../../canonical-model/src/structure.js';
 import {
   TIME_CAPABILITY,
@@ -204,6 +208,7 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
   /** PARTS-FROM-STOCK: the "Lines take stock" binding on a Take draft. */
   readonly lineStock?: LineStockBinding;
   /** BOM-3a: "Lines can contain another list" on the lines' create. */
+  readonly orderAction?: OrderActionBinding;
   readonly structure?: StructureBinding;
   /** TIME-CLOCK: the Clock in or Clock out of one time block. */
   readonly timeClock?: TimeClockOperationBinding;
@@ -2180,6 +2185,10 @@ function parseOperationCatalogPayload(
       'pinned operation catalog has an invalid kind, version, or shape',
     );
   }
+  if (!orderActionCatalog(payload))
+    throw new MalformedPinnedOperationCatalogError(
+      'pinned order actions require a complete authorized set',
+    );
   const operationIds = new Set<string>();
   const operations: RegisteredOperationDefinition[] = [];
   for (const operation of payload.operations) {
@@ -2354,6 +2363,7 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'stockBinding') ? ['stockBinding'] : []),
       ...(Object.hasOwn(value, 'documentPosting') ? ['documentPosting'] : []),
       ...(Object.hasOwn(value, 'lineStock') ? ['lineStock'] : []),
+      ...(Object.hasOwn(value, 'orderAction') ? ['orderAction'] : []),
       ...(Object.hasOwn(value, 'structure') ? ['structure'] : []),
       ...(Object.hasOwn(value, 'timeClock') ? ['timeClock'] : []),
       ...(Object.hasOwn(value, 'workLog') ? ['workLog'] : []),

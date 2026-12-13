@@ -60,8 +60,8 @@
       "name": "upgrade-approval-selected-by-release",
       "claim": "Two equal candidates never share approval by accident.",
       "file": "packages/postgres-provider/src/customization-service.ts",
-      "original": "AND customization_upgrade_id IS NOT DISTINCT FROM $7::uuid",
-      "replacement": "AND ($7::uuid IS NULL OR customization_upgrade_id IS NOT NULL)",
+      "original": "AND a.customization_upgrade_id IS NOT DISTINCT FROM $7::uuid",
+      "replacement": "AND ($7::uuid IS NULL OR a.customization_upgrade_id IS NOT NULL)",
       "test": {
         "files": ["test/postgres/customization-label-upgrade.test.ts"],
         "namePattern": "a platform label upgrade"

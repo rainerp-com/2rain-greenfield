@@ -121,7 +121,7 @@ import {
   hasLedgerDimensions,
   LEDGER_DIMENSION_QUERY_READER,
 } from '../../canonical-model/src/ledger-dimension.js';
-import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
+import { postingReaderMatches } from '../../canonical-model/src/document-posting-engines.js';
 import { lowerDeclaredReports } from '../../compiler/src/declared-reports.js';
 import { DECLARED_REPORT_READER } from '../../canonical-model/src/declared-report.js';
 import {
@@ -1989,13 +1989,15 @@ function verifyFormulaProjectionReference(
                                         : lineTotals.chained
                                           ? DERIVED_CHAIN_OPERATION_READER
                                           : 0;
-  const highFloors = postingOperationReaderFloors(normalized, concurrentFloor);
+  const postingMatch = postingReaderMatches(
+    normalized,
+    concurrentFloor,
+    operationFloor,
+  );
   if (
     references.length !== Number(Boolean(declaring)) ||
-    (highFloors.length > 0
-      ? concurrentFloor === QUANTITY_ENTRY_OPERATION_READER
-        ? operationFloor < QUANTITY_ENTRY_OPERATION_READER
-        : !highFloors.includes(operationFloor)
+    (postingMatch !== undefined
+      ? !postingMatch
       : hasDocumentTaxes(normalized)
         ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
         : lineTransitionGuards(

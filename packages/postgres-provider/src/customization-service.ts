@@ -109,6 +109,7 @@ import {
   reconcileInventoryScopeToPointer,
   withReleaseScopeLock,
   approveModuleRelease,
+  insertModuleReleasePreparation,
   approveReleaseWithoutStorageTransition,
   assertExactSwapTriggerEnabled,
   ensurePersistedRelease,
@@ -148,6 +149,7 @@ import {
 } from './release-reverse-transition-policy.js';
 import {
   assertStaffCustomizationAuthor,
+  isStaffRequest,
   recordStaffCustomizationProposal,
   withTrustedRequestTransaction,
 } from './request-context.js';
@@ -383,6 +385,12 @@ export interface ActivationOutcome {
   readonly releaseId: MintedUuid;
   readonly releaseRoot: string;
   readonly status: 'activated' | 'rolledBack';
+}
+
+export interface StaffPreviewBase {
+  readonly pointerId: string;
+  readonly releaseId: string;
+  readonly fence: number;
 }
 
 export type DraftOutcome =
@@ -636,6 +644,17 @@ interface ReleaseState {
 
 interface ActiveState extends ReleaseState {
   readonly pointer: Awaited<ReturnType<typeof readPointer>>;
+}
+
+function matchesStaffPreview(
+  active: ActiveState,
+  preview: StaffPreviewBase,
+): boolean {
+  return (
+    preview.pointerId === active.pointer.pointerId &&
+    preview.releaseId === active.releaseId &&
+    preview.fence === active.pointer.fence
+  );
 }
 
 export class PostgresCustomizationService {
@@ -1479,15 +1498,17 @@ export class PostgresCustomizationService {
         const result = await client.query<{
           target_release_id: string;
           customization_upgrade_id: string | null;
+          staff_review_patch_id: string | null;
         }>(
-          `SELECT DISTINCT target_release_id, customization_upgrade_id
-             FROM platform.release_approvals
+          `SELECT DISTINCT a.target_release_id, a.customization_upgrade_id, prep.staff_review_patch_id
+             FROM platform.release_approvals a
+             LEFT JOIN platform.release_activation_preparations prep USING (tenant_id, environment_id, preparation_id)
             WHERE tenant_id = $1 AND environment_id = $2
-              AND expected_pointer_id = $3
-              AND expected_release_id IS NOT DISTINCT FROM $4
-              AND expected_fence = $5
-              AND NOT customization_reconciliation_required
-              AND expires_at > clock_timestamp()`,
+              AND a.expected_pointer_id = $3
+              AND a.expected_release_id IS NOT DISTINCT FROM $4
+              AND a.expected_fence = $5
+              AND NOT a.customization_reconciliation_required
+              AND a.expires_at > clock_timestamp()`,
           [
             context.tenantId,
             context.environmentId,
@@ -1524,6 +1545,8 @@ export class PostgresCustomizationService {
           : approved.some(
                 (a) =>
                   !a.customization_upgrade_id &&
+                  (!a.staff_review_patch_id ||
+                    a.staff_review_patch_id === record.patchId) &&
                   a.target_release_id === record.resultingReleaseId,
               )
             ? 'approved'
@@ -2040,6 +2063,38 @@ export class PostgresCustomizationService {
     signal?: AbortSignal,
     actor?: TrustedRequestContext,
   ): Promise<DraftOutcome> {
+    return this.#draft(input, channel, signal, actor);
+  }
+
+  /** The host supplies the generation from the reviewed, signed-in view.
+   * This is a staleness check, never an authorization credential. */
+  async draftStaffPreview(
+    input: unknown,
+    actor: TrustedRequestContext,
+    preview: StaffPreviewBase | undefined,
+    signal?: AbortSignal,
+  ): Promise<DraftOutcome> {
+    if (!isStaffRequest(actor) || !preview)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_DRAFT_STALE',
+        message: 'Reopen the Builder and preview this change again.',
+      };
+    const { pointerId, releaseId, fence } = preview;
+    return this.#draft(input, 'visualBuilder', signal, actor, {
+      pointerId,
+      releaseId,
+      fence,
+    });
+  }
+
+  async #draft(
+    input: unknown,
+    channel: AuthoringChannel,
+    signal?: AbortSignal,
+    actor?: TrustedRequestContext,
+    preview?: StaffPreviewBase,
+  ): Promise<DraftOutcome> {
     const parsed = parseCustomizationPatch(input);
     if (parsed.status === 'invalid') {
       return Object.freeze({
@@ -2057,6 +2112,12 @@ export class PostgresCustomizationService {
     }
     const context = await this.#context(actor);
     const active = await this.#active(context);
+    if (preview && !matchesStaffPreview(active, preview))
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_DRAFT_STALE',
+        message: 'The application changed. Preview this change again.',
+      };
     const change = parsed.patch;
     if (
       (change.kind === 'changeSet' ? change.patches : [change]).some(
@@ -2229,7 +2290,11 @@ export class PostgresCustomizationService {
     // drafts are serialized, so the second finds the first's patch and
     // returns the release and revision that patch recorded.
     const recorded = await this.#locked(async (_admin, stager, locked) => {
-      if (locked.revisionId !== active.revisionId) {
+      // A rollback can restore the same revision at a newer fence.
+      if (
+        locked.revisionId !== active.revisionId ||
+        (preview && !matchesStaffPreview(locked, preview))
+      ) {
         return Object.freeze({
           code: 'CUSTOMIZE_DRAFT_STALE',
           message:
@@ -2299,6 +2364,17 @@ export class PostgresCustomizationService {
         context,
         async (client) => {
           signal?.throwIfAborted();
+          // Staff decision terms aggregate patches by candidate release.
+          // A second spelling of the same compiled change must not add an
+          // author to a decision after its review has been prepared. Exact
+          // replays already returned above, under the same release lock.
+          const submitted = await client.query(
+            `SELECT 1 FROM platform.release_activation_preparations
+              WHERE tenant_id=$1 AND environment_id=$2 AND target_release_id=$3
+                AND reviewed_diff IS NOT NULL LIMIT 1`,
+            [context.tenantId, context.environmentId, identity.releaseId],
+          );
+          if (submitted.rowCount) return null;
           const proposal = {
             patch_version: CUSTOMIZATION_PATCH_VERSION,
             patch_kind: parsed.patch.kind,
@@ -2356,6 +2432,12 @@ export class PostgresCustomizationService {
           return demoPatch;
         },
       );
+      if (patchId === null)
+        return Object.freeze({
+          status: 'refused' as const,
+          code: 'CUSTOMIZE_RELEASE_REVISION_CONFLICT' as const,
+          message: 'This release has already been submitted for review.',
+        });
       return {
         patchId,
         releaseId: identity.releaseId,
@@ -2489,6 +2571,188 @@ export class PostgresCustomizationService {
     };
   }
 
+  async #prepareStorage(
+    context: TrustedRequestContext,
+    identity: PersistedReleaseIdentity,
+  ) {
+    const preparationId = randomUUID() as MintedUuid;
+    const prepared = await this.#materializer().prepare({
+      context,
+      // Inside the approval's own default window (24 hours).
+      expiresAt: new Date(Date.now() + 23 * 60 * 60_000).toISOString(),
+      generationId: randomUUID(),
+      initiatedBy: context.principalId,
+      preparationId,
+      targetReleaseId: identity.releaseId,
+    });
+    return { prepared, preparationId };
+  }
+
+  /**
+   * Submit an author's saved field to the existing staff decision inbox.
+   * The service verifies and stages storage. Only a separate decision can
+   * create an approval. Neither the candidate nor the diff comes from the host.
+   */
+  async prepareStaffReview(
+    patchId: string,
+    actor: TrustedRequestContext,
+    preview: StaffPreviewBase,
+  ): Promise<{
+    readonly status: 'prepared';
+    readonly preparationId: MintedUuid;
+  }> {
+    const unavailable = () =>
+      new CustomizationServiceRefusal(
+        'CUSTOMIZE_CHANGE_NOT_FOUND',
+        'This saved field is unavailable.',
+      );
+    const stale = () =>
+      new CustomizationServiceRefusal(
+        'CUSTOMIZE_DRAFT_STALE',
+        'Reopen the Builder and review this change again.',
+      );
+    if (!preview || !isStaffRequest(actor)) throw unavailable();
+    const base = {
+      pointerId: preview.pointerId,
+      releaseId: preview.releaseId,
+      fence: preview.fence,
+    };
+    await this.#context(actor);
+    const pool = this.connection.runtimePool;
+    const authorize = async (client: pg.PoolClient) => {
+      await assertStaffCustomizationAuthor(client, actor);
+      const owned = await client.query(
+        `SELECT 1 FROM platform.customization_patches AS owned
+          WHERE tenant_id=$1 AND environment_id=$2 AND patch_id=$3
+            AND authored_by=$4 AND channel='visualBuilder' AND patch_kind='addField'
+            AND NOT EXISTS (SELECT FROM platform.customization_patches other
+              WHERE other.tenant_id=$1 AND other.environment_id=$2
+                AND other.resulting_release_id=owned.resulting_release_id AND other.patch_id<>$3)
+            AND NOT EXISTS (SELECT FROM platform.customization_upgrades u
+              WHERE u.tenant_id=$1 AND u.environment_id=$2
+                AND u.candidate_release_id=owned.resulting_release_id)`,
+        [actor.tenantId, actor.environmentId, patchId, actor.principalId],
+      );
+      if (owned.rowCount !== 1) throw unavailable();
+    };
+    await withTrustedRequestTransaction(pool, actor, authorize);
+    return this.#locked(async (admin, context, active) => {
+      if (!matchesStaffPreview(active, base)) throw stale();
+      const record = await this.#patch(context, patchId);
+      if (
+        record.parentRevisionId !== active.revisionId ||
+        record.resultingReleaseId === active.releaseId
+      )
+        throw stale();
+      const { parent, candidate } = await this.#reproduce(
+        context,
+        active,
+        record,
+      );
+      if (storageElements(candidate.compiled).length === 0) throw unavailable();
+      const identity = await this.#identity(context, record.resultingReleaseId);
+      const binding = releaseDiffBinding(parent, candidate);
+      // Storage is shared by all targets of this live generation. Under the
+      // release lock, include competing plans through approval and swap:
+      // only an exact, unconsumed retry may reuse the pending preparation.
+      const existing = await admin.query<{
+        preparation_id: MintedUuid;
+        pending: boolean;
+      }>(
+        `SELECT p.preparation_id,
+                p.target_release_id=$6 AND g.state='PREPARED' AND g.expires_at > clock_timestamp()
+                AND p.canonical_diff_digest=$7 AND p.rendered_diff_evidence_digest=$8
+                AND p.reviewed_diff=$9 AND p.staff_review_patch_id=$10
+                AND NOT EXISTS (SELECT FROM platform.release_approvals a
+                  WHERE (a.tenant_id,a.environment_id,a.preparation_id)=(p.tenant_id,p.environment_id,p.preparation_id)) AS pending
+           FROM platform.release_activation_preparations p
+           LEFT JOIN north_star_internal.module_storage_generations g
+             USING (tenant_id,environment_id,preparation_id)
+          WHERE p.tenant_id=$1 AND p.environment_id=$2 AND p.expected_pointer_id=$3
+            AND p.expected_release_id=$4 AND p.expected_fence=$5
+            AND (p.target_release_id=$6 OR g.state IN ('PREPARED','IN_ATTEMPT','RECONCILING','READY_TO_SWAP'))`,
+        [
+          context.tenantId,
+          context.environmentId,
+          base.pointerId,
+          base.releaseId,
+          base.fence,
+          identity.releaseId,
+          Buffer.from(binding.canonicalDiffDigest, 'hex'),
+          Buffer.from(binding.renderedDigest, 'hex'),
+          binding.renderedText,
+          record.patchId,
+        ],
+      );
+      if (existing.rows.length) {
+        await withTrustedRequestTransaction(pool, actor, authorize);
+        if (existing.rows.length !== 1 || !existing.rows[0]!.pending)
+          throw stale();
+        return {
+          status: 'prepared' as const,
+          preparationId: existing.rows[0]!.preparation_id,
+        };
+      }
+      // Storage commits before verification. If the worker died, or the
+      // author lost access before submission, the orphan has no pointer or
+      // fence receipt. Protect its source release even for a different target.
+      const interrupted = await admin.query(
+        `SELECT 1 FROM north_star_internal.module_storage_generations g
+          WHERE g.tenant_id=$1 AND g.environment_id=$2 AND g.source_release_id=$3
+            AND g.state='PREPARED'
+            AND NOT EXISTS (SELECT FROM platform.release_activation_preparations p
+              WHERE (p.tenant_id,p.environment_id,p.preparation_id)
+                =(g.tenant_id,g.environment_id,g.preparation_id)) LIMIT 1`,
+        [context.tenantId, context.environmentId, active.releaseId],
+      );
+      if (interrupted.rowCount)
+        throw new CustomizationServiceRefusal(
+          'CUSTOMIZE_DRAFT_STALE',
+          'An interrupted review needs recovery before this change can be submitted.',
+        );
+      await assertStoredComputationsOnEmptyTables(
+        this.connection.adminPool,
+        context,
+        parent,
+        candidate,
+      ).catch(refuseStoredComputationOnRows);
+      await assertExactSwapTriggerEnabled(admin);
+      await withTrustedRequestTransaction(pool, actor, authorize);
+      const { prepared, preparationId } = await this.#prepareStorage(
+        context,
+        identity,
+      );
+      await ensureReleaseAdmitted(
+        pool,
+        context,
+        identity,
+        candidate,
+        this.options.providerErrorMappings ?? [],
+        this.options.writeInvariants,
+        this.options.capabilityOperationExecutorFactories ?? [],
+        this.connection.adminPool,
+      );
+      // The session, policy epoch and ownership are checked inside the
+      // transaction that first makes this change visible to reviewers.
+      await withTrustedRequestTransaction(pool, actor, async (client) => {
+        await authorize(client);
+        await insertModuleReleasePreparation(
+          client,
+          actor,
+          active.pointer,
+          identity,
+          candidate.compiled,
+          prepared,
+          preparationId,
+          binding,
+          undefined,
+          record.patchId,
+        );
+      });
+      return { status: 'prepared' as const, preparationId };
+    });
+  }
+
   /**
    * The human approval of one drafted change on the release it was drafted
    * on. The approval binds the canonical diff digest and the digest of the
@@ -2612,16 +2876,10 @@ export class PostgresCustomizationService {
       } else {
         // As at boot: the inert part of the plan (a new table) is prepared
         // first, so the candidate's verification scenarios run against it.
-        const preparationId = randomUUID() as MintedUuid;
-        const prepared = await this.#materializer().prepare({
+        const { prepared, preparationId } = await this.#prepareStorage(
           context,
-          // Inside the approval's own default window (24 hours).
-          expiresAt: new Date(Date.now() + 23 * 60 * 60_000).toISOString(),
-          generationId: randomUUID(),
-          initiatedBy: context.principalId,
-          preparationId,
-          targetReleaseId: identity.releaseId,
-        });
+          identity,
+        );
         await admit();
         activationAttemptId = await approveModuleRelease(
           this.connection.runtimePool,
@@ -2673,8 +2931,9 @@ export class PostgresCustomizationService {
           }
         : await this.#patch(context, patchId);
       if (
-        (active.releaseId === record.resultingReleaseId &&
-          (!upgrade || active.upgrade?.upgradeId === upgrade.upgradeId)) ||
+        (upgrade &&
+          active.releaseId === record.resultingReleaseId &&
+          active.upgrade?.upgradeId === upgrade.upgradeId) ||
         (!upgrade &&
           active.chain.some((applied) => applied.patchId === patchId))
       ) {
@@ -2698,17 +2957,19 @@ export class PostgresCustomizationService {
             preparation_id: MintedUuid;
             transition_plan_digest: Uint8Array | null;
           }>(
-            `SELECT activation_attempt_id, preparation_id, transition_plan_digest
-             FROM platform.release_approvals
+            `SELECT a.activation_attempt_id, a.preparation_id, a.transition_plan_digest
+             FROM platform.release_approvals a
+             LEFT JOIN platform.release_activation_preparations prep USING (tenant_id, environment_id, preparation_id)
             WHERE tenant_id = $1 AND environment_id = $2
-              AND target_release_id = $3
-              AND expected_pointer_id = $4
-              AND expected_release_id IS NOT DISTINCT FROM $5
-              AND expected_fence = $6
-              AND customization_upgrade_id IS NOT DISTINCT FROM $7::uuid
-              AND NOT customization_reconciliation_required
-              AND expires_at > clock_timestamp()
-            ORDER BY decided_at DESC
+              AND a.target_release_id = $3
+              AND a.expected_pointer_id = $4
+              AND a.expected_release_id IS NOT DISTINCT FROM $5
+              AND a.expected_fence = $6
+              AND a.customization_upgrade_id IS NOT DISTINCT FROM $7::uuid
+              AND (prep.staff_review_patch_id IS NULL OR prep.staff_review_patch_id = $8::uuid)
+              AND NOT a.customization_reconciliation_required
+              AND a.expires_at > clock_timestamp()
+            ORDER BY a.decided_at DESC
             LIMIT 1`,
             [
               context.tenantId,
@@ -2718,6 +2979,7 @@ export class PostgresCustomizationService {
               active.pointer.releaseId,
               active.pointer.fence,
               upgrade?.upgradeId ?? null,
+              patchId,
             ],
           ),
       );
@@ -3719,6 +3981,8 @@ export class PostgresCustomizationService {
           ...patchReleases.map((step) =>
             records.rows.find(
               (p) =>
+                (!step.staff_review_patch_id ||
+                  p.patch_id === step.staff_review_patch_id) &&
                 p.resulting_release_id === step.release_id &&
                 p.resulting_revision_id === step.revision_id,
             ),

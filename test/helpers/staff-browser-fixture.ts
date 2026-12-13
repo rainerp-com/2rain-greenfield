@@ -1,3 +1,12 @@
+import { PostgresReleaseActivationService } from '../../packages/postgres-provider/src/release-activation-service.js';
+import { withActivationVerifierTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { approveSubmittedField } from './staff-decision-checks.js';
+import {
+  openCustomizationService,
+  type DraftOutcome,
+  type PostgresCustomizationService,
+} from '../../packages/postgres-provider/src/customization-service.js';
+import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { execFile } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -99,9 +108,21 @@ export interface BrowserStaffFixture {
   company: string;
   locationId: string;
   locationTable: string;
+  review?: {
+    runtime: pg.Pool;
+    saved: () => Extract<DraftOutcome, { status: 'drafted' }> | undefined;
+    draft: PostgresCustomizationService['draftStaffPreview'];
+    prepare: PostgresCustomizationService['prepareStaffReview'];
+    approve: (
+      target: Parameters<typeof approveSubmittedField>[3],
+      author: string,
+    ) => ReturnType<typeof approveSubmittedField>;
+    activate: PostgresCustomizationService['activate'];
+  };
 }
 export async function withStaffBrowser<T>(
   run: (fixture: BrowserStaffFixture) => Promise<T>,
+  options: { drafts?: boolean; beforeSwap?: () => void } = {},
 ) {
   return withEphemeralPostgres(
     'staff-browser',
@@ -262,6 +283,63 @@ export async function withStaffBrowser<T>(
         const identity = new StaffIdentity(idPool, r, randomBytes(32));
         id.on('request', identityHandler(identity));
         const rateKey = randomBytes(32);
+        // The installer owns the service. Each ERP listener receives only
+        // the draft method and still authenticates with the runtime role.
+        let draftStaffPreview:
+          PostgresCustomizationService['draftStaffPreview'] | undefined;
+        let review: BrowserStaffFixture['review'];
+        if (options.drafts) {
+          const authoredPath = 'apps/web/release/app.authored.json';
+          const authored = JSON.parse(await readFile(authoredPath, 'utf8'));
+          const verifier = new pg.Pool({
+            ...connection,
+            user: 'north_star_activation_verifier',
+          });
+          cleanup.push(() => verifier.end());
+          const writer = await openCustomizationService({
+            activationKernel: () => {
+              options.beforeSwap?.();
+              return new PostgresReleaseActivationService(verifier, {
+                transaction: withActivationVerifierTransaction,
+              });
+            },
+            acknowledgement: readUnboundPermissionAcknowledgementFor(
+              authoredPath,
+              authored.package.packageId,
+            ),
+            firstPartyAuthored: authored,
+            compiledApplication: compiled,
+            databaseUrl: db('postgres'),
+            tenantSlug: 'staff-browser',
+            migrationsDirectory: 'db/migrations',
+            capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
+            providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
+            writeInvariants: INVENTORY_WRITE_INVARIANTS,
+          });
+          cleanup.push(() => writer.close());
+          // Observe the exact diff returned by the first real save, without
+          // re-drafting it later to compute the expected review.
+          let saved: Extract<DraftOutcome, { status: 'drafted' }> | undefined;
+          draftStaffPreview = async (...args) => {
+            const result = await writer.service.draftStaffPreview(...args);
+            if (result.status === 'drafted') saved ??= result;
+            return result;
+          };
+          const runtime = new pg.Pool({
+            ...connection,
+            user: 'north_star_runtime',
+          });
+          cleanup.push(() => runtime.end());
+          review = {
+            runtime,
+            saved: () => saved,
+            draft: writer.service.draftStaffPreview.bind(writer.service),
+            prepare: writer.service.prepareStaffReview.bind(writer.service),
+            approve: (target, author) =>
+              approveSubmittedField(pool, connection, r, target, author),
+            activate: writer.service.activate.bind(writer.service),
+          };
+        }
         const instances = [];
         for (let i = 0; i < 2; i++) {
           const pilot = await createPilotApplication({
@@ -269,6 +347,8 @@ export async function withStaffBrowser<T>(
             realm: r,
             rateKey,
             identityCa: tls.cert,
+            ...(draftStaffPreview ? { draftStaffPreview } : {}),
+            ...(review && { prepareStaffReview: review.prepare }),
           });
           cleanup.push(pilot.close);
           instances.push(pilot.server);
@@ -291,6 +371,7 @@ export async function withStaffBrowser<T>(
           company: COMPOSED_APPLICATION_INVENTORY_SCOPE.legalEntityId,
           locationId,
           locationTable: location.physicalTableName,
+          ...(review ? { review } : {}),
         });
       } finally {
         for (const server of services) {

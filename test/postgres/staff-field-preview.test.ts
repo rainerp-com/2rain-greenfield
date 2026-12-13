@@ -1,8 +1,14 @@
-// postgres-suite: postgres-81 (estimate 140 s)
+// postgres-suite: postgres-composed-advancement
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { request } from 'node:https';
 import test from 'node:test';
+import {
+  staffRequestEntry,
+  recordStaffCustomizationProposal,
+  withTrustedRequestTransaction,
+} from '../../packages/postgres-provider/src/request-context.js';
+import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { csrf, digest, secret } from '../../apps/api/src/staff-protocol.js';
 import {
   withStaffBrowser,
@@ -16,13 +22,21 @@ import { holding, settle, waiters } from '../helpers/write-fence-race.js';
 
 // The separate Playwright journey enrolls and authenticates with a passkey.
 // Use the same two TLS listeners and the same protected staff session path here.
-async function ownerSession({ pool, realm }: BrowserStaffFixture) {
-  const handle = secret();
+async function ownerSession(f: BrowserStaffFixture) {
+  const { pool, realm } = f;
   const { rows } = await pool.query<{ principal_id: string }>(
     "UPDATE platform.staff_accounts SET status='active' WHERE tenant_id=$1 AND environment_id=$2 AND display_name='Pilot owner' RETURNING principal_id",
     [realm.tenantId, realm.environmentId],
   );
   assert.equal(rows.length, 1);
+  return sessionFor(f, rows[0]!.principal_id);
+}
+
+async function sessionFor(
+  { pool, realm }: BrowserStaffFixture,
+  principal: string,
+) {
+  const handle = secret();
   await pool.query(
     `INSERT INTO platform.staff_sessions(tenant_id,environment_id,principal_id,family_id,method,assurance,authenticated_at,last_activity,absolute_deadline,
       identity_digest,application_digest,handoff_deadline,browser_binding)
@@ -30,7 +44,7 @@ async function ownerSession({ pool, realm }: BrowserStaffFixture) {
     [
       realm.tenantId,
       realm.environmentId,
-      rows[0]!.principal_id,
+      principal,
       randomUUID(),
       digest(secret()),
       digest(handle),
@@ -38,6 +52,39 @@ async function ownerSession({ pool, realm }: BrowserStaffFixture) {
     ],
   );
   return handle;
+}
+
+async function insertEquivalentPatch(
+  f: BrowserStaffFixture,
+  actor: Parameters<typeof recordStaffCustomizationProposal>[1],
+  patchId: string,
+) {
+  const {
+    pool,
+    review,
+    realm: { tenantId, environmentId },
+  } = f;
+  assert.ok(review);
+  // A caller of the database proposal function can still insert an
+  // equivalent payload without passing the serialized service writer.
+  const proposal = (
+    await pool.query(
+      `SELECT to_jsonb(p) || jsonb_build_object('payload',alternate.bytes,
+               'payload_digest',encode(sha256(alternate.bytes),'hex')) AS raw
+           FROM platform.customization_patches p
+           CROSS JOIN LATERAL (SELECT convert_to(jsonb_set(convert_from(p.payload,'UTF8')::jsonb,
+             '{field,required}', 'false')::text,'UTF8') AS bytes) alternate
+          WHERE tenant_id=$1 AND environment_id=$2 AND patch_id=$3`,
+      [tenantId, environmentId, patchId],
+    )
+  ).rows[0]!.raw;
+  const alternateId = await withTrustedRequestTransaction(
+    review.runtime,
+    actor,
+    (client) => recordStaffCustomizationProposal(client, actor, proposal),
+  );
+  assert.ok(alternateId && alternateId !== patchId);
+  return alternateId;
 }
 
 function transport({ realm, ca }: BrowserStaffFixture, handle: string) {
@@ -99,6 +146,8 @@ async function snapshot({ pool, locationTable }: BrowserStaffFixture) {
     'platform.app_package_revisions',
     'platform.tenant_releases',
     'platform.tenant_release_admissions',
+    'north_star_internal.module_storage_generations',
+    'platform.transition_preparation_receipts',
     'platform.release_activation_preparations',
     'platform.release_activation_attempts',
     'platform.release_approvals',
@@ -293,3 +342,826 @@ test('staff field preview requires a live environment author and a readable reco
     assert.doesNotMatch(noRead.html, /previewBase|North depot/u);
   });
 });
+
+test('staff save records exactly the reviewed field once across hosts without publishing', async () => {
+  await withStaffBrowser(
+    async (f) => {
+      const { pool, realm } = f;
+      const session = await ownerSession(f);
+      const visit = transport(f, session);
+      const { builder, record } = previewPaths(f);
+      const grant = await grantPreview(f);
+      const label = 'Dock instructions';
+      const preview = async () => {
+        const opened = await visit(builder);
+        assert.equal(opened.status, 200);
+        assert.doesNotMatch(opened.html, /name="previewSave"/u);
+        const base = opened.html.match(
+          /name="previewBase" value="([a-f0-9]{64})"/u,
+        )?.[1];
+        assert.ok(base);
+        const form = new URLSearchParams({
+          _csrf: csrf(session),
+          previewBase: base,
+          previewLabel: label,
+        });
+        const reviewed = await visit(builder, form);
+        assert.equal(reviewed.status, 200);
+        assert.match(reviewed.html, /Add Dock instructions as optional text/u);
+        const token = reviewed.html.match(
+          /name="previewSave" value="([a-f0-9]{64})"/u,
+        )?.[1];
+        assert.ok(token, 'staff preview did not offer a signed save');
+        form.set('previewSave', token);
+        return { form, token, instance: reviewed.instance };
+      };
+
+      const before = await snapshot(f);
+      const first = await preview();
+      const tampered = new URLSearchParams(first.form);
+      tampered.set(
+        'previewSave',
+        (first.token[0] === '0' ? '1' : '0') + first.token.slice(1),
+      );
+      const bad = await visit(builder, tampered);
+      assert.equal(bad.status, 409, 'tampered save token accepted');
+      const altered = new URLSearchParams(first.form);
+      altered.set('previewLabel', 'Different field');
+      assert.equal(
+        (await visit(builder, altered)).status,
+        409,
+        'changed field accepted with the original save token',
+      );
+      const noCsrf = new URLSearchParams(first.form);
+      noCsrf.delete('_csrf');
+      const duplicate = new URLSearchParams(first.form);
+      duplicate.append('previewSave', first.token);
+      const forged = new URLSearchParams(first.form);
+      forged.set('entity', 'northstar.app:entity.party');
+      for (const response of [
+        await visit(builder, noCsrf),
+        await visit(builder, duplicate),
+        await visit(builder, forged),
+        await visit(builder, first.form, { 'x-rain-fragment': '1' }),
+        await visit(record, first.form),
+      ]) {
+        assert.ok(
+          [400, 403, 404, 409].includes(response.status),
+          'untrusted save reached the writer',
+        );
+      }
+      assert.deepEqual(
+        await snapshot(f),
+        before,
+        'preview or refused save wrote a proposal',
+      );
+      assert.equal((await grant.revoke()).rowCount, 1);
+      const revoked = await snapshot(f);
+      assert.ok(
+        [403, 404, 409].includes((await visit(builder, first.form)).status),
+        'revoked author saved a preview',
+      );
+      assert.deepEqual(
+        await snapshot(f),
+        revoked,
+        'revoked save changed persistent rows',
+      );
+      const restored = await pool.query(
+        `UPDATE platform.current_policy_permission_grants AS g SET revoked_at=NULL
+         FROM platform.current_policy_roles AS r
+         WHERE r.role_id=g.role_id AND r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='preview-author'`,
+        [realm.tenantId, realm.environmentId],
+      );
+      assert.equal(restored.rowCount, 1);
+      const original = await snapshot(f);
+      assert.equal(
+        (await visit(builder, first.form)).status,
+        409,
+        'an old preview survived grant rotation',
+      );
+      const current = await preview();
+      assert.deepEqual(
+        await snapshot(f),
+        original,
+        'preview saved a draft without explicit submission',
+      );
+      const saved = await visit(builder, current.form);
+      assert.equal(saved.status, 200, 'staff proposal was not saved');
+      assert.match(saved.html, /Draft saved for review/u);
+      assert.match(saved.html, /Nothing has been published/u);
+      assert.doesNotMatch(saved.html, /name="previewSave"/u);
+      const once = await snapshot(f);
+      const retry = await visit(builder, current.form);
+      assert.equal(retry.status, 200);
+      assert.match(retry.html, /Draft already saved/u);
+      assert.notEqual(
+        saved.instance,
+        current.instance,
+        'save stayed on the preview host',
+      );
+      assert.notEqual(
+        retry.instance,
+        saved.instance,
+        'retry stayed on the saving host',
+      );
+      assert.deepEqual(await snapshot(f), once, 'retry rewrote the proposal');
+      for (const [table, rows] of Object.entries(original)) {
+        if (
+          [
+            'platform.customization_patches',
+            'platform.app_package_revisions',
+            'platform.tenant_releases',
+          ].includes(table)
+        )
+          continue;
+        assert.deepEqual(once[table], rows, 'saving changed ' + table);
+      }
+      assert.equal(once['platform.customization_patches']!.length, 1);
+      const savedPatch = await pool.query(
+        `SELECT patch.channel, convert_from(patch.payload, 'UTF8')::jsonb AS payload,
+              patch.authored_by = staff.principal_id AS by_session,
+              patch.parent_revision_id = live.app_package_revision_id AS on_current,
+              patch.resulting_release_id <> live.release_id AS separate_release,
+              field->>'presence' AS presence, field->'fieldType'->>'kind' AS field_type
+         FROM platform.customization_patches patch
+         JOIN platform.staff_sessions staff USING (tenant_id, environment_id)
+         JOIN platform.active_release_pointers pointer USING (tenant_id, environment_id)
+         JOIN platform.tenant_releases live
+           ON live.tenant_id=pointer.tenant_id AND live.environment_id=pointer.environment_id
+          AND live.release_id=pointer.release_id
+         JOIN platform.app_package_revisions revision
+           ON revision.tenant_id=patch.tenant_id AND revision.revision_id=patch.resulting_revision_id
+         CROSS JOIN LATERAL jsonb_array_elements(convert_from(revision.desired_state, 'UTF8')::jsonb->'fields') field
+        WHERE patch.tenant_id=$1 AND patch.environment_id=$2 AND staff.application_digest=$3
+          AND field->>'label'=$4 AND field->'entity'->>'targetId'='northstar.app:entity.location'`,
+        [realm.tenantId, realm.environmentId, digest(session), label],
+      );
+      assert.deepEqual(savedPatch.rows, [
+        {
+          channel: 'visualBuilder',
+          payload: {
+            kind: 'addField',
+            entity: 'northstar.app:entity.location',
+            field: { type: 'text', label },
+            screens: 'record',
+          },
+          by_session: true,
+          on_current: true,
+          separate_release: true,
+          presence: 'optional',
+          field_type: 'textFieldType',
+        },
+      ]);
+      const live = await visit(record);
+      assert.equal(live.status, 200);
+      assert.match(live.html, /North depot/u);
+      assert.doesNotMatch(
+        live.html,
+        /Dock instructions/u,
+        'the draft appeared on the live record',
+      );
+
+      // Preparing a human review is a separate command. Its caller must
+      // own the proposal, even when another author has the same grant.
+      const review = f.review;
+      assert.ok(review);
+      const draft = review.saved();
+      assert.ok(draft);
+      const { tenantId, environmentId } = realm;
+      const enter = (handle: string) =>
+        staffRequestEntry(review.runtime, () => ({
+          tenantId,
+          environmentId,
+          digest: digest(handle),
+          foreground: false,
+        })).enter({});
+      const other = randomUUID();
+      await pool.query(
+        "INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status) VALUES($1,$2,$3,$4,'Other author','attended','active')",
+        [tenantId, environmentId, other, randomBytes(32)],
+      );
+      const joined = await pool.query(
+        `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,role_id,membership_id,principal_id)
+         SELECT tenant_id,environment_id,role_id,gen_random_uuid(),$3
+           FROM platform.current_policy_roles WHERE tenant_id=$1 AND environment_id=$2 AND role_key='preview-author'`,
+        [tenantId, environmentId, other],
+      );
+      assert.equal(joined.rowCount, 1);
+      const otherActor = await enter(await sessionFor(f, other));
+      const actor = await enter(session);
+      const base = await readVerifiedServing(review.runtime, actor);
+      assert.ok(base);
+      const beforeReview = await snapshot(f);
+      // Verification creates and archives probe records in the same tables.
+      // Keep every original physical version, including already archived rows.
+      // Only new, archived probes may remain after verification returns.
+      const locations = async () =>
+        (
+          await pool.query<{
+            record_id: string;
+            archived: boolean;
+            xmin: string;
+            ctid: string;
+          }>(
+            `SELECT record_id, archived_at IS NOT NULL AS archived, xmin::text, ctid::text
+           FROM north_star_module.${f.locationTable}
+          WHERE tenant_id=$1 AND environment_id=$2 ORDER BY record_id`,
+            [tenantId, environmentId],
+          )
+        ).rows;
+      const originalLocations = await locations();
+      const originalIds = new Set(
+        originalLocations.map((row) => row.record_id),
+      );
+      assert.ok(
+        originalLocations.some(
+          (row) => row.record_id === f.locationId && !row.archived,
+        ),
+      );
+      const wrongAuthor = () =>
+        assert.rejects(
+          review.prepare(draft.patchId, otherActor, base),
+          {
+            code: 'CUSTOMIZE_CHANGE_NOT_FOUND',
+          },
+          'another author submitted the field',
+        );
+      const stale = async () => {
+        for (const generation of [
+          { ...base, pointerId: randomUUID() },
+          { ...base, releaseId: randomUUID() },
+          { ...base, fence: base.fence - 1 },
+        ]) {
+          await assert.rejects(
+            review.prepare(draft.patchId, actor, generation),
+            { code: 'CUSTOMIZE_DRAFT_STALE' },
+            'a stale release reached review',
+          );
+        }
+      };
+      await wrongAuthor();
+      await stale();
+      assert.deepEqual(
+        await snapshot(f),
+        beforeReview,
+        'refused preparation wrote rows',
+      );
+
+      const prepare = () => review.prepare(draft.patchId, actor, base);
+      const prepared = await prepare();
+      assert.equal(prepared.status, 'prepared');
+      const terms = await pool.query(
+        `SELECT north_star_internal.staff_release_terms(tenant_id,environment_id,preparation_id,'customize') AS review
+         FROM platform.release_activation_preparations
+         WHERE tenant_id=$1 AND environment_id=$2 AND target_release_id=$3`,
+        [tenantId, environmentId, draft.releaseId],
+      );
+      assert.equal(terms.rowCount, 1);
+      const persisted = terms.rows[0].review;
+      assert.ok(persisted);
+      assert.equal(persisted.preparation, prepared.preparationId);
+      assert.equal(persisted.candidate, draft.releaseId);
+      assert.equal(persisted.root, draft.releaseRoot);
+      assert.equal(persisted.source, base.releaseId);
+      assert.equal(persisted.pointer, base.pointerId);
+      assert.equal(persisted.fence, String(base.fence));
+      assert.equal(persisted.diff, draft.renderedDiff);
+      assert.equal(persisted.diffDigest, draft.canonicalDiffDigest);
+      assert.equal(persisted.renderedDiffDigest, draft.renderedDigest);
+      assert.equal(persisted.patches.length, 1);
+      assert.equal(persisted.patches[0].patch, draft.patchId);
+      assert.equal(persisted.patches[0].author, actor.principalId);
+      assert.deepEqual(
+        persisted.patches[0].change,
+        savedPatch.rows[0]!.payload,
+      );
+      const pending = await snapshot(f);
+      const afterLocations = await locations();
+      assert.deepEqual(
+        afterLocations.filter(
+          (row) => originalIds.has(row.record_id) || !row.archived,
+        ),
+        originalLocations,
+        'preparing a review changed live locations',
+      );
+      for (const table of [
+        'platform.customization_patches',
+        'platform.release_activation_attempts',
+        'platform.release_approvals',
+        'platform.release_activation_history',
+        'platform.active_release_pointers',
+      ])
+        assert.deepEqual(
+          pending[table],
+          beforeReview[table],
+          'preparing a review changed ' + table,
+        );
+      await wrongAuthor();
+      await stale();
+      assert.deepEqual(await prepare(), prepared);
+      assert.deepEqual(await snapshot(f), pending, 'review retry wrote rows');
+      // A different payload can produce the same compiled release. Its
+      // author must not join the already submitted staff decision terms.
+      const alias = await review.draft(
+        {
+          ...savedPatch.rows[0]!.payload,
+          field: { type: 'text', label, required: false },
+        },
+        otherActor,
+        base,
+      );
+      assert.equal(
+        alias.status,
+        'refused',
+        'a second author joined a submitted release',
+      );
+      assert.equal(alias.code, 'CUSTOMIZE_RELEASE_REVISION_CONFLICT');
+      assert.deepEqual(
+        await snapshot(f),
+        pending,
+        'an alias changed the submitted decision',
+      );
+      const termsFor = [tenantId, environmentId, prepared.preparationId];
+      const readTerms = `SELECT north_star_internal.staff_release_terms($1,$2,$3,'customize') AS review,
+                north_star_internal.staff_release_terms($1,$2,$3,'release') AS ordinary`;
+      // Even a valid upgrade for this same release must not take over an
+      // existing field decision. Roll it back to probe aliases independently.
+      const probe = await pool.connect();
+      try {
+        await probe.query('BEGIN');
+        const inserted = await probe.query(
+          `INSERT INTO platform.customization_upgrades
+             (tenant_id,environment_id,upgrade_id,source_release_id,base_release_id,candidate_release_id,
+              candidate_revision_id,payload,payload_digest,authored_by,compiler_acknowledgement)
+           SELECT p.tenant_id,p.environment_id,gen_random_uuid(),$4,$4,p.resulting_release_id,
+                  p.resulting_revision_id,v.payload,encode(sha256(v.payload),'hex'),p.authored_by,p.compiler_acknowledgement
+             FROM platform.customization_patches p
+             CROSS JOIN LATERAL (SELECT convert_to(jsonb_build_object(
+               'version','northstar.customization-upgrade/v1','sourceReleaseId',$4::uuid,'baseReleaseId',$4::uuid,
+               'candidateReleaseId',p.resulting_release_id,'candidateRevisionId',p.resulting_revision_id,
+               'patchIds',jsonb_build_array(p.patch_id))::text,'UTF8') AS payload) v
+            WHERE p.tenant_id=$1 AND p.environment_id=$2 AND p.patch_id=$3`,
+          [tenantId, environmentId, draft.patchId, base.releaseId],
+        );
+        assert.equal(inserted.rowCount, 1);
+        const changed = (await probe.query(readTerms, termsFor)).rows[0]!;
+        assert.equal(
+          changed.review,
+          null,
+          'a later upgrade took over a submitted field',
+        );
+        assert.equal(changed.ordinary, null);
+      } finally {
+        await probe.query('ROLLBACK');
+        probe.release();
+      }
+      assert.deepEqual(
+        (await pool.query(readTerms, termsFor)).rows[0]!.review,
+        persisted,
+      );
+      await insertEquivalentPatch(f, otherActor, draft.patchId);
+      const ambiguous = await pool.query(readTerms, termsFor);
+      assert.equal(
+        ambiguous.rows[0]!.review,
+        null,
+        'a direct SQL alias joined the decision',
+      );
+      assert.equal(ambiguous.rows[0]!.ordinary, null);
+      await assert.rejects(prepare(), { code: 'CUSTOMIZE_CHANGE_NOT_FOUND' });
+      assert.equal((await grant.revoke()).rowCount, 1);
+      const afterRevoke = await snapshot(f);
+      await assert.rejects(prepare(), /customization author grant required/);
+      assert.deepEqual(
+        await snapshot(f),
+        afterRevoke,
+        'revoked retry wrote rows',
+      );
+    },
+    { drafts: true },
+  );
+});
+
+function locationText(label: string) {
+  return {
+    kind: 'addField',
+    entity: 'northstar.app:entity.location',
+    screens: 'record',
+    field: { type: 'text', label },
+  } as const;
+}
+
+// Row snapshots alone miss a second staging attempt that rolls back on
+// catalog drift. A sequence in the disposable database survives rollback.
+async function observeStaging({ pool }: BrowserStaffFixture) {
+  await pool.query(`
+    CREATE SEQUENCE north_star_internal.staging_attempts;
+    CREATE FUNCTION north_star_internal.observe_staging() RETURNS trigger LANGUAGE plpgsql
+      SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+      BEGIN PERFORM nextval('north_star_internal.staging_attempts'); RETURN NEW; END $$;
+    CREATE TRIGGER observe_staging BEFORE INSERT ON north_star_internal.module_storage_generations
+      FOR EACH ROW EXECUTE FUNCTION north_star_internal.observe_staging()`);
+  return async () =>
+    assert.deepEqual(
+      (
+        await pool.query(
+          'SELECT is_called, last_value::int FROM north_star_internal.staging_attempts',
+        )
+      ).rows,
+      [{ is_called: true, last_value: 1 }],
+      'expected one storage staging attempt',
+    );
+}
+
+test('a cut after staging cannot leave a staff decision or duplicate a generation', async () => {
+  await withStaffBrowser(
+    async (f) => {
+      const { pool, realm, review } = f;
+      assert.ok(review);
+      const handle = await ownerSession(f);
+      await grantPreview(f);
+      const actor = await staffRequestEntry(review.runtime, () => ({
+        tenantId: realm.tenantId,
+        environmentId: realm.environmentId,
+        digest: digest(handle),
+        foreground: false,
+      })).enter({});
+      const base = await readVerifiedServing(review.runtime, actor);
+      assert.ok(base);
+      // Force a real interruption after committed storage preparation. The
+      // final transaction rolls back its receipt and preparation together.
+      const next = await review.draft(
+        locationText('Second delivery note'),
+        actor,
+        base,
+      );
+      assert.equal(next.status, 'drafted');
+      const other = await review.draft(
+        locationText('Dispatch note'),
+        actor,
+        base,
+      );
+      assert.equal(other.status, 'drafted');
+      assert.notEqual(other.releaseId, next.releaseId);
+      const submitNext = () => review.prepare(next.patchId, actor, base);
+      const assertStagedOnce = await observeStaging(f);
+      const beforeCut = await snapshot(f);
+      await pool.query(`
+        CREATE FUNCTION north_star_internal.stop_test_review() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN RAISE EXCEPTION 'test cut after storage'; END $$;
+        CREATE TRIGGER stop_test_review BEFORE INSERT ON platform.release_activation_preparations
+          FOR EACH ROW EXECUTE FUNCTION north_star_internal.stop_test_review()`);
+      try {
+        await assert.rejects(submitNext(), /test cut after storage/);
+      } finally {
+        await pool.query(
+          'DROP TRIGGER stop_test_review ON platform.release_activation_preparations',
+        );
+      }
+      const cut = await snapshot(f);
+      const generations = 'north_star_internal.module_storage_generations';
+      assert.equal(
+        cut[generations]!.length,
+        beforeCut[generations]!.length + 1,
+      );
+      for (const table of [
+        'platform.transition_preparation_receipts',
+        'platform.release_activation_preparations',
+        'platform.release_approvals',
+        'platform.release_activation_attempts',
+        'platform.active_release_pointers',
+      ])
+        assert.deepEqual(
+          cut[table],
+          beforeCut[table],
+          table + ' changed across a failed submission',
+        );
+      await assert.rejects(
+        submitNext(),
+        /interrupted review needs recovery/,
+        'interrupted staging was repeated',
+      );
+      await assert.rejects(
+        review.prepare(other.patchId, actor, base),
+        /interrupted review needs recovery/,
+        'a different field staged over an interrupted generation',
+      );
+      await assertStagedOnce();
+      assert.deepEqual(
+        await snapshot(f),
+        cut,
+        'retry wrote over an interrupted generation',
+      );
+    },
+    { drafts: true },
+  );
+});
+
+test('a separate passkey reviewer approves one pending field and activation changes the signed-in record', () =>
+  publishStaffField('uninterrupted'));
+
+test('the approved field resumes after storage commits and before the verifier swaps releases', () =>
+  publishStaffField('interrupted'));
+
+async function publishStaffField(mode: 'uninterrupted' | 'interrupted') {
+  let interrupt = false;
+  await withStaffBrowser(
+    async (f) => {
+      const { pool, realm, review } = f;
+      assert.ok(review);
+      const handle = await ownerSession(f);
+      await grantPreview(f);
+      const actor = await staffRequestEntry(review.runtime, () => ({
+        tenantId: realm.tenantId,
+        environmentId: realm.environmentId,
+        digest: digest(handle),
+        foreground: false,
+      })).enter({});
+      const base = await readVerifiedServing(review.runtime, actor);
+      assert.ok(base);
+      const { record, builder } = previewPaths(f);
+      const visit = transport(f, handle);
+      const field = (html: string, key: string) => {
+        const value = html.match(
+          new RegExp('name="' + key + '" value="([^"]+)"', 'u'),
+        )?.[1];
+        assert.ok(value, 'missing Builder field ' + key);
+        return value;
+      };
+      const opened = await visit(builder);
+      const form = new URLSearchParams({
+        _csrf: csrf(handle),
+        previewBase: field(opened.html, 'previewBase'),
+        previewLabel: 'Delivery reference',
+      });
+      const preview = await visit(builder, form);
+      const saveToken = field(preview.html, 'previewSave');
+      form.set('previewSave', saveToken);
+      const saved = await visit(builder, form);
+      assert.equal(saved.status, 200);
+      const draft = review.saved();
+      assert.ok(draft);
+      const token = field(saved.html, 'previewReview');
+      form.delete('previewSave');
+      form.set('previewReview', token);
+      const savedOnly = await snapshot(f);
+      const forged = new URLSearchParams(form);
+      forged.set(
+        'previewReview',
+        token.slice(0, -1) + (token.endsWith('0') ? '1' : '0'),
+      );
+      assert.equal(
+        (await visit(builder, forged)).status,
+        409,
+        'review accepted a changed signature',
+      );
+      const altered = new URLSearchParams(form);
+      altered.set('previewLabel', 'Unreviewed change');
+      assert.equal(
+        (await visit(builder, altered)).status,
+        409,
+        'review accepted a changed field',
+      );
+      const mixed = new URLSearchParams(form);
+      mixed.set('previewSave', saveToken);
+      const anonymous = new URLSearchParams(form);
+      anonymous.delete('_csrf');
+      for (const denied of [mixed, anonymous])
+        assert.ok(
+          [400, 403, 404, 409].includes((await visit(builder, denied)).status),
+          'invalid review reached submission',
+        );
+      assert.deepEqual(
+        await snapshot(f),
+        savedOnly,
+        'refused form changed stored data',
+      );
+      // Both proposals are valid against the same live table and fence.
+      // Changing its generated search key twice before activation would
+      // make the first staged catalog disagree with the second candidate.
+      const competing = await review.draft(
+        locationText('Second delivery note'),
+        actor,
+        base,
+      );
+      assert.equal(competing.status, 'drafted');
+      assert.notEqual(competing.releaseId, draft.releaseId);
+      const refuseCompeting = () =>
+        assert.rejects(
+          review.prepare(competing.patchId, actor, base),
+          { code: 'CUSTOMIZE_DRAFT_STALE' },
+          'a competing field reached storage',
+        );
+      const assertStagedOnce = await observeStaging(f);
+      const sent = await visit(builder, form);
+      assert.equal(sent.status, 200, 'signed-in submission failed');
+      assert.match(sent.html, /Sent for review/u);
+      assert.match(sent.html, /Nothing has been published/u);
+      assert.doesNotMatch(sent.html, /name="previewReview"/u);
+      const once = await snapshot(f);
+      await refuseCompeting();
+      await refuseCompeting();
+      assert.deepEqual(
+        await snapshot(f),
+        once,
+        'competing review changed stored data',
+      );
+      const again = await visit(builder, form);
+      assert.equal(again.status, 200);
+      assert.match(again.html, /Sent for review/u);
+      assert.notEqual(sent.instance, again.instance);
+      assert.deepEqual(
+        await snapshot(f),
+        once,
+        'submission retry changed stored data',
+      );
+      const pending = await pool.query(
+        `SELECT preparation_id AS "preparationId" FROM platform.release_activation_preparations
+            WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
+        [realm.tenantId, realm.environmentId, draft.patchId],
+      );
+      assert.equal(
+        pending.rowCount,
+        1,
+        'submission did not create exactly one review',
+      );
+      const prepared = pending.rows[0]!;
+      await assert.rejects(review.activate(draft.patchId), {
+        code: 'CUSTOMIZE_NOT_APPROVED',
+      });
+      const result = await review.approve(
+        prepared.preparationId,
+        actor.principalId,
+      );
+      assert.notEqual(result.approver, actor.principalId);
+      // Approval consumes the decision, but storage still awaits activation.
+      const approved = await snapshot(f);
+      await refuseCompeting();
+      await assertStagedOnce();
+      assert.deepEqual(
+        await snapshot(f),
+        approved,
+        'competing retry changed approved storage',
+      );
+      const approvals = await pool.query(
+        `SELECT approving_human_id,staff_proof_id,activation_attempt_id,staff_review_target
+       FROM platform.release_approvals WHERE tenant_id=$1 AND environment_id=$2 AND preparation_id=$3`,
+        [realm.tenantId, realm.environmentId, prepared.preparationId],
+      );
+      assert.deepEqual(approvals.rows, [
+        {
+          approving_human_id: result.approver,
+          staff_proof_id: result.proof,
+          activation_attempt_id: result.attempt,
+          staff_review_target: prepared.preparationId,
+        },
+      ]);
+      assert.equal(
+        (await readVerifiedServing(review.runtime, actor))?.releaseId,
+        base.releaseId,
+      );
+      const before = await visit(record);
+      assert.equal(before.status, 200);
+      assert.match(before.html, /North depot/u);
+      assert.doesNotMatch(before.html, /Delivery reference/u);
+      // Serving can lag a physical swap. At this cut the verifier kernel has
+      // not even been constructed, so neither swap nor verification is due.
+      const assertUnswapped = async () => {
+        const pointer = await pool.query(
+          `SELECT p.xmin::text, p.ctid::text FROM platform.active_release_pointers p
+            WHERE (p.tenant_id,p.environment_id,p.pointer_id,p.release_id,p.fence)=($1,$2,$3,$4,$5)
+              AND NOT EXISTS (SELECT FROM platform.release_activation_swap_receipts s
+                WHERE (s.tenant_id,s.environment_id,s.activation_attempt_id)=($1,$2,$6))
+              AND NOT EXISTS (SELECT FROM platform.release_activation_verification_receipts v
+                WHERE (v.tenant_id,v.environment_id,v.activation_attempt_id)=($1,$2,$6))`,
+          [
+            realm.tenantId,
+            realm.environmentId,
+            base.pointerId,
+            base.releaseId,
+            base.fence,
+            result.attempt,
+          ],
+        );
+        assert.deepEqual(
+          pointer.rows,
+          approved['platform.active_release_pointers'],
+          'the pointer or decision changed before the approved retry',
+        );
+      };
+      await assertUnswapped();
+      const alternate = await insertEquivalentPatch(f, actor, draft.patchId);
+      await assert.rejects(
+        review.activate(alternate),
+        { code: 'CUSTOMIZE_NOT_APPROVED' },
+        'a different patch used a signed decision',
+      );
+      // Cut at the verifier handoff after the approved storage transaction
+      // commits. The old release must still serve until that exact attempt
+      // resumes, reusing its completed storage receipt.
+      const storage = async () =>
+        (
+          await pool.query(
+            `SELECT g.generation_id, c.coordinator_id, r.receipt_id
+             FROM north_star_internal.module_storage_generations g
+             JOIN north_star_internal.module_storage_attempt_claims c USING (tenant_id,environment_id,generation_id)
+             JOIN north_star_internal.module_storage_catalog_receipts r USING (tenant_id,environment_id,generation_id)
+            WHERE g.tenant_id=$1 AND g.environment_id=$2 AND g.preparation_id=$3
+              AND c.activation_attempt_id=$4 AND c.claim_state='COMPLETED'
+              AND r.source_release_id=$5 AND r.target_release_id=$6
+              AND r.receipt_state='READY_TO_SWAP' AND r.catalog_verified`,
+            [
+              realm.tenantId,
+              realm.environmentId,
+              prepared.preparationId,
+              result.attempt,
+              base.releaseId,
+              draft.releaseId,
+            ],
+          )
+        ).rows;
+      let ready: Awaited<ReturnType<typeof storage>> | undefined;
+      if (mode === 'interrupted') {
+        interrupt = true;
+        await assert.rejects(
+          review.activate(draft.patchId),
+          /test cut before verifier handoff/,
+        );
+        await assertUnswapped();
+        ready = await storage();
+        assert.equal(
+          ready.length,
+          1,
+          'approved storage did not commit before the cut',
+        );
+        assert.deepEqual(
+          await readVerifiedServing(review.runtime, actor),
+          base,
+        );
+        const interrupted = await visit(record);
+        assert.equal(interrupted.status, 200);
+        assert.match(interrupted.html, /North depot/u);
+        assert.doesNotMatch(interrupted.html, /Delivery reference/u);
+        await assert.rejects(
+          review.activate(alternate),
+          { code: 'CUSTOMIZE_NOT_APPROVED' },
+          'another patch resumed an interrupted approval',
+        );
+        await assertUnswapped();
+      }
+      const changed = await review.activate(draft.patchId);
+      assert.equal(changed.status, 'activated');
+      const live = await readVerifiedServing(review.runtime, actor);
+      assert.equal(live?.releaseId, draft.releaseId);
+      assert.equal(live?.fence, base.fence + 1);
+      const verified = await pool.query(
+        `SELECT status FROM platform.release_activation_verification_receipts
+          WHERE tenant_id=$1 AND environment_id=$2 AND activation_attempt_id=$3
+            AND activated_release_id=$4 AND pointer_id=$5 AND fence=$6`,
+        [
+          realm.tenantId,
+          realm.environmentId,
+          result.attempt,
+          draft.releaseId,
+          base.pointerId,
+          base.fence + 1,
+        ],
+      );
+      assert.deepEqual(verified.rows, [{ status: 'SWAPPED_VERIFIED' }]);
+      const after = await visit(record);
+      assert.equal(after.status, 200);
+      assert.match(after.html, /North depot/u);
+      assert.doesNotMatch(after.html, /Second delivery note/u);
+      assert.match(
+        after.html,
+        /Delivery reference/u,
+        'approved field did not render',
+      );
+      await assert.rejects(
+        review.activate(alternate),
+        { code: 'CUSTOMIZE_NOT_APPROVED' },
+        'a different patch claimed the live decision',
+      );
+      await review.activate(draft.patchId);
+      assert.deepEqual(
+        await readVerifiedServing(review.runtime, actor),
+        live,
+        'activation replay changed the live release',
+      );
+      await assertStagedOnce();
+      if (mode === 'interrupted')
+        assert.deepEqual(
+          await storage(),
+          ready,
+          'retry replaced the completed storage receipt',
+        );
+    },
+    {
+      drafts: true,
+      beforeSwap() {
+        if (!interrupt) return;
+        interrupt = false;
+        throw new Error('test cut before verifier handoff');
+      },
+    },
+  );
+}

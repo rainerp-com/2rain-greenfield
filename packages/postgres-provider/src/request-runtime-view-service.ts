@@ -14,7 +14,8 @@ import {
   hasLedgerDimensions,
   LEDGER_DIMENSION_QUERY_READER,
 } from '../../canonical-model/src/ledger-dimension.js';
-import { postingOperationReaderFloors } from '../../canonical-model/src/document-posting-engines.js';
+import { declaresOrderActions } from '../../canonical-model/src/order-action.js';
+import { postingReaderMatches } from '../../canonical-model/src/document-posting-engines.js';
 import { calendarBindingsProblem } from './calendar-admission.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
@@ -1358,15 +1359,14 @@ function definitionFromSnapshotRows(
                                         : lineTotals.chained
                                           ? DERIVED_CHAIN_OPERATION_READER
                                           : 0;
-  const highFloors = postingOperationReaderFloors(
+  const postingMatch = postingReaderMatches(
     declarations.definition,
     concurrentFloor,
+    operationFloor,
   );
   if (
-    highFloors.length > 0
-      ? concurrentFloor === QUANTITY_ENTRY_OPERATION_READER
-        ? operationFloor < QUANTITY_ENTRY_OPERATION_READER
-        : !highFloors.includes(operationFloor)
+    postingMatch !== undefined
+      ? !postingMatch
       : documentTaxes
         ? operationFloor !== DOCUMENT_TAX_OPERATION_READER
         : lineTransitions
@@ -1386,10 +1386,12 @@ function definitionFromSnapshotRows(
     throw malformedProjection(
       'booking operations and the mandatory reader floor disagree',
     );
+  const orderActions = declaresOrderActions(declarations.definition);
   const consumesRules = operationConsumesRules({
     transitionGuards,
     lineTransitions,
     otherFeature:
+      orderActions ||
       approvalOrCapabilityMoves ||
       statedTotal ||
       progress ||
@@ -1472,6 +1474,7 @@ function definitionFromSnapshotRows(
       documentPosting,
       openItems,
       otherFeature:
+        orderActions ||
         approvalOrCapabilityMoves ||
         statedTotal ||
         progress ||
@@ -1522,6 +1525,7 @@ function definitionFromSnapshotRows(
           !measured &&
           !hasLineFills(declarations.definition) &&
           !lineTransitions &&
+          !orderActions &&
           !approvalOrCapabilityMoves &&
           !documentPosting &&
           !openItems &&
