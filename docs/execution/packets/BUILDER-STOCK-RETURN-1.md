@@ -1,6 +1,6 @@
 # BUILDER-STOCK-RETURN-1 — Put back a whole stock slip
 
-Status: Full checks passed. Awaiting integration.
+Status: Merged in [PR #294](https://github.com/rainerp-com/2rain-greenfield/pull/294) at `b41f38b5a`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49178881319).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49161308057
 
 ## Claims
