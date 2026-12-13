@@ -1,6 +1,6 @@
 # BUILDER-LINE-MONEY-1 — Choose monetary columns on a signed-in document
 
-Status: Full checks passed. Awaiting integration.
+Status: Merged in [PR #294](https://github.com/rainerp-com/2rain-greenfield/pull/294) at `b41f38b5a`. [Queue checks passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49178881319).
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49162657425
 
 ## Claims
