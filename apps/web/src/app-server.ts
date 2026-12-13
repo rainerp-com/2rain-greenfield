@@ -418,6 +418,7 @@ async function handleRequest(
             ...(extra?.columns.length && { columns: extra.columns }),
             ...(extra?.reference && { reference: extra.reference }),
             ...(stock === 'take' && { stock: true as const }),
+            ...(stock === 'valued' && { stock: 'withCost' as const }),
           }
         : undefined;
     if (
@@ -430,7 +431,11 @@ async function handleRequest(
       !extra ||
       (extra.pairs > 0 && !document) ||
       (stock !== undefined &&
-        (stock !== 'take' || !document?.reference || fieldType !== 'number')) ||
+        ((stock !== 'take' &&
+          stock !== 'valued' &&
+          !(stock === 'off' && previewOnly)) ||
+          !document?.reference ||
+          fieldType !== 'number')) ||
       Object.keys(form).length !==
         (previewOnly ? 2 : 3) +
           (form.previewType === undefined ? 0 : 1) +

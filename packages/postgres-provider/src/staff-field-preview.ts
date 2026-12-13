@@ -17,6 +17,7 @@ import {
   customizationTargets,
   draftLinkedDocument,
   linkedDocumentStock,
+  hasStockCostInputs,
   staffLineReferenceTargets,
   parseCustomizationPatch,
 } from '@north-star/customization';
@@ -52,7 +53,7 @@ export function staffFieldPreview(
       readonly document?: {
         readonly columns?: readonly StaffLineColumn[];
         readonly reference?: StaffLineReference;
-        readonly stock?: true;
+        readonly stock?: true | 'withCost';
         readonly linesLabel: string;
         readonly valueLabel: string;
       };
@@ -219,7 +220,12 @@ export function staffFieldPreview(
           linkedDocumentStock(applied.authored, parsed.patch));
       const preview = {
         status: 'preview' as const,
-        ...(stockAvailable && { stockAvailable: true as const }),
+        ...(stockAvailable && {
+          stockAvailable: true as const,
+          ...(hasStockCostInputs(authored) && {
+            stockCostAvailable: true as const,
+          }),
+        }),
         referenceChoices,
         ...(target.document && { document: target.document }),
         fieldType,

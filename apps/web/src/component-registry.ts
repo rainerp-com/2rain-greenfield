@@ -246,9 +246,10 @@ export type SurfaceDataRenderState =
       readonly customizeHref?: string;
       readonly fieldPreview?: {
         readonly stockAvailable?: true;
+        readonly stockCostAvailable?: true;
         readonly referenceChoices?: readonly StaffLineReference[];
         readonly document?: {
-          readonly stock?: true;
+          readonly stock?: true | 'withCost';
           readonly reference?: StaffLineReference;
           readonly linesLabel: string;
           readonly valueLabel: string;
@@ -1912,6 +1913,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     document,
     referenceChoices = [],
     stockAvailable,
+    stockCostAvailable,
     fieldType = 'text',
     invalid,
     offer,
@@ -1934,7 +1936,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const stock = document?.stock;
   const stockTerms =
     `Each line uses <strong>${referenceName}</strong> as the item and <strong>${value}</strong> as the quantity in base units at the record’s <strong>${target}</strong>. ` +
-    'Confirm each slip to take from stock. This changes quantities only. Saving the record never moves stock automatically. No journal entry is created.';
+    'Confirm each slip to take from stock. Saving the record never moves stock automatically. ' +
+    (stock === 'withCost'
+      ? 'Review moving average cost and any uncovered quantity before confirming. The cost method is fixed after publication.'
+      : 'This changes quantities only. No journal entry is created.');
   const stockSummary = stock
     ? `<p><strong>Take from stock.</strong> ${stockTerms}</p>`
     : '';
@@ -2027,15 +2032,21 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         lineColumnControls(columns) +
         lineReferenceControls(referenceChoices, reference) +
         (stockAvailable && reference && !invalid
-          ? `<label><input type="checkbox" name="previewStock" value="take"${stock ? ' checked' : ''}> Take from stock</label><p>${stockTerms}</p><p>Preview again after changing this choice.</p>`
+          ? (stockCostAvailable
+              ? `<label>Stock action <select name="previewStock"><option value="off"${!stock ? ' selected' : ''}>No stock action</option><option value="take"${stock === true ? ' selected' : ''}>Take from stock · Quantity only</option><option value="valued"${stock === 'withCost' ? ' selected' : ''}>Take from stock · Moving average cost</option></select></label>`
+              : `<label><input type="checkbox" name="previewStock" value="take"${stock ? ' checked' : ''}> Take from stock</label>`) +
+            (stock ? `<p>${stockTerms}</p>` : '') +
+            '<p>Preview again after changing this choice.</p>'
           : referenceChoices.length
             ? '<p>Preview the record to see whether its lines can take from stock.</p>'
             : '') +
         '<button type="submit">Preview record</button></form>';
       const reviewedType =
-        (stock
-          ? '<input type="hidden" name="previewStock" value="take">'
-          : '') +
+        (stock === 'withCost'
+          ? '<input type="hidden" name="previewStock" value="valued">'
+          : stock
+            ? '<input type="hidden" name="previewStock" value="take">'
+            : '') +
         (document
           ? `<input type="hidden" name="previewLines" value="${lines}"><input type="hidden" name="previewValue" value="${value}">`
           : '') +

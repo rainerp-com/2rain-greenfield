@@ -4702,6 +4702,37 @@ test('the Builder offers stock only on eligible previews and preserves the expli
     assert.match(selection, /Optional whole number/u);
     check(selection);
     check(render('publishDiff', selected));
+    const withCost = {
+      ...eligible,
+      stockCostAvailable: true as const,
+      document: { ...document, stock: 'withCost' as const },
+    };
+    const costReview = (html: string) => {
+      assert.ok(
+        html.includes('moving average cost') &&
+          !html.includes('quantities only'),
+        'the cost decision was described as quantity only',
+      );
+      assert.match(html, /any uncovered quantity/u);
+    };
+    costReview(render('publishDiff', withCost));
+    for (const action of ['previewSave', 'previewReview']) {
+      const [edit, submit] = forms(
+        render(
+          'properties',
+          action === 'previewSave'
+            ? { ...withCost, offer }
+            : { ...withCost, reviewOffer: offer, outcome: 'saved' },
+        ),
+      );
+      assert.match(edit!, /<option value="valued" selected>/u);
+      assert.ok(submit!.includes('name="' + action + '"'));
+      assert.ok(
+        submit!.includes('type="hidden" name="previewStock" value="valued"'),
+        'the reviewed cost choice was lost',
+      );
+      costReview(submit!);
+    }
     for (const action of ['previewSave', 'previewReview']) {
       const [edit, submit] = forms(
         render(

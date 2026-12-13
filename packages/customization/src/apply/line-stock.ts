@@ -17,6 +17,7 @@ import { INVENTORY_DOCUMENT_POSTING_ENGINE } from '../../../canonical-model/src/
 import {
   LINE_STOCK_DRAFT_CAPABILITY,
   deriveLineStockIds,
+  hasStockCostInputs,
   lineEntityOfRelation,
   type DeclareLineStock,
   type RecordedLineStockIds,
@@ -81,10 +82,11 @@ export const LINE_STOCK_SENTENCES = Object.freeze({
     `${record} needs a title field before it can carry stock costs.`,
   unguardable: (record: string, block: string) =>
     `${record}'s lifecycle is also moved by ${block}, so stock cannot be kept in step with it. Remove that, or choose another record type.`,
-  // Slice 1 builds the button take, quantity only (design §10).
+  // Only the explicit button action is available.
   takeLater:
     'Taking stock on a move or per line is coming soon; choose a button for now.',
-  costLater: 'Stock with cost is coming soon; choose quantity only for now.',
+  costReads:
+    'Include the stock cost records in this release before choosing moving average cost.',
   movesLater:
     'Moves that wait for stock are coming soon; leave them out for now.',
   catalog: 'The recorded stock IDs do not match this record type.',
@@ -187,13 +189,13 @@ export function declareLineStock(
     )
       return invalid(LINE_STOCK_SENTENCES.unit);
   }
-  // ---- slice 1: the button take, quantity only
+  // ---- the button take
   if (patch.take.when !== 'button')
     return invalid(LINE_STOCK_SENTENCES.takeLater);
-  if (patch.costing !== 'quantityOnly')
-    return invalid(LINE_STOCK_SENTENCES.costLater);
   if ((patch.settledOn?.length ?? 0) > 0 || patch.putBackOn.length > 0)
     return invalid(LINE_STOCK_SENTENCES.movesLater);
+  if (patch.costing === 'withCost' && !hasStockCostInputs(authored))
+    return invalid(LINE_STOCK_SENTENCES.costReads);
   // ---- L8: one block per line table
   if (
     previous.some(
@@ -523,6 +525,10 @@ function mint(
       workspace.ownerSurfaceId = hostList;
   }
 
+  // One fixed method for both operations. A return restores the same
+  // components that were frozen by its issue.
+  const costing =
+    patch.costing === 'withCost' ? 'movingAverage' : 'quantityOnly';
   // ---- the engine's two operations, each confirmed by a person
   const slipModule = id('module', slipLocal);
   const returnModule = id('module', returnLocal);
@@ -611,7 +617,7 @@ function mint(
         },
         options: {},
         effect: 'issue',
-        costing: 'quantityOnly',
+        costing,
       },
     ),
     engineOperation(
@@ -632,7 +638,7 @@ function mint(
         roles: { effectiveAt: returnedAt, originalIssue: returnSlip },
         options: {},
         effect: 'return',
-        costing: 'quantityOnly',
+        costing,
         issueOperation: ids.issueOperationId,
       },
     ),

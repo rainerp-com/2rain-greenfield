@@ -146,7 +146,7 @@ export function draftLinkedDocument(
     readonly valueLabel: string;
     readonly columns?: readonly StaffLineColumn[];
     readonly reference?: StaffLineReference;
-    readonly stock?: true;
+    readonly stock?: true | 'withCost';
   },
 ): unknown {
   const base = authored as V6AuthoredApplicationPackage | null;
@@ -227,7 +227,11 @@ export function draftLinkedDocument(
     ],
   };
   if (document.stock === undefined) return change;
-  if (document.stock !== true || !reference || fieldType !== 'number')
+  if (
+    (document.stock !== true && document.stock !== 'withCost') ||
+    !reference ||
+    fieldType !== 'number'
+  )
     return null;
   const parsed = parseCustomizationPatch(change);
   if (parsed.status !== 'parsed') return null;
@@ -238,7 +242,11 @@ export function draftLinkedDocument(
     true,
   );
   if (applied.status !== 'applied') return null;
-  const stock = linkedDocumentStock(applied.authored, parsed.patch);
+  const stock = linkedDocumentStock(
+    applied.authored,
+    parsed.patch,
+    document.stock,
+  );
   if (!stock) return null;
   return { ...change, patches: [...change.patches, stock] };
 }
@@ -249,6 +257,7 @@ export function draftLinkedDocument(
 export function linkedDocumentStock(
   applied: unknown,
   change: CustomizationPatch,
+  costing: true | 'withCost' = true,
 ) {
   if (change.kind !== 'changeSet' || change.patches.length !== 4) return null;
   const [header, link, lines, reference] = change.patches;
@@ -279,13 +288,16 @@ export function linkedDocumentStock(
     !selected.quantities.some((q) => q.id === fieldId)
   )
     return null;
-  return draftLineStock(candidates, {
+  const draft = draftLineStock(candidates, {
     kind: 'declareLineStock',
     lineTable: selected.lines,
     item: selected.items[0]!.id,
     quantity: fieldId,
     location: { on: 'header', link: location[0]!.id },
   });
+  return costing === 'withCost'
+    ? { ...draft, costing: 'withCost' as const }
+    : draft;
 }
 
 /** Reconstruct from the few choices the signed-in Builder allows and compare
@@ -327,7 +339,12 @@ export function matchesLinkedDocument(
       linesLabel: lines.label,
       valueLabel: value.label,
       columns,
-      ...(stock && { stock: true as const }),
+      ...(stock && {
+        stock:
+          stock.kind === 'declareLineStock' && stock.costing === 'withCost'
+            ? ('withCost' as const)
+            : (true as const),
+      }),
       ...(reference && {
         reference: { label: reference.label, target: reference.target },
       }),

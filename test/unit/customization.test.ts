@@ -1364,7 +1364,11 @@ test('a linked document with an Item reference compiles its own stock issue and 
   for (const changed of [
     { quantity: 'northstar.app:field.custom_request_lines_line_number' },
     { ids: { ...stock.ids, issuePermissionId: stock.ids.returnPermissionId } },
-    { costing: 'withCost' },
+    { costing: 'unsupported' },
+    {
+      costing: 'withCost',
+      unit: 'northstar.app:field.custom_request_lines_description',
+    },
   ]) {
     assert.equal(
       matchesLinkedDocument(authored, {
@@ -1375,6 +1379,32 @@ test('a linked document with an Item reference compiles its own stock issue and 
       'a changed stock binding reached staff review',
     );
   }
+  const valued = preparePatchForRecording(
+    patch(
+      draftLinkedDocument(authored, location, 'Request', 'number', {
+        ...inputs,
+        stock: 'withCost',
+      }),
+    ),
+  );
+  assert.ok(valued.kind === 'changeSet');
+  assert.deepEqual(
+    valued.patches,
+    [...linked.patches, { ...stock, costing: 'withCost' }],
+    'the explicit valuation must preserve the declared roles',
+  );
+  assert.ok(
+    matchesLinkedDocument(authored, valued),
+    'a valued stock proposal did not replay',
+  );
+  const valuedRelease = await compileInSandbox(sandboxRequest([valued]));
+  assert.equal(
+    valuedRelease.status,
+    'compiled',
+    JSON.stringify(
+      valuedRelease.status === 'compiled' ? null : valuedRelease,
+    ).slice(0, 1400),
+  );
   const compiled = await compileInSandbox(sandboxRequest([persisted]));
   assert.ok(
     compiled.status === 'compiled',

@@ -1060,7 +1060,7 @@ async function publishLinkedDocument(
   // explicit choice before either save or submission accepts it.
   assert.match(
     preview.html,
-    /type="checkbox" name="previewStock" value="take">/u,
+    /<select name="previewStock"><option value="off" selected>.*value="take".*value="valued"/u,
   );
   assert.doesNotMatch(preview.html, /type="hidden" name="previewStock"/u);
   const linkOnly = field(preview.html, 'previewSave');
@@ -1072,6 +1072,19 @@ async function publishLinkedDocument(
     /type="hidden" name="previewStock" value="take"/u,
   );
   const stockSave = field(stockPreview.html, 'previewSave');
+  const valued = new URLSearchParams(form);
+  valued.set('previewStock', 'valued');
+  const valuedPreview = await visit(builder, valued);
+  assert.equal(valuedPreview.status, 200, 'valued line preview refused');
+  assert.match(
+    valuedPreview.html,
+    /type="hidden" name="previewStock" value="valued"/u,
+  );
+  assert.notEqual(
+    field(valuedPreview.html, 'previewSave'),
+    stockSave,
+    'cost method was absent from the signed proposal',
+  );
   assert.notEqual(
     stockSave,
     linkOnly,
@@ -1080,6 +1093,12 @@ async function publishLinkedDocument(
   form.set('previewSave', stockSave);
   const withoutStock = async (step: 'save' | 'review') => {
     const changed = new URLSearchParams(form);
+    changed.set('previewStock', 'valued');
+    assert.equal(
+      (await visit(builder, changed)).status,
+      409,
+      step + ' accepted a different cost method',
+    );
     changed.delete('previewStock');
     assert.equal(
       (await visit(builder, changed)).status,
