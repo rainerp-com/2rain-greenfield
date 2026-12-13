@@ -23,7 +23,7 @@ const money = {
   currency: { kind: 'stored', fieldLabel: 'Currency' },
 };
 
-function document(bill: boolean) {
+export function supplierDocument(bill: boolean) {
   const local = bill ? 'supplier_bill' : 'supplier_payment';
   const label = bill ? 'Supplier bill' : 'Supplier payment';
   const record = entity(local);
@@ -103,36 +103,39 @@ function document(bill: boolean) {
   ];
 }
 
+export function incomingRequest(progressLabel?: string) {
+  return draftLinkedDocument(
+    firstPartyAuthored,
+    ns + 'entity.location',
+    'Incoming requests',
+    progressLabel ? 'exactDecimal' : 'number',
+    {
+      linesLabel: 'Entries',
+      valueLabel: 'Expected',
+      columns: [
+        { label: 'Unit rate', format: 'exactDecimal' },
+        { label: 'Discount', format: 'money' },
+        { label: 'Amount', format: 'money' },
+      ],
+      headerReference: { label: 'Supplier', target: party },
+      reference: { label: 'Material', target: ns + 'entity.item' },
+      stock: 'supply',
+      ...(progressLabel && { progressLabel }),
+    },
+  );
+}
+
 // These are owner declarations. The fixture installs the compiled result
 // with test permissions so the gateway can execute it in an empty company.
 export function payableApplication() {
   const change = (patch: unknown) =>
     preparePatchForRecording(CustomizationPatchSchema.parse(patch));
-  const source = change(
-    draftLinkedDocument(
-      firstPartyAuthored,
-      ns + 'entity.location',
-      'Incoming requests',
-      'number',
-      {
-        linesLabel: 'Entries',
-        valueLabel: 'Expected',
-        columns: [
-          { label: 'Unit rate', format: 'exactDecimal' },
-          { label: 'Discount', format: 'money' },
-          { label: 'Amount', format: 'money' },
-        ],
-        headerReference: { label: 'Supplier', target: party },
-        reference: { label: 'Material', target: ns + 'entity.item' },
-        stock: 'supply',
-      },
-    ),
-  );
+  const source = change(incomingRequest());
   const allocation = entity('supplier_allocation');
   const setup = [
     source,
-    change({ kind: 'changeSet', patches: document(true) }),
-    change({ kind: 'changeSet', patches: document(false) }),
+    change({ kind: 'changeSet', patches: supplierDocument(true) }),
+    change({ kind: 'changeSet', patches: supplierDocument(false) }),
     change({
       kind: 'changeSet',
       patches: [
