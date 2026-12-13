@@ -121,6 +121,46 @@ test('an owner publishes independent supply and demand plans through signed-in d
         delete review.beforeWriter;
         await partyRead(true);
       }
+      // Either placement is a valid proposal on its own. Moving the only
+      // reference must still invalidate each previously signed decision.
+      const proposalForm = await headerOnly();
+      const ready = await visit(builder, proposalForm);
+      const moved = new URLSearchParams(proposalForm);
+      for (const suffix of ['', 'Label']) {
+        moved.set(
+          'previewLink' + suffix,
+          proposalForm.get('previewHeaderLink' + suffix)!,
+        );
+        moved.delete('previewHeaderLink' + suffix);
+      }
+      const other = await visit(builder, moved);
+      assert.equal(
+        other.status,
+        200,
+        'the alternative line placement must be eligible',
+      );
+      assert.notEqual(
+        field(other.html, 'previewSave'),
+        field(ready.html, 'previewSave'),
+        'placement was absent from the proposal',
+      );
+      const token = field(ready.html, 'previewSave');
+      moved.set('previewSave', token);
+      assert.equal(
+        (await visit(builder, moved)).status,
+        409,
+        'save accepted a header link moved to the line',
+      );
+      proposalForm.set('previewSave', token);
+      const draft = await visit(builder, proposalForm);
+      assert.equal(draft.status, 200, 'header-only proposal did not save');
+      moved.delete('previewSave');
+      moved.set('previewReview', field(draft.html, 'previewReview'));
+      assert.equal(
+        (await visit(builder, moved)).status,
+        409,
+        'review accepted a header link moved to the line',
+      );
       const first = await active();
       assert.deepEqual(first.flows, []);
       const expected = [];

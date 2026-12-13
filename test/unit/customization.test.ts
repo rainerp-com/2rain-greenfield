@@ -1289,7 +1289,7 @@ test('a linked document with an Item reference compiles its own stock issue and 
   assert.ok(matchesLinkedDocument(authored, preparePatchForRecording(linked)));
   for (const changed of [
     { required: false },
-    { entity: header },
+    { entity: location },
     { target: line },
   ]) {
     assert.equal(
