@@ -6,6 +6,11 @@ Judge coverage by what an owner or the AI can assemble through Customize. Count 
 shipped engine, a compiled example and an owner-built workflow separately. Keep
 the current architecture. No new industry-specific screens. Messaging is parked.
 
+**[Stock field selection](packets/ORDER-FIELDS-RUNTIME-1.md) merged in [#289](https://github.com/rainerp-com/2rain-greenfield/pull/289).**
+The released receipt and shipment definitions select their own item, unit and quantity fields.
+The test reconciled seven received and three shipped to four on hand. The supplied document graph
+still needs to be replaced by records and relationships an owner can create through Customize.
+
 **Signed-in authoring.** [Saving a draft](packets/BUILDER-DRAFT-2.md) merged in #285 after
 the [unit suite split](packets/UNIT-THROUGHPUT-1.md) merged in #287. A proposal leaves the live record unchanged.
 [Review](packets/BUILDER-REVIEW-1.md) and [submission](packets/BUILDER-SUBMIT-1.md) passed locally.
