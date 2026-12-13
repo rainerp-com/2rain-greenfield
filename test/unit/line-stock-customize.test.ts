@@ -831,6 +831,41 @@ test('a stock block can freeze moving average cost for its issue and matching re
     applyChain([hostChange(), lineStockMember(PARTS)], partial).status,
     'applied',
   );
+  for (const [label, changed] of [
+    ['retired', { lifecycle: 'retired' }],
+    ['write-only', { action: 'create' }],
+    [
+      'different resource',
+      {
+        resource: {
+          kind: 'entityReference',
+          targetId: 'northstar.app:entity.location',
+        },
+      },
+    ],
+  ] as const) {
+    const restricted = structuredClone(base());
+    const permission = rows(restricted, 'permissions').find(
+      (p) =>
+        p.permissionId === 'northstar.app:permission.inventory_movement_read',
+    );
+    assert.ok(permission);
+    if ('resource' in changed)
+      Object.assign(permission.resource as Row, {
+        targetId: changed.resource.targetId,
+      });
+    else Object.assign(permission, changed);
+    const result = applyChain(chain, restricted);
+    assert.ok(
+      result.status === 'refused' &&
+        result.message === LINE_STOCK_SENTENCES.costReads,
+      'accepted a ' + label + ' cost permission',
+    );
+    assert.equal(
+      applyChain([hostChange(), lineStockMember(PARTS)], restricted).status,
+      'applied',
+    );
+  }
   const from = applied([chain[0]]);
   const to = applied(chain);
   const ids = deriveLineStockIds(ent('repair_order_lines'));

@@ -109,6 +109,60 @@
           "expected": "the cost decision was described as quantity only"
         }
       ]
+    },
+    {
+      "name": "valuation-active",
+      "claim": "A retired permission cannot support a new valued action.",
+      "file": "packages/customization/src/line-stock.ts",
+      "original": "p.lifecycle === 'active' &&",
+      "replacement": "true &&",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "a stock block can freeze moving average cost for its issue and matching return"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "a stock block can freeze moving average cost for its issue and matching return",
+          "expected": "accepted a retired cost permission"
+        }
+      ]
+    },
+    {
+      "name": "valuation-read",
+      "claim": "The permission must cover reading.",
+      "file": "packages/customization/src/line-stock.ts",
+      "original": "p.action === 'read' &&",
+      "replacement": "true &&",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "a stock block can freeze moving average cost for its issue and matching return"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "a stock block can freeze moving average cost for its issue and matching return",
+          "expected": "accepted a write-only cost permission"
+        }
+      ]
+    },
+    {
+      "name": "valuation-resource",
+      "claim": "Read authority must be for the selected cost source.",
+      "file": "packages/customization/src/line-stock.ts",
+      "original": "p.resource.targetId === r.entityId,",
+      "replacement": "true,",
+      "test": {
+        "files": ["test/unit/line-stock-customize.test.ts"],
+        "namePattern": "a stock block can freeze moving average cost for its issue and matching return"
+      },
+      "kills": [
+        {
+          "file": "test/unit/line-stock-customize.test.ts",
+          "name": "a stock block can freeze moving average cost for its issue and matching return",
+          "expected": "accepted a different resource cost permission"
+        }
+      ]
     }
   ]
 }

@@ -43,7 +43,18 @@ export function hasStockCostInputs(authored: unknown): boolean {
   const reads = costReads(revision);
   return (
     reads.length > 0 &&
-    reads.every((r) => r.queryId && r.permissionId && r.resourceId)
+    reads.every(
+      (r) =>
+        r.queryId &&
+        r.permissionId &&
+        revision.permissions.some(
+          (p) =>
+            p.permissionId === r.permissionId &&
+            p.lifecycle === 'active' &&
+            p.action === 'read' &&
+            p.resource.targetId === r.entityId,
+        ),
+    )
   );
 }
 
