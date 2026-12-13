@@ -2033,7 +2033,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         lineReferenceControls(referenceChoices, reference) +
         (stockAvailable && reference && !invalid
           ? (stockCostAvailable
-              ? `<label>Stock action <select name="previewStock"><option value="off"${!stock ? ' selected' : ''}>No stock action</option><option value="take"${stock === true ? ' selected' : ''}>Take from stock · Quantity only</option><option value="valued"${stock === 'withCost' ? ' selected' : ''}>Take from stock · Moving average cost</option></select></label>`
+              ? `<label>Take from stock <select name="previewStock"><option value="off"${!stock ? ' selected' : ''}>No stock action</option><option value="take"${stock === true ? ' selected' : ''}>Quantity only</option><option value="valued"${stock === 'withCost' ? ' selected' : ''}>Moving average cost</option></select></label>`
               : `<label><input type="checkbox" name="previewStock" value="take"${stock ? ' checked' : ''}> Take from stock</label>`) +
             (stock ? `<p>${stockTerms}</p>` : '') +
             '<p>Preview again after changing this choice.</p>'
