@@ -81,10 +81,7 @@ export function orderStockLines(value: unknown) {
     );
     if (route)
       fields[
-        op.operationId.split(':')[0] +
-          ':entity.' +
-          route.members.post.entity +
-          '_line'
+        op.operationId.split(':')[0] + ':entity.' + route.members.post.line
       ] = bound.data.stockLineFields;
   }
   return Object.keys(fields).length ? fields : undefined;

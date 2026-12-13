@@ -181,6 +181,42 @@
           "expected": "post ignored the released stock fields"
         }
       ]
+    },
+    {
+      "name": "order-fields-parent",
+      "claim": "Use the same line-to-document relationship at release admission and when binding the posting service.",
+      "file": "packages/compiler/src/order-stock-lines.ts",
+      "original": "if (!orderStockLinksMatch(target)) return false;",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released stock fields select six columns without caller roles and refuse drift"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released stock fields select six columns without caller roles and refuse drift",
+          "expected": "admission ignored the stock writer link"
+        }
+      ]
+    },
+    {
+      "name": "order-fields-detached",
+      "claim": "Use the same line-to-document relationship at release admission and when binding the posting service.",
+      "file": "packages/postgres-provider/src/stock-line-fields.ts",
+      "original": "if (!orderStockLinksMatch(target)) invalid();",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released stock fields select six columns without caller roles and refuse drift"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released stock fields select six columns without caller roles and refuse drift",
+          "expected": "binding ignored a detached stock graph"
+        }
+      ]
     }
   ]
 }

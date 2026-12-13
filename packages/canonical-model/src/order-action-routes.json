@@ -4,6 +4,8 @@
     "members": {
       "post": {
         "legacyOperation": "goods_receipt_post",
+        "line": "goods_receipt_line",
+        "lineDocument": "goods_receipt_line_receipt",
         "entity": "goods_receipt"
       },
       "amend": {
@@ -38,6 +40,8 @@
     "members": {
       "post": {
         "legacyOperation": "shipment_post",
+        "line": "shipment_line",
+        "lineDocument": "shipment_line_shipment",
         "entity": "shipment"
       },
       "reserve": {

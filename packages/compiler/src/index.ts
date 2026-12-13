@@ -147,6 +147,7 @@ export {
 } from './workflows.js';
 
 export {
+  orderStockLinksMatch,
   resolveStockLineColumns,
   orderStockLinesMatch,
   type StockLineFields,

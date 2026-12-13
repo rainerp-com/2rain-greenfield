@@ -1,5 +1,6 @@
 import { canonicalize } from '@north-star/canonical-model';
 import {
+  orderStockLinksMatch,
   resolveStockLineColumns,
   type StorageTargetPayloadV1,
   type StockLineFields,
@@ -32,6 +33,7 @@ export function bindStockLineFields(
   roles?: StockLineRoles,
 ): StockLineColumns {
   const explicit = roles && Object.hasOwn(roles, 'stockLineFields');
+  if (!orderStockLinksMatch(target)) invalid();
   const released = target.orderStockLines;
   const declared = released && Object.hasOwn(released, line.entityId);
   if (!declared && !explicit) return {};

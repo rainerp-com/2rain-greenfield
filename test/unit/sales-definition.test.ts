@@ -1922,6 +1922,24 @@ test('released stock fields select six columns without caller roles and refuse d
     'post',
   );
 
+  // Keep both endpoints and ownership, but disconnect the actual writer.
+  for (const name of ['goods_receipt_line_receipt', 'shipment_line_shipment']) {
+    const detached = structuredClone(storage);
+    const link = detached.relations.find(
+      (r) => r.relationId === 'northstar.app:relation.' + name,
+    )!;
+    link.relationId = 'northstar.app:relation.different_link';
+    assert.ok(problem(detached), 'admission ignored the stock writer link');
+    // Even the other engine must refuse the incomplete release.
+    assert.throws(
+      () =>
+        name === 'shipment_line_shipment'
+          ? receiptBinding(detached)
+          : fulfillmentBinding(detached),
+      { code: 'INVENTORY_POSTING_STORAGE_INVALID' },
+      'binding ignored a detached stock graph',
+    );
+  }
   const missing = { ...storage };
   delete missing.orderStockLines;
   assert.ok(problem(missing), 'admission accepted missing stock fields');

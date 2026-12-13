@@ -1,3 +1,4 @@
+import routes from '../../canonical-model/src/order-action-routes.json' with { type: 'json' };
 import { canonicalize } from '@north-star/canonical-model';
 import { orderStockLines } from '../../canonical-model/src/order-action.js';
 import { physicalNameFor, type StorageTargetPayloadV1 } from './storage.js';
@@ -80,6 +81,31 @@ export function resolveStockLineColumns(
     : null;
 }
 
+// The stock writer follows a specific parent link. Another link to the
+// same header cannot stand in for it, even if both record shapes match.
+export function orderStockLinksMatch(target: StorageTargetPayloadV1) {
+  if (!Object.hasOwn(target, 'orderStockLines')) return true;
+  if (!target.orderStockLines || !Object.keys(target.orderStockLines).length)
+    return false;
+  return Object.keys(target.orderStockLines).every((id) => {
+    const ns = id.split(':')[0];
+    const post = Object.values(routes)
+      .map((r) => r.members.post)
+      .find((p) => id === ns + ':entity.' + p.line);
+    if (!post) return false;
+    const edges = target.relations.filter(
+      (r) => r.relationId === ns + ':relation.' + post.lineDocument,
+    );
+    const edge = edges[0];
+    return (
+      edges.length === 1 &&
+      edge?.sourceEntityId === id &&
+      edge.ownership === 'parentScopedChild' &&
+      edge.targetEntityId === ns + ':entity.' + post.entity
+    );
+  });
+}
+
 export function orderStockLinesMatch(declarations: unknown, storage: unknown) {
   const expected = orderStockLines(declarations);
   if (
@@ -95,19 +121,12 @@ export function orderStockLinesMatch(declarations: unknown, storage: unknown) {
     const target = storage as StorageTargetPayloadV1;
     if (canonicalize(expected) !== canonicalize(target.orderStockLines))
       return false;
+    if (!orderStockLinksMatch(target)) return false;
     return Object.entries(expected).every(([id, fields]) => {
       const lines = target.entities.filter((e) => e.entityId === id);
       const line = lines[0];
       if (!line || lines.length !== 1 || !line.legalEntity) return false;
-      const parent = id.slice(0, -'_line'.length);
-      const links = target.relations.filter(
-        (r) => r.sourceEntityId === id && r.ownership === 'parentScopedChild',
-      );
-      return (
-        links.length === 1 &&
-        links[0]?.targetEntityId === parent &&
-        !!resolveStockLineColumns(target, line, fields)
-      );
+      return !!resolveStockLineColumns(target, line, fields);
     });
   } catch {
     return false;
