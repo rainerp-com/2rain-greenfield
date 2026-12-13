@@ -6773,7 +6773,9 @@ async function rebuildSearchKey(
  * LIST-SEARCH-TYPO T1: the log triggers, generated next to the key for the
  * same segments (the v1 vocabulary ones). Arguments: the table, the company
  * column ('' for the nil company; the master's own id), then (column, tag)
- * pairs. Transition tables allow one event per trigger, hence two.
+ * pairs. Row triggers; the update one is UPDATE OF the segment columns, so
+ * an update that does not set them (an archive, a move, a status or an amount
+ * change) never calls the function.
  */
 function searchVocabularyTriggers(
   entity: StorageEntityTarget,
@@ -6793,8 +6795,13 @@ function searchVocabularyTriggers(
   ]
     .map((value) => `'${value.replaceAll("'", "''")}'`)
     .join(', ');
+  const columns = [
+    ...new Set(segments.map((segment) => segment.sourceColumn)),
+  ]
+    .map((column) => quoted(column))
+    .join(', ');
   return (['insert', 'update'] as const).map((event) => ({
-    definition: `CREATE TRIGGER ${SEARCH_VOCABULARY_TRIGGER_PREFIX}${event} AFTER ${event.toUpperCase()} ON north_star_module.${quoted(entity.physicalTableName)} REFERENCING ${event === 'update' ? 'OLD TABLE AS old_rows ' : ''}NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log(${argumentsSql})`,
+    definition: `CREATE TRIGGER ${SEARCH_VOCABULARY_TRIGGER_PREFIX}${event} AFTER ${event === 'update' ? `UPDATE OF ${columns}` : 'INSERT'} ON north_star_module.${quoted(entity.physicalTableName)} FOR EACH ROW EXECUTE FUNCTION north_star_internal.search_vocab_log(${argumentsSql})`,
     name: `${SEARCH_VOCABULARY_TRIGGER_PREFIX}${event}`,
     tableName: entity.physicalTableName,
   }));

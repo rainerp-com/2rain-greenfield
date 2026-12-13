@@ -248,9 +248,8 @@ before(
           );
           for (const event of ['INSERT', 'UPDATE'])
             await pool.query(
-              `CREATE TRIGGER nsm_search_vocab_${event.toLowerCase()} AFTER ${event}
-                 ON north_star_module.${PROBE} REFERENCING ${event === 'UPDATE' ? 'OLD TABLE AS old_rows ' : ''}NEW TABLE AS new_rows
-                 FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.search_vocab_log(
+              `CREATE TRIGGER nsm_search_vocab_${event.toLowerCase()} AFTER ${event === 'UPDATE' ? 'UPDATE OF probe_city, probe_name, probe_notes' : event}
+                 ON north_star_module.${PROBE} FOR EACH ROW EXECUTE FUNCTION north_star_internal.search_vocab_log(
                    '${PROBE}', 'legal_entity_id', 'probe_city', '${TAG.city}',
                    'probe_name', '${TAG.name}', 'probe_notes', '${TAG.notes}')`,
             );
