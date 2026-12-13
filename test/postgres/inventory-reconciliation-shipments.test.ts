@@ -380,6 +380,28 @@ test(
                 first.trust,
                 'retry minted a second receipt for ' + name,
               );
+              // An additional key can return the original trust IDs without
+              // moving any stock. Verify the persisted key and its cardinality.
+              const receipts = await pool.query(
+                `SELECT idempotency_key,invocation_id FROM platform.semantic_operation_receipts
+                  WHERE tenant_id=$1 AND environment_id=$2 AND (invocation_id=$3 OR idempotency_key=$4)`,
+                [
+                  world.runtime.identity.tenantId,
+                  world.runtime.identity.environmentId,
+                  first.trust.invocationId,
+                  key,
+                ],
+              );
+              assert.deepEqual(
+                receipts.rows,
+                [
+                  {
+                    idempotency_key: key,
+                    invocation_id: first.trust.invocationId,
+                  },
+                ],
+                'retry did not preserve exactly one stored key for ' + name,
+              );
               executed.push(first.operationId);
               return first;
             },
