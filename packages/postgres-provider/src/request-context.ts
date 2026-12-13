@@ -949,6 +949,27 @@ export function staffRequestEntry(
 }
 
 /**
+ * Check before looking up an identical proposal. A retry skips the INSERT
+ * guard in staff_propose_customization, but must require the same live grant.
+ * Keep the policy lock until the lookup transaction ends.
+ */
+export async function assertStaffCustomizationAuthor(
+  client: PoolClient,
+  context: TrustedRequestContext,
+): Promise<void> {
+  if (!staffSessions.has(context)) return;
+  await client.query('SELECT platform.lock_current_policy_epoch($1,$2)', [
+    context.tenantId,
+    context.environmentId,
+  ]);
+  const roles = await client.query(
+    'SELECT 1 FROM platform.customization_permission_roles() LIMIT 1',
+  );
+  if (roles.rows.length !== 1)
+    throw new Error('customization author grant required');
+}
+
+/**
  * Pass the private session binding directly to the database authoring boundary.
  * A null result identifies a context issued outside staff request entry.
  */
