@@ -1,6 +1,6 @@
 # BUILDER-DRAFT-2 — Check the previewed release before saving a staff proposal
 
-Status: Focused proof complete. Requires PRs #282 and #283 before integration.
+Status: Combined CI passed at c18d20327. PR #282 merged. Requires PR #283 before integration.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49062797647
 
 ## Claims
