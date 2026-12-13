@@ -831,6 +831,13 @@ function compiledSalesStorage(
   app: ReturnType<typeof composedApplicationDefinition>,
   rename: <T>(definition: T) => T,
 ) {
+  return projectionPayload<StorageTargetPayloadV1>(
+    compiledOrderRelease(app, rename),
+    PROJECTION_FAMILY_IDS.storageTarget,
+  );
+}
+
+function compiledOrderRelease(app: unknown, rename: <T>(definition: T) => T) {
   const policy = rename(
     readUnboundPermissionAcknowledgementFor(
       'apps/web/release/app.authored.json',
@@ -850,10 +857,7 @@ function compiledSalesStorage(
     policy,
   );
   assert.ok(release.status === 'compiled', JSON.stringify(release.diagnostics));
-  return projectionPayload<StorageTargetPayloadV1>(
-    release,
-    PROJECTION_FAMILY_IDS.storageTarget,
-  );
+  return release;
 }
 
 test('SHIPPING: only an absent shipment family can skip reconciliation', () => {
@@ -1349,7 +1353,10 @@ test('outbound: one index keeps two complete action sets on their own storage gr
 import { postingReaderMatches } from '../../packages/canonical-model/src/document-posting-engines.js';
 import { QUANTITY_ENTRY_OPERATION_READER } from '../../packages/canonical-model/src/quantity-entry-schema.js';
 import { inboundActions } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
-import { receiptBinding } from '../../packages/postgres-provider/src/goods-receipt.js';
+import {
+  receiptBinding,
+  receiptLineColumn,
+} from '../../packages/postgres-provider/src/goods-receipt.js';
 import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { documentPostingReleaseProblem } from '../../packages/compiler/src/document-posting-admission.js';
 import { parseNormalizedApplicationPackageJson } from '../../packages/canonical-model/src/index.js';
@@ -1715,4 +1722,107 @@ test('configured stock line uses selected outbound fields beside the original th
   )!;
   edge.relationColumn.physicalName = unit.physicalName;
   assert.throws(select, invalid, 'shipment accepted a relation as its unit');
+});
+
+// Author both sets of fields before compilation. No storage artifact is
+// edited, and there is no active release to supply the original field IDs.
+test('one compiled stock definition reads new quantities, units and items on both sides', () => {
+  const field = (name: string) => 'northstar.app:field.' + name;
+  const relation = (name: string) => 'northstar.app:relation.' + name;
+  const refs = new Map<string, string>();
+  const choose = (family: string, alias: string) => {
+    const select = (slot: string, key: string) => {
+      const id = field('custom_' + alias + '_' + key);
+      refs.set(field(family + '_' + slot), id);
+      return id;
+    };
+    return {
+      item_id: select('item_id', 'resource'),
+      quantity: select('quantity', 'amount'),
+      unit_id: select('unit_id', 'measure'),
+    };
+  };
+  const inbound = choose('goods_receipt_line', 'inbound');
+  const outbound = choose('shipment_line', 'outbound');
+  const rename = <T>(definition: T): T =>
+    JSON.parse(
+      JSON.stringify(definition, (_key, value: unknown) =>
+        typeof value === 'string' ? (refs.get(value) ?? value) : value,
+      ),
+    ) as T;
+  const release = compiledOrderRelease(rename(configuredOrderSource()), rename);
+  const storage = projectionPayload<StorageTargetPayloadV1>(
+    release,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  );
+  const catalog = projectionPayload(
+    release,
+    PROJECTION_FAMILY_IDS.operationCatalog,
+  );
+  assert.equal(
+    storage.entities
+      .flatMap((e) => e.columns)
+      .some((c) => refs.has(c.canonicalFieldId)),
+    false,
+  );
+  const movement = 'northstar.app:entity.inventory_movement';
+  const received = receiptBinding(storage, {
+    receiptOrder: relation('goods_receipt_order'),
+    receiptSupersedes: relation('goods_receipt_supersedes'),
+    lineReceipt: relation('goods_receipt_line_receipt'),
+    lineOrderLine: relation('goods_receipt_line_order_line'),
+    orderLineOrder: relation('purchase_order_line_order'),
+    receivedOrderLine: relation('purchase_order_received_order_line'),
+    movement,
+    stockLineFields: inbound,
+  });
+  const shipped = fulfillmentBinding(storage, {
+    documentOrder: relation('shipment_order'),
+    documentSupersedes: relation('shipment_supersedes'),
+    lineDocument: relation('shipment_line_shipment'),
+    lineOrderLine: relation('shipment_line_order_line'),
+    lineReservation: relation('shipment_line_reservation'),
+    orderLineOrder: relation('sales_order_line_order'),
+    reservationOrderLine: relation('reservation_order_line'),
+    shippedOrderLine: relation('sales_order_shipped_order_line'),
+    balanceReservation: relation('reservation_balance_reservation'),
+    movement,
+    stockLineFields: outbound,
+  });
+  assert.ok(received && shipped);
+  const receive = inboundActions(received, catalog)?.(
+    configured(0),
+    received.receipt.entityId,
+  );
+  const ship = outboundActions(shipped, catalog)?.(
+    configured(6),
+    shipped.shipment.entityId,
+  );
+  assert.ok(receive && ship);
+  assert.equal(receive.action, 'post');
+  assert.equal(ship.action, 'post');
+  assert.equal(
+    inboundActions(received, catalog)?.(
+      configured(6),
+      received.receipt.entityId,
+    ),
+    null,
+  );
+  assert.equal(
+    outboundActions(shipped, catalog)?.(
+      configured(0),
+      shipped.shipment.entityId,
+    ),
+    null,
+  );
+  for (const key of ['item_id', 'quantity', 'unit_id'] as const) {
+    assert.equal(
+      receiptLineColumn(receive.binding, key),
+      physicalNameFor('column', inbound[key]),
+    );
+    assert.equal(
+      fulfillmentLineColumn(ship.binding, key),
+      physicalNameFor('column', outbound[key]),
+    );
+  }
 });
