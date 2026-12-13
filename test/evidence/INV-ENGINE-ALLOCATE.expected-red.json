@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "INV-ENGINE-ALLOCATE",
+  "entries": [
+    {
+      "name": "book-allocation-sign",
+      "claim": "Stock issues relieve rather than add book value.",
+      "file": "packages/postgres-provider/src/document-stock-cost.ts",
+      "original": "String(-result.get(row.id)!)",
+      "replacement": "String(result.get(row.id)!)",
+      "test": {
+        "files": ["test/unit/inventory-valuation.test.ts"],
+        "namePattern": "document relief preserves pre-swap frozen facts across open and exhausted pools"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "document relief preserves pre-swap frozen facts across open and exhausted pools",
+          "expected": "allocation changed a frozen fact"
+        }
+      ]
+    },
+    {
+      "name": "book-allocation-close",
+      "claim": "A fully issued item takes all its cents before an open pool can draw the residual.",
+      "file": "packages/postgres-provider/src/document-stock-cost.ts",
+      "original": "exhausted: quantities.get(item)!.n === 0n",
+      "replacement": "exhausted: false",
+      "test": {
+        "files": ["test/unit/inventory-valuation.test.ts"],
+        "namePattern": "stock issues reserve the last cent for an exhausted item before sharing the remaining cents"
+      },
+      "kills": [
+        {
+          "file": "test/unit/inventory-valuation.test.ts",
+          "name": "stock issues reserve the last cent for an exhausted item before sharing the remaining cents",
+          "expected": "open stock took the last cent of an exhausted item"
+        }
+      ]
+    }
+  ]
+}
