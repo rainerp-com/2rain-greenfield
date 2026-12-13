@@ -869,8 +869,14 @@ async function bookAndReverseShipment(
         ];
         await db.query(
           `INSERT INTO platform.inventory_movement_facts
-           SELECT (jsonb_populate_record(m,jsonb_build_object('movement_id',$5::uuid,'source_line_id',$5::uuid,
-             'quantity_delta',-0.0001,'recorded_at',m.recorded_at-interval '1 microsecond'))).*
+           (tenant_id,environment_id,company_id,movement_id,transaction_id,operation_id,
+            source_entity_id,source_record_id,source_line_entity_id,source_line_id,source_revision,
+            effect,disposition,item_id,location_id,base_unit_id,quantity_delta,effective_at,
+            recorded_at,business_day,basis_digest,unvalued_quantity_delta)
+           SELECT tenant_id,environment_id,company_id,$5,transaction_id,operation_id,
+             source_entity_id,source_record_id,source_line_entity_id,$5,source_revision,
+             effect,disposition,item_id,location_id,base_unit_id,-0.0001,effective_at,
+             recorded_at-interval '1 microsecond',business_day,basis_digest,unvalued_quantity_delta
            FROM platform.inventory_movement_facts m
            WHERE (tenant_id,environment_id,company_id,movement_id)=($1,$2,$3,$4)`,
           scope,
