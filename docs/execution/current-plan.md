@@ -29,8 +29,11 @@ confirmed text publication and recovered an approved whole-number field after an
 In the [linked record test](packets/BUILDER-DOCUMENT-1.md), a second person approved publication.
 The author then [entered and reopened](packets/BUILDER-DOCUMENT-ENTRY-1.md) a document with
 a required parent and [typed lines](packets/BUILDER-LINE-FORMATS-1.md). The test granted access
-to the new type explicitly. Next connect the selected item, unit and quantity to released stock actions
-and reconcile their journals. The restricted pilot writer and signed rollback remain open.
+to the new type explicitly. The signed-in author also chose a required
+[line link](packets/BUILDER-LINE-REFERENCE-1.md) and selected [Take from stock](packets/BUILDER-STOCK-CHOICE-1.md).
+The focused test verified the stored Item and Location and the approved confirmation rules.
+Next check a real stock issue from the saved entry. Commercial order bindings and journals,
+the restricted pilot writer and signed rollback remain open.
 
 **[Owner dashboard](owner-dashboard.md) · December 13.** A fresh local demo activated six
 change sets through the Customize service. The [rehearsal](audits/RENTAL-CUSTOMIZE-GAPS.md)
