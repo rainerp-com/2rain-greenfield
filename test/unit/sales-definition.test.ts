@@ -1794,7 +1794,10 @@ test('one compiled stock definition reads new quantities, units and items on bot
   const sell = outboundActions(shipped, catalog);
   assert.ok(buy && sell);
   for (const [index, [legacy, action, record]] of members.entries()) {
-    const lookup = index < 6 ? buy : sell;
+    const lookup: (
+      operationId: string,
+      entityId: string,
+    ) => { readonly action: string } | null = index < 6 ? buy : sell;
     const entity = 'northstar.app:entity.' + record;
     assert.equal(
       lookup(configured(index), entity)?.action,
