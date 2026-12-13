@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   normalizeApplicationPackage,
   bindDocumentMatches,
+  itemFlowsOf,
   type V6AuthoredApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import {
@@ -193,6 +194,21 @@ export function incomingMatch() {
   );
   assert.equal(measure?.sourceLineType, order + '_lines');
   assert.equal(measure?.sourceParentRelation, match.order.parentRelationId);
+  // Read the effective Buying worklist. A progress link alone could just
+  // as easily refer to a demand plan or to lines that never affect stock.
+  const flows = itemFlowsOf(revision).filter(
+    (flow) => flow.parentRelationId === match.order.parentRelationId,
+  );
+  assert.equal(flows.length, 1);
+  const [plan] = flows;
+  assert.ok(plan);
+  assert.equal(plan.direction, 'supply');
+  assert.equal(plan.quantityFieldId, match.order.quantityFieldId);
+  assert.equal(
+    revision.queries.find((q) => q.queryId === plan.lineQueryId)?.sourceEntity
+      .targetId,
+    order + '_lines',
+  );
   const target = (relation: string) =>
     revision.relations.find((r) => r.relationId === relation)?.targetEntity
       .targetId;
