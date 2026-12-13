@@ -1,7 +1,7 @@
 # BUILDER-DECIMAL-BROWSER-1 — Verify whole and fractional previews in Chromium
 
 Status: Local checks passed. Hosted checks pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49168396038
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49179336561
 
 ## Claims
 
@@ -21,7 +21,7 @@ The second preview must visibly identify the required decimal and its precision.
 
 ## Gates
 
-Astra accepted `c9b2fd69d`. TypeScript and lint passed. See the runs for browser status.
+Astra accepted `c9b2fd69d`. TypeScript and lint passed. Chromium passed locally and on the hosted runner.
 
 ## Test it yourself
 

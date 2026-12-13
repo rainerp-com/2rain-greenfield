@@ -1,7 +1,7 @@
 # BUILDER-PROGRESS-CHOICE-1 — Name and publish a linked progress record from a signed-in plan
 
 Status: Local checks passed. Hosted checks pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49168396038
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49179336561
 
 ## Claims
 
