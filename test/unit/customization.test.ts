@@ -1,3 +1,4 @@
+import type { DocumentGenerationDeclaration } from '../../packages/canonical-model/src/document-generation.js';
 import type { LineStockBinding } from '../../packages/canonical-model/src/line-stock.js';
 import type { CompiledPopup } from '../../packages/canonical-model/src/popup-actions.js';
 import { STAGED_CHANGE_WRITER_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
@@ -4714,7 +4715,7 @@ test('signed-in money columns share one required document currency and preserve 
   const { projectionPayload } = await import('../compiler/helpers.js');
   const final = parseSerializedRelease(compiled.steps.at(-1)!.release);
   const manifest = projectionPayload<{
-    documentGenerations: readonly import('../../packages/canonical-model/src/document-generation.js').DocumentGenerationDeclaration[];
+    documentGenerations: readonly DocumentGenerationDeclaration[];
   }>(final.compiled, PROJECTION_FAMILY_IDS.surfaceManifest);
   const bills = manifest.documentGenerations.filter(
     (entry) =>
