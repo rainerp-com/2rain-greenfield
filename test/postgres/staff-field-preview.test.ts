@@ -857,6 +857,7 @@ test('a cut after staging cannot leave a staff decision or duplicate a generatio
 });
 
 test('a separate passkey reviewer approves one pending field and activation changes the signed-in record', async () => {
+  let interrupt = false;
   await withStaffBrowser(
     async (f) => {
       const { pool, realm, review } = f;
@@ -1022,11 +1023,70 @@ test('a separate passkey reviewer approves one pending field and activation chan
         { code: 'CUSTOMIZE_NOT_APPROVED' },
         'a different patch used a signed decision',
       );
+      // Cut at the verifier handoff after the approved storage transaction
+      // commits. The old release must still serve until that exact attempt
+      // resumes, reusing its completed storage receipt.
+      const storage = async () =>
+        (
+          await pool.query(
+            `SELECT g.generation_id, c.coordinator_id, r.receipt_id
+             FROM north_star_internal.module_storage_generations g
+             JOIN north_star_internal.module_storage_attempt_claims c USING (tenant_id,environment_id,generation_id)
+             JOIN north_star_internal.module_storage_catalog_receipts r USING (tenant_id,environment_id,generation_id)
+            WHERE g.tenant_id=$1 AND g.environment_id=$2 AND g.preparation_id=$3
+              AND c.activation_attempt_id=$4 AND c.claim_state='COMPLETED'
+              AND r.source_release_id=$5 AND r.target_release_id=$6
+              AND r.receipt_state='READY_TO_SWAP' AND r.catalog_verified`,
+            [
+              realm.tenantId,
+              realm.environmentId,
+              prepared.preparationId,
+              result.attempt,
+              base.releaseId,
+              draft.releaseId,
+            ],
+          )
+        ).rows;
+      interrupt = true;
+      await assert.rejects(
+        review.activate(draft.patchId),
+        /test cut before verifier handoff/,
+      );
+      const ready = await storage();
+      assert.equal(
+        ready.length,
+        1,
+        'approved storage did not commit before the cut',
+      );
+      assert.deepEqual(await readVerifiedServing(review.runtime, actor), base);
+      const interrupted = await visit(record);
+      assert.equal(interrupted.status, 200);
+      assert.match(interrupted.html, /North depot/u);
+      assert.doesNotMatch(interrupted.html, /Delivery reference/u);
+      await assert.rejects(
+        review.activate(alternate),
+        { code: 'CUSTOMIZE_NOT_APPROVED' },
+        'another patch resumed an interrupted approval',
+      );
       const changed = await review.activate(draft.patchId);
       assert.equal(changed.status, 'activated');
       const live = await readVerifiedServing(review.runtime, actor);
       assert.equal(live?.releaseId, draft.releaseId);
       assert.equal(live?.fence, base.fence + 1);
+      const verified = await pool.query(
+        `SELECT status FROM platform.release_activation_verification_receipts
+          WHERE tenant_id=$1 AND environment_id=$2 AND activation_attempt_id=$3
+            AND activated_release_id=$4 AND pointer_id=$5 AND fence=$6`,
+        [
+          realm.tenantId,
+          realm.environmentId,
+          result.attempt,
+          draft.releaseId,
+          base.pointerId,
+          base.fence + 1,
+        ],
+      );
+      assert.deepEqual(verified.rows, [{ status: 'SWAPPED_VERIFIED' }]);
       const after = await visit(record);
       assert.equal(after.status, 200);
       assert.match(after.html, /North depot/u);
@@ -1047,7 +1107,20 @@ test('a separate passkey reviewer approves one pending field and activation chan
         live,
         'activation replay changed the live release',
       );
+      await assertStagedOnce();
+      assert.deepEqual(
+        await storage(),
+        ready,
+        'retry replaced the completed storage receipt',
+      );
     },
-    { drafts: true },
+    {
+      drafts: true,
+      beforeSwap() {
+        if (!interrupt) return;
+        interrupt = false;
+        throw new Error('test cut before verifier handoff');
+      },
+    },
   );
 });

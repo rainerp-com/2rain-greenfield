@@ -122,7 +122,7 @@ export interface BrowserStaffFixture {
 }
 export async function withStaffBrowser<T>(
   run: (fixture: BrowserStaffFixture) => Promise<T>,
-  options: { drafts?: boolean } = {},
+  options: { drafts?: boolean; beforeSwap?: () => void } = {},
 ) {
   return withEphemeralPostgres(
     'staff-browser',
@@ -297,10 +297,12 @@ export async function withStaffBrowser<T>(
           });
           cleanup.push(() => verifier.end());
           const writer = await openCustomizationService({
-            activationKernel: () =>
-              new PostgresReleaseActivationService(verifier, {
+            activationKernel: () => {
+              options.beforeSwap?.();
+              return new PostgresReleaseActivationService(verifier, {
                 transaction: withActivationVerifierTransaction,
-              }),
+              });
+            },
             acknowledgement: readUnboundPermissionAcknowledgementFor(
               authoredPath,
               authored.package.packageId,
