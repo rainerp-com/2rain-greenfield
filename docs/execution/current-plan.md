@@ -19,20 +19,17 @@ Signed-in authoring from blank remains open. Prioritize that proof alongside cus
 sales orders with reusable stock and accounting actions. Keep business-specific names in examples.
 Use the dashboard to distinguish demo evidence, supplied functions and pending candidate work.
 
-**Pricing foundation merged at [72215e4cc](https://github.com/rainerp-com/2rain-greenfield/pull/281).**
-Sales and a compiled service example share one declaration. Sales release bytes stayed unchanged.
-[PRICE-SOURCE-2](https://github.com/rainerp-com/2rain-greenfield/tree/packet/PRICE-SOURCE-2)
-is testing two owner-built document types, active-customer enforcement and protection against
-price overrides. Signed-in field preview, Location conversion and scheduler changes remain on
-branches. A preview does not publish anything.
+**Merged — [TRAIN-11](packets/TRAIN-11.md)** at [554f37e60](https://github.com/rainerp-com/2rain-greenfield/pull/282).
+[Queue CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49061762902) passed. Pricing, quantity caps, line billing,
+time totals, scheduler recovery, Location declarations and signed-in field preview landed.
+The receiving and shipping readers can follow renamed order links in tests. A custom request
+can generate a supplied purchase order. Replacing it through receipt and posting remains open.
 
-**Active integration — [TRAIN-11](packets/TRAIN-11.md).** [TRAIN-10](packets/TRAIN-10.md) landed through
-[PR #278](https://github.com/rainerp-com/2rain-greenfield/pull/278) at 9bf8aedd5 and [TRAIN-9](packets/TRAIN-9.md) through
-[PR #277](https://github.com/rainerp-com/2rain-greenfield/pull/277) at a1197d507. Both passed in the [combined run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49055672147).
-The receiving and shipping readers can follow renamed order links in tests.
-Next bind each operation to its own released fields, state, grants and posting roles.
-Keep earlier choices intact on replay. A custom request can already generate a
-supplied PO. It cannot yet replace that PO throughout receipt and posting.
+**Active integration — [ORDER-ACTIONS-1](packets/ORDER-ACTIONS-1.md)** binds an exact action
+and target once at authorization in both engines. The supplied action tables still live in code.
+Next emit the action, field, state and posting choices from the published configuration and
+preserve earlier choices on replay. [Staff draft access on retry](https://github.com/rainerp-com/2rain-greenfield/pull/283) precedes
+the generation check and the signed-in Save draft form. Approval and activation stay separate.
 Continue the owner-built purchase and sales cycles in parallel with signed-in publishing.
 Keep the combined issue and application screen pending until it presents the target in
 the approved review. Ask Astra directly for bounded reviews.
@@ -47,9 +44,8 @@ the approved review. Ask Astra directly for bounded reviews.
 | 6. Recurrence and approvals | Verify SCHED-2b, then expose repeat rules, delegated approval steps and explicitly authorized actions. | A missed cycle recovers once, waits for the right approval and cannot run after authorization is revoked. |
 | 7. Extend and replace supplied types | PKG-CHAIN-1 proves shared Location expansion. Follow with an enforced dependency boundary and unambiguous binding instances before copying transactional records. | An owner extends lines and relationships, copies a type, upgrades the original and can reverse a historical transaction. |
 
-**Integration order.** TRAIN-8, TRAIN-10 and TRAIN-9 landed in that order.
-Keep TRAIN-11 pending until the integrated checks and queue pass. The signed-in
-Builder preview leaves stored data unchanged. Publishing still needs its own proof.
+**Integration order.** TRAIN-8, TRAIN-10, TRAIN-9 and TRAIN-11 landed in that order.
+Work on action bindings is independent of the staff approval path.
 The November and September entries below are background for this queue.
 
 ## TRUNK AND THE SIX-WEEK TEST — 2026-11-14 (owner rulings R1 and R2)

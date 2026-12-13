@@ -1,4 +1,4 @@
-// postgres-suite: postgres-sales
+// postgres-suite: postgres-inventory-posting
 /**
  * RECONCILE-SHIPMENTS-1. A shipment is an inventory-moving source document the
  * platform posts every day, so the source-document reconciler must derive its
