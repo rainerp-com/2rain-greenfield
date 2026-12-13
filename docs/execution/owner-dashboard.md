@@ -11,7 +11,13 @@
 | **Sales candidate** | Tests resolve renamed orders and lines through shipment links, even alongside the supplied records. | Configure a second shipping action, reserve and ship from it and reconcile its postings. |
 | **Signed-in builder candidate** | Authorized staff can preview a field on Location without changing stored data. | Create, approve, publish and roll back a linked order from an empty workspace. |
 
-The candidate incorporates the two merged releases. [Earlier integration tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49044852747) exposed a pricing fixture loading error and a database timeout. The full candidate run passed with the corrected browser fixture and a separate approval test under the same five-minute limit. Pull request and merge queue checks still have to pass before these changes reach main.
+**What passed since the last update**
+
+- **Integration.** [TRAIN-11](https://github.com/rainerp-com/2rain-greenfield/pull/282) passed its [pull request checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49059023051) and entered the [merge queue](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49061762902). The pricing browser test and the approval test both passed.
+- **Buying and selling.** [One shared action lookup](https://github.com/rainerp-com/2rain-greenfield/blob/codex/order-actions-1-evidence/docs/execution/packets/ORDER-ACTIONS-1.md) now carries the authorized action through execution for six purchase actions and five sales actions. All 82 focused tests passed, including tests with two sets of names. The [replay check](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49062056911) passed. The installed engines still get their action list from code. The next step is to read it from each published configuration.
+- **Signed-in drafts.** [Author access on retry](https://github.com/rainerp-com/2rain-greenfield/pull/283) passed [full branch tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49059749588). The [preview handoff](https://github.com/rainerp-com/2rain-greenfield/blob/codex/builder-draft-2-evidence/docs/execution/packets/BUILDER-DRAFT-2.md) rejects an old release even after a rollback to the same version. All 19 database checks passed locally with both changes together. Saving from the staff screen still needs to be connected to this service.
+
+These are test results on candidate branches. The count below changes when a signed-in owner can complete the workflow from a blank workspace.
 
 | Connected demonstration | Owner-built buy and sell cycles | Shared engineering priorities |
 |---|---|---|
