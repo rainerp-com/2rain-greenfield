@@ -1,9 +1,8 @@
 import { completeTask } from './complete-task.js';
-import { test, expect, type Page } from '@playwright/test';
-import { resolve } from 'node:path';
-import { require as loadFixture } from 'tsx/cjs/api';
-import type * as OrderEntryFixture from '../../../../test/helpers/order-entry-fixture.js';
-import { LINEAGE_INSTALL_VOLUME } from '../../../../test/helpers/postgres.js';
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
 
 const ns = 'northstar.app';
 
@@ -22,7 +21,8 @@ test('a sales line is priced from its customer’s price list, by quantity break
 }, testInfo) => {
   test.setTimeout(420_000);
   page.setDefaultTimeout(30_000);
-  await fixture(async (url, list) => {
+  await fixture(async (url, seed) => {
+    const list = await seed();
     const dialog = page.getByRole('dialog');
     const dataset = (name: string) =>
       page.locator(`[data-composition-dataset$="dataset.${name}"]`);
@@ -123,12 +123,20 @@ test('a sales line is priced from its customer’s price list, by quantity break
         }),
       ).toBe(true);
     }
+    const waitForCustomizeStep = async (target: Locator) => {
+      const refusal = page.locator('[data-customize-refusal]');
+      await expect(target.or(refusal)).toBeVisible({ timeout: 180_000 });
+      if (await refusal.count()) {
+        throw new Error(`Customize refused: ${await refusal.textContent()}`);
+      }
+    };
     await create
       .getByRole('button', { name: 'Draft this record type' })
-      .click();
-    await expect(page.locator('[data-customize-diff] pre')).toContainText(
+      .click({ timeout: 180_000 });
+    const diff = page.locator('[data-customize-diff] pre');
+    await waitForCustomizeStep(diff);
+    await expect(diff).toContainText(
       'This change grants no permission to override a price',
-      { timeout: 180_000 },
     );
     await page
       .getByRole('button', { name: 'Approve', exact: true })
@@ -137,17 +145,14 @@ test('a sales line is priced from its customer’s price list, by quantity break
       name: 'Activate now',
       exact: true,
     });
-    const refusal = page.locator('[data-customize-refusal]');
-    await expect(activate.or(refusal)).toBeVisible({ timeout: 180_000 });
-    if (await refusal.count()) {
-      throw new Error(
-        `Price list approval failed: ${await refusal.textContent()}`,
-      );
-    }
-    await activate.click();
-    await page
-      .getByRole('link', { name: 'Open Site visit', exact: true })
-      .click({ timeout: 180_000 });
+    await waitForCustomizeStep(activate);
+    await activate.click({ timeout: 180_000 });
+    const open = page.getByRole('link', {
+      name: 'Open Site visit',
+      exact: true,
+    });
+    await waitForCustomizeStep(open);
+    await open.click({ timeout: 180_000 });
     await page.getByRole('link', { name: 'New', exact: true }).click();
     await page
       .locator('[name$=":field.custom_site_visit_name"]')
@@ -244,37 +249,69 @@ async function capture(
   await page.setViewportSize({ width: 1280, height: 800 });
 }
 
-// Unlike a sales-only order-entry journey, this one installs a successor
-// release over the same catalog. Keep the entire release lineage on disk.
-async function fixture(run: (url: string, list: Seeded) => Promise<void>) {
-  const { withOrderEntryFixture }: typeof OrderEntryFixture = loadFixture(
-    './test/helpers/order-entry-fixture.ts',
-    resolve('package.json'),
-  );
-  await withOrderEntryFixture(
-    async ({ app, measure }) => {
-      const list = await measure('price_lists');
-      if (
-        !('code' in list) ||
-        typeof list.code !== 'string' ||
-        !('recordId' in list) ||
-        typeof list.recordId !== 'string'
-      ) {
-        throw new Error('Missing seeded price list');
-      }
-      await run(
-        `${app.baseUrl}/?surface=northstar.app%3Asurface.sales_order_list`,
-        {
-          code: list.code,
-          recordId: list.recordId,
-        },
-      );
+/**
+ * The order-entry fixture, served with `--verify` so the price lists are
+ * seeded through their own governed operations once the application is up.
+ */
+async function fixture(
+  run: (url: string, seed: () => Promise<Seeded>) => Promise<void>,
+) {
+  const child = spawn(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      'test/helpers/order-entry-fixture.ts',
+      '--serve',
+      '--verify',
+      // The owner publishes a successor release in this same database.
+      '--lineage-install',
+    ],
+    {
+      cwd: fileURLToPath(new URL('../../../../', import.meta.url)),
+      stdio: ['pipe', 'pipe', 'pipe'],
     },
-    'demo',
-    0,
-    0,
-    undefined,
-    false,
-    LINEAGE_INSTALL_VOLUME,
   );
+  let output = '';
+  let pending = '';
+  let seeded: ((value: Seeded) => void) | null = null;
+  const exited = once(child, 'exit');
+  const ready = new Promise<string>((resolve, reject) => {
+    child.stdout.on('data', (chunk: Buffer) => {
+      output += chunk.toString();
+      const match = /ORDER_ENTRY_URL=(.*)/.exec(output);
+      if (match) resolve(match[1]!);
+      pending += chunk.toString();
+      const lines = pending.split('\n');
+      pending = lines.pop()!;
+      for (const line of lines)
+        if (line.startsWith('ORDER_ENTRY_MEASURED=')) {
+          seeded?.(
+            JSON.parse(line.slice('ORDER_ENTRY_MEASURED='.length)) as Seeded,
+          );
+          seeded = null;
+        }
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      output += chunk.toString();
+    });
+    child.once('exit', () => reject(new Error(output)));
+  });
+  const seed = () =>
+    new Promise<Seeded>((resolve, reject) => {
+      seeded = resolve;
+      child.once('exit', () => reject(new Error(output)));
+      child.stdin.write(`${JSON.stringify({ phase: 'price_lists' })}\n`);
+    });
+  try {
+    await run(await ready, seed);
+  } catch (error) {
+    console.error(output);
+    throw error;
+  } finally {
+    child.stdin.end();
+    child.kill('SIGTERM');
+    const [code] = await exited;
+    expect(code, output).toBe(0);
+  }
 }
