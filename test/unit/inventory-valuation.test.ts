@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { allocateLandedCharges } from '../../packages/postgres-provider/src/inventory-landed-cost.js';
 import {
@@ -844,4 +845,82 @@ test('book cost uses the ledger currency exponent and refuses an unregistered cu
   assert.throws(() => freeze(missing, issue('2', '-1')), {
     code: 'INVENTORY_DOCUMENT_COST_CURRENCY',
   });
+});
+
+// Captured before the allocation swap at df33533f1. Compare complete frozen
+// payloads, including exact fractions, coverage reasons and currency ordering.
+test('document relief preserves pre-swap frozen facts across open and exhausted pools', () => {
+  const cases = [];
+  for (const unitCost of [
+    '0',
+    '0.005',
+    '0.015',
+    '3.25',
+    '17.008',
+    '999999999999999.999',
+  ]) {
+    for (const otherCost of ['0.025', '0', null]) {
+      for (const currency of ['CAD', 'USD']) {
+        for (const quantity of ['-0.5', '-1', '-2', '-3']) {
+          const prices = costs([
+            ['1', unitCost],
+            ['2', otherCost, currency],
+            ['3', '0.015'],
+          ]);
+          const third = JSON.stringify(['3', '3']);
+          prices.set(third, { ...prices.get(third)!, item: 'other' });
+          const b = bookInput(
+            [
+              movement('1', '2'),
+              movement('2', '2'),
+              movement('3', '2', { item: 'other' }),
+            ],
+            prices,
+          );
+          const document = [
+            { ...issue('4', '-1'), sourceLine: 'z' },
+            { ...issue('5', quantity), sourceLine: 'b' },
+            { ...issue('6', '-1'), sourceLine: 'a', item: 'other' },
+          ];
+          const frozen = freezeStockCosts(b, document);
+          assert.deepEqual(
+            freezeStockCosts(b, [...document].reverse()),
+            frozen,
+          );
+          cases.push(frozen);
+        }
+      }
+    }
+  }
+  assert.equal(cases.length, 144);
+  assert.equal(
+    createHash('sha256').update(JSON.stringify(cases)).digest('hex'),
+    'b3762c176e66b9e8971edd5371706f797803e6c308634df2fbb25b44c79d5ecf',
+    'allocation changed a frozen fact',
+  );
+});
+test('stock issues reserve the last cent for an exhausted item before sharing the remaining cents', () => {
+  // The first two lines exhaust a one-cent pool at 0.5 cents each.
+  // Two lines at 0.6 cents each draw from a different three-cent pool.
+  const prices = costs([
+    ['1', '0.005'],
+    ['2', '0.006'],
+  ]);
+  const other = JSON.stringify(['2', '2']);
+  prices.set(other, { ...prices.get(other)!, item: 'other' });
+  const input = bookInput(
+    [movement('1', '2'), movement('2', '5', { item: 'other' })],
+    prices,
+  );
+  const result = freezeStockCosts(input, [
+    issue('3', '-1'),
+    issue('4', '-1'),
+    { ...issue('5', '-1'), item: 'other' },
+    { ...issue('6', '-1'), item: 'other' },
+  ]);
+  assert.deepEqual(
+    ['3', '4', '5', '6'].map((id) => result[id]!.components[0]!.minorDelta),
+    ['-1', '0', '-1', '0'],
+    'open stock took the last cent of an exhausted item',
+  );
 });
