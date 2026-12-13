@@ -856,7 +856,13 @@ test('a cut after staging cannot leave a staff decision or duplicate a generatio
   );
 });
 
-test('a separate passkey reviewer approves one pending field and activation changes the signed-in record', async () => {
+test('a separate passkey reviewer approves one pending field and activation changes the signed-in record', () =>
+  publishStaffField('uninterrupted'));
+
+test('the approved field resumes after storage commits and before the verifier swaps releases', () =>
+  publishStaffField('interrupted'));
+
+async function publishStaffField(mode: 'uninterrupted' | 'interrupted') {
   let interrupt = false;
   await withStaffBrowser(
     async (f) => {
@@ -1073,29 +1079,35 @@ test('a separate passkey reviewer approves one pending field and activation chan
             ],
           )
         ).rows;
-      interrupt = true;
-      await assert.rejects(
-        review.activate(draft.patchId),
-        /test cut before verifier handoff/,
-      );
-      await assertUnswapped();
-      const ready = await storage();
-      assert.equal(
-        ready.length,
-        1,
-        'approved storage did not commit before the cut',
-      );
-      assert.deepEqual(await readVerifiedServing(review.runtime, actor), base);
-      const interrupted = await visit(record);
-      assert.equal(interrupted.status, 200);
-      assert.match(interrupted.html, /North depot/u);
-      assert.doesNotMatch(interrupted.html, /Delivery reference/u);
-      await assert.rejects(
-        review.activate(alternate),
-        { code: 'CUSTOMIZE_NOT_APPROVED' },
-        'another patch resumed an interrupted approval',
-      );
-      await assertUnswapped();
+      let ready: Awaited<ReturnType<typeof storage>> | undefined;
+      if (mode === 'interrupted') {
+        interrupt = true;
+        await assert.rejects(
+          review.activate(draft.patchId),
+          /test cut before verifier handoff/,
+        );
+        await assertUnswapped();
+        ready = await storage();
+        assert.equal(
+          ready.length,
+          1,
+          'approved storage did not commit before the cut',
+        );
+        assert.deepEqual(
+          await readVerifiedServing(review.runtime, actor),
+          base,
+        );
+        const interrupted = await visit(record);
+        assert.equal(interrupted.status, 200);
+        assert.match(interrupted.html, /North depot/u);
+        assert.doesNotMatch(interrupted.html, /Delivery reference/u);
+        await assert.rejects(
+          review.activate(alternate),
+          { code: 'CUSTOMIZE_NOT_APPROVED' },
+          'another patch resumed an interrupted approval',
+        );
+        await assertUnswapped();
+      }
       const changed = await review.activate(draft.patchId);
       assert.equal(changed.status, 'activated');
       const live = await readVerifiedServing(review.runtime, actor);
@@ -1136,11 +1148,12 @@ test('a separate passkey reviewer approves one pending field and activation chan
         'activation replay changed the live release',
       );
       await assertStagedOnce();
-      assert.deepEqual(
-        await storage(),
-        ready,
-        'retry replaced the completed storage receipt',
-      );
+      if (mode === 'interrupted')
+        assert.deepEqual(
+          await storage(),
+          ready,
+          'retry replaced the completed storage receipt',
+        );
     },
     {
       drafts: true,
@@ -1151,4 +1164,4 @@ test('a separate passkey reviewer approves one pending field and activation chan
       },
     },
   );
-});
+}
