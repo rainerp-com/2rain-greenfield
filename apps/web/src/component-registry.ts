@@ -1962,7 +1962,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review ${summary}.</p><button type="submit">Send for review</button></form>`
           : '') +
         '</aside>' +
-        '<p class="panel">Open Customize on a larger screen to edit this change.</p>'
+        (document
+          ? '<p class="panel">Open Customize on a larger screen to edit the record type.</p>'
+          : '<p class="panel">Open Customize on a larger screen to edit the field.</p>')
       );
     }
     case 'publishDiff':
