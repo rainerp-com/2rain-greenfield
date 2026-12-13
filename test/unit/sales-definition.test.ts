@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { outboundActions } from '../../packages/postgres-provider/src/fulfillment-capability-executor.js';
+import {
+  outboundActions,
+  outboundActionSets,
+} from '../../packages/postgres-provider/src/fulfillment-capability-executor.js';
 
 import {
   ADOPTED_LANGUAGE_VERSION,
@@ -40,6 +43,7 @@ import {
   fulfillmentTable,
   fulfillmentColumn,
   fulfillmentRelation,
+  type FulfillmentRoleIds,
 } from '../../packages/postgres-provider/src/fulfillment.js';
 import { governedStorageTarget } from '../helpers/governed-storage-target.js';
 import { compileRental } from '../helpers/line-totals-fixture.js';
@@ -1104,5 +1108,561 @@ test('SHIPPING: roles require unique exact references, scope and independent sto
       relations: [],
     }),
     null,
+  );
+});
+
+// One storage target holds two graphs. Only the shared stock movement,
+// on-hand balance and masters keep their identities.
+async function secondOutboundGraph() {
+  const target = await governedStorageTarget();
+  const supplied = fulfillmentBinding(target)!;
+  const ids = new Map<string, string>();
+  const entities = [
+    'order',
+    'orderLine',
+    'shipment',
+    'shipmentLine',
+    'reservation',
+    'reservationBalance',
+    'shipped',
+  ] as const;
+  for (const role of entities) {
+    const original = supplied[role];
+    const entityId = 'northstar.app:entity.dispatch_' + String(ids.size);
+    ids.set(original.entityId, entityId);
+    target.entities.unshift({
+      ...structuredClone(original),
+      entityId,
+      physicalTableName: physicalNameFor('table', entityId),
+    });
+  }
+  const links = {
+    documentOrder: 'shipment_order',
+    documentSupersedes: 'shipment_supersedes',
+    lineDocument: 'shipment_line_shipment',
+    lineOrderLine: 'shipment_line_order_line',
+    lineReservation: 'shipment_line_reservation',
+    orderLineOrder: 'sales_order_line_order',
+    reservationOrderLine: 'reservation_order_line',
+    shippedOrderLine: 'sales_order_shipped_order_line',
+    balanceReservation: 'reservation_balance_reservation',
+  } satisfies Record<Exclude<keyof FulfillmentRoleIds, 'movement'>, string>;
+  const copy = (key: keyof typeof links) => {
+    const original = target.relations.find(
+      (r) => r.relationId === 'northstar.app:relation.' + links[key],
+    )!;
+    const relationId =
+      'northstar.app:relation.route_' + String(target.relations.length);
+    target.relations.unshift({
+      ...original,
+      relationId,
+      sourceEntityId: ids.get(original.sourceEntityId)!,
+      targetEntityId: ids.get(original.targetEntityId)!,
+      relationColumn: {
+        ...original.relationColumn,
+        physicalName: physicalNameFor('column', relationId),
+      },
+    });
+    return relationId;
+  };
+  const roles: FulfillmentRoleIds = {
+    documentOrder: copy('documentOrder'),
+    documentSupersedes: copy('documentSupersedes'),
+    lineDocument: copy('lineDocument'),
+    lineOrderLine: copy('lineOrderLine'),
+    lineReservation: copy('lineReservation'),
+    orderLineOrder: copy('orderLineOrder'),
+    reservationOrderLine: copy('reservationOrderLine'),
+    shippedOrderLine: copy('shippedOrderLine'),
+    balanceReservation: copy('balanceReservation'),
+    movement: supplied.movement.entityId,
+  };
+  const edge = (key: keyof typeof links) =>
+    target.relations.find((r) => r.relationId === roles[key])!;
+  return { target, supplied, ids, entities, links, roles, edge };
+}
+
+test('SHIPPING: explicit links select the entire second graph and its columns independently of ordering', async () => {
+  const { target, supplied, ids, entities, links, roles, edge } =
+    await secondOutboundGraph();
+  for (let pass = 0; pass < 2; pass++) {
+    const chosen = fulfillmentBinding(target, roles)!;
+    const legacy = fulfillmentBinding(target)!;
+    for (const key of entities) {
+      assert.equal(
+        chosen[key].entityId,
+        ids.get(supplied[key].entityId),
+        'the supplied graph shadowed a selected role',
+      );
+      assert.equal(legacy[key], supplied[key]);
+    }
+    for (const key of [
+      'movement',
+      'balance',
+      'item',
+      'location',
+      'party',
+      'partyRole',
+    ] as const)
+      assert.equal(chosen[key], supplied[key]);
+    for (const key of Object.keys(links) as (keyof typeof links)[]) {
+      const resolved = edge(key);
+      const source = target.entities.find(
+        (e) => e.entityId === resolved.sourceEntityId,
+      )!;
+      assert.equal(
+        fulfillmentRelation(chosen, source, links[key]),
+        resolved.relationColumn.physicalName,
+        'a supplied link shadowed the selected column',
+      );
+    }
+    assert.equal(
+      fulfillmentRelation(chosen, chosen.partyRole, 'party_role_party'),
+      fulfillmentRelation(legacy, legacy.partyRole, 'party_role_party'),
+    );
+    assert.throws(
+      () => fulfillmentRelation(chosen, supplied.shipment, 'shipment_order'),
+      { code: 'INVENTORY_POSTING_STORAGE_INVALID' },
+    );
+    target.relations.reverse();
+    target.entities.reverse();
+  }
+});
+
+test('SHIPPING: an explicit graph refuses missing, crossed and aliased links even with all supplied links present', async () => {
+  const { target, supplied, roles, links, edge } = await secondOutboundGraph();
+  const invalid = { code: 'INVENTORY_POSTING_STORAGE_INVALID' };
+  const reject = (reason: string) =>
+    assert.throws(() => fulfillmentBinding(target, roles), invalid, reason);
+  for (const key of Object.keys(links) as (keyof typeof links)[]) {
+    assert.throws(
+      () =>
+        fulfillmentBinding(target, {
+          ...roles,
+          [key]: 'northstar.app:relation.absent',
+        }),
+      invalid,
+      'a supplied relation filled a missing role',
+    );
+    assert.throws(
+      () =>
+        fulfillmentBinding(target, {
+          ...roles,
+          [key]: 'northstar.app:relation.' + links[key],
+        }),
+      invalid,
+      'a supplied relation crossed the selected graph',
+    );
+  }
+  assert.throws(
+    () =>
+      fulfillmentBinding(target, {
+        ...roles,
+        movement: supplied.balance.entityId,
+      }),
+    invalid,
+  );
+  const previous = edge('documentSupersedes');
+  previous.targetEntityId = supplied.shipment.entityId;
+  reject('a correction referred to the supplied document');
+  previous.targetEntityId = previous.sourceEntityId;
+  previous.relationColumn.nullable = false;
+  reject('the correction link was mandatory');
+  previous.relationColumn.nullable = true;
+  const child = edge('lineDocument');
+  child.sourceEntityId = supplied.shipmentLine.entityId;
+  reject('the ownership edge came from another document line');
+  child.sourceEntityId = edge('lineOrderLine').sourceEntityId;
+  child.relationColumn.physicalName =
+    edge('lineReservation').relationColumn.physicalName;
+  reject('the ownership and reservation edges shared a physical column');
+});
+
+test('outbound: one index keeps two complete action sets on their own storage graphs', async () => {
+  const { target, supplied: first, roles } = await secondOutboundGraph();
+  const second = fulfillmentBinding(target, roles)!;
+  const operations = (suffix: string) => ({
+    post: 'northstar.app:operation.route_' + suffix + '_0',
+    reserve: 'northstar.app:operation.route_' + suffix + '_1',
+    release: 'northstar.app:operation.route_' + suffix + '_2',
+    close: 'northstar.app:operation.route_' + suffix + '_3',
+    cancel: 'northstar.app:operation.route_' + suffix + '_4',
+  });
+  const a = operations('a'),
+    b = operations('b');
+  const sets = [
+    { binding: first, operations: a },
+    { binding: second, operations: b },
+  ];
+  const resolve = outboundActionSets(sets);
+  assert.ok(resolve);
+  for (const [action, role] of [
+    ['post', 'shipment'],
+    ['reserve', 'reservation'],
+    ['release', 'reservation'],
+    ['close', 'order'],
+    ['cancel', 'order'],
+  ] as const) {
+    const one = resolve(a[action], first[role].entityId);
+    const two = resolve(b[action], second[role].entityId);
+    assert.equal(one?.binding, first);
+    assert.equal(two?.binding, second, 'selected the wrong order graph');
+    assert.equal(two?.action, action);
+    assert.equal(two?.role, role);
+    assert.equal(resolve(a[action], second[role].entityId), null);
+    assert.equal(resolve(b[action], first[role].entityId), null);
+  }
+  assert.equal(outboundActionSets([]), null);
+  assert.equal(
+    outboundActionSets([
+      sets[0]!,
+      { binding: second, operations: { ...b, post: a.close } },
+    ]),
+    null,
+    'operation reused by another graph',
+  );
+  assert.equal(
+    outboundActionSets([sets[0]!, { binding: first, operations: b }]),
+    null,
+    'two action sets claimed one target',
+  );
+  assert.equal(
+    outboundActionSets([
+      sets[0]!,
+      {
+        binding: second,
+        operations: { ...b, post: 'foreign:operation.route_b_0' },
+      },
+    ]),
+    null,
+  );
+  const original = b.post;
+  b.post = a.post;
+  assert.equal(resolve(original, second.shipment.entityId)?.binding, second);
+});
+
+import { postingReaderMatches } from '../../packages/canonical-model/src/document-posting-engines.js';
+import { QUANTITY_ENTRY_OPERATION_READER } from '../../packages/canonical-model/src/quantity-entry-schema.js';
+import { inboundActions } from '../../packages/postgres-provider/src/receiving-capability-executor.js';
+import { receiptBinding } from '../../packages/postgres-provider/src/goods-receipt.js';
+import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { documentPostingReleaseProblem } from '../../packages/compiler/src/document-posting-admission.js';
+import { parseNormalizedApplicationPackageJson } from '../../packages/canonical-model/src/index.js';
+import {
+  orderActionCatalog,
+  ORDER_ACTION_OPERATION_READER,
+} from '../../packages/canonical-model/src/order-action.js';
+
+import {
+  configured,
+  configuredOrderSource,
+  members,
+  operation,
+} from '../helpers/configured-order-source.js';
+
+test('released order actions select eleven renamed operations and refuse incomplete or crossed authority', () => {
+  type Item = {
+    operationId: string;
+    orderAction?: { bindingVersion: string; action: string };
+    excludedRoleKeys?: string[];
+    permissionId: string;
+    readBackQueryId: string;
+  };
+  const app = configuredOrderSource();
+  const bytes = normalizedBytes({
+    ...app,
+    operationRoleNarrowings: [
+      { operationId: configured(10), roleKey: 'dispatch' },
+    ],
+  });
+  const definition = parseNormalizedApplicationPackageJson(bytes);
+  const input = compilerInput(bytes);
+  const release = compileApplicationRelease(
+    {
+      ...input,
+      profile: {
+        ...MODULE_COMPILER_PROFILE,
+        languageVersion: input.profile.languageVersion,
+        normalizationProfileVersion: input.profile.normalizationProfileVersion,
+      },
+    },
+    readUnboundPermissionAcknowledgementFor(
+      'apps/web/release/app.authored.json',
+      'northstar.app:package.application',
+    ),
+  );
+  assert.ok(release.status === 'compiled', JSON.stringify(release.diagnostics));
+  const family = PROJECTION_FAMILY_IDS.operationCatalog;
+  const catalog = projectionPayload<{ operations: Item[] }>(release, family);
+  const queries = projectionPayload(
+    release,
+    PROJECTION_FAMILY_IDS.queryCatalog,
+  );
+  const storage = projectionPayload<StorageTargetPayloadV1>(
+    release,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  );
+  assert.equal(
+    release.bundle.releaseManifest.projections.find(
+      (p) => p.familyId === family,
+    )?.requiredRuntimeCapability.minimumVersion,
+    ORDER_ACTION_OPERATION_READER,
+    'old reader admitted configured order actions',
+  );
+  assert.equal(
+    parsePinnedOperationCatalog(catalog).filter((o) => 'orderAction' in o)
+      .length,
+    11,
+  );
+  const receive = receiptBinding(storage);
+  const ship = fulfillmentBinding(storage);
+  assert.ok(receive && ship);
+  const inbound = inboundActions(receive, catalog);
+  const outbound = outboundActions(ship, catalog);
+  assert.ok(inbound && outbound);
+  for (const [i, [legacy, action, entity]] of members.entries()) {
+    const target = 'northstar.app:entity.' + entity;
+    const lookup: (
+      operationId: string,
+      entityId: string,
+    ) => { readonly action: string } | null = i < 6 ? inbound : outbound;
+    assert.equal(
+      lookup(configured(i), target)?.action,
+      action,
+      'released operation was not selected',
+    );
+    assert.equal(
+      lookup(operation(legacy), target),
+      null,
+      'legacy action leaked into a configured set',
+    );
+  }
+  const change = (index: number, mutate: (op: Item) => void) => {
+    const altered = structuredClone(catalog);
+    mutate(
+      altered.operations.find((o) => o.operationId === configured(index))!,
+    );
+    return altered;
+  };
+  const outboundOnly = {
+    operations: catalog.operations.filter(
+      (o) =>
+        o.orderAction &&
+        members.slice(6).some((_, i) => o.operationId === configured(i + 6)),
+    ),
+  };
+  assert.ok(orderActionCatalog(outboundOnly)?.outbound);
+  assert.equal(
+    postingReaderMatches(
+      outboundOnly,
+      QUANTITY_ENTRY_OPERATION_READER,
+      ORDER_ACTION_OPERATION_READER,
+    ),
+    true,
+  );
+  assert.equal(
+    postingReaderMatches(
+      outboundOnly,
+      QUANTITY_ENTRY_OPERATION_READER,
+      ORDER_ACTION_OPERATION_READER - 1,
+    ),
+    false,
+    'quantity entry masked the order reader',
+  );
+  const legacyCollision = change(0, (o) => {
+    o.operationId = operation('shipment_post');
+  });
+  assert.equal(
+    orderActionCatalog(legacyCollision),
+    null,
+    'another engine claimed a legacy ID',
+  );
+  assert.equal(
+    documentPostingReleaseProblem(definition, catalog, queries, storage),
+    undefined,
+  );
+  const unrestricted = change(10, (o) => {
+    assert.deepEqual(o.excludedRoleKeys, ['dispatch']);
+    delete o.excludedRoleKeys;
+  });
+  assert.equal(
+    documentPostingReleaseProblem(definition, unrestricted, queries, storage)
+      ?.reason,
+    'catalog',
+    'a restricted action lost its role exclusion',
+  );
+  const partial = change(2, (o) => {
+    delete o.orderAction;
+  });
+  assert.equal(
+    orderActionCatalog(partial),
+    null,
+    'accepted a partial action set',
+  );
+  assert.throws(
+    () => parsePinnedOperationCatalog(partial),
+    /complete authorized set/u,
+  );
+  assert.equal(inboundActions(receive, partial), null);
+  const crossed = change(9, (o) => {
+    o.permissionId = 'northstar.app:permission.sales_order_cancel';
+  });
+  assert.equal(
+    orderActionCatalog(crossed),
+    null,
+    'accepted another action grant',
+  );
+  const exchanged = structuredClone(catalog);
+  for (const i of [4, 5]) {
+    const entry = exchanged.operations.find(
+      (o) => o.operationId === configured(i),
+    )!;
+    entry.orderAction!.action = i === 4 ? 'quantity' : 'amend';
+  }
+  assert.equal(
+    orderActionCatalog(exchanged),
+    null,
+    'approved and fact-limited writes exchanged actions',
+  );
+  const duplicate = change(5, (o) => {
+    o.orderAction!.action = 'amend';
+  });
+  assert.equal(
+    orderActionCatalog(duplicate),
+    null,
+    'accepted duplicate same-grant actions',
+  );
+  const wrongRead = change(0, (o) => {
+    o.readBackQueryId = 'northstar.app:query.shipment_get';
+  });
+  assert.equal(
+    documentPostingReleaseProblem(definition, wrongRead, queries, storage)
+      ?.reason,
+    'catalog',
+    'crossed read-back passed release admission',
+  );
+  const renamedAgain = change(6, (o) => {
+    o.operationId = operation('different_step');
+  });
+  assert.equal(
+    documentPostingReleaseProblem(definition, renamedAgain, queries, storage)
+      ?.reason,
+    'catalog',
+    'operation substitution passed release admission',
+  );
+  const malformed = change(10, (o) => {
+    o.orderAction!.bindingVersion = 'orderAction/v2';
+  });
+  assert.equal(outboundActions(ship, malformed), null);
+});
+
+import { stockAccountingProblem } from '../../packages/canonical-model/src/stock-accounting.js';
+
+test('configured stock posting preserves the original engine, document, action and confirmation', () => {
+  const action = { bindingVersion: 'orderAction/v1', action: 'post' };
+  const receipt = {
+    operationId: configured(0),
+    orderAction: action,
+    tier: 'o1',
+    confirmation: 'humanRequired',
+    effect: {
+      kind: 'registeredCapabilityEffect',
+      capability: { targetId: 'northstar.purchasing:capability.receiving' },
+    },
+    stockBinding: {
+      bindingVersion: 'stockAccounting/v1',
+      familyId: 'northstar.app:entity.goods_receipt',
+      effect: 'receipt',
+      assetRole: 'northstar.ledger:role.inventory_asset',
+      counterRole: 'northstar.ledger:role.accrued_liability',
+    },
+  };
+  const problem = (op: Parameters<typeof stockAccountingProblem>[0]) =>
+    stockAccountingProblem(op, receipt.stockBinding.familyId);
+  assert.equal(
+    problem(receipt),
+    undefined,
+    'declared receipt refused its configured operation',
+  );
+  const invalid = 'stockAccountingBinding';
+  assert.equal(
+    problem({ ...receipt, orderAction: undefined }),
+    invalid,
+    'a renamed post ran without an order action',
+  );
+  assert.equal(
+    problem({ ...receipt, orderAction: { ...action, action: 'close' } }),
+    invalid,
+    'a non-post action could book a receipt',
+  );
+  assert.equal(
+    problem({
+      ...receipt,
+      orderAction: { ...action, bindingVersion: 'orderAction/v2' },
+    }),
+    invalid,
+  );
+  assert.equal(problem({ ...receipt, confirmation: 'none' }), invalid);
+  assert.equal(
+    problem({
+      ...receipt,
+      stockBinding: {
+        ...receipt.stockBinding,
+        counterRole: 'northstar.ledger:role.cost_of_sales',
+      },
+    }),
+    invalid,
+  );
+  assert.equal(
+    stockAccountingProblem(receipt, 'northstar.app:entity.shipment'),
+    invalid,
+  );
+  const shipment = {
+    ...receipt,
+    operationId: configured(6),
+    effect: {
+      ...receipt.effect,
+      capability: { targetId: 'northstar.sales:capability.fulfillment' },
+    },
+    stockBinding: {
+      ...receipt.stockBinding,
+      familyId: 'northstar.app:entity.shipment',
+      effect: 'shipment',
+      counterRole: 'northstar.ledger:role.cost_of_sales',
+    },
+  };
+  assert.equal(
+    stockAccountingProblem(shipment, shipment.stockBinding.familyId),
+    undefined,
+  );
+  assert.equal(problem({ ...receipt, effect: shipment.effect }), invalid);
+  const transfer = {
+    ...receipt,
+    effect: {
+      ...receipt.effect,
+      capability: { targetId: 'northstar.inventory:capability.posting' },
+    },
+    stockBinding: {
+      ...receipt.stockBinding,
+      familyId: 'northstar.app:entity.inventory_transaction',
+      effect: 'transfer',
+      counterRole: 'northstar.ledger:role.inventory_asset',
+    },
+  };
+  assert.equal(
+    stockAccountingProblem(transfer, transfer.stockBinding.familyId),
+    invalid,
+    'order action admitted an unrelated posting engine',
+  );
+  assert.equal(
+    stockAccountingProblem(
+      {
+        ...transfer,
+        operationId: operation('inventory_transaction_post'),
+        orderAction: undefined,
+      },
+      transfer.stockBinding.familyId,
+    ),
+    undefined,
   );
 });

@@ -6,17 +6,13 @@ Judge coverage by what an owner or the AI can assemble through Customize. Count 
 shipped engine, a compiled example and an owner-built workflow separately. Keep
 the current architecture. No new industry-specific screens. Messaging is parked.
 
-**Signed-in authoring.** [Staff grant checks on retry](https://github.com/rainerp-com/2rain-greenfield/pull/283)
-merged at 8cda0c94d. [Generation checks](packets/BUILDER-DRAFT-2.md) and [Save draft](packets/BUILDER-SAVE-1.md)
-are testing together. The hosted browser saved one previewed field and left the live record unchanged.
-[Review preparation](packets/BUILDER-REVIEW-1.md) and [submission](packets/BUILDER-SUBMIT-1.md)
-passed locally through a separate test passkey decision and activation. The live record showed
-the new field. An equivalent draft could neither activate nor claim the original success.
-[Competing proposals](packets/BUILDER-PENDING-1.md) are blocked before storage on the signed-in path.
-Hosted integration checks are pending. Recover interrupted staging, connect the restricted pilot
-writer and demonstrate signed rollback.
+**Signed-in authoring.** The hosted [Save draft](packets/BUILDER-SAVE-1.md) test left the record unchanged.
+[Review](packets/BUILDER-REVIEW-1.md) and [submission](packets/BUILDER-SUBMIT-1.md) passed locally.
+A separate account approved with a test passkey. [Pending changes](packets/BUILDER-PENDING-1.md)
+exclude competing submissions. [Recovery](packets/BUILDER-RESUME-1.md) reused the approved storage work
+after an interruption before the live switch. The pilot writer and signed rollback remain open.
 
-**[Owner dashboard](owner-dashboard.md) · December 12.** A fresh local demo activated six
+**[Owner dashboard](owner-dashboard.md) · December 13.** A fresh local demo activated six
 change sets through the Customize service. The [rehearsal](audits/RENTAL-CUSTOMIZE-GAPS.md)
 verified delivery, check-in, inspection, a repair, two draft invoices and a confirmed parts withdrawal.
 Signed-in authoring from blank remains open. Prioritize that proof alongside custom purchase and
@@ -29,11 +25,21 @@ time totals, scheduler recovery, Location declarations and signed-in field previ
 The receiving and shipping readers can follow renamed order links in tests. A custom request
 can generate a supplied purchase order. Replacing it through receipt and posting remains open.
 
-**Merged — [ORDER-ACTIONS-1](packets/ORDER-ACTIONS-1.md)** binds an exact action
-and target once at authorization in both engines. The supplied action tables still live in code.
-Next emit the action, field, state and posting choices from the published configuration and
-preserve earlier choices on replay. [Staff draft access on retry](https://github.com/rainerp-com/2rain-greenfield/pull/283) precedes
-the generation check and the signed-in Save draft form. Approval and activation stay separate.
+**Merged — [ORDER-ACTIONS-1](packets/ORDER-ACTIONS-1.md)** at [df33533f1](https://github.com/rainerp-com/2rain-greenfield/pull/284).
+All eleven actions use one lookup for the exact authorized operation and target. [Staff draft access on retry](https://github.com/rainerp-com/2rain-greenfield/pull/283)
+merged first. The [signed-in draft form](https://github.com/rainerp-com/2rain-greenfield/pull/285) keeps approval and activation separate.
+
+**Merged — [ORDER-BINDINGS-2](packets/ORDER-BINDINGS-2.md)** at [188cbf4d0](https://github.com/rainerp-com/2rain-greenfield/pull/286).
+Two action sets per engine select independent records in storage tests. [Queue CI](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49080448641) passed.
+
+**Active** — [Released order actions](packets/ORDER-RELEASE-1.md) compiled and
+selected eleven renamed operations locally. [Inventory tests](packets/ORDER-STOCK-1.md) used
+those operations to receive seven, ship three and reconcile four on hand, including retries.
+[A configured purchase receipt](packets/ORDER-STOCK-BOOKS-1.md) posted CAD 22.75 exactly once.
+Its [full reversal](packets/ORDER-STOCK-REVERSE-1.md) cleared stock, inventory value and the original clearing claim on retry.
+Next prove the shipment accounting path and bind fields, state and posting rules to a selected
+record graph. These tests use supplied records, master data and permissions. Owner setup from
+blank and both complete reconciled cycles remain open.
 Continue the owner-built purchase and sales cycles in parallel with signed-in publishing.
 Keep the combined issue and application screen pending until it presents the target in
 the approved review. Ask Astra directly for bounded reviews.

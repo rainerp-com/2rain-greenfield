@@ -168,7 +168,7 @@
       "name": "ship-roles-namespace",
       "claim": "Reconciliation cannot silently skip a shipment family under an unsupported namespace.",
       "file": "packages/postgres-provider/src/fulfillment.ts",
-      "original": "if (!shipments.length && !namespaces.length) return null;",
+      "original": "if (!documents.length && !namespaces.length) return null;",
       "replacement": "if (!namespaces.length) return null;",
       "test": {
         "files": ["test/unit/sales-definition.test.ts"],

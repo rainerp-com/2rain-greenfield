@@ -42,7 +42,24 @@ export interface DerivedShipmentCommand extends Omit<ShipmentCommand, 'lines'> {
 }
 
 type Entity = StorageTargetPayloadV1['entities'][number];
+type Relation = StorageTargetPayloadV1['relations'][number];
+
+/** Full identifiers from a single release, never from the submitted command. */
+type OutboundLinks = Readonly<{
+  documentOrder: string;
+  documentSupersedes: string;
+  lineDocument: string;
+  lineOrderLine: string;
+  lineReservation: string;
+  orderLineOrder: string;
+  reservationOrderLine: string;
+  shippedOrderLine: string;
+  balanceReservation: string;
+}>;
+export type FulfillmentRoleIds = OutboundLinks & { readonly movement: string };
+
 export interface FulfillmentBinding {
+  readonly relations?: ReadonlyMap<string, Relation>;
   readonly target: StorageTargetPayloadV1;
   readonly reservation: Entity;
   readonly reservationBalance: Entity;
@@ -62,6 +79,7 @@ export interface FulfillmentBinding {
 const outbound = 'shipment';
 const detailFamily = 'shipment_line';
 const coverageFamily = 'reservation_balance';
+const roleFamily = 'party_role';
 
 function invalidBinding(detail: string): never {
   throw fulfillmentError('INVENTORY_POSTING_STORAGE_INVALID', detail);
@@ -74,31 +92,52 @@ function exactRelation(target: StorageTargetPayloadV1, relationId: string) {
   return matches[0]!;
 }
 
-/** The released reference edges identify the order and its lines. The
- * engine's own writers and masters retain their registered ids. A different
- * namespace cannot borrow a missing document, link or projection. */
-export function fulfillmentBinding(
-  target: StorageTargetPayloadV1,
-): FulfillmentBinding | null {
+const stockNamespaces = [
+  'northstar.app',
+  FULFILLMENT_CAPABILITY_ID.split(':')[0]!,
+];
+
+function suppliedNamespace(target: StorageTargetPayloadV1) {
   // Match the posting roster's presence test even for an unregistered
   // namespace. Only an absent family may skip reservation reconciliation.
-  const shipments = target.entities.filter((entry) =>
+  const documents = target.entities.filter((entry) =>
     entry.entityId.endsWith(`:entity.${outbound}`),
   );
-  const namespaces = [
-    'northstar.app',
-    FULFILLMENT_CAPABILITY_ID.split(':')[0]!,
-  ].filter(
+  const namespaces = stockNamespaces.filter(
     (ns) =>
-      shipments.some((e) => e.entityId === `${ns}:entity.${outbound}`) ||
+      documents.some((e) => e.entityId === `${ns}:entity.${outbound}`) ||
       target.relations.some(
         (r) => r.relationId === `${ns}:relation.${outbound}_order`,
       ),
   );
-  if (!shipments.length && !namespaces.length) return null;
-  if (shipments.length !== 1 || namespaces.length !== 1)
-    invalidBinding('Expected one registered shipment family');
-  const namespace = namespaces[0]!;
+  if (!documents.length && !namespaces.length) return null;
+  if (documents.length !== 1 || namespaces.length !== 1)
+    invalidBinding('Expected one registered document family');
+  return namespaces[0]!;
+}
+
+/** The released edges identify the connected graph. Historical releases
+ * still use the registered writer families and their exact relation IDs. */
+export function fulfillmentBinding(
+  target: StorageTargetPayloadV1,
+  roles?: FulfillmentRoleIds,
+): FulfillmentBinding | null {
+  if (roles !== undefined && typeof roles?.documentOrder !== 'string')
+    invalidBinding('Expected a document link');
+  const namespace =
+    roles === undefined
+      ? suppliedNamespace(target)
+      : roles.documentOrder.split(':')[0];
+  if (namespace === null) return null;
+  if (
+    !namespace ||
+    !stockNamespaces.includes(namespace) ||
+    (roles !== undefined &&
+      roles.movement !== stockDocumentMembers(namespace).movementEntity)
+  )
+    invalidBinding(
+      'Expected a complete binding with the registered stock movement',
+    );
   const tables = new Set<string>();
   const resolve = (id: string, company = true) => {
     const matches = target.entities.filter((entry) => entry.entityId === id);
@@ -120,41 +159,90 @@ export function fulfillmentBinding(
     return entity;
   };
   const entityId = (local: string) => `${namespace}:entity.${local}`;
-  const requiredLink = (local: string, parent = false) => {
-    const edge = exactRelation(target, `${namespace}:relation.${local}`);
+  const relations = new Map<string, Relation>();
+  const link = (
+    key: keyof OutboundLinks,
+    local: string,
+    parent = false,
+    nullable = false,
+  ) => {
+    const id =
+      roles === undefined ? `${namespace}:relation.${local}` : roles[key];
+    if (typeof id !== 'string' || !id.startsWith(`${namespace}:relation.`))
+      invalidBinding(`Invalid link identity for ${key}`);
+    const edge = exactRelation(target, id);
     if (
       edge.ownership !== (parent ? 'parentScopedChild' : 'reference') ||
-      edge.relationColumn.nullable
+      edge.relationColumn.nullable !== nullable
     )
       invalidBinding(`Invalid link contract for ${edge.relationId}`);
+    if (roles) {
+      for (const other of relations.values())
+        if (
+          other.sourceEntityId === edge.sourceEntityId &&
+          other.relationColumn.physicalName === edge.relationColumn.physicalName
+        )
+          invalidBinding('Two links share a physical column');
+      relations.set(local, edge);
+    }
     return edge;
   };
-  // Version 1 stock writers have registered source families and link keys.
-  // Resolve each link by its complete ID before reading either endpoint.
-  const reference = (family: string, key: string, parent = false) => {
-    const edge = requiredLink(`${family}_${key}`, parent);
-    if (edge.sourceEntityId !== entityId(family))
+  const reference = (
+    key: keyof OutboundLinks,
+    family: string,
+    member: string,
+    parent = false,
+  ) => {
+    const edge = link(key, `${family}_${member}`, parent);
+    if (!roles && edge.sourceEntityId !== entityId(family))
       invalidBinding(`Wrong source for ${edge.relationId}`);
     return edge;
   };
-  const header = reference(outbound, 'order');
-  const line = reference(detailFamily, 'order_line');
-  const owns = requiredLink('sales_order_line_order', true);
-  const reserved = reference('reservation', 'order_line');
-  const counted = reference('sales_order_shipped', 'order_line');
-  const coverage = reference(coverageFamily, 'reservation');
+  const header = reference('documentOrder', outbound, 'order');
+  const line = reference('lineOrderLine', detailFamily, 'order_line');
+  const owns = link('orderLineOrder', 'sales_order_line_order', true);
+  const reserved = reference(
+    'reservationOrderLine',
+    'reservation',
+    'order_line',
+  );
+  const counted = reference(
+    'shippedOrderLine',
+    'sales_order_shipped',
+    'order_line',
+  );
+  const coverage = reference(
+    'balanceReservation',
+    coverageFamily,
+    'reservation',
+  );
+  const detail = reference('lineDocument', detailFamily, outbound, true);
+  const use = reference('lineReservation', detailFamily, 'reservation');
   if (
     owns.targetEntityId !== header.targetEntityId ||
     owns.sourceEntityId !== line.targetEntityId ||
     reserved.targetEntityId !== line.targetEntityId ||
     counted.targetEntityId !== line.targetEntityId ||
     coverage.targetEntityId !== reserved.sourceEntityId ||
-    reference(detailFamily, outbound, true).targetEntityId !==
-      header.sourceEntityId ||
-    reference(detailFamily, 'reservation').targetEntityId !==
-      reserved.sourceEntityId
+    detail.sourceEntityId !== line.sourceEntityId ||
+    detail.targetEntityId !== header.sourceEntityId ||
+    use.sourceEntityId !== line.sourceEntityId ||
+    use.targetEntityId !== reserved.sourceEntityId
   )
     invalidBinding('Order, line and stock references disagree');
+  if (roles) {
+    const previous = link(
+      'documentSupersedes',
+      `${outbound}_supersedes`,
+      false,
+      true,
+    );
+    if (
+      previous.sourceEntityId !== header.sourceEntityId ||
+      previous.targetEntityId !== header.sourceEntityId
+    )
+      invalidBinding('A correction must refer to the same document family');
+  }
 
   const projection = (id: string) => {
     const entity = resolve(id);
@@ -164,6 +252,7 @@ export function fulfillmentBinding(
   };
   return {
     target,
+    ...(roles ? { relations } : {}),
     reservation: resolve(reserved.sourceEntityId),
     reservationBalance: projection(coverage.sourceEntityId),
     shipment: resolve(header.sourceEntityId),
@@ -176,7 +265,7 @@ export function fulfillmentBinding(
     item: resolve(entityId('item'), false),
     location: resolve(entityId('location'), false),
     party: resolve(entityId('party'), false),
-    partyRole: resolve(entityId('party_role'), false),
+    partyRole: resolve(entityId(roleFamily), false),
   };
 }
 
@@ -206,11 +295,25 @@ export function fulfillmentRelation(
   suffix: string,
 ): string {
   const namespace = binding.order.entityId.split(':')[0];
+  if (binding.relations) {
+    const edge = binding.relations.get(suffix);
+    if (edge) {
+      if (edge.sourceEntityId !== entity.entityId)
+        invalidBinding(`Wrong source for ${suffix}`);
+      return edge.relationColumn.physicalName;
+    }
+    // Only the shared party lookup lives outside the selected graph.
+    if (entity.entityId !== `${namespace}:entity.${roleFamily}`)
+      invalidBinding(`Missing bound relation ${suffix}`);
+  }
   const relation = exactRelation(
     binding.target,
     `${namespace}:relation.${suffix}`,
   );
-  if (relation.sourceEntityId !== entity.entityId)
+  if (
+    relation.sourceEntityId !== entity.entityId ||
+    (binding.relations && relation.targetEntityId !== binding.party.entityId)
+  )
     invalidBinding(`Missing relation ${suffix}`);
   return relation.relationColumn.physicalName;
 }
