@@ -1,7 +1,7 @@
 # ORDER-SHIPMENT-BOOKS-1 — Book the cost of a shipment against funded inventory and restore its exact journal
 
 Status: Confirmed buy and sell posting in focused tests. Integrated checks pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49130583113
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49131453024
 
 ## Claims
 
@@ -17,11 +17,11 @@ The stock adapter follows the approved effect. The company mapping is immutable 
 
 ## Controls
 
-See [the controls](../../../test/evidence/ORDER-SHIPMENT-BOOKS-1.expected-red.json) for funding, rounding, reversal, release day and reconciliation. The rollback-only probes isolate allocator and journal checks. They use the test database owner. The operational receive, reserve, ship and undo calls use the released actions. The original receipt controls follow their live function definitions.
+See [the controls](../../../test/evidence/ORDER-SHIPMENT-BOOKS-1.expected-red.json) for funding, rounding, reversal, release day and reconciliation. The rollback-only probes isolate allocator and journal checks. They use the test database owner. The operational receive, reserve, ship and undo calls use the released actions. The original receipt controls follow their live function definitions. The [companion line probe](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49131443238) verified that reconciliation names the damaged movement after an earlier intact line. Its [negative control](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49131448604) also passed. The other targeted controls ran in [the initial set](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49126988566), [return checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49128648866) and [release checks](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49129280509).
 
 ## Gates
 
-Astra accepted `8e2ef35e9`. The final review covered funding dates after concurrent releases and attribution to a specific damaged movement. Schema generation applied all 164 migrations. The full run is linked above.
+Astra accepted `7c76d1214`. The final review covered funding dates after concurrent releases and attribution to a specific damaged movement. Schema generation applied all 164 migrations. The full run is linked above.
 
 ## Test it yourself
 
@@ -32,5 +32,5 @@ Run `node --import tsx --test test/postgres/inventory-reconciliation-shipments.t
 The signed-in owner still needs to create these relationships and choose the actions from blank. The exercise uses supplied record types and a separate setup call. It confirms shipment identity and revision and prices the locked pool during posting. A reviewed amount and a reviewed decision to post or hold remain open. Mixed currencies, partial returns and revaluation are outside this step.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"ORDER-SHIPMENT-BOOKS-1","base":"a1cf6d3180afcd1b1420058c9c96c350ed51ed57","head":"8e2ef35e9a59f3abbb6ccdeb2244ad2209f0bf7a","changedPaths":["db/migrations/0164_stock_books_ship.sql","db/schema.snapshot.json","packages/postgres-provider/src/inventory-posting-service.ts","test/architecture/expected-red-live-target.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/INV-BOOKS-RECEIVE.expected-red.json","test/evidence/ORDER-SHIPMENT-BOOKS-1.expected-red.json","test/evidence/X22-S1B-RAILS.expected-red.json","test/postgres/inventory-reconciliation-shipments.test.ts"],"symbols":[{"path":"test/postgres/inventory-reconciliation-shipments.test.ts","name":"bookAndReverseShipment"},{"path":"test/postgres/inventory-reconciliation-shipments.test.ts","name":"checkShipmentRounding"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"ORDER-SHIPMENT-BOOKS-1","base":"a1cf6d3180afcd1b1420058c9c96c350ed51ed57","head":"7c76d1214d2cd75c3416514886dfda3f53da863d","changedPaths":["db/migrations/0164_stock_books_ship.sql","db/schema.snapshot.json","docs/execution/packets/ORDER-SHIPMENT-BOOKS-1.md","packages/postgres-provider/src/inventory-posting-service.ts","test/architecture/expected-red-live-target.test.ts","test/architecture/tenant-completeness.manifest.json","test/evidence/INV-BOOKS-RECEIVE.expected-red.json","test/evidence/ORDER-SHIPMENT-BOOKS-1.expected-red.json","test/evidence/X22-S1B-RAILS.expected-red.json","test/postgres/inventory-reconciliation-shipments.test.ts"],"symbols":[{"path":"test/postgres/inventory-reconciliation-shipments.test.ts","name":"bookAndReverseShipment"},{"path":"test/postgres/inventory-reconciliation-shipments.test.ts","name":"checkShipmentRounding"}]}
 ```
