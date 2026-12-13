@@ -1,7 +1,7 @@
 # ORDER-FIELDS-RUNTIME-1 — Use the published stock fields in receipt and shipment posting
 
 Status: Local checks passed. Hosted checks pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49103553872
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49108055234
 
 ## Claims
 
@@ -13,7 +13,7 @@ Keep the current order relationships, movement records and permission checks. Th
 
 ## Slices
 
-With six renamed fields and eleven renamed actions the PostgreSQL test received seven, reserved and shipped three, replayed each command and reconciled four on hand. The test verified stored keys, movement sources and the reconciliation report. This passed locally before the exact parent check. Focused tests then checked the parent identity, a swapped physical column and a shared column. The first hosted run passed the database jobs. The [tablet fixture](MAP-FIXTURE-1.md) timed out in a separate browser job. The linked full run checks the combined fix.
+With six renamed fields and eleven renamed actions the PostgreSQL test received seven, reserved and shipped three, replayed each command and reconciled four on hand. The test verified stored keys, movement sources and the reconciliation report. This passed locally before the exact parent check. Focused tests then checked the parent identity, a swapped physical column and a shared column. The first hosted run passed the database jobs. The [tablet fixture](MAP-FIXTURE-1.md) timed out in a separate browser job. Both browser jobs then passed. The [advancement split](ADVANCEMENT-BALANCE-1.md) addresses the remaining database timeout.
 
 ## Controls
 
