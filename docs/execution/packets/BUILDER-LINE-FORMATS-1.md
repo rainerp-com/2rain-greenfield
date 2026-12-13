@@ -1,7 +1,7 @@
 # BUILDER-LINE-FORMATS-1 — Choose required codes and exact decimals on linked document lines
 
-Status: Focused and mutation checks passed. Full checks pending.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49121087193
+Status: Full and mutation checks passed. Awaiting integration.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49123623380
 
 ## Claims
 
@@ -21,7 +21,7 @@ Focused tests normalized a new linked record with three owner-named columns, low
 
 ## Gates
 
-Astra accepted `e162d4d24`. Ten focused tests passed. The full run includes PostgreSQL and browser tests.
+Astra accepted `e162d4d24`. Ten focused tests passed. The [combined entry test](BUILDER-DOCUMENT-ENTRY-1.md) corrects the expected status of a fourth form key and verifies stored values. The full run above uses that integrated candidate. The full run includes PostgreSQL and browser tests.
 
 ## Test it yourself
 

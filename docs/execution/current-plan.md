@@ -20,10 +20,11 @@ after an interruption before the live switch. The [field selector](packets/BUILD
 now previews text, whole numbers, dates and yes-or-no fields on the signed-in test host.
 The [hosted runs](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49109061270/job/151064511685)
 confirmed text publication and recovered an approved whole-number field after an interruption.
-Next, prove that an owner can create a record with typed lines and a required link.
-The [linked record test](packets/BUILDER-DOCUMENT-1.md) has now reached a separately approved
-release with a required parent and a typed line table. Next verify data entry in the generated editor
-and let owners select formats accepted by the stock engines. The restricted pilot writer and signed rollback remain open.
+In the [linked record test](packets/BUILDER-DOCUMENT-1.md), a second person approved publication.
+The author then [entered and reopened](packets/BUILDER-DOCUMENT-ENTRY-1.md) a document with
+a required parent and [typed lines](packets/BUILDER-LINE-FORMATS-1.md). The test granted access
+to the new type explicitly. Next connect the selected item, unit and quantity to released stock actions
+and reconcile their journals. The restricted pilot writer and signed rollback remain open.
 
 **[Owner dashboard](owner-dashboard.md) · December 13.** A fresh local demo activated six
 change sets through the Customize service. The [rehearsal](audits/RENTAL-CUSTOMIZE-GAPS.md)

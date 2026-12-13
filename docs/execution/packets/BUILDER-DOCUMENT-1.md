@@ -1,6 +1,6 @@
 # BUILDER-DOCUMENT-1 — Design and publish a linked record and line table from Customize
 
-Status: Focused checks passed. Full integration pending.
+Status: Full checks passed. Awaiting integration.
 CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49119231412
 
 ## Claims
