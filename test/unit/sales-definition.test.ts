@@ -1925,6 +1925,10 @@ test('released stock fields select six columns without caller roles and refuse d
   const missing = { ...storage };
   delete missing.orderStockLines;
   assert.ok(problem(missing), 'admission accepted missing stock fields');
+  assert.ok(
+    problem({ ...storage, orderStockLines: { [receipt]: inbound } }),
+    'admission silently dropped the shipment stock fields',
+  );
   // Keep both endpoints and ownership, but disconnect the actual writer.
   for (const name of ['goods_receipt_line_receipt', 'shipment_line_shipment']) {
     const detached = structuredClone(storage);

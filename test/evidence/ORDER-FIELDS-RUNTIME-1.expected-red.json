@@ -40,7 +40,7 @@
     },
     {
       "name": "order-fields-exact",
-      "claim": "An unrelated stock line cannot be added to storage.",
+      "claim": "A release with two configured posts must retain both field selections.",
       "file": "packages/compiler/src/order-stock-lines.ts",
       "original": "canonicalize(expected) !== canonicalize(target.orderStockLines)",
       "replacement": "false",
@@ -52,7 +52,7 @@
         {
           "file": "test/unit/sales-definition.test.ts",
           "name": "released stock fields select six columns without caller roles and refuse drift",
-          "expected": "admission accepted an extra stock line"
+          "expected": "admission silently dropped the shipment stock fields"
         }
       ]
     },
