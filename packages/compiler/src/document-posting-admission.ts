@@ -79,6 +79,7 @@ function postingTerms(
   >['operations'],
 ) {
   const queryRows = rows(queries, 'queries');
+  const restrictions = rows(operations, 'operationRoleNarrowings');
   return rows(operations, 'operations').flatMap((op) => {
     const effect = record(op.effect) ? op.effect : {};
     const capability = record(effect.capability) && effect.capability.targetId;
@@ -121,6 +122,14 @@ function postingTerms(
     void _transitions;
     // Order actions may amend a gated field. Compare both the target and
     // the bound, and the full resolved state edge, to the pinned definition.
+    // Losing a single excluded role would widen the operation's base grant.
+    const exclusions = Object.hasOwn(op, 'orderAction')
+      ? compiled
+        ? (op.excludedRoleKeys ?? [])
+        : restrictions
+            .filter((r) => r.operationId === op.operationId)
+            .map((r) => r.roleKey)
+      : [];
     const declared =
       typeof op.operationId === 'string' && declarations?.get(op.operationId);
     const actionEffect = declared
@@ -157,6 +166,7 @@ function postingTerms(
           : query && record(query.sourceEntity) && query.sourceEntity.targetId,
         Object.hasOwn(op, 'stockBinding') ? [op.stockBinding] : [],
         Object.hasOwn(op, 'documentPosting') ? [op.documentPosting] : [],
+        exclusions,
         Object.hasOwn(op, 'orderAction') ? [op.orderAction] : [],
         Object.hasOwn(op, 'lineStock') ? [op.lineStock] : [],
       ].map((value) => value ?? null),

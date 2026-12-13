@@ -145,6 +145,24 @@
           "expected": "another engine claimed a legacy ID"
         }
       ]
+    },
+    {
+      "name": "order-release-role",
+      "claim": "A role excluded from a configured operation stays excluded when the catalog is loaded.",
+      "file": "packages/compiler/src/document-posting-admission.ts",
+      "original": "        exclusions,",
+      "replacement": "        [],",
+      "test": {
+        "files": ["test/unit/sales-definition.test.ts"],
+        "namePattern": "released order actions select eleven renamed operations and refuse incomplete or crossed authority"
+      },
+      "kills": [
+        {
+          "file": "test/unit/sales-definition.test.ts",
+          "name": "released order actions select eleven renamed operations and refuse incomplete or crossed authority",
+          "expected": "a restricted action lost its role exclusion"
+        }
+      ]
     }
   ]
 }

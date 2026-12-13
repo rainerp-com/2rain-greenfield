@@ -1378,6 +1378,7 @@ test('released order actions select eleven renamed operations and refuse incompl
   type Item = {
     operationId: string;
     orderAction?: { bindingVersion: string; action: string };
+    excludedRoleKeys?: string[];
     permissionId: string;
     readBackQueryId: string;
   };
@@ -1385,7 +1386,12 @@ test('released order actions select eleven renamed operations and refuse incompl
   for (const [i, [, action]] of members.entries())
     app.operations.find((op) => op.operationId === configured(i))!.orderAction =
       { bindingVersion: 'orderAction/v1', action };
-  const bytes = normalizedBytes(app);
+  const bytes = normalizedBytes({
+    ...app,
+    operationRoleNarrowings: [
+      { operationId: configured(10), roleKey: 'dispatch' },
+    ],
+  });
   const definition = parseNormalizedApplicationPackageJson(bytes);
   const input = compilerInput(bytes);
   const release = compileApplicationRelease(
@@ -1487,6 +1493,20 @@ test('released order actions select eleven renamed operations and refuse incompl
     orderActionCatalog(legacyCollision),
     null,
     'another engine claimed a legacy ID',
+  );
+  assert.equal(
+    documentPostingReleaseProblem(definition, catalog, queries, storage),
+    undefined,
+  );
+  const unrestricted = change(10, (o) => {
+    assert.deepEqual(o.excludedRoleKeys, ['dispatch']);
+    delete o.excludedRoleKeys;
+  });
+  assert.equal(
+    documentPostingReleaseProblem(definition, unrestricted, queries, storage)
+      ?.reason,
+    'catalog',
+    'a restricted action lost its role exclusion',
   );
   const partial = change(2, (o) => {
     delete o.orderAction;
