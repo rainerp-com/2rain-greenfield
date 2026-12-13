@@ -78,6 +78,7 @@ export async function issueFromStaffDocument(
   stock: ReturnType<typeof deriveLineStockIds>,
   withCost: boolean,
   returnLinks: { host: string; slip: string },
+  planning?: { prepared(): Promise<void>; issued(): Promise<void> },
 ) {
   const { tenantId, environmentId } = f.realm;
   const { entry, operationMediation, operationGateway } =
@@ -244,6 +245,7 @@ export async function issueFromStaffDocument(
     '20',
     'preparing the slip took stock before confirmation',
   );
+  await planning?.prepared();
   const slip = slips.rows[0]!.record_id;
   await invoke(stock.issueOperationId, { recordId: slip }, slip);
   assert.equal(
@@ -269,6 +271,8 @@ export async function issueFromStaffDocument(
     ['-17', '20'],
     'the two stock movements must reconcile to the stored balance',
   );
+
+  await planning?.issued();
 
   // Use the selected issue alone. Quantities, the original host and the
   // company must all come from the approved operation and stored records.
