@@ -1431,7 +1431,10 @@ test('released order actions select eleven renamed operations and refuse incompl
   assert.ok(inbound && outbound);
   for (const [i, [legacy, action, entity]] of members.entries()) {
     const target = 'northstar.app:entity.' + entity;
-    const lookup: typeof inbound | typeof outbound = i < 6 ? inbound : outbound;
+    const lookup: (
+      operationId: string,
+      entityId: string,
+    ) => { readonly action: string } | null = i < 6 ? inbound : outbound;
     assert.equal(
       lookup(configured(i), target)?.action,
       action,
