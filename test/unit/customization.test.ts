@@ -4459,11 +4459,12 @@ test('a signed-in document keeps a second required header link apart from its st
       { entity: entity + '_lines' },
       { target: entity },
     ]) {
-      const patches = [...saved.patches];
       assert.equal(
         matchesLinkedDocument(authored, {
           ...saved,
-          patches: patches.map((p, i) => (i === 3 ? { ...p, ...change } : p)),
+          patches: saved.patches.map((p, i) =>
+            i === 3 ? { ...p, ...change } : p,
+          ),
         }),
         false,
         'changed header link reached review',

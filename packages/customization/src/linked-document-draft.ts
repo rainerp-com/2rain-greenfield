@@ -172,7 +172,7 @@ export function draftLinkedDocument(
   const parent = base.entities.find((entity) => entity?.entityId === target);
   if (!parent?.label || (parent.lifecycle ?? 'active') !== 'active')
     return null;
-  const { reference, headerReference } = document;
+  const { headerReference } = document;
   for (const reference of [document.reference, headerReference]) {
     if (
       reference !== undefined &&
@@ -188,6 +188,7 @@ export function draftLinkedDocument(
     )
       return null;
   }
+  const reference = document.reference;
   const entity = recordTypeEntityId(base.package.namespace, label.trim());
   const change = {
     kind: 'changeSet',

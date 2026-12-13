@@ -59,6 +59,68 @@ test('an owner publishes independent supply and demand plans through signed-in d
           flows: itemFlowsOf(revision.rows[0].definition),
         };
       };
+      // Use a proposal with no line reference. Otherwise its grant check
+      // could hide a missing policy binding for the header alone.
+      const partyRead = async (enabled: boolean) => {
+        const result = await pool.query(
+          `UPDATE platform.current_policy_permission_grants AS g
+              SET revoked_at=CASE WHEN $3::boolean THEN NULL ELSE now() END
+             FROM platform.current_policy_roles AS r
+            WHERE (r.tenant_id,r.environment_id,r.role_id)=(g.tenant_id,g.environment_id,g.role_id)
+              AND r.tenant_id=$1 AND r.environment_id=$2 AND r.role_key='staff-owner'
+              AND g.permission_id='northstar.app:permission.party_read'`,
+          [tenantId, environmentId, enabled],
+        );
+        assert.equal(result.rowCount, 1);
+      };
+      const headerOnly = async () =>
+        new URLSearchParams({
+          _csrf: csrf(handle),
+          previewBase: field((await visit(builder)).html, 'previewBase'),
+          previewLabel: 'Partner request',
+          previewLines: 'Entries',
+          previewValue: 'Units',
+          previewType: 'number',
+          previewHeaderLink: 'northstar.app:entity.party',
+          previewHeaderLinkLabel: 'Partner',
+        });
+      await partyRead(false);
+      assert.equal(
+        (await visit(builder, await headerOnly())).status,
+        422,
+        'unreadable header target was allowed',
+      );
+      await partyRead(true);
+      const single = await headerOnly();
+      const preview = await visit(builder, single);
+      assert.equal(preview.status, 200, 'header-only proposal unavailable');
+      single.set('previewSave', field(preview.html, 'previewSave'));
+      let interrupted = false;
+      review.beforeWriter = async (action) => {
+        assert.equal(action, 'save');
+        interrupted = true;
+        await partyRead(false);
+      };
+      try {
+        const result = await visit(builder, single);
+        assert.ok(
+          interrupted,
+          'the header read grant did not change at the writer',
+        );
+        assert.equal(
+          result.status,
+          409,
+          'saved a header link after its read grant changed',
+        );
+        const saved = await pool.query(
+          'SELECT count(*)::int AS total FROM platform.customization_patches WHERE tenant_id=$1 AND environment_id=$2',
+          [tenantId, environmentId],
+        );
+        assert.equal(saved.rows[0].total, 0, 'revoked access stored a draft');
+      } finally {
+        delete review.beforeWriter;
+        await partyRead(true);
+      }
       const first = await active();
       assert.deepEqual(first.flows, []);
       const expected = [];
