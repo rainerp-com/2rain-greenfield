@@ -153,7 +153,22 @@ export async function previewJourney(page: Page, f: PreviewFixture) {
       .getByText('Open Customize on a larger screen to edit the field.')
       .isVisible(),
   );
+  const save = page.getByRole('button', { name: 'Save draft', exact: true });
+  assert.ok(await save.isHidden());
   await page.setViewportSize({ width: 1280, height: 720 });
+  await save.waitFor();
+  const saved = page.waitForResponse(
+    (res) => res.url() === builder && res.request().method() === 'POST',
+    { timeout: 90_000 },
+  );
+  await save.click({ timeout: 90_000 });
+  assert.equal((await saved).status(), 200);
+  await page.getByRole('heading', { name: 'Draft saved for review' }).waitFor();
+  assert.equal(
+    (await f.pool.query('SELECT FROM platform.customization_patches')).rowCount,
+    1,
+    'the staff draft must be persisted exactly once',
+  );
   await page.getByRole('link', { name: 'Back to record' }).click();
   await page.waitForURL(
     (url) =>

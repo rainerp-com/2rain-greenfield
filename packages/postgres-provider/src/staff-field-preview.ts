@@ -1,3 +1,5 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import type { PostgresCustomizationService } from './customization-service.js';
 import type { Pool } from 'pg';
 import {
   canonicalAuthoredProjection,
@@ -18,7 +20,13 @@ import { servingPointersSql } from './verified-release-generation.js';
 // Same permission predicate as staff_propose_customization. The switch checks
 // eligibility only. On opening the Builder, match the active, verified revision
 // in the same snapshot as the record, never a revision supplied by the page.
-export function staffFieldPreview(pool: Pool) {
+export function staffFieldPreview(
+  pool: Pool,
+  drafts?: {
+    readonly key: Buffer;
+    readonly write: PostgresCustomizationService['draftStaffPreview'];
+  },
+) {
   return async (
     view: RequestRuntimeView,
     target?: {
@@ -27,6 +35,7 @@ export function staffFieldPreview(pool: Pool) {
       readonly queryId: string;
       readonly entityId: string;
       readonly label?: string;
+      readonly previewBase?: string;
     },
   ) => {
     const context = trustedContextForRequestRuntimeView(view);
@@ -109,7 +118,7 @@ export function staffFieldPreview(pool: Pool) {
       const parsed = parseCustomizationPatch({
         kind: 'addField',
         entity: entity.entityId,
-        field: { type: 'text', label: target.label },
+        field: { type: 'text', label: target.label.trim() },
         screens: 'record',
       });
       if (
@@ -125,10 +134,55 @@ export function staffFieldPreview(pool: Pool) {
         ).status !== 'applied'
       )
         return { status: 'invalid' as const, entityLabel };
-      return {
+      const preview = {
         status: 'preview' as const,
         entityLabel,
         label: target.label.trim(),
+      };
+      if (!drafts || !target.previewBase) return preview;
+
+      // A separate form submits the reviewed label. Authenticate the exact
+      // server-built change and the record/read generation across replicas.
+      // The token grants no permission. Every POST repeats the authorized read
+      // and the proposal service checks the live staff session and grant.
+      const generation = {
+        pointerId: view.pointer.pointerId,
+        releaseId: view.release.releaseId,
+        fence: view.pointer.fence,
+      };
+      const digest = createHmac('sha256', drafts.key)
+        .update('northstar.staff-field-preview/v1\0')
+        .update(
+          JSON.stringify([
+            context.tenantId,
+            context.environmentId,
+            context.principalId,
+            generation,
+            target.previewBase,
+            parsed.patch,
+          ]),
+        )
+        .digest();
+      return {
+        ...preview,
+        draft: {
+          token: digest.toString('hex'),
+          async save(supplied: string) {
+            if (!/^[a-f0-9]{64}$/u.test(supplied)) return 'refused' as const;
+            if (!timingSafeEqual(Buffer.from(supplied, 'hex'), digest))
+              return 'stale' as const;
+            const outcome = await drafts.write(
+              parsed.patch,
+              context,
+              generation,
+            );
+            if (outcome.status === 'drafted')
+              return outcome.reused ? ('reused' as const) : ('saved' as const);
+            return outcome.code === 'CUSTOMIZE_DRAFT_STALE'
+              ? ('stale' as const)
+              : ('refused' as const);
+          },
+        },
       };
     });
   };
