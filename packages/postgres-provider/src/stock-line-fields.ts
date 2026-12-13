@@ -1,13 +1,14 @@
+import { canonicalize } from '@north-star/canonical-model';
 import {
-  physicalNameFor,
+  resolveStockLineColumns,
   type StorageTargetPayloadV1,
+  type StockLineFields,
 } from '@north-star/compiler';
 import { InventoryPostingError } from './inventory-posting-error.js';
+export type { StockLineFields } from '@north-star/compiler';
+type Slot = keyof StockLineFields;
 
 type Entity = StorageTargetPayloadV1['entities'][number];
-const keys = ['item_id', 'quantity', 'unit_id'] as const;
-type Slot = (typeof keys)[number];
-export type StockLineFields = Readonly<Record<Slot, string>>;
 export interface StockLineRoles {
   readonly stockLineFields?: StockLineFields;
 }
@@ -30,67 +31,21 @@ export function bindStockLineFields(
   line: Entity,
   roles?: StockLineRoles,
 ): StockLineColumns {
-  if (!roles || !Object.hasOwn(roles, 'stockLineFields')) return {};
-  const chosen = roles.stockLineFields;
-  if (!chosen || Object.keys(chosen).length !== keys.length) invalid();
-  const prefix = line.entityId.split(':')[0] + ':field.';
-  const resolve = (key: Slot) => {
-    const id = chosen[key];
-    if (
-      !Object.hasOwn(chosen, key) ||
-      typeof id !== 'string' ||
-      !id.startsWith(prefix) ||
-      !/^[a-z][a-z0-9_]*$/u.test(id.slice(prefix.length))
-    )
-      invalid();
-    const selected = line.columns.filter((c) => c.canonicalFieldId === id);
-    const c = selected[0];
-    if (
-      !c ||
-      selected.length !== 1 ||
-      target.entities.some(
-        (other) =>
-          other !== line &&
-          other.columns.some((col) => col.canonicalFieldId === id),
-      )
-    )
-      invalid();
-    const contract = c.fieldContract;
-    const length = key === 'item_id' ? 80 : key === 'unit_id' ? 32 : null;
-    if (
-      contract?.fieldId !== id ||
-      contract.required !== true ||
-      contract.writable !== true ||
-      c.nullable !== false ||
-      contract.normalization !== 'none' ||
-      c.collation !== 'binary' ||
-      contract.fieldKind !==
-        (length === null ? 'exactDecimalFieldType' : 'textFieldType') ||
-      contract.bounds?.maximumLength !== length ||
-      contract.bounds.precision !== (length === null ? 38 : null) ||
-      contract.bounds.scale !== (length === null ? 18 : null) ||
-      c.postgresqlType !==
-        (length === null ? 'numeric(38,18)' : 'varchar(' + length + ')') ||
-      c.physicalName !== physicalNameFor('column', id) ||
-      line.columns.some(
-        (other) => other !== c && other.physicalName === c.physicalName,
-      ) ||
-      target.relations.some(
-        (edge) =>
-          edge.sourceEntityId === line.entityId &&
-          edge.relationColumn.physicalName === c.physicalName,
-      )
-    )
-      invalid();
-    return c.physicalName;
-  };
-  return {
-    stockLineColumns: Object.freeze({
-      item_id: resolve('item_id'),
-      quantity: resolve('quantity'),
-      unit_id: resolve('unit_id'),
-    }),
-  };
+  const explicit = roles && Object.hasOwn(roles, 'stockLineFields');
+  const released = target.orderStockLines;
+  const declared = released && Object.hasOwn(released, line.entityId);
+  if (!declared && !explicit) return {};
+  const chosen = declared ? released[line.entityId] : roles?.stockLineFields;
+  if (
+    declared &&
+    explicit &&
+    (!roles.stockLineFields ||
+      canonicalize(roles.stockLineFields) !== canonicalize(chosen))
+  )
+    invalid();
+  const stockLineColumns = resolveStockLineColumns(target, line, chosen);
+  if (!stockLineColumns) invalid();
+  return { stockLineColumns };
 }
 
 export function stockLineColumn(binding: StockLineColumns, name: string) {

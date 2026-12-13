@@ -1,6 +1,7 @@
 import { amendOrderedQuantity } from './purchasing-order-lifecycle.js';
 import { legacyStockApproval } from './stock-accounting-approval.js';
 import {
+  orderStockLinesMatch,
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
@@ -73,7 +74,11 @@ export function inboundActions<B extends Targets>(
   const namespace = binding.order.entityId.split(':')[0];
   if (!namespace) return null;
   const released = catalog === undefined ? {} : orderActionCatalog(catalog);
-  if (!released) return null;
+  if (
+    !released ||
+    ('target' in binding && !orderStockLinesMatch(catalog, binding.target))
+  )
+    return null;
   const operations =
     released.inbound ??
     legacyOrderActions('inbound', namespace + ':operation.');

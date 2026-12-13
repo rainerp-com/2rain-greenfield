@@ -4,19 +4,31 @@ import routes from './order-action-routes.json' with { type: 'json' };
 // Older servers infer the action from the operation ID. A bound catalog must
 // never be interpreted by such a server, even if all the IDs look familiar.
 export const ORDER_ACTION_OPERATION_READER = 118;
-export const OrderActionBinding = z.strictObject({
-  bindingVersion: z.literal('orderAction/v1'),
-  action: z.enum([
-    'post',
-    'amend',
-    'quantity',
-    'close',
-    'reopen',
-    'cancel',
-    'reserve',
-    'release',
-  ]),
-});
+export const ORDER_STOCK_LINE_OPERATION_READER = 119;
+export const OrderActionBinding = z.discriminatedUnion('bindingVersion', [
+  z.strictObject({
+    bindingVersion: z.literal('orderAction/v1'),
+    action: z.enum([
+      'post',
+      'amend',
+      'quantity',
+      'close',
+      'reopen',
+      'cancel',
+      'reserve',
+      'release',
+    ]),
+  }),
+  z.strictObject({
+    bindingVersion: z.literal('orderAction/v2'),
+    action: z.literal('post'),
+    stockLineFields: z.strictObject({
+      item_id: z.string(),
+      unit_id: z.string(),
+      quantity: z.string(),
+    }),
+  }),
+]);
 export type OrderActionBinding = z.infer<typeof OrderActionBinding>;
 
 type Row = Record<string, unknown>;
@@ -29,6 +41,53 @@ export function declaresOrderActions(value: unknown): boolean {
   return rows(value, 'operations').some((op) =>
     Object.hasOwn(op, 'orderAction'),
   );
+}
+
+export function declaresOrderStockLines(value: unknown) {
+  return rows(value, 'operations').some(
+    (op) =>
+      record(op.orderAction) &&
+      op.orderAction.bindingVersion === 'orderAction/v2',
+  );
+}
+
+// A v2 post chooses the scalar fields of its own stock line. The original
+// document graph, transition grant and other actions are still mandatory.
+export function orderStockLines(value: unknown) {
+  const fields: Record<
+    string,
+    Extract<
+      OrderActionBinding,
+      { bindingVersion: 'orderAction/v2' }
+    >['stockLineFields']
+  > = {};
+  for (const op of rows(value, 'operations')) {
+    if (
+      !record(op.orderAction) ||
+      op.orderAction.bindingVersion !== 'orderAction/v2'
+    )
+      continue;
+    const bound = OrderActionBinding.safeParse(op.orderAction);
+    const effect = op.effect;
+    if (
+      !bound.success ||
+      bound.data.bindingVersion !== 'orderAction/v2' ||
+      !record(effect) ||
+      typeof op.operationId !== 'string'
+    )
+      continue;
+    const route = Object.values(routes).find(
+      (r) => r.capability === reference(effect.capability),
+    );
+    if (route)
+      fields[
+        op.operationId.split(':')[0] +
+          ':entity.' +
+          route.members.post.entity +
+          '_line'
+      ] = bound.data.stockLineFields;
+  }
+  return Object.keys(fields).length ? fields : undefined;
 }
 
 type Flow = keyof typeof routes;

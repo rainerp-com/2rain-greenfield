@@ -1,7 +1,7 @@
 import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
 
 // Independent expectations for a test release. Rename every operation and
-// its references. Keep the record, stock and grant contracts unchanged.
+// its references. Keep the record graph and grants unchanged.
 export const members = [
   ['goods_receipt_post', 'post', 'goods_receipt'],
   ['purchase_order_close', 'close', 'purchase_order'],
@@ -18,23 +18,66 @@ export const members = [
 export const operation = (name: string) => 'northstar.app:operation.' + name;
 export const configured = (index: number) => operation('custom_step_' + index);
 
-export function configuredOrderSource(withReceiptBooks = false) {
+const customStockFields = {
+  goods_receipt_line: {
+    item_id: 'northstar.app:field.custom_inbound_resource',
+    unit_id: 'northstar.app:field.custom_inbound_measure',
+    quantity: 'northstar.app:field.custom_inbound_amount',
+  },
+  shipment_line: {
+    item_id: 'northstar.app:field.custom_outbound_resource',
+    unit_id: 'northstar.app:field.custom_outbound_measure',
+    quantity: 'northstar.app:field.custom_outbound_amount',
+  },
+};
+
+export function configuredOrderSource(
+  withReceiptBooks = false,
+  lineFields: 'supplied' | 'renamed' = 'supplied',
+) {
   let authored = JSON.stringify(composedApplicationDefinition());
   for (const [i, [name]] of members.entries())
     authored = authored.replaceAll(
       JSON.stringify(operation(name)),
       JSON.stringify(configured(i)),
     );
+  if (lineFields === 'renamed') {
+    // Rewrite authored references together, before the compiler generates storage.
+    for (const [line, fields] of Object.entries(customStockFields))
+      for (const [slot, id] of Object.entries(fields))
+        authored = authored.replaceAll(
+          JSON.stringify(`northstar.app:field.${line}_${slot}`),
+          JSON.stringify(id),
+        );
+  }
   const app = JSON.parse(authored) as {
     operations: {
       operationId: string;
       stockBinding?: Record<string, string>;
-      orderAction?: { bindingVersion: string; action: string };
+      orderAction?: {
+        bindingVersion: string;
+        action: string;
+        stockLineFields?: Record<string, string>;
+      };
     }[];
   };
   for (const [i, [, action]] of members.entries())
     app.operations.find((op) => op.operationId === configured(i))!.orderAction =
       { bindingVersion: 'orderAction/v1', action };
+
+  if (lineFields === 'renamed') {
+    for (const [i, stockLineFields] of [
+      [0, customStockFields.goods_receipt_line],
+      [6, customStockFields.shipment_line],
+    ] as const)
+      app.operations.find(
+        (op) => op.operationId === configured(i),
+      )!.orderAction = {
+        bindingVersion: 'orderAction/v2',
+        action: 'post',
+        stockLineFields: { ...stockLineFields },
+      };
+  }
 
   if (withReceiptBooks) {
     app.operations.find(

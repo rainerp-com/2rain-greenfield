@@ -29,6 +29,7 @@ import { evaluateRegisteredOperationPrecondition } from '../../packages/runtime/
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import {
   compileApplicationRelease,
+  expectedActiveReleaseFrom,
   MODULE_COMPILER_PROFILE,
   PROJECTION_FAMILY_IDS,
   physicalNameFor,
@@ -1827,4 +1828,245 @@ test('one compiled stock definition reads new quantities, units and items on bot
       physicalNameFor('column', outbound[key]),
     );
   }
+});
+
+test('released stock fields select six columns without caller roles and refuse drift', () => {
+  const app = configuredOrderSource(false, 'renamed');
+  const definition = parseNormalizedApplicationPackageJson(
+    normalizedBytes(app),
+  );
+  const release = compiledOrderRelease(app, (value) => value);
+  const family = PROJECTION_FAMILY_IDS.operationCatalog;
+  const catalog = projectionPayload<typeof app>(release, family);
+  const queries = projectionPayload(
+    release,
+    PROJECTION_FAMILY_IDS.queryCatalog,
+  );
+  const storage = projectionPayload<StorageTargetPayloadV1>(
+    release,
+    PROJECTION_FAMILY_IDS.storageTarget,
+  );
+  const receipt = 'northstar.app:entity.goods_receipt_line';
+  const shipment = 'northstar.app:entity.shipment_line';
+  const inbound = {
+    item_id: 'northstar.app:field.custom_inbound_resource',
+    quantity: 'northstar.app:field.custom_inbound_amount',
+    unit_id: 'northstar.app:field.custom_inbound_measure',
+  };
+  const outbound = {
+    item_id: 'northstar.app:field.custom_outbound_resource',
+    quantity: 'northstar.app:field.custom_outbound_amount',
+    unit_id: 'northstar.app:field.custom_outbound_measure',
+  };
+  const lines = { [receipt]: inbound, [shipment]: outbound };
+  assert.deepEqual(
+    storage.orderStockLines,
+    lines,
+    'release lost the six stock field IDs',
+  );
+  assert.equal(
+    release.bundle.releaseManifest.projections.find(
+      (p) => p.familyId === family,
+    )?.requiredRuntimeCapability.minimumVersion,
+    119,
+    'v2 did not require operation reader 119',
+  );
+  const matches = (value: unknown, floor: number) =>
+    postingReaderMatches(value, QUANTITY_ENTRY_OPERATION_READER, floor);
+  assert.equal(
+    matches(configuredOrderSource(), 118),
+    true,
+    'v1 lost reader 118',
+  );
+  assert.equal(matches(catalog, 118), false, 'reader 118 accepted v2 fields');
+  assert.equal(matches(catalog, 119), true, 'reader 119 refused v2 fields');
+
+  const problem = (target: unknown) =>
+    documentPostingReleaseProblem(definition, catalog, queries, target);
+  assert.equal(
+    problem(storage),
+    undefined,
+    'valid stock fields failed release admission',
+  );
+  const received = receiptBinding(storage);
+  const shipped = fulfillmentBinding(storage);
+  assert.ok(received && shipped);
+  assert.ok(
+    received.stockLineColumns && shipped.stockLineColumns,
+    'post ignored the released stock fields',
+  );
+  for (const slot of ['item_id', 'quantity', 'unit_id'] as const) {
+    assert.equal(
+      receiptLineColumn(received, slot),
+      physicalNameFor('column', inbound[slot]),
+      'receipt ignored released ' + slot,
+    );
+    assert.equal(
+      fulfillmentLineColumn(shipped, slot),
+      physicalNameFor('column', outbound[slot]),
+      'shipment ignored released ' + slot,
+    );
+  }
+  assert.equal(
+    inboundActions(received, catalog)?.(
+      configured(0),
+      received.receipt.entityId,
+    )?.action,
+    'post',
+  );
+  assert.equal(
+    outboundActions(shipped, catalog)?.(
+      configured(6),
+      shipped.shipment.entityId,
+    )?.action,
+    'post',
+  );
+
+  const missing = { ...storage };
+  delete missing.orderStockLines;
+  assert.ok(problem(missing), 'admission accepted missing stock fields');
+  assert.ok(
+    problem({
+      ...storage,
+      orderStockLines: {
+        ...lines,
+        'northstar.app:entity.sales_order_line': outbound,
+      },
+    }),
+    'admission accepted an extra stock line',
+  );
+  type Entity = StorageTargetPayloadV1['entities'][number];
+  const column = (line: Entity, id: string) =>
+    line.columns.find((c) => c.canonicalFieldId === id)!;
+  // A different, structurally valid column still lacks release authority.
+  const forged = 'northstar.app:field.custom_other_resource';
+  const changedStorage = structuredClone(storage);
+  const receiptLine = changedStorage.entities.find(
+    (e) => e.entityId === receipt,
+  )!;
+  const alternate = structuredClone(column(receiptLine, inbound.item_id));
+  alternate.canonicalFieldId = forged;
+  alternate.fieldContract.fieldId = forged;
+  alternate.physicalName = physicalNameFor('column', forged);
+  receiptLine.columns.push(alternate);
+  assert.ok(
+    problem({
+      ...changedStorage,
+      orderStockLines: { ...lines, [receipt]: { ...inbound, item_id: forged } },
+    }),
+    'admission accepted forged stock fields',
+  );
+
+  // The action sets still pass catalog validation. Each executor must compare
+  // its post's fields with the actual storage it will use.
+  function changedCatalog(index: number) {
+    const changed = structuredClone(catalog);
+    changed.operations.find(
+      (op) => op.operationId === configured(index),
+    )!.orderAction!.stockLineFields!.item_id = forged;
+    assert.ok(orderActionCatalog(changed));
+    assert.ok(
+      documentPostingReleaseProblem(definition, changed, queries, storage),
+      'admission accepted a different stock field in the catalog',
+    );
+    return changed;
+  }
+  assert.equal(
+    inboundActions(received, changedCatalog(0)),
+    null,
+    'receipt trusted a forged stock catalog',
+  );
+  assert.equal(
+    outboundActions(shipped, changedCatalog(6)),
+    null,
+    'shipment trusted a forged stock catalog',
+  );
+
+  // Leave the field map identical to the authored declaration. Each broken
+  // physical contract must fail at admission and again at direct binding.
+  function refused(
+    owner: string,
+    reason: string,
+    change: (line: Entity, other: Entity) => void,
+  ) {
+    const altered = structuredClone(storage);
+    const line = (id: string) =>
+      altered.entities.find((e) => e.entityId === id)!;
+    change(line(owner), line(owner === receipt ? shipment : receipt));
+    assert.ok(problem(altered), 'admission accepted ' + reason);
+    assert.throws(
+      () =>
+        owner === receipt
+          ? receiptBinding(altered)
+          : fulfillmentBinding(altered),
+      { code: 'INVENTORY_POSTING_STORAGE_INVALID' },
+      'runtime accepted ' + reason,
+    );
+  }
+  refused(receipt, 'an aliased stock column', (line) => {
+    column(
+      line,
+      'northstar.app:field.goods_receipt_line_line_number',
+    ).physicalName = column(line, inbound.item_id).physicalName;
+  });
+  refused(shipment, 'a narrower stock quantity', (line) => {
+    column(line, outbound.quantity).postgresqlType = 'numeric(38,2)';
+  });
+  refused(receipt, 'a stock field with two owners', (line, other) => {
+    other.columns.push(structuredClone(column(line, inbound.unit_id)));
+  });
+  refused(shipment, 'both legacy and selected stock quantities', (line) => {
+    const old = structuredClone(column(line, outbound.quantity));
+    old.canonicalFieldId = 'northstar.app:field.shipment_line_quantity';
+    old.fieldContract.fieldId = old.canonicalFieldId;
+    old.physicalName = physicalNameFor('column', old.canonicalFieldId);
+    line.columns.push(old);
+  });
+});
+
+test('released stock fields cannot be withdrawn from existing stock lines', () => {
+  const app = configuredOrderSource(false, 'renamed');
+  const first = compiledOrderRelease(app, (v) => v);
+  const policy = readUnboundPermissionAcknowledgementFor(
+    'apps/web/release/app.authored.json',
+    'northstar.app:package.application',
+  );
+  function recompile() {
+    const input = compilerInput(
+      normalizedBytes(app),
+      expectedActiveReleaseFrom(first),
+    );
+    return compileApplicationRelease(
+      {
+        ...input,
+        profile: {
+          ...MODULE_COMPILER_PROFILE,
+          languageVersion: input.profile.languageVersion,
+          normalizationProfileVersion:
+            input.profile.normalizationProfileVersion,
+        },
+      },
+      policy,
+    );
+  }
+  const unchanged = recompile();
+  assert.equal(
+    unchanged.status,
+    'compiled',
+    JSON.stringify(unchanged.diagnostics),
+  );
+  app.operations.find((op) => op.operationId === configured(6))!.orderAction = {
+    bindingVersion: 'orderAction/v1',
+    action: 'post',
+  };
+  const changed = recompile();
+  assert.ok(
+    changed.status === 'failed' &&
+      changed.diagnostics.some(
+        (d) =>
+          d.code === 'COMPILER_STORAGE_TRANSITION_UNSUPPORTED' &&
+          d.path === '$.orderStockLines',
+      ),
+    'compiler allowed stock fields to be withdrawn',
+  );
 });

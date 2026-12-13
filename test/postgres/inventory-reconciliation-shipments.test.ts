@@ -345,9 +345,64 @@ import { configuredOrderSource } from '../helpers/configured-order-source.js';
 test(
   'released order actions receive, reserve and ship once under new IDs and reconcile',
   { timeout: 900_000 },
-  async () => {
+  configuredStockCycle('supplied'),
+);
+
+test(
+  'released order actions receive, reserve and ship once with six renamed stock fields and reconcile',
+  { timeout: 900_000 },
+  configuredStockCycle('renamed'),
+);
+
+// Submit the authored IDs through the same mediated gateway as the supplied
+// fields. The order lines, reservation, links and all other fields are unchanged.
+function createWithRenamedFields(world: AgentWorld): AgentWorld['create'] {
+  return async (local, values, relations = {}, recordId = randomUUID()) => {
+    if (local !== 'goods_receipt_line' && local !== 'shipment_line')
+      return world.create(local, values, relations, recordId);
+    const side = local === 'goods_receipt_line' ? 'inbound' : 'outbound';
+    const fields: Record<string, string> = {
+      item_id: `${NS}:field.custom_${side}_resource`,
+      unit_id: `${NS}:field.custom_${side}_measure`,
+      quantity: `${NS}:field.custom_${side}_amount`,
+    };
+    const result = await world.invoke(`${local}_create`, {
+      recordId,
+      legalEntityId: COMPANY,
+      values: Object.fromEntries(
+        Object.entries(values).map(([name, value]) => [
+          fields[name] ?? `${NS}:field.${local}_${name}`,
+          value,
+        ]),
+      ),
+      relations: Object.fromEntries(
+        Object.entries(relations).map(([name, value]) => [
+          `${NS}:relation.${local}_${name}`,
+          value,
+        ]),
+      ),
+    });
+    assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+    assert.ok(result.readBack);
+    for (const [slot, field] of Object.entries(fields)) {
+      const observed: unknown = result.readBack.values[field];
+      assert.equal(
+        slot === 'quantity' ? canonical(String(observed)) : observed,
+        values[slot],
+        field,
+      );
+      assert.ok(
+        !Object.hasOwn(result.readBack.values, `${NS}:field.${local}_${slot}`),
+      );
+    }
+    return result.readBack;
+  };
+}
+
+function configuredStockCycle(lineFields: 'supplied' | 'renamed') {
+  return async () => {
     const compiledApplication = singleTransitionApplication(
-      configuredOrderSource(),
+      configuredOrderSource(false, lineFields),
     ).release;
     await withEphemeralPostgres(
       'order-catalog',
@@ -377,6 +432,10 @@ test(
           // real catalog lookup, confirmation, authorization and trust receipts.
           await receiveThenShip({
             ...world,
+            create:
+              lineFields === 'renamed'
+                ? createWithRenamedFields(world)
+                : world.create,
             async invoke(local, input, options) {
               const name = names.get(local);
               if (!name) return world.invoke(local, input, options);
@@ -485,8 +544,8 @@ test(
       },
       { dataSizeMegabytes: 2048 },
     );
-  },
-);
+  };
+}
 
 test(
   'released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing',
