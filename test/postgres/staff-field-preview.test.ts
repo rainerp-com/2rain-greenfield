@@ -930,7 +930,11 @@ const field = (html: string, key: string) => {
   return value;
 };
 
-async function submitLinkedDocument(f: BrowserStaffFixture, handle: string) {
+async function publishLinkedDocument(
+  f: BrowserStaffFixture,
+  handle: string,
+  author: string,
+) {
   const { pool, realm, review } = f;
   assert.ok(review);
   const { builder, record } = previewPaths(f);
@@ -962,6 +966,7 @@ async function submitLinkedDocument(f: BrowserStaffFixture, handle: string) {
   assert.equal(saved.status, 200, 'linked document save failed');
   const token = field(saved.html, 'previewReview');
   const patchId = token.split('.')[0];
+  assert.ok(patchId);
   const ids = [realm.tenantId, realm.environmentId, patchId];
   const header = 'northstar.app:entity.custom_work_log';
   const expected = {
@@ -1055,6 +1060,92 @@ async function submitLinkedDocument(f: BrowserStaffFixture, handle: string) {
   assert.equal(live.status, 200);
   assert.match(live.html, /Delivery reference/u);
   assert.doesNotMatch(live.html, /Work log/u);
+
+  // Approve the actual submitted proposal with a different staff account.
+  assert.equal(terms.patches[0].author, author);
+  await assert.rejects(review.activate(patchId), {
+    code: 'CUSTOMIZE_NOT_APPROVED',
+  });
+  const decision = await review.approve(terms.preparation, author);
+  assert.notEqual(decision.approver, author);
+  const activation = await review.activate(patchId);
+  assert.equal(activation.status, 'activated');
+  const actor = await staffRequestEntry(review.runtime, () => ({
+    tenantId: realm.tenantId,
+    environmentId: realm.environmentId,
+    digest: digest(handle),
+    foreground: false,
+  })).enter({});
+  const serving = await readVerifiedServing(review.runtime, actor);
+  assert.ok(serving);
+  assert.equal(serving.releaseId, terms.candidate);
+  assert.equal(serving.fence, Number(terms.fence) + 1);
+  const released = await pool.query(
+    `SELECT convert_from(v.desired_state,'UTF8')::jsonb AS definition
+       FROM platform.release_activation_verification_receipts a
+       JOIN platform.tenant_releases r ON (r.tenant_id,r.environment_id,r.release_id) =
+         (a.tenant_id,a.environment_id,a.activated_release_id)
+       JOIN platform.app_package_revisions v
+         ON (v.tenant_id,v.revision_id) = (r.tenant_id,r.app_package_revision_id)
+      WHERE a.tenant_id=$1 AND a.environment_id=$2 AND a.activation_attempt_id=$3
+        AND a.activated_release_id=$4 AND a.pointer_id=$5 AND a.fence=$6 AND a.status='SWAPPED_VERIFIED'`,
+    [
+      realm.tenantId,
+      realm.environmentId,
+      decision.attempt,
+      serving.releaseId,
+      serving.pointerId,
+      serving.fence,
+    ],
+  );
+  assert.equal(released.rowCount, 1);
+  const model = released.rows[0].definition as {
+    relations: {
+      sourceEntity: { targetId: string };
+      targetEntity: { targetId: string };
+      ownership: string;
+      required: boolean;
+    }[];
+    fields: {
+      entity: { targetId: string };
+      label: string;
+      presence: string;
+      fieldType: { kind: string };
+    }[];
+  };
+  const lines = header + '_lines';
+  for (const [source, target, ownership] of [
+    [header, 'northstar.app:entity.location', 'reference'],
+    [lines, header, 'parentScopedChild'],
+  ]) {
+    assert.equal(
+      model.relations.filter(
+        (r) =>
+          r.sourceEntity.targetId === source &&
+          r.targetEntity.targetId === target &&
+          r.required &&
+          r.ownership === ownership,
+      ).length,
+      1,
+      'required relation missing from live document',
+    );
+  }
+  const units = model.fields.filter(
+    (f) => f.entity.targetId === lines && f.label === 'Units',
+  );
+  assert.equal(units.length, 1);
+  assert.equal(units[0]?.presence, 'optional');
+  assert.equal(
+    units[0]?.fieldType.kind,
+    'integerFieldType',
+    'published line field lost its type',
+  );
+  await review.activate(patchId);
+  assert.deepEqual(
+    await readVerifiedServing(review.runtime, actor),
+    serving,
+    'a retry published the linked document twice',
+  );
 }
 
 async function publishStaffField(mode: 'uninterrupted' | 'interrupted') {
@@ -1394,7 +1485,8 @@ async function publishStaffField(mode: 'uninterrupted' | 'interrupted') {
         );
       // Reopen Customize against the new live base. Reusing this fixture
       // keeps the complete signed-in journey on a single installation.
-      if (mode === 'uninterrupted') await submitLinkedDocument(f, handle);
+      if (mode === 'uninterrupted')
+        await publishLinkedDocument(f, handle, actor.principalId);
     },
     {
       drafts: true,
