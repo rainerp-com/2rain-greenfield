@@ -2483,11 +2483,12 @@ test('a record names its short rows and its progress, and offers only the first 
       'u',
     ),
   );
+  // LEARN-1 S2: the button carries its tour anchor, data-action-id (the action id).
   const next = render(data(released, []), false);
   assert.match(
     next,
     new RegExp(
-      `<form method="post" action="[^"]+"><input type="hidden" name="compositionAction" value="${id('action', 'close')}"><button type="submit" aria-label="Next action: Close order">Close order</button></form>`,
+      `<form method="post" action="[^"]+"><input type="hidden" name="compositionAction" value="${id('action', 'close')}"><button type="submit" data-action-id="${id('action', 'close')}" aria-label="Next action: Close order">Close order</button></form>`,
       'u',
     ),
   );

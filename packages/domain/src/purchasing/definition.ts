@@ -645,6 +645,36 @@ export function purchasingModuleDefinition(
         'purchase_order',
         entityIds.purchaseOrder,
         editableStates(definitionIds),
+      ).map((operation) =>
+        // X5-DOCGEN-3b (docs/design-notes/X5-DOCGEN-3-DESIGN.md §3b): the
+        // purchase order admits a Customize "Raise" button as a target of its
+        // own create. The allow-list names what a button may fill; number,
+        // state, unit price (cost: the owner's "who sees cost" ruling),
+        // received and billed quantities, approval and terms are not listed,
+        // so a mapping into them refuses at apply. The order date is the
+        // press's instant. A raised order lands in Draft through this create.
+        operation.operationId === `${namespace}:operation.purchase_order_create`
+          ? {
+              ...operation,
+              generationTarget: {
+                fields: [
+                  fieldIds.purchaseOrder.supplierPartyId,
+                  fieldIds.purchaseOrder.currency,
+                  fieldIds.purchaseOrder.expectedDate,
+                  fieldIds.purchaseOrder.notes,
+                  fieldIds.purchaseOrder.receivingLocationId,
+                ],
+                lines: {
+                  relation: definitionIds.relationIds.purchaseOrderLineOrder,
+                  fields: [
+                    fieldIds.purchaseOrderLine.itemId,
+                    fieldIds.purchaseOrderLine.orderedQuantity,
+                  ],
+                },
+                stamp: [fieldIds.purchaseOrder.orderDate],
+              },
+            }
+          : operation,
       ),
       ...operations(
         definitionIds,

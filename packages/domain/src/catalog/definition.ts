@@ -32,12 +32,16 @@ function ids(namespace: string) {
       // its own or the company's percentage of its reorder-up-to level
       // (CATALOG-EXTRAS).
       inventoryPolicy: `${namespace}:field.item_inventory_policy`,
+      // What the planner reads (BOM-6a): calendar days from ordering to
+      // receiving, and the party record id a buy is drafted to first.
+      leadTimeDays: `${namespace}:field.item_lead_time_days`,
       name: `${namespace}:field.item_name`,
       // Where to keep it and how much (REPLENISHMENT): the reorder point the
       // worklists judge projected stock against, the level a suggestion
       // restores, the location it is usually received into and its standard
       // cost per order currency, which a purchase line starts from.
       preferredLocationId: `${namespace}:field.item_preferred_location_id`,
+      preferredSupplierId: `${namespace}:field.item_preferred_supplier_id`,
       // Selling prices in each order currency (owner ruling B).
       priceCad: `${namespace}:field.item_price_cad`,
       priceEur: `${namespace}:field.item_price_eur`,
@@ -116,6 +120,15 @@ export function catalogModuleDefinition(
      * them, beside its replenishment fields.
      */
     readonly catalogExtras?: boolean;
+    /**
+     * An item's lead time in calendar days and its preferred supplier
+     * (BOM-6a), stored on the item and read only through the item's planning
+     * read, beside the reorder levels and rule it already has. No item page,
+     * form, List or picker selects them, so every screen is unchanged until
+     * the Planning block reads them. Only the product application mounts
+     * them, beside its replenishment fields.
+     */
+    readonly planning?: boolean;
   } = {},
 ): Record<string, unknown> {
   const definitionIds = ids(namespace);
@@ -131,6 +144,14 @@ export function catalogModuleDefinition(
   const prices = options.sellingPrices === true;
   const replenishment = options.replenishment === true;
   const extras = options.catalogExtras === true;
+  const planning = options.planning === true;
+  if (planning && !(replenishment && extras)) {
+    // The planning read selects the reorder levels and rule beside its own
+    // fields; without them it would read a narrower item than it names.
+    throw new Error(
+      'catalog planning fields need the replenishment and extras options',
+    );
+  }
   const withExtras = <T>(values: readonly T[]): readonly T[] =>
     extras ? values : [];
   const priceFields = [
@@ -163,6 +184,22 @@ export function catalogModuleDefinition(
         ]
       : []),
     ...withExtras([fieldIds.inventoryPolicy, fieldIds.reorderRule]),
+  ];
+  // Everything the planner needs of an item in one read: its levels, its
+  // rule, its lead time and its preferred supplier (BOM-6a). A list of its
+  // own, so no current get, list, search or resolve -- and no screen --
+  // gains a column. Not a get: the item's one get is what Customize offers
+  // as the item's detail read (a booking class refuses two).
+  const planningFields = [
+    fieldIds.sku,
+    fieldIds.name,
+    fieldIds.baseUnit,
+    fieldIds.inventoryPolicy,
+    fieldIds.reorderPoint,
+    fieldIds.reorderUpTo,
+    fieldIds.reorderRule,
+    fieldIds.leadTimeDays,
+    fieldIds.preferredSupplierId,
   ];
   const when = <T>(values: readonly T[]): readonly T[] =>
     prices ? values : [];
@@ -349,6 +386,38 @@ export function catalogModuleDefinition(
               label: 'Preferred location',
               maximumLength: 80,
               orderKey: 100,
+              presence: 'optional',
+              searchable: false,
+            }),
+          ]
+        : []),
+      ...(planning
+        ? [
+            // Whole calendar days; unset is unstated (the planner orders by
+            // the due date itself and says so), never zero.
+            {
+              ...decimalField(
+                entityIds.item,
+                fieldIds.leadTimeDays,
+                'Lead time (days)',
+                160,
+              ),
+              fieldType: {
+                kind: 'integerFieldType',
+                representation: 'canonicalString',
+                schemaVersion: version,
+              },
+            },
+            // A party's record id, as the preferred location holds a
+            // location's, declared a party reference for the assistant
+            // (record-references.ts): the planner drafts a buy to it first, else to the
+            // last supplier.
+            textField({
+              entityId: entityIds.item,
+              fieldId: fieldIds.preferredSupplierId,
+              label: 'Preferred supplier',
+              maximumLength: 80,
+              orderKey: 170,
               presence: 'optional',
               searchable: false,
             }),
@@ -600,6 +669,9 @@ export function catalogModuleDefinition(
         },
         { authority: 'advisory', fieldId: fieldIds.name, localId: 'name' },
       ]),
+      ...(planning
+        ? [planningQuery(definitionIds, entityIds.item, planningFields)]
+        : []),
       ...when(
         entityQueries(
           definitionIds,
@@ -991,6 +1063,35 @@ function entityQueries(
     sourceEntity: reference('entityReference', entityId),
     tier: 'q0',
   }));
+}
+
+/** The item's planning read (BOM-6a): items, with the planner's fields. */
+function planningQuery(
+  ids: CatalogIds,
+  entityId: string,
+  selectedFieldIds: readonly string[],
+): Record<string, unknown> {
+  return {
+    kind: 'queryDefinition',
+    maximumResultCount: 100,
+    module: reference('moduleReference', ids.moduleId),
+    permission: reference(
+      'permissionReference',
+      `${ids.namespace}:permission.item_read`,
+    ),
+    queryId: `${ids.namespace}:query.item_planning_list`,
+    queryType: 'list',
+    schemaVersion: version,
+    selections: selectedFieldIds.map((fieldId, index) => ({
+      field: reference('fieldReference', fieldId),
+      kind: 'querySelection',
+      orderKey: (index + 1) * 10,
+      schemaVersion: version,
+      selectionId: `${ids.namespace}:selection.item_planning_list_${String(index + 1)}`,
+    })),
+    sourceEntity: reference('entityReference', entityId),
+    tier: 'q0',
+  };
 }
 
 function entityOperations(

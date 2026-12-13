@@ -35,6 +35,7 @@ import {
   APPLICATION_IDS,
   composedApplicationDefinition,
 } from '../../packages/domain/src/app/builder.js';
+import { catalogModuleDefinition } from '../../packages/domain/src/catalog/definition.js';
 import {
   COMPILER_TRANSITION_FACTS_VERSION,
   EXECUTOR_APPLIED_STATE_EVIDENCE_VERSION,
@@ -5332,6 +5333,30 @@ export function assertPayablesVerificationCoverage(
   }
 }
 
+/** BOM-6a: the item fields the catalog's planning option adds that are not
+ * searchable, each one search-exclusion scenario, read from the catalog
+ * definition with and without the option (the product application's other
+ * catalog options held). */
+function catalogPlanningItemSearchExclusions(): number {
+  const itemFields = (planning: boolean) =>
+    (
+      catalogModuleDefinition('northstar.app', {
+        catalogExtras: true,
+        planning,
+        replenishment: true,
+        sellingPrices: true,
+      }).fields as readonly {
+        readonly entity: { readonly targetId: string };
+        readonly fieldId: string;
+        readonly searchable: boolean;
+      }[]
+    ).filter((field) => field.entity.targetId === 'northstar.app:entity.item');
+  const without = new Set(itemFields(false).map((field) => field.fieldId));
+  return itemFields(true).filter(
+    (field) => !without.has(field.fieldId) && !field.searchable,
+  ).length;
+}
+
 export function assertCatalogExtrasVerificationCoverage(
   compiledApplication: unknown,
 ): void {
@@ -5340,8 +5365,10 @@ export function assertCatalogExtrasVerificationCoverage(
   );
   for (const [local, count] of Object.entries({
     // CATALOG-EXTRAS: the inventory policy and reorder rule add each enum's
-    // rejection and search exclusion to the item's 19.
-    item: 23,
+    // rejection and search exclusion to the item's 19. BOM-6a's planning
+    // option adds one search exclusion per non-searchable item field it
+    // declares (lead time, preferred supplier), counted from the definition.
+    item: 23 + catalogPlanningItemSearchExclusions(),
     // The alias: its walking slice (six evidence kinds), its folded
     // uniqueness, its kind's rejection and search exclusion, its typed
     // errors, its resolver, and its item's archive refused while it names it.

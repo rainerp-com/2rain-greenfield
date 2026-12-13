@@ -1,0 +1,13 @@
+{
+  "packet": "BOM-2",
+  "rationale": {
+    "unobserved": "BOM-2's optional fill keys mode (append), round (up) and offset are not authored by a shipped release; the line-fill-append and line-fill-member unit and PostgreSQL tests author fills with each key and exercise append after existing lines, the source refusals, round-up and the continued offset."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.lineFills[].mode",
+    "authoredLanguage:$.lineFills[].mode.$presence",
+    "authoredLanguage:$.lineFills[].offset.$presence",
+    "authoredLanguage:$.lineFills[].round",
+    "authoredLanguage:$.lineFills[].round.$presence"
+  ]
+}

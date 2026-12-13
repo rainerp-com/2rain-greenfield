@@ -1,0 +1,17 @@
+{
+  "packet": "X5-DOCGEN-2",
+  "rationale": {
+    "unobserved": "X5-DOCGEN slice 2 adds the bill target of documentGenerations (a record's lines billed onto a receivable invoice through the open-item supply API). No first-party sample declares one; the Customize member, the shared binder (test/unit/docgen-bill-customize.test.ts) and the docgen bill PostgreSQL file (test/postgres/docgen-bill.test.ts) exercise it on a tenant-built work order and invoice."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].target.earned.kind",
+    "authoredLanguage:$.documentGenerations[].target.fenceFieldIds.$presence",
+    "authoredLanguage:$.documentGenerations[].target.holdStateIds.$presence",
+    "authoredLanguage:$.documentGenerations[].target.lines.copy.$presence",
+    "authoredLanguage:$.documentGenerations[].target.lines.kind",
+    "authoredLanguage:$.documentGenerations[].target.lines.lock",
+    "authoredLanguage:$.documentGenerations[].target.lines.lock.$presence",
+    "authoredLanguage:$.documentGenerations[].target.lines.role.$presence",
+    "authoredLanguage:$.documentGenerations[].target.lines.taxCode.$presence"
+  ]
+}

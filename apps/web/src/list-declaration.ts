@@ -493,11 +493,16 @@ export function figuresArgument(
             : {}),
           rows: Object.freeze({
             matchFieldId: entry.rows.match,
+            // BOM-5: the rows hold the listed record through a link.
+            ...(entry.rows.relation
+              ? { matchThrough: 'relation' as const }
+              : {}),
             queryId: entry.rows.query.targetId,
             ...(entry.rows.quantity
               ? { quantityFieldId: entry.rows.quantity }
               : {}),
           }),
+          ...(entry.settled ? { settledFieldId: entry.settled } : {}),
           sum: entry.sum,
           ...(entry.within ? { within: within(entry.within) } : {}),
         }),

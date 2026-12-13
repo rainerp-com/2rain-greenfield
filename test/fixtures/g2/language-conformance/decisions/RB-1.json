@@ -1,0 +1,16 @@
+{
+  "packet": "RB-1",
+  "rationale": {
+    "unobserved": "RB-1's grouped-report/v4 columns axis (a choice or yes/no field, age bands, or calendar months) and first-dimension subtotals are not authored by a shipped release; report-pivot unit tests and the report-pivot-provider, report-admission and link-grouped-views PostgreSQL tests author v4 bodies with every columns kind and subtotals and exercise the authoring refusals, the provider grouping sets and the admission floor."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].report.body.columns.$presence",
+    "authoredLanguage:$.surfaces[].report.body.columns.bands[].from",
+    "authoredLanguage:$.surfaces[].report.body.columns.bands[].through",
+    "authoredLanguage:$.surfaces[].report.body.columns.kind",
+    "authoredLanguage:$.surfaces[].report.body.columns.unit",
+    "authoredLanguage:$.surfaces[].report.body.columns.via.$presence",
+    "authoredLanguage:$.surfaces[].report.body.subtotals",
+    "authoredLanguage:$.surfaces[].report.body.subtotals.$presence"
+  ]
+}
