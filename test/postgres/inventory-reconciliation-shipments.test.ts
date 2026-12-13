@@ -595,6 +595,28 @@ async function checkShipmentRounding(
           'accepted receipt behind shipment with identical timestamps',
         );
         await db.query('ROLLBACK TO SAVEPOINT order_probe');
+        // Model a receipt released in a later accounting month. For this
+        // admission check only the release date and the tied movements matter.
+        const delayed = await db.query(
+          `INSERT INTO platform.stock_accounting_releases
+             (tenant_id,environment_id,company_id,transaction_id,currency_code,entry_id,accounting_instant)
+           SELECT m.tenant_id,m.environment_id,m.company_id,m.transaction_id,o.currency_code,o.entry_id,
+             m.effective_at+interval '1 month'
+           FROM platform.inventory_movement_facts m JOIN platform.stock_accounting_outcomes o
+             USING(tenant_id,environment_id,company_id,transaction_id)
+           WHERE (m.tenant_id,m.environment_id,m.company_id,m.source_record_id,m.effect)=($1,$2,$3,$4,'receipt')`,
+          [tenant, environment, COMPANY, receipt],
+        );
+        assert.equal(delayed.rowCount, 1);
+        await assert.rejects(
+          db.query(
+            'SELECT north_star_internal.stock_require_append($1,$2,$3,$4)',
+            args,
+          ),
+          /stockAccounting\.beforeFunding/u,
+          'shipment posted before receipt release day',
+        );
+        await db.query('ROLLBACK TO SAVEPOINT order_probe');
       }
       await db.query(
         'SELECT north_star_internal.stock_ship_relief($1,$2,$3,$4)',
@@ -834,6 +856,30 @@ async function bookAndReverseShipment(
         booked.movement_id,
         'reconciliation did not name the damaged shipment movement',
       );
+      if (prior) {
+        const lost = await db.query(
+          `UPDATE platform.inventory_cost_components SET minor_delta=0
+           WHERE (tenant_id,environment_id,company_id)=($1,$2,$3) AND movement_id IN ($4,$5)`,
+          [
+            tenantId,
+            environmentId,
+            COMPANY,
+            prior.movement_id,
+            booked.movement_id,
+          ],
+        );
+        assert.equal(lost.rowCount, 2);
+        const net = await db.query(
+          'SELECT * FROM north_star_internal.stock_books_reconcile($1)',
+          [COMPANY],
+        );
+        assert.equal(net.rows[0]?.difference, '0');
+        assert.equal(
+          net.rows[0]?.first_movement,
+          prior.movement_id,
+          'offsetting zeroed components hid both posted journals',
+        );
+      }
     } finally {
       await db.query('ROLLBACK');
     }

@@ -203,7 +203,18 @@ LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ BEGIN
         (x.effective_at,x.recorded_at,
           (CASE WHEN x.effect='receipt' THEN 'goodsReceipt' ELSE x.effect END) COLLATE "C",
           x.source_record_id,x.source_line_id,x.effect COLLATE "C",x.movement_id))
-    THEN RAISE EXCEPTION 'stockAccounting.costOrder'; END IF; END $$;
+    THEN RAISE EXCEPTION 'stockAccounting.costOrder'; END IF;
+  -- A held inflow or reversal may have acquired a journal on a later
+  -- business day. Neither relief nor a mirror can book ahead of that entry.
+  IF EXISTS (
+    SELECT FROM platform.inventory_movement_facts x JOIN platform.inventory_movement_facts prior
+      USING(tenant_id,environment_id,company_id,item_id)
+    JOIN platform.stock_accounting_releases rel
+      ON (rel.tenant_id,rel.environment_id,rel.company_id,rel.transaction_id)=(t,e,c,prior.transaction_id)
+    WHERE (x.tenant_id,x.environment_id,x.company_id,x.transaction_id)=(t,e,c,tx)
+      AND (x.effect='shipment' OR x.reversal_of_movement_id IS NOT NULL)
+      AND north_star_internal.ledger_business_day(c,rel.accounting_instant)>north_star_internal.ledger_business_day(c,x.effective_at))
+    THEN RAISE EXCEPTION 'stockAccounting.beforeFunding'; END IF; END $$;
 
 -- A moving average consumes a share of every funded receipt, even if that
 -- share rounds to zero. A positive aggregate alone cannot authorize removing
@@ -494,10 +505,10 @@ CREATE OR REPLACE FUNCTION north_star_internal.stock_books_reconcile(c uuid) RET
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); BEGIN
   RETURN QUERY WITH
-  facts AS (SELECT k.currency AS code,m.movement_id,m.effect,m.transaction_id,m.source_line_id,m.reversal_of_movement_id AS reverses,m.effective_at,m.recorded_at,
+  facts AS (SELECT coalesce(k.currency,o.currency_code) AS code,o.known_minor,cardinality(o.movement_ids) AS expected_count,m.movement_id,m.effect,m.transaction_id,m.source_line_id,m.reversal_of_movement_id AS reverses,m.effective_at,m.recorded_at,
       k.minor_delta::bigint AS minor,coalesce(o.entry_id,x.entry_id) AS entry,(o.disposition='held' AND x.entry_id IS NULL) AS unbooked
-    FROM platform.inventory_movement_facts m JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
-    JOIN platform.stock_accounting_outcomes o USING (tenant_id,environment_id,company_id,transaction_id)
+    FROM platform.inventory_movement_facts m LEFT JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
+    JOIN (SELECT y.* FROM platform.stock_accounting_outcomes y WHERE y.currency_code IS NOT NULL) o USING (tenant_id,environment_id,company_id,transaction_id)
     LEFT JOIN platform.stock_accounting_releases x USING (tenant_id,environment_id,company_id,transaction_id)
     WHERE (m.tenant_id,m.environment_id,m.company_id)=(t,e,c)),
   -- Mirrors copy the original ledger ordering, even when their own line
@@ -505,6 +516,14 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   issued AS (SELECT f.movement_id,f.entry,f.minor,
       2*row_number() OVER (PARTITION BY f.transaction_id ORDER BY f.source_line_id) AS asset_line
     FROM facts f WHERE f.effect='shipment' AND f.reverses IS NULL AND f.minor<>0),
+  -- Also compare the reverse direction. A component that shrinks to
+  -- zero (or disappears) must not make its journal disappear from the check.
+  -- Matched nonzero pairs below plus the exact line count exclude extra legs.
+  shipment_totals AS (
+    SELECT f.transaction_id,f.entry,f.code,
+      count(*) FILTER (WHERE f.minor<>0) AS pairs,
+      count(f.minor)<>max(f.expected_count) OR sum(f.minor) IS DISTINCT FROM max(f.known_minor) AS damaged
+    FROM facts f WHERE f.effect='shipment' GROUP BY f.transaction_id,f.entry,f.code),
   books AS (SELECT l.currency_code AS code,
       sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END) FILTER (WHERE a.kind_role_id='northstar.ledger:role.inventory_asset') AS asset,
       sum(CASE l.side WHEN 'C' THEN l.amount ELSE -l.amount END) FILTER (WHERE a.account_id IN
@@ -531,6 +550,11 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
           WHERE (x.tenant_id,x.environment_id,x.company_id,x.movement_id,x.reversal_movement_id)=(t,e,c,r.movement_id,f.movement_id)))
         AND l.role_id='northstar.ledger:role.inventory_asset' AND l.amount=abs(f.minor) AND l.side=CASE WHEN f.minor>0 THEN 'D' ELSE 'C' END
         AND g.account_id=r.clearing_account_id AND g.amount=abs(f.minor) AND g.side=CASE WHEN f.minor>0 THEN 'C' ELSE 'D' END)
+    UNION ALL
+    SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f
+    JOIN shipment_totals z ON z.transaction_id=f.transaction_id
+    WHERE z.damaged OR (z.entry IS NOT NULL AND z.pairs*2<>(SELECT count(*) FROM platform.ledger_lines l
+      WHERE (l.tenant_id,l.environment_id,l.company_id,l.entry_id,l.currency_code)=(t,e,c,z.entry,z.code)))
     UNION ALL
     SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f
     WHERE f.effect='shipment' AND f.minor<>0 AND NOT f.unbooked AND NOT EXISTS (

@@ -71,11 +71,11 @@
       ]
     },
     {
-      "name": "ship-books-movement",
-      "claim": "Identify the first discrepant shipment movement on a damaged component.",
+      "name": "ship-books-movement-role",
+      "claim": "Require the designated expense role on the booked shipment pair.",
       "file": "db/migrations/0164_stock_books_ship.sql",
-      "original": "WHERE f.effect='shipment' AND f.minor<>0 AND NOT f.unbooked",
-      "replacement": "WHERE false AND f.effect='shipment' AND f.minor<>0 AND NOT f.unbooked",
+      "original": "AND x.role_id='northstar.ledger:role.cost_of_sales'",
+      "replacement": "AND x.role_id='northstar.ledger:role.expense'",
       "test": {
         "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
       },
@@ -83,7 +83,41 @@
         {
           "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
           "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
-          "expected": "reconciliation did not name the damaged shipment movement"
+          "expected": "shipment changed receipt clearing or left stock and books out of balance"
+        }
+      ]
+    },
+    {
+      "name": "ship-books-release-day",
+      "claim": "Do not draw stock ahead of the business day of a held receipt release.",
+      "file": "db/migrations/0164_stock_books_ship.sql",
+      "original": "AND north_star_internal.ledger_business_day(c,rel.accounting_instant)>",
+      "replacement": "AND false AND north_star_internal.ledger_business_day(c,rel.accounting_instant)>",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "shipment posted before receipt release day"
+        }
+      ]
+    },
+    {
+      "name": "ship-books-zeroed",
+      "claim": "Detect erased cost on both shipment and mirror despite a balanced net asset.",
+      "file": "db/migrations/0164_stock_books_ship.sql",
+      "original": "JOIN shipment_totals z ON z.transaction_id=f.transaction_id",
+      "replacement": "JOIN shipment_totals z ON false AND z.transaction_id=f.transaction_id",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "offsetting zeroed components hid both posted journals"
         }
       ]
     },
