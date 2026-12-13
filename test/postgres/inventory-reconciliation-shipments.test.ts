@@ -323,3 +323,131 @@ test(
     );
   },
 );
+
+import { randomUUID } from 'node:crypto';
+import { singleTransitionApplication } from '../helpers/application-before-stock-count-workflow.js';
+import { configuredOrderSource } from '../helpers/configured-order-source.js';
+
+test(
+  'released order actions receive, reserve and ship once under new IDs and reconcile',
+  { timeout: 900_000 },
+  async () => {
+    const compiledApplication = singleTransitionApplication(
+      configuredOrderSource(),
+    ).release;
+    await withEphemeralPostgres(
+      'order-catalog',
+      async ({ connection, pool }) => {
+        const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
+        const app = await startComposedApplication({
+          compiledApplication,
+          databaseUrl,
+          port: 0,
+          seedProfile: 'distributor',
+          tenantSlug: 'configured',
+        });
+        try {
+          const world = worldOver(
+            app.runtime,
+            String(connection.database),
+            databaseUrl,
+            'configured',
+          );
+          const names = new Map([
+            ['goods_receipt_post', 'custom_step_0'],
+            ['reservation_reserve', 'custom_step_7'],
+            ['shipment_post', 'custom_step_6'],
+          ]);
+          const executed: string[] = [];
+          // Use the normal workflow with the configured commands, including
+          // real catalog lookup, confirmation, authorization and trust receipts.
+          await receiveThenShip({
+            ...world,
+            async invoke(local, input, options) {
+              const name = names.get(local);
+              if (!name) return world.invoke(local, input, options);
+              const key = randomUUID();
+              const call = () =>
+                world.invoke(name, input, { ...options, idempotencyKey: key });
+              const first = await call();
+              assert.equal(first.outcome, 'succeeded');
+              assert.equal(first.operationId, NS + ':operation.' + name);
+              assert.ok(first.trust?.invocationId);
+              const retry = await call();
+              assert.equal(retry.outcome, 'succeeded');
+              assert.deepEqual(
+                retry.trust,
+                first.trust,
+                'retry minted a second receipt for ' + name,
+              );
+              executed.push(first.operationId);
+              return first;
+            },
+          });
+          assert.deepEqual(
+            executed,
+            ['custom_step_0', 'custom_step_7', 'custom_step_6'].map(
+              (name) => NS + ':operation.' + name,
+            ),
+          );
+          const report = await reconcile(world);
+          assert.deepEqual(codes(report), []);
+          assert.equal(report.outcome, 'consistent');
+          const subjects = report.arms.find(
+            (arm) => arm.armId === 'sourceDocuments',
+          )!.subjectIds;
+          // Read the persisted lines independently of the CLI. Two arbitrary
+          // subjects, or a successful retry that writes another pair, cannot pass.
+          const binding = fulfillmentBinding(await governedStorageTarget())!;
+          const movement = binding.movement;
+          const source = qi(
+            fulfillmentColumn(movement, 'inventory_movement_source_type'),
+          );
+          const quantity = qi(
+            fulfillmentColumn(movement, 'inventory_movement_quantity_delta'),
+          );
+          const line = qi(
+            fulfillmentRelation(
+              binding,
+              movement,
+              'inventory_movement_transaction_line',
+            ),
+          );
+          const { rows } = await pool.query<{
+            kind: string;
+            quantity: string;
+            line: string;
+          }>(
+            `SELECT ${source} AS kind, ${quantity}::text AS quantity, ${line}::text AS line
+          FROM ${fulfillmentTable(movement)}
+          WHERE tenant_id=$1 AND environment_id=$2 AND ${source} IN ('goodsReceipt','shipment')
+          ORDER BY ${source}`,
+            [
+              world.runtime.identity.tenantId,
+              world.runtime.identity.environmentId,
+            ],
+          );
+          assert.deepEqual(
+            rows.map((row) => [row.kind, canonical(row.quantity)]),
+            [
+              ['goodsReceipt', '7'],
+              ['shipment', '-3'],
+            ],
+          );
+          assert.notEqual(rows[0]!.line, rows[1]!.line);
+          for (const row of rows) {
+            assert.ok(
+              subjects.includes(row.line),
+              'missing source document for ' + row.kind,
+            );
+            assert.ok(report.balances.consistentSubjectIds.includes(row.line));
+            assert.ok(report.integrity.consistentSubjectIds.includes(row.line));
+          }
+        } finally {
+          await app.close();
+        }
+      },
+      { dataSizeMegabytes: 2048 },
+    );
+  },
+);

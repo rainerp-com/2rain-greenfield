@@ -1353,28 +1353,14 @@ import {
   ORDER_ACTION_OPERATION_READER,
 } from '../../packages/canonical-model/src/order-action.js';
 
+import {
+  configured,
+  configuredOrderSource,
+  members,
+  operation,
+} from '../helpers/configured-order-source.js';
+
 test('released order actions select eleven renamed operations and refuse incomplete or crossed authority', () => {
-  const members = [
-    ['goods_receipt_post', 'post', 'goods_receipt'],
-    ['purchase_order_close', 'close', 'purchase_order'],
-    ['purchase_order_reopen', 'reopen', 'purchase_order'],
-    ['purchase_order_cancel', 'cancel', 'purchase_order'],
-    ['purchase_order_line_amend', 'amend', 'purchase_order_line'],
-    ['purchase_order_line_apply_amendment', 'quantity', 'purchase_order_line'],
-    ['shipment_post', 'post', 'shipment'],
-    ['reservation_reserve', 'reserve', 'reservation'],
-    ['reservation_release', 'release', 'reservation'],
-    ['sales_order_close', 'close', 'sales_order'],
-    ['sales_order_cancel', 'cancel', 'sales_order'],
-  ] as const;
-  const operation = (name: string) => 'northstar.app:operation.' + name;
-  const configured = (index: number) => operation('custom_step_' + index);
-  let authored = JSON.stringify(composedApplicationDefinition());
-  for (const [i, [name]] of members.entries())
-    authored = authored.replaceAll(
-      JSON.stringify(operation(name)),
-      JSON.stringify(configured(i)),
-    );
   type Item = {
     operationId: string;
     orderAction?: { bindingVersion: string; action: string };
@@ -1382,10 +1368,7 @@ test('released order actions select eleven renamed operations and refuse incompl
     permissionId: string;
     readBackQueryId: string;
   };
-  const app = JSON.parse(authored) as { operations: Item[] };
-  for (const [i, [, action]] of members.entries())
-    app.operations.find((op) => op.operationId === configured(i))!.orderAction =
-      { bindingVersion: 'orderAction/v1', action };
+  const app = configuredOrderSource();
   const bytes = normalizedBytes({
     ...app,
     operationRoleNarrowings: [
