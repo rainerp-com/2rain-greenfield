@@ -1,7 +1,7 @@
 # BUILDER-DOCUMENT-ENTRY-1 — Enter and reopen an owner-defined document with its required line fields
 
 Status: Full checks passed. Awaiting integration.
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49123623380
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49137273311
 
 ## Claims
 
@@ -22,6 +22,8 @@ The test separately rejects a fourth format choice and a malformed format value.
 ## Gates
 
 Astra accepted `92cf02173`. [All five staff PostgreSQL cases passed](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49123627517). The test submits actual TLS forms. The browser preview run is recorded in [BUILDER-DOCUMENT-1](BUILDER-DOCUMENT-1.md).
+
+The [runner adjustment](POSTING-RUNNER-1.md) keeps the same tests. The linked full run covers the combined tree.
 
 ## Test it yourself
 
