@@ -55,6 +55,24 @@
           "expected": "wrong previewLines on previewSave"
         }
       ]
+    },
+    {
+      "name": "linked-doc-admission",
+      "claim": "No other compound draft can be staged through the staff Builder.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "if (!matchesLinkedDocument(authored, patch)) throw unavailable();",
+      "replacement": "if (false) throw unavailable();",
+      "test": {
+        "files": ["test/postgres/staff-field-preview.test.ts"],
+        "namePattern": "a cut after staging cannot leave a staff decision or duplicate a generation"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-field-preview.test.ts",
+          "name": "a cut after staging cannot leave a staff decision or duplicate a generation",
+          "expected": "unrelated change set reached review"
+        }
+      ]
     }
   ]
 }

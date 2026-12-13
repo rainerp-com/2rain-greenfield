@@ -825,6 +825,28 @@ test('a cut after staging cannot leave a staff decision or duplicate a generatio
       })).enter({});
       const base = await readVerifiedServing(review.runtime, actor);
       assert.ok(base);
+      // The proposal writer also serves other tools. A valid change set
+      // owned by this author is insufficient to use the Builder review path.
+      const unrelated = await review.draft(
+        {
+          kind: 'changeSet',
+          patches: [locationText('Contact note'), locationText('Pickup note')],
+        },
+        actor,
+        base,
+      );
+      assert.equal(unrelated.status, 'drafted');
+      const beforeUnrelated = await snapshot(f);
+      await assert.rejects(
+        review.prepare(unrelated.patchId, actor, base),
+        { code: 'CUSTOMIZE_CHANGE_NOT_FOUND' },
+        'unrelated change set reached review',
+      );
+      assert.deepEqual(
+        await snapshot(f),
+        beforeUnrelated,
+        'unrelated draft staged storage',
+      );
       // Force a real interruption after committed storage preparation. The
       // final transaction rolls back its receipt and preparation together.
       const next = await review.draft(
