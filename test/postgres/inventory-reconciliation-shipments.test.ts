@@ -93,7 +93,11 @@ async function draftSeven(world: AgentWorld) {
     { receipt: receipt.recordId, order_line: po.lines[0]! },
   );
   const current = await world.read('goods_receipt', receipt.recordId);
-  return { recordId: receipt.recordId, expectedRevision: current.revision };
+  return {
+    order: po.recordId,
+    orderLine: po.lines[0]!,
+    input: { recordId: receipt.recordId, expectedRevision: current.revision },
+  };
 }
 
 /** Receive 7 into the location, then reserve and ship 3 of them. */
@@ -101,13 +105,18 @@ async function receiveThenShip(world: AgentWorld): Promise<void> {
   const { notebook: item, calgary: location, lethbridge } = ids();
   const posted = await world.invoke(
     'goods_receipt_post',
-    await draftSeven(world),
+    (await draftSeven(world)).input,
   );
   assert.equal(posted.outcome, 'succeeded', JSON.stringify(posted));
   const so = await salesOrder(world, lethbridge, [
     { item, quantity: '3', price: '12.5' },
   ]);
   await ship(world, so, item, '3', location);
+  await checkOnHand(world, '4');
+}
+
+async function checkOnHand(world: AgentWorld, expected: string) {
+  const { notebook: item, calgary: location } = ids();
   // The anchor arm needs a real aggregate anchor, or it is blind.
   const horizon = new Date().toISOString();
   const onHand = await world.runtime.entry.run(
@@ -125,7 +134,7 @@ async function receiveThenShip(world: AgentWorld): Promise<void> {
         },
       }),
   );
-  assert.equal(canonical(String(onHand.value.value)), '4');
+  assert.equal(canonical(String(onHand.value.value)), expected);
 }
 
 async function reconcile(world: AgentWorld): Promise<Report> {
@@ -480,7 +489,7 @@ test(
 );
 
 test(
-  'released order actions book a renamed receipt once and reconcile stock to clearing',
+  'released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing',
   { timeout: 900_000 },
   async () => {
     const compiledApplication = singleTransitionApplication(
@@ -538,25 +547,32 @@ test(
               'SELECT north_star_internal.stock_enrol_company($1,$2,$3)',
               [COMPANY, asset, clearing],
             );
-            const input = await draftSeven(world);
-            const key = randomUUID();
-            const submit = () =>
-              world.invoke('custom_step_0', input, { idempotencyKey: key });
-            const first = await submit();
-            assert.equal(first.operationId, NS + ':operation.custom_step_0');
-            assert.equal(first.outcome, 'succeeded');
-            assert.ok(first.trust);
-            const retry = await submit();
-            assert.equal(retry.outcome, 'succeeded');
-            assert.deepEqual(retry.trust, first.trust);
-            const receipts = await db.query(
-              `SELECT idempotency_key,invocation_id FROM platform.semantic_operation_receipts
+            const { input, order, orderLine } = await draftSeven(world);
+            const postOnce = async (command: typeof input) => {
+              const key = randomUUID();
+              const submit = () =>
+                world.invoke('custom_step_0', command, { idempotencyKey: key });
+              const first = await submit();
+              assert.equal(first.operationId, NS + ':operation.custom_step_0');
+              assert.equal(first.outcome, 'succeeded');
+              assert.ok(first.trust?.invocationId);
+              const retry = await submit();
+              assert.equal(retry.outcome, 'succeeded');
+              assert.deepEqual(retry.trust, first.trust);
+              const receipts = await db.query(
+                `SELECT idempotency_key,invocation_id FROM platform.semantic_operation_receipts
                 WHERE tenant_id=$1 AND environment_id=$2 AND (invocation_id=$3 OR idempotency_key=$4)`,
-              [tenantId, environmentId, first.trust.invocationId, key],
-            );
-            assert.deepEqual(receipts.rows, [
-              { idempotency_key: key, invocation_id: first.trust.invocationId },
-            ]);
+                [tenantId, environmentId, first.trust.invocationId, key],
+              );
+              assert.deepEqual(receipts.rows, [
+                {
+                  idempotency_key: key,
+                  invocation_id: first.trust.invocationId,
+                },
+              ]);
+            };
+            await postOnce(input);
+            await checkOnHand(world, '7');
             const stored = await db.query(
               `SELECT l.account_id, l.side, l.amount::text AS amount
           FROM platform.inventory_movement_facts m
@@ -582,6 +598,103 @@ test(
                 held_minor: '0',
                 entitlement_minor: '2275',
                 clearing_minor: '2275',
+                first_movement: null,
+                difference: '0',
+              },
+            ]);
+            const original = await db.query<{
+              movement_id: string;
+              transaction_id: string;
+            }>(
+              `SELECT movement_id, transaction_id FROM platform.inventory_movement_facts
+               WHERE tenant_id=$1 AND environment_id=$2 AND company_id=$3 AND source_record_id=$4
+                 AND effect='receipt' AND quantity_delta=7`,
+              [tenantId, environmentId, COMPANY, input.recordId],
+            );
+            assert.equal(original.rows.length, 1);
+            const { movement_id: movement, transaction_id: transaction } =
+              original.rows[0]!;
+            const { notebook: item, calgary: location } = ids();
+            const reversal = await world.create(
+              'goods_receipt',
+              {
+                state: NS + ':option.goods_receipt_state_draft',
+                kind: NS + ':option.goods_receipt_kind_reversal',
+                effective_at: new Date().toISOString(),
+                location_id: location,
+                reason_code: 'REVERSE',
+                reason_narrative: 'Reverse the entire receipt',
+              },
+              { order, supersedes: input.recordId },
+            );
+            await world.create(
+              'goods_receipt_line',
+              {
+                line_number: '1',
+                item_id: item,
+                quantity: '-7',
+                unit_id: 'EA',
+                cost_status:
+                  NS + ':option.goods_receipt_line_cost_status_absent',
+                unit_cost: null,
+                currency: null,
+                reversal_of_movement_id: movement,
+              },
+              { receipt: reversal.recordId, order_line: orderLine },
+            );
+            const current = await world.read(
+              'goods_receipt',
+              reversal.recordId,
+            );
+            await postOnce({
+              recordId: reversal.recordId,
+              expectedRevision: current.revision,
+            });
+            await checkOnHand(world, '0');
+            // Join the exact inverse to the original transaction and retired
+            // clearing entitlement. A zero net journal alone cannot prove either.
+            const reversed = await db.query(
+              `SELECT l.account_id, l.side, l.amount::text AS amount
+               FROM platform.inventory_movement_facts m
+               JOIN platform.stock_accounting_outcomes o USING (tenant_id,environment_id,company_id,transaction_id)
+               JOIN platform.stock_clearing_retirements r
+                 ON (r.tenant_id,r.environment_id,r.company_id,r.transaction_id,r.movement_id,r.reversal_movement_id,r.reversal_entry_id)
+                  = (m.tenant_id,m.environment_id,m.company_id,m.transaction_id,m.reversal_of_movement_id,m.movement_id,o.entry_id)
+               JOIN platform.ledger_lines l ON (l.tenant_id,l.environment_id,l.company_id,l.entry_id)
+                  = (o.tenant_id,o.environment_id,o.company_id,o.entry_id)
+               WHERE m.tenant_id=$1 AND m.environment_id=$2 AND m.company_id=$3 AND m.source_record_id=$4
+                 AND m.reversal_of_movement_id=$5 AND o.mirror_of=$6 AND m.quantity_delta=-7
+                 AND o.currency_code='CAD' AND o.disposition='posted'
+               ORDER BY l.line_number`,
+              [
+                tenantId,
+                environmentId,
+                COMPANY,
+                reversal.recordId,
+                movement,
+                transaction,
+              ],
+            );
+            assert.deepEqual(
+              reversed.rows,
+              [
+                { account_id: asset, side: 'C', amount: '2275' },
+                { account_id: clearing, side: 'D', amount: '2275' },
+              ],
+              'missing mirror of the configured receipt',
+            );
+            const final = await db.query(
+              'SELECT * FROM north_star_internal.stock_books_reconcile($1)',
+              [COMPANY],
+            );
+            assert.deepEqual(final.rows, [
+              {
+                currency_code: 'CAD',
+                fact_minor: '0',
+                asset_minor: '0',
+                held_minor: '0',
+                entitlement_minor: '0',
+                clearing_minor: '0',
                 first_movement: null,
                 difference: '0',
               },
