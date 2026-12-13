@@ -804,6 +804,10 @@ test(
               'SELECT north_star_internal.stock_enrol_company($1,$2,$3)',
               [COMPANY, asset, clearing],
             );
+            await db.query(
+              'SELECT north_star_internal.stock_designate_cost_of_sales($1,$2)',
+              [COMPANY, costOfSales],
+            );
             const { input, order, orderLine } = await draftSeven(world);
             const postOnce = async (
               command: typeof input,
