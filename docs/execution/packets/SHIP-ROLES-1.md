@@ -1,7 +1,7 @@
 # SHIP-ROLES-1 — Resolve fulfillment orders from released links
 
-Status: BUILT on 605dc82a8, awaiting integrated CI
-CI tier: pending full
+Status: BUILT on 605dc82a8, integrated CI passed, queue pending
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49055672147
 
 Behavioral. No Critical path, migration, release or permission change.
 

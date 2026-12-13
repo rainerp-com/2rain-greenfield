@@ -1,7 +1,7 @@
 # FAB-GAPS-3-S1 — fab project totals survive a time clock, count only approved change orders, and phases stay records
 
 Status: Restored with TIME-TOTALS-1-JOIN after the billing dependency returned
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49055672147
 Design `docs/design-notes/FAB-GAPS-3.md` §2-§4 (AMENDED, design read amendments 1-7). Base `packet/TRAIN-2` `72a9839de`
 + `packet/ROLLUPS-S1` `93ba2fae9` (two-parent merge `ec0679c7f`; owner ruling 2026-12-11: speed, FAB-GAPS-2 rides
 TRAIN-1/TRAIN-2, ROLLUPS-S1 TRAIN-3). No migration, no rung, no Critical path, no money, permission or SQL grant

@@ -11,7 +11,7 @@
 | **Sales candidate** | Tests resolve renamed orders and lines through shipment links, even alongside the supplied records. | Configure a second shipping action, reserve and ship from it and reconcile its postings. |
 | **Signed-in builder candidate** | Authorized staff can preview a field on Location without changing stored data. | Create, approve, publish and roll back a linked order from an empty workspace. |
 
-The candidate incorporates the two merged releases. [Earlier integration tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49044852747) exposed a pricing fixture loading error and a database timeout. The new run checks the corrected browser fixture and a separate approval test with the same five-minute limit. Candidate rows are pending acceptance.
+The candidate incorporates the two merged releases. [Earlier integration tests](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49044852747) exposed a pricing fixture loading error and a database timeout. The full candidate run passed with the corrected browser fixture and a separate approval test under the same five-minute limit. Pull request and merge queue checks still have to pass before these changes reach main.
 
 | Connected demonstration | Owner-built buy and sell cycles | Shared engineering priorities |
 |---|---|---|

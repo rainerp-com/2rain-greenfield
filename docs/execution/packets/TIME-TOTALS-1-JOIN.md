@@ -1,7 +1,7 @@
 # TIME-TOTALS-1-JOIN — clocked hours and stage totals after billing
 
-Status: BUILT against 605dc82a8, pending integration
-CI tier: pending full
+Status: BUILT against 605dc82a8, integrated CI passed, queue pending
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49055672147
 
 Critical. Restores FAB-GAPS-3-S1 and TIME-TOTALS-1 after their joint reversal at a31f1a094.
 TRAIN-9 includes the X5-DOCGEN-2 invoice target both original billing checks required.

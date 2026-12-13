@@ -1,7 +1,7 @@
 # RECEIVE-ROLES-1 — Resolve receiving records from the release's links
 
-Status: Built on TRAIN-9 at 605dc82a8, awaiting integrated CI
-CI tier: pending full
+Status: Built on TRAIN-9 at 605dc82a8, integrated CI passed, queue pending
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49055672147
 
 ## Claims
 

@@ -20,9 +20,9 @@ is testing two owner-built document types, active-customer enforcement and prote
 price overrides. Signed-in field preview, Location conversion and scheduler changes remain on
 branches. A preview does not publish anything.
 
-**Active integration — TRAIN-11.** [TRAIN-10](packets/TRAIN-10.md) landed through
+**Active integration — [TRAIN-11](packets/TRAIN-11.md).** [TRAIN-10](packets/TRAIN-10.md) landed through
 [PR #278](https://github.com/rainerp-com/2rain-greenfield/pull/278) at 9bf8aedd5 and [TRAIN-9](packets/TRAIN-9.md) through
-[PR #277](https://github.com/rainerp-com/2rain-greenfield/pull/277) at a1197d507. Both are in the [combined run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49055672147).
+[PR #277](https://github.com/rainerp-com/2rain-greenfield/pull/277) at a1197d507. Both passed in the [combined run](https://github.com/rainerp-com/2rain-greenfield/actions/runs/49055672147).
 The receiving and shipping readers can follow renamed order links in tests.
 Next bind each operation to its own released fields, state, grants and posting roles.
 Keep earlier choices intact on replay. A custom request can already generate a

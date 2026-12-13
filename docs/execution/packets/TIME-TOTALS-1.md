@@ -1,7 +1,7 @@
 # TIME-TOTALS-1 — a total of the hours clocked on a record, and a parent's total of them (FAB F4, D04 / row 6)
 
 Status: Restored with TIME-TOTALS-1-JOIN at 0161, query reader 21. Original evidence below.
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49055672147
 Design `docs/design-notes/TIME-TOTALS-1-DESIGN.md` + read `docs/execution/reviews/TIME-TOTALS-1-design-read.md` (GO, 12
 amendments, orchestrator ruling 2026-12-11: hours only, cost stays with INV P10 TIME-COST-1, form in scope); FAB-GAPS-3 §5.
 Base `packet/FAB-GAPS-3-S1` `56c3781f` (ruling: relaunched from this branch tip). Critical: `db/migrations/0140_*` (new

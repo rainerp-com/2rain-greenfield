@@ -1,7 +1,7 @@
 # BUILDER-PREVIEW-1 — Preview an optional text field on a signed-in record
 
 Status: evidence_ready
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49055672147
 
 Behavioral, staff authorization. No new grant, migration, schema or protocol.
 

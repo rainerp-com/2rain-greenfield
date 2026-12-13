@@ -1,7 +1,7 @@
 # LINE-BILL-FORM-1 — Bill stored line amounts from Customize
 
-Status: evidence_ready, pending integrated CI
-CI tier: pending full
+Status: evidence_ready, integrated CI passed, queue pending
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49055672147
 
 ## What changed
 

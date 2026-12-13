@@ -1,7 +1,7 @@
 # STAGE-TOTAL-FORM — Count or sum linked records by stage
 
-Status: BUILT against TIME-TOTALS-1-JOIN, pending integration
-CI tier: pending full
+Status: BUILT against TIME-TOTALS-1-JOIN, integrated CI passed, queue pending
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49055672147
 
 Behavioral, Band B. The visual builder drafts an existing stage-filtered total.
 The binder, release format, permission grants, database and approval path are unchanged.

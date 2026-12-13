@@ -1,7 +1,7 @@
 # SCHED-2b — finish recorded runs, stop paused work and retain retry history
 
-Status: AMENDED after the December 11 review. Confirm read and train CI remain.
-CI tier: pending full
+Status: Astra confirmed blockers 1–3 at 3fdb554e1. Integrated CI passed. Queue pending.
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49055672147
 Critical (PostgreSQL definers and RLS). Base TRAIN-7 817a998dc, fix base b27ff03c9. Migration 0162 in TRAIN-11, originally 0149 on its own branch.
 The train renumbers migrations and checks the combined shard load. No host registers unattended work in this slice.
 Design in SCHEDULER-SHARED §5–6, amendments 14, 15, 24 and 31. Fix ruling in [SCHED-2b-review](../reviews/SCHED-2b-review.md).

@@ -1,7 +1,7 @@
 # PKG-CHAIN-1 - Location uses the shared record, field and link blocks
 
-Status: BUILT against 72215e4cc, awaiting integration and full CI
-CI tier: pending full
+Status: BUILT against 72215e4cc, integrated CI passed, queue pending
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49055672147
 No migration, version, release, Critical path or grant change. Stops: none.
 
 ## Claims

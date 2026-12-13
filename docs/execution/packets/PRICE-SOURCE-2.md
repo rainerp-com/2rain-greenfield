@@ -1,7 +1,7 @@
 # PRICE-SOURCE-2 - Catalog prices in Customize
 
-Status: BUILT, awaiting full CI
-CI tier: pending full
+Status: BUILT, integrated CI passed, queue pending
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/49055672147
 
 Critical. The release verifier now arranges a real customer for its probes. No exemption was added.
 
