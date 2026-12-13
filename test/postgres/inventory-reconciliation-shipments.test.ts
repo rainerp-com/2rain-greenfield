@@ -856,6 +856,51 @@ async function bookAndReverseShipment(
         booked.movement_id,
         'reconciliation did not name the damaged shipment movement',
       );
+      if (!prior) {
+        // Add a zero-cent line sorting first in the disposable transaction.
+        // The mismatched pair still identifies only the other movement.
+        const earlier = '00000000-0000-4000-8000-000000000001';
+        const scope = [
+          tenantId,
+          environmentId,
+          COMPANY,
+          booked.movement_id,
+          earlier,
+        ];
+        await db.query(
+          `INSERT INTO platform.inventory_movement_facts
+           SELECT (jsonb_populate_record(m,jsonb_build_object('movement_id',$5::uuid,'source_line_id',$5::uuid,
+             'quantity_delta',-0.0001,'recorded_at',m.recorded_at-interval '1 microsecond'))).*
+           FROM platform.inventory_movement_facts m
+           WHERE (tenant_id,environment_id,company_id,movement_id)=($1,$2,$3,$4)`,
+          scope,
+        );
+        await db.query(
+          `INSERT INTO platform.inventory_cost_components
+           SELECT tenant_id,environment_id,company_id,$5,currency,minor_scale,0,
+             north_star_internal.stock_rational_of(-0.0001),unit_cost,north_star_internal.stock_rational_of(-0.000325)
+           FROM platform.inventory_cost_components
+           WHERE (tenant_id,environment_id,company_id,movement_id)=($1,$2,$3,$4)`,
+          scope,
+        );
+        await db.query(
+          'ALTER TABLE platform.stock_accounting_outcomes DISABLE TRIGGER immutable',
+        );
+        await db.query(
+          `UPDATE platform.stock_accounting_outcomes SET movement_ids=array_prepend($5::uuid,movement_ids)
+            WHERE (tenant_id,environment_id,company_id,transaction_id)=($1,$2,$3,$4)`,
+          [tenantId, environmentId, COMPANY, booked.transaction_id, earlier],
+        );
+        const precise = await db.query(
+          'SELECT * FROM north_star_internal.stock_books_reconcile($1)',
+          [COMPANY],
+        );
+        assert.equal(
+          precise.rows[0]?.first_movement,
+          booked.movement_id,
+          'reconciliation blamed the intact line before a specific broken pair',
+        );
+      }
       if (prior) {
         const lost = await db.query(
           `UPDATE platform.inventory_cost_components SET minor_delta=0

@@ -188,6 +188,23 @@
           "expected": "accepted receipt behind shipment with identical timestamps"
         }
       ]
+    },
+    {
+      "name": "ship-books-specific",
+      "claim": "Reconciliation names the specific broken pair before considering the whole transaction.",
+      "file": "db/migrations/0164_stock_books_ship.sql",
+      "original": "WHERE related.transaction_id=f.transaction_id",
+      "replacement": "WHERE false AND related.transaction_id=f.transaction_id",
+      "test": {
+        "files": ["test/postgres/inventory-reconciliation-shipments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-reconciliation-shipments.test.ts",
+          "name": "released order actions book and fully reverse a renamed receipt once each and reconcile stock to clearing",
+          "expected": "reconciliation blamed the intact line before a specific broken pair"
+        }
+      ]
     }
   ]
 }

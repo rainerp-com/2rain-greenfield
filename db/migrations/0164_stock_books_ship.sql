@@ -44,7 +44,7 @@ ALTER TABLE platform.inventory_movement_facts
     OR (effect IN ('adjustment','count','correction','transferIn','transferOut') AND disposition='quantityOnly'
       AND cost_object_record_id IS NULL AND (quantity_delta<>0 OR effect IN ('count','correction'))));
 
--- Called after the item locks and append-order check, only for a fresh shipment.
+-- Called under the item locks, only for a fresh shipment.
 -- Value the whole document from booked integer minor units, never from a sale price.
 CREATE FUNCTION north_star_internal.stock_ship_relief(t uuid,e uuid,c uuid,tx uuid) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -258,7 +258,6 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; ima
     SELECT cost_account INTO STRICT counter_account FROM platform.stock_cost_of_sales_accounts
       WHERE (tenant_id,environment_id,company_id)=(t,e,c);
   ELSE counter_account:=b.clearing_account; END IF;
-  PERFORM north_star_internal.stock_require_append(t,e,c,tx);
   IF NOT EXISTS (SELECT FROM platform.inventory_movement_facts WHERE (tenant_id,environment_id,company_id,transaction_id)=(t,e,c,tx)
       AND reversal_of_movement_id IS NOT NULL) THEN
     IF shipping THEN
@@ -328,6 +327,10 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; ima
       AND r.movement_id IN (SELECT m.reversal_of_movement_id FROM platform.inventory_movement_facts m
         WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx))
       ORDER BY r.movement_id FOR UPDATE; END IF; END IF;
+  -- Check after all reads which can accept a hold release. At READ COMMITTED
+  -- a release can become visible during relief; once read, it is immutable.
+  -- Validate its day before any decision, including a zero-value decision.
+  PERFORM north_star_internal.stock_require_append(t,e,c,tx);
   SELECT coalesce(sum(k.minor_delta),0),array_agg(m.movement_id ORDER BY m.source_line_id) INTO total,ids
     FROM platform.inventory_movement_facts m LEFT JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
     WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx);
@@ -552,9 +555,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
         AND g.account_id=r.clearing_account_id AND g.amount=abs(f.minor) AND g.side=CASE WHEN f.minor>0 THEN 'C' ELSE 'D' END)
     UNION ALL
     SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f
-    JOIN shipment_totals z ON z.transaction_id=f.transaction_id
-    WHERE z.damaged OR (z.entry IS NOT NULL AND z.pairs*2<>(SELECT count(*) FROM platform.ledger_lines l
-      WHERE (l.tenant_id,l.environment_id,l.company_id,l.entry_id,l.currency_code)=(t,e,c,z.entry,z.code)))
+    WHERE f.effect='shipment' AND f.minor IS NULL
     UNION ALL
     SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f
     WHERE f.effect='shipment' AND f.minor<>0 AND NOT f.unbooked AND NOT EXISTS (
@@ -571,6 +572,17 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
         AND a.role_id='northstar.ledger:role.inventory_asset' AND a.side=CASE WHEN f.minor>0 THEN 'D' ELSE 'C' END
         AND (x.line_number,x.account_id,x.amount)=(i.asset_line-1,s.cost_account,abs(f.minor))
         AND x.role_id='northstar.ledger:role.cost_of_sales' AND x.side=CASE WHEN f.minor>0 THEN 'C' ELSE 'D' END)),
+  -- Prefer the exact discrepant movement to a document-level discrepancy.
+  -- Only fall back to the affected document if no broken pair can be named.
+  problems AS (
+    SELECT * FROM wrong
+    UNION ALL
+    SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f
+    JOIN shipment_totals z ON z.transaction_id=f.transaction_id
+    WHERE (z.damaged OR (z.entry IS NOT NULL AND z.pairs*2<>(SELECT count(*) FROM platform.ledger_lines l
+      WHERE (l.tenant_id,l.environment_id,l.company_id,l.entry_id,l.currency_code)=(t,e,c,z.entry,z.code))))
+      AND NOT EXISTS (SELECT FROM wrong w JOIN facts related ON related.movement_id=w.movement_id
+        WHERE related.transaction_id=f.transaction_id)),
   codes AS (SELECT f.code FROM facts f UNION SELECT b.code FROM books b UNION SELECT r.code FROM rights r)
   SELECT cur.code,
     coalesce((SELECT sum(f.minor) FROM facts f WHERE f.code=cur.code),0)::bigint,
@@ -578,7 +590,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     coalesce((SELECT sum(f.minor) FROM facts f WHERE f.code=cur.code AND f.unbooked),0)::bigint,
     coalesce((SELECT r.minor FROM rights r WHERE r.code=cur.code),0)::bigint,
     coalesce((SELECT b.clearing FROM books b WHERE b.code=cur.code),0)::bigint,
-    (SELECT w.movement_id FROM wrong w WHERE w.code=cur.code ORDER BY w.effective_at,w.recorded_at,w.movement_id LIMIT 1),
+    (SELECT w.movement_id FROM problems w WHERE w.code=cur.code ORDER BY w.effective_at,w.recorded_at,w.movement_id LIMIT 1),
     (coalesce((SELECT sum(f.minor) FROM facts f WHERE f.code=cur.code),0)
       -coalesce((SELECT b.asset FROM books b WHERE b.code=cur.code),0)
       -coalesce((SELECT sum(f.minor) FROM facts f WHERE f.code=cur.code AND f.unbooked),0))::bigint
