@@ -146,6 +146,7 @@ import {
   ReleaseReverseTransitionRefusal,
 } from './release-reverse-transition-policy.js';
 import {
+  assertStaffCustomizationAuthor,
   recordStaffCustomizationProposal,
   withTrustedRequestTransaction,
 } from './request-context.js';
@@ -2230,8 +2231,9 @@ export class PostgresCustomizationService {
       const existing = await withTrustedRequestTransaction(
         this.connection.runtimePool,
         context,
-        async (client) =>
-          client.query<{
+        async (client) => {
+          await assertStaffCustomizationAuthor(client, context);
+          return client.query<{
             patch_id: MintedUuid;
             resulting_release_id: MintedUuid;
             resulting_revision_id: MintedUuid;
@@ -2248,7 +2250,8 @@ export class PostgresCustomizationService {
               active.revisionId,
               payloadDigest,
             ],
-          ),
+          );
+        },
       );
       const reusedRow = existing.rows[0];
       if (reusedRow) {
